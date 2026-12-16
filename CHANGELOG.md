@@ -34,6 +34,28 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### SKILL-MODIFIED: learning-consolidator no longer creates `.cursor` or `.kiro` rule copies
+- **What:** learning-consolidator's PROMOTE_TO_SKILL creates no editor-specific rule file: where the project's AGENTS.md names one as a
+  home and the file exists, the consolidator updates it with a pointer of one or two lines to the skill or rule, never a summary.
+  `references/cross-reference-targets.md` drops its `.cursor/` and `.kiro/` rows, its extension note, its Cursor rule template and their
+  checklist rows, and gains a section, "Editor files a project keeps", that says why the skill still names those paths: Step 2's coverage
+  check and `scripts/drain_audit.py` read such files where an older project still holds them, and create none. Phase 6 greps every home
+  the project's AGENTS.md names, its table's example row names a home that is not an editor file, and the skill's last "Do NOT" forbids
+  creating editor rule files. consolidation-critic's description no longer lists "cursor/kiro thin references".
+  - **Upgrading:** existing `.cursor/rules` or `.kiro/steering` files stay, but the consolidator updates one, or checks it for stale
+    references, only where your AGENTS.md names it; it no longer creates new ones.
+- **Why:** the consolidator asked every adopter for a `.cursor/rules/{skill-name}.md` copy of each skill it promoted, whether or not the
+  project used Cursor, and its Phase 6 made those copies completion evidence. Cursor's and Kiro's own pages, read raw on 2026-12-16, say
+  that both read AGENTS.md, and Cursor's says that a plain `.md` file in `.cursor/rules` is ignored by its Agents Window and loaded in full
+  every session by its Terminal UI. The two consumer projects measured that kept such copies both deleted them in September 2026, after
+  7 of one project's 12 had never been edited while its AGENTS.md took 15 commits.
+- **Files:** `plugins/core/skills/learning-consolidator/SKILL.md`, `references/consolidation-actions.md`,
+  `references/cross-reference-targets.md`; `plugins/core/skills/consolidation-critic/SKILL.md`; `docs/syncing-from-upstream.md`;
+  `docs/upstream-sync.toml`; Core's two `plugin.json` stamps
+- **Affected workflows:** learning-consolidator's PROMOTE_TO_SKILL, its PROMOTE_TO_RULE cross-reference step and its Phase 6 verification;
+  consolidation-critic's description, which decides when it is loaded
+- **Adopter action:** none; to keep an existing editor file current, name it as a home in your AGENTS.md
+
 ### INFRA-MODIFIED: The scaffold never writes through a link or outside the project, and every write replaces its file whole
 - **What:**
   - A file `scaffold` would write (written, overwritten, seeded, or the `.kit-new` copy of a kept hand-off template) is now left alone when its path is a symbolic link, a dangling one included, when it is a hard link, when a parent folder is a link that loops, or when it resolves outside the project through a parent folder that is a link. The report lists each such file, with that reason, in a block of its own, printed last and only when it lists a file; the counts line counts none of them. A hard-linked pair is skipped under both names; of a symlinked pair only the link is skipped, so `--reseed` over a `CLAUDE.md` that links to `AGENTS.md` writes `AGENTS.md` and leaves the link. A parent link that stays inside the project is followed, however its target spells the project folder (in other letter case on a disk that ignores it, say). A path a run would not write is not checked, so a run that writes nothing through a link prints the report it printed before.
