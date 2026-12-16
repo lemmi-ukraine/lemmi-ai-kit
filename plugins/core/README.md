@@ -318,32 +318,40 @@ stands without reading its hand-off note again and again: one session read one n
 times across 8 compactions.
 
 The card shows the newest note in `.ai/handoffs/` that the session wrote: the one whose `Written:`
-line names the session's id. When the session wrote none, it shows the newest note whose `Sessions:`
-line lists the id, and its first line says that another session may have written that note, about
-that session's work. It quotes the note's `Written:` line, its `**Status:**` line, its `- **Not
-done` line, with the first item below it when the label holds nothing, and from `## Continue` its
-`Next step:` line, else the section's first line that is not the "Paste into" prompt; a line the
-note lacks is left out. When no note lists the session, the card lists up to three open review
-starts instead, newest first, and says that any of them may be another session's task: the records
-`post-task-review` writes in `.ai/tmp/review-starts/`, each with its start time and the newest note
-of its task, or `no hand-off yet`. A record is open while that note's `Safe to close:` line does not
-start with `yes`. Last comes one line naming `AGENTS.md` or `CLAUDE.md` when either changed after a
-task's review start, and naming that task: the note's task, or the newest record listed. In a linked
-worktree a file modified less than a minute after git made the worktree counts as written by git,
-not as a change.
+line names the session's id and no other id of its `Sessions:` line. When the session wrote none, it
+shows the newest note whose `Sessions:` line lists the id, and its first line says that another
+session may have written that note, about that session's work. It quotes the note's `Written:` line,
+its `**Status:**` line, its `- **Not done` line, with the first indented item below it when the
+label holds nothing or the line ends in `:`, and from `## Continue` its `Next step:` line, else the
+section's first line that is not the "Paste into" prompt; a line the note lacks is left out. When
+no note lists the session, the card lists up to three open review starts instead, newest first, and
+says that any of them may be another session's task: the records `post-task-review` writes in
+`.ai/tmp/review-starts/`, each with its start time and the newest note of its task, or
+`no hand-off yet`. A record is open while that note's `Safe to close:` line does not start with
+`yes`. Last comes one line naming `AGENTS.md` or `CLAUDE.md` when either changed after a task's
+review start, and naming that task: the note's task, or the newest record listed. In a linked
+worktree a file modified before the worktree's `.git` file, or up to a minute after it, counts as
+written by git, not as a change. git writes that file when it makes the worktree and again when
+`git worktree move` moves it, so an edit made in the worktree's first minute, or before a move, is
+not named.
 
 Every line taken from a note starts with `> `, and the card's first line says those lines are quoted
 from the note and are not the hook's own words; a character that is not printable is printed as
 `?`. When the lines are longer than the cap, the card keeps them in that order but skips each one
-that would take it past the cap, so a shorter line after it may still be kept; an empty Not done
-label and its item are kept or skipped together. A last line says how many lines were left out.
+that would take it past the cap, so a shorter line after it may still be kept; a Not done line and
+the item quoted with it are kept or skipped together. A last line says how many lines were left out.
 
 It reads the project folder (`CLAUDE_PROJECT_DIR`, else the payload's `cwd`) and then, when that
-folder is a linked worktree, the main worktree, because git ignores notes, records and the switch
-file, so a linked worktree holds none. It finds the main worktree without starting git: the linked
-worktree's `.git` file names its git folder, whose `commondir` file names the repository's. A note
+folder is a linked worktree, the main worktree: a file git does not track is in its own worktree
+alone, and the kit's skills expect `.ai/handoffs/` and `.ai/tmp/` to be ignored, so notes and
+records written in the main worktree are not in a linked one. Of two notes the session wrote, or
+of two that only list it, the project folder's wins over a newer one in the main worktree; a note
+the session wrote, in either folder, wins over one that only lists it. It finds the main worktree
+without starting git: the linked worktree's `.git` file names its git folder, whose `commondir`
+file names the repository's, each path resolved past its symbolic links as git resolves it. A note
 it cannot use (not UTF-8, larger than 256 KiB, not a regular file) is passed over for the next one;
-a hand-off folder it cannot list prints nothing.
+a file in the hand-off folder's place holds no note, and a hand-off folder it cannot list prints
+nothing.
 
 It is off by default. It prints nothing until the project holds `.ai/compaction-card.json` with
 `{"enabled": true}`, in the project folder or, for a linked worktree, in the main worktree. Switched
@@ -364,12 +372,12 @@ switched off, over 200 notes as over 2,000; switched on, 0.035 s over 200 notes 
 when the newest note is the session's own. A cold cache and Windows were not measured.
 
 Tried on 2026-12-16 in headless Claude Code sessions with no tools: with the hook's first build in a
-project folder, and with this one in a linked worktree whose note and switch file were in the main
-worktree. Asked after a manual `/compact`, the model gave the note's path and its next step, which
-it could not name before the compaction; switched off, the hook ran, printed nothing and exited 0.
-Not tried: an automatic compaction, an editor or terminal session, the card of open review starts
-or of a note another session wrote in a live session, and Windows. Not established: whether a
-session reads its notes less often with the card.
+project folder, and with its second, before this build's last small fixes, in a linked worktree
+whose note and switch file were in the main worktree. Asked after a manual `/compact`, the model
+gave the note's path and its next step, which it could not name before the compaction; switched
+off, the hook ran, printed nothing and exited 0. Not tried: an automatic compaction, an editor or
+terminal session, the card of open review starts or of a note another session wrote in a live
+session, and Windows. Not established: whether a session reads its notes less often with the card.
 
 ### Registration
 

@@ -6,7 +6,8 @@ maintainer of this file.
 - Off, the default, it costs the launcher's start and nothing more: it starts no process and
   reads only the switch file and, in a linked worktree, its `.git` file, the `commondir` file of
   the git folder that one names, and the main worktree's switch file. Git is never started: those
-  two files name the main worktree, which holds the notes, records and switch, as git ignores them.
+  two files name the main worktree, which alone holds what a project keeps out of git, such as
+  its notes and records.
 - Every file is read through `read_capped`: a regular file within a cap, opened without waiting,
   so a named pipe or a large file cannot hold the hook past the registration's timeout.
 - Every line taken from a note starts with `> ` and passes through `clean`, so a note can neither
@@ -49,7 +50,8 @@ NOTE_NAME = re.compile(
 )
 
 # The ledger lines above a note's first `## ` heading, then the lines the card quotes. `- **Not
-# done` takes `- **Not done:**`, `- **Not done**:` and `- **Not done (...):**`.
+# done` takes every form of the label: `- **Not done:**`, `- **Not done**:`, `- **Not done
+# (...):**` and `- **Not done** (...):` among them.
 TASK, SESSIONS, WRITTEN, SAFE = "Task:", "Sessions:", "Written:", "Safe to close:"
 STATUS, NOT_DONE = "**Status:**", "- **Not done"
 CONTINUE, NEXT_STEP, PASTE = "## Continue", "Next step:", "Paste into"
@@ -122,7 +124,9 @@ def main_worktree(project: str) -> str | None:
     """The main worktree when `project` is a linked worktree: its `.git` file names the
     worktree's git folder, whose `commondir` names the repository's, and the main worktree holds
     that folder when it is named `.git`. None for anything else: a plain checkout, whose `.git`
-    is a folder, has nothing more read; a bare repository's folder has another name."""
+    is a folder, has nothing more read; a bare repository's folder has another name. The
+    repository's folder is resolved as git and the system resolve it, the `gitdir` path's links
+    included, so a `..` after a link leaves the link's target, not the link's own folder."""
     pointer = os.path.join(project, ".git")
     if not os.path.isfile(pointer):
         return None
@@ -132,10 +136,11 @@ def main_worktree(project: str) -> str | None:
             return None
         gitdir = os.path.join(project, line[len("gitdir:") :].strip())
         relative = read_capped(os.path.join(gitdir, "commondir"), POINTER_BYTES)
-        common = os.path.join(gitdir, relative.decode("utf-8").strip())
+        common = os.path.realpath(
+            os.path.join(gitdir, relative.decode("utf-8").strip())
+        )
     except (OSError, ValueError):
         return None
-    common = os.path.normpath(common)
     return os.path.dirname(common) if os.path.basename(common) == ".git" else None
 
 
@@ -151,8 +156,8 @@ def _mtime(path: str) -> float:
 
 def notes(folder: str) -> list[str]:
     """The `*.md` entries directly in the folder's hand-off folder, newest first, and last those
-    whose time cannot be read. A folder that is not there holds none; one that cannot be listed
-    raises, and the card is silence."""
+    whose time cannot be read. A folder that is not there, or a file in its place, holds none; one
+    that cannot be listed raises, and the card is silence."""
     try:
         with os.scandir(os.path.join(folder, *HANDOFF_PARTS)) as entries:
             found = [
@@ -160,7 +165,7 @@ def notes(folder: str) -> list[str]:
                 for entry in entries
                 if entry.name.endswith(".md")
             ]
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
         return []
     return [path for _, path in sorted(found, reverse=True)]
 
@@ -192,12 +197,14 @@ def _first(lines: list[str], prefix: str) -> str | None:
 
 
 def _not_done(lines: list[str]) -> str | None:
-    """The `- **Not done` line; when nothing follows its label, with the first item below it."""
+    """The `- **Not done` line; when nothing follows its label or the line ends in `:`, with the
+    first item below it."""
     at = next((n for n, line in enumerate(lines) if line.startswith(NOT_DONE)), None)
     if at is None:
         return None
     label = lines[at]
-    if label[len(NOT_DONE) :].partition("**")[2].lstrip(":").strip():
+    text = label[len(NOT_DONE) :].partition("**")[2]
+    if text.strip() and not text.rstrip().endswith(":"):
         return label
     item = next((line for line in lines[at + 1 :] if line.strip()), "")
     return f"{label}\n{item}" if item.startswith((" ", "\t")) else label
@@ -303,19 +310,22 @@ def when(epoch: float) -> str:
 def _note_card(
     folders: list[str], session: str
 ) -> tuple[list[str], list[str], str] | None:
-    """The head and quoted lines of the newest note whose `Written:` line names `session`, else
-    of the newest whose `Sessions:` line lists it, and the slug on its `Task:` line."""
+    """The head and quoted lines of the newest note whose `Written:` line names `session` and no
+    other id of its `Sessions:` line, else of the newest whose `Sessions:` line lists it, and the
+    slug on its `Task:` line. The project folder's notes come before the main worktree's."""
     listed: tuple[str, list[str]] | None = None
     for folder in folders:
         for path in notes(folder):
             lines = read_note(path)
             if lines is None:
                 continue
-            writer = re.findall(r"[\w-]+", _value(_ledger(lines, WRITTEN), WRITTEN))
-            ids = _value(_ledger(lines, SESSIONS), SESSIONS).split(",")
-            if session in writer:
+            written = _value(_ledger(lines, WRITTEN), WRITTEN)
+            listing = _value(_ledger(lines, SESSIONS), SESSIONS)
+            writer = set(re.findall(r"[\w-]+", written))
+            ids = {part.strip() for part in listing.split(",")}
+            if session in writer and not writer & (ids - {session}):
                 return _note_parts(OWN_INTRO, path, lines)
-            if listed is None and session in (part.strip() for part in ids):
+            if listed is None and session in ids:
                 listed = (path, lines)
     return None if listed is None else _note_parts(LISTED_INTRO, *listed)
 

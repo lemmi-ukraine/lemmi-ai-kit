@@ -372,6 +372,40 @@ def test_a_note_another_session_wrote_is_shown_only_when_this_session_wrote_none
     )
 
 
+def test_a_written_line_that_names_another_listed_session_is_not_this_sessions_note(
+    tmp_path: Path,
+) -> None:
+    """Review rows 13 and 17: a successor's note lists both sessions, and its `Written:` line names
+    the successor and then this session, the one it took over from, so this session did not write
+    it: the older note this session wrote gives the card. With that note gone, the successor's,
+    the newer of two that list the session, is shown under the line of a note another session
+    wrote. A `Written:` line that names this session and an id its `Sessions:` line does not list
+    is still this session's own. The newest note, whose `Written:` line names only ids that are
+    not this session's though they come near it (a digit added, the letters in capitals), and
+    whose `Sessions:` line lists another session alone, is neither."""
+    project = _project(tmp_path)
+    mine = _note(project, "2026-01-01-card-task.md", age=-100)
+    successor = f"{_OTHER}, taking over from {_SESSION}"
+    both = (_SESSION, _OTHER)
+    _note(
+        project,
+        "2026-01-01-card-task--old.md",
+        sessions=both,
+        writer=successor,
+        age=-50,
+    )
+    theirs = _note(project, "2026-01-02-card-task.md", sessions=both, writer=successor)
+    near = f"{_SESSION}0 and {_SESSION.upper()}"
+    _note(project, "2026-01-03-near.md", sessions=(_OTHER,), writer=near, age=100)
+    own = _card(_run(project))
+    assert str(mine) in own[1], own[:2]
+    mine.unlink()
+    listed = _card(_run(project))
+    assert str(theirs) in listed[1] and listed[0] != own[0], listed[:2]
+    _note(project, "2026-01-02-card-task.md", writer=f"{_SESSION}, read by {_OTHER}")
+    assert _card(_run(project))[0] == own[0]
+
+
 def test_tc02_with_no_note_for_the_session_the_newest_three_open_records(
     tmp_path: Path,
 ) -> None:
@@ -477,6 +511,24 @@ def test_tc02_with_no_note_for_the_session_the_newest_three_open_records(
             assert absent not in text, absent
 
 
+def test_a_record_is_closed_only_by_a_safe_to_close_line_that_starts_with_yes(
+    tmp_path: Path,
+) -> None:
+    """Review row 17: a newest note whose `Safe to close:` line says `yes` only later in the line
+    leaves its record open, and the record is listed with that note; once the line starts with
+    `yes`, the record is closed and, with no other, nothing is printed."""
+    project = _project(tmp_path)
+    _record(project, "card-task", _BASE)
+    later = "no - yes once the gates pass"
+    note = _note(project, "2026-01-02-card-task.md", sessions=(_OTHER,), safe=later)
+    lines = _card(_run(project))
+    assert lines[1].startswith("- card-task") and lines[1].endswith(str(note)), lines
+    _note(
+        project, "2026-01-02-card-task.md", sessions=(_OTHER,), safe="yes - committed"
+    )
+    _silent(_run(project))
+
+
 def test_tc03_an_instruction_file_changed_since_the_task_started_ends_the_card(
     tmp_path: Path,
 ) -> None:
@@ -554,6 +606,34 @@ def test_a_worktree_made_after_the_task_started_did_not_change_its_instruction_f
     assert "AGENTS.md" in last and "CLAUDE.md" not in last and "card-task" in last, last
 
 
+def test_the_checkout_margin_is_a_minute_after_the_worktrees_own_git_file(
+    tmp_path: Path,
+) -> None:
+    """Review row 17: in a linked worktree an instruction file modified 60 seconds after the
+    worktree's own `.git` file counts as written by the checkout and one modified 61 seconds after
+    it as a change, whatever the main worktree's `.git` folder says. A plain checkout has no
+    margin: its `.git` folder, modified 30 seconds before AGENTS.md, hides nothing."""
+    main, linked = _worktrees(tmp_path)
+    main.joinpath(*_SWITCH).write_text(_ON, encoding="utf-8")
+    _note(main, "2026-01-02-card-task.md")
+    _record(main, "card-task", _BASE)
+    made = _BASE + 10_000
+    os.utime(linked / ".git", (made, made))
+    os.utime(main / ".git", None)  # the main worktree's, modified now
+    for folder in (main, linked):
+        os.utime(folder / "CLAUDE.md", (_BASE - 60, _BASE - 60))
+    for after, named in ((60, False), (61, True)):
+        os.utime(linked / "AGENTS.md", (made + after, made + after))
+        last = _card(_run(linked))[-1]
+        assert ("AGENTS.md" in last) is named, (after, last)
+        assert "CLAUDE.md" not in last, last
+
+    os.utime(main / ".git", (made, made))
+    os.utime(main / "AGENTS.md", (made + 30, made + 30))
+    last = _card(_run(main))[-1]
+    assert "AGENTS.md" in last and "CLAUDE.md" not in last, last
+
+
 def _tuned(project: Path, length: int) -> list[str]:
     """The card of a note whose Next step line is padded so that the whole card, uncut, would be
     `length` characters long: measured on the same note with the plain Next step line first."""
@@ -608,8 +688,9 @@ def test_the_cap_holds_whatever_the_lines() -> None:
     """NFR-01 for any lines, on the hook's own `fit`: a card that fits is printed whole; one that
     does not is at most 2,000 characters, keeps its head and ends in the elision line; a head that
     leaves no room for the elision line prints nothing, whatever a path's length on the system
-    that runs the hook. An entry of two lines (an empty Not done label and its first item) is kept
-    or left out whole, and the elision line counts both of its lines."""
+    that runs the hook. An entry of two lines (a Not done label and its first item) is kept or
+    left out whole, and the elision line counts both of its lines when it goes and neither when it
+    stays."""
     spec = importlib.util.spec_from_file_location("reorient_after_compact", _HOOK)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -640,6 +721,8 @@ def test_the_cap_holds_whatever_the_lines() -> None:
     pair = "> - **Not done:**\n>   - " + "i" * 1990
     card = fit(["h"], [pair, "> c"]).split("\n")
     assert card[1:-1] == ["> c"] and _left_out(card[-1]) == 2, card
+    card = fit(["h"], ["> - **Not done:**\n>   - i", "c" * 3000]).split("\n")
+    assert len(card) == 4 and _left_out(card[-1]) == 1, card
 
 
 def _left_out(line: str) -> int | None:
@@ -824,6 +907,36 @@ def test_an_empty_not_done_label_gives_its_first_item_and_no_paste_prompt_is_quo
     assert _quoted(_card(_run(project)))[2:] == [_QUOTE + _NOT_DONE, _QUOTE + _NEXT]
 
 
+@pytest.mark.parametrize(
+    "label",
+    [
+        "- **Not done** (owner: the next session, in this order):",
+        "- **Not done**, in order:",
+        "- **Not done:** two items, both small:",
+        "- **Not done**:",
+    ],
+    ids=[
+        "a bracket after the label",
+        "a comma",
+        "text that ends in a colon",
+        "a colon",
+    ],
+)
+def test_a_not_done_line_that_ends_in_a_colon_gives_its_first_item(
+    tmp_path: Path, label: str
+) -> None:
+    """Review rows 12 and 17: a `- **Not done` line that ends in `:` introduces the items below
+    it, so the card quotes the first indented one with it, as it does below an empty label."""
+    project = _project(tmp_path)
+    items = "\n  1. the README rows\n  2. the gates"
+    _note(project, "2026-01-02-card-task.md", not_done=label + items)
+    assert _quoted(_card(_run(project)))[2:] == [
+        _QUOTE + label,
+        _QUOTE + "  1. the README rows",
+        _QUOTE + _NEXT,
+    ]
+
+
 def test_a_byte_order_mark_and_crlf_line_ends_change_nothing(tmp_path: Path) -> None:
     """A switch file and a note that each begin with a byte order mark, the note's first line its
     Written line and its lines ending in CRLF: the card is printed as for any note."""
@@ -933,6 +1046,68 @@ def test_the_main_worktree_is_read_from_the_two_pointer_files_alone(
     wt.mkdir()
     (wt / ".git").write_text(f"gitdir: {admin}\n", encoding="utf-8")
     _silent(_run(wt))
+
+
+def test_a_relative_gitdir_reached_through_a_symbolic_link_leads_to_the_real_main_worktree(
+    tmp_path: Path,
+) -> None:
+    """Review row 14: the project folder is a symbolic link to a linked worktree whose `.git` file
+    names its git folder by a relative path. Its `..` leaves the worktree's real folder, as it does
+    for git, so the real main worktree's note is shown, never that of a decoy project that stands
+    where the path leads when read as text."""
+    real = tmp_path / "real"
+    main = _project(real, "main")
+    note = _note(main, "2026-01-02-card-task.md")
+    admin = main / ".git" / "worktrees" / "linked"
+    admin.mkdir(parents=True)
+    (admin / "commondir").write_text("../..\n", encoding="utf-8")
+    (real / "linked").mkdir()
+    pointer = "gitdir: ../main/.git/worktrees/linked\n"
+    (real / "linked" / ".git").write_text(pointer, encoding="utf-8")
+    links = tmp_path / "links"
+    links.mkdir()
+    (links / "linked").symlink_to(real / "linked", target_is_directory=True)
+    decoy = _project(links, "main")
+    _note(decoy, "2026-01-03-card-task.md", status="**Status:** the decoy's", age=100)
+    lines = _card(_run(links / "linked"))
+    assert os.path.realpath(note) in lines[1], lines[:2]
+    assert "the decoy's" not in "\n".join(lines)
+
+
+def test_a_file_where_the_hand_off_folder_belongs_is_passed_over(
+    tmp_path: Path,
+) -> None:
+    """Review row 16: `.ai/handoffs` is a file, so it holds no note and the card goes on without
+    it: in a linked worktree the main worktree's note is shown, and in a project folder alone the
+    open review start is listed, with no note."""
+    main, linked = _worktrees(tmp_path)
+    main.joinpath(*_SWITCH).write_text(_ON, encoding="utf-8")
+    note = _note(main, "2026-01-02-card-task.md")
+    (linked / ".ai").mkdir()
+    (linked / ".ai" / "handoffs").write_text("not a folder\n", encoding="utf-8")
+    assert os.path.realpath(note) in _card(_run(linked))[1]
+
+    project = _project(tmp_path, "alone")
+    (project / ".ai" / "handoffs").write_text("not a folder\n", encoding="utf-8")
+    _record(project, "card-task", _BASE)
+    lines = _card(_run(project))
+    assert lines[1].startswith("- card-task") and lines[1].endswith(_NO_NOTE), lines
+
+
+def test_the_project_folder_is_searched_before_the_main_worktree(
+    tmp_path: Path,
+) -> None:
+    """Review rows 16 and 17: a linked worktree and its main worktree each hold a note this
+    session wrote, the main worktree's newer, and the linked worktree's is shown. A note there that
+    only lists the session does not win over the main worktree's note that the session wrote."""
+    main, linked = _worktrees(tmp_path)
+    main.joinpath(*_SWITCH).write_text(_ON, encoding="utf-8")
+    in_main = _note(main, "2026-01-05-card-task.md", age=500)
+    (linked / ".ai").mkdir()
+    in_linked = _note(linked, "2026-01-01-card-task.md")
+    assert os.path.realpath(in_linked) in _card(_run(linked))[1]
+    _note(linked, "2026-01-01-card-task.md", sessions=(_SESSION, _OTHER), writer=_OTHER)
+    assert os.path.realpath(in_main) in _card(_run(linked))[1]
 
 
 # Run as `python watch.py <script>`: loads the script as a module, then watches its `main()` with
