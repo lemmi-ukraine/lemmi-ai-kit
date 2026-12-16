@@ -1,89 +1,57 @@
-"""A maintainers' tool: resolve one conflicted, append-at-top, dated log by keeping both sides.
+"""A maintainers' tool: resolve one conflict in a dated log by keeping both sides, or refuse.
 
-`CHANGELOG.md`, `.ai/ai-changelog.md` and `.ai/improvement-hypotheses.md` each list entries
-under `## YYYY-MM-DD` headings, newest first, and every branch adds its entries at the top,
-so a merge or a restack conflicts there and the right answer is nearly always "keep both".
-Run it on ONE conflicted file, from inside the clone, while the merge is open:
+`CHANGELOG.md`, `.ai/ai-changelog.md` and `.ai/improvement-hypotheses.md` hold `### ` entries
+under `## YYYY-MM-DD` headings, newest first, and every branch adds its entries at the top, so
+merges and restacks conflict there. Run it on ONE conflicted file while the merge or rebase is
+open, then read the file and `git add` it:
 
     uv run python -B tests/resolve_logs_by_date.py <file>
 
-`-B` is not optional: this module imports `lemmi_ai_kit.programs`, which lives inside the
-core payload, and an import without it writes `.pyc` files into the tree `publish-check`
-measures. It lives in `tests/`, beside `check_staged.py` and `upstream_sync.py`, ships in no
-pack, and uses the standard library and `find_program` only. It is a resolver a person runs,
-not a git merge driver, and it touches no `.gitattributes`.
+`-B`, because importing `lemmi_ai_kit` otherwise writes `.pyc` files into the core payload that
+`publish-check` measures. It ships in no pack, and it is not a git merge driver.
 
-**It picks the rule by the shape of the conflict**, and refuses when the shape is neither.
-Of the file's two sides, "ours" is the one the first marker line opens (`<<<<<<<`), and its
-entries go first. In a merge of the layer below into this layer that is this layer; in a
-rebase git names the branch being rebased onto "ours", so there it is the layer below. The
-summary line names both marker labels.
+**The rule.** A date heading directly above the conflict belongs to both sides, so it is put on
+both. Each side is then a run of dated sections, and the two runs become one, newest first; under
+a date both sides hold, ours stand above theirs. "Ours" is git's: the branch you are on in a
+merge, but the branch you rebase onto in a rebase, so there the layer below comes first.
 
-* **Same date.** The hunk sits directly under a `## YYYY-MM-DD` heading and a blank line,
-  and each side starts with a `### ` entry: both sides added entries under one date, and
-  git kept the shared heading above the hunk. The result is ours, a blank line, then theirs.
-  Its result is also proven against the three index stages: every non-blank line of the
-  whole file is held as often as ours and theirs hold it, less the base, and a date heading
-  once. That is what stops it keeping both versions of an entry one side changed in place.
-* **By date.** Each side is a run of dated sections (it starts with a date heading, blank
-  lines aside). The result lists every date once, newest first; under a date both sides hold,
-  ours come first and then theirs, under one heading. This rule reads no index stage.
+**The proof.** Nothing is written unless the whole result agrees with the three versions in
+git's index: each date of ours and theirs, less one that a side removed, has one heading, newest
+first, and every other line that is not blank stands under its date as often as in ours plus
+theirs less the base. So an entry that a side edited, renamed, deleted or dated anew inside the
+conflict is refused, and so is a line that both sides added and git kept once. An entry that both
+sides added, with both copies inside the conflict, stays twice. Blank lines are not counted.
 
-**It refuses, and leaves the file byte-identical, unless** the file is UTF-8 text with one
-kind of line ending, holds exactly one conflict hunk, and the hunk has one of the two shapes;
-each side's dates are unique and descend; the result holds every non-blank line of both
-sides exactly as often as before, less one heading per shared date (`check_lines`); and the
-whole file's date headings are unique and descend. A refusal prints
-`REFUSE <code>: <path>: <why>` on stderr and exits 1; the codes are the values of `Reason`.
-Exit 0 means resolved and written; 2 means the call was wrong or the file could not be read
-or written.
+**Exit status.** 0: resolved and written. 1: refused, the file is byte-identical, and stderr
+says `REFUSE <code>: <path>: <why>`; the codes are the values of `Reason`. 2: a wrong call, or a
+file that could not be read or written.
 
-**What it keeps and what it does not prove.** Blank lines are neither counted nor proven. The
-same-date rule needs the index stages, so outside a merge, or with no git, it refuses
-(`no-stages`); the by-date rule runs anywhere, and proves its result against the two sides
-alone. It keeps both sides and removes nothing, so an entry both sides hold stays twice.
-Pre-existing disorder elsewhere in the file (a date out of place outside the hunk) refuses
-too, since the whole file's dates are checked. The stage proof counts a line that both sides
-added identically, and that git then kept once outside the hunk, once for each side, so
-such a file refuses (`stages-disagree`) and a person resolves it; date headings and blank
-lines are exempt, which covers the heading both sides put above the hunk.
-
-**Limits, stated because each was met or thought of.** Marker lines are the git default: seven
-characters, `conflict-marker-size` not read, and a line that looks like one (`=======` under
-an entry's title, a quoted `>>>>>>> `) at the start of a line anywhere in the file makes the
-count of hunks wrong, so the tool refuses instead of guessing. A diff3 or zdiff3 conflict (it
-has a `|||||||` base part) is refused: the base part is a third version the rules do not
-read, and diff3 leaves in each side what the sides share, so the shapes above no longer hold;
-make the conflict again in the default style. A file with CRLF line
-endings is read and written back with CRLF; a file with both kinds is refused; a missing
-final newline is kept. A heading with text after the date is not a date heading, and a
-`## YYYY-MM-DD` line inside a code fence (a line starting with three backticks or tildes opens
-and closes one) is not a heading either, so a quoted example never starts a section.
+Conflict markers are git's default seven characters. CRLF and a missing last newline are kept.
 """
 
 import re
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass, replace
 from enum import Enum
+from itertools import pairwise
 from pathlib import Path
 
 from lemmi_ai_kit.programs import find_program
 
-DATE_HEADING = re.compile(r"^## (\d{4}-\d{2}-\d{2})[ \t]*$")
-ENTRY_PREFIX = "### "
+DATE_HEADING = re.compile(r"## (\d{4}-\d{2}-\d{2})[ \t]*")
+SECTION_HEADING = re.compile(r" {0,3}#{1,2}(?:[ \t]|$)")
+ENTRY = "### "
+# An opening code fence, also as the first thing in a list item. A backtick later in the line
+# makes it inline code.
+FENCE = re.compile(r"\s*(?:(?:[-*+]|\d+[.)])\s+)*(`{3,}(?=[^`]*$)|~{3,})")
 BARE_LF = re.compile(r"(?<!\r)\n")
-FENCES = ("```", "~~~")
 
-START = "<<<<<<<"
-BASE = "|||||||"
-SEPARATOR = "======="
-END = ">>>>>>>"
+START, BASE, SEPARATOR, END = "<<<<<<<", "|||||||", "=======", ">>>>>>>"
 
 GIT_TIMEOUT_SECONDS = 60.0
-SHOWN_LINES = 3
 SHOWN_WIDTH = 80
 
 
@@ -97,8 +65,6 @@ class Reason(Enum):
     MIXED_LINE_ENDINGS = "mixed-line-endings"
     NO_SHAPE = "no-shape"
     DATES_NOT_DESCENDING = "dates-not-descending"
-    DATE_TWICE = "date-twice"
-    DATES_OUT_OF_ORDER = "dates-out-of-order"
     LINES_LOST = "lines-lost"
     NO_STAGES = "no-stages"
     STAGES_DISAGREE = "stages-disagree"
@@ -114,6 +80,8 @@ class Refusal(Exception):
 
 @dataclass(frozen=True)
 class Hunk:
+    """The conflict, with the lines above it (`head`) and below it (`tail`)."""
+
     head: list[str]
     ours: list[str]
     theirs: list[str]
@@ -122,72 +90,21 @@ class Hunk:
     theirs_label: str
 
 
-@dataclass(frozen=True)
-class Stages:
-    """The three versions of the file in the index, as lines."""
-
-    base: list[str]
-    ours: list[str]
-    theirs: list[str]
-
-
-@dataclass(frozen=True)
-class Outcome:
-    lines: list[str]
-    summary: str
-
-
-def is_marker(line: str, marker: str) -> bool:
-    if marker == SEPARATOR:
-        return line == SEPARATOR
-    return line == marker or line.startswith(f"{marker} ")
-
-
 def non_blank(lines: Iterable[str]) -> list[str]:
     return [line for line in lines if line.strip()]
 
 
-def shown(lines: Iterable[str]) -> str:
-    return "; ".join(repr(line[:SHOWN_WIDTH]) for line in list(lines)[:SHOWN_LINES])
-
-
-def date_of(line: str) -> str | None:
-    found = DATE_HEADING.match(line)
-    return found.group(1) if found else None
-
-
-def heading_dates(lines: Sequence[str]) -> list[tuple[int, str]]:
-    """The index and date of every date heading that is not inside a code fence: a log
-    entry may quote a heading in a fenced example, and that line starts no section."""
-    found: list[tuple[int, str]] = []
-    fenced = False
-    for index, line in enumerate(lines):
-        if line.lstrip().startswith(FENCES):
-            fenced = not fenced
-        elif not fenced:
-            date = date_of(line)
-            if date is not None:
-                found.append((index, date))
-    return found
-
-
-def dates_in(lines: Sequence[str]) -> list[str]:
-    return [date for _, date in heading_dates(lines)]
-
-
-def trim_blank_tail(lines: Sequence[str]) -> list[str]:
-    kept = list(lines)
-    while kept and not kept[-1].strip():
-        kept.pop()
-    return kept
+def first_text(lines: Iterable[str]) -> str:
+    return next(iter(non_blank(lines)), "")
 
 
 def find_hunk(lines: Sequence[str]) -> Hunk:
-    """The one conflict hunk of the file, split into the lines before it, its two sides and
-    the lines after it."""
-
     def at(marker: str) -> list[int]:
-        return [index for index, line in enumerate(lines) if is_marker(line, marker)]
+        return [
+            index
+            for index, line in enumerate(lines)
+            if line == marker or (marker != SEPARATOR and line.startswith(f"{marker} "))
+        ]
 
     starts, bases, separators, ends = at(START), at(BASE), at(SEPARATOR), at(END)
     if not (starts or bases or separators or ends):
@@ -195,8 +112,8 @@ def find_hunk(lines: Sequence[str]) -> Hunk:
     if bases:
         raise Refusal(
             Reason.DIFF3_STYLE,
-            "a diff3-style conflict has a base part; make the conflict again in the "
-            "default style",
+            "the conflict has a base part; make it again with `git checkout "
+            "--conflict=merge -- <file>`",
         )
     if not (
         len(starts) == len(separators) == len(ends) == 1
@@ -204,8 +121,8 @@ def find_hunk(lines: Sequence[str]) -> Hunk:
     ):
         raise Refusal(
             Reason.NOT_ONE_HUNK,
-            f"expected one conflict hunk, found {len(starts)} start, "
-            f"{len(separators)} separator and {len(ends)} end marker lines",
+            f"expected one conflict, found {len(starts)} start, {len(separators)} "
+            f"separator and {len(ends)} end marker lines",
         )
     start, separator, end = starts[0], separators[0], ends[0]
     return Hunk(
@@ -218,72 +135,107 @@ def find_hunk(lines: Sequence[str]) -> Hunk:
     )
 
 
-def under_a_date(head: Sequence[str]) -> bool:
-    """Whether the lines before the hunk end with a date heading and a blank line."""
-    return (
-        len(head) >= 2
-        and not head[-1].strip()
-        and DATE_HEADING.match(head[-2]) is not None
-    )
-
-
-def starts_with_entry(block: Sequence[str]) -> bool:
-    return bool(block) and block[0].startswith(ENTRY_PREFIX)
-
-
-def starts_with_date(block: Sequence[str]) -> bool:
-    """Whether the first line of the block that is not blank is a date heading."""
-    for line in block:
-        if line.strip():
-            return DATE_HEADING.match(line) is not None
-    return False
-
-
-def require_descending(block: Sequence[str], side: str) -> None:
-    dates = dates_in(block)
-    if len(set(dates)) != len(dates) or dates != sorted(dates, reverse=True):
+def unfenced(lines: Sequence[str]) -> list[tuple[int, str]]:
+    """The lines outside code fences, each with its index."""
+    found: list[tuple[int, str]] = []
+    fence = ""
+    for index, line in enumerate(lines):
+        text = line.strip()
+        if fence:
+            # Only a run of the opening character, at least as long and alone, closes it.
+            if text.startswith(fence) and not text.strip(fence[0]):
+                fence = ""
+        elif opening := FENCE.match(line):
+            fence = opening.group(1)
+        else:
+            found.append((index, line))
+    if fence:
         raise Refusal(
-            Reason.DATES_NOT_DESCENDING,
-            f"the dates of {side} are not unique and newest first: {dates}",
+            Reason.NO_SHAPE, "the conflict cuts a code fence, or a code fence is open"
         )
-
-
-def sections(block: Sequence[str]) -> dict[str, list[str]]:
-    """The dated sections of a block that starts with a date heading, each as its heading
-    line and the lines up to the next heading."""
-    found: dict[str, list[str]] = {}
-    current: list[str] | None = None
-    heading_at = dict(heading_dates(block))
-    for index, line in enumerate(block):
-        if index in heading_at:
-            current = [line]
-            found[heading_at[index]] = current
-        elif current is not None:
-            current.append(line)
     return found
 
 
+def date_headings(lines: Sequence[str]) -> dict[int, str]:
+    """The date of each date heading, by the index of its line."""
+    return {
+        index: found.group(1)
+        for index, line in unfenced(lines)
+        if (found := DATE_HEADING.fullmatch(line))
+    }
+
+
+def sections(lines: Sequence[str]) -> dict[str, list[str]]:
+    """The lines of each date, its heading line first; under "", those above the first date."""
+    headings = date_headings(lines)
+    date = ""
+    found: dict[str, list[str]] = {date: []}
+    for index, line in enumerate(lines):
+        date = headings.get(index, date)
+        found.setdefault(date, []).append(line)
+    return found
+
+
+def share_heading_above(hunk: Hunk) -> Hunk:
+    """The hunk with the date heading that is the last text above it moved into both sides."""
+    start = max(date_headings(hunk.head), default=len(hunk.head))
+    above = hunk.head[start:]
+    if not above or non_blank(above[1:]):
+        return hunk
+    return replace(
+        hunk,
+        head=hunk.head[:start],
+        ours=[*above, *hunk.ours],
+        theirs=[*above, *hunk.theirs],
+    )
+
+
+def check_dates(lines: Sequence[str], what: str) -> None:
+    for above, below in pairwise(date_headings(lines).values()):
+        if above <= below:
+            raise Refusal(
+                Reason.DATES_NOT_DESCENDING,
+                f"each date once, newest first, but in {what} {below} follows {above}",
+            )
+
+
+def check_side(side: Sequence[str], name: str) -> None:
+    """The side is a run of dated sections, with no other heading of level 1 or 2 in it."""
+    if not DATE_HEADING.fullmatch(first_text(side)):
+        raise Refusal(Reason.NO_SHAPE, f"{name} are empty or do not start at a date")
+    for _, line in unfenced(side):
+        if SECTION_HEADING.match(line) and not DATE_HEADING.fullmatch(line):
+            raise Refusal(
+                Reason.NO_SHAPE, f"{name} hold a heading that is no date: {line!r}"
+            )
+    check_dates(side, name)
+
+
 def merge_by_date(hunk: Hunk) -> tuple[list[str], list[str]]:
-    """Every date of both sides once, newest first, ours above theirs under a shared date.
-    Returns the merged lines and the heading line of theirs dropped for each shared date."""
-    mine, below = sections(hunk.ours), sections(hunk.theirs)
+    """Both sides as one run of dated sections, and the heading line of theirs left out for
+    each date both sides hold."""
+    ours, theirs = sections(hunk.ours), sections(hunk.theirs)
     merged: list[str] = []
     dropped: list[str] = []
-    for date in sorted(mine.keys() | below.keys(), reverse=True):
-        if date in mine and date in below:
-            lower = below[date]
-            section = trim_blank_tail(mine[date])
-            if lower[1:2] != [""]:
-                section.append("")
-            section += lower[1:]
-            dropped.append(lower[0])
-        else:
-            section = mine.get(date) or below[date]
-        # A side's last blank line is often the one both sides share, which git leaves
-        # below the hunk, so a section may end on text with another section next.
-        if merged and merged[-1].strip():
-            merged.append("")
-        merged += section
+    for date in sorted((ours.keys() | theirs.keys()) - {""}, reverse=True):
+        parts = [side[date] for side in (ours, theirs) if date in side]
+        if len(parts) == 2:
+            for part in parts:
+                if not first_text(part[1:]).startswith(ENTRY):
+                    raise Refusal(
+                        Reason.NO_SHAPE,
+                        f"both sides hold {date}, and one has no entry or other text first",
+                    )
+            upper, (heading, *lower) = parts
+            while not upper[-1].strip():
+                upper.pop()
+            parts = [upper, lower]
+            dropped.append(heading)
+        for part in parts:
+            above = merged or hunk.head
+            if above and above[-1].strip() and part[0].strip():
+                merged.append("")
+            merged += part
     return merged, dropped
 
 
@@ -293,142 +245,95 @@ def check_lines(
     theirs: Sequence[str],
     dropped: Sequence[str],
 ) -> None:
-    """The merged lines hold every non-blank line of both blocks as often as the blocks do,
-    less the one heading line `dropped` names for each date both blocks hold."""
-    want = Counter(non_blank(ours)) + Counter(non_blank(theirs))
+    """The merged lines hold every line of both sides that is not blank as often as the sides
+    do, less the heading lines in `dropped`."""
+    want = Counter(non_blank([*ours, *theirs]))
     want.subtract(non_blank(dropped))
     got = Counter(non_blank(merged))
-    if got != want:
-        wrong = sorted(((got - want) + (want - got)).elements())
-        raise Refusal(
-            Reason.LINES_LOST,
-            f"the merged lines are not both sides' lines, each as often as before: "
-            f"{shown(wrong)}",
-        )
-
-
-def check_dates(result: Sequence[str]) -> None:
-    dates = dates_in(result)
-    repeated = sorted({date for date in dates if dates.count(date) > 1})
-    if repeated:
-        raise Refusal(
-            Reason.DATE_TWICE, f"the date heading appears twice in the file: {repeated}"
-        )
-    if dates != sorted(dates, reverse=True):
-        raise Refusal(
-            Reason.DATES_OUT_OF_ORDER,
-            f"the date headings of the file would not be newest first: {dates[:6]}",
-        )
-
-
-def check_stages(result: Sequence[str], stages: Stages) -> None:
-    """Every non-blank line of the whole result is held as often as ours and theirs hold it
-    in the index, less the base; a date heading is held once if either side holds it."""
-    base, mine, below, got = (
-        Counter(non_blank(lines))
-        for lines in (stages.base, stages.ours, stages.theirs, result)
-    )
-    for line in sorted(set(base) | set(mine) | set(below) | set(got)):
-        if DATE_HEADING.match(line):
-            want = 1 if mine[line] or below[line] else 0
-        else:
-            want = mine[line] + below[line] - base[line]
-        if got[line] != want:
+    for line in {*got, *want}:
+        if got[line] != want[line]:
             raise Refusal(
-                Reason.STAGES_DISAGREE,
-                f"a line is held {got[line]} times, the index stages say {want}: "
-                f"{shown([line])}",
+                Reason.LINES_LOST,
+                f"{got[line]} and not {want[line]} of {line[:SHOWN_WIDTH]!r}",
             )
 
 
-def run_git(
-    arguments: Sequence[str], folder: Path
-) -> subprocess.CompletedProcess[bytes]:
-    try:
-        return subprocess.run(
-            [find_program("git"), *arguments],
-            cwd=folder,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            check=False,
-            timeout=GIT_TIMEOUT_SECONDS,
-        )
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise Refusal(Reason.NO_STAGES, f"git could not run: {error}") from error
-
-
-def read_stages(path: Path) -> Stages:
-    """The base, ours and theirs versions of `path` from the index of the merge in progress.
-    git runs in the file's own folder and names each stage `:N:./<name>`, which it reads
-    relative to that folder, so a file in any folder of the clone, called by any path, works."""
-    folder = path.parent
-    listed = run_git(
-        ["--literal-pathspecs", "ls-files", "--unmerged", "-z", "--", path.name], folder
-    )
-    if listed.returncode != 0:
-        raise Refusal(Reason.NO_STAGES, "the file is not inside a git work tree")
-    present = {
-        int(record.partition(b"\t")[0].split()[-1])
-        for record in listed.stdout.split(b"\0")
-        if record
-    }
-    if not {2, 3} <= present:
+def check_stages(result: Sequence[str], stages: Sequence[Sequence[str]]) -> None:
+    """The proof of the module docstring, less the order of the dates. `stages` are the base,
+    ours and theirs."""
+    base, ours, theirs, got = (sections(lines) for lines in (*stages, result))
+    removed = base.keys() - (ours.keys() & theirs.keys())
+    wrong = got.keys() ^ ((ours.keys() | theirs.keys()) - removed)
+    if wrong:
         raise Refusal(
-            Reason.NO_STAGES,
-            "the index holds no ours and theirs versions of this file: no merge is "
-            "open on it",
+            Reason.STAGES_DISAGREE,
+            f"a side removed, or no side holds, or the result lacks: {sorted(wrong)}",
         )
 
-    def stage(number: int) -> list[str]:
-        if number not in present:
-            return []
-        done = run_git(["cat-file", "blob", f":{number}:./{path.name}"], folder)
-        if done.returncode != 0:
-            raise Refusal(Reason.NO_STAGES, f"index stage {number} could not be read")
-        try:
-            text = done.stdout.decode("utf-8")
-        except UnicodeDecodeError as error:
+    def dated(parts: dict[str, list[str]]) -> Counter[tuple[str, str]]:
+        return Counter(
+            (date, line)
+            for date, part in parts.items()
+            for line in non_blank(part[1:] if date else part)
+        )
+
+    in_base, in_ours, in_theirs, held = map(dated, (base, ours, theirs, got))
+    for key in sorted({*in_base, *in_ours, *in_theirs, *held}):
+        if held[key] != in_ours[key] + in_theirs[key] - in_base[key]:
             raise Refusal(
-                Reason.NO_STAGES, f"index stage {number} is not UTF-8 text"
+                Reason.STAGES_DISAGREE,
+                f"under {key[0] or 'no date'} the result would hold {held[key]}, where "
+                f"ours hold {in_ours[key]}, theirs {in_theirs[key]} and the base "
+                f"{in_base[key]}, of {key[1][:SHOWN_WIDTH]!r}",
+            )
+
+
+def read_stages(path: Path) -> list[list[str]]:
+    """The base, ours and theirs of `path` in the index, as lines; a log that is new on both
+    sides has an empty base. git runs in the file's folder."""
+
+    def git(*arguments: str) -> bytes:
+        try:
+            return subprocess.run(
+                [find_program("git"), "--literal-pathspecs", *arguments],
+                cwd=path.parent,
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                check=True,
+                timeout=GIT_TIMEOUT_SECONDS,
+            ).stdout
+        except (OSError, subprocess.SubprocessError) as error:
+            raise Refusal(
+                Reason.NO_STAGES, f"git could not read the index stages: {error}"
             ) from error
-        return text.replace("\r\n", "\n").split("\n")
 
-    return Stages(base=stage(1), ours=stage(2), theirs=stage(3))
-
-
-def resolve(lines: Sequence[str], stages: Callable[[], Stages]) -> Outcome:
-    hunk = find_hunk(lines)
-    same_date = (
-        under_a_date(hunk.head)
-        and starts_with_entry(hunk.ours)
-        and starts_with_entry(hunk.theirs)
-    )
-    by_date = starts_with_date(hunk.ours) and starts_with_date(hunk.theirs)
-    if not (same_date or by_date):
+    found: dict[bytes, list[str]] = {}
+    listed = git("ls-files", "--unmerged", "-z", "--", path.name)
+    for record in listed.split(b"\0")[:-1]:
+        _mode, blob, stage = record.partition(b"\t")[0].split()
+        # What is not UTF-8 becomes U+FFFD, which matches no line of the file.
+        text = git("cat-file", "blob", blob.decode()).decode(errors="replace")
+        found[stage] = text.replace("\r\n", "\n").split("\n")
+    if not {b"2", b"3"} <= found.keys():
         raise Refusal(
-            Reason.NO_SHAPE,
-            "the hunk is neither two sides of entries under one date heading nor two "
-            "runs of dated sections",
+            Reason.NO_STAGES, "no merge is open on this file: the index lacks a side"
         )
-    require_descending(hunk.ours, "ours")
-    require_descending(hunk.theirs, "theirs")
-    dropped: list[str] = []
-    if same_date:
-        merged = [*trim_blank_tail(hunk.ours), "", *hunk.theirs]
-        rule = "same date"
-    else:
-        merged, dropped = merge_by_date(hunk)
-        rule = f"by date, {len(dropped)} shared date(s)"
+    return [found.get(b"1", []), found[b"2"], found[b"3"]]
+
+
+def resolve(lines: Sequence[str], path: Path) -> tuple[list[str], str]:
+    """The resolved lines, and what the summary says of them."""
+    hunk = share_heading_above(find_hunk(lines))
+    check_side(hunk.ours, "ours")
+    check_side(hunk.theirs, "theirs")
+    merged, dropped = merge_by_date(hunk)
     check_lines(merged, hunk.ours, hunk.theirs, dropped)
     result = [*hunk.head, *merged, *hunk.tail]
-    check_dates(result)
-    if same_date:
-        check_stages(result, stages())
-    return Outcome(
-        result,
-        f"{rule}: ours ({hunk.ours_label or 'no label'}) above theirs "
-        f"({hunk.theirs_label or 'no label'}), every line of both sides kept, a shared "
-        "date heading once",
+    check_dates(result, "the file")
+    check_stages(result, read_stages(path))
+    return result, (
+        f"merged by date, ours ({hunk.ours_label}) above theirs ({hunk.theirs_label}), "
+        f"{len(dropped)} shared date(s)"
     )
 
 
@@ -440,13 +345,13 @@ def decode(data: bytes) -> tuple[str, str]:
         raise Refusal(
             Reason.NOT_TEXT, f"the file is not UTF-8 text: {error}"
         ) from error
-    if "\r\n" in text and BARE_LF.search(text):
+    if "\r\n" not in text:
+        return text, "\n"
+    if BARE_LF.search(text):
         raise Refusal(
             Reason.MIXED_LINE_ENDINGS, "the file has both CRLF and LF line endings"
         )
-    if "\r\n" in text:
-        return text.replace("\r\n", "\n"), "\r\n"
-    return text, "\n"
+    return text.replace("\r\n", "\n"), "\r\n"
 
 
 def say(message: str, *, error: bool = False) -> None:
@@ -470,17 +375,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 2
     try:
         text, line_ending = decode(data)
-        outcome = resolve(text.split("\n"), lambda: read_stages(path))
+        result, summary = resolve(text.split("\n"), path)
     except Refusal as refusal:
         say(f"REFUSE {refusal.reason.value}: {path}: {refusal}", error=True)
         return 1
-    resolved = "\n".join(outcome.lines).replace("\n", line_ending)
     try:
-        path.write_bytes(resolved.encode("utf-8"))
+        path.write_bytes(line_ending.join(result).encode("utf-8"))
     except OSError as error:
-        say(f"cannot write {path}: {error}", error=True)
+        say(
+            f"cannot write {path}: {error}. It may be empty or cut now; "
+            f"`git checkout -m -- {path}` brings the conflict back",
+            error=True,
+        )
         return 2
-    say(f"resolved {path}: {outcome.summary}")
+    say(f"resolved {path}: {summary}")
     return 0
 
 
