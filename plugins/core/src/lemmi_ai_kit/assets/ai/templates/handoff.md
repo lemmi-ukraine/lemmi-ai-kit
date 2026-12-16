@@ -38,6 +38,24 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
   value it expects: a base that moved is a re-plan of the build and the push order before any patch work.
 - A session that has already started its successor writes Continue as `Running: <session name> (<id>); open it with
   claude attach <id>; do not paste this note into a new session`, so the same prompt never starts two sessions.
+- A hand-off that a new session is to take up names its successor stub in Continue: the file that this new session creates first, so
+  that only one session can take the task. Write the path in full: `{YYYY-MM-DD}-{slug}--{part}.md` in the folder of this note,
+  with today's date and a `{part}` that no note of the task has today. Leave the file for the new session to create.
+- CLAIM, for the session that receives a note with a successor stub: before any precondition, create that file with the command
+  under STUB FORM at the end of this template. It is your first write. It records your session's name, its id and the time it
+  started, and it fails when the file is there already, so of two sessions that start from one note, one gets the file and the
+  other an error. The lint then lists your own stub: that line is expected; any other later or same-day note is the one to read
+  before you go on. When you hand over, write your own note in the same file.
+- RECLAIM, when that file is there already and you did not write it: another session has taken the task. Read the file. Its holders
+  are the session on its `Running:` line and every session on a `reclaimed by` line.
+  - Stop, change nothing and report when any of these is true: a holder is in your host's list of live sessions (in Claude Code,
+    `claude agents --json`); you cannot read that list; a file of the task, this one included, changed in the last 30 minutes
+    (`find <paths> -type f -mmin -30` prints it; 30 is a starting value, uncalibrated); the file holds more than the stub, because
+    its holder has written its own note there, and that note is the one to follow now.
+  - Otherwise its holders are gone, and you may take the task. Add one line to the file with
+    `printf '\nreclaimed by %s at %s\n' '<session name> (<your id>)' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> '<stub path>'`
+    and read the file again. The task is yours only if your line is the first `reclaimed by` line after those you found before. If
+    another session's line came in ahead of yours, that session has the task: stop and report.
 - Status is one of `in-progress`, `blocked` or `ready-for-review`, then text after a dash. A note nobody has started reads
   `in-progress - not started`; work stays `ready-for-review` until the reader has run Verification, never "done".
 - Check it before you hand over: run the support CLI's hand-off lint (`lint handoffs <this file>`) on this one file -> LINT PASSED;
@@ -81,6 +99,7 @@ Safe to close: no - <reason>
 
 ## Continue
 Paste into a NEW session opened in `<folder>`: `Read <absolute path of this file> and follow it.`
+Successor stub: `.ai/handoffs/<YYYY-MM-DD>-<slug>--<part>.md`. The new session creates it before any precondition, as CLAIM in `.ai/templates/handoff.md` says. If it is there already, another session has taken the task: do what RECLAIM there says.
 Next step: <one sentence>. Stop at <where the receiver stops and reports, by reference to the one file that holds that rule>.
 
 ## Orchestrator summary
@@ -94,4 +113,48 @@ OPTIONAL SECTIONS (copy the ones you need above this comment)
 
 ## Files changed
 - `<path>` <time> <what changed>
+-->
+
+<!--
+STUB FORM (the command that CLAIM, in the first comment, tells the receiving session to run; a finished note leaves it out)
+- Fill in every `<...>`. `<stub path>` is the path Continue names, in the folder of the note you received: write it absolute when your
+  session is opened anywhere but in that project's root, in a worktree too. `<session name>` is the name your host lists this
+  session under, or a short one you choose, without a quotation mark. The branch and the commit are those of the note you received.
+- Run the whole command in zsh, bash or another POSIX shell. On Windows run it in Git Bash: PowerShell does not read it.
+- An error which says that the file exists, or that it cannot be overwritten, means the task is taken: go to RECLAIM. After any
+  other error you have claimed nothing: correct the cause and run the command again.
+- Never create the stub with a file-writing tool: it can replace the stub of another session without an error.
+
+( set -C; cat > '<stub path>' ) <<'STUB'
+<line 1 of this template>
+# Hand-off: <slug>
+
+Task: <slug>
+Sessions: <ids on the note's Sessions line>, <your id>
+Written: <local YYYY-MM-DD HH:MM> by <your id>
+Lessons: not run - not started
+Delegation: none, because not started
+Safe to close: no - not started
+
+## Scope
+- The scope of the note I received: `<path of the note you received>`
+
+## Durable anchors
+- Branch and commit: `<branch>` at `<commit>`
+
+## Preconditions
+- `git rev-parse --abbrev-ref HEAD` -> `<branch>`
+
+## Verification
+- `lint handoffs <stub path>` -> LINT PASSED
+
+## Status
+**Status:** in-progress - not started
+
+## Continue
+Running: <session name> (<your id>), started <UTC YYYY-MM-DD HH:MM> UTC (`date -u`); do not paste this note into a new session.
+
+## Orchestrator summary
+Not started: this file holds the task for the session that Continue names.
+STUB
 -->

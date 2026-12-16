@@ -15,7 +15,7 @@ freely as long as it stays out of it. The class is a list of the spellings a reg
 would most plausibly print, not a proof that no other spelling exists, so a new one is
 added with a planted line. The ignored-files remedy is outside this scope, since `git
 clean -X` removes only what git already ignores. So is the closing `PUBLISH BLOCKED ...`
-line: `cli.py` prints it after the blocks, it is not read here, and another layer owns it.
+line, which `cli.py` prints after the blocks: it is not read here.
 
 The two remedy tests build a real git repository and run the real command through the
 entry point, and neither fakes nor patches anything. The planted-line tests show that the
