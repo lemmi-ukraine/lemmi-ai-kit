@@ -31,10 +31,11 @@ ADOPTED_ON = date(2026, 12, 16)
 _CHANGELOG = Path(__file__).resolve().parents[1] / "CHANGELOG.md"
 _FIELD_NAME = "Adopter action"
 
-# A heading may be indented up to three spaces, and a tab may follow its hashes, as in Markdown.
-_DATE_HEADING_RE = re.compile(r"^ {0,3}##[ \t]+(\d{4}-\d{2}-\d{2})\s*$")
-_SECTION_HEADING_RE = re.compile(r"^ {0,3}##[ \t]+")
-_ENTRY_HEADING_RE = re.compile(r"^ {0,3}###[ \t]+(?P<title>.*)$")
+# A heading may be indented up to three spaces, a tab may follow its hashes, it may be empty
+# (hashes alone), and a date heading may close with hashes, as in Markdown.
+_DATE_HEADING_RE = re.compile(r"^ {0,3}##[ \t]+(\d{4}-\d{2}-\d{2})(?:[ \t]+#+)?[ \t]*$")
+_SECTION_HEADING_RE = re.compile(r"^ {0,3}##(?:[ \t]|$)")
+_ENTRY_HEADING_RE = re.compile(r"^ {0,3}###(?:[ \t]+|$)(?P<title>.*)$")
 _FIELD_RE = re.compile(r"^- \*\*" + _FIELD_NAME + r":\*\*(?P<value>.*)$")
 _FENCE_RE = re.compile(r"^ {0,3}(?P<mark>`{3,}|~{3,})(?P<info>.*)$")
 _PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
@@ -79,6 +80,15 @@ def _parse_day(text: str) -> date | None:
         return None
 
 
+def _opens(line: str) -> str | None:
+    """The fence mark a line opens, or None. A backtick fence's info string holds no backtick,
+    so a line that starts with an inline code span (```` ```x``` ````) opens nothing."""
+    found = _FENCE_RE.match(line)
+    if found is None or (found["mark"][0] == "`" and "`" in found["info"]):
+        return None
+    return found["mark"]
+
+
 def _closes(fence: str, line: str) -> bool:
     found = _FENCE_RE.match(line)
     return (
@@ -104,9 +114,9 @@ def scan(text: str) -> _Scan:
             elif not dated_yet:
                 result.header_fenced.append(line)
             continue
-        opened = _FENCE_RE.match(line)
+        opened = _opens(line)
         if opened is not None:
-            fence, fence_line = opened["mark"], number
+            fence, fence_line = opened, number
             continue
         dated = _DATE_HEADING_RE.match(line)
         if dated is not None:
@@ -412,6 +422,109 @@ def test_a_date_heading_indented_up_to_three_spaces_or_with_a_tab_dates_its_entr
     assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
 
 
+@pytest.mark.parametrize(
+    "bare", ["###", "###   "], ids=["hashes-only", "hashes-and-spaces"]
+)
+def test_a_bare_entry_heading_is_an_entry_that_takes_the_field_after_it(
+    tmp_path: Path, bare: str
+) -> None:
+    title = "The entry with no field of its own"
+    text = _HEADER + _section(
+        "2031-02-03", _entry(title) + f"\n{bare}\n- **Adopter action:** none\n"
+    )
+
+    report = _check(tmp_path, text, date(2031, 2, 3))
+
+    heading = f"INFRA-MODIFIED: {title}"
+    assert (report.seen, report.judged) == (2, 2)
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+    assert "has no" in report.findings[0].problem
+
+
+def test_a_bare_entry_heading_with_no_field_is_judged_like_any_other_entry(
+    tmp_path: Path,
+) -> None:
+    good = _entry("The good one", "- **Adopter action:** none")
+    text = _HEADER + _section("2031-02-04", good + "\n###\n- **What:** x\n")
+
+    report = _check(tmp_path, text, date(2031, 2, 4))
+
+    assert (report.seen, report.judged) == (2, 2)
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert report.findings[0].line == _line_of(text, "###")
+    assert "has no" in report.findings[0].problem
+
+
+@pytest.mark.parametrize(
+    "bare", ["##", "##  "], ids=["hashes-only", "hashes-and-spaces"]
+)
+def test_an_entry_after_a_bare_section_heading_is_undated(
+    tmp_path: Path, bare: str
+) -> None:
+    title = "The entry after the bare heading"
+    text = (
+        _HEADER
+        + _section("2020-01-01", _entry("Old", "- **Adopter action:** none"))
+        + f"\n{bare}\n\n"
+        + _entry(title, "- **Adopter action:** none")
+    )
+
+    report = _check(tmp_path, text, date(2031, 2, 5))
+
+    heading = f"INFRA-MODIFIED: {title}"
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+    assert "under no" in report.findings[0].problem
+
+
+@pytest.mark.parametrize(
+    "date_heading",
+    ["## 2031-01-10 ##", "## 2031-01-10 #", "## 2031-01-10   ##  "],
+    ids=["closing-hashes", "one-closing-hash", "padded-closing-hashes"],
+)
+def test_a_date_heading_with_closing_hashes_is_a_date(
+    tmp_path: Path, date_heading: str
+) -> None:
+    title = "The entry under a closed date heading"
+    text = _HEADER + f"{date_heading}\n\n" + _entry(title)
+
+    report = _check(tmp_path, text, date(2031, 1, 10))
+
+    heading = f"INFRA-MODIFIED: {title}"
+    assert (report.seen, report.judged) == (1, 1)
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+    assert "has no" in report.findings[0].problem
+
+
+@pytest.mark.parametrize(
+    "span_line",
+    ["```x``` is an inline code span, not a fence", "  ```x``` and some more text"],
+    ids=["at-column-0", "indented"],
+)
+def test_a_line_that_opens_with_an_inline_code_span_does_not_open_a_fence(
+    tmp_path: Path, span_line: str
+) -> None:
+    title = "The entry with no field after the span"
+    text = _HEADER + _section(
+        "2031-02-06",
+        _entry("The first", "- **Adopter action:** none", span_line),
+        _entry(title),
+        _entry(
+            "The last", "- **Adopter action:** none", "```markdown", "example", "```"
+        ),
+    )
+
+    report = _check(tmp_path, text, date(2031, 2, 6))
+
+    heading = f"INFRA-MODIFIED: {title}"
+    assert report.seen == 3 == _count_entry_headings_outside_fences(text)
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+    assert "has no" in report.findings[0].problem
+
+
 # --- A changelog the check cannot read fails instead of passing ---------------------------
 
 
@@ -476,8 +589,12 @@ def test_a_code_fence_that_never_closes_fails_naming_where_it_opened(
 
 def _count_entry_headings_outside_fences(text: str) -> int:
     """A second instrument for the scan surface: strip each fenced block, then count headings."""
-    unfenced = re.sub(r"(?ms)^ {0,3}(`{3,}|~{3,})[^\n]*\n.*?^ {0,3}\1[ \t]*$", "", text)
-    return len(re.findall(r"(?m)^ {0,3}###[ \t]+", unfenced))
+    unfenced = re.sub(
+        r"(?ms)^ {0,3}(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n.*?^ {0,3}(?:\1|\2)[ \t]*$",
+        "",
+        text,
+    )
+    return len(re.findall(r"(?m)^ {0,3}###(?:[ \t]|$)", unfenced))
 
 
 def test_tc05_the_real_changelog_gives_every_judged_entry_an_adopter_action() -> None:
