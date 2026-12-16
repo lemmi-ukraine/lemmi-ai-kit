@@ -258,13 +258,15 @@ once, and a resume starts from that state.
 ## 5 · Size, stop and close
 
 - **Size the work first.** Size it against your context before you start. If it will not fit one
-  session, say so and split it into staged sessions with a prompt each. Set a stop line in the unit
+  session, say so and split it: into sub-agents when your brief makes you a coordinator, else into
+  staged sessions with a prompt each. Set a stop line in the unit
   your host shows you (transcript size, tool calls or tokens); your brief or the project's host
   rules may give it. Starting values, uncalibrated defaults and not measured limits: about 5 MB of
   transcript or about 250 tool calls.
 - **Plan the close.** At the stop line, or at a compaction notice, start no new work: run the Close
   block of your brief and write a continuation prompt for what remains. Do not carry on through a
-  compaction.
+  compaction. A coordinator is the exception: after a compaction it re-reads its checkpoint and git,
+  and carries on (`orchestrate` § 1b).
 - **Run the Close block of your brief**, in its order, without waiting to be asked. A read-only
   sub-agent that returns text is exempt.
 - **Sessions are the operator's to open.** Never start a successor or peer session yourself (a

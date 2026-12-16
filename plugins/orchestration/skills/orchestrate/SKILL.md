@@ -33,7 +33,7 @@ needs orchestrator-tier tokens. Spend yours on the plan, the briefs, and the mer
 | **codex** | `/codex:rescue --background` when the Codex plugin is installed; else `codex exec` (see [references/external-agents.md](references/external-agents.md)) | A peer senior engineer from a different model family. Independent takes, second implementations, root-cause passes. **A peer, not a reviewer, and that is a trust level: have externally authored code reviewed adversarially before it merges.** Its diff is a claim like any worker's — read the actual files, do not merge the summary. |
 | **cursor-agent** | `cursor-agent -p …` via Bash | Cheap, fast scoped implementation subtasks (Composer-class); parallel grunt work when native fast-workers are busy or you want a different toolchain. |
 | **grok** | `grok -p …` via Bash | Another independent perspective; second opinions, research-flavored questions, `--best-of-n` for small self-contained problems. |
-| **cross-session** | Dispatch brief out → handoff file back, carried by the user (see `agent-delegate`) | A peer Claude Code session the user drives. Route here for work that needs its own context window and its own approval loop — a whole spec slice, a long implementation. **You cannot spawn it and cannot block on it**, so this is the one worker whose result arrives asynchronously through the filesystem, not a tool return. |
+| **cross-session** | Dispatch brief out → handoff file back, carried by the user (see `agent-delegate`) | A peer Claude Code session the user drives. Route here only work that needs its own approval loop (an approval a rule ties to that session), another host, or a session the operator asks for — never for context alone, since a sub-agent has its own window too (§1b). **You cannot spawn it and cannot block on it**, so this is the one worker whose result arrives asynchronously through the filesystem, not a tool return. |
 
 If a custom subagent named `deep-reasoner` or `fast-worker` exists in `.claude/agents/`, prefer
 it; otherwise use the model override on the generic `Agent` tool as shown above.
@@ -77,7 +77,7 @@ Every delegation gets a written brief. A good brief has exactly:
    cannot mask the others. A precondition that fails open ("nonzero ⇒ assume done ⇒ skip the
    backup") deserves the strictest pattern in the set; prefer a hash comparison where an exact
    artifact is expected.
-4. **A report format** — what to bring back so you can decide quickly (see
+4. **A report format with a numeric length cap** — what to bring back so you can decide quickly (see
    [references/brief-template.md](references/brief-template.md)).
 5. **The completion gates ride in the DoD, run BEFORE the handoff, and operator questions are
    self-addressed.** An implementation brief's definition of done includes the AGENTS.md
@@ -261,11 +261,11 @@ mtimes, which bulk copies stamp uniformly and which are the only provenance an u
 
 ### 1b. Context and usage budget — decide WHERE work runs, before it runs
 
-The measured failure mode (2026-08-02→04) is inline-by-default: the orchestrator argued "do that
-part in this session — no handoff needed", fanned out inline, had ≥20 workers killed mid-wave by
-the 5-hour usage limit across 3 sessions, and moved to a fresh session only after "very long and
-expensive per turn" — in 2 of 3 observed moves the USER had to initiate it ("already overloaded").
-Three rules, enforced at this step because dispatch is where the choice exists:
+The measured failure mode (2026-08-02→04) is inline-by-default: the orchestrator argued "do that part in this session — no
+handoff needed", fanned out inline, had ≥20 workers killed mid-wave by the 5-hour usage limit across 3 sessions, and moved to
+a fresh session only after "very long and expensive per turn" — in 2 of 3 observed moves the USER had to initiate it ("already
+overloaded"). Later initiatives showed what fills a coordinator: its own gates, diffs, whole-file reads and applied patches,
+not its sub-agents. Five rules, enforced at this step because dispatch is where the choice exists:
 
 - **Preflight the usage window before every wave.** Check the remaining usage window (whatever
   your client exposes — a statusline rate-limit feed, or the provider's console) before any
@@ -281,26 +281,26 @@ Three rules, enforced at this step because dispatch is where the choice exists:
   toward it; the kit sets no account-wide number and no account-wide default cap (a research run's cap is in [fan-out-budget.md](references/fan-out-budget.md)). A wave that dies at the wall costs
   re-dispatch AND duplicate-dispatch races: every resume message must state who else is on the
   item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage` once its model's bucket answers, not relaunched fresh (while that bucket stays stopped and another answers, a new agent there continues from its saved files: [fan-out-budget.md](references/fan-out-budget.md) §3), in a message written from its files, never from memory ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
-- **Epic implementation slices leave the session by default** (for a few slices, a measured alternative keeps them in one coordinator: [fan-out-budget.md](references/fan-out-budget.md) §4) — the plan-time rule, now owned by
-  `initiative-planner` (step 3 assigns each slice a session; step 4 derives what may run at once).
-  What still binds you at run time: the orchestrator thread keeps plan, briefs, verification and
-  synthesis only, and **the orchestrator editing production files across waves is a dispatch
-  trigger, not diligence.**
-- **Hand the orchestrator itself off on a leading trigger.** Write the kickoff/continuation doc at
-  the first wave boundary and keep it current; move to a fresh orchestration session when the next
-  wave would not fit comfortably in the remaining context/window. "This one is very long and
-  expensive per turn now" is the lagging signal; the user saying "overloaded" means the handoff is
-  already late. Read your context off the meter at each wave boundary, not off a guess ([limit-recovery](references/limit-recovery.md)).
-  **This rule was written down, cited twice in-session, and still did not fire — the operator
-  initiated the handoff.** A trigger phrased as a judgement ("would not fit comfortably") has no
-  moment at which it obviously fires, so make it a wave-boundary *checklist item*: at the end of
-  every wave, state the handoff decision explicitly — "continuing, N waves left" or "handing off" —
-  rather than waiting to notice. A rule that only fires when you remember to consult it is not a
-  control (see `session-retrospective`: count "carried the rule and violated it anyway" separately).
-  And **a capability invented mid-initiative dies at the handoff unless it is written into this
-  skill**: O2 used headless peer dispatch 7×, O3 used it 0× — the technique existed only in the
-  previous orchestrator's context. When you improvise a mechanism that works, land it in §2a before
-  the handoff, not in the handoff doc.
+- **Slices run inside one coordinator session by default**, each as a sub-agent with its own context; a slice gets a session of its
+  own only for its own approval loop (an approval a rule ties to that session), another host, or the operator's request. In two
+  initiatives run this way the coordinator ran a handful of test runs while its sub-agents ran hundreds, and neither session
+  compacted ([fan-out-budget.md](references/fan-out-budget.md) §4; `initiative-planner` step 3 records which slices need a session).
+  Your thread keeps plan, briefs, verification and synthesis: **editing production files across waves is a dispatch trigger, not
+  diligence.**
+- **A writing sub-agent commits in its own worktree; you check it by bounded commands.** In a worktree no other writer uses, it may
+  commit and run the gates with their output in log files (else it delivers a patch). Check its tip, `git status`, the changed files
+  against the declared set, the gates' exit codes and a scan of each log, never the whole patch or log; a fresh reviewer reads the
+  diff. Pushes, pull requests and merges stay where the project's rules put them.
+- **No unbounded gate, test or diff output in your thread.** One you run writes to a log file and prints its own exit code and at
+  most its last 20 lines; read a failure by a bounded grep or through a sub-agent (in the heavy coordinators measured, calls that
+  printed over 5K characters made 76 to 81% of their shell output).
+- **Keep your own growth small, and stay.** At each wave boundary, divide the context growth by the items returned
+  ([limit-recovery](references/limit-recovery.md)); when the next wave will not fit, move what grew it (gates, diffs, whole-file
+  reads) to sub-agents first. A compaction is not a hand-off: re-read the checkpoint and re-derive state from git before the next
+  action (two coordinators that compacted once carried on so to a finished build or close). Keep the continuation note current, for
+  a crash, not as a plan to leave. Hand over to a successor only as the last resort, when you cannot shrink your own growth any more
+  or the operator asks, and end every wave with the decision: "continuing, N waves left" or "handing over: <reason>". A mechanism
+  invented mid-initiative goes into §2a before any hand-over: one orchestrator used headless dispatch 7×, its successor 0×.
 
 ### 2. Dispatch
 
@@ -433,7 +433,7 @@ as a file. These rules make that survivable — the full contract is in `agent-d
   [paste line](references/brief-template.md) carries state, repository folder and branch.
 
 ### 3. Review before merging — results are claims
-A worker's summary is a claim, not verification. For every returned result: read the actual diff/files, run the brief's
+A worker's summary is a claim, not verification. For every returned result: check the actual output (the files; for a commit in a worktree, the bounded commands of §1b, with a fresh reviewer on the diff), run the brief's
 definition-of-done check yourself (or have fast-worker run it), and reconcile against the plan. If something's off,
 **rewrite the brief and spin another worker** — don't silently patch over it yourself unless the fix is trivial. Prove no path
 outside the declared set changed by equal hashes ([12g](../parallel-session-safety/references/shared-index-protocol.md)).
@@ -471,7 +471,7 @@ request conclusions, not transcripts.
 
 ### 5. Synthesize and report
 Own the merge. Report per brief: what was asked, who did it, what came back, how it was verified,
-what you rejected and why. End with the state of the overall goal against its definition of done.
+what you rejected and why. Carry every step a return marks skipped, cut or not run into the checkpoint's Left list and into your next reply to the operator, word for word (one such report went unrelayed and cost a rerun). End with the state of the overall goal against its definition of done.
 
 ### 6. Close the initiative — run `initiative-cleanup`, and only after the findings are resolved
 An orchestration does not end when the last PR merges. It ends when the board tells the truth and the
@@ -489,11 +489,11 @@ entire measurement corpus was deleted with no copy anywhere.
 
 ## Long-horizon work → `initiative-planner`
 
-Work that outlives this session is not an orchestration variant — it is a **planning** problem, and
+An initiative is not an orchestration variant — its plan is a **planning** problem, and
 `initiative-planner` owns it end to end: the charter and its falsifiers, the decomposition into
 typed sessions, the derived concurrency cap, the operator critical path, and re-plan triggers that
-are commands rather than prose. Run it **before the first brief**; then orchestrate one session at a
-time against the artifacts it wrote.
+are commands rather than prose. Run it **before the first brief**; then coordinate its slices from one
+session as §1b says, giving a slice a session of its own only where the plan's row says why.
 
 What stays yours within a single long session: write the definition of done into a checkable
 artifact first, then loop plan → dispatch wave → verify → update the artifact.

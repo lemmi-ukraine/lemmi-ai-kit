@@ -54,7 +54,7 @@ layer on the spot.
 The same defect one stage later is already recorded in `orchestrate` §1b: an inline-by-default epic
 had **≥20 workers killed mid-wave by the usage limit across 3 sessions**, and in **2 of 3** observed
 cases the *operator* initiated the move to a fresh session. Session boundaries decided reactively,
-at the wall, instead of at plan time.
+at the wall, instead of at plan time. Step 3 now keeps the slices in one coordinator, as sub-agents.
 
 ## What this skill emits — and the three levels it must not confuse
 
@@ -202,12 +202,12 @@ and the **layer table** (step 4 reads its file sets for overlap).
 ## Step 3 — Decompose into sessions
 
 > **Layers are not sessions.** A layer is a *review surface* — one branch, one PR. A session is a
-> unit of *context and approval*. One session may produce two consecutive layers; **one layer never
-> spans two sessions.**
+> unit of *approval*; context belongs to sub-agents. One session may produce two consecutive layers;
+> **one layer never spans two sessions.**
 
 Six default types. A name alone is useless, so each carries what it consumes and emits, the shape
 of its done, and whether it writes to the tree — the last of which decides whether it can run
-concurrently at all. For a few slices, a measured alternative keeps them in one coordinator ([fan-out-budget.md](../orchestrate/references/fan-out-budget.md) §4).
+concurrently at all. By default one coordinator session runs every slice, each as a sub-agent of a type below with its own context; a slice gets a session of its own only for its own approval loop (an approval a rule ties to that session), another host, or the operator's request, and its row says which ([fan-out-budget.md](../orchestrate/references/fan-out-budget.md) §4: in two initiatives run this way neither coordinator compacted).
 
 | Type | Consumes → emits | Done when | Writes tree? | Skill |
 |---|---|---|---|---|
