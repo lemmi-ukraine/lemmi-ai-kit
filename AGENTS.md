@@ -25,12 +25,12 @@ uv run python -B -m lemmi_ai_kit audit-skills --fail-on major
 
 # Before publishing or installing anything an adopter will consume, and as a CI gate.
 # -B is not optional: this package lives inside the plugin payload, so without it
-# the import writes .pyc into the tree being measured and the check blocks on its
-# own files. Exit 0 clean, 1 blocked, 2 could-not-measure — gate on
+# the import writes .pyc into the tree being measured and the check blocks on that
+# .pyc. Exit 0 clean, 1 blocked, 2 could-not-measure — gate on
 # `!= 0`: 2 means the answer is unknown, not good.
 # Run in a fresh clone of the tip, it is the push gate: it sees only what git holds.
 # Run in the real checkout, it is the install gate: an install copies the working
-# tree, so it also sees untracked, ignored and modified files in the payload.
+# tree, so the check also sees untracked, ignored and modified files in the payload.
 uv run python -B -m lemmi_ai_kit publish-check
 ```
 

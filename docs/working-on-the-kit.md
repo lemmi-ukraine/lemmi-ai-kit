@@ -201,7 +201,7 @@ your own outside every repository, with its path written out and short (a long o
 Windows path limit), and clear it in the same command as a green run; a red run keeps it to be read,
 and pytest empties it when the next run starts. A run beside another takes its own folder, and no
 `rm -rf` is given a shell variable (the `orchestrate` skill's `references/scratch-cleanup.md`,
-section 3). Write the real path of your own scratch folder for `<scratch>`:
+sections 3 and 5). Write the real path of your own scratch folder for `<scratch>`:
 
 ```sh
 PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp <scratch>/pt-marked -m whole_surface && rm -rf <scratch>/pt-marked
