@@ -29,7 +29,6 @@ from pathlib import Path
 import pytest
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
-_CHANGELOG = _REPO_ROOT / "CHANGELOG.md"
 _TAG_PATTERNS = ("[0-9]*", "v[0-9]*")
 _RELEASE_HEADING = re.compile(r"^### RELEASE: `(?P<tag>[^`]+)`", re.MULTILINE)
 
@@ -74,10 +73,15 @@ def _missing_release_entries(
     return [tag for tag in tags if tag not in entries]
 
 
+def _check(root: Path) -> tuple[list[str], list[str]]:
+    """The version tags read at `root`, and those its CHANGELOG.md has no entry for."""
+    tags, shallow = _read_tags(root)
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    return tags, _missing_release_entries(changelog, tags, shallow=shallow)
+
+
 def test_every_version_tag_has_its_release_entry() -> None:
-    tags, shallow = _read_tags(_REPO_ROOT)
-    changelog = _CHANGELOG.read_text(encoding="utf-8")
-    missing = _missing_release_entries(changelog, tags, shallow=shallow)
+    tags, missing = _check(_REPO_ROOT)
     assert not missing, (
         f"CHANGELOG.md has no `### RELEASE: `<tag>`` heading for {missing} (read "
         f"{len(tags)} version tags: {tags}). Add each in its tag's dated section, in the "
@@ -128,13 +132,44 @@ def test_no_tag_or_a_shallow_clone_could_not_measure(
 
 
 # The git side: the tags read, a shallow clone seen as one, and the repository root.
-def _fixture_git(root: Path, *args: str) -> str:
+@pytest.fixture
+def isolated_git(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An empty global git config for the git-side tests, and their process stripped of
+    every `GIT_*` variable, so `_read_tags` reads the repository it is given: a git hook
+    sets `GIT_DIR`, and `git -C` does not override it. What it shuts out is planted
+    first, so the isolation is seen to work: a global config whose `core.hooksPath`
+    refuses every commit, and a `GIT_DIR` that names no repository."""
+    hooks = tmp_path / "refusing-hooks"
+    hooks.mkdir()
+    hook = hooks / "pre-commit"
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / ".gitconfig").write_text(
+        f"[core]\n\thooksPath = {hooks.as_posix()}\n", encoding="utf-8", newline="\n"
+    )
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "not-a-repository"))
+    for name in [name for name in os.environ if name.startswith("GIT_")]:
+        monkeypatch.delenv(name)
+    config = tmp_path / "empty-gitconfig"
+    config.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    return config
+
+
+def _fixture_git(root: Path, *args: str, config: Path) -> str:
     """Run git to build a fixture, never through `_git`, so a mutant of `_git` cannot
-    write in the kit's own repository; for the same reason, a `GIT_DIR` that a git
-    hook sets is dropped."""
+    write in the kit's own repository; for the same reason every `GIT_*` variable is
+    dropped (a git hook sets `GIT_DIR`). The global config is the empty file `config`
+    and the system config is not read, so a user's `core.hooksPath` or signing rule
+    cannot refuse the fixture's commits."""
     env = {
         name: value for name, value in os.environ.items() if not name.startswith("GIT_")
     }
+    env.update(GIT_CONFIG_GLOBAL=str(config), GIT_CONFIG_NOSYSTEM="1")
     result = subprocess.run(
         ["git", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false", *args],
         cwd=root,
@@ -146,36 +181,78 @@ def _fixture_git(root: Path, *args: str) -> str:
     return result.stdout.strip()
 
 
-def _tagged_repository(tmp_path: Path) -> Path:
+def _tagged_repository(tmp_path: Path, config: Path) -> Path:
     """Two commits on HEAD: `v0.9.0` on the first, `1.0.0` and `backup/1.0.0` on the
-    second; `1.1.0` sits on a third commit that HEAD does not hold."""
+    second; `1.1.0` sits on a third commit that HEAD does not hold. Its CHANGELOG.md
+    has no `RELEASE` entry."""
     origin = tmp_path / "origin"
     origin.mkdir()
-    _fixture_git(origin, "init", "-q")
-    _fixture_git(origin, "config", "user.name", "fixture")
-    _fixture_git(origin, "config", "user.email", "fixture@example.invalid")
+    _fixture_git(origin, "init", "-q", config=config)
+    _fixture_git(origin, "config", "user.name", "fixture", config=config)
+    _fixture_git(
+        origin, "config", "user.email", "fixture@example.invalid", config=config
+    )
     for number, tags in enumerate((("v0.9.0",), ("1.0.0", "backup/1.0.0"))):
         (origin / "CHANGELOG.md").write_text(
             f"# {number}\n", encoding="utf-8", newline="\n"
         )
-        _fixture_git(origin, "add", "--", "CHANGELOG.md")
+        _fixture_git(origin, "add", "--", "CHANGELOG.md", config=config)
         _fixture_git(
-            origin, "commit", "-q", "-m", f"commit {number}", "--", "CHANGELOG.md"
+            origin,
+            "commit",
+            "-q",
+            "-m",
+            f"commit {number}",
+            "--",
+            "CHANGELOG.md",
+            config=config,
         )
         for tag in tags:
-            _fixture_git(origin, "tag", tag)
-    tree = _fixture_git(origin, "rev-parse", "HEAD^{tree}")
-    ahead = _fixture_git(origin, "commit-tree", tree, "-p", "HEAD", "-m", "not on HEAD")
-    _fixture_git(origin, "tag", "1.1.0", ahead)
+            _fixture_git(origin, "tag", tag, config=config)
+    tree = _fixture_git(origin, "rev-parse", "HEAD^{tree}", config=config)
+    ahead = _fixture_git(
+        origin, "commit-tree", tree, "-p", "HEAD", "-m", "not on HEAD", config=config
+    )
+    _fixture_git(origin, "tag", "1.1.0", ahead, config=config)
     return origin
 
 
-def test_the_tags_read_are_the_version_tags_head_holds(tmp_path: Path) -> None:
-    origin = _tagged_repository(tmp_path)
+def test_the_tags_read_are_the_version_tags_head_holds(
+    tmp_path: Path, isolated_git: Path
+) -> None:
+    origin = _tagged_repository(tmp_path, isolated_git)
     tags, shallow = _read_tags(origin)
     assert (sorted(tags), shallow) == (["1.0.0", "v0.9.0"], False)
-    _fixture_git(tmp_path, "clone", "-q", "--depth", "1", origin.as_uri(), "shallow")
+    _fixture_git(
+        tmp_path,
+        "clone",
+        "-q",
+        "--depth",
+        "1",
+        origin.as_uri(),
+        "shallow",
+        config=isolated_git,
+    )
     assert _read_tags(tmp_path / "shallow")[1] is True
+
+
+@pytest.mark.parametrize(
+    ("flags", "reason"),
+    [
+        (("--depth", "1"), "the clone is shallow"),
+        (("--no-tags",), "git lists no version tag"),
+    ],
+    ids=["shallow-clone", "clone-without-tags"],
+)
+def test_a_shallow_or_tagless_clone_could_not_measure(
+    tmp_path: Path, isolated_git: Path, flags: tuple[str, ...], reason: str
+) -> None:
+    origin = _tagged_repository(tmp_path, isolated_git)
+    _fixture_git(
+        tmp_path, "clone", "-q", *flags, origin.as_uri(), "clone", config=isolated_git
+    )
+    with pytest.raises(ValueError, match=f"could not measure: {reason}"):
+        _check(tmp_path / "clone")
 
 
 def test_the_repository_root_does_not_depend_on_the_working_folder(
