@@ -40,9 +40,10 @@ rewritten except inside `kit-setup`'s own marked blocks.
   allowlist (empty) does not name; on an action not pinned as `<action>@<40-hex commit SHA> # v<version>`, the form Dependabot writes;
   and on a `uv sync` without `--locked`. It also fails when `.github/dependabot.yml` drops the `github-actions` or `uv` ecosystem, when
   a `uses:` line of the sample workflow in `docs/sharing-usage-with-a-team.md` loses that pin shape, when it finds no workflow file,
-  and on any shape its reader cannot read, a job's steps written as a flow list, an anchor or an alias among them; the legal shapes it
-  does not support yet (a local action, a quoted pin, inline permissions, among others) fail too, and the module's docstring lists
-  them. Each check is fired at a planted violation: the live file with one change, the live file as its control, or a short input of
+  and on each shape outside its reader that its tests try, a job's steps written as a flow list, an anchor or an alias among them; the
+  legal shapes it does not support yet (a local action, a quoted pin, inline permissions, among others) fail too, and the module's
+  docstring lists them. One shape passes unseen, and the docstring names it: a `run:` command continued on the lines below is read as
+  its first line only, so a `uv sync` written that way escapes the `--locked` check; keep each command on one line. Each check is fired at a planted violation: the live file with one change, the live file as its control, or a short input of
   the test's own where no live line reaches the branch (a job that calls a reusable workflow, an unreadable shape, the allowlist).
   CI's sync step is now `uv sync --dev --locked`, so a `uv.lock` that no longer matches `pyproject.toml` fails
   CI instead of being rewritten inside the runner; a local `uv sync --dev` still updates the lock for the contributor to commit.

@@ -17,9 +17,12 @@ a SHA; no comment's or document's wording is checked.
 
 **Why a hand-written reader.** As in `test_ci_gates_documented.py`, whose step reader this
 module reuses: PyYAML is not a dev dependency. The readers below understand the block
-mappings and sequences these files use and RAISE "cannot read" on any other shape, because
+mappings and sequences these files use. Each shape outside them that the tests try fails,
+with "cannot read" or as a finding: the cases of
+`test_a_shape_the_policy_reader_cannot_read_fails_loudly` and the first list below, because
 a check that cannot see its subject must fail, never pass. Each job must have `uses:` or a
 `steps:` block, so steps written as a flow list, an anchor or an alias are never skipped.
+One shape is known to pass unseen: the second list below.
 
 **What it does not support yet.** Each of these is legal on GitHub and fails here loudly,
 as a finding or as an error, never as a pass; whoever adds one extends the reader or the
@@ -27,7 +30,14 @@ pin rule:
 - a local action or reusable workflow (`uses: ./...`) and a `docker://` image;
 - a quoted `uses:` value, or a version comment without its `v` (`# 1.2.3`);
 - `permissions:` written inline as a mapping (`permissions: {}`);
-- a multi-line `run: |` step (the step reader's own limit).
+- a block-scalar `run:` (`run: |`, `run: >`), the step reader's own limit.
+
+**What it reads wrong, unseen.** The step reader (`_parse_step`) reads a step's keys at the
+step's own indent and skips the lines further in, which hold a key's block (`with:`) but
+also the rest of a value written across lines. So a `run:` continued on the next lines,
+plain or quoted (`run: uv`, then `sync --dev` further in), is read as its first line: the
+sync check never sees that `uv sync` and passes. Keep each command on one line; whoever
+needs another form makes the step reader refuse such lines first.
 
 **Each check is fired at a planted violation.** A plant in `_PLANTS` is the live file with
 one change that breaks one rule, made from the live text so that it follows the file, and
@@ -587,6 +597,10 @@ _JOB = "jobs:\n  j:\n    steps:\n      - run: x\n"
         f"{_ON}jobs:\n  j:\n    steps: &s\n      - uses: evil/action@main\n",
         f"{_ON}x-steps: &s\n  - uses: evil/action@main\njobs:\n  j:\n    steps: *s\n",
         f"{_ON}jobs:\n  j:\n    runs-on: ubuntu-latest\n",
+        # A job that calls a reusable workflow and also carries steps: its `uses:` must
+        # not excuse a `steps:` in a form the step reader skips.
+        f"{_ON}jobs:\n  j:\n    uses: o/r/.github/workflows/w.yml@{'0' * 40} # v1\n"
+        "    steps: [{uses: evil/action@main}]\n",
     ],
     ids=[
         "on-scalar",
@@ -599,6 +613,7 @@ _JOB = "jobs:\n  j:\n    steps:\n      - run: x\n"
         "steps-anchor",
         "steps-alias",
         "job-without-steps-or-uses",
+        "uses-with-steps-flow-list",
     ],
 )
 def test_a_shape_the_policy_reader_cannot_read_fails_loudly(workflow: str) -> None:
