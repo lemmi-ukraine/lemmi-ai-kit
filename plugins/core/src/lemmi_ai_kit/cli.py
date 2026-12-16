@@ -53,6 +53,11 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
   see `cite_check.py`.
+- `board` — how far along a plan is, read from its `tasks.md` files: each file's closed, ready
+  and blocked tasks, then `Progress: <n> of <N> plan tasks closed` with an estimate only from
+  measured closing times, and a `may be stale` note when a newer hand-off of the plan exists.
+  Read-only. Exit 0 read and sound, 1 a broken graph, 2 a file it could not read (no Progress
+  line); see `plan_board.py`.
 - `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
   `usage append` takes the counts of an extractor aggregate, `usage lessons` the entries of the
   learnings store. Appends to `.ai/usage/ledger.jsonl` and creates its lock file
@@ -94,6 +99,7 @@ from lemmi_ai_kit import (
     brief_check,
     checks,
     cite_check,
+    plan_board,
     provenance,
     publish,
     scaffold,
@@ -677,6 +683,45 @@ def _build_parser() -> argparse.ArgumentParser:
             "UTF-8 with LF line endings. OUT is relative to the project root or absolute; it is "
             "refused (exit 2, nothing written) when it exists, is FILE, or its folder is "
             "missing, so a reader's verdicts are never overwritten"
+        ),
+    )
+
+    board_p = sub.add_parser(
+        "board",
+        allow_abbrev=False,
+        help="how far along a plan is: the closed, ready and blocked tasks of its tasks.md files",
+        description=(
+            "Reads each named tasks.md: the '### Task <id>:' or '### T<n>:' blocks under "
+            "'## Task List', each with its Status ([x] closed, [ ] open) and its Depends on "
+            "(None, or this plan's tasks: Task 2, T2, 2, Tasks 1 and 3, Tasks 1 to 4, a note in "
+            "parentheses allowed; any other part is an outside wait, which keeps the task "
+            "blocked). Prints a line per file with its closed, ready and blocked tasks, then "
+            "'Progress: <n> of <N> plan tasks closed' and '; about <H> h left (measured over "
+            "<k> closed tasks)', the median gap between UTC closing times ([x] Done "
+            "2026-12-15T14:00Z) times the open tasks, when two or more closed tasks carry one and "
+            "two of the times differ, else '; ETA unknown'. A hand-off in .ai/handoffs/ of "
+            "the plan's slug written after the file's last change prints a 'may be stale' "
+            "note while tasks are open, never a finding. Read-only: it writes nothing. Exit 0 "
+            "read and sound, 1 a broken graph (a dependency that names no task, or a cycle), 2 "
+            "a file it could not read, which prints no Progress line and wins over 1."
+        ),
+    )
+    board_p.add_argument(
+        "plans",
+        metavar="PLAN",
+        nargs="+",
+        help=(
+            "a tasks.md, or a spec folder meaning its tasks.md; several give one total. A "
+            "relative path resolves against the project root, not the working directory"
+        ),
+    )
+    board_p.add_argument(
+        "--project",
+        metavar="DIR",
+        help=(
+            "project root, whose .ai/handoffs/ the stale note reads (default: from the "
+            "working directory up, the nearest folder holding .ai/, else the nearest holding "
+            ".git; exits 2 when there is none)"
         ),
     )
 
@@ -2536,6 +2581,17 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
     return report.exit_code
 
 
+def _cmd_board(args: argparse.Namespace) -> int:
+    """Print the board over the named plans; read-only. A relative PLAN is read against the
+    project root, as cite-check reads its FILE."""
+    root = _project_root(cast("str | None", args.project))
+    plans = [Path(plan) for plan in cast("list[str]", args.plans)]
+    report = plan_board.board(plans, root)
+    for line in report.lines:
+        print(_printable(line))
+    return report.exit_code
+
+
 def _print_usage(lines: list[str]) -> int:
     """Print what a `usage` command reports and exit 0: these commands run inside another step,
     which a failure to record must never stop (only a usage error, caught by argparse, exits 2)."""
@@ -2641,6 +2697,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_team_map(args)
         if args.command == "cite-check":
             return _cmd_cite_check(args)
+        if args.command == "board":
+            return _cmd_board(args)
         if args.command == "usage":
             return _cmd_usage(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:

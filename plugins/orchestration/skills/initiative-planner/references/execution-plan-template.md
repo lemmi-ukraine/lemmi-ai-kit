@@ -53,7 +53,9 @@ or status board that sessions edit): a session of this register, whose `Owns` th
 or the session that receives the return. A keeper that closes while the work goes on names the next
 keeper in its hand-off, and the next keeper becomes the board's only writer (when it is a session of
 this register, the register moves the board's path into its `Owns`) and updates it in the same step
-as each milestone it reports. A generated board needs no keeper. Evidence level: observed once, a board that went 6.5
+as each milestone it reports. A generated board needs no keeper:
+`uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit board "<tasks.md or spec folder>" --project "${KIT_PROJECT_ROOT}"`
+computes one from the sessions' `tasks.md` files (it does not read this register). Evidence level: observed once, a board that went 6.5
 hours stale after its keeper closed; an uncalibrated default.
 
 ### {Type} — {count}

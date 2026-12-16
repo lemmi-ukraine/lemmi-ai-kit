@@ -19,6 +19,10 @@ contract in `SKILL.md` and does not repeat them.
   back rejected (observed once; whether the dialog or the end of the process lost it is unknown).
 - **Ask nothing that a command can answer or that the brief already ruled.** Run the command or
   quote the ruling instead, and keep the operator's attention for what only the operator decides.
+- **Answer "how far along" from the plan, not from memory.** The board prints each plan's closed,
+  ready and blocked tasks and `Progress: <n> of <N> plan tasks closed` with an estimate only from
+  measured closing times, and no figure for a file it could not read (exit 2):
+  `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit board "<tasks.md or spec folder>" --project "${KIT_PROJECT_ROOT}"`
 
 ## How to ask
 
