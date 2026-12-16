@@ -34,6 +34,35 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-MODIFIED: A hook whose script is missing says so once per session, and the Core README says what each hook does on each host
+- **What:**
+  - Every registered hook command still runs its script and exits as before when the script is there. When it is missing (a plugin
+    folder removed while a session stays open, a damaged install, a copied registration that names an old version folder), the
+    command still exits 0 and now prints one `systemMessage` that names the script and says to start a new session, then to update
+    or reinstall the plugin if the message comes back. It says so once per session and script, kept to one by an empty folder named
+    by a hash of the session id and the script's path in the temporary folder (`TMPDIR`, else `TEMP`, else `/tmp`). With no session
+    id in the payload, or no such folder to be made, it prints nothing, as before. The code stays one line inside each command in
+    `hooks/hooks.json` and `hooks/claude-code-hooks.json`, with no character a shell reads specially.
+  - The Core README gains "Hooks per host": one row per hook script with its status on Claude Code and on Codex (`verified <date>,
+    <host version>` for one recorded run, or `unverified`) and what Codex's hooks page says differs there. The Claude Code cells
+    come from headless Claude Code 2.1.341 sessions in which a local stand-in for the model made the tool calls; in one with a
+    script deleted, the message reached Claude Code once, as a message for the user. Every Codex cell reads `unverified`. Recorded
+    under it: a new hook is registered for Claude Code only.
+  - The drain guard's docstring and the README's Registration section say that on Codex, by its documentation, a file edit arrives
+    as `apply_patch`, which the guard does not inspect. Both READMEs mark the bundled FFF file search "Codex: unverified".
+  - **Upgrading:** on Codex, by its documentation and not run here, a changed hook is skipped until you review and trust it again
+    (`/hooks` in the CLI, Review hooks in the app). If you copied the memory-lesson hook's registration into a settings file, copy
+    its command again to get the message. On Claude Code, start a new session.
+- **Why:** a guard whose script was gone exited 0 and printed nothing, so a protection that was off looked on: each of the five
+  commands, run at the base with its script missing, gave exit 0 and no output in sh and bash. No document said which host had
+  run which hook, and the drain guard inspects no file edit on Codex, which only its documentation shows.
+- **Files:** `plugins/core/hooks/hooks.json`, `plugins/core/hooks/claude-code-hooks.json`, `plugins/core/hooks/gate_learnings_drain.py`
+  and `plugins/core/hooks/gate_shell_prefix.py` (docstrings), `plugins/core/README.md`, `README.md`, `tests/test_hook_registration.py`,
+  Core's two `plugin.json` stamps
+- **Affected workflows:** every Core hook, on every tool call, prompt and session start it is registered for
+- **Adopter action:** on Codex, review and trust Core's hooks again (`/hooks` in the CLI); if you copied the memory-lesson registration
+  into a settings file, copy its command again
+
 ### INFRA-ADDED: Every version tag has its `RELEASE` entry, and a test fails on a tag without one
 - **What:** `RELEASE` entries for `1.0.0`, `1.1.0` and `1.2.0`, backfilled under their tags' dates (2026-09-14, and 2026-12-04 for
   both others) at the place in that date's section where the tagged commit's changelog ended; each says what its release held, taken
