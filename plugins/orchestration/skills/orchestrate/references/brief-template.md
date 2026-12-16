@@ -49,11 +49,15 @@ that names none means the project has none.
   consolidation) and adds the files to that writer's set; any other worker returns its drafts and
   lists each as not done, with the writer's name, under `## Status` in a hand-off.>
 - Durable state: <the git-excluded folder that each verified commit's patch is cut into, the
-  free-disk floor to check before a wave, and the free space below which a worker stops (for
+  free-disk check before a wave (its floor is in `scratch-cleanup.md` § 4; copy no number here),
+  and the free space below which a worker stops (for
   example 1.5 GB: several sessions' scratch trees once filled a drive to 0 MB free while builders
   ran); section 2 of the worker preamble gives the other lines>
-- Scratch folder: <the one folder the worker puts scripts, fixtures, captures and logs in:
-  git-excluded, and not under the OS temp folder>
+- Scratch folder: <the one folder the worker puts scripts, fixtures, captures, logs, clones and its
+  test runs' `--basetemp` folder in: its own, inside the coordinator's scratch area, git-excluded,
+  and not under the OS temp folder; plus any worktree this brief lets it create. A green test run
+  clears its `--basetemp` folder in the same command; who removes the rest, and when: the
+  `orchestrate` skill's `references/scratch-cleanup.md`>
 
 ## Service (only in a brief for one stream of a multi-service plan)
 Paths are workspace-relative with the repository first: a worker started inside the repository drops
@@ -82,7 +86,8 @@ about 0.5K characters of their context and an uncapped one about 4.9K.
 2. Definition-of-done result (command output / evidence)
 3. Anything surprising or off-brief you noticed (do not fix it)
 4. Files changed (exact paths) — if any; and every script you wrote, with its size (a copy of a
-   subject that must not run is found from this list and deleted)
+   subject that must not run is found from this list and deleted); and what you leave on disk, with
+   sizes from `du -sk`: your scratch folder, any worktree you made, any test-run tree you kept
 5. Your own error history — killed commands, crashed scripts, broken checkers, reversed conclusions
 
 If you may write files, write this report file EARLY and INCREMENTALLY, not at the end: workers are
@@ -218,6 +223,11 @@ the brief: apply each one to the brief you are about to send.
   brief: a heredoc holding quotes broke with an unexpected EOF and wrote nothing, and the agent
   launched beside it searched for its missing brief and walked folders its rules forbid (it printed
   five file names and opened none).
+- **A brief that runs the test suite names one `--basetemp` folder inside the worker's scratch
+  folder, reused and cleared after each green run, and asks for no new clone or virtualenv per run**
+  ([scratch-cleanup.md](scratch-cleanup.md) section 3): about a dozen test-run trees of about 2 GB
+  each, left by full runs, sat in one coordinator's 88 GB scratch area beside 171 repository copies
+  and 11 virtualenvs (observed once).
 - **A brief never tells an agent to run a user-only skill.** For example `commit-message`: when the
   operator asks for a commit, the agent writes the message from the change itself and says the
   skill is the operator's to run.
