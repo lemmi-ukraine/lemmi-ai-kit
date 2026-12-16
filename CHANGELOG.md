@@ -34,6 +34,19 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-ADDED: Every version tag has its `RELEASE` entry, and a test fails on a tag without one
+- **What:** `RELEASE` entries for `1.0.0`, `1.1.0` and `1.2.0`, backfilled under their tags' dates (2026-09-14, and 2026-12-04 for
+  both others) at the place in that date's section where the tagged commit's changelog ended; each says what its release held, taken
+  from its GitHub release and from the changelog's own entries. A `RELEASE` entry sits under its tag's date, not the date it was
+  written. `tests/test_release_entries.py` (new) reads the version tags merged into HEAD
+  (`git tag --list --merged HEAD '[0-9]*' 'v[0-9]*'`) and fails on each one with no heading line that starts ``### RELEASE: `<tag>` ``;
+  without git, in a shallow clone or with no version tag it fails with "could not measure".
+- **Why:** this file says each release tag is named in its own `RELEASE` entry, and nothing checked it: 3 of the kit's 5 version tags
+  had none, so a reader could not find where those releases begin.
+- **Files:** `CHANGELOG.md`, `tests/test_release_entries.py` (new)
+- **Affected workflows:** tagging a release: CI now fails on a version tag whose `RELEASE` entry is missing.
+- **Adopter action:** none
+
 ### INFRA-ADDED: CI's supply-chain policy is a test, and CI's dependency sync refuses a stale lock
 - **What:** `tests/test_ci_workflow_policy.py` (new) reads every workflow under `.github/workflows/` and fails on a
   `pull_request_target` trigger; on top-level permissions other than `contents: read`, or none; on any job-level `permissions:` its
@@ -567,11 +580,64 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `plugins/core/src/lemmi_ai_kit/checks.py`, `tests/test_cli.py`, `docs/syncing-from-upstream.md`, `plugins/orchestration/README.md`, `plugins/skill-authoring/README.md`, `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `plugins/orchestration/.claude-plugin/plugin.json`, `plugins/orchestration/.codex-plugin/plugin.json`, `plugins/skill-authoring/.claude-plugin/plugin.json`, `plugins/skill-authoring/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** any CI step that runs `audit-skills --fail-on`, and `skill-reviewer`'s quality audit when run with it; the kit's own gate scans the bundled fleet and is unchanged
 
+### RELEASE: `1.2.0`
+- **What:** Backfilled on 2026-12-16: the release tag `1.2.0`, published on GitHub as "1.2.0: Citation checks, safer hand-offs and
+  lessons built into the skills" on 2026-12-04, after `1.1.0` the same day. The `SECURITY` and `audit-skills --fail-on` entries above
+  it on this date landed after the tag. Its entries, from `git diff 1.1.0 1.2.0 -- CHANGELOG.md`, sit under their own dates: under
+  2026-12-04: "Drain the learnings buffer into the skills that need each lesson (118 lessons)"; under 2026-12-03: "Compute the
+  close-state line from git (`close_state.py`)", "The retrospective sees what it missed: a gate that measures Workflow fan-outs, a
+  typo-tolerant sweep, a cut that says what it left out, a nudge that counts only its own reports", "Close, decision-style and
+  sub-agent rules in this repository's AGENTS.md", "Grow a wave as agents return when no usage reading exists, schedule resumes from
+  the printed reset, and trigger five skills at the agent's own moment", "Hand-off notes record their documents' digests, and the
+  hand-off lint checks them", "`spec-check` and `brief-check` judge a run against a file of accepted findings", "cite-check resolves a
+  document's line citations, checks that each pinned commit is held by a ref that is no backup, and hands support to a reader as
+  tasks", "The session extractor counts reads of the kit's knowledge files"; under 2026-12-02: "post-task-review's Step 0 gives its
+  ratio as its two numbers give it", "The kit CLI exits 2 when a command stops on an unexpected error", "`spec-check` says it could
+  not measure when it read nothing", "The hand-off lint says where a cited commit is held, and NOT CHECKED when git cannot answer".
+- **Why:** the tag had no `RELEASE` entry, so a reader of this file could not find where the release begins.
+- **Files:** none beyond this entry.
+- **Affected workflows:** none now; the release reached adopters on 2026-12-04.
+
 ### CONSOLIDATION: Drain the learnings buffer into the skills that need each lesson (118 lessons)
 - **What:** 74 lessons recorded since 2026-11-28, with 14 more merged into them, now sit in the step that needs each one; of the other 30, 24 were already covered where they belong and 6 became planned work, and 8 more stay in the buffer for a later drain. `branch-switch` resolves an append-only log by inserting whole entries and judges the result by a check, never by an exit code; `post-task-review`'s fix rounds, fixture design, gate traps and claim boundaries gain the cases measured since; `plan-critic` makes the second run of a plan that carries approved wording a fresh reader, and its record quotes each fix and the diff's result; `spec-driven-dev` reads a bare "proceed" as no answer to an open question; `task-learnings`, the session extractor's schema and the hand-off templates take the session id from the transcript file's name, never from the scratchpad folder; `ai-improvement-tracker`'s signal rules take a new meta-synthesis; `orchestrate`'s brief template, limit recovery and dispatch gates, `agent-delegate`'s resume and salvage notes, `parallel-session-safety`'s shared-index protocol (a new subsection 12p, whose printed commands a test now runs) and landing queue, `initiative-planner`'s roadmap template and the three skill-authoring skills take the rest. This repository's own AGENTS.md gains five clauses.
 - **Why:** The buffer held 126 lessons dated 2026-11-28 to 2026-12-04, and the 2026-12-03 retrospective asked for the drain: a lesson kept in the buffer reaches no session, and each now sits where a session acting on it reads. Every promoted paragraph was read beside its source lesson by a fresh reader whose brief carried one planted false claim, 35 readers in all as paragraphs changed after a read went to new readers, and one cold read of the whole change carried another; all 36 plants were caught, and the cold read corrected a tool-behaviour claim that a probe showed false.
 - **Files:** `AGENTS.md`, `CONTRIBUTING.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `tests/test_shared_tree_recipes.py`, `tests/test_pack_isolation.py`, `.ai/templates/handoff.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`; skill files under `plugins/core/skills/` (ai-improvement-tracker, branch-switch, plan-critic, post-task-review, session-retrospective, spec-driven-dev, task-learnings), `plugins/orchestration/skills/` (agent-delegate, initiative-planner, orchestrate, parallel-session-safety) and `plugins/skill-authoring/skills/` (skill-content-reviewer, skill-creation-workflow, skill-creator); the learnings buffer, the hypothesis ledger and `.ai/ai-changelog.md` record the run.
 - **Affected workflows:** fix rounds and their readers, plan reviews, spec gates, append-log merges, delegated workers and their briefs, waves under usage limits, landing in a shared checkout, skill creation and review, and hypothesis tracking. Adopters get the skill changes on the next plugin update.
+
+### RELEASE: `1.1.0`
+- **What:** Backfilled on 2026-12-16: the release tag `1.1.0`, published on GitHub as "1.1.0: QA workflows and multi-service specs" on
+  2026-12-04: QA skills in Core, specs that span several service repositories, and verification planning for a single ticket. None of
+  this date's entries above it is in it: they landed after the tag. Its entries, from `git diff 1.0.0 1.1.0 -- CHANGELOG.md`, sit
+  under their own dates, beside the ones `1.2.0` added: under 2026-12-03: "The team map is looked up on demand instead of loaded in
+  every session", "A consumer project's open change requests land in the kit"; under 2026-12-02: "A converter runs a skill's eval
+  prompts with Claude Code's plugin eval runner, and flow-mapping's six were run once", "The adoption guide recommends floorplan,
+  optional and never a dependency, for a map of an app that people read", "kit-setup's workspace mode says copied values are not
+  checked for secrets, and that a personal `CLAUDE.local.md` stops `AGENTS.md` loading", "Keep everyone who gave feedback or source
+  material anonymous", "Add release-readiness, an assessment of one release candidate against the project's own written standard",
+  "Skill authors get patterns for intake, degraded inputs, integrations, outward actions, living standards and bundled scripts", "The
+  review skills read the change before judging it, apply the team's review rules, give test code its own pass, and post through a
+  checked protocol", "A count of produced artifacts is never a quality signal or a target"; under 2026-12-01: "Add test-case-review, a
+  review of test cases others wrote, against the requirements they were designed from", "requirements-review grades severity against
+  any next activity and records it in the report", "Every Medium and Large spec gets an overview, a change log in three kinds and
+  planned doc updates, and each team records what happens to a shipped spec", "`service-index` lists AsyncAPI operations and
+  sibling-package dependencies as evidence, never written", "The scaffold names a kept `AGENTS.md` or `CLAUDE.md` that lacks what the
+  kit adds, and `kit-setup` offers it", "Add requirements-review, a review of requirements others wrote, before design and test
+  design", "A single sub-agent that a Core skill names is not an Orchestration workflow", "A spec can span several service
+  repositories", "Three subcommands read a team's workspace: `spec-check`, `brief-check` and `service-index`", "`kit-setup` gains a
+  workspace mode, and proposes a `Test command:` line on every project's next run", "`flow-mapping` reads C#, Go and TypeScript, and
+  the first check over them downloads four packages"; under 2026-11-30: "Never ask for a credential in the conversation, write one
+  into a file, or pass one on a command line", "plan-critic asks more of a spec and reports its newest checks instead of fixing them,
+  and requirements get a wider sweep and a scenario probe", "test-planner designs verification for a single ticket, and a project can
+  keep its critical journeys and review rules", "One folder holds everything a spec produces, and a spec can name its ticket"; under
+  2026-11-29: "The checks stop without a project, a forced setup keeps your hand-off template"; under 2026-11-28: "A consumer
+  project's first kit report lands in the kit"; under 2026-11-10: "Learning is extracted per task, from every session and sub-agent of
+  it"; under 2026-11-04: "Four more scaffold files, and what a re-run leaves alone", "Two command hooks that stay off until a project
+  switches them on", "Review and learnings run at every completion event; the probe stamp counts differently", "New rules and helper
+  scripts for long and multi-session work"; under 2026-10-15: "Teach Testcontainers integration testing in the Python pack", "Remove
+  legacy test defaults from Core, Orchestration and Python skills".
+- **Why:** the tag had no `RELEASE` entry, so a reader of this file could not find where the release begins.
+- **Files:** none beyond this entry.
+- **Affected workflows:** none now; the release reached adopters on 2026-12-04.
 
 ## 2026-12-03
 
@@ -1555,6 +1621,24 @@ rewritten except inside `kit-setup`'s own marked blocks.
   rewrites only its marked blocks).
 
 ## 2026-09-14
+
+### RELEASE: `1.0.0`
+- **What:** Backfilled on 2026-12-16: the release tag `1.0.0`, published on GitHub as "1.0.0 Initial version" on 2026-09-14, the first
+  release after the `v0.1.0-preview.1` preview: skills for day-to-day engineering work, from carrying out one task to leading an
+  initiative. Its entries, from `git diff v0.1.0-preview.1 1.0.0 -- CHANGELOG.md`, are every entry of this date and the ones below it
+  down to the preview: under 2026-09-14: "Share portable flow mapping through Core", "Describe the research workflows and flow-mapping
+  port status", "Guide and measure agent-led installation", "Bundle FFF with Core", "Distribute workflow families as optional native
+  plugins", "`metric-validity-check`", "Six reference files carried from the 2026-09-13 upstream consolidation",
+  "`parallel-session-safety` and `scout-review`", "Smaller carries across ten skills", "The kit's own `CLAUDE.md` index matches the
+  manifest again"; under 2026-09-13: "The kit's first hook surface, gating learnings drains", "The hex-redaction exemption is tested
+  for the first time", "`probe_checker.py` gains `--expect-positive-exact`", "Brief-contract item 10, and the count that made item 9
+  stale", "`kit-setup` no longer claims project copies shadow the plugin", "Hand-written step counts retired across skills and the
+  scaffold template"; under 2026-08-31: "The hygiene contract extended to commit messages", "Content-safety gate over shipped prose
+  and scripts", "CI hardened for a public repository that accepts contributions", "Private-project references rewritten out of history
+  before publication".
+- **Why:** the tag had no `RELEASE` entry, so a reader of this file could not find where the release begins.
+- **Files:** none beyond this entry.
+- **Affected workflows:** none now; the release reached adopters on 2026-09-14.
 
 ### SKILL-ADDED: Share portable flow mapping through Core
 - **What:** Registered flow-mapping in Core with its schema, five reusable tools and synthetic self-certification project. Tool paths stay inside the plugin; consumer roots and code directories are explicit. Nested probes propagate the no-bytecode flag into every subprocess. Preserved authored projection columns and made missing corpus inputs fail visibly. Comment checking distinguishes docstrings from executable string expressions.
