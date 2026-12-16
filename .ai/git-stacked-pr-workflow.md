@@ -288,6 +288,9 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   git's `ours` stand first, and in a rebase those are the layer below's. An entry both sides added may
   stand twice: delete one copy. If it prints `REFUSE` (exit 1), the file is as it was: do what the
   message says, else merge it by hand.
+- **A `CHANGELOG.md` entry dated 2026-12-16 or later** carries one `- **Adopter action:**` line, `none` or the
+  one step an adopter takes: `tests/test_changelog_adopter_action.py` fails without it, so add the line to every
+  such entry a merge or rebase brings in.
 - **Before settling a conflicted file by taking one side,** diff what the other side changed in it
   since the merge base (`git diff -U0 <merge base> <other side>`); when both sides changed more than
   the conflicted line, keep each side's lines and prove it after the merge.
