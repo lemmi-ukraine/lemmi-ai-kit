@@ -29,6 +29,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -864,6 +865,97 @@ def test_fix2_b_an_indented_or_quoted_task_heading_is_refused(
     assert any(
         line.startswith(f"{_WHERE}:{_line_of(path, heading)}: ") for line in lines
     ), lines
+
+
+@pytest.mark.parametrize(
+    ("shape", "heading"),
+    [
+        ("***\nTask 2: two\n---\n", "Task 2: two"),
+        ("***\nTask 2:\ntwo\n---\n", "Task 2:"),
+        ("- - -\nTask 2: two\n---\n", "Task 2: two"),
+        ("___\nTask 2: two\n---\n", "Task 2: two"),
+        ("***\nTask 7: seven\n===\n", "Task 7: seven"),
+        ("Intro\n===\nTask 2: two\n---\n", "Task 2: two"),
+        ("<!-- moved -->\nTask 2: two\n---\n", "Task 2: two"),
+        ("<!--\nmoved\n-->\nTask 2: two\n---\n", "Task 2: two"),
+        ("    code\nTask 2: two\n---\n", "Task 2: two"),
+        ("Task 2: two\n---\n", "Task 2: two"),
+        ("Task 2:\nmore\nwords\n===\n", "Task 2:"),
+        ("> Task 2:\n> two\n> ---\n", "> Task 2:"),
+        ("Intro\nTask 2: two\n---\n", "Task 2: two"),
+        ("Task 2\n: two\n---\n", "Task 2"),
+    ],
+    ids=[
+        "one line under a star break",
+        "two lines under a star break",
+        "one line under a spaced dash break",
+        "one line under an underscore break",
+        "one line over equals under a star break",
+        "one line under another setext heading",
+        "one line under a one-line HTML comment",
+        "one line under the end of an HTML comment",
+        "one line under indented code",
+        "one line under a blank line",
+        "three lines over equals",
+        "two quoted lines",
+        "a task heading from the second line of a paragraph",
+        "a colon on the line after the id",
+    ],
+)
+def test_fix3c_a_setext_task_heading_under_a_block_that_ends_a_paragraph_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], shape: str, heading: str
+) -> None:
+    """Fix round 3c: the paragraph over a setext underline starts below a blank line, a
+    thematic break, another underline, an HTML comment line or the line that ends one, or
+    indented code, and every line of it down to the underline is tried as the start of a task
+    heading, so a one-line heading under any of these is refused as it was before 3b."""
+    path = _plan(tmp_path, [_task("1", status=_CLOSED)], tail="\n## Notes\n\n" + shape)
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 2, lines
+    assert _progress(lines) == []
+    assert any(
+        line.startswith(f"{_WHERE}:{_line_of(path, heading)}: ") for line in lines
+    ), lines
+
+
+@pytest.mark.parametrize(
+    "shape",
+    [
+        "Task 2:\n\nwords\n---\n",
+        "Task 2:\n***\nwords\n---\n",
+        "<!--\nTask 2:\n-->\nwords\n---\n",
+        "    Task 2:\nwords\n---\n",
+    ],
+    ids=[
+        "a blank line",
+        "a thematic break",
+        "the end of an HTML comment",
+        "indented code",
+    ],
+)
+def test_fix3c_a_task_line_above_a_block_end_is_no_setext_task(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], shape: str
+) -> None:
+    """Fix round 3c's limit: a line that reads as a task sits above a line that ends a
+    paragraph, and the setext heading below starts after it (`words`), so no task heading is
+    there and the plan reads."""
+    _plan(tmp_path, [_task("1", status=_CLOSED)], tail="\n## Notes\n\n" + shape)
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, lines
+    assert _parsed(lines)["count"] == "1 of 1 closed"
+
+
+def test_fix3c_many_setext_underlines_are_read_quickly(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fix round 3c: 4,000 lines of `===` are read in linear time; a walk up the paragraph
+    that crossed every underline took seconds."""
+    _plan(tmp_path, [_task("1")], tail="\n## Notes\n\n" + "===\n" * 4000)
+    start = time.perf_counter()
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    elapsed = time.perf_counter() - start
+    assert code == 0, lines[:3]
+    assert elapsed < 0.5, elapsed
 
 
 def test_row3_a_task_heading_in_a_code_block_is_an_example(

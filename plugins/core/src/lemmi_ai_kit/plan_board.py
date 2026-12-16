@@ -121,6 +121,10 @@ _CONTAINER = r"[ \t>]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t][ \t>]*)*"
 HIDDEN_HEADING_RE = re.compile(rf"{_CONTAINER}(#{{1,6}})[ \t]+(.*?)[ \t]*")
 SETEXT_TEXT_RE = re.compile(rf"{_CONTAINER}(?P<text>.*?)[ \t]*")
 SETEXT_UNDERLINE_RE = re.compile(r"[ \t>]*(?:=+|-+)[ \t]*")
+# A thematic break (`***`, `---`, `___`, `- - -`): it ends the paragraph above it.
+THEMATIC_BREAK_RE = re.compile(
+    r"[ \t>]*(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})"
+)
 # A bullet that is not `- ` at the margin: indented, quoted, or marked `*`, `+` or a number.
 OTHER_BULLET_RE = re.compile(
     r"[ \t>]+(?:[-*+]|[0-9]{1,9}[.)])[ \t]+|(?:[*+]|[0-9]{1,9}[.)])[ \t]+"
@@ -563,15 +567,15 @@ def _outside_the_list(
         ) or HIDDEN_HEADING_RE.fullmatch(line.text)
         below = lines[index + 1] if index + 1 < len(lines) else None
         start = index
+        setext = False
         if (
             below is not None
             and not below.fenced
             and SETEXT_UNDERLINE_RE.fullmatch(below.text)
         ):
-            start, text = _paragraph(lines, index)
-            setext = _task_id(text) is not None
-        else:
-            setext = False
+            found = _setext_task(lines, index)
+            setext = found is not None
+            start = index if found is None else found
         if setext or (heading is not None and _task_id(heading[2]) is not None):
             problems.append(
                 _problem(
@@ -587,25 +591,46 @@ def _outside_the_list(
     return problems
 
 
-def _paragraph(lines: Sequence[SourceLine], index: int) -> tuple[int, str]:
-    """The paragraph that ends at `index`, as a setext heading's text: where it starts, and its
-    lines joined, each without its quote and list markers. It runs up to a blank line, a code
-    block or a heading above it, and starts at a list item's line when it is in one."""
+def _ends_paragraph(line: SourceLine) -> bool:
+    """Whether a line ends the paragraph below it, so a setext heading's text starts under it: a
+    blank line, a code block, a heading, a thematic break, a setext underline, an HTML comment
+    line or the line that ends one, or indented code."""
+    text = line.text
+    return (
+        line.fenced
+        or not text.strip()
+        or HIDDEN_HEADING_RE.fullmatch(text) is not None
+        or THEMATIC_BREAK_RE.fullmatch(text) is not None
+        or SETEXT_UNDERLINE_RE.fullmatch(text) is not None
+        # an HTML comment line holds `-->`, and so does the line that ends one: the lines
+        # below a comment's opening line are inside it, and never start a paragraph read here
+        or "-->" in text
+        or _indent(text) >= 4
+    )
+
+
+def _setext_task(lines: Sequence[SourceLine], index: int) -> int | None:
+    """The index of the first line of the paragraph ending at `index` from which the text down to
+    the setext underline below `index` reads as a task heading, or None. The paragraph starts
+    under the nearest line that ends one (`_ends_paragraph`), or at a list item's line when it is
+    in one, and each of its lines is tried as the start, so a one-line heading under any of these
+    is found. A task heading's colon comes within three lines of its start, so at most four lines
+    are joined for a try and the walk stays linear."""
     start = index
-    while start > 0 and spec_tables.LIST_ITEM_RE.match(lines[start].text) is None:
-        above = lines[start - 1]
-        if (
-            above.fenced
-            or not above.text.strip()
-            or HIDDEN_HEADING_RE.fullmatch(above.text)
-        ):
-            break
+    while (
+        start > 0
+        and spec_tables.LIST_ITEM_RE.match(lines[start].text) is None
+        and not _ends_paragraph(lines[start - 1])
+    ):
         start -= 1
     pieces: list[str] = []
     for line in lines[start : index + 1]:
         text = SETEXT_TEXT_RE.fullmatch(line.text)
         pieces.append(line.text.strip() if text is None else text["text"])
-    return start, " ".join(pieces)
+    for first in range(len(pieces)):
+        if _task_id(" ".join(pieces[first : first + 4])) is not None:
+            return start + first
+    return None
 
 
 def _indent(text: str) -> int:
