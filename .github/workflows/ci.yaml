@@ -45,8 +45,10 @@ jobs:
         with:
           enable-cache: true
 
+      # `--locked`: a uv.lock that no longer matches pyproject.toml fails here, where a
+      # plain `uv sync` would rewrite it inside the runner and test what nobody committed.
       - name: Sync dependencies
-        run: uv sync --dev
+        run: uv sync --dev --locked
 
       - name: Lint (ruff)
         run: uv run ruff check .
@@ -100,3 +102,43 @@ jobs:
       - name: Upstream drift report (non-blocking)
         continue-on-error: true
         run: uv run python tests/upstream_sync.py
+
+  # Reports and never gates: the flag on the job lets a run pass whatever a cell finds. How to
+  # read a cell, and when one becomes a gate or goes away: docs/working-on-the-kit.md, "The
+  # portability report".
+  portability:
+    name: Portability report (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    continue-on-error: true
+    strategy:
+      # The flag above already keeps a red cell from cancelling the others; this keeps it so if
+      # the flag is ever removed or made per cell.
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            python: "3.11"
+          - os: macos-latest
+            python: "3.11"
+    env:
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The full history, as in `checks`: publish-check's tests walk it.
+          fetch-depth: 0
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          enable-cache: true
+
+      # `--python` on both commands, never UV_PYTHON or the uv action's `python-version`
+      # input: a bare `uv run` goes back to the Python of `.python-version`, and UV_PYTHON
+      # reaches the suite's own nested `uv run` calls. tests/test_ci_workflow_policy.py holds it.
+      - name: Sync dependencies
+        run: uv sync --dev --locked --python ${{ matrix.python }}
+
+      - name: Tests (pytest)
+        timeout-minutes: 45
+        run: uv run --locked --python ${{ matrix.python }} pytest

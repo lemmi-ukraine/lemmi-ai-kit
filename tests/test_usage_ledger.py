@@ -35,7 +35,14 @@ from typing import NoReturn, cast
 
 import pytest
 
-from lemmi_ai_kit import __version__, checks, usage_commands, usage_ledger, usage_sweep
+from lemmi_ai_kit import (
+    __version__,
+    checks,
+    scaffold,
+    usage_commands,
+    usage_ledger,
+    usage_sweep,
+)
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import (
     Manifest,
@@ -284,6 +291,70 @@ def test_a_repository_that_would_track_the_ledger_is_refused_and_no_usage_folder
     assert str(folder / ".gitignore") in outcome.reason
 
 
+def test_the_refusal_names_the_ignore_file_the_scaffold_places_and_the_line_for_any_other_project(
+    tmp_path: Path,
+) -> None:
+    """usage-folder-self-ignore#T-3: each identifier a user acts on, and no phrase."""
+    folder = _repo(tmp_path / "repo", ignores_usage=False)
+
+    check = check_ignore(folder)
+
+    assert check.verdict is IgnoreVerdict.TRACKABLE, check
+    assert ".ai/usage/.gitignore" in check.detail  # the file the kit's scaffold places
+    assert "--force" in check.detail  # the run that replaces a project's own copy
+    # --force also replaces the other edited managed files: the run that lists them first.
+    assert "--dry-run" in check.detail
+    assert "'.ai/usage/'" in check.detail  # the line, for a project not scaffolded
+    assert str(folder / ".gitignore") in check.detail  # and the file it goes in
+
+
+def test_an_own_usage_ignore_file_that_misses_the_lock_is_fixed_by_the_scaffold_with_force(
+    tmp_path: Path,
+) -> None:
+    """Review 1's M1: a project's own `.ai/usage/.gitignore` that ignores the ledger but not its
+    lock is refused, and the refusal's scaffold route names `--force`, because a default scaffold
+    run keeps a copy the project already has and only `force` replaces it."""
+    folder = _repo(tmp_path / "repo", ignores_usage=False)
+    own = _write(folder / ".ai" / "usage" / ".gitignore", "ledger.jsonl\n")
+
+    check = check_ignore(folder)
+
+    assert check.verdict is IgnoreVerdict.TRACKABLE, check
+    assert usage_ledger.LOCK_RELATIVE_PATH in check.detail
+    assert "--force" in check.detail
+    # A default scaffold run keeps the project's copy, so the refusal stands.
+    scaffold.scaffold(folder, load_manifest())
+    assert own.read_text(encoding="utf-8") == "ledger.jsonl\n"
+    assert check_ignore(folder).verdict is IgnoreVerdict.TRACKABLE
+    # The run the refusal names replaces it, and git then ignores the ledger and its lock.
+    scaffold.scaffold(folder, load_manifest(), force=True)
+    assert check_ignore(folder).verdict is IgnoreVerdict.IGNORED
+
+
+def test_a_scaffolded_repository_with_no_root_ignore_file_ignores_the_ledger_and_its_lock(
+    tmp_path: Path,
+) -> None:
+    """usage-folder-self-ignore#T-2: the scaffold's own `.ai/usage/.gitignore` is what lets the
+    ledger write, end to end, where the root has no ignore file at all."""
+    folder = _repo(tmp_path / "repo", ignores_usage=False)
+    # The positive precondition: the same repository, before the scaffold, would track both.
+    assert check_ignore(folder).verdict is IgnoreVerdict.TRACKABLE
+
+    scaffold.scaffold(folder, load_manifest())
+    check = check_ignore(folder)
+
+    # The scaffold wrote no root ignore file.
+    assert not (folder / ".gitignore").exists()
+    assert check.verdict is IgnoreVerdict.IGNORED, check
+    for relative in (LEDGER_RELATIVE_PATH, usage_ledger.LOCK_RELATIVE_PATH):
+        ignored = _git(folder, "check-ignore", "-q", "--", relative)
+        assert ignored.returncode == 0, (relative, ignored.stderr)
+    assert append_records(folder, _returning(_session())[1]).written == 1
+    # The ledger and its lock now exist, and git sees only the folder's own rule there.
+    status = _git(folder, "status", "--porcelain", "-uall", "--", ".ai/usage")
+    assert status.stdout.splitlines() == ["?? .ai/usage/.gitignore"], status.stdout
+
+
 def test_a_folder_with_no_git_in_it_or_above_passes(tmp_path: Path) -> None:
     folder = tmp_path / "plain"
     folder.mkdir()
@@ -424,6 +495,8 @@ def test_a_path_git_already_tracks_is_told_to_untrack_not_to_add_the_line_it_has
     assert check.verdict is IgnoreVerdict.TRACKABLE, check
     assert f"git rm --cached {LEDGER_RELATIVE_PATH}" in check.detail
     assert "add the line" not in check.detail
+    # Nor the scaffold's file: a scaffold run cannot untrack it either.
+    assert ".ai/usage/.gitignore" not in check.detail
     assert outcome.status is AppendStatus.REFUSED_TRACKABLE, outcome
     assert "git rm --cached" in outcome.reason
     assert seen == []

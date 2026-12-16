@@ -177,6 +177,10 @@ question it never asked despite measuring the friction.}
 {.NET build failures (MSBuild, C# compiler errors) count as `build-compile`; a report made before
 that rule had them in `test-failure` or `runtime-exit`, so its counts move against this window.}
 
+{Error counts from the Core build of 2026-12-16 on are not comparable with earlier reports: an
+earlier build counted a shell result that only quoted "exit code N" (a search of a test file, a
+digest) as an error, so its shell error counts read higher, and a report that compares says so.}
+
 {Since v5, results the harness or a hook refused or stopped count as `environment`, and `user` in
 `stats.skillInvocationModes` no longer counts harness-typed commands; a report that compares with a
 window built by the v4 extractor says so, because that window's counts move against this one.

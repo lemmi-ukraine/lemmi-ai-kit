@@ -88,11 +88,15 @@ SCHEMA_VERSION = 11
 # (the comment above kit_shell_uses). It also adds the top-level `unmeasured`: the sessions a
 # task-mode run was given and could not read, those whose kit-usage pass failed, and those a window
 # walk drops for having no user message, each with a fixed reason (unmeasured_sessions).
-# v11 renames and removes no key and moves no count. Inside sessions[].kitUsage it adds the tokens
-# of each API response, counted once per response: kitUsage.tokens by thread and model key, each
-# skill's spanTokens beside its spans and each Workflow kind's tokens; kitUsage.loadVersions, the
-# plugin version each skill load names; and notCounted.unreadableUsage, the assistant records whose
-# usage could not be read. SCHEMA_KEYS gains no key (see the comment above KIT_API_QUANTITIES).
+# v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its counts without a new
+# version: a forked session's kitUsage no longer counts the records it copied, and a shell error
+# count no longer counts a successful command whose output only quotes an exit code (see
+# extractor-output-schema.md, where the paragraph on v11 says so). Inside sessions[].kitUsage v11
+# adds the tokens of each API response, counted once per response: kitUsage.tokens by thread and
+# model key, each skill's spanTokens beside its spans and each Workflow kind's tokens;
+# kitUsage.loadVersions, the plugin version each skill load names; and notCounted.unreadableUsage,
+# the assistant records whose usage could not be read. SCHEMA_KEYS gains no key (see the comment
+# above KIT_API_QUANTITIES).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -796,8 +800,9 @@ def classify_error(origin, is_error, text):
     """Return an error category, 'user-rejected', or None. Classifies by ORIGIN tool.
 
     Content tools are never errors unless is_error is set. Shell tools may also error via a
-    non-zero exit code surfaced in the result body. 'user-rejected' is USER_REJECTED_SENTENCE at
-    the start of an is_error result and nothing looser; leading whitespace is tolerated because
+    non-zero exit code that OPENS the result body, never one quoted further in. 'user-rejected'
+    is USER_REJECTED_SENTENCE at the start of an is_error result and nothing looser; leading
+    whitespace (but nothing else) is tolerated at either opening because
     a list-of-blocks result joins an empty first block into a leading newline. 'environment' is
     an is_error result that opens with one of the shapes environment_shape names, read before
     every behavioural rule: a refused sleep put in front of a test run is no test failure.
@@ -809,7 +814,12 @@ def classify_error(origin, is_error, text):
 
     low = text.lower()
     is_shell = origin in SHELL_TOOLS
-    nonzero_exit = bool(re.search(r"exit code:?\s*[1-9]", low))
+    # The harness writes a failed call's code as the result's first line, "Exit code N", and marks
+    # the result is_error, so the code is read at the opening and nowhere else: further in, the
+    # words are output (a search of a test file, a digest's error line) and the result is data.
+    # Matched anywhere, 111 unmarked results were counted as errors (2026-12-15 retrospective);
+    # in the store measured on 2026-12-16 every result that opened so was marked as well.
+    nonzero_exit = re.match(r"exit code:?\s*[1-9]", low.lstrip()) is not None
     if not (is_error or (is_shell and nonzero_exit)):
         return None
 
@@ -3832,8 +3842,9 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     subagents/workflows/, told apart as walk_subagents tells them). `main` equals toolsUsed but
 #     when a tool_use id is written more than once (twice in one record, or in two records that
 #     iter_jsonl both keeps: two uuids, or none), a block has no non-empty string name or a name
-#     is no key (below): toolsUsed counts every block by its name, a nameless one under "?", where
-#     a nameless block is an unknown shape here and a name that is no key counts under `_other`.
+#     is no key (below), or a call is in a record a fork copied (below): toolsUsed counts every
+#     block by its name, a nameless one under "?", where a nameless block is an unknown shape here
+#     and a name that is no key counts under `_other`.
 #   * skills: each load by source. `operator` and `harness` are slash commands, read and told apart
 #     as slashCommands[].by is but every one counted (slashCommands keeps 40); `model` is the Skill
 #     tool on the main thread; `agent` and `workflow` are the Skill tool in a helper, its name
@@ -3869,9 +3880,23 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     before the key rule sends some to `_other` (unmappedNames).
 #   * A tool's name and an unknown type's name are keys by the program rule of _kit_key (part 2,
 #     below): one that does not fit is counted under `_other` of the same map, uses added.
+#   * A forked session's copies are not counted. Claude Code starts a fork's transcript with copies
+#     of the records of the session it was forked from, each with a new uuid and FORKED_FROM, which
+#     names the source session and record. The source counts each copied response, call, load and
+#     result, and the usage table adds sessions up, so counting the copies too counted them twice.
+#     A user or assistant record that carries FORKED_FROM, with any value but null, adds nothing:
+#     no tool, load, span, command, token or load version, and it neither ends a span nor stamps
+#     one. It is skipped whether or not the source's transcript is on disk, so a fork's figures do
+#     not depend on which other transcripts are left, and a source recorded before its transcript
+#     was deleted is never counted again through the fork; what the fork copied counts in the
+#     source's record, or nowhere when the source was never recorded. An attachment is still read,
+#     so a copied skill listing still gives the fork its exposure, and every record's `version`
+#     still counts in ccVersions. A copy that lacks the marker is counted again.
 # A failure of the pass costs the session only its kitUsage key (process_session), and main lists
 # the session in the aggregate's `unmeasured` as `unreadable` (unmeasured_sessions).
 KIT_MANIFEST = Path("src", "lemmi_ai_kit", "assets", "manifest.toml")
+# The key Claude Code writes on each record a fork copied from the session it was forked from.
+FORKED_FROM = "forkedFrom"
 KIT_PLUGIN_PREFIX = "lemmi-ai-kit-{}:"
 REGISTRY_READ = "read"
 REGISTRY_NOT_READ = "not read"
@@ -4247,6 +4272,12 @@ def _kit_thread(path, thread, tally, run=None):
             tally["types"][otype if isinstance(otype, str) else NO_RECORD_TYPE] += 1
             spans.stamp(when)
             continue
+        if otype in ("user", "assistant") and obj.get(FORKED_FROM) is not None:
+            # A fork's copy of a record of the session it was forked from. That session counts
+            # the response, its calls and its loads, and the table adds sessions up, so counting
+            # the copy here too counted them twice. Skipped whether or not the source's
+            # transcript is on disk (the kit-usage comment above KIT_MANIFEST).
+            continue
         if spans.held is not None and otype in ("user", "assistant", "system"):
             spans.settle(local=_local_command_output(obj))
         # The record that ends a span is not in it: the span closes before the record is read,
@@ -4483,6 +4514,8 @@ KIT_LINT_OPTIONS = {
     "--stand-in": True,
     "--check-digests": False,
     "--print-digest": True,
+    "--strict": False,
+    "--no-attribution": False,
 }
 KIT_PYTHON_RE = re.compile(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", re.I)
 # Python's options that take a value: these letters take the rest of their word or the next word.
@@ -5054,7 +5087,9 @@ def _kit_shell_usage(shell, registry, usage):
 #     in the pass's reading order (the main transcript, then each helper, then each Workflow agent,
 #     so a helper that replays its parent's responses adds nothing), before that record's tool
 #     blocks are read; a later record of the same id adds nothing. An assistant record with
-#     neither a message.id key nor a message.usage key is no response and adds nothing.
+#     neither a message.id key nor a message.usage key is no response and adds nothing, and nor
+#     does a record a fork copied from the session it was forked from, which that session counts
+#     (the kit-usage comment above KIT_MANIFEST).
 #   * tokens is {thread: {model key: {quantity: n}}}, non-zero quantities only: `responses`, a
 #     count, and seven buckets that never overlap and add up to the response's four API
 #     quantities, so a sum over them counts each token once: `input` (input_tokens),

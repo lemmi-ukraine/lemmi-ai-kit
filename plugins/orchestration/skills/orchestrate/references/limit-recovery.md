@@ -89,8 +89,8 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   access for Claude Code" was answered as a limit in two sessions: stop the wave and tell the owner.
 - **Write down where a context window figure comes from.** The context meter's `--window` was given
   an assumed 1M tokens, and the owner reported the session nearly out of room at what it read as two
-  thirds: read a percentage over an assumed window as a floor on use, and write the hand-off before
-  the last wave with one wave's room spare.
+  thirds: read a percentage over an assumed window as a floor on use, and keep one wave's room spare
+  by moving your own gates, diffs and reads to sub-agents first (`SKILL.md` § 1b).
 
 ## When a limit stops the wave
 
@@ -109,6 +109,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   estimate, and one job stands per stop.** Two scheduled runs started inside the limit window and
   did nothing, and two sessions created, deleted and recreated their resume jobs as the reset time
   moved (2026-12-03 retrospective).
+- **When the operator says they will be away, offer, unasked, one one-shot continuation per
+  expected reset while they are gone,** each from a printed reset time plus a margin, and write each
+  into the checkpoint with what it will do. Eight such continuations were set in four sessions and
+  none fired before its reset, but each was set only because the operator asked.
 - **A waiter that watches for a line anchors its pattern to the start of a line, and you run the
   pattern once on the present state and once on a planted positive before you rely on it.** On the
   present state it must say no and on the planted positive yes: a pattern that cannot match waits
