@@ -9,10 +9,11 @@
 #     git config core.hooksPath .githooks        # opt in, for this clone
 #     git config --unset core.hooksPath          # opt out
 #
-# git gives this hook one line per pushed ref on standard input; `exec` below leaves that
-# input to the checker. Exit 0: nothing forbidden. Exit 1: a finding. Exit 2: something it
-# needs could not run, which is a refusal and not a pass, because a check that cannot see
-# its subject says so. `git push --no-verify` skips the hook.
+# git gives this hook the remote's name and address as arguments, and one line per pushed ref
+# on standard input; `exec` below leaves both to the checker. Exit 0: nothing forbidden.
+# Exit 1: a finding. Exit 2: something it needs could not run, which is a refusal and not a
+# pass, because a check that cannot see its subject says so. `git push --no-verify` skips the
+# hook.
 
 # Every import writes bytecode, and the kit's package lives inside the plugin payload that
 # `publish-check` measures; see CONTRIBUTING.md, "The CI gates".
@@ -44,4 +45,4 @@ if [ -z "${UV_PROJECT_ENVIRONMENT:-}" ] && [ ! -d "$root/.venv" ]; then
 fi
 
 # --frozen --no-sync: use the clone's environment as it stands, and leave uv.lock alone.
-exec uv run --project "$root" --frozen --no-sync python -B "$root/tests/check_pushed.py"
+exec uv run --project "$root" --frozen --no-sync python -B "$root/tests/check_pushed.py" "$@"
