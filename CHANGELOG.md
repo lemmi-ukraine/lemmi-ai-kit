@@ -32,6 +32,25 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-16
+
+### SKILL-MODIFIED: The session extractor counts a shell exit code only where it opens the result
+- **What:** session-retrospective's `classify_error` counts a shell result as a non-zero exit when the harness marked it `is_error`, as
+  before, or when `Exit code N` (N not 0) opens it, after leading whitespace. The same words further in, as in a search of a test file
+  or a digest's error line, are output, and a result the harness did not mark is then data. `references/extractor-output-schema.md`
+  says what a shell non-zero exit is, and the report template's Pipeline Health says that error counts from this build on are not
+  comparable with earlier reports. The schema version stays 11 and no key moves. Adopter action: none; a retrospective that compares
+  with a report made before this build says that its shell error counts read higher.
+- **Why:** the 2026-12-15 retrospective found 111 shell results (34 on the main thread, 77 in sub-agents, in 22 sessions) counted as
+  errors because their text held "exit code N" somewhere; the harness had marked none of them, and none opened with it. In the
+  transcript store measured on 2026-12-16, every shell result that opened with `Exit code N` was also marked `is_error`, and no
+  unmarked result opened that way, so a real failed call is still counted.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`,
+  `references/extractor-output-schema.md`, `references/report-template.md`; `docs/upstream-sync.toml`; Core's two `plugin.json` stamps
+- **Affected workflows:** every session-retrospective and task-learnings extractor run: the shell error categories (`runtime-exit`,
+  `test-failure`, `build-compile`) and what reads their sum (`agentsWithErrors`, the deep-dive ranks, the digest gate) count no
+  result that only quotes an exit code
+
 ## 2026-12-15
 
 ### SKILL-MODIFIED: The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
