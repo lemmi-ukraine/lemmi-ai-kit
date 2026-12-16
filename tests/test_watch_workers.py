@@ -794,6 +794,35 @@ def _done_file_inside(one: dict[str, object], other: dict[str, object]) -> None:
     one["done_file"] = str(_tree(other) / "done")
 
 
+def _through_a_link(
+    key: str, target: str
+) -> Callable[[dict[str, object], dict[str, object]], None]:
+    """`key` of the first worker names, through a linked folder, the place `target` of the other."""
+
+    def share(one: dict[str, object], other: dict[str, object]) -> None:
+        if target == "done_file":
+            other["done_file"] = str(_tree(other).parent / "done")
+        place = Path(str(other["tree"] if target == "tree" else other[target]))
+        folder, name = (
+            (place, "done") if target == "tree" else (place.parent, place.name)
+        )
+        link = _tree(one).parent / "linked"
+        link.symlink_to(folder, target_is_directory=True)
+        one[key] = str(link / name)
+
+    return share
+
+
+def _own_checkpoint_through_a_link(
+    one: dict[str, object], other: dict[str, object]
+) -> None:
+    del other  # as in `_done_file_is_its_own_checkpoint`
+    place = Path(str(one["checkpoint"]))
+    link = _tree(one).parent / "linked"
+    link.symlink_to(place.parent, target_is_directory=True)
+    one["done_file"] = str(link / place.name)
+
+
 _needs_links = pytest.mark.skipif(
     os.name == "nt", reason="symbolic links need a privilege on Windows"
 )
@@ -828,6 +857,36 @@ _needs_links = pytest.mark.skipif(
         ),
         pytest.param(
             _checkpoint_inside, "checkpoint", id="a-checkpoint-in-another-workers-tree"
+        ),
+        pytest.param(
+            _through_a_link("checkpoint", "checkpoint"),
+            "checkpoint",
+            id="one-checkpoint-through-a-link",
+            marks=_needs_links,
+        ),
+        pytest.param(
+            _through_a_link("done_file", "done_file"),
+            "done_file",
+            id="one-done-file-through-a-link",
+            marks=_needs_links,
+        ),
+        pytest.param(
+            _through_a_link("done_file", "checkpoint"),
+            "done_file",
+            id="a-done-file-is-a-checkpoint-through-a-link",
+            marks=_needs_links,
+        ),
+        pytest.param(
+            _through_a_link("done_file", "tree"),
+            "done_file",
+            id="a-done-file-in-another-workers-tree-through-a-link",
+            marks=_needs_links,
+        ),
+        pytest.param(
+            _own_checkpoint_through_a_link,
+            "done_file",
+            id="a-done-file-is-its-own-checkpoint-through-a-link",
+            marks=_needs_links,
         ),
     ],
 )

@@ -176,9 +176,9 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   draft report and findings land, because a checkpoint's write time alone is not liveness; do not
   register a worker whose brief bars every write. The tree and the folders of the checkpoint and the
   done file must exist at dispatch, and the brief names the done file when there is one. Each worker
-  has its own name, checkpoint, tree and done file, and none of these places lies inside another
-  worker's tree: one worker's writes would hide the other's death, so the script refuses such a
-  register.
+  has its own name, checkpoint, tree and done file, none of these places lies inside another
+  worker's tree, and no done file is a checkpoint: one worker's writes would hide the other's
+  death, so the script refuses such a register.
 - **Take `interval_minutes` from the brief's own checkpoint cadence, not from a feeling.** The
   [worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3, asks for the first
   checkpoint within three tool calls and one at least every 15 tool calls after: write the measured
