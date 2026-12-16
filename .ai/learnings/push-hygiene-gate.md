@@ -61,7 +61,7 @@
 
 ### [2026-12-16] In a partial clone, a git command that needs an object the clone lacks fetches it from the remote it was cloned from
 - **Context**: push-hygiene-gate, `git log -p` of the pushed commits inside the hook.
-- **Finding**: In a blobless partial clone the hook's `git log -p` opened a connection of its own to the promisor remote, and when that remote was gone the hook exited 2 with git's message about it and a hint that did not apply. `GIT_NO_LAZY_FETCH=1` (git 2.44 or later) on every call makes the object missing instead, and the hook can say what to do.
+- **Finding**: In a blobless partial clone the hook's `git log -p` opened a connection of its own to the promisor remote, and when that remote was gone the hook exited 2 with git's message about it and a hint that did not apply. `GIT_NO_LAZY_FETCH=1` (in a git whose `git help git` lists it) on every call makes the object missing instead, and the hook can say what to do.
 - **Impact**: Set `GIT_NO_LAZY_FETCH=1` for git calls that must not touch the network, and give a missing object its own hint.
 - **Category**: external-api
 - **Entity**: cc:Bash
