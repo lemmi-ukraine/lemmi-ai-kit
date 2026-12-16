@@ -281,6 +281,13 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   with the selector unset: every rehearsal passed while none ran without it.
 - **A branch whose dated log entries are older than the stack's newest** is merged by date, not by
   side: check that no date heading appears twice and that both blocks' lines survive.
+- **A conflict in a dated log** (`CHANGELOG.md`, `.ai/ai-changelog.md`,
+  `.ai/improvement-hypotheses.md`): while the merge or rebase is open, run
+  `uv run python -B tests/resolve_logs_by_date.py <file>` on each conflicted log, read the result, then
+  `git add <file>`. It keeps both sides' entries under their dates, newest first; under a shared date
+  git's `ours` stand first, and in a rebase those are the layer below's. An entry both sides added may
+  stand twice: delete one copy. If it prints `REFUSE` (exit 1), the file is as it was: do what the
+  message says, else merge it by hand.
 - **Before settling a conflicted file by taking one side,** diff what the other side changed in it
   since the merge base (`git diff -U0 <merge base> <other side>`); when both sides changed more than
   the conflicted line, keep each side's lines and prove it after the merge.
