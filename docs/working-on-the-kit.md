@@ -583,7 +583,9 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
 ## Versioning and releasing
 
 There is no publish pipeline. The marketplaces serve this repository directly, so
-**pushing to `main` is the release**, and CI gates code quality only.
+**pushing to `main` is the release**, and CI gates code quality only. A version tag names one
+commit of `main` afterwards: [the release standard](#release-standard) says what that commit must
+meet and who decides.
 
 A release-version bump touches `pyproject.toml` and both manifests of every pack:
 
@@ -704,6 +706,82 @@ switch branches in a shared checkout to measure it: copy its three versions ther
 merge base and both tips), run `git merge-file -p` on them and count the bytes of the
 output with `wc -c`, and run it again on copies with a planted conflict, which the
 command must report.
+
+### Release standard
+
+A numbered release is a version tag on a commit of `main`, with a GitHub release published for that
+tag. The tag holds nothing back: an adopter who updates from `main` gets a change once it merges.
+So this standard decides which commit may carry a release number, not what reaches adopters.
+
+- **Version marker:** the blob id of this file at the commit read,
+  `git rev-parse "<commit>:docs/working-on-the-kit.md"`
+- **Owner:** the release owner, the repository administrator who publishes the kit's releases;
+  approved by the release owner on 2026-12-16; revisit by 2027-03-31
+- **Decided by:** the release owner, before the tag is made
+- **Waivers:** none, so there is no list of reasons, no expiry rule and no approver per risk level;
+  the way out is a later commit that meets every criterion
+- **Late changes:** no freeze and no exception class; a fix makes a new candidate
+
+The candidate is one commit of `main`, named by its full id. Each row below is an exit criterion
+with no threshold, not waivable, resting on evidence recorded for that commit (binding
+`recorded`), and added in the first release whose tagged commit holds this section.
+
+| Criterion | Passes when | Run tier | Evidence |
+|---|---|---|---|
+| RS-1: CI passed on the candidate | the push run of the CI workflow on `main` for this commit concluded `success` at its first attempt; a failed attempt counts as a failure even when a rerun passes. That run holds every gate, `publish-check` included | `ci` | the run, by commit id |
+| RS-2: the version follows the tag | `project.version` in `pyproject.toml` at the candidate equals the tag, with nothing added. CI's tests hold every pack's manifests to that number | none | `pyproject.toml` at the candidate |
+| RS-3: the RELEASE entry comes first | `CHANGELOG.md` at the candidate holds a heading that starts ``### RELEASE: `<tag>` ``, under the date the tag will be made, so the entry is written before the tag exists; when its pull request's merge slips to a later day, move the entry under that day before the merge | none | `CHANGELOG.md` at the candidate |
+| RS-4: the drawn flows still match | the pull request that brought the RELEASE entry names each skill whose commits the `git log` command of [Versioning and releasing](#versioning-and-releasing) prints, as that command stands at the candidate and with the candidate checked out, and says its flow was re-read and holds, or says the command printed nothing | none | that pull request's description |
+
+Before you tag, check the first three, RS-3's date by eye. The chain stops at the first that
+does not hold, and it passes only when its last line reads `success 1` (the conclusion, then the
+attempt):
+
+```bash
+tag="<the new version, such as 1.4.0>"
+commit="<the candidate's full commit id>"
+git fetch origin main &&
+git merge-base --is-ancestor "$commit" origin/main &&
+git show "$commit:pyproject.toml" | grep -n -x -F "version = \"$tag\"" &&
+git show "$commit:CHANGELOG.md" | grep -n "^### RELEASE: \`$tag\`" &&
+gh run list --workflow ci.yaml --branch main --event push --commit "$commit" \
+  --json conclusion,attempt --jq '.[] | "\(.conclusion) \(.attempt)"' | grep -x 'success 1'
+```
+
+Then tag that commit by its id, never the branch, push the tag and publish the GitHub release. The
+chain does not see a number that is already taken, because `main` keeps the last release's number
+and entry until the next bump: if `git tag` or the push answers that the tag already exists, stop
+and start again with a new version number.
+
+The `release-readiness` skill can assess a candidate against this section. A candidate on `main`
+already holds its own edits, so the skill reads the standard at the previous version tag. A release
+whose previous tag lacks this section therefore comes out `not-assessed`, as the first one tagged
+after it lands does: check that one by hand, as above. The release after it is the first the skill
+can assess, and an edited criterion applies one release late for the same reason. Run the skill on
+that second release, then decide whether to go on: if it found nothing that this list and CI had
+not shown, the list is enough.
+
+### Release profile
+
+What `release-readiness` reads from a project's profile, kept here so nobody retypes it:
+
+- **Standard:** [Release standard](#release-standard) above, named to the skill as this file's path
+  followed by `#release-standard`; pinned version: none, because a file cannot hold its own blob id
+- **Candidate identity:** the full commit id, since the release is the source itself
+- **Environment:** the job and the runner image the CI run names
+- **Repositories:** `lemmi-ai-kit`; the base is the previous version tag, the one `git describe`
+  prints in the command of [Versioning and releasing](#versioning-and-releasing), as it stands at
+  the candidate; releases land on `main`
+- **Cut-off:** the candidate's own commit, so no change in the range is late
+- **Tiers:** `ci`, the push runs of the CI workflow on `main`
+- **Items, defects and waivers:** none is kept in a tracker; the merged pull requests are the
+  changes
+- **Roles:** the release owner decides
+- **Safety net:** no element applies: a merge reaches adopters at their next update, and the way
+  back is a revert on `main`
+- **None of these is kept, so the skill need not ask:** a link convention, an area map (areas are
+  read by path), an interface inventory, an internal summary, signal thresholds, verification
+  traces, no-test labels
 
 ## Scanning before a push
 
