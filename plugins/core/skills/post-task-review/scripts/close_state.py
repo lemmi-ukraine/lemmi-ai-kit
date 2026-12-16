@@ -27,6 +27,15 @@ task's lessons. The operator pushes, and may keep the lessons uncommitted, so ne
 keep a session open. A file outside `--paths`, such as another session's work in a shared checkout,
 is not the task's and does not count.
 
+So no lessons path is a task path, and a session need not pass one. A lessons path is the legacy
+buffer `.ai/learnings.md`, the store `.ai/learnings/` or a path in it, read from the root:
+`./.ai/learnings.md` is the buffer, while `docs/.ai/learnings.md` and `.ai/learnings-old.md` are
+task paths. One passed in `--paths` is left out before git is asked, so it is never named as
+uncommitted, and one that matches nothing is no refusal; a folder passed whole, such as `.ai` or
+`.`, is measured without the lessons in it. The lessons note counts what they hold, and the line
+adds no note of its own for them: the lessons note already names both places. In the 2026-12-15
+retrospective 213 of 281 runs passed the legacy buffer, and 98 of 115 `no` lines named it.
+
 THE LESSONS NOTE
 ----------------
 "N lesson(s) for <slug> in .ai/learnings.md and .ai/learnings/" counts the entries of the legacy
@@ -89,6 +98,9 @@ from pathlib import Path
 FETCH_SECONDS = 30
 LEGACY = ".ai/learnings.md"
 STORE = ".ai/learnings"
+# Leave every lessons file out of a task path given as a folder, such as `.ai` or `.`. Only ever
+# added beside a task path: a pathspec of excludes alone would make git status read the whole tree.
+LESSONS_EXCLUDED = (f":(exclude){LEGACY}", f":(exclude){STORE}")
 # The lint's fence: one toggle per marker line, the markers themselves inside (checks.FENCE_RE).
 FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 ENTRY_HEAD = "### ["
@@ -162,6 +174,17 @@ def git(root: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProces
         )
     except FileNotFoundError as exc:
         raise Unmeasured("git is not installed") from exc
+
+
+def is_lessons_path(root: Path, path: str) -> bool:
+    """Whether a task path names the legacy buffer, the store folder or a path in it, read from
+    the root after `.` and `..` are resolved in the text: `./.ai/learnings.md` is the buffer, and
+    `docs/.ai/learnings.md`, `.ai/learnings-old.md` and a path outside the root are not."""
+    try:
+        parts = Path(os.path.normpath(root / path)).relative_to(root).parts
+    except ValueError:
+        return False
+    return parts == tuple(LEGACY.split("/")) or parts[:2] == tuple(STORE.split("/"))
 
 
 def classify_paths(
@@ -436,13 +459,20 @@ def report(args: argparse.Namespace) -> int:
     if top.returncode != 0:
         raise Unmeasured("not a git repository")
     root = Path(top.stdout.strip())
-    missing, ignored, measurable = classify_paths(root, args.paths)
+    task_paths = [path for path in args.paths if not is_lessons_path(root, path)]
+    missing, ignored, measurable = classify_paths(root, task_paths)
     if missing:
         raise Unmeasured(f"task path matches nothing: {', '.join(missing)}")
     dirty: list[str] = []
     if measurable:  # an empty pathspec would make `git status --` scan the whole repository
         status = git(
-            root, "status", "--porcelain", "--untracked-files=all", "--", *measurable
+            root,
+            "status",
+            "--porcelain",
+            "--untracked-files=all",
+            "--",
+            *measurable,
+            *LESSONS_EXCLUDED,
         )
         if status.returncode != 0:
             raise Unmeasured(f"git status failed: {status.stderr.strip()}")
