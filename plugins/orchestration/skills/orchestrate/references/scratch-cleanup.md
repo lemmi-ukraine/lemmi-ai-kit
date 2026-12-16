@@ -1,0 +1,80 @@
+# Scratch cleanup: the coordinator removes what its work no longer needs
+
+Read this before you write the first brief, at each worker's return and at the task's close. The
+session that dispatches the work owns its leftovers: the scratch copies, test-run trees and worktrees
+that it and its own workers made. In one coordinator's scratch area they reached 88 GB: about a dozen
+test-run trees of about 2 GB each that full test runs left behind, 171 repository copies and 11
+virtualenvs. The disk fell to 2.9 GB free and another session's gates could not run. The same day a
+second coordinator freed 2.7 GB of handed-over worktrees and 4.8 GB of its own scratch by hand
+(observed once, 2026-12-16). Every number below is a starting value, uncalibrated.
+
+This adds a duty and loosens no safeguard. Before any `git worktree remove`, the checks of
+`parallel-session-safety` § 11 apply; retiring an initiative's tracked artifacts and specs is
+`initiative-cleanup`'s, which partitions every target into tracked, untracked and ignored files first
+(its Step 3). A sweep never runs `git clean`, `git stash`, `git reset`, `git checkout -- <path>` or
+`git restore`, and never uses "Discard changes": it removes folders by path and worktrees by
+`git worktree remove`, and changes no file in a checkout someone works in.
+
+## 1. Ownership
+
+- Every brief names the scratch folder its worker writes under: one folder per worker, inside the
+  coordinator's own scratch area, plus any worktree the brief lets it create. Write each into your
+  checkpoint when you dispatch, so the list of what you may delete exists before anything is deleted.
+- Delete only what you or your own workers created, as that list shows. Never another session's
+  folders, the shared checkout, or anything the operator keeps: a backup branch or ref, a postponed
+  worktree, a folder a hand-off names as kept.
+- When you are unsure whose a path is, or whether it is still needed, report it with its size and
+  ask. Do not delete it.
+
+## 2. When
+
+a. **After each worker returns** and its result is verified: its throwaway copies, such as scratch
+   clones, review copies, `git archive` exports, and the test-run trees of green runs. A failing
+   run's tree stays until someone has read it, then goes. A patch, a log the verification cites and a
+   checkpoint are results, not scratch: they stay where the brief put them.
+b. **When a branch is handed over and its tip is on the remote:** remove its worktree with
+   `git worktree remove <worktree>`, never with `--force`; the branch is never deleted. First check:
+   - `git ls-remote origin refs/heads/<branch>` prints the commit that
+     `git -C <worktree> rev-parse HEAD` prints;
+   - `git -C <worktree> status --porcelain` prints nothing (the remove refuses a worktree with
+     modified or untracked files, but say so rather than find out);
+   - `git -C <worktree> status --porcelain --ignored` lists the ignored files as `!!` lines, and the
+     remove deletes them with no warning: copy what is still needed, such as a usage ledger folder or
+     a local settings file, to a kept place first.
+c. **At the task's close:** a last sweep of your scratch area. The close record gives its size before
+   and after (`du -sk <scratch area>`) and each path kept, with its reason.
+
+## 3. Prevention
+
+- A brief that runs the test suite points the runner's temporary folder (pytest's `--basetemp`) at
+  one folder inside the worker's scratch folder, reused by every run, and clears it in the same
+  command as a green run: `<test command> --basetemp <folder> && rm -rf <folder>`, both paths written
+  out. pytest empties that folder when a run starts, so reuse mixes no two runs, and the `&&` keeps a
+  failing run's tree for reading.
+- No new clone or virtualenv per run where an existing one will do. Reuse the worker's clone and its
+  environment between runs; make another only when a check needs a pristine tree, and remove it when
+  that check has its verdict.
+
+## 4. Disk check before a wave
+
+Before a wave of builders or of full test runs, read the free disk: `df -Pk <scratch area>` (the
+fourth column is free space in 1K blocks). Below 10 GB, remove your own leftovers first (section 2)
+and read it again. If it is still low, tell the operator, with the reading and your largest folders
+(`du -sk <scratch area>/*`), and do not start the wave. A worker's own stop floor stays the one its
+brief names.
+
+## 5. The delete itself
+
+- Delete by a literal path, or a folder that `mktemp -d <scratch area>/<name>.XXXXXX` made in the same
+  command. Never `rm -rf` a variable that may be unset or was set in an earlier command: it deletes
+  the wrong folder, or nothing, without a word.
+- Before deleting, check the target is inside your scratch area: resolve both paths (`pwd -P` inside
+  each, or `realpath`) and go on only when the target's resolved path starts with the area's, followed
+  by `/`. A path that does not resolve is not deleted, and the area itself is not deleted while a
+  worker may still write in it.
+
+## 6. What workers return
+
+Every worker's return says what it leaves on disk, with sizes from `du -sk`: its scratch folder, any
+worktree it made and any test-run tree it kept. A return without them gets one follow-up question
+before the sweep.
