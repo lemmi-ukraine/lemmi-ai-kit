@@ -490,6 +490,62 @@ Windows. The suite still carries Windows branches.
 - An ACL deny (`icacls <dir> /deny <user>:(RD)`), not `chmod(0)`, makes `os.listdir` raise
   `PermissionError` and so fires a cannot-list guard on Windows.
 
+## The portability report
+
+CI's gates run on Linux with the Python that `.python-version` pins. The `portability` job in
+`.github/workflows/ci.yaml` runs the same suite on Windows and macOS with that Python, on every pull
+request and every push to `main`. No cell runs the newest Python yet. The job carries
+`continue-on-error`, so nothing it finds fails a run, though GitHub can still show a red mark beside
+a cell. Each uv command in the job names the cell's Python with `--python`, never with `UV_PYTHON`:
+a bare `uv run` goes back to the pinned Python, and `UV_PYTHON` reaches the suite's own nested
+`uv run` calls. `tests/test_ci_workflow_policy.py` fails on either slip.
+
+Read a run in two steps, with the run's id from `gh run list --workflow ci.yaml`:
+
+```bash
+gh run view <run id> --json conclusion,jobs -q '.conclusion, (.jobs[] | [.databaseId, .conclusion, .name] | @tsv)'
+gh run view --job <job id> --log | grep -aE 'Z (platform .* -- Python|FAILED |ERROR |SKIPPED |=+ .* in [0-9.]+s)'
+```
+
+The first prints the run's conclusion and one line per job. The second prints from a cell's log the
+`platform` line, which names the system and the Python the suite ran on, each test that failed,
+erred or was skipped, and pytest's last line, the verdict. A cell whose log lacks the `platform`
+line or the verdict was not measured, whatever mark GitHub shows beside it. The `Z` ends GitHub's
+time stamp: without it the pattern also catches a FAILED line of a suite that one of the tests runs
+inside itself, which reads as one more failure of the cell.
+
+To judge a cell over time, list its conclusion in each green run on `main`, oldest first, with the
+run's id and the job's:
+
+```bash
+gh run list --workflow ci.yaml --branch main --event push --status success --created ">=<date>" --limit 100 --json databaseId -q 'reverse | .[].databaseId' | while read -r id; do
+  gh run view "$id" --json databaseId,jobs -q '.databaseId as $r | .jobs[] | select(.name | startswith("Portability")) | [$r, .conclusion, .databaseId, .name] | @tsv' < /dev/null
+done
+```
+
+Read each line that is not `success` with the log command above before you count it. Until a cell
+that failed has been seen to carry another conclusion than `success` in this listing, read the
+`success` lines too.
+
+A run counts for a cell when it is a push to `main`, its `checks` job passed and the cell was
+measured. A test that fails in such a run is the cell's own failure, because the same commit passed
+on Linux. Two kinds are named and left out: one that only the hosted image causes, and one that is
+gone in the next counted run with no change between them that touches it. Never run a cell again
+on a commit of `main`: a re-run, even of one job, makes the whole run a second attempt, and the run
+then no longer shows that the gates passed at the first. A pull request's run may be run again.
+Each cell is judged alone:
+
+| What the cell shows | What happens to it |
+|---|---|
+| No failure of its own in its first 10 counted runs, spread over at least 14 days | It never becomes a gate. The maintainer removes it, or keeps it as a report and writes why beside it |
+| A failure of its own in those runs | The failure is fixed in a change of its own. After 10 counted runs in a row with no failure, a pull request makes the cell a gate |
+| A failure of its own later, in a cell that was kept | The failure is fixed, and the cell stays a report |
+| Still failing 90 days after the job landed | The maintainer decides between the fix and the removal: nobody reads a report that is always red |
+
+A cell whose system or Python changes starts its count again. A cell that becomes a gate moves to a
+job without the flag, and `tests/test_ci_gates_documented.py` then asks both contributor documents
+to name its command.
+
 ## Git refs and clones
 
 - Plan and measure against `origin/main` after `git fetch`, never local `main`, and name the base
