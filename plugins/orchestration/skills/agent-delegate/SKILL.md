@@ -66,8 +66,10 @@ you chose.
 ## Cross-session mode
 
 `cross-session` is the one worker you **cannot spawn and cannot block on**. It is a peer Claude
-Code session a human drives, with its own context window and its own approval loop. Route a whole
-spec slice or a long implementation here; route anything you could await to a subagent instead.
+Code session a human drives, with its own context window and its own approval loop. Route a slice
+here only for that approval loop (an approval a rule ties to that session), another host, or the
+operator's request; a slice that needs only a context of its own goes to a subagent, which has its own
+window too (`orchestrate` § 1b).
 
 The Process above changes in three places:
 

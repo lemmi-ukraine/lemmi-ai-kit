@@ -45,8 +45,10 @@ jobs:
         with:
           enable-cache: true
 
+      # `--locked`: a uv.lock that no longer matches pyproject.toml fails here, where a
+      # plain `uv sync` would rewrite it inside the runner and test what nobody committed.
       - name: Sync dependencies
-        run: uv sync --dev
+        run: uv sync --dev --locked
 
       - name: Lint (ruff)
         run: uv run ruff check .

@@ -155,6 +155,10 @@ makes re-running it safe.
 | `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template, a non-empty `.ai/` log or a filled register |
 | `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force` or `--reseed` it is refused with exit 2 |
 
+In no mode does the scaffold write through a link or to a path that resolves outside the
+project: such a file is left alone and listed, with its reason, in the report's last block,
+`skipped N file(s) the scaffold would have written through a link or outside the project`.
+
 `--reseed` is the blunt one and it is **not** an upgrade path.
 [Migrating to 0.2.0](migrating-to-0.2.0.md) has what to do instead for the
 optional family split. The [older migration note](migrating-from-0.1.0.md)
