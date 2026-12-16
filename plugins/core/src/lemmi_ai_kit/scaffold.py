@@ -28,6 +28,14 @@ the plugin cache. This module places only the files a project owns and edits:
   (`_SEED_REGISTER_FILES`). Never touched on re-scaffold unless `reseed` is passed
   explicitly.
 
+No mode writes through a link or outside the project. A path a run would write that is a
+symbolic link, a hard link, under a link that loops, or resolves outside the project through
+a parent folder that is a link is left alone and reported as `skipped-link` with its reason
+(`LinkReason`); a parent link that stays inside the project is followed, however its target
+spells the project folder. A path the run would not write is not
+checked, so a link the run leaves alone changes nothing in its report. Every write replaces
+its file from a temporary file beside it.
+
 `.ai/learnings.md`, the legacy learnings buffer, is none of these: the scaffold never
 plans it (`_NOT_PLANNED`), so a new project does not get it and no mode, `reseed`
 included, touches a project's copy. Nor does it plan a lesson file of the store.
@@ -46,14 +54,17 @@ promise nine files when eleven were planned.
 
 from __future__ import annotations
 
+import errno
 import os
 import re
+import stat
+import sys
 from dataclasses import dataclass, field
 from importlib import metadata as _pkg_metadata
 from pathlib import Path
 from typing import Any, Literal, cast
 
-from lemmi_ai_kit import pyproject_fallback
+from lemmi_ai_kit import pyproject_fallback, workspace
 from lemmi_ai_kit.manifest import Manifest, SkillEntry, assets_root
 
 _DIST_NAME = "lemmi-ai-kit"
@@ -66,9 +77,16 @@ Action = Literal[
     "kept-kit-new",
     "seeded",
     "skipped-seed",
+    "skipped-link",
 ]
 
 Kind = Literal["managed", "adaptable", "seed"]
+
+# Why a write was not made (`skipped-link`): the path written is a symbolic link (a dangling
+# one, or a Windows junction, included), or a parent folder is a link that loops, or the path
+# resolves outside the project through a parent folder that is a link, or the file there has
+# a second name, a hard link.
+LinkReason = Literal["symbolic link", "hard link", "outside the project", "link loop"]
 
 # What a kept AGENTS.md or CLAUDE.md can lack of what kit-setup works on. Only a lack is
 # named: a file that holds one of the kit's sections, or imports AGENTS.md, has no
@@ -173,7 +191,12 @@ _ADAPTABLE_FILES: tuple[str, ...] = ("templates/handoff.md",)
 # suffix, so the project can compare the two and merge or replace.
 KIT_NEW_SUFFIX = ".kit-new"
 
-# The local-only folders the skills call gitignored. Each gets ONE self-ignoring
+# Every write goes through a temporary file beside its destination, named
+# `.<name>.<process id>` plus this suffix, so two runs never share one (`_write`).
+_TEMPORARY_SUFFIX = ".lemmi-tmp"
+
+# The local-only folders the skills call gitignored, and `usage`, whose ledger records nothing
+# in a git project until git ignores it (`usage_ledger.check_ignore`). Each gets ONE self-ignoring
 # `.gitignore` -- a star, then an exception for the file itself -- so git ignores every
 # note in the folder but not the rule, and the rule travels with the folder. Where the
 # project's own ignore rules already cover the folder, git ignores the rule too, which
@@ -181,7 +204,7 @@ KIT_NEW_SUFFIX = ".kit-new"
 # `assets/ai/`: a star in a payload folder would also ignore every other file put there
 # in the kit's own tree. No other ignore file is ever written; the project's root
 # `.gitignore` is not touched.
-_LOCAL_ONLY_FOLDERS: tuple[str, ...] = ("tmp", "handoffs", "retrospectives")
+_LOCAL_ONLY_FOLDERS: tuple[str, ...] = ("tmp", "handoffs", "retrospectives", "usage")
 _SELF_IGNORING = b"*\n!.gitignore\n"
 
 _CLAUDE_PLACEHOLDERS: dict[str, Literal["user", "auto", "internal"]] = {
@@ -208,6 +231,9 @@ class FileResult:
     # Set only on a kept AGENTS.md or CLAUDE.md that lacks what kit-setup works on. None
     # for every other file, and for a kept one that has it.
     diagnosis: SeedDiagnosis | None = None
+    # Set only on a `skipped-link` result, whose `relative` is then the path the write would
+    # have gone to: the `.kit-new` name for a kept hand-off template.
+    link_reason: LinkReason | None = None
 
 
 @dataclass
@@ -411,16 +437,102 @@ def _decide(target: Path, item: PlannedFile, *, force: bool, reseed: bool) -> Ac
     return "overwritten" if force else "skipped-exists"
 
 
-def _write(target: Path, item: PlannedFile, action: Action) -> None:
-    """Carry out what `_decide` chose. A kept project file is never touched."""
+def _written_relative(item: PlannedFile, action: Action) -> str | None:
+    """The path, relative to the project, that `action` writes; None for one that writes nothing."""
     if action in ("written", "overwritten", "seeded"):
-        dest = target / item.relative
-    elif action == "kept-kit-new":
-        dest = target / kit_new_relative(item.relative)
-    else:
+        return item.relative
+    if action == "kept-kit-new":
+        return kit_new_relative(item.relative)
+    return None
+
+
+def _link_reason(target: Path, relative: str) -> LinkReason | None:
+    """Why the scaffold must not write `relative` in `target`, or None when it may.
+
+    Asked only of a path a run would write, so a link the run leaves alone changes nothing
+    in its report. In this order: the path is a link itself, dangling or not, so a
+    write would land wherever it points; a parent folder is a link that loops, so the path
+    cannot be resolved; the path resolves outside the project, through a parent folder that
+    is a link (one that stays inside is followed); a file there has a second name, and
+    neither name is the real one. `workspace.guard` resolves links and junctions and checks
+    containment lexically and after resolving; a path it turns away is still inside when
+    the disk says so (`_inside`).
+    """
+    path = target / relative
+    if workspace.is_link(path):
+        return "symbolic link"
+    try:
+        os.stat(path.parent)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            return "link loop"
+    if workspace.guard(target, relative).path is None and not _inside(path, target):
+        return "outside the project"
+    try:
+        names = os.lstat(path).st_nlink
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return "hard link" if names > 1 else None
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """Whether `path`, links resolved, lies in the folder `root`, judged by the disk and not
+    by the spelling: a folder that is `root` under another name, such as other letter case
+    on a disk that ignores it, is `root`."""
+    root_stat = os.stat(root)
+    for folder in Path(os.path.realpath(path)).parents:
+        try:
+            if os.path.samestat(os.stat(folder), root_stat):
+                return True
+        except OSError:  # a folder the run has not made yet
+            continue
+    return False
+
+
+def _write(target: Path, item: PlannedFile, action: Action) -> None:
+    """Carry out what `_decide` chose. A kept project file is never touched, nor is a
+    `skipped-link` one.
+
+    The bytes go to a temporary file beside the destination, created exclusively, so nothing
+    already at that name, a link included, is written through; it then replaces the
+    destination, so a write that fails leaves the old bytes and no half-written file. An
+    existing destination the user may not write still stops the run with `PermissionError`,
+    as an in-place write did, and an overwritten file keeps its permission bits. A folder
+    that refuses the temporary file stops the run with an error that names the destination.
+    On any error after the temporary file was made, a Ctrl-C included, it is removed and the
+    error raised again; nothing this run did not make is removed.
+    """
+    relative = _written_relative(item, action)
+    if relative is None:
         return
+    dest = target / relative
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(item.content)
+    mode: int | None = None
+    if dest.exists():
+        if not os.access(dest, os.W_OK):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(dest))
+        mode = stat.S_IMODE(os.stat(dest).st_mode)
+    temporary = dest.with_name(f".{dest.name}.{os.getpid()}{_TEMPORARY_SUFFIX}")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if sys.platform == "win32":
+        flags |= os.O_BINARY  # else the C runtime writes each LF as CRLF
+    try:
+        handle = os.open(temporary, flags, 0o666)
+    except FileExistsError:
+        raise  # what sits at the temporary file's name is what the user must look at
+    except OSError as error:
+        # Nothing was created: name the file being written, not a name that never existed.
+        raise type(error)(error.errno, error.strerror, str(dest)) from error
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(item.content)
+        if mode is not None:
+            os.chmod(temporary, mode)
+        os.replace(temporary, dest)
+    except BaseException:
+        # A Ctrl-C too: the name holds the process id, so no later run would remove the file.
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def _read_as_text(content: bytes) -> str | None:
@@ -599,12 +711,25 @@ def scaffold(
     reseed: bool = False,
     dry_run: bool = False,
 ) -> Report:
-    """Place the project-owned files into `target`. Returns a per-file report."""
+    """Place the project-owned files into `target`. Returns a per-file report.
+
+    A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
+    nothing is written to it.
+    """
     report = Report()
     for item in plan(manifest):
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)
+        relative = item.relative
+        link_reason: LinkReason | None = None
+        written = _written_relative(item, action)
+        if written is not None:
+            link_reason = _link_reason(target, written)
+            if link_reason is not None:
+                action, relative = "skipped-link", written
         if not dry_run:
             _write(target, item, action)
-        report.results.append(FileResult(item.relative, action, item.kind, diagnosis))
+        report.results.append(
+            FileResult(relative, action, item.kind, diagnosis, link_reason)
+        )
     return report

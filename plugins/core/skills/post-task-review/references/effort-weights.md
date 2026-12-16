@@ -30,6 +30,9 @@ A batch is the patches one piece of work delivers together. Check and close it i
 8. Write the outward texts (a pull-request body, a runbook, a review guide) last, by section 4 of
    [fix-rounds.md](fix-rounds.md).
 9. The operator's yes, then push.
+10. The coordinator's last sweep of the scratch copies, test-run trees and worktrees it and its workers
+    made, with the sizes before and after in the close record (the Orchestration pack's `orchestrate`
+    skill, `references/scratch-cleanup.md`); a worktree goes only once its branch's tip is on the remote.
 
 A mutation probe is a script fired at a planted control, not an agent. Running every gate after every
 patch costs a full run each time and finds what the first integrated run finds.

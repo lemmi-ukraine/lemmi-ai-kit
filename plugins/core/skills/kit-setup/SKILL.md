@@ -83,14 +83,18 @@ Run it from the project root and read its report. It is safe to re-run; add
 `--dry-run` first if the project already has some of the files and you want to
 see what would happen. Do not hand-copy templates — the script also renders the
 CLAUDE.md skill catalog (pack-namespaced invocations) and stamps
-provenance.
+provenance. It never writes through a link or outside the project: a file it would write
+that is a symbolic link, a hard link (both names of the pair), under a link that loops, or
+resolves outside the project is left alone and listed, with that reason, in the report's
+last block, `skipped N file(s) the scaffold would have written through a link ...`. Report
+each to the user to resolve by hand; never retry with `--force` or `--reseed`.
 
-The `.ai/` scaffolding includes three local-only folders, `.ai/tmp/`,
-`.ai/handoffs/` and `.ai/retrospectives/`, each with one self-ignoring
-`.gitignore` (`*`, then `!.gitignore`): git ignores every note in them but
-not that file, unless the project's own ignore rules already cover the folder
-(harmless: the notes stay ignored). The script edits no other ignore file, so
-the project's root `.gitignore` stays exactly as it was.
+The `.ai/` scaffolding includes four local-only folders, `.ai/tmp/`,
+`.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/` (the usage ledger's), each
+with one self-ignoring `.gitignore` (`*`, then `!.gitignore`): git ignores every
+note in them but not that file, unless the project's own ignore rules already cover
+the folder (harmless: the notes stay ignored). The script edits no other ignore
+file, so the project's root `.gitignore` stays exactly as it was.
 
 - A root rule that covers such a folder only partly (say `.ai/handoffs/*` with
   `!.ai/handoffs/README.md`) is overridden by the seeded `*`, because a folder's
