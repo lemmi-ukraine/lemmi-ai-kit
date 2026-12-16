@@ -34,7 +34,7 @@ _TIMEOUT_SECONDS = 120
 _PREAMBLE = "# Test log\n\nNewest first.\n\n---\n\n"
 _POSIX_ONLY = pytest.mark.skipif(os.name == "nt", reason="needs a POSIX shell or mode")
 
-_Pair = tuple[str, str]
+_Place = tuple[str, str, str]  # a date heading, an entry's heading and a line
 # The base (None: the file is new on both sides), ours and theirs.
 _Versions = tuple[str | None, str, str]
 
@@ -158,26 +158,29 @@ def _with(old: str, new: str, versions: _Versions) -> _Versions:
     return base.replace(old, new), ours.replace(old, new), theirs.replace(old, new)
 
 
-def _pairs(text: str) -> Counter[_Pair]:
-    """Every line that is not blank with the date heading it stands under ("" above the first
-    one), and every date heading with the line ""."""
+def _pairs(text: str) -> Counter[_Place]:
+    """Every line that is not blank with the date heading and the `### ` line it stands under
+    ("" above the first), and every date heading with "" for both."""
     top, *rest = re.split(r"^(## \d{4}-\d{2}-\d{2})[ \t]*$", text, flags=re.MULTILINE)
-    found: Counter[_Pair] = Counter()
+    found: Counter[_Place] = Counter()
     for heading, body in [("", top), *zip(rest[::2], rest[1::2], strict=True)]:
-        found[(heading, "")] += 1
-        found.update((heading, line) for line in body.split("\n") if line.strip())
+        found[(heading, "", "")] += 1
+        entry = ""
+        for line in filter(str.strip, body.split("\n")):
+            entry = line if line.startswith("### ") else entry
+            found[(heading, entry, line)] += 1
     return found
 
 
-def _differences(merge: _Merge) -> dict[_Pair, str]:
+def _differences(merge: _Merge) -> dict[_Place, str]:
     """The pairs the file does not hold as often as ours plus theirs less the base; a date
     that is new on both sides is wanted once."""
     base, ours, theirs = (_pairs(text or "") for text in merge.versions)
     got = _pairs(merge.file.read_bytes().decode().replace("\r\n", "\n"))
-    wrong: dict[_Pair, str] = {}
+    wrong: dict[_Place, str] = {}
     for pair in {*base, *ours, *theirs, *got}:
         want = ours[pair] + theirs[pair] - base[pair]
-        if not pair[1]:
+        if not pair[2]:
             want = min(want, 1)
         if got[pair] != want:
             wrong[pair] = f"held {got[pair]}, want {want}"
@@ -280,6 +283,13 @@ def test_tc_01_a_conflict_is_resolved_by_date(
             _logs("10 A; 09 B; 08 C", "12 Ours; 10 A; 09 B; 08 C", "11 D; 10 A; 08 C"),
             _log("12 Ours; 11 D; 10 A; 08 C"),
             id="an-old-section-theirs-removed",
+        ),
+        pytest.param(
+            _logs(
+                "10 A; 09 B; 08 C", "11 D; 10 A; 08 C", "12 Theirs; 10 A; 09 B; 08 C"
+            ),
+            _log("12 Theirs; 11 D; 10 A; 08 C"),
+            id="an-old-section-ours-removed",
         ),
         pytest.param(
             _with("12-10\n\n", "12-10 \t\n \n", _SAME_DATE),
@@ -533,6 +543,17 @@ def test_only_a_heading_outside_a_code_fence_starts_a_section(
                 _logs("08 Old", "13 Ours; 08 Old", "12 Theirs; 08 Old"),
             ),
             id="a-last-line-both-sides-share",
+        ),
+        # The same, and both sides took that line out of an older entry of the date, so the
+        # date alone holds it as often as it should.
+        pytest.param(
+            "stages-disagree",
+            (
+                _log("10 Old") + "- Same\n",
+                _log("10 Ours Old").replace("Ours line", "Ours line\n- Same"),
+                _log("10 Theirs Old").replace("Theirs line", "Theirs line\n- Same"),
+            ),
+            id="a-last-line-both-sides-share-and-took-from-an-older-entry",
         ),
         pytest.param(
             "stages-disagree",
