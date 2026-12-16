@@ -416,6 +416,7 @@ def test_tc04_a_file_that_cannot_be_read_as_a_plan_gives_no_progress_line(
         ("Task 3, and T2", None, "by 3, 2"),
         ("Task 2, Task 3 (after Task 2)", None, "by 2, 3"),
         ("Task 2, None (after Task 2)", None, "by 2"),
+        ("Task 2, Task 3 (after T-2)", None, "by 2, 3"),
         ("Tasks 1 to 3 (T2 first, then T1 and T3)", None, "by 1, 2, 3"),
     ],
     ids=[
@@ -433,6 +434,7 @@ def test_tc04_a_file_that_cannot_be_read_as_a_plan_gives_no_progress_line(
         "row 5: a part that opens with and",
         "row 4: a note that names a task the field names",
         "fix2 C: a None part's note may name a task the field names",
+        "fix3b A: T-2 in a note is one id",
         "row 4: a note that names tasks of the field's range",
     ],
 )
@@ -650,6 +652,14 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         ("Task 1 (after T 3)", "Task 1 (after T 3)"),
         ("Task 1; None - T3 first", "Task 1; None - T3 first"),
         ("Task 1 <!--, Task 3 -->", "Task 1 <!--"),
+        ("Task 1 (after Tasks 1-3)", "Task 1 (after Tasks 1-3)"),
+        ("Task 1 (after Tasks 1\u20133)", "Task 1 (after Tasks 1\u20133)"),
+        ("Task 1 (after Task 1 or 3)", "Task 1 (after Task 1 or 3)"),
+        ("Task 1 (after Tasks 1/3)", "Task 1 (after Tasks 1/3)"),
+        ("Task 1 (after Tasks 1 & 3)", "Task 1 (after Tasks 1 & 3)"),
+        ("Task 1, 3 reviewers approve", "Task 1, 3 reviewers approve"),
+        ("Task 1, Task 3 (after Tasks 1-3)", "Task 1, Task 3 (after Tasks 1-3)"),
+        ("Task 1, Task 3 (after Tasks 1 to T-3)", "Task 1, Task 3 (after Tasks 1 to"),
     ],
     ids=[
         "row 1: a list nested under Depends on",
@@ -679,6 +689,14 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         "fix3 C: T 3 in a note",
         "fix3 F: a dash note after None names a task the field does not",
         "fix3 D: an HTML comment inside the value is not words",
+        "fix3b A: a hyphen range in a note",
+        "fix3b A: an en dash range in a note",
+        "fix3b A: or in a note",
+        "fix3b A: a slash in a note",
+        "fix3b A: an ampersand in a note",
+        "fix3b F: a bare number followed by words",
+        "fix3b A: a dash range names the task between its ends",
+        "fix3b A: T-3 at the end of a range is one id",
     ],
 )
 def test_rows_1_4_12_a_dependency_the_board_might_drop_is_refused(
@@ -810,6 +828,8 @@ _HIDDEN = "\n- **Depends on**: None\n- **Status**: [ ] Not started\n"
         ),
         ([_task("1", status=_CLOSED), "Task 2: two\n---\n"], "", "Task 2: two"),
         ([_task("1", status=_CLOSED)], "\n## Later\n\nT2: two\n===\n", "T2: two"),
+        ([_task("1", status=_CLOSED), "Task 2:\ntwo\n---\n"], "", "Task 2:"),
+        ([_task("1", status=_CLOSED)], "\n## Later\n\nTask 2:\ntwo\n===\n", "Task 2:"),
     ],
     ids=[
         "indented two spaces, first under the Task List",
@@ -822,6 +842,8 @@ _HIDDEN = "\n- **Depends on**: None\n- **Status**: [ ] Not started\n"
         "fix3 A: indented four spaces inside a bullet",
         "fix3 A: a setext heading over dashes",
         "fix3 A: a setext heading over equals, under a later heading",
+        "fix3b B: a setext heading on two lines over dashes",
+        "fix3b B: a setext heading on two lines over equals",
     ],
 )
 def test_fix2_b_an_indented_or_quoted_task_heading_is_refused(
@@ -1017,11 +1039,21 @@ def test_fix3_b_a_closed_status_with_two_times_is_refused(
             "  - **Depends on**: Task 3",
         ),
         (_task("2") + "> - **Status**: [x] Done\n", "> - **Status**: [x] Done"),
+        (
+            _swap(_task("2"), r"- \*\*Size\*\*:.*", "* **Depends on**: Task 3"),
+            "* **Depends on**: Task 3",
+        ),
+        (
+            _swap(_task("2"), r"- \*\*Size\*\*:.*", "+ **Status**: [x] Done"),
+            "+ **Status**: [x] Done",
+        ),
     ],
     ids=[
         "a second Status bullet nested under the first",
         "a Depends on bullet nested in another bullet",
         "a Status bullet inside a quote",
+        "fix3b D: a Depends on bullet marked with a star",
+        "fix3b D: a Status bullet marked with a plus",
     ],
 )
 def test_fix3_f_an_indented_or_quoted_field_bullet_is_refused(
@@ -1075,6 +1107,70 @@ def test_fix3_e_handoffs_of_the_project_that_holds_the_specs_come_first(
         f"note: {where} may be stale: {named}/2026-12-15-{_SLUG}.md was written after the "
         f"file's last change at {_utc(changed)}"
     ]
+
+
+_INDENTED_FENCE = (
+    "Notes follow.\n\n    ```\n\n### Task 2: two\n\n- **Depends on**: None\n"
+    "- **Status**: [ ] Not started\n\n    ```\n"
+)
+
+
+def test_fix3b_c_a_fence_indented_four_spaces_that_would_hide_a_task_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fix round 3b, C: a fence indented four spaces at the top level is indented code in
+    Markdown, so the task heading after it is a heading; the shared reader takes it for a
+    fence and would hide the task. The board refuses the fence at its line."""
+    path = _plan(tmp_path, [_task("1", status=_CLOSED), _INDENTED_FENCE])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 2, lines
+    assert _progress(lines) == []
+    assert lines == [line for line in lines if line.startswith(f"{_WHERE}:")], lines
+    assert lines[0].startswith(f"{_WHERE}:{_line_of(path, '    ```')}: "), lines
+
+
+def test_fix3b_c_a_fence_inside_a_list_item_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Fix round 3b, C's limit: a fence indented four spaces inside a nested list item, every
+    line of its block indented too, is a code block in Markdown as well (real plans write their
+    examples so): the board reads past it."""
+    example = (
+        "  - [x] An example entry:\n\n    ```markdown\n    ### Task 9: an example\n"
+        "    - **Status**: [ ] open\n    ```\n"
+    )
+    _plan(tmp_path, [_task("1", status=_CLOSED) + example, _task("2", "Task 1")])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, lines
+    assert _parsed(lines)["ready"] == {"2"}
+
+
+def test_fix3b_e_a_long_line_of_list_markers_is_read_quickly(tmp_path: Path) -> None:
+    """Fix round 3b, E: the hidden-heading pattern reads a line of 200 list markers, `-   -
+    ... x`, in linear time; a pattern that backtracks took seconds on 16 of them and grows
+    ninefold with every two more. The board runs in a child process that measures its own call
+    and is stopped after 10 s, so a pattern that backtracks fails here rather than hangs."""
+    _plan(tmp_path, [_task("1"), "-   " * 200 + "x\n"])
+    probe = (
+        "import sys, time\n"
+        "from lemmi_ai_kit.cli import main\n"
+        "start = time.perf_counter()\n"
+        f"code = main(['board', {str(tmp_path / _WHERE)!r}, '--project', {str(tmp_path)!r}])\n"
+        "print(code, f'{time.perf_counter() - start:.3f}', file=sys.stderr)\n"
+    )
+    try:
+        done = subprocess.run(
+            [sys.executable, "-B", "-c", probe],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail("the board took more than 10 s on a line of 200 list markers")
+    code, elapsed = done.stderr.split()[-2:]
+    assert code == "0", done.stdout + done.stderr
+    assert float(elapsed) < 0.5, elapsed
 
 
 # --- AC-05, NFR-01: several plans at once, and nothing written -------------------------------

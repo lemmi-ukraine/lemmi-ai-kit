@@ -6,26 +6,30 @@ on` bullet. Depends on holds parts separated by commas or semicolons outside par
 leading `and` dropped. A part is `None` (or `N/A`, or `-`), with at most a note after it in
 parentheses, after a dash or after a period, which names no task; a reference to tasks of this
 plan (`Task 2`, `T2`, `2`, `Tasks 1 and 3`, `Tasks 1 to 4`, at most 1,000 in a range), then
-nothing, a note in parentheses, or words (`Task 7 landed`), which make the part an outside wait
-as well; or, when it does not start as a task reference, an outside wait. A note or words may
-name only tasks the field's own references name (`Task2`, `Task-2`, `task #2`, `t2` and `T 2`
-name task 2), and so may a None part's note when the field names tasks. The board prints a line
+nothing, a note in parentheses, or words (`Task 7 landed`, never after a bare number), which make
+the part an outside wait as well; or, when it does not start as a task reference, an outside
+wait. A note or words may name only tasks the field's own references name (`Task2`, `Task-2`,
+`task #2`, `t2` and `T 2` name task 2; `Tasks 1-3`, `1 or 3`, `1/3` and `1 & 3` name each task,
+a dash between numbers as `to`), and so may a None part's note when the field names tasks. The board prints a line
 per file with its closed, ready and blocked tasks, then one total, `Progress: <n> of <N> plan
 tasks closed`, then `; about <H> h left (measured over <k> closed tasks)` or `; ETA unknown`,
 and after an estimate the line it rests on, `estimate basis: median gap <G> times <m> open
 tasks`. Three rules hold, because a board that guesses is worse than none:
 
 1. **A file it cannot read gives no figure.** Whatever could hide a task or a dependency is
-   refused: a task with no Status or Depends on bullet, two of one, or one indented or quoted;
+   refused: a task with no Status or Depends on bullet, two of one, or one indented, quoted or
+   marked other than `- `;
    a Status that begins with neither box, or a closed one that holds two different times; an
    empty Depends on, or a part of one that starts as a task reference (`Task`, `Tasks`,
-   `T<digit>`, a digit) and does not read as one, or stops at `and` or `to`; a note or words
+   `T<digit>`, a digit) and does not read as one, stops at `and` or `to`, or is a bare number
+   with words after it; a note or words
    that name a task the field's own references do not name; a list, a code block or a second
    paragraph inside the Depends on bullet; a line at the margin that Markdown joins to either
    bullet (a table row and HTML other than a comment too); a task heading that is not a level-3
    heading at the margin under `## Task List`: under another heading, indented, quoted, inside
-   a list item, or a setext heading (a line over `===` or `---`); a heading or a field bullet
-   inside an HTML comment. Each line names the file, the line and how to fix it, no `Progress:`
+   a list item, or a setext heading (a paragraph over `===` or `---`); a code fence indented
+   four or more spaces whose block holds a line at the margin, or closed four spaces deeper than
+   it opened; a heading or a field bullet inside an HTML comment. Each line names the file, the line and how to fix it, no `Progress:`
    line is printed, exit 2.
 2. **Ready means every dependency is closed.** A dependency that is open or names no task of the
    plan keeps a task blocked, and so does every outside wait ("the owner's word", the words of
@@ -75,19 +79,22 @@ RANGE_RE = re.compile(rf"{_WORD}T?(?P<low>[0-9]+)\s+to\s+{_WORD}T?(?P<high>[0-9]
 ID_RE = re.compile(r"(?<![\w.])T?(?P<id>[0-9]+(?:\.[0-9]+)*[a-z]?)")
 REFERENCE_START_RE = re.compile(r"Tasks?\b|T?[0-9]")
 MAX_RANGE = 1000  # a longer range is a typo, and printing it would flood the board
-# The tasks a note names: `Task 2`, `Task2`, `Task-2`, `task #2`, `Tasks 2 and 3`, `Tasks 1 to
-# 4`, `T2`, `t2`, `T 2`, `T1 to T3 and T5`. A bare number is no task (`PR 12`, `wave 4`). A note
-# may name only tasks the field's own references name: any other may be a dependency the board
-# would not read.
+# The tasks a note names: `Task 2`, `Task2`, `Task-2`, `task #2`, `T2`, `t2`, `T 2`, and runs of
+# them joined by a comma, `and`, `or`, `/`, `&`, `to` or a dash (`Tasks 1 to 4`, `Tasks 1-3`,
+# `T1 to T3 and T5`), a dash between two numbers read as `to`. A bare number is no task (`PR 12`,
+# `wave 4`). A note may name only tasks the field's own references name: any other may be a
+# dependency the board would not read.
 _NOTE_ID_PREFIX = r"#?(?:[Tt][ \t-]?)?"
 _NOTE_ID = rf"{_NOTE_ID_PREFIX}[0-9]+(?:\.[0-9]+)*[a-z]?"
-_NOTE_RUN = rf"{_NOTE_ID}(?:\s*(?:,|\band\b|\bto\b)\s*{_NOTE_ID})*"
+_NOTE_JOIN = r"\s*(?:,|/|&|\band\b|\bor\b|\bto\b|[-\u2013\u2014])\s*"
+_NOTE_RUN = rf"{_NOTE_ID}(?:{_NOTE_JOIN}{_NOTE_ID})*"
 NOTE_TASKS_RE = re.compile(
     rf"\b[Tt]asks?[ \t-]*(?P<word>{_NOTE_RUN})"
     rf"|(?<![\w.])(?P<short>(?=[Tt][ \t-]?[0-9]){_NOTE_RUN})"
 )
-NOTE_ID_PREFIX_RE = re.compile(_NOTE_ID_PREFIX)
-NOTE_SEPARATOR_RE = re.compile(r"\s*(,|\band\b|\bto\b)\s*")
+# One id of a run, found in turn, so `T-2` stays one id where a dash also joins two.
+NOTE_ONE_ID_RE = re.compile(rf"{_NOTE_ID_PREFIX}(?P<id>[0-9]+(?:\.[0-9]+)*[a-z]?)")
+RANGE_JOINS = ("to", "-", "\u2013", "\u2014")
 # After a part's reference, `and` or `to` with nothing after it, or with the start of another
 # reference, is a list or a range cut short: unreadable, never a wait.
 CUT_SHORT_RE = re.compile(r"(?:and|to)\b\s*(?P<after>.*)")
@@ -108,10 +115,16 @@ MARGIN_BLOCK_RE = re.compile(r"<!--|>|(?:[-*_][ \t]*){3,}$")
 # `1. ### Task 2`, `> - ### Task 2`), and a setext heading, a line of text over a line of `=` or
 # `-`. A task heading written so is neither counted nor dropped: refused. Four spaces at the top
 # level is a code block, not a heading, and is refused too: the board does not track containers.
-_CONTAINER = r"[ \t>]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+[ \t>]*)*"
+# One space or tab after each marker, then any more with the quotes: `[ \t]+[ \t>]*` would try
+# every split of a run of spaces, and a line of many markers took seconds.
+_CONTAINER = r"[ \t>]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t][ \t>]*)*"
 HIDDEN_HEADING_RE = re.compile(rf"{_CONTAINER}(#{{1,6}})[ \t]+(.*?)[ \t]*")
 SETEXT_TEXT_RE = re.compile(rf"{_CONTAINER}(?P<text>.*?)[ \t]*")
 SETEXT_UNDERLINE_RE = re.compile(r"[ \t>]*(?:=+|-+)[ \t]*")
+# A bullet that is not `- ` at the margin: indented, quoted, or marked `*`, `+` or a number.
+OTHER_BULLET_RE = re.compile(
+    r"[ \t>]+(?:[-*+]|[0-9]{1,9}[.)])[ \t]+|(?:[*+]|[0-9]{1,9}[.)])[ \t]+"
+)
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 STAMP_RE = re.compile(
     r"(?<![0-9])(?P<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?)Z"
@@ -207,21 +220,15 @@ def _noted(note: str) -> set[str]:
     ids: set[str] = set()
     for match in NOTE_TASKS_RE.finditer(note):
         run = str(match["word"] or match["short"])
-        tokens = [str(token) for token in NOTE_SEPARATOR_RE.split(run)]
-        # the run alternates ids and separators; an id is its token less `#`, `T`, `T `, `T-`
-        named = [token[_match_end(NOTE_ID_PREFIX_RE, token) :] for token in tokens[::2]]
-        ids.update(named)
-        for low, separator, high in zip(named, tokens[1::2], named[1:], strict=False):
-            if separator == "to" and low.isdigit() and high.isdigit():
+        found = list(NOTE_ONE_ID_RE.finditer(run))
+        ids.update(str(one["id"]) for one in found)
+        for earlier, later in pairwise(found):
+            low, high = str(earlier["id"]), str(later["id"])
+            joined = run[earlier.end() : later.start()].strip()
+            if joined in RANGE_JOINS and low.isdigit() and high.isdigit():
                 span = range(int(low), int(high) + 1)
                 ids.update(str(n) for n in span if len(span) <= MAX_RANGE)
     return ids
-
-
-def _match_end(pattern: re.Pattern[str], text: str) -> int:
-    """Where `pattern`, matched at the start of `text`, ends (0 when it does not match)."""
-    match = pattern.match(text)
-    return 0 if match is None else match.end()
 
 
 def _bounded(part: str, end: int) -> bool:
@@ -255,6 +262,8 @@ def _reference(part: str) -> tuple[tuple[str, ...], set[str], str | None] | str:
     )
     cut = None if words is None else CUT_SHORT_RE.match(words)
     if cut is not None and (not cut["after"] or REFERENCE_START_RE.match(cut["after"])):
+        return unread
+    if words is not None and part[:1].isdigit():  # `3 reviewers approve` names no task
         return unread
     noted = _noted(rest)
     if span is None:
@@ -387,16 +396,21 @@ def _fields(
             current = None
             continue
         inner = None
-        if match is None and not line.fenced and line.text[:1] in (" ", "\t", ">"):
-            inner = spec_tables.TASK_FIELD_RE.fullmatch(line.text.lstrip(" \t>"))
+        other = (
+            None
+            if match is not None or line.fenced
+            else OTHER_BULLET_RE.match(line.text)
+        )
+        if other is not None:
+            inner = spec_tables.TASK_FIELD_RE.fullmatch(f"- {line.text[other.end() :]}")
         if inner is not None and inner["name"].strip() in FIELDS:
             problems.append(
                 _problem(
                     path,
                     line.number,
-                    f"{owner} has an indented or quoted {inner['name'].strip()} bullet, "
-                    "which the board does not read",
-                    f"keep one {inner['name'].strip()} bullet, at the margin",
+                    f"{owner} has a {inner['name'].strip()} bullet that is indented, quoted "
+                    "or not marked `- `, which the board does not read",
+                    f"keep one {inner['name'].strip()} bullet, at the margin, marked `- `",
                 )
             )
             current = None
@@ -548,24 +562,94 @@ def _outside_the_list(
             line.text
         ) or HIDDEN_HEADING_RE.fullmatch(line.text)
         below = lines[index + 1] if index + 1 < len(lines) else None
-        text = SETEXT_TEXT_RE.fullmatch(line.text)
-        setext = (
+        start = index
+        if (
             below is not None
             and not below.fenced
-            and SETEXT_UNDERLINE_RE.fullmatch(below.text) is not None
-            and text is not None
-            and _task_id(text["text"]) is not None
-        )
+            and SETEXT_UNDERLINE_RE.fullmatch(below.text)
+        ):
+            start, text = _paragraph(lines, index)
+            setext = _task_id(text) is not None
+        else:
+            setext = False
         if setext or (heading is not None and _task_id(heading[2]) is not None):
             problems.append(
                 _problem(
                     path,
-                    line.number,
+                    lines[start].number,
                     "a task heading the board does not count: tasks are the level-3 "
                     "headings under ## Task List",
                     "make it a level-3 heading (`### Task <id>: <title>`) at the margin "
                     "under ## Task List, outside any list or quote, or reword it so it does "
                     "not read as a task",
+                )
+            )
+    return problems
+
+
+def _paragraph(lines: Sequence[SourceLine], index: int) -> tuple[int, str]:
+    """The paragraph that ends at `index`, as a setext heading's text: where it starts, and its
+    lines joined, each without its quote and list markers. It runs up to a blank line, a code
+    block or a heading above it, and starts at a list item's line when it is in one."""
+    start = index
+    while start > 0 and spec_tables.LIST_ITEM_RE.match(lines[start].text) is None:
+        above = lines[start - 1]
+        if (
+            above.fenced
+            or not above.text.strip()
+            or HIDDEN_HEADING_RE.fullmatch(above.text)
+        ):
+            break
+        start -= 1
+    pieces: list[str] = []
+    for line in lines[start : index + 1]:
+        text = SETEXT_TEXT_RE.fullmatch(line.text)
+        pieces.append(line.text.strip() if text is None else text["text"])
+    return start, " ".join(pieces)
+
+
+def _indent(text: str) -> int:
+    """The columns of space before a line's text, a tab counted as four."""
+    expanded = text.expandtabs(4)
+    return len(expanded) - len(expanded.lstrip(" "))
+
+
+def _indented_fences(
+    path: Path, document: spec_tables.Document
+) -> list[CouldNotMeasure]:
+    """A problem for each fence the shared reader reads that Markdown does not: one indented four
+    or more spaces whose block holds a line at the margin (at the top level it is indented code,
+    and in a list item that line ends the item, so Markdown shows the line the reader hides), and
+    a closing fence indented four or more spaces past its opening one (Markdown does not close
+    the block there)."""
+    problems: list[CouldNotMeasure] = []
+    lines = document.lines
+    for fence in spec_tables.fences(document):
+        opening = _indent(lines[fence.open_line - 1].text)
+        margin = any(
+            line.text.strip() and line.text[:1] not in (" ", "\t")
+            for line in fence.body
+        )
+        if opening >= 4 and margin:
+            problems.append(
+                _problem(
+                    path,
+                    fence.open_line,
+                    "a code fence indented four or more spaces, which Markdown reads as "
+                    "indented code or ends at the margin line below it, while the board "
+                    "would hide every line up to the closing fence",
+                    "put the fence at the margin, or indent every line of its block",
+                )
+            )
+        closing = None if fence.close_line is None else lines[fence.close_line - 1]
+        if closing is not None and _indent(closing.text) - opening >= 4:
+            problems.append(
+                _problem(
+                    path,
+                    closing.number,
+                    "a closing code fence indented four or more spaces past its opening "
+                    "one, which Markdown does not read as closing the block",
+                    "indent the closing fence as its opening one",
                 )
             )
     return problems
@@ -643,6 +727,7 @@ def read_plan(path: Path) -> Plan | list[CouldNotMeasure]:
                 problems += task
     counted = {task_section.heading.line for task_section in task_sections}
     problems += _outside_the_list(path, document, counted, commented)
+    problems += _indented_fences(path, document)
     if not seen and not problems:
         problems.append(
             _problem(
