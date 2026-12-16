@@ -3,7 +3,7 @@
 `plugins/core/hooks/hooks.json` registers each hook as a shell command, and so does the hooks file the
 `hooks` key of the Claude manifest names, which Claude Code loads beside `hooks.json` and Codex never
 reads (it reads its own manifest, which names no hooks, and then `hooks.json` alone). The README
-reminder is registered there, for Claude Code only. Running a hook's script
+reminder and the compaction card are registered there, for Claude Code only. Running a hook's script
 directly (as `test_gate_learnings_drain.py` and `test_gate_shell_prefix.py` do) proves the script
 works and says nothing about what the harness sees when the script is not there: a plugin folder
 that was moved, an update that renamed a file, a copy of the plugin with a file missing. The
@@ -40,19 +40,23 @@ replaces it, through every shell the harness may use that exists on this machine
 - the README reminder, registered on the prompt event, prints nothing until its project holds the
   switch file, and once the file is there, in a project that tracks a README below its root, the
   registered string hands on the very bytes the script prints, in every shell;
-- the layout that keeps the reminder to Claude Code: the Claude manifest names the Claude-only file,
-  the Codex manifest names no hooks, no root manifest stands in front of it, `hooks.json` registers
-  the hooks it registered before and the reminder is in the Claude-only file alone, each rule fired
-  at a planted layout that breaks it first;
+- the compaction card, registered on the session-start event for the `compact` source alone,
+  prints nothing until its project holds the switch file, and once the file is there, in a project
+  whose hand-off note names the session, the registered string hands on the very bytes the script
+  prints, in every shell;
+- the layout that keeps the reminder and the card to Claude Code: the Claude manifest names the
+  Claude-only file, the Codex manifest names no hooks, no root manifest stands in front of it,
+  `hooks.json` registers the hooks it registered before and the Claude-only file registers the
+  reminder and the card alone, each rule fired at a planted layout that breaks it first;
 - the old, unwrapped command exits non-zero on a missing script, which is the control that shows
   this probe can see the failure at all.
 
 A shell that is not on this machine is a visible skip with its reason, never a pass. What the
 registration still cannot protect (a `uv` that is missing or cannot find an interpreter) is pinned
-as measured behaviour at the end, so the README's account of it stays true. The README reminder
-alone ends in `exit 0` rather than the shared tail, so a `uv` that exits 2 cannot block a prompt
-through it, switched on or off; that is pinned at the end too, beside a gate that still passes the
-2 on.
+as measured behaviour at the end, so the README's account of it stays true. The README reminder and
+the compaction card end in `exit 0` rather than the shared tail, so a `uv` that exits 2 cannot
+block a prompt through the reminder, or put a message on every compaction through the card,
+switched on or off; that is pinned at the end too, beside a gate that still passes the 2 on.
 
 Every launch is a `uv` start plus a shell start, which costs a second on some machines, so all the
 launches run once, concurrently, from one module fixture, and the tests read their results.
@@ -91,8 +95,11 @@ _PREFIX = "gate_shell_prefix.py"
 _NUDGE = "nudge_learnings_drain.py"
 _REMIND = "remind_memory_lessons.py"
 _README_REMINDER = "remind_readme_reads.py"
+_COMPACT_CARD = "reorient_after_compact.py"
 # The hooks `hooks.json` registers, which Codex may offer as well; the reminder is not one of them.
 _SHARED = (_DRAIN, _PREFIX, _NUDGE, _REMIND)
+# The hooks the Claude-only file registers, each ending in `exit 0`.
+_CLAUDE_ONLY = (_README_REMINDER, _COMPACT_CARD)
 
 # The memory-lesson hook is registered once for each file tool, because the host's `if` field
 # narrows a handler to matching paths and names one tool. The filter is the form tried in a
@@ -394,6 +401,43 @@ def _readme_project(path: Path, *, switched_on: bool) -> Path:
     return path
 
 
+# A synthetic session id, in the shape of one, that the compaction card's fixture note names.
+_CARD_SESSION = "a1a1a1a1-0000-4000-8000-000000000001"
+
+
+def _card_project(path: Path, *, switched_on: bool) -> Path:
+    """A project whose one hand-off note names `_CARD_SESSION`, with or without the compaction
+    card's switch file."""
+    (path / ".ai" / "handoffs").mkdir(parents=True)
+    (path / ".ai" / "handoffs" / "2026-01-02-card-fixture.md").write_text(
+        "Task: card-fixture\n"
+        f"Sessions: {_CARD_SESSION}\n"
+        f"Written: 2026-01-02 09:00 by {_CARD_SESSION}\n"
+        "Safe to close: no - a fixture\n\n"
+        "## Status\n**Status:** in-progress - a fixture\n\n"
+        "## Continue\nNext step: read the card.\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    if switched_on:
+        (path / ".ai" / "compaction-card.json").write_text(
+            '{"enabled": true}', encoding="utf-8"
+        )
+    return path
+
+
+def _compaction(project: Path) -> bytes:
+    """What the harness hands a SessionStart hook on stdin after a compaction."""
+    return json.dumps(
+        {
+            "hook_event_name": "SessionStart",
+            "source": "compact",
+            "session_id": _CARD_SESSION,
+            "cwd": str(project),
+        }
+    ).encode("utf-8")
+
+
 def _prompt(project: Path) -> bytes:
     """What the harness hands a UserPromptSubmit hook on stdin; the prompt is synthetic."""
     return json.dumps(
@@ -431,6 +475,7 @@ def _jobs(base: Path) -> dict[str, _Job]:
     fail by name instead of the whole fixture failing before any test can say why."""
     drain, prefix, nudge = _find(_DRAIN), _find(_PREFIX), _find(_NUDGE)
     remind, reminder = _find(_REMIND), _find(_README_REMINDER)
+    card = _find(_COMPACT_CARD)
     old = f'uv run --no-project --python ">=3.11" python -B "{_PLACEHOLDER}/hooks/{_DRAIN}"'
     empty = _fixture_root(base, "empty")
     both = _fixture_root(base, "both", _DRAIN, _PREFIX)
@@ -487,6 +532,9 @@ def _jobs(base: Path) -> dict[str, _Job]:
     reminder_on = _readme_project(base / "reminder_on", switched_on=True)
     reminder_off = _readme_project(base / "reminder_off", switched_on=False)
     reminder_on_env = {"CLAUDE_PROJECT_DIR": str(reminder_on)}
+    card_on = _card_project(base / "card_on", switched_on=True)
+    card_off = _card_project(base / "card_off", switched_on=False)
+    card_on_env = {"CLAUDE_PROJECT_DIR": str(card_on)}
     text = "привіт ☃ plain"
     jobs: dict[str, _Job] = {
         "old command, script missing": _Job(old, empty, _mode("echo"), {})
@@ -512,6 +560,10 @@ def _jobs(base: Path) -> dict[str, _Job]:
         if reminder is not None:
             jobs[f"malformed stdin ({label}), README reminder"] = _Job(
                 reminder, real, payload, reminder_on_env
+            )
+        if card is not None:
+            jobs[f"malformed stdin ({label}), compaction card"] = _Job(
+                card, real, payload, card_on_env
             )
     # Each scenario runs on one entry; the entries share one launcher (asserted separately), and
     # the scripts are each exercised by the scenarios that matter to them.
@@ -599,6 +651,21 @@ def _jobs(base: Path) -> dict[str, _Job]:
             _prompt(reminder_off),
             {"CLAUDE_PROJECT_DIR": str(reminder_off)},
         )
+    if card is not None:
+        jobs["script missing, compaction card"] = _Job(card, empty, _mode("echo"), {})
+        for state, folder in (("off", card_off), ("on", card_on)):
+            jobs[f"uv exits 2, compaction card switched {state}"] = _Job(
+                card,
+                real,
+                _compaction(folder),
+                {"CLAUDE_PROJECT_DIR": str(folder), **failing_path},
+            )
+        jobs["real compaction card, switch file present"] = _Job(
+            card, real, _compaction(card_on), card_on_env
+        )
+        jobs["real compaction card, no switch file"] = _Job(
+            card, real, _compaction(card_off), {"CLAUDE_PROJECT_DIR": str(card_off)}
+        )
     return jobs
 
 
@@ -682,7 +749,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> _Results:
 def test_every_registered_script_exists_and_every_hook_script_is_registered() -> None:
     registered = {item.script for item in _registered()}
     on_disk = {path.name for path in _HOOKS_DIR.glob("*.py")}
-    assert registered == {*_SHARED, _README_REMINDER}, registered
+    assert registered == {*_SHARED, *_CLAUDE_ONLY}, registered
     assert registered == on_disk, (
         f"registered but absent: {sorted(registered - on_disk)}; present but not registered: {sorted(on_disk - registered)}"
     )
@@ -702,7 +769,7 @@ def test_each_command_names_its_script_through_the_plugin_root_variable_in_quote
 
 
 _SHARED_TAIL = "; exit $LASTEXITCODE"
-_REMINDER_TAIL = "; exit 0"
+_EXIT_ZERO_TAIL = "; exit 0"
 
 
 def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> None:
@@ -713,8 +780,9 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
     (in sh the variable is empty, so `exit` reports the last command's status). The README
     reminder ends with `exit 0`: its script exits 0 on every path, and on the prompt event an
     exit 2 blocks the prompt, so a `uv` in that state would refuse every prompt of every project,
-    switched on or off. Its tail is the shared one with that one word changed, so the rest of the
-    launcher is still the shared text."""
+    switched on or off. The compaction card ends with `exit 0` too: its script exits 0 on every
+    path, and a `uv` that fails must cost the card alone. Their tail is the shared one with that one
+    word changed, so the rest of the launcher is still the shared text."""
     # `type` is required, and the hooks reference gives it five values; only a "command" entry runs
     # the shell string the launcher is. Asserted per script, so every entry is named.
     assert sorted((item.script, item.kind) for item in _registered()) == sorted(
@@ -724,6 +792,7 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
             (_NUDGE, "command"),
             *[(_REMIND, "command")] * len(_FILE_TOOLS),
             (_README_REMINDER, "command"),
+            (_COMPACT_CARD, "command"),
         ]
     ), "every registered entry must be a command hook"
     shapes = {
@@ -733,14 +802,14 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
     }
     assert len(shapes) == 1, f"the entries do not share a launcher: {sorted(shapes)}"
     (shape,) = shapes
-    reminder = _entry(_README_REMINDER).command.replace(_README_REMINDER, "<script>")
     assert shape.endswith(_SHARED_TAIL), (
         "the tail that carries a script's own exit code through PowerShell is missing"
     )
-    assert reminder == shape.removesuffix(_SHARED_TAIL) + _REMINDER_TAIL, (
-        "the README reminder must be the shared launcher ending in `exit 0`: "
-        f"{reminder!r}"
-    )
+    for script in _CLAUDE_ONLY:
+        own = _entry(script).command.replace(script, "<script>")
+        assert own == shape.removesuffix(_SHARED_TAIL) + _EXIT_ZERO_TAIL, (
+            f"{script} must be the shared launcher ending in `exit 0`: {own!r}"
+        )
     assert "os.path.isfile" in shape and "runpy.run_path" in shape, (
         "no check-then-run launcher"
     )
@@ -799,7 +868,7 @@ def test_the_import_scan_sees_a_module_that_is_not_in_the_standard_library() -> 
     ]
 
 
-@pytest.mark.parametrize("script", [*_SHARED, _README_REMINDER])
+@pytest.mark.parametrize("script", [*_SHARED, *_CLAUDE_ONLY])
 def test_a_registered_hook_script_imports_only_the_standard_library(
     script: str,
 ) -> None:
@@ -840,7 +909,13 @@ def test_the_memory_lesson_hook_has_one_handler_per_file_tool_behind_its_path_fi
     # No other hook is filtered: each judges every call its matcher names.
     assert {
         item.script: item.condition for item in _registered() if item.script != _REMIND
-    } == {_DRAIN: None, _PREFIX: None, _NUDGE: None, _README_REMINDER: None}
+    } == {
+        _DRAIN: None,
+        _PREFIX: None,
+        _NUDGE: None,
+        _README_REMINDER: None,
+        _COMPACT_CARD: None,
+    }
 
 
 def test_each_hook_is_registered_under_the_event_it_was_written_for() -> None:
@@ -851,6 +926,7 @@ def test_each_hook_is_registered_under_the_event_it_was_written_for() -> None:
             (_NUDGE, "SessionStart"),
             *[(_REMIND, "PostToolUse")] * len(_FILE_TOOLS),
             (_README_REMINDER, "UserPromptSubmit"),
+            (_COMPACT_CARD, "SessionStart"),
         ]
     )
 
@@ -860,6 +936,17 @@ def test_the_nudge_runs_when_a_session_opens_and_not_when_one_is_compacted() -> 
     because a compaction continues the conversation that already saw the line (reasoned, not
     tried)."""
     assert set(_entry(_NUDGE).matcher.split("|")) == {"startup", "resume", "clear"}
+
+
+def test_the_compaction_card_runs_after_a_compaction_alone() -> None:
+    """TC-07 (AC-07): the card's one entry is in the Claude-only file, on SessionStart with the
+    matcher `compact` exactly, so no other source starts it; its command is the shared launcher
+    ending in `exit 0`; its timeout is 10 seconds."""
+    item = _entry(_COMPACT_CARD)
+    assert (item.event, item.matcher) == ("SessionStart", "compact"), item
+    assert item.source == PurePosixPath(_CLAUDE_ONLY_REF).name, item
+    assert item.command.endswith(f'/hooks/{_COMPACT_CARD}"{_EXIT_ZERO_TAIL}'), item
+    assert item.timeout == _TIMEOUT_CEILING, item
 
 
 def test_each_hook_has_a_short_timeout() -> None:
@@ -881,7 +968,8 @@ def _layout_problems(
     registered: list[_Registered],
     root_manifest: bool,
 ) -> list[str]:
-    """What breaks the layout that keeps the README reminder to Claude Code, each by name.
+    """What breaks the layout that keeps the README reminder and the compaction card to Claude
+    Code, each by name.
 
     Claude Code merges the file the Claude manifest's `hooks` key names with `hooks.json`. Codex
     reads a root `plugin.json` in the Agent Plugins format first, else `.codex-plugin/plugin.json`,
@@ -899,23 +987,24 @@ def _layout_problems(
     if shared != set(_SHARED):
         problems.append(f"hooks.json registers {sorted(shared)}")
     only = {item.script for item in registered if item.source == claude_only}
-    if only != {_README_REMINDER}:
+    if only != set(_CLAUDE_ONLY):
         problems.append(f"the Claude-only file registers {sorted(only)}")
     return problems
 
 
-def test_the_readme_reminder_is_registered_for_claude_code_alone() -> None:
-    """The reminder is in the Claude-only file, under the prompt event, and no other host's hook
-    configuration in the plugin registers it. Each rule is fired at a planted layout first."""
+def test_the_readme_reminder_and_the_card_are_registered_for_claude_code_alone() -> (
+    None
+):
+    """The reminder and the compaction card are in the Claude-only file, the reminder under the
+    prompt event and the card under the session-start event, and no other host's hook
+    configuration in the plugin registers either. Each rule is fired at a planted layout first."""
     claude, codex, registered = (
         _load(_CLAUDE_MANIFEST),
         _load(_CODEX_MANIFEST),
         _registered(),
     )
     moved = [
-        item._replace(source=_HOOKS_JSON.name)
-        if item.script == _README_REMINDER
-        else item
+        item._replace(source=_HOOKS_JSON.name) if item.script in _CLAUDE_ONLY else item
         for item in registered
     ]
     assert _layout_problems(
@@ -928,7 +1017,7 @@ def test_the_readme_reminder_is_registered_for_claude_code_alone() -> None:
         "a root plugin.json, which Codex reads before its own manifest"
     ]
     assert _layout_problems(claude, codex, moved, False) == [
-        f"hooks.json registers {sorted([*_SHARED, _README_REMINDER])}",
+        f"hooks.json registers {sorted([*_SHARED, *_CLAUDE_ONLY])}",
         "the Claude-only file registers []",
     ]
 
@@ -937,6 +1026,7 @@ def test_the_readme_reminder_is_registered_for_claude_code_alone() -> None:
     # A hooks file wraps its event map in a top-level "hooks" key; one without it fails to load.
     assert set(_load(_claude_only_file())) == {"hooks"}
     assert _entry(_README_REMINDER).event == "UserPromptSubmit"
+    assert _entry(_COMPACT_CARD).event == "SessionStart"
 
 
 # --------------------------------------------------------------------- the control and the fix
@@ -969,6 +1059,7 @@ def test_the_old_unwrapped_command_fails_on_a_missing_script(
         "script missing, drain nudge",
         "script missing, memory-lesson hook",
         "script missing, README reminder",
+        "script missing, compaction card",
     ],
 )
 def test_a_missing_script_exits_zero_and_prints_nothing(
@@ -1029,7 +1120,9 @@ def test_input_a_hook_cannot_use_exits_zero_and_prints_nothing(
     and is due, so a hook that failed to fail open would print its line; the memory-lesson hook
     is handed it with its switch on, and its own test below is the control that the same
     command prints for a payload it can use. The README reminder is handed it switched on in a
-    project that tracks a folder README, so a reminder that failed to fail open would print."""
+    project that tracks a folder README, so a reminder that failed to fail open would print. The
+    compaction card is handed it switched on in a project whose note names the session its own
+    test below sends."""
     failures: list[str] = []
     for label in _MALFORMED_STDIN:
         for hook in (
@@ -1038,6 +1131,7 @@ def test_input_a_hook_cannot_use_exits_zero_and_prints_nothing(
             "drain nudge",
             "memory-lesson hook",
             "README reminder",
+            "compaction card",
         ):
             name = f"malformed stdin ({label}), {hook}"
             done = results.get(shell, name)
@@ -1675,6 +1769,40 @@ def test_the_real_readme_reminder_prints_nothing_without_its_switch_file(
     assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
 
 
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_real_compaction_card_prints_its_card_through_the_registered_string(
+    shell: str, results: _Results
+) -> None:
+    """TC-10's control: after a compaction, in a project that holds the switch file and a note
+    that names the session, the registered string hands the harness the very bytes the script
+    prints when it is run directly on the same input: a plain-text card that names the note."""
+    name = "real compaction card, switch file present"
+    done = results.get(shell, name)
+    job = results.jobs[name]
+    direct = subprocess.run(
+        [sys.executable, "-B", str(_HOOKS_DIR / _COMPACT_CARD)],
+        input=job.stdin,
+        capture_output=True,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **job.env},
+        timeout=60,
+        check=False,
+    )
+    assert direct.returncode == 0 and direct.stdout, direct.stderr[-300:]
+    assert (done.returncode, done.stdout) == (0, direct.stdout), done.stderr[-300:]
+    assert b"2026-01-02-card-fixture.md" in done.stdout
+    assert b"Next step: read the card." in done.stdout
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_real_compaction_card_prints_nothing_without_its_switch_file(
+    shell: str, results: _Results
+) -> None:
+    """The default every adopter gets: a compaction, a note that names the session and no switch
+    file, so exit 0 and no output."""
+    done = results.get(shell, "real compaction card, no switch file")
+    assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
+
+
 # ------------------------------------------------------------ the README's account of the hooks
 
 _NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
@@ -1912,5 +2040,22 @@ def test_a_uv_that_exits_two_never_blocks_a_prompt_through_the_readme_reminder(
     assert _FAILING_UV_MESSAGE in control.stderr
     for state in ("off", "on"):
         done = results.get(shell, f"uv exits 2, README reminder switched {state}")
+        assert (done.returncode, done.stdout) == (0, b""), (state, done.stderr[-300:])
+        assert _FAILING_UV_MESSAGE in done.stderr, state
+
+
+@pytest.mark.parametrize("shell", ["bash", "sh"])
+def test_a_uv_that_exits_two_costs_the_compaction_card_and_nothing_more(
+    shell: str, results: _Results
+) -> None:
+    """TC-10 (NFR-03): the card's command ends with `exit 0`, so a `uv` that starts and exits 2
+    ends the registered string with exit 0 and no output, switched on or off; the stand-in is shown
+    to run (its message is on stderr). The control is a gate in `hooks.json` launched with the same
+    stand-in, which passes the 2 on, and the same string with a working `uv` prints the card (the
+    test above)."""
+    control = results.get(shell, "uv exits 2, learnings guard")
+    assert (control.returncode, control.stdout) == (2, b""), control.stderr[-300:]
+    for state in ("off", "on"):
+        done = results.get(shell, f"uv exits 2, compaction card switched {state}")
         assert (done.returncode, done.stdout) == (0, b""), (state, done.stderr[-300:])
         assert _FAILING_UV_MESSAGE in done.stderr, state
