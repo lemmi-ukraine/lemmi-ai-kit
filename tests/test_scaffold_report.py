@@ -144,9 +144,8 @@ def _diffs(out: str, prefix: str = "") -> dict[str, list[str]]:
     parts: dict[str, list[str]] = {}
     name: str | None = None
     for line in _diff_lines(out, prefix):
-        header = re.fullmatch(r"--- (.+) \(before\)", line)
-        if header is not None:
-            name = header.group(1)
+        if line.startswith("--- ") and line.endswith(" (before)"):
+            name = line.removeprefix("--- ").removesuffix(" (before)")
             parts[name] = []
         elif name is not None:
             parts[name].append(line)
