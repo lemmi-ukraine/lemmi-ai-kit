@@ -91,7 +91,7 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 |---|---|
 | `scaffold` | place the project-owned files — `AGENTS.md`, `CLAUDE.md`, `.ai/` — into a project |
 | `list` | print the skill catalog from the manifest |
-| `lint` | validate a project's `.ai/` pipeline data files; its `instructions` target measures the instruction file Codex loads for a session at the project root, its `AGENTS.override.md` (else `AGENTS.md`), against the byte budget, `project_doc_max_bytes` from `.codex/config.toml` when present, else 32,768, and prints the bytes, the budget and its source, the line where the budget ends and every `#` heading from that line on; the global file in `$CODEX_HOME` (else `~/.codex`), which Codex loads whole outside that budget, gets a bytes line of its own: report-only, a NOTE when over, exit 2 for the root's instruction file or a config it cannot read (a global file it cannot read is a note; a budget of 0 is reported as 0); its `body` target, `lint body FILE`, reads a pull request's text before it is posted (never part of `lint all`): a literal backslash-n outside code (a fence or an indented block), a line of the clone's body deny list `info/pr-body-deny-list` in its git folder, a role or relationship word beside a feedback verb and, with `--no-attribution`, an attribution line; it names the line and the class and never quotes the text, is report-only (exit 0), exits 1 on a finding with `--strict`, and exits 2 when the file, the list or git cannot be read, or, with `--strict` and no finding, when there is no list (`names: NOT CHECKED`); its `blocks` target, never part of `lint all`, checks that the kit's marked blocks in `AGENTS.md` and `CLAUDE.md` are whole before `kit-setup refresh` replaces one: each begin marker with its end, each id once, no block inside another, each marker alone on its line; it names the file and the line and never quotes the text, writes nothing, is report-only (exit 0 with findings), exits 2 for a file that is there and cannot be read, and its last line is `BLOCKS OK`, `BLOCKS BROKEN` or `BLOCKS NOT CHECKED` with the counts, or an `error:` line with exit 2 when neither file exists or an option or a FILE it does not take is given |
+| `lint` | validate a project's `.ai/` pipeline data files; its `instructions` target measures the instruction file Codex loads for a session at the project root, its `AGENTS.override.md` (else `AGENTS.md`), against the byte budget, `project_doc_max_bytes` from `.codex/config.toml` when present, else 32,768, and prints the bytes, the budget and its source, the line where the budget ends and every `#` heading from that line on; the global file in `$CODEX_HOME` (else `~/.codex`), which Codex loads whole outside that budget, gets a bytes line of its own: report-only, a NOTE when over, exit 2 for the root's instruction file or a config it cannot read (a global file it cannot read is a note; a budget of 0 is reported as 0); its `body` target, `lint body FILE`, reads a pull request's text before it is posted (never part of `lint all`): a literal backslash-n outside code (a fence, an indented block or an inline code span), a line of the clone's body deny list `info/pr-body-deny-list` in its git folder, a role or relationship word beside a feedback verb and, with `--no-attribution`, an attribution line; it names the line and the class and never quotes the text, is report-only (exit 0), exits 1 on a finding with `--strict`, and exits 2 when the file cannot be read, when the list or git cannot be read unless `--strict` and a finding make it 1 (`names: NOT CHECKED` either way), or, with `--strict` and no finding, when there is no list (`names: NOT CHECKED`); its `blocks` target, never part of `lint all`, checks that the kit's marked blocks in `AGENTS.md` and `CLAUDE.md` are whole before `kit-setup refresh` replaces one: each begin marker with its end, each id once, no block inside another, each marker alone on its line; it names the file and the line and never quotes the text, writes nothing, is report-only (exit 0 with findings), exits 2 for a file that is there and cannot be read, and its last line is `BLOCKS OK`, `BLOCKS BROKEN` or `BLOCKS NOT CHECKED` with the counts, or an `error:` line with exit 2 when neither file exists or an option or a FILE it does not take is given |
 | `learnings-file` | print the learnings store file a session writes its lessons to: with `--task SLUG`, `.ai/learnings/<slug>.md` when it is absent or holds no change a commit does not hold, else the first free part file `<slug>--2.md` to `<slug>--9.md`; with `--topic TOPIC`, for a session with no task, the same for `<YYYY-MM-DD>-<topic>`. Takes `--project DIR`, found from the working directory when left out. Its only write is the one file it prints, created empty and exclusively when it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent; exit 0 printed, 1 when the part files 2 to 9 are all taken (nothing written), 2 a usage error or a folder it cannot read or create |
 | `audit-skills` | audit a project's `.claude/skills/` (in a checkout of this kit, its bundled skills when that folder is absent) against the review checklist; under `--fail-on`, exit 2 when no skill folder was found, unless a finding at the threshold has already made it exit 1 |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
@@ -773,8 +773,10 @@ command must report.
 ### Release standard
 
 A numbered release is a version tag on a commit of `main`, with a GitHub release published for that
-tag. The tag holds nothing back: an adopter who updates from `main` gets a change once it merges.
-So this standard decides which commit may carry a release number, not what reaches adopters.
+tag. The tag holds nothing back: an adopter who follows `main` gets a change once it merges. Only
+an adopter who [pinned a release](adoption-guide.md#stay-on-a-numbered-release) gets what the tag
+names. So this standard decides which commit may carry a release number, and what a pinned install
+holds.
 
 - **Version marker:** the blob id of this file at the commit read,
   `git rev-parse "<commit>:docs/working-on-the-kit.md"`
@@ -815,6 +817,15 @@ Then tag that commit by its id, never the branch, push the tag and publish the G
 chain does not see a number that is already taken, because `main` keeps the last release's number
 and entry until the next bump: if `git tag` or the push answers that the tag already exists, stop
 and start again with a new version number.
+
+**A published version tag never moves and is never deleted.** A
+[pinned install](adoption-guide.md#stay-on-a-numbered-release) follows its tag, not the commit. Move the
+tag, and those adopters can get other files under the same number at their next update, while a pack they
+add later comes from the new commit beside packs from the old one. Delete it, and their marketplace
+updates fail. Put a wrong release right with a new version number. The one exception is content that must
+not be public. Deleting a tag alone hides nothing, because its commit stays on `main`: take the content out
+of the history, delete every version tag that still reaches it, never use those numbers again, and say so
+in the changelog.
 
 The `release-readiness` skill can assess a candidate against this section. A candidate on `main`
 already holds its own edits, so the skill reads the standard at the previous version tag. A release

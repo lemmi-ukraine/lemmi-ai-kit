@@ -28,9 +28,10 @@ rules say not to ship. The git log is the record for that period, and
 [`docs/research/`](docs/research/) carries the dated engineering notes behind the decisions.
 
 For what an entry means to an adopter: skills are delivered by the plugin, so a change here
-reaches you on the next plugin update with nothing to re-sync in your repository. Files the
-kit *seeds* into your project (`AGENTS.md`, `.ai/`) are yours once written and are never
-rewritten except inside `kit-setup`'s own marked blocks.
+reaches you on the next plugin update (if you pinned a release, when you change the pin), with
+nothing to re-sync in your repository. Files the kit *seeds* into your project (`AGENTS.md`,
+`.ai/`) are yours once written and are never rewritten except inside `kit-setup`'s own marked
+blocks.
 
 ---
 
@@ -45,6 +46,26 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Why:** refresh replaces what stands between two markers, from prose, and nothing checked first that the markers were whole: an `AGENTS.md` with two `commands` blocks passed `lint` (`LINT PASSED (0 finding(s))`), and the one reader of blocks in code returned both without a word, and read two markers on one line as one block that held the user's next line. No broken file is known (none of 1,988 `AGENTS.md` and `CLAUDE.md` files read on one machine on 2026-12-16, 670 of them with a block); refresh is the one write path with no check before it.
 - **Files:** `plugins/core/src/lemmi_ai_kit/block_check.py` (new), `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_block_check.py` (new), `plugins/core/skills/kit-setup/SKILL.md`, `docs/faq.md`, `docs/adoption-guide.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
 - **Affected workflows:** `kit-setup refresh`; `lint blocks`, a new target; `lint` and `lint all` are unchanged
+- **Adopter action:** none
+
+### INFRA-MODIFIED: `lint body` reads an inline code span as code, and finds names and role words in more forms
+- **What:** `lint body FILE`, the report-only check of a pull request's text, reads a backslash-n inside a closed inline code span (a run of backticks and the next run of the same length on the same line) as code, as it reads fenced and indented code, and its `read:` line counts the spans it skipped; a run left unclosed is text. A role or relationship word and a feedback verb now pair across an abbreviation's dot (a dot after a single letter, as in an initial or `i.e.`, or after a word of a starting list such as `Mr`, `Dr`, `etc`), and a list mark (`-`, `*`, `+`, `1.`, `1)`) that opens a line of a paragraph starts a new sentence, so two bullets no longer pair. A short deny-list entry with a gap of its own is found where the text writes the gap as `.`, `/` or `@`; a short entry in capitals glued to a capitalized word is found, a run of capitals ending at its last capital (`XYZClient` reads `XYZ` and `Client`); each paragraph is also read with its HTML tags blanked, so a tag between an entry's words no longer hides it. The co-author trailer is also matched with no hyphen after its first word and with a blank in place of either hyphen. Corrected from the entry that added the check: a body file or a list it cannot read, or a git that cannot say where the clone's folder is, exits 2 unless `--strict` and a finding make it 1, and the `names: NOT CHECKED` line is printed either way. Three of these rules (the gap's marks, the capitals edge, the tag-blanked form) depart from the push gate's matcher, which the module docstring names
+- **Why:** the check's last review round and a run over this repository's own pull requests left nine small gaps open, none a Major. Measured over the 104 non-empty bodies of pull requests #1 to #111, fetched 2026-12-16: the base build reports one literal-newline finding, in #62, inside a code span, a false one, and the new build none; role-word findings 0 at both; attribution findings 13 at both, in the same pull requests; with a deny list of three common short tokens, 251 name findings at both, finding for finding. The other rules come from reviewers' planted bodies, and their rate on real text is not measured. The code-span rule also fired twice on the text of the check's own pull request
+- **Files:** `plugins/core/src/lemmi_ai_kit/body_lint.py`, `plugins/core/src/lemmi_ai_kit/cli.py` (module text), `tests/test_lint_body.py`, `docs/working-on-the-kit.md` (the `lint` row), Core's two manifests
+- **Affected workflows:** a session or person who lints a pull-request body before posting it; the command, its options, `lint all` and the default report-only exit are unchanged
+- **Adopter action:** none; the command and its options are unchanged.
+
+### INFRA-MODIFIED: The adoption guide says how to stay on a numbered release
+- **What:** the guide's install section tells a Claude Code user how to pin the marketplace to a release tag,
+  that changing the pin means removing the marketplace and installing again, and what that costs. The release
+  standard gains the rule a pin rests on: a published version tag never moves, and is deleted only to take out
+  content that must not be public. `tests/test_doc_references.py` accepts `@<tag>` after the repository's name
+  in a documented `marketplace add`, and still refuses a release number there.
+- **Why:** no document said that a release can be installed, or what changing one takes away. `main` held 30
+  different Core versions between 1.2.0 and 1.3.0.
+- **Files:** `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-on-the-kit.md`, `README.md`,
+  `CHANGELOG.md`, `tests/test_doc_references.py`
+- **Affected workflows:** none. An install that follows `main` behaves as before.
 - **Adopter action:** none
 
 ### INFRA-MODIFIED: The scaffold report names each file it writes, and `--diff` shows what `--force` or `--reseed` replaces

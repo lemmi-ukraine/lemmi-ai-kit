@@ -184,6 +184,39 @@ than as a transcript. Either way, use the line matching your client and do not
 assume the trailing slash is optional — on one of these clients it is the
 difference between an install and an error.
 
+### Stay on a numbered release
+
+An install from GitHub follows `main`, and one from a clone, as above, runs whatever the clone holds. On
+Claude Code you can install one numbered release instead. Pick a tag on the
+[releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) and put it in place of `<tag>`:
+
+```sh
+claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit@<tag>
+```
+
+Then run the `claude plugin install` lines you want from [Claude Code](#claude-code), but not the
+`marketplace add ./` above them: run in a clone, it replaces the pin without asking.
+
+The pin holds for you in all your projects, not for your team: each teammate who wants the release pins their
+own install. Only the current `main` is [supported](../SECURITY.md#supported-versions), so you get no fix, a
+security fix included, until you change it. To change it, or to pin an install you already have, start again.
+First save what `claude plugin list --json` prints in each of your projects: each pack's scope and project, and
+whether it is on there. Step 1 erases that record.
+
+1. Run `claude plugin marketplace remove lemmi` outside your projects. It uninstalls every pack in all of them,
+   forgets which ones you had turned off and whether auto-update was on, and deletes their saved options and
+   data. Run inside a project, it also deletes the kit's lines from the `.claude/settings.json` your team shares.
+2. Add the new tag, or, to follow `main` again, the repository without one:
+   `claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit`. Then install each pack again at the scope it had
+   (`--scope project` or `--scope local` from that project's folder). An install turns the pack on, in the
+   team's file too, so turn off again what was off: `claude plugin disable <pack>@lemmi` with the same `--scope`.
+   Then start a new session: by Claude Code's documentation (not run here), an open one keeps the packs it
+   loaded.
+
+Claude Code documents
+[a change in place](https://code.claude.com/docs/en/plugins/troubleshooting#cannot-add-marketplace-source-doesnt-match)
+too. This guide has no steps for it, because they depend on how you added the marketplace.
+
 ### How verified each of these is
 
 Be aware of what has and has not been proven:
@@ -213,6 +246,11 @@ Be aware of what has and has not been proven:
   releases. On 2026-12-09, `git ls-remote --tags origin` listed the tags `1.0.0`,
   `1.1.0`, `1.2.0` and `v0.1.0-preview.1`, and `git log` dated their tagged
   commits 2026-09-14, 2026-12-04, 2026-12-04 and 2026-07-03.
+- **A pinned install on Claude Code — verified on 2026-12-16** with Claude Code 2.1.341 in clean
+  configurations. All five packs, pinned to `1.3.0` from GitHub, matched the tag byte for byte. With a copy of
+  the repository standing in for GitHub, the steps in [Stay on a numbered release](#stay-on-a-numbered-release)
+  took an install pinned to `1.2.0`, one from GitHub, one added by the repository's URL and one from a clone to
+  `1.3.0`, and one pinned to `1.2.0` back to `main`. Codex: not run.
 - **Measured trials — agent-led installation.** Four agent sessions completed installation and
   setup in 2m 50s–7m 12s on an authenticated warm host. File and plugin checks passed in all
   four; manual review found one minor error in generated project notes. See the
@@ -874,6 +912,7 @@ hand-edited.
 
 Because the marketplaces serve this repository directly, there is no separate
 release channel — the published state of `main` is the release.
+On Claude Code you can [install a numbered release](#stay-on-a-numbered-release) instead.
 
 If you installed Core before 0.2.0, read [Migrating to 0.2.0](migrating-to-0.2.0.md):
 Research, Orchestration and Skill Authoring moved out of Core, so install those
