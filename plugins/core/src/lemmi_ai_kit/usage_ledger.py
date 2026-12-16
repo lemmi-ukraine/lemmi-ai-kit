@@ -166,8 +166,9 @@ def _trackable(folder: Path, relative: str) -> IgnoreCheck:
         )
     else:
         detail = (
-            f"git would track {relative} in {folder}; add the line "
-            f"'{IGNORE_LINE}' to {folder / '.gitignore'}"
+            f"git would track {relative} in {folder}; run the kit's scaffold, which places "
+            f"{IGNORE_LINE}.gitignore, or add the line '{IGNORE_LINE}' to "
+            f"{folder / '.gitignore'}"
         )
     return IgnoreCheck(IgnoreVerdict.TRACKABLE, detail)
 
