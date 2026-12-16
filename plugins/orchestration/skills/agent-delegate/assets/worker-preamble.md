@@ -157,9 +157,14 @@ stopped. Keep it where a stop or a cleanup cannot reach it:
   clone later: the check shows it started whole, and the backup is what you restore from. Make the
   clone with `git clone --no-local`: a default local clone hard-links its objects, and one came out
   without a pack's index files and failed at its first commit (about seven minutes lost).
-- **Create and delete a test run's temporary folder (pytest's `--basetemp`) inside one command.** A
-  delete left for a later step is the one a stopped worker skips, and the folders left behind fill
-  the disk.
+- **Point a test run's temporary folder (pytest's `--basetemp`) at the `--basetemp` folder your brief
+  names, else one of its own inside your scratch folder, never the scratch folder itself, and clear it
+  in the same command as a green run** (`<test command> --basetemp <folder> && rm -rf <folder>`, both
+  paths written out). pytest deletes everything in that folder when a run starts, so read a failing
+  run's folder before the next run. A delete left for a
+  later step is the one a stopped worker skips, and the folders left behind fill the disk. Reuse your
+  clone and its virtualenv between runs rather than make new ones
+  ([scratch-cleanup](../../orchestrate/references/scratch-cleanup.md)).
 - **Check free disk space against the floor your brief names before you start a wave.** A full disk
   stops every agent at once, in the middle of a write.
 
@@ -233,6 +238,9 @@ once, and a resume starts from that state.
   Without that, the refusal reads as a worker that found nothing.
 - **Results are claims.** State what you ran and what it output. If you could not verify something,
   say UNKNOWN and name what would settle it.
+- **Say what you leave on disk.** Your return gives the size (`du -sk`) of your scratch folder, any
+  worktree you made and any test-run folder you kept, so the coordinator can remove what is no longer
+  needed.
 - **Report your own error history — it is part of the result, not noise.** Killed commands, crashed
   scripts, checkers you found broken, and conclusions you reversed mid-task all go in the return.
   A clean-looking summary over a messy run is a false report, and omitting it is the default

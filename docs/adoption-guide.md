@@ -19,7 +19,8 @@ instead of inventing one — those places are collected in
 5. [The seam — where your conventions attach](#5-the-seam--where-your-conventions-attach)
 6. [Four situations](#6-four-situations) — start here if you already have an `AGENTS.md`
 7. [Staying up to date](#7-staying-up-to-date)
-8. [What is not built yet](#what-is-not-built-yet-and-what-is-not-verified)
+8. [Your project's own skills](#8-your-projects-own-skills-on-both-hosts)
+9. [What is not built yet](#what-is-not-built-yet-and-what-is-not-verified)
 
 ---
 
@@ -864,6 +865,147 @@ Research, Orchestration and Skill Authoring moved out of Core, so install those
 three packs to keep all formerly bundled capabilities. Existing project rules
 and `.ai/` data stay in your repository.
 
+To leave the kit, follow
+[How do I remove the kit from a project?](faq.md#how-do-i-remove-the-kit-from-a-project)
+
+---
+
+## 8. Your project's own skills, on both hosts
+
+The kit's skills stay in the plugin; do not copy them into your repository. Skills you
+write for your own project are the opposite case: they belong in the repository, and the
+two hosts look for them in different folders. Claude Code reads
+`.claude/skills/<name>/SKILL.md`. Codex reads `.agents/skills/<name>/SKILL.md`. Neither
+host's documentation says that it reads the other's folder.
+
+Keep one real copy of each skill, and choose how the second host reaches it:
+
+| Shape | Choose it when | What it costs you |
+|---|---|---|
+| [Committed links](#committed-links) | One repository, and everyone's git checks out symbolic links | A checkout without symbolic links loses the skill on Claude Code |
+| [Pointer files](#pointer-files) | One repository, and someone's git cannot check out links | You write and maintain a script and a CI check; the kit ships neither |
+| [A plugin of your own](#a-plugin-of-your-own) | Several repositories need the same skills, or hooks ship with them | Two catalogs, two manifests, and an install per person, who also runs each update |
+
+**How verified this is.** The Claude Code commands below were run on 2026-12-16 with
+Claude Code 2.1.341 in a clean configuration. The skills were not called in a session: what
+a session loads in a worktree, or when two skills share a name, comes from Claude Code's
+documentation. Every Codex step follows Codex's documentation, read the same day, and is
+unverified.
+
+### Committed links
+
+The real folder is the one Codex reads, and Claude Code follows a link to it:
+
+```sh
+mkdir -p .agents/skills .claude/skills
+# write .agents/skills/release-notes/SKILL.md here, or move a skill you have: see below
+ln -s ../../.agents/skills/release-notes .claude/skills/release-notes
+claude plugin validate .agents/skills
+git add .agents/skills/release-notes .claude/skills/release-notes
+```
+
+- **Move a skill you already have.** If the skill is in `.claude/skills` today, run
+  `git mv .claude/skills/release-notes .agents/skills/release-notes` before the `ln` line.
+  With the old folder still there, `ln` puts the link inside it and reports no error.
+- **Commit the link.** A link that git ignores is missing from every new clone, so a
+  session there does not have the skill. In a git worktree, Claude Code 2.1.277 or later
+  uses the main checkout's skills when the worktree has no `.claude/skills` folder; a new
+  clone has nothing to fall back on.
+- **Check a Windows clone.** With `core.symlinks` set to `false`, git writes the link as a
+  small text file that holds the path, and Claude Code finds no skill in it. Use pointer
+  files if your team has such a checkout.
+- **Validate the real folder.** `claude plugin validate .claude/skills` does not read
+  through links. It passes with a warning even when the real skill is broken.
+
+### Pointer files
+
+Keep the real skills in `.claude/skills`. A script of yours writes a short `SKILL.md` for
+each one under `.agents/skills/<name>/`, with the same `name` and `description` and one
+line that sends the agent to the real file. Two rules keep the pointers true:
+
+- **CI runs the script, then fails if its check prints anything:**
+  `git status --porcelain --ignored -- .agents/skills`. `git diff --exit-code` is not
+  enough: it does not see the pointer of a skill that is new. Without `--ignored`, the check
+  passes when a `.gitignore` line hides the pointers, and a new clone has none of them.
+- **The script deletes the pointers of skills that are gone, and only those.** For that it
+  needs a list of the files it wrote. Without one, it either leaves stale pointers behind
+  or deletes a skill that someone wrote there by hand. The same holds if you copy whole
+  skills for each host instead.
+
+### A plugin of your own
+
+A folder in your repository can be a plugin, and the repository its marketplace:
+
+```text
+.claude-plugin/marketplace.json                   catalog for Claude Code
+.agents/plugins/marketplace.json                  catalog for Codex
+tools/team-skills/.claude-plugin/plugin.json      manifest for Claude Code
+tools/team-skills/.codex-plugin/plugin.json       manifest for Codex
+tools/team-skills/skills/release-notes/SKILL.md   the skill, once
+```
+
+The catalog for Claude Code names the plugin and its folder:
+
+```json
+{
+  "name": "your-team",
+  "owner": { "name": "Your team" },
+  "plugins": [{ "name": "team-skills", "source": "./tools/team-skills" }]
+}
+```
+
+Its manifest needs little more than a name. It has no `version` on purpose: see the last
+point of this section.
+
+```json
+{ "name": "team-skills", "description": "Skills of this project" }
+```
+
+For the two Codex files, copy the shape of this kit's own
+[catalog](../.agents/plugins/marketplace.json) and
+[manifest](../plugins/python/.codex-plugin/plugin.json), and leave out the manifest's
+`version`. Codex's documentation still
+supports this manifest, recommends a `plugin.json` at the plugin's root for new plugins, and
+says that the Claude Code form is accepted too (all unverified). Then, from the repository
+root:
+
+```sh
+claude plugin validate .
+claude plugin marketplace add ./
+claude plugin install <your-plugin>@<your-marketplace> --scope project
+```
+
+Here that is the plugin `team-skills` from the marketplace `your-team`. Commit the
+`.claude/settings.json` this writes. Each teammate then runs the last two lines once in
+each clone. On Codex the steps are `codex plugin marketplace add .` and
+`codex plugin add <your-plugin>@<your-marketplace>` (unverified).
+
+- **A local marketplace belongs to a person, not to a clone.** In a second clone or a
+  worktree, Claude Code goes on reading the skills of the clone you added last, until you
+  run `claude plugin marketplace add ./` there.
+- **Give the marketplace a name that no other project of yours uses.** Adding a second one
+  with the same name replaces the first, and the first project's plugin stops loading.
+- **Do not share a local marketplace through the project's settings.**
+  `claude plugin marketplace add ./ --scope project` writes the absolute path of your
+  machine's folder into the shared `.claude/settings.json`.
+- **For several repositories**, give the marketplace a repository of its own, which each
+  person adds by its `owner/repo` name or its git address. The git address was run here
+  with a repository on the same machine; a private repository on a host was not.
+- **In a git marketplace, leave `version` out of the manifest, or raise it with every
+  change.** Claude Code keeps the copy it installed for as long as the `version` is the
+  same, so a teammate would not get an edited skill. With no `version`, each commit counts
+  as a new one. To take an update, each person runs
+  `claude plugin marketplace update <your-marketplace>`, then
+  `claude plugin update <your-plugin>@<your-marketplace>`. A marketplace added from a local
+  folder is read in place and needs neither.
+
+### Names
+
+Claude Code puts a plugin's skills under the plugin's name, as in
+`/lemmi-ai-kit-core:kit-setup`, so a skill of yours with the same name as one of the kit's
+still loads beside it. Codex does not merge two skills with one `name` and can list both
+(unverified), so give your skills names the kit does not use.
+
 ---
 
 ## What is not built yet, and what is not verified
@@ -876,7 +1018,7 @@ wastes your afternoon.
 | Gap | What it means for you |
 |---|---|
 | **Pack authoring assumes a clone** | The template, the `new-pack` command and [the authoring document](authoring-a-pack.md) all exist. What the document does not carry is the contents of the files it asks you to create, so it reads as a checklist next to a checkout rather than a standalone spec. The assumption is hard: `new-pack` exits non-zero outside a git checkout. Fine if you are working from a clone; a wall if you are not |
-| **No documented private-pack path** | Serving a pack from your own private marketplace should work — both hosts support it — but it has not been tested here and this guide will not walk you through an unverified path |
+| **A pack served from a private repository is untested** | [Section 8](#a-plugin-of-your-own) walks through a plugin of your own from a local folder on Claude Code. Serving it from a private git host should work, because both hosts document it, but nobody has run it here |
 | **No Go, TypeScript or Rust conventions pack** | Those languages use project rules or a contributed language pack. See [C](#c-your-language-has-no-pack) |
 | **No pre-merge review of contributed packs** | The path itself is now documented — see [CONTRIBUTING.md](../CONTRIBUTING.md) for where a pack goes, how first-party packs are named, and what to do about a merged pack that turns out to be harmful. What does **not** exist is a review bar: **merged does not mean vetted.** Since a skill is instructions an agent follows — and can direct shell commands inside whoever installs it — read a third-party pack before you install it, exactly as you would a dependency |
 | **No guided onboarding interview** | `kit-setup` does the *detection* half well — it reads your manifests, lockfiles and CI. It does not yet do the *interview* half: asking you about your project, your existing conventions, and your architecture, then producing a project map and derived conventions from your actual code. Today you get detection plus whatever you write into `### Project rules` yourself |
