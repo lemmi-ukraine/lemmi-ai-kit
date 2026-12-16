@@ -150,10 +150,11 @@ makes re-running it safe.
 | Flag | Effect |
 |---|---|
 | *(none)* | writes what is missing and keeps every seed file that already exists |
-| `--dry-run` | reports what would change and writes nothing |
+| `--dry-run` | reports what would change, naming each file under what would happen to it, and writes nothing |
 | `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
 | `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template, a non-empty `.ai/` log or a filled register |
-| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force` or `--reseed` it is refused with exit 2 |
+| `--diff` | with `--force` or `--reseed` only (else exit 2): after the report, prints a unified diff of each file the run overwrites, or with `--dry-run` would overwrite, as UTF-8 and never cut; line endings, a byte-order mark and the last newline are not compared |
+| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force`, `--reseed` or `--diff` it is refused with exit 2 |
 
 In no mode does the scaffold write through a link or to a path that resolves outside the
 project: such a file is left alone and listed, with its reason, in the report's last block,
@@ -196,12 +197,15 @@ the marked tests together before the text is approved or committed. A run of jus
 files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes
 on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds and the full
 suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
-took 10 seconds. The full run confirms rather than discovers:
+took 10 seconds. The full run confirms rather than discovers. Point `--basetemp` at a folder of
+your own outside every repository, with its path written out and short (a long one breaks the
+Windows path limit), and clear it in the same command as a green run; a red run keeps it to be read,
+and pytest empties it when the next run starts. A run beside another takes its own folder, and no
+`rm -rf` is given a shell variable (the `orchestrate` skill's `references/scratch-cleanup.md`,
+sections 3 and 5). Write the real path of your own scratch folder for `<scratch>`:
 
 ```sh
-T=$(mktemp -d)
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" -m whole_surface
-rm -rf "$T"
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp <scratch>/pt-marked -m whole_surface && rm -rf <scratch>/pt-marked
 ```
 
 Checks that ran none of them (per-edit scripts, or a test run picked by path) let a
@@ -769,8 +773,10 @@ command must report.
 ### Release standard
 
 A numbered release is a version tag on a commit of `main`, with a GitHub release published for that
-tag. The tag holds nothing back: an adopter who updates from `main` gets a change once it merges.
-So this standard decides which commit may carry a release number, not what reaches adopters.
+tag. The tag holds nothing back: an adopter who follows `main` gets a change once it merges. Only
+an adopter who [pinned a release](adoption-guide.md#stay-on-a-numbered-release) gets what the tag
+names. So this standard decides which commit may carry a release number, and what a pinned install
+holds.
 
 - **Version marker:** the blob id of this file at the commit read,
   `git rev-parse "<commit>:docs/working-on-the-kit.md"`
@@ -811,6 +817,15 @@ Then tag that commit by its id, never the branch, push the tag and publish the G
 chain does not see a number that is already taken, because `main` keeps the last release's number
 and entry until the next bump: if `git tag` or the push answers that the tag already exists, stop
 and start again with a new version number.
+
+**A published version tag never moves and is never deleted.** A
+[pinned install](adoption-guide.md#stay-on-a-numbered-release) follows its tag, not the commit. Move the
+tag, and those adopters can get other files under the same number at their next update, while a pack they
+add later comes from the new commit beside packs from the old one. Delete it, and their marketplace
+updates fail. Put a wrong release right with a new version number. The one exception is content that must
+not be public. Deleting a tag alone hides nothing, because its commit stays on `main`: take the content out
+of the history, delete every version tag that still reaches it, never use those numbers again, and say so
+in the changelog.
 
 The `release-readiness` skill can assess a candidate against this section. A candidate on `main`
 already holds its own edits, so the skill reads the standard at the previous version tag. A release

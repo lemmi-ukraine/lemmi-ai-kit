@@ -63,15 +63,15 @@ Every delegation gets a written brief. A good brief has exactly:
    observable behavior, a concrete artifact. **Before dispatch, walk every work item and DoD item
    against every limit the brief sets ([the limits](references/brief-template.md)), and run every
    zero-hit DoD grep against its required literals.** A brief that mandates a verbatim footer naming
-   "Pydantic/response-model ordering, GCS prompt ops, realtime-session lore" while its DoD demands
-   0 hits for `pydantic|GCS|realtime` in the same file is jointly unsatisfiable. A conflict found by
+   "alpha/beta ordering, gamma operations, delta lore" while its DoD demands
+   0 hits for `alpha|gamma|delta` in the same file is jointly unsatisfiable. A conflict found by
    the worker costs a round-trip; found by the author it costs nothing.
    **Presence-checks need tokens the OLD text cannot produce.** A precondition grep for
-   `must-have\|red.flag\|<section heading>\|motivation` predicted 0 hits on a pre-feature file
-   and returned **7** — `motivation` is an ordinary domain word the old file already used 7 times,
+   `<marker 1>\|<marker 2>\|<section heading>\|<ordinary word>` predicted 0 hits on a pre-feature file
+   and returned **7** — `<ordinary word>` is an ordinary domain word the old file already used 7 times,
    which reads as "someone already synced" and would have justified skipping the sync-and-backup
    jobs entirely. A marker can also fail the other way by naming the *spec's* vocabulary rather than
-   the *artifact's*: `red.flag` matched 0 in BOTH copies because the shipped feature was called
+   the *artifact's*: `<marker 1>` matched 0 in BOTH copies because the shipped feature was called
    something else. Pick discriminating tokens, verify by running the grep against the old copy
    and requiring 0, and report **per-pattern counts, never a combined total**, so one generic word
    cannot mask the others. A precondition that fails open ("nonzero ⇒ assume done ⇒ skip the
@@ -290,7 +290,7 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
 - **A writing sub-agent may commit in its own worktree; you check it by bounded commands.** Where the project's isolation rule
   chooses worktrees (`parallel-session-safety` §11), it may commit in one no other writer uses and run the gates with their output
   in log files; else it delivers a patch. Check its tip, `git status`, the changed files against the declared set, the gates' exit
-  codes and a scan of each log, never the whole patch or log; a fresh reviewer reads the diff. Pushes, pull requests and merges stay where the project's rules put them; the scratch copies, test-run trees and worktrees you and your workers make are yours to remove, with a disk check before each wave ([scratch-cleanup](references/scratch-cleanup.md)).
+  codes and a scan of each log, never the whole patch or log; a fresh reviewer reads the diff. Pushes, pull requests and merges stay where the project's rules put them; the scratch copies, test-run trees and worktrees you and your workers make are yours to remove, with a disk check before each wave; your close record or hand-off lists what you leave and who removes it, and on taking over you remove what your predecessors listed for you ([scratch-cleanup](references/scratch-cleanup.md)).
 - **No unbounded gate, test or diff output in your thread.** One you run writes to a log file and prints its own exit code and at
   most its last 20 lines; read a failure by a bounded grep or through a sub-agent (in the heavy coordinators measured, calls that
   printed over 5K characters made 76 to 81% of their shell output).

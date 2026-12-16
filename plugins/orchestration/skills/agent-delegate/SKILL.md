@@ -119,6 +119,10 @@ The Process above changes in three places:
 Because hand-offs are untracked, treat the file as a pointer: everything durable must already be in
 git. If it is missing, the work is missing — not just the note.
 
+A hand-off also lists every scratch path and worktree its writer leaves on disk, with the reason and
+who removes it; the session that reads it removes what is listed for that session
+([scratch-cleanup](../orchestrate/references/scratch-cleanup.md) section 7).
+
 ## Second-opinion mode
 
 With `--second-opinion` (or when the user asks to "compare" or "get another take"): run the
