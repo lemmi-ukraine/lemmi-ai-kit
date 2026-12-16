@@ -1,6 +1,6 @@
 {
   "name": "lemmi-ai-kit-orchestration",
-  "version": "0.2.0+codex.20261215173107",
+  "version": "0.2.0+codex.20261216041927",
   "description": "Multi-agent orchestration: delegate to sub-agents and CLI peers, plan multi-session initiatives, plan stacked pull requests, and review branches and pull requests in depth. Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
