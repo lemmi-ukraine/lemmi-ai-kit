@@ -1177,6 +1177,34 @@ def test_an_abbreviations_dot_ends_no_sentence(
     assert _findings(run.out) == {n: ["role-word"] for n in (1, 4, 7)}, run.out
 
 
+# pr-body-lint-follow-ups#TC-01 (AC-01): an abbreviation counts only as ABBREVIATIONS writes it, a
+# title capitalized and Latin shorthand in lower case, so `ms.`, `MR.` and `MS.` end a sentence,
+# and a role word before them parts from a verb after them; `Mr.` and `etc.` still end none.
+def test_an_abbreviation_counts_only_in_its_own_case(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    word, surname = _ROLE_WORDS[3], _join("Qvo|rx")
+    body = _body(
+        tmp_path,
+        f"The {word} timed out in 40 ms.",
+        "Reviewed links are below.",
+        "",
+        f"The {word} fix went into the last MR.",
+        "Reviewed links are below.",
+        "",
+        f"The {word} build still targets MS.",
+        "Reviewed links are below.",
+        "",
+        f"Our {word} and Mr. {surname} then",
+        "reviewed it.",
+        "",
+        f"Our {word} read the logs, etc.",
+        "and asked for more.",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {n: ["role-word"] for n in (10, 13)}, run.out
+
+
 # pr-body-lint-follow-ups#TC-02 (AC-02): a line that opens with a list mark starts a sentence, so a
 # role word in one bullet and a verb in the next, neither ended by punctuation, are no finding; one
 # bullet that holds both is. (With `1.` the dot before a blank already ends a sentence.)
@@ -1254,6 +1282,26 @@ def test_a_short_entry_in_capitals_glued_to_a_word_is_found(
     assert _findings(run.out) == {1: ["name"], 7: ["name"]}, run.out
 
 
+# pr-body-lint-follow-ups#TC-04 (AC-04): a lone `s` after a run of capitals is a plural, so the run
+# is not split before its last capital and an entry equal to the run less that capital is no finding
+# in `ZUQAs`; a longer lower-case tail still splits it, and the entry alone is still found.
+def test_a_plural_s_after_capitals_starts_no_word(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    short = _join("zu|q")
+    _write_list(repo, short)
+    body = _body(
+        tmp_path,
+        f"close the {short.upper()}As today",
+        "",
+        f"the {short.upper()}Ask button",
+        "",
+        f"the {short.upper()} view",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {3: ["name"], 5: ["name"]}, run.out
+
+
 # pr-body-lint-follow-ups#TC-05 (AC-05): an entry with an HTML tag between its words is found, on the
 # line where it starts when the tag crosses a line break; an address in angle brackets is no tag, so
 # between two words it still parts them and around an entry it is read as before.
@@ -1277,6 +1325,18 @@ def test_an_entry_with_a_tag_between_its_words_is_found(
     )
     run = _lint(capsys, repo, body)
     assert _findings(run.out) == {n: ["name"] for n in (1, 3, 5, 10)}, run.out
+
+
+# pr-body-lint-follow-ups#TC-05 (AC-05): a line break inside a tag is kept, so an entry that starts
+# after a tag crossing a line break is reported on its own line, not on the tag's first line.
+def test_a_name_after_a_tag_across_a_line_break_keeps_its_line(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    first, second = _join("zo|rv"), _join("plom|bakie")
+    _write_list(repo, f"{first} {second}")
+    body = _body(tmp_path, "Intro <span", f'class="x">{first}<br>{second}')
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {2: ["name"]}, run.out
 
 
 # pr-body-lint-follow-ups#TC-06 (AC-06): the co-author trailer with no hyphen after its first word,

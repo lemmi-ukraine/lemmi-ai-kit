@@ -9,8 +9,9 @@ text: a report that quoted a name or a line would put it in a terminal log or a 
   indented code block (four spaces or a tab, after a blank line or at the top, as CommonMark reads
   it; an indented line that continues a paragraph is no code) and an inline code span on a line
   read as text: a run of backticks opens it and the next run of the same length on that line
-  closes it, as CommonMark reads it, and a run with no such closer is text. GitHub shows a span's
-  backslash-n as written, which is what its author meant.
+  closes it, as CommonMark reads it but for a backtick after a backslash (see WHAT IT DOES NOT
+  SEE), and a run with no such closer is text. GitHub shows a span's backslash-n as written, which
+  is what its author meant.
 - `name`: a line of the clone's body deny list found in the body, in any case. The list is
   `info/pr-body-deny-list` in the clone's git folder (`git rev-parse --git-common-dir`, so a linked
   worktree reads its main clone's), one entry per line, a blank line or a `#` line skipped (so is
@@ -21,9 +22,10 @@ text: a report that quoted a name or a line would put it in a terminal log or a 
   characters is a gap, so a hard wrap, a double space, markup, `_`, `-`, `.`, `/` or `@` does not
   hide a name. The text is read as written and with its percent, backslash and HTML escapes
   decoded (`%20`, `&nbsp;`, `\\u0020`, a literal backslash-n), each of those forms also with every
-  HTML tag read as a blank (`<br>`, `<b>`, `</b>`; a line break inside a tag is kept, and an
-  address in angle brackets is no tag), in each paragraph (the lines between blank lines,
-  joined), and the finding is on the line where the match starts. An entry
+  HTML tag that holds no `@` read as a blank (`<br>`, `<b>`, `</b>`; a line break inside a tag is
+  kept, and an address in angle brackets is no tag, nor is a tag with an `@` in an attribute, such
+  as a `mailto:` link), in each paragraph (the lines between blank lines, joined), and the finding
+  is on the line where the match starts. An entry
   of 6 or more letters and digits counts anywhere in a word; over a gap it does not have itself
   it counts only from the start of a word to the end of one (`Andrew` is no finding in `brand
   rewrite`). A shorter entry counts only from the start of a word to the end of one, over no gap
@@ -32,7 +34,8 @@ text: a report that quoted a name or a line would put it in a terminal log or a 
   finding in `_Eve_` and `EveClient`; `Ana` none in `an A/B test`; a short entry of two words is
   found written `x.y`, `x/y` or `x@y`, not `x, y`). A word starts and ends at a gap, at a change
   from lower to upper case, between a letter and a digit, and at the last capital of a run of
-  capitals that a lower-case letter follows (`XYZClient` reads `XYZ` and `Client`). Three of these
+  capitals that a lower-case letter follows (`XYZClient` reads `XYZ` and `Client`), unless that
+  lower-case tail is a lone `s`, a plural (`TODOs` is one word). Three of these
   rules depart from part 1, which has none of them: a short entry's gap written `.`, `/` or `@`,
   a word that starts at a run's last capital, and the forms read with their tags as blanks.
 - `role-word`: a role or relationship word (`ROLE_WORDS`, with an optional plural) beside a feedback
@@ -40,13 +43,14 @@ text: a report that quoted a name or a line would put it in a terminal log or a 
   forms, the agent noun of review, the noun of suggest, and feedback), both as whole words, in any
   case and in either order, on one line or in one sentence of a paragraph (the lines between blank
   lines, joined). A sentence ends at `.`, `!` or `?` before white space, but not at a dot after a
-  single letter (an initial, the parts of `i.e.` and `e.g.`) or after a word of `ABBREVIATIONS`,
-  and a line that opens, after any indent, with a list mark (`-`, `*` or `+`, or digits and `.` or
-  `)`, then a blank) starts a new one. The finding is on the line of the sentence's first role
-  word. The three lists are starting lists, uncalibrated. A word
-  alone is not a finding: only the pair says who gave feedback. The bare verbs are also nouns, so
-  a noun use beside a role word is a finding too, accepted like the two named below. Code is read
-  for this class and for names, as for attribution: only the first class skips it.
+  single letter (an initial, the parts of `i.e.` and `e.g.`) or after a word of `ABBREVIATIONS` in
+  the case written there (`Dr.` and `etc.`, not `dr.`, `MS.` or `ms.`), and a line that opens,
+  after any indent, with a list mark (`-`, `*` or `+`, or digits and `.` or `)`, then a blank)
+  starts a new one. The finding is on the line of the sentence's first role word. The three lists
+  are starting lists, uncalibrated. A word alone is not a finding: only the pair says who gave
+  feedback. The bare verbs are also nouns, so a noun use beside a role word is a finding too,
+  accepted like the two named below. Code is read for this class and for names, as for
+  attribution: only the first class skips it.
 - `attribution`: a line that begins with a co-author trailer (`co` and `authored` with a hyphen, a
   space or nothing between them, then a hyphen or a space before `by`; with its colon, or without
   it when a tool follows) or with "generated with, by or using <tool>" (symbols and list marks
@@ -74,9 +78,13 @@ as a tag up to the next `>`, which can only add a finding. A name split across t
 spelled with other letters (a look-alike letter, a nickname) or written in an image passes, and so
 does a short entry whose gap holds another mark (`x, y`, `x:y`). A list item's text indented four
 spaces after a blank line reads as an indented code block. An inline code span that crosses a line
-break is read as text, so a backslash-n in it is a finding. An abbreviation outside
-`ABBREVIATIONS` ends a sentence, so a role word and a verb on either side of it pass, and a word of
-the list ends none even where a sentence does end (`etc.`), so the sentences around it are read as
+break is read as text, so a backslash-n in it is a finding. A backtick after a backslash, which
+CommonMark reads as a plain backtick, opens or closes a span here, so a backslash-n after it on its
+line can be read as code where CommonMark reads text, or the reverse. A tag with an `@` in an
+attribute (a `mailto:` link) is read as text, not as a blank, so a name with one between its words
+passes. An abbreviation outside `ABBREVIATIONS`, or in another case than it is written there
+(`DR.`), ends a sentence, so a role word and a verb on either side of it pass, and a word of the
+list ends none even where a sentence does end (`etc.`), so the sentences around it are read as
 one. An attribution tool outside `_ATTRIBUTION_TOOLS` passes. The report's own `read:` line prints
 how many lines were read, how many sat inside code fences and in indented code, and how many
 inline code spans the first class skipped on the other lines, so a fence that is never closed
@@ -124,14 +132,15 @@ FEEDBACK_PATTERNS: tuple[str, ...] = (
     "ask(?:s|ed|ing)?",
     "feedback",
 )
-# A dot after one of these ends no sentence: titles and Latin shorthand that sit mid-sentence.
+# A dot after one of these, written as here, ends no sentence: titles, capitalized, and Latin
+# shorthand, in lower case, that sit mid-sentence. `ms.` (milliseconds) and `MR.` end one.
 ABBREVIATIONS: tuple[str, ...] = (
-    "mr",
-    "mrs",
-    "ms",
-    "dr",
-    "prof",
-    "st",
+    "Mr",
+    "Mrs",
+    "Ms",
+    "Dr",
+    "Prof",
+    "St",
     "vs",
     "cf",
     "etc",
@@ -345,13 +354,16 @@ def _separator(gap: str) -> str:
 
 
 def _starts_word(before: str, char: str, after: str) -> bool:
-    """Whether a word starts at `char` inside a run of letters and digits: at a capital after a
-    lower-case letter, between a letter and a digit, and at the last capital of a run of capitals
-    that a lower-case letter follows (`XYZClient` reads `XYZ` and `Client`)."""
+    """Whether a word starts at `char` inside a run of letters and digits, `after` being the (up
+    to) two characters that follow it in the run: at a capital after a lower-case letter, between
+    a letter and a digit, and at the last capital of a run of capitals that a lower-case letter
+    follows (`XYZClient` reads `XYZ` and `Client`), unless that lower-case tail is a lone `s`, a
+    plural (`TODOs` is one word)."""
+    plural = after[:1] == "s" and not after[1:2].islower()
     return (
         (before.islower() and char.isupper())
         or before.isalpha() != char.isalpha()
-        or (before.isupper() and char.isupper() and after.islower())
+        or (before.isupper() and char.isupper() and after[:1].islower() and not plural)
     )
 
 
@@ -380,8 +392,9 @@ def _stream_of(text: str, first: int = 1) -> _Stream:
             starts.add(len(kept))
         last = piece[-1]
         for place, char in enumerate(piece):
-            after = piece[place + 1 : place + 2]
-            if place and _starts_word(piece[place - 1], char, after):
+            if place and _starts_word(
+                piece[place - 1], char, piece[place + 1 : place + 3]
+            ):
                 starts.add(len(kept))
                 ends.add(len(kept))
             kept.extend(char.casefold())
@@ -422,9 +435,10 @@ def _decoded(text: str, blanks: str) -> str:
 
 
 def _untagged(text: str) -> str:
-    """The text with every HTML tag read as a blank, so that `x<br>y` and `<b>x</b> y` are two
-    words. A line break inside a tag is kept, so a line keeps its number; an address in angle
-    brackets (`<x@example.invalid>`) is no tag."""
+    """The text with every HTML tag that holds no `@` read as a blank, so that `x<br>y` and
+    `<b>x</b> y` are two words. A line break inside a tag is kept, so a line keeps its number; an
+    address in angle brackets (`<x@example.invalid>`) is no tag, nor is a tag with an `@` in an
+    attribute (a `mailto:` link)."""
     return _TAG_RE.sub(lambda tag: " " + "\n" * tag[0].count("\n"), text)
 
 
@@ -461,14 +475,15 @@ def _role_beside_verb(text: str) -> re.Match[str] | None:
 
 def _ends_sentence(text: str, mark: int) -> bool:
     """Whether the `.`, `!` or `?` at `mark` ends a sentence: a dot after a single letter (an
-    initial, the parts of `i.e.` and `e.g.`) or after a word of `ABBREVIATIONS` does not."""
+    initial, the parts of `i.e.` and `e.g.`) or after a word of `ABBREVIATIONS`, in the case
+    written there, does not."""
     if text[mark] != ".":
         return True
     start = mark
     while start and text[start - 1].isalnum():
         start -= 1
     word = text[start:mark]
-    return not ((len(word) == 1 and word.isalpha()) or word.casefold() in ABBREVIATIONS)
+    return not ((len(word) == 1 and word.isalpha()) or word in ABBREVIATIONS)
 
 
 def _sentence_starts(group: list[tuple[int, str]], text: str) -> list[int]:
@@ -510,8 +525,9 @@ def find_role_lines(lines: list[str]) -> set[int]:
 def _outside_spans(line: str) -> tuple[str, int]:
     """`line` with each inline code span cut out, a blank in its place so that no sequence forms
     across the cut, and how many spans there were. A run of backticks opens a span and the next
-    run of the same length on the line closes it, as CommonMark reads it; a run with no such
-    closer is text."""
+    run of the same length on the line closes it, as CommonMark reads it but for a backtick after
+    a backslash, which CommonMark reads as a plain backtick and this reads as a run; a run with no
+    such closer is text."""
     runs = [run.span() for run in _BACKTICKS_RE.finditer(line)]
     kept: list[str] = []
     at = spans = index = 0
