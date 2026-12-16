@@ -164,7 +164,7 @@ repository's `.ai/team-usage/` (Sharing with the team, above); the ledger itself
   the fork did: what it copied from the session it was forked from counts in that session's record, so the skills
   loaded before the fork show under a task only when the source session is recorded under it too. A fork recorded
   by an extractor older than the 2026-12-16 build counts the copies again; while its transcript is left, the
-  extractor run on it again and `usage append` under the same task write a newer record that replaces it.
+  extractor run on it again, then an append under the same task, writes a newer record that replaces it.
 - **Lesson records**, one per learnings entry: its date, its task slug, its Entity ids, and whether they were
   written or derived. They outlive the entry, which the consolidator drains from the learnings store.
 
