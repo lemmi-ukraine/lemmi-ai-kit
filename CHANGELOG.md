@@ -36,12 +36,12 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ### INFRA-ADDED: CI reports on Windows and macOS
 - **What:** a second CI job, `portability`, runs the suite on Windows and macOS with Python 3.11, on every pull request and every
-  push to `main`. It reports and never fails a run: the job carries `continue-on-error`, and a red cell cancels no other.
+  push to `main`. It reports and never fails a run: the job carries `continue-on-error`, and its matrix sets `fail-fast: false`.
   `tests/test_ci_gates_documented.py` now reads that flag on a job as well as on a step, so a reporting job's command is never asked
   of the contributor documents, and a job flag it cannot judge raises. `tests/test_ci_workflow_policy.py` now fails when a job whose
-  matrix names a `python` runs `uv sync` or `uv run` without `--python ${{ matrix.python }}` before the program, when a `UV_PYTHON` or
-  `python-version` key appears in the workflow, and when it finds no such job. How to read a cell, and when one becomes a gate or goes
-  away: `docs/working-on-the-kit.md`, "The portability report".
+  matrix names a `python` runs a `uv` command that is not `uv sync` or `uv run` with `--python ${{ matrix.python }}` before the
+  program, when a `UV_PYTHON` or `python-version` key appears in the workflow, and when it finds no such job, or no `uv run` in one.
+  How to read a cell, and when one becomes a gate or goes away: `docs/working-on-the-kit.md`, "The portability report".
 - **Why:** the gates run on Linux only, while the kit's hooks and scripts run on every adopter's machine, Windows included, and no CI
   job ran the suite's Windows branches. A cell that runs a bare `uv run` would test the Python `.python-version` pins under another
   name, and `UV_PYTHON` reaches the suite's own nested `uv run` calls.
