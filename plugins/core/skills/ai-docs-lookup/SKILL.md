@@ -149,7 +149,7 @@ Limit: fetch at most **2 pages** per question. Do not crawl indefinitely.
 > `.../realtime-conversations`) showed **none of that text exists anywhere on OpenAI's docs**: the
 > real pages give zero textual voice-character description, only "for best quality use `marin` or
 > `cedar`." The invention was the search tool's, not the underlying page's — and adjectives like
-> those would have gone straight into a persona→voice mapping recommendation.
+> those would have gone straight into a voice-selection recommendation.
 >
 > Using WebSearch to LOCATE a doc URL is legitimate. Citing its summarized content is not: always
 > follow through with a `WebFetch` of the primary URL before using any characterization. This

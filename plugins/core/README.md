@@ -11,7 +11,10 @@ Optional workflows in other packs are available only when those plugins are enab
 ## FFF file search
 
 Core bundles [FFF v0.10.6](vendor/fff/README.md) and a shared [MCP declaration](.mcp.json)
-for Claude and Codex. There is no separate FFF installation, PATH configuration or
+for Claude Code and Codex (Codex: unverified). The declaration names the launcher through
+`${CLAUDE_PLUGIN_ROOT}`; Codex's MCP page, read on 2026-12-15 and not run, gives no variable for a
+plugin server's arguments and no default working folder for it, and no run of FFF in Codex is on
+record. There is no separate FFF installation, PATH configuration or
 FFF download on first use. The six bundled binaries cover macOS, Linux and Windows
 on x64 and ARM64, adding about 78 MB to the plugin payload.
 
@@ -58,11 +61,12 @@ Optional comment cleanup and parallel work require Orchestration.
 
 ## Hooks
 
-Core registers five command hooks. Four are in [hooks/hooks.json](hooks/hooks.json): two on
-`PreToolUse`, one on `PostToolUse` and one on `SessionStart`. The fifth, on `UserPromptSubmit`, is
-for Claude Code only and is in [hooks/claude-code-hooks.json](hooks/claude-code-hooks.json), the
-file the `hooks` key of `.claude-plugin/plugin.json` names (see
-[The README reminder hook](#the-readme-reminder-hook)). The `PostToolUse` hook is registered once
+Core registers six command hooks. Four are in [hooks/hooks.json](hooks/hooks.json): two on
+`PreToolUse`, one on `PostToolUse` and one on `SessionStart`. The other two are for Claude Code only
+and are in [hooks/claude-code-hooks.json](hooks/claude-code-hooks.json), the file the `hooks` key of
+`.claude-plugin/plugin.json` names: one on `UserPromptSubmit` (see
+[The README reminder hook](#the-readme-reminder-hook)) and one on `SessionStart` after a compaction
+(see [The compaction card hook](#the-compaction-card-hook)). The `PostToolUse` hook is registered once
 for each file tool (Write, Edit and MultiEdit), each time behind a path filter. Each hook starts its
 script through `uv`, which must be available to the agent client, as for the rest of Core.
 
@@ -73,6 +77,40 @@ script through `uv`, which must be available to the agent client, as for the res
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, and a line if the newest retrospective is overdue. | Off by default: it prints nothing until a project switches it on. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on. |
+| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on. |
+
+### Hooks per host
+
+What each hook is known to do on each host, one row per script. A host cell holds
+`verified <date>, <host version>`, for one recorded run in which the hook's reply reached the
+session, or `unverified`. The last column is what Codex's hooks page says differs there: read on
+2026-12-15, not run.
+
+| Hook script | Claude Code | Codex | What Codex's documentation says differs there |
+|---|---|---|---|
+| `gate_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | File edits arrive as `apply_patch`, which this guard does not inspect: it judges shell calls only, and they arrive as `Bash` |
+| `gate_shell_prefix.py` | verified 2026-12-16, 2.1.341 | unverified | Every shell call arrives as `Bash`; no PowerShell tool is named |
+| `nudge_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | Its sources, `startup`, `resume` and `clear`, are documented there |
+| `remind_memory_lessons.py` | verified 2026-12-16, 2.1.341 | unverified | Its `if` field is not among the handler fields documented there, and it answers none of Codex's tools: the edit tool is `apply_patch` |
+| `remind_readme_reads.py` | verified 2026-12-16, 2.1.341 | unverified | Not registered there |
+| `reorient_after_compact.py` | unverified | unverified | Not registered there |
+
+A cell records one run and no lasting guarantee: a later change to the launcher or to a hook's code,
+or another host version, can change what it records. The Claude Code cells come from headless
+sessions of Claude Code 2.1.341 on macOS, each with a configuration of its own and Core loaded from
+the tree under test, in which a local stand-in for the model made the tool calls. The guards'
+reasons came back as the refused calls' tool results, and the other replies are in the session's
+transcript as `hook_additional_context` records; the memory-lesson hook was run for a Write, not for
+an Edit or a MultiEdit. In a session with one script deleted, the missing-script message (see
+[Registration](#registration)) reached Claude Code once, as a message for the user. Nothing has been
+run in Codex.
+
+Decided on 2026-12-16: a new hook is registered for Claude Code only, in
+`hooks/claude-code-hooks.json`, and Core adds no hook for any other host; the hooks in
+`hooks/hooks.json`, which Codex may offer (see [Registration](#registration)), stay as they are.
+Hosts share no common form for hooks: their events, tool names and payloads differ, and a hook
+nobody has run on a host promises a protection nobody has seen there. A recorded run on Codex
+reopens this.
 
 ### The shell-prefix hook
 
@@ -241,8 +279,10 @@ writes the file itself; one made by hand needs an ignore line of its own. The co
 fields and has the script's path written out where the plugin's own file names the plugin root, and
 it then pays one launcher start on every Write, Edit and MultiEdit. That path holds the plugin's version folder,
 so it is pointed at the new one after each Core update: until then the launcher finds no script,
-exits 0 and the line stops arriving with no message. And the filter on MultiEdit was not tried in a
-live session: the note writes of the trial were a Write and an Edit.
+exits 0 and the line stops arriving. A copy taken before the launcher said so stays silent then; a
+copy of the current command says once per session that its script is missing (see
+[Registration](#registration)), so copy the command again to get that message. And the filter on
+MultiEdit was not tried in a live session: the note writes of the trial were a Write and an Edit.
 
 To check that it fires: after a session saves a memory note, its transcript holds an attachment
 record of type `hook_additional_context` that carries the call's tool-use id and the line, and a
@@ -293,8 +333,8 @@ the others. Codex picks one manifest, `.codex-plugin/plugin.json` before `.claud
 alone, so it never reads this hook. A test pins that layout: the Claude manifest names
 `hooks/claude-code-hooks.json`, the Codex manifest has no `hooks` key, the plugin has no root
 `plugin.json` that Codex would read first, `hooks/hooks.json` registers the same hooks as before, and
-the Claude-only file registers this one alone. Removing the Codex manifest, or adding a `hooks` key to
-it, would change what Codex loads.
+the Claude-only file registers this one and the compaction card alone. Removing the Codex manifest, or
+adding a `hooks` key to it, would change what Codex loads.
 
 Every prompt pays one launcher start, switched on or off: Claude Code waits for the hook before the
 prompt goes on. Measured on one macOS machine on 2026-12-14, five sets of 21 runs each in a project
@@ -304,8 +344,78 @@ included. A much larger repository and Windows were not measured.
 
 To compare before and after: `session-retrospective`'s extractor counts README reads per session,
 main thread and sub-agents apart (`knowledgeUse.homeReads`: a Read of a `README.md` inside the
-project root other than the root's own, and shell reads apart). Not tried here: a live session
-receiving the line. Not established: whether a session acts on it.
+project root other than the root's own, and shell reads apart). A live session received the line
+on 2026-12-16 (see [Hooks per host](#hooks-per-host)). Not established: whether a session acts on it.
+
+### The compaction card hook
+
+`reorient_after_compact` runs after a compaction, automatic or manual (the `SessionStart` event with
+the source `compact`; a payload with any other source prints nothing), in Claude Code only. It adds
+a card of at most 2,000 characters to the session's context, so the session finds where its task
+stands without reading its hand-off note again and again: one session read one note 12 or more
+times across 8 compactions.
+
+The card shows the newest note in `.ai/handoffs/` that the session wrote: the one whose `Written:`
+line names the session's id and no other id of its `Sessions:` line. When the session wrote none, it
+shows the newest note whose `Sessions:` line lists the id, and its first line says that another
+session may have written that note, about that session's work. It quotes the note's `Written:` line,
+its `**Status:**` line, its `- **Not done` line, with the first indented item below it when the
+label holds nothing or the line ends in `:`, and from `## Continue` its `Next step:` line, else the
+section's first line that is not the "Paste into" prompt; a line the note lacks is left out. When
+no note lists the session, the card lists up to three open review starts of the last 14 days
+instead, newest first, and says that any of them may be another session's task: the records
+`post-task-review` writes in `.ai/tmp/review-starts/`, each with its start time and the newest note
+of its task, or `no hand-off yet`. A record is open while that note's `Safe to close:` line does
+not start with `yes`. Last comes one line naming `AGENTS.md` or `CLAUDE.md` when either changed
+after a task's review start, and naming that task: the note's task, or the newest record listed. In
+a linked worktree a file modified before the worktree's `.git` file, or up to a minute after it,
+counts as written by git, not as a change. git writes that file when it makes the worktree and again
+when `git worktree move` moves it, so an edit made in the worktree's first minute, or before a move,
+is not named.
+
+Every line taken from a note starts with `> `, and the card's first line says those lines are quoted
+from the note and are not the hook's own words; a character that is not printable is printed as
+`?`. When the lines are longer than the cap, the card keeps them in that order but skips each one
+that would take it past the cap, so a shorter line after it may still be kept; a Not done line and
+the item quoted with it are kept or skipped together. A last line says how many lines were left out.
+
+It reads the project folder (`CLAUDE_PROJECT_DIR`, else the payload's `cwd`) and then, when that
+folder is a linked worktree, the main worktree: a file git does not track is in its own worktree
+alone, and the kit's skills expect `.ai/handoffs/` and `.ai/tmp/` to be ignored, so notes and
+records written in the main worktree are not in a linked one. Of two notes the session wrote, or
+of two that only list it, the project folder's wins over a newer one in the main worktree; a note
+the session wrote, in either folder, wins over one that only lists it. It finds the main worktree
+without starting git: the linked worktree's `.git` file names its git folder, whose `commondir`
+file names the repository's, each path resolved past its symbolic links as git resolves it. A note
+it cannot use (not UTF-8, larger than 256 KiB, not a regular file) is passed over for the next one;
+a file in the hand-off folder's place holds no note, and a hand-off folder it cannot list prints
+nothing.
+
+It is off by default. It prints nothing until the project holds `.ai/compaction-card.json` with
+`{"enabled": true}`, in the project folder or, for a linked worktree, in the main worktree. Switched
+off it starts no process and reads that file alone, and in a linked worktree also its `.git` file,
+the `commondir` file and the main worktree's switch file. The file is read at every compaction, so a
+change takes effect at the next one and deleting the file switches the hook off. A file the hook
+cannot use (not a regular file of at most 4 KiB, not UTF-8 JSON, not an object, a key other than
+`enabled`, a value that is not a boolean) never blocks and never passes in silence: no card is
+printed, and one warning message names the kind of problem and repeats nothing from the file. The
+switch follows the README reminder's, with the checks a note gets added, and is not shared with it.
+
+It is registered for Claude Code only, beside the README reminder in `hooks/claude-code-hooks.json`,
+with the matcher `compact`, and its command ends in `exit 0` (see [Registration](#registration)).
+Every compaction pays one launcher start, switched on or off. Measured on one macOS machine on
+2026-12-16, one run each with the files in the file cache: the registered command took 0.026 s
+switched off, over 200 notes as over 2,000; switched on, 0.035 s over 200 notes of about 11 KB and
+0.083 s over 2,000 when no note names the session, so every note is read, and 0.026 s and 0.031 s
+when the newest note is the session's own. A cold cache and Windows were not measured.
+
+Tried on 2026-12-16 in headless Claude Code sessions with no tools: with the hook's first build in a
+project folder, and with its second, before this build's last small fixes, in a linked worktree
+whose note and switch file were in the main worktree. Asked after a manual `/compact`, the model
+gave the note's path and its next step, which it could not name before the compaction; switched
+off, the hook ran, printed nothing and exited 0. Not tried: an automatic compaction, an editor or
+terminal session, the card of open review starts or of a note another session wrote in a live
+session, and Windows. Not established: whether a session reads its notes less often with the card.
 
 ### Registration
 
@@ -321,13 +431,19 @@ documentation says Codex "discovers `hooks/hooks.json` by default" when the plug
 not define hooks, that it skips a plugin's hooks "until the user reviews and trusts the current hook
 definition", and that it "also sets `CLAUDE_PLUGIN_ROOT` and `CLAUDE_PLUGIN_DATA` for compatibility
 with existing plugin hooks". Every hook in `hooks/hooks.json` may therefore be offered to a Codex user;
-the README reminder, in the Claude-only file, is not (see its section). They have not been
+the README reminder and the compaction card, in the Claude-only file, are not (see their sections). They have not been
 run in Codex here, so whether they work there, with Codex's own tool names and payloads, is not
 established. Codex's source, read on 2026-12-07 at release 0.174.0 and not run, says two things about the
 memory-lesson hook. A handler key Codex does not know, such as that hook's `if` field, is dropped without
 a message, so the file still loads and the other hooks are kept. And Codex names its edit tool
 `apply_patch` and accepts `Write` and `Edit` as matcher names for it, so there the hook's launcher starts
 after each edit and prints nothing, because the payload's tool is none of the three the hook answers.
+Codex's hooks page, read on 2026-12-15 and not run, says the same of the learnings guard: a file edit
+arrives as `apply_patch`, which the guard does not inspect, so on Codex it judges shell calls only and
+nothing but `learning-consolidator`'s own stop for approval stands between a file edit and the
+entries. It also says that a plugin update that changes a bundled script needs a new review, even
+when the hook definition stays the same. [Hooks per host](#hooks-per-host) lists what is known for
+each hook on each host.
 
 Every registration fails open. Without care, a missing script (a moved plugin folder, an update that
 renamed a file) makes Python exit 2, and the hooks reference says "Exit with code 2 to block the
@@ -335,10 +451,20 @@ action", so every call the matcher covers would be blocked. Each command is ther
 it checks that the script file exists, runs it with `runpy` when it does, and ends with
 `exit $LASTEXITCODE`, which passes the script's own exit code on in POSIX shells (where the variable
 is empty and `exit` reports the last command's status) and in PowerShell (whose `-Command` otherwise
-reports 1 where the script exited 2). The README reminder's command alone ends with `exit 0` instead
-(see below). With the script missing the command exits 0 and prints nothing
-in sh, Git Bash and PowerShell; with it present, its own output and exit code reach the harness
-unchanged, the reminder's exit code aside. The launcher runs under `python -P`, which keeps the working directory off the import
+reports 1 where the script exited 2). The commands of the README reminder and the compaction card end
+with `exit 0` instead (see below). With the script present, its own output and exit code reach the
+harness unchanged, the exit codes of the reminder and the card aside, and the launcher does nothing
+more. With the script missing the command
+exits 0 in sh, Git Bash and PowerShell, and says once per session and script that the hook does
+nothing: one JSON object whose only field is a `systemMessage` that names the missing script's path
+and says to start a new session, then to update or reinstall the plugin if the message comes back.
+Later calls of that session for that script print nothing. What was said is kept as an empty folder,
+named by a hash of the session id and the script's path, in the temporary folder (`TMPDIR`, else
+`TEMP`, else `/tmp`; a relative value is read from the root of the file system, never from the
+project), and the system's own cleanup removes it. When the payload holds no session id, or that
+folder cannot be made, nothing is printed, as before this message existed: printing without the
+folder would repeat it on every call. The launcher reads the payload to its end before it decides,
+as every hook script does. The launcher runs under `python -P`, which keeps the working directory off the import
 path: with `-c` alone, a file named `json.py` in the project would be run in place of the module. The
 same flag keeps the script's own folder off the import path, so a hook script is one file that
 imports only the standard library: a sibling module would not be found, the script would exit 1
@@ -358,7 +484,9 @@ script exits 0 on every path, so nothing is lost, and a `uv` that fails costs th
 and nothing more. A test runs that command in sh and bash with a stand-in `uv` that exits 2,
 switched on and off, and it exits 0 and prints nothing, while a hook in `hooks/hooks.json` run with
 the same stand-in still exits 2. So a broken `uv` still blocks every edit and shell call through the
-hooks that run before tool calls, as before, but no prompt. On Windows without Git Bash the
+hooks that run before tool calls, as before, but no prompt. The compaction card's command ends with
+`exit 0` as well: its script exits 0 on every path too, and a `uv` that fails then costs the card
+and puts no message on each compaction; a test runs it the same way, switched on and off. On Windows without Git Bash the
 hooks reference says "only exit code 0 or 2 counts as this hook's verdict", so there a crash, a
 script that does not compile or a timeout blocks the call as well. The `onFailure` field (`"continue"`
 or `"block"`, Claude Code v2.1.295 or later) says whether the action goes ahead when a hook fails;
