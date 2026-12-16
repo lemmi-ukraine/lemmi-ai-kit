@@ -34,6 +34,24 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### CONV-ADDED: The kit has a written release standard: what a commit must meet before a version tag names it, and who decides
+- **What:** `docs/working-on-the-kit.md` gains two sections at the end of "Versioning and releasing". "Release standard" lists what
+  a release candidate, one commit of `main` named by its full id, must meet before it is tagged: the CI push run on `main` for that
+  commit succeeded at its first attempt (RS-1), `project.version` in `pyproject.toml` equals the tag (RS-2), `CHANGELOG.md` at that
+  commit already holds the tag's `RELEASE` entry (RS-3), and the release pull request says that each drawn flow whose skill changed
+  was re-read (RS-4). The release owner decides, and there are no waivers. One command block checks RS-1 to RS-3 before the tag and
+  passes only when its last line reads `success 1`. Because `release-readiness` reads the standard at the previous version tag, the
+  first release tagged after this lands comes out `not-assessed` and is checked by hand; the one after it is the first the skill can
+  assess. "Release profile" holds the answers `release-readiness` would otherwise ask at every run. The section's first paragraph
+  points to the standard.
+- **Why:** the kit ships `release-readiness`, which judges a release against a project's written release standard, and had none of
+  its own: the guide said nothing about which commit may be tagged, what must be true of it, or who decides. Three of the five
+  version tags had no `RELEASE` entry until the entry below backfilled them, and all four `1.x` tags sit on commits whose
+  `pyproject.toml` reads `0.2.0`.
+- **Files:** `docs/working-on-the-kit.md`
+- **Affected workflows:** tagging a release; `release-readiness` run on the kit itself, from the second release after this one.
+- **Adopter action:** none
+
 ### INFRA-ADDED: Every version tag has its `RELEASE` entry, and a test fails on a tag without one
 - **What:** `RELEASE` entries for `1.0.0`, `1.1.0` and `1.2.0`, backfilled under their tags' dates (2026-09-14, and 2026-12-04 for
   both others) at the place in that date's section where the tagged commit's changelog ended; each says what its release held, taken
