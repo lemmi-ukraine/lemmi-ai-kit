@@ -43,6 +43,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Why:** `scaffold --reseed` over a `CLAUDE.md` that links to `AGENTS.md`, the layout Claude Code's memory documentation suggests, wrote the kit's `AGENTS.md` and then the rendered `CLAUDE.md` through the link into the same file: both link kinds, run against the released payload, ended with an `AGENTS.md` that imports itself and none of the adopter's lines, while the report said nothing was overwritten. By the same code, a plain run wrote `.ai/` files into a folder outside the project when `.ai` linked there, and a dangling link created its target wherever it pointed.
 - **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_scaffold_links.py` (new), `plugins/core/skills/kit-setup/SKILL.md`, `docs/adoption-guide.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
 - **Affected workflows:** `kit-setup` and every run of `scaffold`, workspace mode included
+- **Adopter action:** none, unless the project's `.ai/` folder is a link to a folder outside it: then move that folder into the project, or link to one inside it (see Upgrading)
 
 ## 2026-12-15
 
