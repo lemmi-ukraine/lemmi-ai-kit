@@ -88,7 +88,7 @@ def test_seeds_survive_force_but_not_reseed(tmp_path: Path, manifest: Manifest) 
     assert changelog.read_text(encoding="utf-8") == "# accumulated project history"
 
     report = scaffold.scaffold(tmp_path, manifest, reseed=True)
-    assert set(report.by_action("seeded")) == {"AGENTS.md", ".ai/ai-changelog.md"}
+    assert set(report.by_action("overwritten")) == {"AGENTS.md", ".ai/ai-changelog.md"}
     assert agents.read_text(encoding="utf-8") != "# project-customized"
 
 
@@ -382,7 +382,7 @@ def test_a_filled_register_survives_force_byte_for_byte(
 
     reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
 
-    assert reseeded.by_action("seeded") == [relative]
+    assert reseeded.by_action("overwritten") == [relative]
     assert register.read_bytes() == seeded
 
 
@@ -523,7 +523,7 @@ def test_an_edited_store_readme_is_kept_until_reseed_and_no_lesson_file_is_touch
 
     reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
 
-    assert reseeded.by_action("seeded") == [_STORE_README]
+    assert reseeded.by_action("overwritten") == [_STORE_README]
     assert (tmp_path / _STORE_README).read_bytes() == _kit_store_readme()
     assert _on_disk(tmp_path, _LESSON_FILES) == lessons
 
@@ -609,7 +609,7 @@ def test_the_printed_skills_index_is_the_section_a_fresh_scaffold_writes(
     assert any("\u2014" in line for line in printed), "the index lost its em dashes"
 
 
-@pytest.mark.parametrize("flag", ["--force", "--reseed", "--dry-run"])
+@pytest.mark.parametrize("flag", ["--force", "--reseed", "--dry-run", "--diff"])
 def test_print_skills_index_beside_another_scaffold_mode_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
 ) -> None:
