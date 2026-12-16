@@ -34,6 +34,18 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-MODIFIED: The scaffold report names each file it writes, and `--diff` shows what `--force` or `--reseed` replaces
+- **What:**
+  - After its counts line the `scaffold` report prints up to four blocks, each only when it lists a file: new kit-managed files, new project-owned files, kit-managed files overwritten with the kit's copy, and project-owned files overwritten with it. A first run names every file it places. A seed that `--reseed` replaces is reported as `overwritten`, no longer as `seeded`, so `--dry-run --reseed` over an `AGENTS.md` of the project's own names it and counts `overwritten: 1`, where it named nothing and said `overwritten: 0`. Unchanged files stay a count, and a run with nothing to write prints the two lines it printed before, byte for byte. The blocks that ask for an action (skipped, kept, diagnosed, skipped-link) keep their text and stay last, and every block with one line per file goes through one helper, the format later blocks build on.
+  - `scaffold --diff`, with `--force` or `--reseed` only (otherwise, and beside `--print-skills-index`, exit 2 before anything is written): after every block of the report, a unified diff of each file the run overwrites, or with `--dry-run` would overwrite, before and after. The diff goes out as UTF-8, so text outside ASCII stays readable; line endings, a byte-order mark and the last newline are not compared; a file that is not UTF-8 gets one line with both sizes; a character that does not print is shown as its escape; a diff is never cut. It prints the files' own text.
+  - `kit-setup` runs the same command with `--dry-run --diff` before any `--force` or `--reseed`, shows the overwritten files and their diffs and writes only on a yes, sending a long diff to a file. The adoption guide, the FAQ and the working guide's flag table say the same.
+  - The `usage` command's help names the scaffold's `.ai/usage/.gitignore` beside the ignore line, as the ledger's refusal does.
+  - **Upgrading:** a script that reads the report finds a replaced seed under `overwritten`, no longer under `seeded`, and new blocks between the counts line and the blocks it knew.
+- **Why:** the report printed counts only, so the one mode that destroys project text could not say whose: on 2026-12-15, `--dry-run --reseed` in a project whose `AGENTS.md` was its own printed `written: 12  seeded: 7  overwritten: 0` and named no file, and no mode could show what an overwrite would lose. The adoption guide already said the set of files is whatever the scaffold reports.
+- **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_scaffold_report.py` (new), `tests/test_scaffold.py`, `tests/test_scaffold_foreign_seeds.py`, `tests/test_scaffold_links.py`, `plugins/core/skills/kit-setup/SKILL.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** `kit-setup` and every run of `scaffold`, workspace mode included
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: The scaffold makes `.ai/usage/` ignore itself, so the usage ledger records with no line typed by hand
 - **What:**
   - `scaffold` places a fourth self-ignoring `.gitignore` (`*`, then `!.gitignore`), in `.ai/usage/`, the usage ledger's folder, beside those of `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. It is a kit-managed file like them: written when absent, left alone when edited, restored only with `--force`. The project's root `.gitignore` is still never touched. A first run now reports `written: 13` where it reported 12.

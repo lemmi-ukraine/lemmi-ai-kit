@@ -260,7 +260,9 @@ Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, and your `.ai/` in
 and logs, are yours and are never updated behind you. The rest of what the helper
 places under `.ai/` is kit-managed: a plain run skips a file that differs from the
 kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
-overwrites it, and `--dry-run` shows the plan first. The one exception is the
+overwrites it, and `--dry-run` shows the plan first, naming each file under what would
+happen to it; add `--diff` to see, for each file it would overwrite, the lines your copy
+would lose. The one exception is the
 hand-off template: once your copy differs from the kit's (edited, or an older kit
 version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
 beside it as `handoff.md.kit-new`. There is no separate release

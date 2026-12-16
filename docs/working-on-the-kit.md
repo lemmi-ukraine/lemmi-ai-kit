@@ -150,10 +150,11 @@ makes re-running it safe.
 | Flag | Effect |
 |---|---|
 | *(none)* | writes what is missing and keeps every seed file that already exists |
-| `--dry-run` | reports what would change and writes nothing |
+| `--dry-run` | reports what would change, naming each file under what would happen to it, and writes nothing |
 | `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
 | `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template, a non-empty `.ai/` log or a filled register |
-| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force` or `--reseed` it is refused with exit 2 |
+| `--diff` | with `--force` or `--reseed` only (else exit 2): after the report, prints a unified diff of each file the run overwrites, or with `--dry-run` would overwrite, as UTF-8 and never cut; line endings, a byte-order mark and the last newline are not compared |
+| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force`, `--reseed` or `--diff` it is refused with exit 2 |
 
 In no mode does the scaffold write through a link or to a path that resolves outside the
 project: such a file is left alone and listed, with its reason, in the report's last block,
