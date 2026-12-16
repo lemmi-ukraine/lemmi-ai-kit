@@ -2,10 +2,11 @@
 
 It runs the real CLI over body files in `tmp_path`, against a real `git init` repository whose git
 folder holds (or lacks) the clone's body deny list, `info/pr-body-deny-list`. What it reports, by
-class id: `literal-newline` (a backslash and an `n` outside a code fence), `name` (a line of the
-deny list found in the body), `role-word` (a role or relationship word on a line that also holds a
-feedback verb) and `attribution` (an attribution line, only with `--no-attribution`). Each case
-reads the class id and the line number, never a sentence: the report's wording is not pinned.
+class id: `literal-newline` (a backslash and an `n` outside code: a fence, an indented block or an
+inline code span), `name` (a line of the deny list found in the body), `role-word` (a role or
+relationship word beside a feedback verb, on its line or in its sentence) and `attribution` (an
+attribution line, only with `--no-attribution`). Each case reads the class id and the line
+number, never a sentence: the report's wording is not pinned.
 
 WHAT KEEPS IT HONEST. Every class is fired at a body that holds it and then at the same body with
 the class removed, which must be clean; a missing list reads NOT CHECKED, never a clean pass; and
@@ -30,7 +31,8 @@ from lemmi_ai_kit.cli import main
 _LIST = Path("info") / "pr-body-deny-list"
 _FINDING_RE = re.compile(r"^line (\d+): ([a-z-]+)\b")
 _READ_RE = re.compile(
-    r"^read: (\d+) lines?, (\d+) inside code fences?(?:, (\d+) in indented code)?$"
+    r"^read: (\d+) lines?, (\d+) inside code fences?(?:, (\d+) in indented code)?"
+    r"(?:, (\d+) inline code spans?)?$"
 )
 _BOM = b"\xef\xbb\xbf"
 _NAMES_RE = re.compile(r"^names: (NOT CHECKED|checked (\d+) names?)\b")
@@ -1006,6 +1008,7 @@ def test_a_name_is_found_across_any_gap_and_in_its_decoded_forms(
 def test_a_short_name_of_two_words_must_have_its_own_gap(
     capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
 ) -> None:
+    """Its own gap, or a single `.` or `/` (pr-body-lint-follow-ups D-03), as the last two lines."""
     _write_list(repo, _join("ka wo"))
     body = _body(
         tmp_path,
@@ -1030,7 +1033,8 @@ def test_a_short_name_of_two_words_must_have_its_own_gap(
         "ka/wo",
     )
     run = _lint(capsys, repo, body)
-    assert _findings(run.out) == {n: ["name"] for n in (1, 3, 5, 7, 9, 11, 14)}, run.out
+    expected = (1, 3, 5, 7, 9, 11, 14, 17, 19)
+    assert _findings(run.out) == {n: ["name"] for n in expected}, run.out
 
 
 def test_a_name_after_a_backslash_is_found_whether_or_not_the_escape_is_a_blank(
@@ -1143,3 +1147,194 @@ def test_a_role_word_inside_code_is_still_read(
     body = _body(tmp_path, "```", f"The {_ROLE_WORDS[3]} reviewed it", "```")
     run = _lint(capsys, repo, body)
     assert _findings(run.out) == {2: ["role-word"]}, run.out
+
+
+# --- pr-body-lint-follow-ups ---------------------------------------------------------------------
+
+
+# pr-body-lint-follow-ups#TC-01 (AC-01): a dot after a single letter (an initial, `i.e.`) or after a
+# word of ABBREVIATIONS ends no sentence, so a role word and a verb on either side of it, across a
+# line break, are a finding on the role word's line; a real sentence end between them still parts.
+def test_an_abbreviations_dot_ends_no_sentence(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    word, surname = _ROLE_WORDS[1], _join("Qvo|rx")
+    body = _body(
+        tmp_path,
+        f"Our {word} found it, i.e.",
+        "reviewed the plan.",
+        "",
+        f"Our {word} and Dr. {surname} then",
+        "reviewed it.",
+        "",
+        f"Our {word} signed it as Q.",
+        "and asked for more.",
+        "",
+        f"Our {word} wrote it. Then",
+        "it was reviewed.",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {n: ["role-word"] for n in (1, 4, 7)}, run.out
+
+
+# pr-body-lint-follow-ups#TC-02 (AC-02): a line that opens with a list mark starts a sentence, so a
+# role word in one bullet and a verb in the next, neither ended by punctuation, are no finding; one
+# bullet that holds both is. (With `1.` the dot before a blank already ends a sentence.)
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("-", "-"), ("*", "*"), ("+", "+"), ("1.", "2."), ("1)", "2)"), ("-", "  -")],
+)
+def test_a_list_mark_starts_a_sentence(
+    capsys: pytest.CaptureFixture[str],
+    repo: Path,
+    tmp_path: Path,
+    first: str,
+    second: str,
+) -> None:
+    word = _ROLE_WORDS[2]
+    body = _body(
+        tmp_path,
+        "Changes:",
+        f"{first} the {word} page",
+        f"{second} reviewed links",
+        "",
+        f"{first} the {word} page, reviewed",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {5: ["role-word"]}, run.out
+
+
+# pr-body-lint-follow-ups#TC-03 (AC-03): a short entry of two words is found where its gap is
+# written as a single `.`, `/` or `@`, the marks an address, a path or a handle joins words with,
+# and not where it is a comma, a semicolon, another word or two marks.
+def test_a_short_entry_is_found_across_a_dot_a_slash_and_an_at(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    first, second = _join("z|o"), _join("q|up")
+    _write_list(repo, f"{first} {second}")
+    body = _body(
+        tmp_path,
+        f"{first}.{second}",
+        "",
+        f"{first.title()}/{second.title()}",
+        "",
+        f"{first}@{second}",
+        "",
+        f"{first}, {second}",
+        "",
+        f"{first}; {second}",
+        "",
+        f"{first} and {second}",
+        "",
+        f"{first}./{second}",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {n: ["name"] for n in (1, 3, 5)}, run.out
+
+
+# pr-body-lint-follow-ups#TC-04 (AC-04): in a run of capitals that a lower-case letter follows, a
+# word starts at the run's last capital, so a short entry in capitals glued to a capitalized word is
+# found; inside a longer run of capitals it is not, and `EVEry` still reads no `Eve`.
+def test_a_short_entry_in_capitals_glued_to_a_word_is_found(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    short = _join("zu|q")
+    _write_list(repo, short, _join("E|ve"))
+    body = _body(
+        tmp_path,
+        f"the {short.upper()}Table view",
+        "",
+        f"the X{short.upper()}Table view",
+        "",
+        "EVEry",
+        "",
+        f"the {short.upper()} view",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {1: ["name"], 7: ["name"]}, run.out
+
+
+# pr-body-lint-follow-ups#TC-05 (AC-05): an entry with an HTML tag between its words is found, on the
+# line where it starts when the tag crosses a line break; an address in angle brackets is no tag, so
+# between two words it still parts them and around an entry it is read as before.
+def test_an_entry_with_a_tag_between_its_words_is_found(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    first, second, local = _join("zo|rv"), _join("plom|bakie"), _join("qa|z")
+    _write_list(repo, f"{first} {second}")
+    body = _body(
+        tmp_path,
+        f"{first}<br>{second}",
+        "",
+        f"<b>{first}</b> {second}",
+        "",
+        f"Ask {first}<span",
+        f'class="x">{second} today',
+        "",
+        f"{first} <{local}@example.invalid> {second}",
+        "",
+        f"Write to <{first}.{second}@example.invalid>",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {n: ["name"] for n in (1, 3, 5, 10)}, run.out
+
+
+# pr-body-lint-follow-ups#TC-06 (AC-06): the co-author trailer with no hyphen after its first word,
+# and with a blank in place of either hyphen, is an attribution line, only when asked.
+_SPELLED_TRAILERS = (
+    _join("Coauth|ored-by: Cla|ude <noreply@example.invalid>"),
+    _join("Co auth|ored by: Cod|ex"),
+    _join("Co auth|ored-by Cla|ude"),
+)
+
+
+@pytest.mark.parametrize("line", _SPELLED_TRAILERS, ids=["joined", "blanks", "first"])
+def test_a_trailer_spelled_without_its_hyphens_is_found_only_when_asked(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path, line: str
+) -> None:
+    body = _body(tmp_path, "Summary", "", line)
+    asked = _lint(capsys, repo, body, "--no-attribution")
+    assert _findings(asked.out) == {3: ["attribution"]}, asked.out
+    default = _lint(capsys, repo, body)
+    assert default.code == 0 and _findings(default.out) == {}, default.out
+
+
+# pr-body-lint-follow-ups#TC-07 (AC-07): a backslash-n inside a closed inline code span is no finding;
+# outside the span on the same line, after an unclosed run and between runs of other lengths it is.
+# The read line counts the spans skipped on the lines read as text, none of those inside a fence.
+def test_a_literal_newline_inside_an_inline_code_span_is_not_reported(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    body = _body(
+        tmp_path,
+        f"Use `a{_NEWLINE}b` here.",
+        f"Use ``a ` {_NEWLINE}b`` here.",
+        f"Use `x` then a{_NEWLINE}b.",
+        f"An unclosed ` then a{_NEWLINE}b",
+        f"A `` run and a ` run: a{_NEWLINE}b",
+        "",
+        "```",
+        "`span` in a fence",
+        "```",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {n: ["literal-newline"] for n in (3, 4, 5)}, run.out
+    read = [m for line in run.out if (m := _READ_RE.match(line))]
+    assert [(m[1], m[2], m[3], m[4]) for m in read] == [("9", "3", "0", "3")], run.out
+
+
+# pr-body-lint-follow-ups#TC-08 (AC-08): a list that cannot be read is exit 2, but a finding under
+# --strict makes it exit 1, and both print names: NOT CHECKED.
+def test_an_unreadable_list_is_exit_2_unless_strict_and_a_finding_make_it_1(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    path = _list_path(repo)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"\xff\xfe\x00 not utf-8\n")
+    body = _body(tmp_path, f"a{_NEWLINE}b")
+    loose = _lint(capsys, repo, body)
+    strict = _lint(capsys, repo, body, "--strict")
+    assert (loose.code, strict.code) == (2, 1), (loose.out, strict.out)
+    for run in (loose, strict):
+        assert _findings(run.out) == {1: ["literal-newline"]}, run.out
+        assert _names_line(run.out).startswith("names: NOT CHECKED"), run.out
