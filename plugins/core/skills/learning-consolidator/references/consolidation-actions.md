@@ -117,7 +117,8 @@ resources relative to that skill, not the current core plugin.
    - Report Minor findings to user
 5. **Cross-reference update** — Create no editor-specific rule file. Where the project's AGENTS.md
    names one as a home and the file exists, update it, and keep what you add a pointer of one or two
-   lines to the skill or rule, never a summary.
+   lines to the skill or rule, never a summary. `cross-reference-targets.md`, "Editor files a project
+   keeps", holds the same rule: change both together.
    - Update `AGENTS.md` workflow documentation if the skill changes the pipeline
 
 A change to CLAUDE.md or a harness settings file is the operator's: they make it, or the top-level

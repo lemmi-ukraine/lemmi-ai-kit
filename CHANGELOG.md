@@ -54,7 +54,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
   `docs/upstream-sync.toml`; Core's two `plugin.json` stamps
 - **Affected workflows:** learning-consolidator's PROMOTE_TO_SKILL, its PROMOTE_TO_RULE cross-reference step and its Phase 6 verification;
   consolidation-critic's description, which decides when it is loaded
-- **Adopter action:** none
+- **Adopter action:** none; to keep an existing editor file current, name it as a home in your AGENTS.md
 
 ### SKILL-MODIFIED: The session extractor counts a shell exit code only where it opens the result
 - **What:** session-retrospective's `classify_error` counts a shell result as a non-zero exit when the harness marked it `is_error`, as
