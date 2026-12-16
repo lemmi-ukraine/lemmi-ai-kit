@@ -15,6 +15,14 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `~/.codex`, which Codex loads whole outside that budget, on a line of their own: report-only,
   exit 0, or 2 for the root's instruction file or a config it cannot read (a global file it
   cannot read is a NOTE, and a budget of 0 puts the whole file past the cut).
+  Its `body` target reads a pull request's text before it is posted (`lint body FILE`, never part
+  of `lint all`): a literal backslash-n outside code (a fence or an indented block), a line of the
+  clone's body deny list
+  (`info/pr-body-deny-list` in its git folder), a role or relationship word beside a feedback
+  verb and, with `--no-attribution`, an attribution line. Report-only: exit 0 with findings,
+  1 with `--strict`, 2 when it could not read the body, the list or git's folder; with no list it
+  says names were not checked and exits 0, or 2 under `--strict` when there is no finding (see
+  `body_lint.py`).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
@@ -91,6 +99,7 @@ from typing import cast
 from lemmi_ai_kit import (
     __version__,
     accepted_findings,
+    body_lint,
     brief_check,
     checks,
     cite_check,
@@ -221,7 +230,8 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Structural and format lint for the .ai/ data files. Structural checks "
             "(heading order, append damage) always run file-wide; --since gates only "
-            "the per-entry format checks. The 'instructions' target, part of 'all', "
+            "the per-entry format checks. The 'body' target, never part of 'all', reads "
+            "a pull request's text before it is posted. The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
             "measures the root's file against the byte budget."
         ),
@@ -230,10 +240,11 @@ def _build_parser() -> argparse.ArgumentParser:
         "target",
         nargs="?",
         default="all",
-        choices=("all", *checks.LINT_TARGETS),
+        choices=("all", *checks.LINT_TARGETS, body_lint.TARGET),
         help=(
             "which data file to lint, or 'instructions' to measure the instruction file "
-            "Codex loads at the root against its byte budget (default: all)"
+            "Codex loads at the root against its byte budget, or 'body' to read a pull "
+            "request's text before it is posted (default: all; 'body' is never part of it)"
         ),
     )
     lint_p.add_argument(
@@ -241,9 +252,10 @@ def _build_parser() -> argparse.ArgumentParser:
         nargs="?",
         metavar="FILE",
         help=(
-            "with 'handoffs', check only this hand-off; write it right after the "
-            "target. A relative path resolves against the project root, not the "
-            "working directory; a README named here is checked too"
+            "with 'handoffs', check only this hand-off; with 'body', the file that holds "
+            "the pull request's text; write it right after the target. A relative path "
+            "resolves against the project root, not the working directory; with "
+            "'handoffs', a README named here is checked too"
         ),
     )
     lint_p.add_argument(
@@ -321,6 +333,24 @@ def _build_parser() -> argparse.ArgumentParser:
             "with 'handoffs', print the 'Digest:' line that records PATH's sha256 (CRLF "
             "read as LF) for a hand-off's '## Durable anchors', instead of linting; PATH "
             "is relative to the project root"
+        ),
+    )
+    lint_p.add_argument(
+        "--strict",
+        action="store_true",
+        help=(
+            "with 'body', exit 1 on a finding (the default is report-only, exit 0) and "
+            "exit 2 when no finding is left and the clone has no body deny list; a list "
+            "or a body that cannot be read exits 2 either way, unless a finding came first"
+        ),
+    )
+    lint_p.add_argument(
+        "--no-attribution",
+        action="store_true",
+        help=(
+            "with 'body', also report an attribution line (a co-author trailer, or a line "
+            "saying a tool generated the text); off by default, because that rule is the "
+            "repository owner's, not every adopter's"
         ),
     )
 
@@ -1237,9 +1267,26 @@ def _cmd_lint(args: argparse.Namespace) -> int:
 
     if inventory_only and target in ("handoffs", checks.INSTRUCTIONS_TARGET):
         raise _UsageError(f"--list-entries needs a data file target, not '{target}'")
+    # `body` reads one file it is handed and needs a git folder, so it is a parser choice and
+    # this branch, and no member of `checks.LINT_TARGETS`: `lint all` runs every member of that.
+    if target == body_lint.TARGET:
+        return _lint_body(root, args)
+    body_options = [
+        flag
+        for flag, given in (
+            ("--strict", args.strict),
+            ("--no-attribution", args.no_attribution),
+        )
+        if given
+    ]
+    if body_options:
+        raise _UsageError(
+            f"{' and '.join(body_options)} only with the 'body' target, not '{target}'"
+        )
     if named_file is not None and target != "handoffs":
         raise _UsageError(
-            f"FILE is only valid with the 'handoffs' target, not '{target}'"
+            f"FILE is only valid with the 'handoffs' target, not '{target}' "
+            "(the 'body' target takes one too)"
         )
     if list_commands and target != "handoffs":
         raise _UsageError("--list-commands needs the 'handoffs' target")
@@ -1284,6 +1331,49 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         total += run.failing
         not_checked += run.not_checked
     return _lint_exit(total, not_checked, inventory_only)
+
+
+def _lint_body(root: Path, args: argparse.Namespace) -> int:
+    """`lint body FILE`: the pull request's text, read for the classes `body_lint` names, and the
+    clone's body deny list. A relative FILE resolves against the project root, as a hand-off's
+    does, because a printed command runs with the working directory inside the plugin."""
+    named = cast("str | None", args.file)
+    if named is None:
+        raise _UsageError(
+            "the 'body' target needs a FILE: the file that holds the text"
+        )
+    unused = [
+        flag
+        for flag, given in (
+            ("--since", args.since is not None),
+            ("--list-entries", args.list_entries),
+            ("--resolve-anchors", args.resolve_anchors),
+            ("--list-commands", args.list_commands),
+            ("--stand-in", bool(args.stand_in)),
+            ("--check-digests", args.check_digests),
+            ("--print-digest", args.print_digest is not None),
+        )
+        if given
+    ]
+    if unused:
+        raise _UsageError(f"{' and '.join(unused)} do not apply to the 'body' target")
+    candidate = Path(named)
+    path = candidate if candidate.is_absolute() else root / candidate
+    shown = checks.display_path(path, root)
+    try:
+        text = body_lint.read_body(path, shown)
+    except body_lint.BodyUnreadable as error:
+        raise _UsageError(checks.ascii_safe(str(error))) from None
+    report = body_lint.build_report(
+        text,
+        shown,
+        body_lint.read_names(root),
+        strict=cast(bool, args.strict),
+        attribution=cast(bool, args.no_attribution),
+    )
+    for line in report.lines:
+        print(_printable(line))
+    return report.exit_code
 
 
 def _lint_instructions(root: Path, named: bool) -> _LintRun:
@@ -1760,6 +1850,20 @@ DIAGNOSIS_TEXTS: dict[scaffold.SeedDiagnosis, str] = {
     ),
 }
 
+# The scaffold report's block for a file the run would have written through a link or
+# outside the project (`scaffold.LinkReason`). ASCII only, and every path relative to the
+# project, like every line of this report after its first.
+SKIPPED_LINKS_HEADING = (
+    "skipped {count} file(s) the scaffold would have written through a link or outside "
+    "the project; nothing was written to them, so resolve each by hand:"
+)
+LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
+    "symbolic link": "is a symbolic link",
+    "hard link": "is a hard link",
+    "outside the project": "resolves outside the project",
+    "link loop": "is under a link that loops",
+}
+
 
 def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
     """The hand-off template, the one managed file `--force` keeps instead of overwriting.
@@ -1818,6 +1922,25 @@ def _print_kept_seeds_report(report: scaffold.Report, prefix: str) -> None:
             print(f"  - {rel}: {DIAGNOSIS_TEXTS[diagnosis]}")
 
 
+def _print_skipped_links_report(report: scaffold.Report, prefix: str) -> None:
+    """The files the run would have written through a link or outside the project.
+
+    Printed last and only when it lists a file, so every other block keeps its place and a
+    project with no such file gets the report it always got. The counts line counts none of
+    these files. Each path is the one the write would have gone to.
+    """
+    skipped: list[tuple[str, scaffold.LinkReason]] = [
+        (result.relative, result.link_reason)
+        for result in report.results
+        if result.link_reason is not None
+    ]
+    if not skipped:
+        return
+    print(f"\n{prefix}{SKIPPED_LINKS_HEADING.format(count=len(skipped))}")
+    for rel, reason in skipped:
+        print(f"  - {rel}: {LINK_REASON_TEXTS[reason]}")
+
+
 def _print_skills_index(args: argparse.Namespace) -> int:
     """`scaffold --print-skills-index`: the kit's skill index as one marked block, and nothing
     written to disk. The block goes out as UTF-8 bytes, not through `ascii_safe`, so a
@@ -1872,6 +1995,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             print(f"  - {rel}")
     _print_hand_off_template_report(report, prefix)
     _print_kept_seeds_report(report, prefix)
+    _print_skipped_links_report(report, prefix)
     return 0
 
 

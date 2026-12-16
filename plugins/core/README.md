@@ -11,7 +11,10 @@ Optional workflows in other packs are available only when those plugins are enab
 ## FFF file search
 
 Core bundles [FFF v0.10.6](vendor/fff/README.md) and a shared [MCP declaration](.mcp.json)
-for Claude and Codex. There is no separate FFF installation, PATH configuration or
+for Claude Code and Codex (Codex: unverified). The declaration names the launcher through
+`${CLAUDE_PLUGIN_ROOT}`; Codex's MCP page, read on 2026-12-15 and not run, gives no variable for a
+plugin server's arguments and no default working folder for it, and no run of FFF in Codex is on
+record. There is no separate FFF installation, PATH configuration or
 FFF download on first use. The six bundled binaries cover macOS, Linux and Windows
 on x64 and ARM64, adding about 78 MB to the plugin payload.
 
@@ -75,6 +78,38 @@ script through `uv`, which must be available to the agent client, as for the res
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on. |
 | `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on. |
+
+### Hooks per host
+
+What each hook is known to do on each host, one row per script. A host cell holds
+`verified <date>, <host version>`, for one recorded run in which the hook's reply reached the
+session, or `unverified`. The last column is what Codex's hooks page says differs there: read on
+2026-12-15, not run.
+
+| Hook script | Claude Code | Codex | What Codex's documentation says differs there |
+|---|---|---|---|
+| `gate_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | File edits arrive as `apply_patch`, which this guard does not inspect: it judges shell calls only, and they arrive as `Bash` |
+| `gate_shell_prefix.py` | verified 2026-12-16, 2.1.341 | unverified | Every shell call arrives as `Bash`; no PowerShell tool is named |
+| `nudge_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | Its sources, `startup`, `resume` and `clear`, are documented there |
+| `remind_memory_lessons.py` | verified 2026-12-16, 2.1.341 | unverified | Its `if` field is not among the handler fields documented there, and it answers none of Codex's tools: the edit tool is `apply_patch` |
+| `remind_readme_reads.py` | verified 2026-12-16, 2.1.341 | unverified | Not registered there |
+
+A cell records one run and no lasting guarantee: a later change to the launcher or to a hook's code,
+or another host version, can change what it records. The Claude Code cells come from headless
+sessions of Claude Code 2.1.341 on macOS, each with a configuration of its own and Core loaded from
+the tree under test, in which a local stand-in for the model made the tool calls. The guards'
+reasons came back as the refused calls' tool results, and the other replies are in the session's
+transcript as `hook_additional_context` records; the memory-lesson hook was run for a Write, not for
+an Edit or a MultiEdit. In a session with one script deleted, the missing-script message (see
+[Registration](#registration)) reached Claude Code once, as a message for the user. Nothing has been
+run in Codex.
+
+Decided on 2026-12-16: a new hook is registered for Claude Code only, in
+`hooks/claude-code-hooks.json`, and Core adds no hook for any other host; the hooks in
+`hooks/hooks.json`, which Codex may offer (see [Registration](#registration)), stay as they are.
+Hosts share no common form for hooks: their events, tool names and payloads differ, and a hook
+nobody has run on a host promises a protection nobody has seen there. A recorded run on Codex
+reopens this.
 
 ### The shell-prefix hook
 
@@ -243,8 +278,10 @@ writes the file itself; one made by hand needs an ignore line of its own. The co
 fields and has the script's path written out where the plugin's own file names the plugin root, and
 it then pays one launcher start on every Write, Edit and MultiEdit. That path holds the plugin's version folder,
 so it is pointed at the new one after each Core update: until then the launcher finds no script,
-exits 0 and the line stops arriving with no message. And the filter on MultiEdit was not tried in a
-live session: the note writes of the trial were a Write and an Edit.
+exits 0 and the line stops arriving. A copy taken before the launcher said so stays silent then; a
+copy of the current command says once per session that its script is missing (see
+[Registration](#registration)), so copy the command again to get that message. And the filter on
+MultiEdit was not tried in a live session: the note writes of the trial were a Write and an Edit.
 
 To check that it fires: after a session saves a memory note, its transcript holds an attachment
 record of type `hook_additional_context` that carries the call's tool-use id and the line, and a
@@ -306,8 +343,8 @@ included. A much larger repository and Windows were not measured.
 
 To compare before and after: `session-retrospective`'s extractor counts README reads per session,
 main thread and sub-agents apart (`knowledgeUse.homeReads`: a Read of a `README.md` inside the
-project root other than the root's own, and shell reads apart). Not tried here: a live session
-receiving the line. Not established: whether a session acts on it.
+project root other than the root's own, and shell reads apart). A live session received the line
+on 2026-12-16 (see [Hooks per host](#hooks-per-host)). Not established: whether a session acts on it.
 
 ### The compaction card hook
 
@@ -400,6 +437,12 @@ memory-lesson hook. A handler key Codex does not know, such as that hook's `if` 
 a message, so the file still loads and the other hooks are kept. And Codex names its edit tool
 `apply_patch` and accepts `Write` and `Edit` as matcher names for it, so there the hook's launcher starts
 after each edit and prints nothing, because the payload's tool is none of the three the hook answers.
+Codex's hooks page, read on 2026-12-15 and not run, says the same of the learnings guard: a file edit
+arrives as `apply_patch`, which the guard does not inspect, so on Codex it judges shell calls only and
+nothing but `learning-consolidator`'s own stop for approval stands between a file edit and the
+entries. It also says that a plugin update that changes a bundled script needs a new review, even
+when the hook definition stays the same. [Hooks per host](#hooks-per-host) lists what is known for
+each hook on each host.
 
 Every registration fails open. Without care, a missing script (a moved plugin folder, an update that
 renamed a file) makes Python exit 2, and the hooks reference says "Exit with code 2 to block the
@@ -408,9 +451,19 @@ it checks that the script file exists, runs it with `runpy` when it does, and en
 `exit $LASTEXITCODE`, which passes the script's own exit code on in POSIX shells (where the variable
 is empty and `exit` reports the last command's status) and in PowerShell (whose `-Command` otherwise
 reports 1 where the script exited 2). The commands of the README reminder and the compaction card end
-with `exit 0` instead (see below). With the script missing the command exits 0 and prints nothing
-in sh, Git Bash and PowerShell; with it present, its own output and exit code reach the harness
-unchanged, the exit codes of the reminder and the card aside. The launcher runs under `python -P`, which keeps the working directory off the import
+with `exit 0` instead (see below). With the script present, its own output and exit code reach the
+harness unchanged, the exit codes of the reminder and the card aside, and the launcher does nothing
+more. With the script missing the command
+exits 0 in sh, Git Bash and PowerShell, and says once per session and script that the hook does
+nothing: one JSON object whose only field is a `systemMessage` that names the missing script's path
+and says to start a new session, then to update or reinstall the plugin if the message comes back.
+Later calls of that session for that script print nothing. What was said is kept as an empty folder,
+named by a hash of the session id and the script's path, in the temporary folder (`TMPDIR`, else
+`TEMP`, else `/tmp`; a relative value is read from the root of the file system, never from the
+project), and the system's own cleanup removes it. When the payload holds no session id, or that
+folder cannot be made, nothing is printed, as before this message existed: printing without the
+folder would repeat it on every call. The launcher reads the payload to its end before it decides,
+as every hook script does. The launcher runs under `python -P`, which keeps the working directory off the import
 path: with `-c` alone, a file named `json.py` in the project would be run in place of the module. The
 same flag keeps the script's own folder off the import path, so a hook script is one file that
 imports only the standard library: a sibling module would not be found, the script would exit 1
