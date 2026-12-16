@@ -110,8 +110,10 @@ only by chance, and removed with the operator's yes (observed once, 2026-12-16).
 - **At your close,** list in your close record or hand-off every scratch path and worktree you leave
   behind, each with its size, why it stays, and who removes it and when; write "none" when nothing
   stays. A worktree whose branch is not yet on the remote goes to the session that pushes the
-  branch, which removes it after the push under the checks of 2b.
+  branch, and what you hand that session says so; it removes the worktree after the push under the
+  checks of 2b.
 - **When you start or take over an initiative,** read the close records and hand-offs of its earlier
-  coordinators and remove what they list for you, under the checks of 2b and section 5, with the
-  listed scratch area in place of yours. Report anything else they left, with its size, and remove
-  it only with the operator's yes; a session that still runs keeps its own.
+  coordinators and remove what they list for you once the time or event each entry names has come,
+  under the checks of 2a, 2b and section 5, with the listed scratch area in place of yours. Report
+  anything else they left, with its size, and remove it only with the operator's yes. A session that
+  still runs keeps its own, listed or not.
