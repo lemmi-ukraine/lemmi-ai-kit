@@ -9,8 +9,7 @@ environment, in the first such folder of `os.defpath`. On Windows the file it lo
 CreateProcess would start, as `program_file` names it: the name with `.exe` appended when it has
 no extension, never a PATHEXT ending such as `.cmd` or `.bat`, which would run under `cmd.exe`.
 The reference is `plugins/core/src/lemmi_ai_kit/programs.py`; each skill script that starts git,
-the prompt hook `remind_readme_reads.py` and the compaction card
-`reorient_after_compact.py` hold a copy of it, except `validate_register.py`,
+and the prompt hook `remind_readme_reads.py`, holds a copy of it, except `validate_register.py`,
 which imports `flow_support.py`'s; `code_index.py` and `launch_session.py` resolve through their
 own `find_uv` and `find_cli`. A skill script or a hook imports only the standard library, and a
 pack is copied alone.
@@ -32,7 +31,7 @@ THE SURFACE, in numbers the tests assert:
   `sys.executable`, and the call passes no `executable=`, no `**` keywords and no shell. A start
   function used as a value, not called, fails as `indirect`; one named only in a type annotation
   starts nothing. 5 allowlisted starts in 4 functions, each with its reason; the allowlist equals
-  the failing set; each of the 29 start sites below, and the launcher's `run_session`, is read as
+  the failing set; each of the 28 start sites below, and the launcher's `run_session`, is read as
   passing. The census trusts a resolver by its name, so the binding check below holds every
   binding of those names to a copy, an import of one, or the known `find_uv` and `find_cli`.
   Not followed, a stated residual: a lambda parameter that shadows a resolved name, and a
@@ -40,19 +39,19 @@ THE SURFACE, in numbers the tests assert:
   passing; a start function reached without its name, through `getattr(subprocess, "run")` or
   `importlib.import_module("subprocess")`, which the census does not see;
 - 1 planted module of 26 bad forms and 9 good forms, read before the census's verdict;
-- 29 start sites in 28 functions (`usage_check.py`'s `_call` holds two, one for each value of
+- 28 start sites in 27 functions (`usage_check.py`'s `_call` holds two, one for each value of
   its `feed`), each run in a child process in 3 PATH states: the plant's folder by absolute path
   (the control), an empty entry and `.` before the absolute folder of a stand-in git, and one
   empty absolute folder, where the outcome must equal the one recorded at the build base;
 - 16 entries of the predicate's decision table (11 Windows, 5 POSIX), and 6 of `program_file`'s
   (4 Windows, 2 POSIX);
-- 15 holders of `find_program` (the reference and its 14 copies), each run in a child for 7
+- 14 holders of `find_program` (the reference and its 13 copies), each run in a child for 7
   lookups: 3 with folders it must pass ahead of, or without, the stand-in's, 1 with PATH removed,
   1 with PATH empty, and 2 on the Windows branch, which must pass a folder holding `git.cmd` and
   `git.bat` for a later one holding `git.exe`, and find nothing in that folder alone;
-- 16 holders of the helpers (15 of all three functions, the launcher of the predicate only), each
+- 15 holders of the helpers (14 of all three functions, the launcher of the predicate only), each
   compared with the reference by syntax tree;
-- 26 bindings of the three resolver names on the payload (15 holders of `find_program`, the 2
+- 25 bindings of the three resolver names on the payload (14 holders of `find_program`, the 2
   known lookups, 9 imports of `find_program` from a sibling that holds it), and 1 planted module
   of 7 bindings the check must fail and 1 import it must allow.
 """
@@ -168,7 +167,6 @@ HOLDERS: dict[str, frozenset[str]] = {
     for path in (
         _REFERENCE,
         "plugins/core/hooks/remind_readme_reads.py",
-        "plugins/core/hooks/reorient_after_compact.py",
         "plugins/core/skills/branch-switch/scripts/pre_switch_backup.py",
         "plugins/core/skills/flow-mapping/scripts/flow_support.py",
         "plugins/core/skills/flow-mapping/scripts/verify_no_code_change.py",
@@ -219,12 +217,6 @@ SITES: tuple[Site, ...] = (
         "tracks_folder_readme",
         "result = module.tracks_folder_readme(str(repo))",
         "returned False",
-    ),
-    Site(
-        "plugins/core/hooks/reorient_after_compact.py",
-        "main_worktree",
-        "result = module.main_worktree(str(repo))",
-        "returned None",
     ),
     Site(
         "plugins/core/skills/branch-switch/scripts/pre_switch_backup.py",
@@ -1002,9 +994,9 @@ def test_each_start_site_without_git_ends_as_it_did_at_the_build_base(
 def test_the_site_table_holds_one_row_per_start_site() -> None:
     """`usage_check.py`'s `_call` holds two starts, one for each value of its `feed`, so two rows
     share a function and differ in their call; pytest numbers their ids."""
-    assert len(SITES) == 29
-    assert len({(site.path, site.function, site.call) for site in SITES}) == 29
-    assert len({(site.path, site.function) for site in SITES}) == 28
+    assert len(SITES) == 28
+    assert len({(site.path, site.function, site.call) for site in SITES}) == 28
+    assert len({(site.path, site.function) for site in SITES}) == 27
 
 
 # ------------------------------------------------------------------------------ the lookup
@@ -1278,7 +1270,7 @@ def test_every_copy_of_the_helper_equals_the_reference() -> None:
         f"{sorted(set(holders) - set(HOLDERS))}; in the table but defining none: "
         f"{sorted(set(HOLDERS) - set(holders))}"
     )
-    assert len(HOLDERS) == 16
+    assert len(HOLDERS) == 15
 
     reference = _parse(_REFERENCE)
     reference_functions = _module_functions(reference)
@@ -1487,4 +1479,4 @@ def test_every_resolver_binding_is_a_copy_an_import_of_one_or_a_known_lookup() -
         for path, _, name, _ in found
     )
     known = sum((path, name) in KNOWN_LOOKUPS for path, _, name, _ in found)
-    assert (holders, known, len(found) - holders - known) == (15, 2, 9), sorted(found)
+    assert (holders, known, len(found) - holders - known) == (14, 2, 9), sorted(found)

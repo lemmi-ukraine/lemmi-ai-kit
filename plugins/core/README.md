@@ -74,7 +74,7 @@ script through `uv`, which must be available to the agent client, as for the res
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, and a line if the newest retrospective is overdue. | Off by default: it prints nothing until a project switches it on. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on. |
-| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note that names the session, with its status and next step, or the open review starts when no note names it. | Off by default: it prints nothing until a project switches it on. |
+| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts when no note lists it. | Off by default: it prints nothing until a project switches it on. |
 
 ### The shell-prefix hook
 
@@ -312,50 +312,64 @@ receiving the line. Not established: whether a session acts on it.
 ### The compaction card hook
 
 `reorient_after_compact` runs after a compaction, automatic or manual (the `SessionStart` event with
-the source `compact`), in Claude Code only. It adds a card of at most 2,000 characters to the
-session's context, so the session finds where its task stands without reading its hand-off note
-again and again: one session read one note 12 or more times across 8 compactions.
+the source `compact`; a payload with any other source prints nothing), in Claude Code only. It adds
+a card of at most 2,000 characters to the session's context, so the session finds where its task
+stands without reading its hand-off note again and again: one session read one note 12 or more
+times across 8 compactions.
 
-The card names the newest note in `.ai/handoffs/` whose `Sessions:` line holds the session's id,
-and quotes the note's `Written:` line, its `**Status:**` line, its `- **Not done` line and, from
-`## Continue`, its `Next step:` line, or the section's first line when it has none; a line the note
-lacks is left out. When no note names the session, the card lists up to three open review starts
-instead, newest first: the records `post-task-review` writes in `.ai/tmp/review-starts/`, each with
-its start time and the newest note of its task, or `no hand-off yet`. A record is open while that
-note's `Safe to close:` line does not start with `yes`. Last comes one line naming `AGENTS.md` or
-`CLAUDE.md` when either changed after the task's review start. Every line taken from a note starts
-with `> `, and the card's first line says those lines are quoted from the note and are not the
-hook's own words; a character that is not printable is printed as `?`. When the lines are longer
-than the cap, each is kept, in that order, while it still fits; one that does not fit is left out
-whole, and a last line says how many were left out.
+The card shows the newest note in `.ai/handoffs/` that the session wrote: the one whose `Written:`
+line names the session's id. When the session wrote none, it shows the newest note whose `Sessions:`
+line lists the id, and its first line says that another session may have written that note, about
+that session's work. It quotes the note's `Written:` line, its `**Status:**` line, its `- **Not
+done` line, with the first item below it when the label holds nothing, and from `## Continue` its
+`Next step:` line, else the section's first line that is not the "Paste into" prompt; a line the
+note lacks is left out. When no note lists the session, the card lists up to three open review
+starts instead, newest first, and says that any of them may be another session's task: the records
+`post-task-review` writes in `.ai/tmp/review-starts/`, each with its start time and the newest note
+of its task, or `no hand-off yet`. A record is open while that note's `Safe to close:` line does not
+start with `yes`. Last comes one line naming `AGENTS.md` or `CLAUDE.md` when either changed after a
+task's review start, and naming that task: the note's task, or the newest record listed. In a linked
+worktree a file modified less than a minute after git made the worktree counts as written by git,
+not as a change.
 
-It reads the project folder first, then the main worktree of the same repository, which it asks git
-for, because notes and records are ignored by git and a linked worktree holds none. When git is
-missing, fails or takes longer than 5 seconds, only the project folder is read. A note it cannot
-use (not UTF-8, larger than 256 KiB, not a regular file) is passed over for the next one; a
-hand-off folder it cannot list prints nothing.
+Every line taken from a note starts with `> `, and the card's first line says those lines are quoted
+from the note and are not the hook's own words; a character that is not printable is printed as
+`?`. When the lines are longer than the cap, the card keeps them in that order but skips each one
+that would take it past the cap, so a shorter line after it may still be kept; an empty Not done
+label and its item are kept or skipped together. A last line says how many lines were left out.
+
+It reads the project folder (`CLAUDE_PROJECT_DIR`, else the payload's `cwd`) and then, when that
+folder is a linked worktree, the main worktree, because git ignores notes, records and the switch
+file, so a linked worktree holds none. It finds the main worktree without starting git: the linked
+worktree's `.git` file names its git folder, whose `commondir` file names the repository's. A note
+it cannot use (not UTF-8, larger than 256 KiB, not a regular file) is passed over for the next one;
+a hand-off folder it cannot list prints nothing.
 
 It is off by default. It prints nothing until the project holds `.ai/compaction-card.json` with
-`{"enabled": true}`, in the project folder or, for a linked worktree, in the main worktree. The file
-is read at every compaction, so a change takes effect at the next one and deleting the file switches
-the hook off. A file the hook cannot use (not UTF-8 JSON, not an object, a key other than
+`{"enabled": true}`, in the project folder or, for a linked worktree, in the main worktree. Switched
+off it starts no process and reads that file alone, and in a linked worktree also its `.git` file,
+the `commondir` file and the main worktree's switch file. The file is read at every compaction, so a
+change takes effect at the next one and deleting the file switches the hook off. A file the hook
+cannot use (not a regular file of at most 4 KiB, not UTF-8 JSON, not an object, a key other than
 `enabled`, a value that is not a boolean) never blocks and never passes in silence: no card is
 printed, and one warning message names the kind of problem and repeats nothing from the file. The
-switch is a copy of the README reminder's, not shared with it.
+switch follows the README reminder's, with the checks a note gets added, and is not shared with it.
 
 It is registered for Claude Code only, beside the README reminder in `hooks/claude-code-hooks.json`,
-with the matcher `compact`, so no other session start runs it, and its command ends in `exit 0` (see
-[Registration](#registration)). Every compaction pays one launcher start, switched on or off.
-Measured on one macOS machine on 2026-12-16, one run each with the files in the file cache: the
-registered command took 0.075 s over 200 notes of about 11 KB and 0.163 s over 2,000 when no note
-names the session, so every note is read, and 0.053 s when the newest note names it. A cold cache
-and Windows were not measured.
+with the matcher `compact`, and its command ends in `exit 0` (see [Registration](#registration)).
+Every compaction pays one launcher start, switched on or off. Measured on one macOS machine on
+2026-12-16, one run each with the files in the file cache: the registered command took 0.026 s
+switched off, over 200 notes as over 2,000; switched on, 0.035 s over 200 notes of about 11 KB and
+0.083 s over 2,000 when no note names the session, so every note is read, and 0.026 s and 0.031 s
+when the newest note is the session's own. A cold cache and Windows were not measured.
 
-Tried on 2026-12-16 in one headless Claude Code session with no tools: asked after a manual
-`/compact`, the model gave the note's path and its next step, which it could not name before the
-compaction; switched off, the hook ran, printed nothing and exited 0. Not tried: an automatic
-compaction, an editor or terminal session, the card of open review starts in a live session, and
-Windows. Not established: whether a session reads its notes less often with the card.
+Tried on 2026-12-16 in headless Claude Code sessions with no tools: with the hook's first build in a
+project folder, and with this one in a linked worktree whose note and switch file were in the main
+worktree. Asked after a manual `/compact`, the model gave the note's path and its next step, which
+it could not name before the compaction; switched off, the hook ran, printed nothing and exited 0.
+Not tried: an automatic compaction, an editor or terminal session, the card of open review starts
+or of a note another session wrote in a live session, and Windows. Not established: whether a
+session reads its notes less often with the card.
 
 ### Registration
 

@@ -852,8 +852,9 @@ Core also registers six command hooks, two of them in Claude Code only. One stop
 being removed from the learnings store unless a consolidation plan was approved that day; the
 other five do nothing until a project switches them on. Each starts through `uv`: a `uv` that
 starts but cannot run blocks edits and shell calls through the hooks that run before them,
-switched on or not, and never a prompt, since the commands of the Claude Code ones exit 0
-whatever `uv` does. [What each hook does](plugins/core/README.md#hooks).
+switched on or not, but never a prompt, and costs a compaction only its card, since the commands
+of the two Claude Code ones exit 0 whatever `uv` does.
+[What each hook does](plugins/core/README.md#hooks).
 
 ## License
 
