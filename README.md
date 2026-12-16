@@ -241,7 +241,7 @@ small changes do not need the full lifecycle.
 | [Agree what to build before coding](#agree-what-to-build-before-coding) | `spec-driven-dev` | Core |
 | [Keep an API request collection beside the code](#keep-an-api-request-collection-beside-the-code) | `spec-driven-dev` | Core |
 | [Map a team of service repositories](#map-a-team-of-service-repositories) | `kit-setup` | Core |
-| [Coordinate work across several sessions](#coordinate-work-across-several-sessions) | `initiative-planner` | Orchestration |
+| [Plan an initiative of several slices](#plan-an-initiative-of-several-slices) | `initiative-planner` | Orchestration |
 | [Split one session's work among agents](#split-one-sessions-work-among-agents) | `orchestrate` | Orchestration |
 | [Decide how to divide dependent PRs](#decide-how-to-divide-dependent-prs) | `stacked-pr-planner` | Orchestration |
 | [Finish an initiative](#finish-an-initiative) | `initiative-cleanup` | Orchestration |
@@ -278,7 +278,7 @@ flowchart TB
     c --> d["self-review"]
     d --> e["asks what to adjust"]
     e -- "you review, then run it" --> f["spec-driven-dev"]
-    e -- "several sessions, needs Orchestration pack" --> g["initiative-planner"]
+    e -- "several slices, needs Orchestration pack" --> g["initiative-planner"]
     g ~~~ f
 ```
 
@@ -384,7 +384,7 @@ ran on a synthetic service and is untried on a real one.
 - **You type:** `/lemmi-ai-kit-core:kit-setup workspace`, in the parent folder
 - **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](#a-team-with-several-service-repositories)
 
-#### Coordinate work across several sessions
+#### Plan an initiative of several slices
 
 - **Skill:** Orchestration · [initiative-planner](plugins/orchestration/skills/initiative-planner/SKILL.md)
 - **You type:** `/lemmi-ai-kit-orchestration:initiative-planner <the initiative>`

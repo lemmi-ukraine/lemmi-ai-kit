@@ -240,8 +240,8 @@ Keep coupled, load-bearing pieces in your own thread; parallelize only independe
 **First, is this an initiative rather than a task?** If the work has more than one deliverable, AND
 will outlive this session, AND has an operator gate before it is done — **stop and run
 `initiative-planner`.** It owns the charter (goal, hypothesis, falsifiers), the decomposition into
-sessions, the *derived* concurrency cap, and the operator critical path, and it emits artifacts that
-outlive this session. Then come back here to run one of the sessions it planned.
+typed slices, the *derived* concurrency cap, and the operator critical path, and it emits artifacts that
+outlive this session. Then come back here to coordinate its slices as §1b says.
 
 **For multi-deliverable work inside this session, run `stacked-pr-planner` — it is not optional, and
 stating the rule here is not doing it.** A version of this paragraph existed, unchanged, through the
@@ -283,7 +283,7 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
   item ("two workers ran this assignment" was found by the worker, not the orchestrator), and a native sub-agent that a limit or you stopped is resumed in place with `SendMessage` once its model's bucket answers, not relaunched fresh (while that bucket stays stopped and another answers, a new agent there continues from its saved files: [fan-out-budget.md](references/fan-out-budget.md) §3), in a message written from its files, never from memory ([agent-delegate](../agent-delegate/SKILL.md), "Resuming a worker"). Size the wave in tokens, probe each model and wait out a printed reset with [limit-recovery](references/limit-recovery.md).
 - **Slices run inside one coordinator session by default**, each as a sub-agent with its own context; a slice gets a session of its
   own only for its own approval loop (an approval a rule ties to that session), another host, or the operator's request. In two
-  initiatives run this way the coordinator ran a handful of test runs while its sub-agents ran hundreds, and neither session
+  initiatives run this way each coordinator ran 7 test runs while its sub-agents ran 224 and 118, and neither session
   compacted ([fan-out-budget.md](references/fan-out-budget.md) §4; `initiative-planner` step 3 records which slices need a session).
   Your thread keeps plan, briefs, verification and synthesis: **editing production files across waves is a dispatch trigger, not
   diligence.**
@@ -491,7 +491,7 @@ entire measurement corpus was deleted with no copy anywhere.
 
 An initiative is not an orchestration variant — its plan is a **planning** problem, and
 `initiative-planner` owns it end to end: the charter and its falsifiers, the decomposition into
-typed sessions, the derived concurrency cap, the operator critical path, and re-plan triggers that
+typed slices, the derived concurrency cap, the operator critical path, and re-plan triggers that
 are commands rather than prose. Run it **before the first brief**; then coordinate its slices from one
 session as §1b says, giving a slice a session of its own only where the plan's row says why.
 

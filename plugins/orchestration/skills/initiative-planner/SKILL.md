@@ -4,18 +4,18 @@ user-invocable: true
 argument-hint: "[initiative name, or the problem it is meant to solve]"
 when_to_use: >
   "plan this initiative", "plan this epic", "how many sessions will this take", "can any of these
-  run in parallel", "how do we split this across sessions", "who has to unblock this", "what is
-  the plan for the whole thing", or any body of work with more than one deliverable that will
-  outlive the session currently planning it.
+  run in parallel", "how do we split this up", "who has to unblock this", "what is the plan for
+  the whole thing", or any body of work with more than one deliverable that will outlive the
+  session currently planning it.
 metadata:
   type: task
 description: >
-  Plan a multi-session initiative BEFORE any work starts. Establishes the level-1 charter — a PDR
-  for product-shaped work, an ADR for technical — then decomposes the initiative into typed
-  sessions, DERIVES how many may run concurrently instead of asserting a number, routes each
-  session to a capability tier, and names the external blockers only the operator can clear. Emits
-  durable artifacts under .specs/{initiative}/ that outlive every session reading them. Scope is
-  the whole initiative; for one session's task use orchestrate instead.
+  Plan an initiative of several slices BEFORE any work starts. Establishes the level-1 charter — a
+  PDR for product-shaped work, an ADR for technical — then decomposes it into typed slices that one
+  coordinator session runs as sub-agents, DERIVES how many may run concurrently instead of asserting
+  a number, routes each slice to a capability tier, and names the external blockers only the
+  operator can clear. Emits durable artifacts under .specs/{initiative}/ that outlive every session
+  reading them. Scope is the whole initiative; for one task use orchestrate instead.
 ---
 
 # Initiative Planner — decide the shape of the whole initiative before any of it runs — [pack prerequisites](../../README.md)
@@ -24,7 +24,7 @@ description: >
 
 - Work spans **more than one deliverable** and will **outlive the session planning it**
 - The operator asks how many sessions, what runs in parallel, who unblocks what
-- `orchestrate` reaches a task it cannot finish in one session
+- `orchestrate` finds its task is an initiative (several deliverables, an operator gate)
 - A charter exists (`tasks/TECH-*.md`, `tasks/FEATURE-*.md`) and nobody has decided how it gets built
 
 **Do not** activate for a single task inside one session (`orchestrate`), for one slice's
@@ -196,10 +196,10 @@ Run it. **Do not restate risk classes, review lanes, the layer table, or the rul
 goes alone at the bottom** — that skill owns all of it, and duplicating it here creates two tables
 that will disagree. Come back with `topology.md` written.
 
-Two of its outputs are inputs here: the **deliverable list** (step 3 partitions it into sessions)
+Two of its outputs are inputs here: the **deliverable list** (step 3 partitions it into typed slices)
 and the **layer table** (step 4 reads its file sets for overlap).
 
-## Step 3 — Decompose into sessions
+## Step 3 — Decompose into typed slices
 
 > **Layers are not sessions.** A layer is a *review surface* — one branch, one PR. A session is a
 > unit of *approval*; context belongs to sub-agents. One session may produce two consecutive layers;
