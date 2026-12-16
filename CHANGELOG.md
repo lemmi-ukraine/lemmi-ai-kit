@@ -39,6 +39,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Why:** after a compaction a session re-read its hand-off and plan again and again: one session read one hand-off 12 or more times across 8 compactions. Whether the card cuts that is read in the first retrospective after install, and the card is retired if re-reads stay at 5 or more.
 - **Files:** `plugins/core/hooks/reorient_after_compact.py` (new), `plugins/core/hooks/claude-code-hooks.json`, `plugins/core/README.md`, `README.md`, `SECURITY.md`, `tests/test_reorient_after_compact.py` (new), `tests/test_hook_registration.py`, `tests/test_coherence_followup_wording.py`, Core's two `plugin.json` stamps
 - **Affected workflows:** Claude Code sessions in a project that switches the card on, after each compaction
+- **Adopter action:** none: off by default; to use it, write `.ai/compaction-card.json`
 
 ## 2026-12-15
 
