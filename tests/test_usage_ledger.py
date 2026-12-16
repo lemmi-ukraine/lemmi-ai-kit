@@ -301,8 +301,32 @@ def test_the_refusal_names_the_ignore_file_the_scaffold_places_and_the_line_for_
 
     assert check.verdict is IgnoreVerdict.TRACKABLE, check
     assert ".ai/usage/.gitignore" in check.detail  # the file the kit's scaffold places
+    assert "--force" in check.detail  # the run that replaces a project's own copy
     assert "'.ai/usage/'" in check.detail  # the line, for a project not scaffolded
     assert str(folder / ".gitignore") in check.detail  # and the file it goes in
+
+
+def test_an_own_usage_ignore_file_that_misses_the_lock_is_fixed_by_the_scaffold_with_force(
+    tmp_path: Path,
+) -> None:
+    """Review 1's M1: a project's own `.ai/usage/.gitignore` that ignores the ledger but not its
+    lock is refused, and the refusal's scaffold route names `--force`, because a default scaffold
+    run keeps a copy the project already has and only `force` replaces it."""
+    folder = _repo(tmp_path / "repo", ignores_usage=False)
+    own = _write(folder / ".ai" / "usage" / ".gitignore", "ledger.jsonl\n")
+
+    check = check_ignore(folder)
+
+    assert check.verdict is IgnoreVerdict.TRACKABLE, check
+    assert usage_ledger.LOCK_RELATIVE_PATH in check.detail
+    assert "--force" in check.detail
+    # A default scaffold run keeps the project's copy, so the refusal stands.
+    scaffold.scaffold(folder, load_manifest())
+    assert own.read_text(encoding="utf-8") == "ledger.jsonl\n"
+    assert check_ignore(folder).verdict is IgnoreVerdict.TRACKABLE
+    # The run the refusal names replaces it, and git then ignores the ledger and its lock.
+    scaffold.scaffold(folder, load_manifest(), force=True)
+    assert check_ignore(folder).verdict is IgnoreVerdict.IGNORED
 
 
 def test_a_scaffolded_repository_with_no_root_ignore_file_ignores_the_ledger_and_its_lock(

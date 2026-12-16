@@ -557,8 +557,8 @@ sweeps in the sessions no hand-off covered, to `.ai/usage/ledger.jsonl`. The led
 dates, kit ids, tool and program names, task slugs, session ids, version strings and each
 session's tokens by model and skill, never message text or a path. In a git project it records
 nothing until git ignores `.ai/usage/`. The scaffold places a self-ignoring `.ai/usage/.gitignore`
-that does so; an older scaffold did not, so in a project it set up, run it again or add the line
-`.ai/usage/` to your `.gitignore`. A day with no data reads "not
+that does so; a scaffold from an earlier kit release did not place it, so in a project set up by
+one, run the scaffold again or add the line `.ai/usage/` to your `.gitignore`. A day with no data reads "not
 measured", never 0, and low use alone is never a reason to retire a skill. A team can share these
 records in one of its repositories, with a CI check that keeps them append-only:
 [Sharing usage with a team](docs/sharing-usage-with-a-team.md).

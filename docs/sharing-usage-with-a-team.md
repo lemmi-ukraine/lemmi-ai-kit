@@ -39,7 +39,7 @@ from](#where-the-records-come-from) has the details and the limits.
 **2. Track the team folder and ignore the ledger.** Git must track `.ai/team-usage/` in the team
 repository, or the share writes nothing, and it must ignore `.ai/usage/`, or the ledger records
 nothing there. The kit's scaffold ignores `.ai/usage/` with a self-ignoring `.ai/usage/.gitignore`
-it places in that folder; a scaffold run before it placed that file did not. The `.gitignore`
+it places in that folder; a scaffold from an earlier kit release did not place it. The `.gitignore`
 kit-setup gives a workspace folder re-includes `.ai/` and does not ignore `.ai/usage/` itself, and
 its `/*/` line also hides `.github/`, where the CI job lives. Add `!/.github/` after its `!/.ai/`
 line, and `/.ai/usage/` too in a folder that has no `.ai/usage/.gitignore`:
