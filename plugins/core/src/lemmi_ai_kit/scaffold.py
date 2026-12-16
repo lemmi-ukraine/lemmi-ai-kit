@@ -446,8 +446,8 @@ def _written_relative(item: PlannedFile, action: Action) -> str | None:
 def _link_reason(target: Path, relative: str) -> LinkReason | None:
     """Why the scaffold must not write `relative` in `target`, or None when it may.
 
-    Asked only of a path a run would write (D-01), so a link the run leaves alone changes
-    nothing in its report. In this order: the path is a link itself, dangling or not, so a
+    Asked only of a path a run would write, so a link the run leaves alone changes nothing
+    in its report. In this order: the path is a link itself, dangling or not, so a
     write would land wherever it points; the path resolves outside the project, through a
     parent folder that is a link (one that stays inside is followed); a file there has a
     second name, and neither name is the real one. `workspace.guard` resolves links and
