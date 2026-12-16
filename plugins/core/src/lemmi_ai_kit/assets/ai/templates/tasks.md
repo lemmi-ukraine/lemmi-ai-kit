@@ -72,7 +72,7 @@ Task 3 (no deps) ──┘                                Task 5 (depends on 3)
   - [ ] {Verifiable criterion 2}
 - **Test requirements**: {What tests to write or update}
 - **Status**: [ ] Not started
-<!-- Close a task as `[x] Done <YYYY-MM-DDTHH:MMZ>`, the time taken from `date -u`; the board's estimate reads it. -->
+<!-- Close a task as `[x] Done <YYYY-MM-DDTHH:MMZ>`, the time taken from `date -u +%Y-%m-%dT%H:%MZ`; the board's estimate reads it. -->
 
 ### Task 2: {Title}
 

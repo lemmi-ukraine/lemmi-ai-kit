@@ -3,9 +3,12 @@
 The board answers "how far along are we, and what is next" from the plan file itself. Three
 promises carry it, and each case below is fired at the input that would break one:
 
-- it never prints a progress figure from a file it could not read (exit 2, no `Progress:` line);
-- it never calls a task ready while a dependency is open, names no task, or is an outside wait;
-- it never prints a time estimate that is not from measured closing times.
+- it never prints a progress figure from a file it could not read (exit 2, no `Progress:` line),
+  and each line that says why names the file, the line and how to fix it;
+- it never calls a task ready while a dependency is open, names no task, is an outside wait, or
+  sits where the board does not read it (a nested list, a note, a later section, a comment);
+- it never prints a time estimate that is not from measured closing times, and the estimate
+  names what it was computed from.
 
 WHAT KEEPS IT HONEST. Every case drives the real command (`main`, and once the module entry
 point `python -B -m lemmi_ai_kit`) over plans written into `tmp_path`. Each task block is cut
@@ -14,15 +17,19 @@ board can no longer read turns these cases red rather than leaving a fixture of 
 The per-file line is parsed into its parts (`_parsed`) and the parts are compared as sets, so a
 case asserts which task is where, not how the line is spaced. The case ids are those of
 `test-plan.md` in the spec (`plan-progress-board#TC-01` and on); the rows marked "build" are the
-grammar choices the build made where the spec was silent or too narrow, each pinned here.
+grammar choices the build made where the spec was silent or too narrow, and the cases marked
+"row <n>" answer the rows of the spec's patch review (`plan-progress-board`, 2026-12-16), each
+fired at the input the review found.
 """
 
 import hashlib
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -31,10 +38,15 @@ from lemmi_ai_kit.cli import main
 
 _REPO = Path(__file__).resolve().parents[1]
 _TEMPLATE = _REPO / ".ai" / "templates" / "tasks.md"
+_SEEDED_TEMPLATE = (
+    _REPO / "plugins" / "core" / "src" / "lemmi_ai_kit" / "assets" / "ai" / "templates"
+) / "tasks.md"
 _SLUG = "alpha-plan"
+_WHERE = f".specs/{_SLUG}/tasks.md"
 _OPEN = "[ ] Not started"
 _CLOSED = "[x] Done"
 _HOUR = 3600
+_NO_FOLDER = "no stale check, its project has no .ai/handoffs/ folder"
 
 
 def _template_block() -> str:
@@ -46,7 +58,10 @@ def _template_block() -> str:
 def _swap(text: str, pattern: str, new: str | None) -> str:
     """`text` with the one line `pattern` matches replaced by `new`, or dropped for None."""
     replaced, count = re.subn(
-        rf"^{pattern}\n", "" if new is None else f"{new}\n", text, flags=re.MULTILINE
+        rf"^{pattern}\n",
+        "" if new is None else f"{new}\n".replace("\\", "\\\\"),
+        text,
+        flags=re.MULTILINE,
     )
     assert count == 1, f"{pattern!r} matched {count} lines of the template block"
     return replaced
@@ -76,17 +91,24 @@ def _task(
     )
 
 
-def _plan(root: Path, blocks: list[str], slug: str = _SLUG) -> Path:
-    """`.specs/<slug>/tasks.md` under `root`, holding `blocks` under `## Task List`."""
+def _write(root: Path, slug: str, text: str) -> Path:
+    """`.specs/<slug>/tasks.md` under `root`, holding `text`."""
     folder = root / ".specs" / slug
     folder.mkdir(parents=True)
     path = folder / "tasks.md"
-    body = "\n".join(blocks)
-    path.write_text(
-        f"# Tasks: {slug}\n\n## Task List\n\n{body}\n## Deviations Log\n\nNone.\n",
-        encoding="utf-8",
-    )
+    path.write_text(text, encoding="utf-8")
     return path
+
+
+def _plan(root: Path, blocks: list[str], slug: str = _SLUG, tail: str = "") -> Path:
+    """`.specs/<slug>/tasks.md` under `root`, holding `blocks` under `## Task List`, and
+    `tail` after the `## Deviations Log` section."""
+    body = "\n".join(blocks)
+    return _write(
+        root,
+        slug,
+        f"# Tasks: {slug}\n\n## Task List\n\n{body}\n## Deviations Log\n\nNone.\n{tail}",
+    )
 
 
 def _board(
@@ -107,7 +129,11 @@ def _progress(lines: list[str]) -> list[str]:
     return [line for line in lines if line.startswith("Progress:")]
 
 
-def _parsed(lines: list[str], where: str) -> dict[str, object]:
+def _refusals(lines: list[str]) -> list[str]:
+    return [line for line in lines if ": could not measure: " in line]
+
+
+def _parsed(lines: list[str], where: str = _WHERE) -> dict[str, object]:
     """The per-file line of `where`: its count, and the closed, ready and blocked tasks, each
     blocked one with what it waits on (`{id: "by 2; waits for: x"}`)."""
     own = [line for line in lines if line.startswith(f"{where}: ")]
@@ -129,8 +155,28 @@ def _parsed(lines: list[str], where: str) -> dict[str, object]:
     return found
 
 
+def _from_progress(lines: list[str]) -> list[str]:
+    """The lines from the Progress line on: it and the estimate's basis, when there is one."""
+    return lines[
+        next(n for n, line in enumerate(lines) if line.startswith("Progress:")) :
+    ]
+
+
+def _estimate_lines(count: str, expected: tuple[str, ...]) -> list[str]:
+    """The Progress line NFR-03 fixes, with `expected`'s estimate, and the basis line after it."""
+    estimate, *basis = expected
+    return [
+        f"Progress: {count} plan tasks closed; {estimate}",
+        *(f"estimate basis: {line}" for line in basis),
+    ]
+
+
 def _utc(seconds: float) -> str:
     return datetime.fromtimestamp(seconds, UTC).strftime("%Y-%m-%dT%H:%MZ")
+
+
+def _aged(path: Path, seconds: float) -> None:
+    os.utime(path, (seconds, seconds))
 
 
 # --- AC-01, AC-02: progress, the ready front and what blocks the rest ------------------------
@@ -139,7 +185,8 @@ def _utc(seconds: float) -> str:
 def test_tc01_progress_of_one_plan_through_the_module_entry_point(
     tmp_path: Path,
 ) -> None:
-    """TC-01 (AC-01, NFR-03): 5 tasks, 2 closed. Also TC-06's guard: no hand-off, no stale line."""
+    """TC-01 (AC-01, NFR-03): 5 tasks, 2 closed. Also TC-06's guard: no hand-off, no stale line,
+    and row 6: a note says no hand-off folder was read."""
     path = _plan(
         tmp_path,
         [
@@ -168,14 +215,14 @@ def test_tc01_progress_of_one_plan_through_the_module_entry_point(
     lines = done.stdout.splitlines()
     assert done.returncode == 0, done.stdout + done.stderr
     assert lines[-1] == "Progress: 2 of 5 plan tasks closed; ETA unknown"
-    parts = _parsed(lines, f".specs/{_SLUG}/tasks.md")
-    assert parts == {
+    assert _parsed(lines) == {
         "count": "2 of 5 closed",
         "closed": {"1", "2"},
         "ready": {"3", "5"},
         "blocked": {"4": "by 3"},
     }
     assert not [line for line in lines if "may be stale" in line]
+    assert f"note: {_WHERE}: {_NO_FOLDER}" in lines
 
 
 def test_tc02_the_ready_front_and_the_task_that_blocks_the_rest(
@@ -191,9 +238,9 @@ def test_tc02_the_ready_front_and_the_task_that_blocks_the_rest(
             _task("4", "Task 1"),
         ],
     )
-    code, lines = _board(capsys, tmp_path, f".specs/{_SLUG}/tasks.md")
+    code, lines = _board(capsys, tmp_path, _WHERE)
     assert code == 0, lines
-    parts = _parsed(lines, f".specs/{_SLUG}/tasks.md")
+    parts = _parsed(lines)
     assert parts["ready"] == {"2", "4"}
     assert parts["blocked"] == {"3": "by 2"}
 
@@ -207,32 +254,52 @@ def test_tc03a_a_dependency_that_names_no_task_is_a_broken_graph(
     """TC-03a (AC-03, NFR-02): T2 depends on `Task 9`; T2 is not ready."""
     path = _plan(tmp_path, [_task("1"), _task("2", "Task 9")])
     code, lines = _board(capsys, tmp_path, str(path))
-    where = f".specs/{_SLUG}/tasks.md"
     number = _line_of(path, "**Depends on**", after="### Task 2")
     assert code == 1, lines
     broken = [line for line in lines if "broken graph" in line]
     assert broken == [
-        f"{where}:{number}: broken graph: task 2 depends on 9, which this plan does not have"
+        f"{_WHERE}:{number}: broken graph: task 2 depends on 9, which this plan does not have"
     ]
-    assert _parsed(lines, where)["blocked"] == {"2": "by 9"}
+    assert _parsed(lines)["blocked"] == {"2": "by 9"}
     assert _progress(lines) == ["Progress: 0 of 2 plan tasks closed; ETA unknown"]
 
 
-def test_tc03b_a_cycle_is_a_broken_graph(
+def test_tc03b_a_cycle_is_a_broken_graph_named_at_its_first_task(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-03b (AC-03): T1 -> T2 -> T1, beside a sound T3; a task that depends on itself too."""
+    """TC-03b (AC-03): T1 -> T2 -> T1, beside a sound T3; a task that depends on itself too.
+    Row 11: each cycle's line is the Depends on line of its first task in the plan."""
     path = _plan(
         tmp_path, [_task("1", "Task 2"), _task("2", "T1"), _task("3"), _task("4", "4")]
     )
     code, lines = _board(capsys, tmp_path, str(path))
     broken = [line for line in lines if "broken graph" in line]
+    first = _line_of(path, "**Depends on**", after="### Task 1")
+    fourth = _line_of(path, "**Depends on**", after="### Task 4")
     assert code == 1, lines
-    assert [line.split(": broken graph: ")[1] for line in broken] == [
-        "a dependency cycle through tasks 1, 2",
-        "a dependency cycle through tasks 4",
+    assert broken == [
+        f"{_WHERE}:{first}: broken graph: a dependency cycle through tasks 1, 2",
+        f"{_WHERE}:{fourth}: broken graph: a dependency cycle through tasks 4",
     ]
-    assert _parsed(lines, f".specs/{_SLUG}/tasks.md")["ready"] == {"3"}
+    assert _parsed(lines)["ready"] == {"3"}
+
+
+def test_row12_a_long_chain_and_a_cycle_inside_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 12: a 600-task chain whose last task loops back into the middle names one cycle, of
+    the 301 tasks in the loop, and the rest of the chain is no part of it."""
+    blocks = [_task("1", status=_CLOSED)]
+    blocks += [_task(str(n), f"Task {n - 1}") for n in range(2, 601)]
+    blocks[299] = _task("300", "Task 299, Task 600")
+    _plan(tmp_path, blocks)
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    broken = [line.split(": broken graph: ")[1] for line in lines if "broken" in line]
+    assert code == 1, lines[-3:]
+    assert broken == [
+        "a dependency cycle through tasks " + ", ".join(str(n) for n in range(300, 601))
+    ]
+    assert _parsed(lines)["ready"] == {"2"}
 
 
 # --- AC-04: a row the board cannot read --------------------------------------------------------
@@ -250,12 +317,16 @@ def test_tc03b_a_cycle_is_a_broken_graph(
             "Status",
             f"**Status**: {_CLOSED}",
         ),
+        ("row 11: [X]", _task("2", status="[X] Done"), "Status", "**Status**: [X]"),
+        ("row 11: a box later", _task("2", status="Done [x]"), "Status", "Done [x]"),
     ],
     ids=[
         "TC-04a no Status",
         "TC-04b Status done-ish",
         "TC-04c no Depends on",
         "AC-04 a second Status bullet",
+        "row 11 an upper-case X",
+        "row 11 a box that is not first",
     ],
 )
 def test_tc04_a_missing_or_unreadable_field_gives_no_progress_line(
@@ -272,26 +343,32 @@ def test_tc04_a_missing_or_unreadable_field_gives_no_progress_line(
     number = _line_of(path, line_text, after="### Task 2")
     assert code == 2, (case, lines)
     assert _progress(lines) == [], (case, lines)
-    assert lines == [
-        line for line in lines if line.startswith(f".specs/{_SLUG}/tasks.md:{number}: ")
-    ], (case, lines)
-    assert len(lines) == 1 and "could not measure: task 2" in lines[0], (case, lines)
+    assert len(lines) == 1, (case, lines)
+    assert lines[0].startswith(f"{_WHERE}:{number}: could not measure: task 2"), lines
     assert field in lines[0], (case, lines)
 
 
 def test_tc04d_each_unreadable_depends_on_value_is_named(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """TC-04d (AC-04): `Task two`, `Tasks 1 to` and an empty value, each named on its own line."""
+    """TC-04d (AC-04): `Task two`, `Tasks 1 to` and an empty value, each named on its own line;
+    row 11: a reversed range and an empty part after a comma too."""
     path = _plan(
         tmp_path,
-        [_task("1"), _task("2", "Task two"), _task("3", "Tasks 1 to"), _task("4", "")],
+        [
+            _task("1"),
+            _task("2", "Task two"),
+            _task("3", "Tasks 1 to"),
+            _task("4", ""),
+            _task("5", "Tasks 4 to 1"),
+            _task("6", "Task 1,"),
+        ],
     )
     code, lines = _board(capsys, tmp_path, str(path))
     expected = [
-        f".specs/{_SLUG}/tasks.md:{_line_of(path, '**Depends on**', after=f'### Task {n}')}"
+        f"{_WHERE}:{_line_of(path, '**Depends on**', after=f'### Task {n}')}"
         f": could not measure: task {n}: the Depends on bullet"
-        for n in ("2", "3", "4")
+        for n in ("2", "3", "4", "5", "6")
     ]
     assert code == 2, lines
     assert _progress(lines) == []
@@ -304,21 +381,19 @@ def test_tc04_a_file_that_cannot_be_read_as_a_plan_gives_no_progress_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """AC-04: an absent file, a plan with no `## Task List`, a level-3 heading that is no task,
-    and a task named twice: each is could not measure, with no Progress line."""
+    a task named twice and (row 11) a Task List with no task: each is could not measure, with
+    no Progress line."""
     _plan(tmp_path, ["### Notes\n\nprose\n", _task("1")], slug="notes")
     _plan(tmp_path, [_task("1"), _task("1")], slug="twice")
-    listless = tmp_path / ".specs" / "listless"
-    listless.mkdir()
-    (listless / "tasks.md").write_text(
-        "# Tasks\n\n## Tasks\n\n" + _task("1"), encoding="utf-8"
-    )
-    for slug in ("absent", "notes", "twice", "listless"):
+    _plan(tmp_path, [], slug="empty")
+    _write(tmp_path, "listless", "# Tasks\n\n## Tasks\n\n" + _task("1"))
+    for slug in ("absent", "notes", "twice", "listless", "empty"):
         named = f".specs/{slug}/tasks.md"
         code, lines = _board(capsys, tmp_path, named)
         assert code == 2, (named, lines)
         assert _progress(lines) == [], (named, lines)
         assert lines and all(line.startswith(named) for line in lines), (named, lines)
-        assert all("could not measure" in line for line in lines), (named, lines)
+        assert lines == _refusals(lines), (named, lines)
 
 
 # --- AC-02, the grammar: every dependency form a plan uses ------------------------------------
@@ -335,7 +410,28 @@ def test_tc04_a_file_that_cannot_be_read_as_a_plan_gives_no_progress_line(
         ("Task 2 (a note, with a comma)", None, "by 2"),
         ("None — first", None, None),
         ("Task 2", "### T2: Title 2", "by 2"),
+        ("T2", "### Task T2: Title 2", "by 2"),
         ("none (build: any case)", None, None),
+        ("Task 2, T2, 2", None, "by 2"),
+        ("Task 3, and T2", None, "by 3, 2"),
+        ("Task 2, Task 3 (after Task 2)", None, "by 2, 3"),
+        ("Tasks 1 to 3 (T2 first, then T1 and T3)", None, "by 1, 2, 3"),
+    ],
+    ids=[
+        "T2",
+        "2",
+        "Tasks 2, 3",
+        "Tasks 1 and 3",
+        "Tasks 1 to 4",
+        "a note",
+        "None and a dash note",
+        "a T-heading",
+        "a Task T-heading names the same task",
+        "none in any case",
+        "row 11: one task named three ways counts once",
+        "row 5: a part that opens with and",
+        "row 4: a note that names a task the field names",
+        "row 4: a note that names tasks of the field's range",
     ],
 )
 def test_tc11_each_dependency_form_resolves_to_the_tasks_it_names(
@@ -351,7 +447,7 @@ def test_tc11_each_dependency_form_resolves_to_the_tasks_it_names(
     ]
     _plan(tmp_path, [*blocks, _task("5", form)])
     code, lines = _board(capsys, tmp_path, f".specs/{_SLUG}")
-    parts = _parsed(lines, f".specs/{_SLUG}/tasks.md")
+    parts = _parsed(lines)
     assert code == 0, (form, lines)
     assert not [line for line in lines if "broken graph" in line], (form, lines)
     assert parts["blocked"] == ({} if blocked_by is None else {"5": blocked_by}), (
@@ -372,20 +468,41 @@ def test_tc11_each_dependency_form_resolves_to_the_tasks_it_names(
             "T1; the owner's word (build: a semicolon separates)",
             "waits for: the owner's word (build: a semicolon separates)",
         ),
-        ("Task 3, and the owner's word", "by 3; waits for: and the owner's word"),
+        ("Task 3, and the owner's word", "by 3; waits for: the owner's word"),
         (
             "Task 3, the owner's word\n  > Changed after approval: CH-01, was Task two",
             "by 3; waits for: the owner's word",
         ),
+        (
+            "Task 3, the owner's word\n> Changed after approval: CH-01, was Task two",
+            "by 3; waits for: the owner's word",
+        ),
         ("Task 1,\n  the owner's word", "waits for: the owner's word"),
+        ("None / Task 3", "waits for: None / Task 3"),
+        ("None until Task 3 is merged", "waits for: None until Task 3 is merged"),
+        ("None; the owner's word", "waits for: the owner's word"),
+        ("None (for now) and Task 3", "waits for: None (for now) and Task 3"),
+        ("Nonesuch review", "waits for: Nonesuch review"),
+        ("None-blocking review", "waits for: None-blocking review"),
+        ("task 1", "waits for: task 1"),
+        ("the owner's word), Task 3", "by 3; waits for: the owner's word)"),
     ],
     ids=[
         "TC-12 a reference and a wait",
         "TC-12 a wait alone",
         "build: a semicolon separates",
-        "a wait that opens with and",
+        "row 5: and is dropped from a wait",
         "build: a quoted CH line is no part of the value",
+        "a quote at the margin ends the value",
         "a wrapped line is",
+        "row 2: the template's None / Task N, filled in",
+        "row 2: None and a sentence that names a task",
+        "row 2: None, then a wait",
+        "row 2: a note in parentheses that does not end the value",
+        "row 11: a word that starts with None",
+        "a hyphen with no space after None",
+        "a lower-case task is a wait",
+        "row 11: an unbalanced parenthesis splits as written",
     ],
 )
 def test_tc12_an_outside_wait_keeps_a_task_blocked_and_is_printed(
@@ -393,13 +510,315 @@ def test_tc12_an_outside_wait_keeps_a_task_blocked_and_is_printed(
 ) -> None:
     """TC-12 (AC-02): Task 1 closed, Task 3 open; task 2's Depends on holds an outside wait.
     An indented line under the bullet continues its value, unless it is a quote, as a
-    `> Changed after approval` note under a field is."""
+    `> Changed after approval` note under a field is. Row 2: after `None`, only a note in
+    parentheses, after a dash or after a period; anything else is read as parts, so a task it
+    names keeps the task blocked rather than ready."""
     _plan(tmp_path, [_task("1", status=_CLOSED), _task("2", form), _task("3")])
-    code, lines = _board(capsys, tmp_path, f".specs/{_SLUG}/tasks.md")
-    parts = _parsed(lines, f".specs/{_SLUG}/tasks.md")
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    parts = _parsed(lines)
     assert code == 0, (form, lines)
     assert parts["blocked"] == {"2": blocked}, (form, lines)
     assert parts["ready"] == {"3"}, (form, lines)
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "None (Task 3 is another plan's)",
+        "None — Task 3 may land first",
+        "None - first",
+        "None. One builder writes T2 and T3 together; T3's tests are written first",
+        "None.",
+        "N/A",
+        "n/a (the first task)",
+        "-",
+    ],
+    ids=[
+        "a note in parentheses, holding a task",
+        "a note after a dash",
+        "a note after a spaced hyphen",
+        "a note after a period",
+        "a period alone",
+        "row 13: N/A",
+        "row 13: n/a with a note",
+        "row 13: a hyphen alone",
+    ],
+)
+def test_row2_none_with_a_note_names_no_task(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """Row 2, row 13: None, N/A or `-`, with at most a note in parentheses, after a dash or
+    after a period, names no task, whatever the note says (the real plans write `None (...)`
+    notes that name tasks of other plans): task 2 is ready while task 3 is open."""
+    _plan(tmp_path, [_task("1", status=_CLOSED), _task("2", form), _task("3")])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, (form, lines)
+    assert _parsed(lines)["ready"] == {"2", "3"}, (form, lines)
+
+
+def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 2: the kit's own template, every placeholder filled and Task 2's `None / Task {N}`
+    given its N only, as an adopter who keeps the line would: task 2 is never ready."""
+    text = _TEMPLATE.read_text(encoding="utf-8").replace("Task {N}", "Task 1")
+    _write(tmp_path, _SLUG, re.sub(r"\{[^{}\n]*\}", "filled", text))
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, lines
+    assert _parsed(lines)["ready"] == {"1"}
+    assert _parsed(lines)["blocked"] == {"2": "waits for: None / Task 1"}
+
+
+# --- the rows of the patch review: what the board must refuse ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("depends", "line_text"),
+    [
+        ("Task 1\n  - Task 3", "  - Task 3"),
+        ("Task 1\n\n  - Task 3", "  - Task 3"),
+        ("Task 1\n  1. Task 3", "  1. Task 3"),
+        ("Task 1\n\n  and Task 3 as well", "  and Task 3 as well"),
+        ("Task 1\n  ```\n  Task 3\n  ```", "  ```"),
+        ("Task 1\nand Task 3", "and Task 3"),
+        ("Task 1,\nthe owner's word", "the owner's word"),
+        ("Task 1 (and Task 3)", "Task 1 (and Task 3)"),
+        ("Task 1 (T3 first)", "Task 1 (T3 first)"),
+        ("Tasks 1 to 1001", "Tasks 1 to 1001"),
+        ("None yet, Task 3 later", "None yet"),
+        ("Task 1 (landed) and 3 (soon)", "Task 1 (landed)"),
+        ('Task 1 (Task 3 when Q-01 is "no" or still open)', "Task 1 (Task 3 when"),
+        ("Task 1 (and through it T3), Task 4 (T1 first)", "Task 1 (and through it"),
+        ("Task 1, Task 3 (once T1 to T3 are merged)", "Task 1, Task 3 (once"),
+    ],
+    ids=[
+        "row 1: a list nested under Depends on",
+        "row 1: a nested list after a blank line",
+        "row 1: a numbered nested list",
+        "row 1: an indented paragraph after a blank line",
+        "row 1: a code block under Depends on",
+        "row 4: an unindented line under Depends on",
+        "row 4: an unindented line after a comma",
+        "row 4: a note that names a task",
+        "row 4: a note that names a T-task",
+        "row 12: a range of more than 1000 tasks",
+        "row 2: None, then a task reference that does not read",
+        "row 4: a note in the middle hides a task",
+        "row 4: a note names a task, a condition, and no part names it",
+        "row 4: a note names a task no part names, beside one that does",
+        "row 4: a range in a note names every task in it",
+    ],
+)
+def test_rows_1_4_12_a_dependency_the_board_might_drop_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], depends: str, line_text: str
+) -> None:
+    """Rows 1, 4 and 12: task 1 closed, task 3 open; task 2's Depends on names task 1 where the
+    board reads it and task 3 where it might not (a nested list, a lazy line, a note), or a
+    range too long to print. Each is refused at the line that holds it, with no Progress line,
+    so task 2 is never shown ready while task 3 is open."""
+    path = _plan(
+        tmp_path, [_task("1", status=_CLOSED), _task("2", depends), _task("3")]
+    )
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    number = _line_of(path, line_text, after="### Task 2")
+    assert code == 2, lines
+    assert _progress(lines) == []
+    assert len(lines) == 1 and lines == _refusals(lines), lines
+    assert lines[0].startswith(f"{_WHERE}:{number}: could not measure: task 2"), lines
+    assert "Depends on" in lines[0], lines
+
+
+def test_row12_a_range_of_1000_tasks_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 12's boundary: `Tasks 1 to 1000` is read, and names 998 tasks the plan lacks."""
+    _plan(tmp_path, [_task("1", status=_CLOSED), _task("2", "Tasks 1 to 1000")])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    broken = [line for line in lines if "broken graph" in line]
+    assert code == 1, lines[-2:]
+    assert len(broken) == 2  # 3 to 1000 missing; 2 depends on itself
+    assert broken[0].endswith(
+        "task 2 depends on "
+        + ", ".join(str(n) for n in range(3, 1001))
+        + ", which this plan does not have"
+    )
+
+
+def test_row4_an_unindented_line_under_status_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 4: a line at the margin straight under a Status bullet continues it in Markdown, so
+    the board cannot tell what the Status says."""
+    path = _plan(tmp_path, [_task("1", status=f"{_CLOSED}\nreopened: [ ] Not started")])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    number = _line_of(path, "reopened")
+    assert code == 2, lines
+    assert lines == [line for line in lines if line.startswith(f"{_WHERE}:{number}: ")]
+    assert "Status" in lines[0]
+
+
+def test_row1_a_list_nested_under_status_is_read_past(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 1's limit: a Status is read from its first characters, so the evidence notes a plan
+    nests under a closed Status (as real plans do) are read past, and so is a quote."""
+    status = (
+        f"{_CLOSED} 2026-12-15T10:00Z\n  - the gates were green\n  - the commit is "
+        "abc1234\n  > Changed after approval: CH-02"
+    )
+    _plan(tmp_path, [_task("1", status=status), _task("2", "Task 1")])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, lines
+    assert _parsed(lines)["closed"] == {"1"}
+    assert _parsed(lines)["ready"] == {"2"}
+
+
+def test_row3_a_task_outside_the_task_list_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 3: tasks 1 and 2 under `## Task List`, tasks 3 and 4 open under a later
+    `## Follow-up tasks`, and a level-4 task heading inside task 1: each heading the board would
+    not count is named, and there is no `1 of 2 closed`. Task 2's Status has no box, and the
+    lines come top-down, as the file reads."""
+    sub = "#### Task 5: a task inside a task\n\nprose\n"
+    tail = "\n## Follow-up tasks\n\n" + _task("3", "Task 2") + _task("4", "Task 3")
+    path = _plan(
+        tmp_path,
+        [_task("1", status=_CLOSED) + sub, _task("2", "Task 1", status="done")],
+        tail=tail,
+    )
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 2, lines
+    assert _progress(lines) == []
+    assert [line.split(": could not measure:")[0] for line in lines] == [
+        f"{_WHERE}:{_line_of(path, text)}"
+        for text in ("#### Task 5", "**Status**: done", "### Task 3", "### Task 4")
+    ]
+
+
+def test_row3_a_task_heading_in_a_code_block_is_an_example(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 3's limit and row 11: a task heading and field bullets inside a code block, under the
+    Task List or below it, are an example: not a task, not a field."""
+    example = (
+        "```markdown\n### Task 9: an example\n\n- **Depends on**: Task 8\n"
+        "- **Status**: [x] Done\n```\n"
+    )
+    inside = _task("2", "Task 1") + example
+    _plan(tmp_path, [_task("1", status=_CLOSED), inside], tail="\n" + example)
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, lines
+    assert _parsed(lines) == {
+        "count": "1 of 2 closed",
+        "closed": {"1"},
+        "ready": {"2"},
+        "blocked": {},
+    }
+
+
+def test_row12_a_task_inside_an_html_comment_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 12: a task commented out across lines is not counted as a task, nor dropped
+    silently: its heading is named. A one-line comment (the template's own) is read past."""
+    path = _plan(
+        tmp_path,
+        [_task("1", status=_CLOSED), "<!--\n" + _task("2") + "-->\n", _task("3")],
+    )
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 2, lines
+    assert _progress(lines) == []
+    assert lines[0].startswith(f"{_WHERE}:{_line_of(path, '### Task 2')}: "), lines
+
+
+def test_row12_a_comment_mark_in_inline_code_opens_no_comment(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 12's limit: `<!--` written as inline code is text, so the tasks below it are read."""
+    prose = "A note on the plan: `<!--` opens a comment in Markdown.\n"
+    _plan(tmp_path, [prose, _task("1", status=_CLOSED), _task("2", "Task 1")])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, lines
+    assert _parsed(lines)["ready"] == {"2"}
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        "absent",
+        "not UTF-8",
+        "a code block never closed",
+        "two Task Lists",
+        "no Task List",
+        "an empty Task List",
+        "a heading that is no task",
+        "a task named twice",
+        "a task outside the Task List",
+        "a task in a comment",
+        "no Status",
+        "no Depends on",
+        "two Depends on bullets",
+        "a Status with no box",
+        "an empty Depends on",
+        "an empty part",
+        "a reference with words after it",
+        "a reversed range",
+        "a range too long",
+        "a note naming a task",
+        "a nested list",
+        "an unindented line",
+        "a code block under Depends on",
+    ],
+)
+def test_row13_every_refusal_says_how_to_fix_the_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], build: str
+) -> None:
+    """Row 13: whatever the board cannot read, each line names the file and says what to change,
+    and no Progress line is printed."""
+    good = _task("1", status=_CLOSED)
+    texts = {
+        "two Task Lists": f"## Task List\n\n{good}\n## Task List\n\n{_task('2')}",
+        "no Task List": f"## Tasks\n\n{good}",
+        "an empty Task List": "## Task List\n\nNothing yet.\n",
+        "a heading that is no task": f"## Task List\n\n### Notes\n\n{good}",
+        "a task named twice": f"## Task List\n\n{good}{good}",
+        "a task outside the Task List": f"## Task List\n\n{good}\n## Later\n\n{_task('2')}",
+        "a task in a comment": f"## Task List\n\n{good}<!--\n{_task('2')}-->\n",
+        "a code block never closed": f"## Task List\n\n{good}```\n",
+    }
+    depends = {
+        "no Depends on": None,
+        "an empty Depends on": "",
+        "an empty part": "Task 1,",
+        "a reference with words after it": "Task 1 landed",
+        "a reversed range": "Tasks 2 to 1",
+        "a range too long": "Tasks 1 to 5000",
+        "a note naming a task": "Task 1 (and Task 3)",
+        "a nested list": "Task 1\n  - Task 3",
+        "an unindented line": "Task 1\nand Task 3",
+        "a code block under Depends on": "Task 1\n  ```\n  Task 3\n  ```",
+    }
+    statuses = {
+        "no Status": None,
+        "two Depends on bullets": f"{_OPEN}\n- **Depends on**: Task 1",
+        "a Status with no box": "Done",
+    }
+    if build == "absent":
+        pass
+    elif build == "not UTF-8":
+        _write(tmp_path, _SLUG, "x").write_bytes(b"## Task List\n\n\xff\n")
+    elif build in texts:
+        _write(tmp_path, _SLUG, texts[build])
+    else:
+        second = _task("2", depends.get(build, "None"), statuses.get(build, _OPEN))
+        _plan(tmp_path, [good, second, _task("3")])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 2, (build, lines)
+    assert _progress(lines) == [], (build, lines)
+    assert lines and lines == _refusals(lines), (build, lines)
+    assert all(line.startswith(_WHERE) for line in lines), (build, lines)
+    assert all(re.search(r"; to fix, \S", line) for line in lines), (build, lines)
 
 
 # --- AC-05, NFR-01: several plans at once, and nothing written -------------------------------
@@ -421,7 +840,8 @@ def test_tc05_one_line_per_file_and_one_total(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """TC-05 (AC-05, NFR-03): a relative path reads against the project root, not the working
-    directory (set as process state to another folder), and a folder means its tasks.md."""
+    directory (set as process state to another folder), and a folder means its tasks.md. Row 6:
+    the project has no hand-off folder, so each plan with an open task says no stale check ran."""
     root = tmp_path / "project"
     named = _three_plans(root)
     elsewhere = tmp_path / "elsewhere"
@@ -437,8 +857,32 @@ def test_tc05_one_line_per_file_and_one_total(
         "0 of 3 closed",
         "3 of 3 closed",
     ]
-    assert len(lines) == 4, lines
+    assert [line for line in lines if line.startswith("note: ")] == [
+        f"note: .specs/{slug}/tasks.md: {_NO_FOLDER}" for slug in ("one", "two")
+    ]
+    assert len(lines) == 6, lines
     assert lines[-1] == "Progress: 4 of 8 plan tasks closed; ETA unknown"
+
+
+def test_row11_row12_a_plan_named_twice_or_through_a_link_counts_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Rows 11 and 12: one plan named as its folder, as its file, by its full path and through a
+    linked folder gives one line and is counted once."""
+    path = _plan(tmp_path, [_task("1", status=_CLOSED), _task("2")])
+    named = [f".specs/{_SLUG}", _WHERE, str(path)]
+    try:
+        (tmp_path / ".specs" / "link").symlink_to(path.parent, target_is_directory=True)
+        named.append(".specs/link")
+    except OSError as error:
+        pytest.skip(
+            f"no folder links here ({type(error).__name__}): counted, never a pass"
+        )
+    code, lines = _board(capsys, tmp_path, *named)
+    assert code == 0, lines
+    assert _parsed(lines)["count"] == "1 of 2 closed"
+    assert not [line for line in lines if line.startswith(".specs/link")], lines
+    assert lines[-1] == "Progress: 1 of 2 plan tasks closed; ETA unknown"
 
 
 def _snapshot(root: Path) -> dict[str, tuple[str, int]]:
@@ -480,59 +924,159 @@ def test_tc09_could_not_read_wins_over_a_broken_graph(
     assert code == 2, lines
     assert _progress(lines) == []
     assert any("broken graph" in line for line in lines), lines
-    assert any("could not measure" in line for line in lines), lines
+    assert _refusals(lines), lines
 
 
 # --- AC-06: a Status that may be stale --------------------------------------------------------
 
 
-def _aged(path: Path, seconds: float) -> None:
-    os.utime(path, (seconds, seconds))
-
-
 @pytest.mark.parametrize(
-    ("note", "offset", "statuses", "stale"),
+    ("notes", "statuses", "stale"),
     [
-        (f"2026-12-15-{_SLUG}.md", _HOUR, (_CLOSED, _OPEN), True),
-        (f"2026-12-15-{_SLUG}--two.md", _HOUR, (_CLOSED, _OPEN), True),
-        (f"2026-12-15-{_SLUG}-two.md", _HOUR, (_CLOSED, _OPEN), False),
-        (f"2026-12-15-{_SLUG}.md", -_HOUR, (_CLOSED, _OPEN), False),
-        (f"2026-12-15-{_SLUG}.md", _HOUR, (_CLOSED, _CLOSED), False),
-        (f"2026-13-15-{_SLUG}.md", _HOUR, (_CLOSED, _OPEN), False),
+        ({f"2026-12-15-{_SLUG}.md": _HOUR}, (_CLOSED, _OPEN), 0),
+        ({f"2026-12-15-{_SLUG}--two.md": _HOUR}, (_CLOSED, _OPEN), 0),
+        ({f"2026-12-15-{_SLUG}-two.md": _HOUR}, (_CLOSED, _OPEN), None),
+        ({f"2026-12-15-{_SLUG}.md": -_HOUR}, (_CLOSED, _OPEN), None),
+        ({f"2026-12-15-{_SLUG}.md": _HOUR}, (_CLOSED, _CLOSED), None),
+        ({f"2026-13-15-{_SLUG}.md": _HOUR}, (_CLOSED, _OPEN), None),
+        ({f"2026-12-15-{_SLUG}.md": 0}, (_CLOSED, _OPEN), None),
+        ({f"2026-12-15-{_SLUG}--thirteenchars.md": _HOUR}, (_CLOSED, _OPEN), None),
+        ({f"2026-12-15-{_SLUG}--Two.md": _HOUR}, (_CLOSED, _OPEN), None),
+        (
+            {
+                f"2026-12-14-{_SLUG}.md": -_HOUR,
+                f"2026-12-15-{_SLUG}--a.md": 2 * _HOUR,
+                f"2026-12-15-{_SLUG}--b.md": _HOUR,
+            },
+            (_CLOSED, _OPEN),
+            1,
+        ),
+    ],
+    ids=[
+        "a note of the slug",
+        "a second note of the slug's day",
+        "another slug",
+        "an older note",
+        "no open task",
+        "no calendar date",
+        "row 11: a note written in the same second",
+        "row 11: a part of 13 characters",
+        "row 11: a part in capitals",
+        "row 11: the newest of three names it",
     ],
 )
 def test_tc06_a_newer_handoff_of_the_slug_is_a_note_and_never_a_finding(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    note: str,
-    offset: int,
+    notes: dict[str, int],
     statuses: tuple[str, str],
-    stale: bool,
+    stale: int | None,
 ) -> None:
     """TC-06 (AC-06, NFR-04): a note of the slug newer than the file, with open tasks, prints one
-    `may be stale` line naming the note and the file's time; another slug's note (`-two`), an
-    older note, a plan with no open task and a name with no calendar date print none. The exit
-    code is 0 either way."""
+    `may be stale` line naming the newest such note and the file's time; another slug's note
+    (`-two`), an older note, a note of the same second, a plan with no open task and a name the
+    hand-off rule does not allow print none. The exit code is 0 either way."""
     path = _plan(
         tmp_path, [_task("1", status=statuses[0]), _task("2", status=statuses[1])]
     )
     folder = tmp_path / ".ai" / "handoffs"
     folder.mkdir(parents=True)
-    (folder / note).write_text("note\n", encoding="utf-8")
     changed = 1_800_000_000
     _aged(path, changed)
-    _aged(folder / note, changed + offset)
+    for name, offset in notes.items():
+        (folder / name).write_text("note\n", encoding="utf-8")
+        _aged(folder / name, changed + offset)
     code, lines = _board(capsys, tmp_path, str(path))
-    notes = [line for line in lines if "may be stale" in line]
+    found = [line for line in lines if line.startswith("note: ")]
+    named = None if stale is None else list(notes)[stale]
     assert code == 0, lines
-    assert notes == (
+    assert found == (
         [
-            f"note: .specs/{_SLUG}/tasks.md may be stale: .ai/handoffs/{note} was written "
+            f"note: {_WHERE} may be stale: .ai/handoffs/{named} was written "
             f"after the file's last change at {_utc(changed)}"
         ]
-        if stale
+        if named
         else []
-    ), (note, lines)
+    ), (notes, lines)
+
+
+def _main_and_worktree(root: Path) -> tuple[Path, Path, float]:
+    """A main checkout whose `.specs/` holds the plan and whose hand-off of the plan's slug is
+    newer than it, and a worktree beside it with no plan and no hand-off folder."""
+    main_root = root / "main"
+    path = _plan(main_root, [_task("1", status=_CLOSED), _task("2")])
+    folder = main_root / ".ai" / "handoffs"
+    folder.mkdir(parents=True)
+    note = folder / f"2026-12-15-{_SLUG}.md"
+    note.write_text("note\n", encoding="utf-8")
+    changed = 1_800_000_000
+    _aged(path, changed)
+    _aged(note, changed + _HOUR)
+    worktree = root / "worktree"
+    (worktree / ".ai").mkdir(parents=True)
+    return path, worktree, changed
+
+
+def test_row6_a_plan_outside_the_project_reads_its_own_projects_handoffs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 6: run from a worktree on the main checkout's plan, the board names the plan from its
+    `.specs/` folder (two plans no longer both print as `tasks.md`) and reads the hand-offs of
+    the project that holds it."""
+    path, worktree, changed = _main_and_worktree(tmp_path)
+    other = _plan(tmp_path / "main", [_task("1")], slug="beta")
+    code, lines = _board(capsys, worktree, str(path), str(other))
+    assert code == 0, lines
+    assert _parsed(lines)["closed"] == {"1"}
+    assert _parsed(lines, ".specs/beta/tasks.md")["ready"] == {"1"}
+    assert [line for line in lines if line.startswith("note: ")] == [
+        f"note: {_WHERE} may be stale: .ai/handoffs/2026-12-15-{_SLUG}.md was written "
+        f"after the file's last change at {_utc(changed)}"
+    ]
+
+
+def test_row6_a_plan_in_no_spec_folder_is_named_in_full_and_says_no_stale_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 6: a plan outside the project and outside any `.specs/` folder is named by its full
+    path, and the board says it read no hand-offs for it."""
+    project = tmp_path / "project"
+    project.mkdir()
+    loose = tmp_path / "loose"
+    loose.mkdir()
+    path = loose / "tasks.md"
+    path.write_text(f"## Task List\n\n{_task('1')}", encoding="utf-8")
+    code, lines = _board(capsys, project, str(path))
+    where = Path(os.path.abspath(path)).as_posix()
+    assert code == 0, lines
+    assert _parsed(lines, where)["ready"] == {"1"}
+    assert f"note: {where}: no stale check, it sits in no .specs/ folder" in lines
+
+
+def test_row6_a_handoff_folder_that_cannot_be_listed_is_said(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 6 and row 11: a hand-off folder the board cannot list gives a note per plan with an
+    open task, not silence; the exit code is unchanged."""
+    _plan(tmp_path, [_task("1")])
+    folder = tmp_path / ".ai" / "handoffs"
+    folder.mkdir(parents=True)
+    folder.chmod(0)
+    try:
+        try:
+            os.listdir(folder)
+        except PermissionError:
+            pass
+        else:
+            pytest.skip("this user can list a folder of mode 0: counted, never a pass")
+        code, lines = _board(capsys, tmp_path, _WHERE)
+    finally:
+        folder.chmod(0o755)
+    assert code == 0, lines
+    assert [line for line in lines if line.startswith("note: ")] == [
+        f"note: {_WHERE}: no stale check, .ai/handoffs/ could not be listed "
+        "(PermissionError)"
+    ]
 
 
 # --- AC-07: an estimate only from measured times ----------------------------------------------
@@ -543,19 +1087,51 @@ def test_tc06_a_newer_handoff_of_the_slug_is_a_note_and_never_a_finding(
     [
         (
             ("2026-12-15T10:00Z", "2026-12-15T11:00Z"),
-            "Progress: 2 of 5 plan tasks closed; about 3 h left (measured over 2 closed tasks)",
+            (
+                "about 3 h left (measured over 2 closed tasks)",
+                "median gap 1 h times 3 open tasks",
+            ),
+        ),
+        (("2026-12-15T10:00Z", None), ("ETA unknown",)),
+        (("2026-12-15T10:00Z", "2026-12-15T10:00Z"), ("ETA unknown",)),
+        (("2026-12-15T10:00", "2026-12-15T11:00"), ("ETA unknown",)),
+        (
+            ("2026-12-15T10:00Z", "2026-12-15T10:01Z"),
+            (
+                "about 0.1 h left (measured over 2 closed tasks)",
+                "median gap 1 min times 3 open tasks",
+            ),
         ),
         (
-            ("2026-12-15T10:00Z", None),
-            "Progress: 2 of 5 plan tasks closed; ETA unknown",
+            ("2026-12-15T10:00:00Z", "2026-12-15T10:00:30Z"),
+            (
+                "about 0.1 h left (measured over 2 closed tasks)",
+                "median gap 30 s times 3 open tasks",
+            ),
         ),
         (
-            ("2026-12-15T10:00Z", "2026-12-15T10:00Z"),
-            "Progress: 2 of 5 plan tasks closed; ETA unknown",
+            ("2026-12-15T10:00Z", "2026-12-15T10:30Z"),
+            (
+                "about 1.5 h left (measured over 2 closed tasks)",
+                "median gap 30 min times 3 open tasks",
+            ),
         ),
         (
-            ("2026-12-15T10:00", "2026-12-15T11:00"),
-            "Progress: 2 of 5 plan tasks closed; ETA unknown",
+            (
+                "2026-12-15T10:00Z",
+                "started 2026-12-15T10:30Z, closed 2026-12-15T11:00Z",
+            ),
+            (
+                "about 3 h left (measured over 2 closed tasks)",
+                "median gap 1 h times 3 open tasks",
+            ),
+        ),
+        (
+            ("2026-12-01T10:00Z", "2026-12-15T10:00Z"),
+            (
+                "about 1008 h left (measured over 2 closed tasks)",
+                "median gap 336 h times 3 open tasks",
+            ),
         ),
     ],
     ids=[
@@ -563,16 +1139,23 @@ def test_tc06_a_newer_handoff_of_the_slug_is_a_note_and_never_a_finding(
         "TC-07b one stamp",
         "build: one batch",
         "build: no Z, no UTC",
+        "row 7: never 0 h while a task is open",
+        "row 11: a stamp with seconds",
+        "row 11: a fraction of an hour",
+        "row 7: the last stamp of a Status",
+        "row 7: idle days are named in the basis",
     ],
 )
 def test_tc07_an_estimate_only_from_two_or_more_measured_closing_times(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     stamps: tuple[str | None, str | None],
-    expected: str,
+    expected: tuple[str, ...],
 ) -> None:
-    """TC-07a, TC-07b (AC-07, NFR-03): the median gap between closing times times the open tasks.
-    Two closes at one time measure no gap (a batch close), and a time with no `Z` is no UTC stamp."""
+    """TC-07a, TC-07b (AC-07, NFR-03): the median gap between closing times times the open
+    tasks, the Progress line exactly as NFR-03 writes it, and (row 7) a line of its own after it
+    that names both. Two closes at one time measure no gap (a batch close), a time with no `Z`
+    is no UTC stamp, and a Status with two stamps closed at its last."""
     closed = [
         _task(str(n), status=f"{_CLOSED} {stamp or ''}".strip())
         for n, stamp in enumerate(stamps, 1)
@@ -580,25 +1163,111 @@ def test_tc07_an_estimate_only_from_two_or_more_measured_closing_times(
     _plan(tmp_path, [*closed, _task("3"), _task("4"), _task("5")])
     code, lines = _board(capsys, tmp_path, f".specs/{_SLUG}")
     assert code == 0, lines
-    assert _progress(lines) == [expected]
+    assert _from_progress(lines) == _estimate_lines("2 of 5", expected)
 
 
-def test_tc07_the_median_gap_ignores_a_long_pause(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("times", "open_tasks", "expected"),
+    [
+        (
+            (
+                "2026-12-14T08:00Z",
+                "2026-12-14T09:00Z",
+                "2026-12-14T10:00Z",
+                "2026-12-15T01:00Z",
+            ),
+            2,
+            (
+                "about 2 h left (measured over 4 closed tasks)",
+                "median gap 1 h times 2 open tasks",
+            ),
+        ),
+        (
+            (
+                "2026-12-15T10:00Z",
+                "2026-12-15T13:00Z",
+                "2026-12-15T11:00Z",
+                "2026-12-15T12:00Z",
+            ),
+            1,
+            (
+                "about 1 h left (measured over 4 closed tasks)",
+                "median gap 1 h times 1 open tasks",
+            ),
+        ),
+        (
+            ("2026-12-15T10:00Z", "2026-12-15T10:00Z", "2026-12-15T11:00Z"),
+            1,
+            (
+                "about 1 h left (measured over 3 closed tasks)",
+                "median gap 1 h times 1 open tasks",
+            ),
+        ),
+        (
+            ("2026-12-15T10:00Z", "2026-12-15T11:00Z"),
+            0,
+            (
+                "about 0 h left (measured over 2 closed tasks)",
+                "median gap 1 h times 0 open tasks",
+            ),
+        ),
+    ],
+    ids=[
+        "AC-07: the median ignores a long pause",
+        "row 11: stamps out of the plan's order",
+        "row 11: k counts every stamp, a batch too",
+        "row 7: nothing open, nothing left",
+    ],
+)
+def test_tc07_the_median_gap_over_the_closing_times_in_time_order(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    times: tuple[str, ...],
+    open_tasks: int,
+    expected: tuple[str, ...],
 ) -> None:
-    """AC-07: gaps of 1 h, 1 h and 15 h (a night between); the median, 1 h, times 2 open tasks."""
-    times = (
-        "2026-12-14T08:00Z",
-        "2026-12-14T09:00Z",
-        "2026-12-14T10:00Z",
-        "2026-12-15T01:00Z",
-    )
+    """AC-07: the gaps are taken between closing times sorted in time, not in the plan's order;
+    a zero gap is left out of the median but its tasks are counted."""
     closed = [_task(str(n), status=f"{_CLOSED} {t}") for n, t in enumerate(times, 1)]
-    _plan(tmp_path, [*closed, _task("5"), _task("6")])
+    opened = [_task(str(n)) for n in range(len(times) + 1, len(times) + 1 + open_tasks)]
+    _plan(tmp_path, [*closed, *opened])
     code, lines = _board(capsys, tmp_path, f".specs/{_SLUG}")
     assert code == 0, lines
-    assert _progress(lines) == [
-        "Progress: 4 of 6 plan tasks closed; about 2 h left (measured over 4 closed tasks)"
+    total = len(times) + open_tasks
+    assert _from_progress(lines) == _estimate_lines(
+        f"{len(times)} of {total}", expected
+    )
+
+
+def test_row11_the_estimate_counts_every_open_task_of_every_plan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 11: the stamps of all plans and every open task, ready or blocked, of all plans:
+    plan one closes at 10:00 and 11:00 and has a blocked task; plan two closes at 12:00 and has
+    a ready and a blocked task."""
+    _plan(
+        tmp_path,
+        [
+            _task("1", status=f"{_CLOSED} 2026-12-15T10:00Z"),
+            _task("2", status=f"{_CLOSED} 2026-12-15T11:00Z"),
+            _task("3", "the owner's word"),
+        ],
+        slug="one",
+    )
+    _plan(
+        tmp_path,
+        [
+            _task("1", status=f"{_CLOSED} 2026-12-15T12:00Z"),
+            _task("2"),
+            _task("3", "Task 2"),
+        ],
+        slug="two",
+    )
+    code, lines = _board(capsys, tmp_path, ".specs/one", ".specs/two")
+    assert code == 0, lines
+    assert lines[-2:] == [
+        "Progress: 3 of 6 plan tasks closed; about 3 h left (measured over 3 closed tasks)",
+        "estimate basis: median gap 1 h times 3 open tasks",
     ]
 
 
@@ -614,12 +1283,44 @@ def test_tc10_the_kit_template_with_its_placeholders_filled_reads(
     text = _swap(
         text, r"- \*\*Depends on\*\*: None / Task \{N\}", "- **Depends on**: Task 1"
     )
-    folder = tmp_path / ".specs" / _SLUG
-    folder.mkdir(parents=True)
-    (folder / "tasks.md").write_text(
-        re.sub(r"\{[^{}\n]*\}", "filled", text), encoding="utf-8"
-    )
+    _write(tmp_path, _SLUG, re.sub(r"\{[^{}\n]*\}", "filled", text))
     code, lines = _board(capsys, tmp_path, f".specs/{_SLUG}")
     assert code == 0, lines
-    assert _parsed(lines, f".specs/{_SLUG}/tasks.md")["blocked"] == {"2": "by 1"}
+    assert _parsed(lines)["blocked"] == {"2": "by 1"}
     assert lines[-1] == "Progress: 0 of 2 plan tasks closed; ETA unknown"
+
+
+def test_row8_the_templates_closing_command_prints_a_stamp_the_board_reads(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Row 8: both copies of the tasks template are one text, and the `date -u` command the
+    template's Status comment names prints a closing time the board's estimate reads."""
+    seeded = _SEEDED_TEMPLATE.read_bytes().replace(b"\r\n", b"\n")
+    assert seeded == _TEMPLATE.read_bytes().replace(b"\r\n", b"\n")
+    named = re.findall(r"`(date -u[^`]*)`", _TEMPLATE.read_text(encoding="utf-8"))
+    assert len(named) == 1, named
+    program = shutil.which("date")
+    if program is None:
+        pytest.skip("no date program here: counted, never a pass")
+    done = subprocess.run(
+        [program, *shlex.split(named[0])[1:]],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    later = done.stdout.strip()
+    earlier = datetime.strptime(later, "%Y-%m-%dT%H:%MZ") - timedelta(hours=1)
+    _plan(
+        tmp_path,
+        [
+            _task("1", status=f"{_CLOSED} {earlier:%Y-%m-%dT%H:%MZ}"),
+            _task("2", status=f"{_CLOSED} {later}"),
+            _task("3"),
+        ],
+    )
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, lines
+    assert lines[-2:] == [
+        "Progress: 2 of 3 plan tasks closed; about 1 h left (measured over 2 closed tasks)",
+        "estimate basis: median gap 1 h times 1 open tasks",
+    ]

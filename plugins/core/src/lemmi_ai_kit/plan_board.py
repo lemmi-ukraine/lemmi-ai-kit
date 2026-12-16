@@ -1,30 +1,41 @@
 """`board`: how far along a plan is, read from its `tasks.md` files and nothing else. Read-only.
 
-A task is a `### Task <id>: <title>` or `### T<n>: <title>` block under `## Task List`, with a
-`Status` bullet that begins `[x]` (closed) or `[ ]` (open) and a `Depends on` bullet that holds
-`None` (any text after it ignored) or this plan's tasks: `Task 2`, `T2`, `2`, `Tasks 1 and 3`,
-`Tasks 1 to 4`, each with an optional note in parentheses, the parts separated by commas or
-semicolons outside parentheses. The board prints a line per file with its closed, ready and
-blocked tasks, and last one total, `Progress: <n> of <N> plan tasks closed`, then `; about <H> h
-left (measured over <k> closed tasks)` or `; ETA unknown`. Three rules hold, because a board that
+A task is a `### Task <id>: <title>` or `### T<n>: <title>` block under `## Task List` (`Task T3`
+names task 3), with a `Status` bullet that begins `[x]` (closed) or `[ ]` (open) and a `Depends
+on` bullet. Depends on holds `None` (or `N/A`, or `-`), with at most a note after it in
+parentheses, after a dash or after a period; or parts separated by commas or semicolons outside
+parentheses, a leading `and` dropped. A part is `None` again, a task of this plan (`Task 2`,
+`T2`, `2`, `Tasks 1 and 3`, `Tasks 1 to 4`, at most 1,000 in a range, a note in parentheses
+after it that names no task the field does not name as a dependency), or, when it does not start
+as a task reference, an outside wait. The board prints a line per file with its closed, ready and
+blocked tasks, then one total, `Progress: <n> of <N> plan tasks closed`, then `; about <H> h left
+(measured over <k> closed tasks)` or `; ETA unknown`, and after an estimate the line it rests on,
+`estimate basis: median gap <G> times <m> open tasks`. Three rules hold, because a board that
 guesses is worse than none:
 
-1. **A file it cannot read gives no figure.** A task with no Status or Depends on bullet, a
-   Status that begins with neither box, an empty Depends on, or a part of one that starts as a
-   task reference (`Task`, `Tasks`, `T<digit>`, a digit) and does not read as one in full: the
-   line names the file, the line and the field, no `Progress:` line is printed, exit 2.
+1. **A file it cannot read gives no figure.** Whatever could hide a task or a dependency is
+   refused: a task with no Status or Depends on bullet, or two of one; a Status that begins with
+   neither box; an empty Depends on, or a part of one that starts as a task reference (`Task`,
+   `Tasks`, `T<digit>`, a digit) and does not read as one in full; a note that names a task the
+   field's own references do not name; a list, a code block or a second paragraph inside the Depends on bullet; a line at the margin
+   that Markdown would join to either bullet; a task heading anywhere but at level 3 under
+   `## Task List`; a heading or a field bullet inside an HTML comment. Each line names the file,
+   the line and how to fix it, no `Progress:` line is printed, exit 2.
 2. **Ready means every dependency is closed.** A dependency that is open or names no task of the
-   plan keeps a task blocked, and so does every other part (an outside wait, "the owner's
-   word"), printed as written. A dependency that names no task, or a cycle, is a broken graph:
-   exit 1. Exit 2 wins over 1.
-3. **An estimate only from measured times.** A closed Status that carries a UTC stamp
-   (`[x] Done 2026-12-15T14:00Z`) gives a closing time. The estimate is the median gap between
-   consecutive closing times, times the open tasks, and needs two or more stamps. A zero gap,
-   tasks closed in one batch, measures no work, so it is left out of the median.
+   plan keeps a task blocked, and so does every outside wait ("the owner's word"), printed as
+   written. A dependency that names no task, or a cycle, is a broken graph: exit 1. Exit 2 wins
+   over 1.
+3. **An estimate only from measured times.** The last UTC stamp in a closed Status
+   (`[x] Done 2026-12-15T14:00Z`) is its closing time. The estimate is the median gap between
+   consecutive closing times, times the open tasks, never under 0.1 h while one is open, and a
+   line of its own names both; it needs two closing times that differ. A zero gap, tasks closed in one
+   batch, measures no work, so it is left out of the median.
 
-A hand-off of the plan's slug, its folder's name, in the project's `.ai/handoffs/` that was
-written after the file's last change prints a `may be stale` note while tasks are open: a note,
-never a finding, so the exit code is unchanged.
+The hand-offs of a plan's slug, its folder's name, are read from the `.ai/handoffs/` of the
+project that holds the plan: the project root when the plan is under it, else the folder that
+holds the plan's `.specs/` folder (a plan of the main checkout read from a worktree). One written
+after the file's last change prints a `may be stale` note while tasks are open, and a note says
+so when no hand-off folder was read: notes, never findings, so the exit code is unchanged.
 """
 
 from __future__ import annotations
@@ -32,19 +43,21 @@ from __future__ import annotations
 import os
 import re
 import statistics
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from itertools import pairwise
 from pathlib import Path
 
 from lemmi_ai_kit import spec_tables
-from lemmi_ai_kit.spec_tables import CouldNotMeasure
+from lemmi_ai_kit.spec_tables import CouldNotMeasure, SourceLine
 
 STATUS = "Status"
 DEPENDS = "Depends on"
 FIELDS = (STATUS, DEPENDS)
+TASK_LIST = "Task List"
 T_HEADING_RE = re.compile(r"T(?P<id>[0-9]+)\s*:\s*(?P<title>.*)")
+T_ID_RE = re.compile(r"T(?P<id>[0-9].*)")  # a heading's `Task T3` names task 3
 # A task reference: `Task 2`, `Tasks 2`, `T2` or `2`, several joined by `and`, or a range
 # `Tasks 1 to 4`; a note in parentheses after it is not part of it.
 _ID = r"T?[0-9]+(?:\.[0-9]+)*[a-z]?"
@@ -53,12 +66,27 @@ LIST_RE = re.compile(rf"{_WORD}{_ID}(?:\s+and\s+{_WORD}{_ID})*")
 RANGE_RE = re.compile(rf"{_WORD}T?(?P<low>[0-9]+)\s+to\s+{_WORD}T?(?P<high>[0-9]+)")
 ID_RE = re.compile(r"(?<![\w.])T?(?P<id>[0-9]+(?:\.[0-9]+)*[a-z]?)")
 REFERENCE_START_RE = re.compile(r"Tasks?\b|T?[0-9]")
-NOTED_RE = re.compile(r"(?P<reference>[^(]*)(?:\(.*\))?")
-NONE_RE = re.compile(r"none\b", re.IGNORECASE)
+MAX_RANGE = 1000  # a longer range is a typo, and printing it would flood the board
+# The tasks a note names: `Task 2`, `Tasks 2 and 3`, `Tasks 1 to 4`, `T2`, `T1 to T3 and T5`.
+# A bare number is no task (`PR 12`, `wave 4`). A note may name only tasks the field's own
+# references name: any other may be a dependency the board would not read.
+_NOTE_RUN = rf"{_ID}(?:\s*(?:,|\band\b|\bto\b)\s*{_ID})*"
+NOTE_TASKS_RE = re.compile(
+    rf"\b[Tt]asks?\s+(?P<word>{_NOTE_RUN})|(?<![\w.])(?P<short>(?=T[0-9]){_NOTE_RUN})"
+)
+NOTE_SEPARATOR_RE = re.compile(r"\s*(,|\band\b|\bto\b)\s*")
+NONE_RE = re.compile(r"none|n/a", re.IGNORECASE)
+# After `None`, a note after a dash (an en or em dash, or a hyphen with a space on each side) or
+# after a period; a note in parentheses is matched apart, as it must close at the end.
+NONE_NOTE_RE = re.compile(r"\s*[\u2013\u2014]\s*\S.*|\s+-\s+\S.*|\.(?:\s+\S.*)?")
+LEADING_AND_RE = re.compile(r"and\s+", re.IGNORECASE)
 SEPARATORS = ",;"
-# An indented line under a bullet continues its value, unless it opens a block of its own: a
-# nested list item, or a quote such as a `> Changed after approval: CH-nn` note.
-CONTINUATION_STOP_RE = re.compile(rf"{spec_tables.LIST_ITEM_RE.pattern}|\s*>")
+QUOTE_RE = re.compile(r"\s*>")
+# A line at the margin that opens a block of its own, so it ends the bullet above it rather than
+# continuing it: a quote, HTML, a table row or a thematic break (a heading and a list item are
+# matched with spec_tables' own patterns).
+MARGIN_BLOCK_RE = re.compile(r"[<>|]|(?:[-*_][ \t]*){3,}$")
+INLINE_CODE_RE = re.compile(r"`[^`]*`")
 STAMP_RE = re.compile(
     r"(?<![0-9])(?P<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?)Z"
 )
@@ -67,6 +95,12 @@ STAMP_RE = re.compile(
 # lowercase letters or digits.
 NOTE_NAME_RE = re.compile(r"(?P<day>[0-9]{4}-[0-9]{2}-[0-9]{2})-(?P<rest>.+)\.md")
 NOTE_PART_RE = re.compile(r"[a-z0-9]{1,12}")
+HANDOFFS = ".ai/handoffs/"
+
+FIX_REFERENCE = (
+    "write each task of this plan as Task 2, T2, 2, Tasks 1 and 3 or Tasks 1 to 4, with any "
+    "other words in parentheses after it or in a part of their own after a comma"
+)
 
 
 @dataclass(frozen=True)
@@ -92,6 +126,38 @@ class Board:
     exit_code: int  # 0 read and sound, 1 a broken graph, 2 a file it could not read
 
 
+def _problem(path: Path, line: int | None, what: str, fix: str) -> CouldNotMeasure:
+    return CouldNotMeasure(path, line, f"{what}; to fix, {fix}")
+
+
+def _closes_at_end(text: str) -> bool:
+    """Whether the parenthesis that opens `text` closes at its last character."""
+    depth = 0
+    for index, char in enumerate(text):
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                return index == len(text) - 1
+    return False
+
+
+def _says_none(text: str) -> bool:
+    """Whether a value or a part names no task: `None`, `N/A` or `-`, with at most a note after
+    it in parentheses, after a dash or after a period. Anything else after it is read as parts,
+    so a task it names keeps the task blocked rather than ready."""
+    if text == "-":
+        return True
+    match = NONE_RE.match(text)
+    if match is None:
+        return False
+    rest = text[match.end() :]
+    if rest.lstrip().startswith("("):
+        return _closes_at_end(rest.lstrip())
+    return not rest or NONE_NOTE_RE.fullmatch(rest) is not None
+
+
 def _parts(value: str) -> list[str]:
     """`value` split at each separator outside parentheses, each part stripped."""
     parts: list[str] = []
@@ -110,101 +176,215 @@ def _parts(value: str) -> list[str]:
     return [*parts, current.strip()]
 
 
-def _reference(part: str) -> tuple[str, ...] | None:
-    """The ids a task-reference part names, or None when it does not read as one in full."""
-    noted = NOTED_RE.fullmatch(part)
-    if noted is None:
-        return None
-    reference = noted["reference"].strip()
+def _noted(note: str) -> set[str]:
+    """The ids of the tasks a note names, a range in it counted in full."""
+    ids: set[str] = set()
+    for match in NOTE_TASKS_RE.finditer(note):
+        run = str(match["word"] or match["short"])
+        tokens = [str(token) for token in NOTE_SEPARATOR_RE.split(run)]
+        # the run alternates ids and separators; an id is its token less a leading T
+        named = [token.removeprefix("T") for token in tokens[::2]]
+        ids.update(named)
+        for low, separator, high in zip(named, tokens[1::2], named[1:], strict=False):
+            if separator == "to" and low.isdigit() and high.isdigit():
+                span = range(int(low), int(high) + 1)
+                ids.update(str(n) for n in span if len(span) <= MAX_RANGE)
+    return ids
+
+
+def _reference(part: str) -> tuple[tuple[str, ...], set[str]] | str:
+    """The ids a task-reference part names and the ids its note names, or what keeps it from
+    reading as one in full."""
+    unread = (
+        "starts as a task reference and does not read as one (Task <id>, T<id>, <id>, Tasks "
+        f"<id> and <id>, Tasks <id> to <id>); to fix, {FIX_REFERENCE}"
+    )
+    reference = part
+    noted: set[str] = set()
+    opening = part.find("(")
+    if opening >= 0:
+        if not _closes_at_end(part[opening:]):
+            return unread
+        reference = part[:opening].strip()
+        noted = _noted(part[opening:])
     if LIST_RE.fullmatch(reference):
-        return tuple(match["id"] for match in ID_RE.finditer(reference))
+        return tuple(match["id"] for match in ID_RE.finditer(reference)), noted
     span = RANGE_RE.fullmatch(reference)
-    if span is None or int(span["low"]) > int(span["high"]):
-        return None
-    return tuple(str(n) for n in range(int(span["low"]), int(span["high"]) + 1))
+    if span is None:
+        return unread
+    low, high = int(span["low"]), int(span["high"])
+    if low > high:
+        return (
+            "is a range from a higher id to a lower one; to fix, write it low to high"
+        )
+    if high - low >= MAX_RANGE:
+        return (
+            f"is a range of more than {MAX_RANGE:,} tasks; to fix, name the tasks of this "
+            "plan it waits for"
+        )
+    return tuple(str(n) for n in range(low, high + 1)), noted
 
 
 def _depends(value: str) -> tuple[tuple[str, ...], tuple[str, ...]] | str:
-    """`(ids, waits)` of a Depends on value, or what makes it unreadable."""
+    """`(ids, waits)` of a Depends on value, or what makes it unreadable and how to fix it."""
     if not value:
-        return "is empty"
-    if NONE_RE.match(value):
+        return "is empty; to fix, write None, or the tasks it waits for"
+    if _says_none(value):
         return (), ()
     ids: list[str] = []
     waits: list[str] = []
-    for number, part in enumerate(_parts(value), start=1):
+    notes: list[
+        tuple[int, set[str]]
+    ] = []  # each part's number and the ids its note names
+    for number, written in enumerate(_parts(value), start=1):
+        lead = LEADING_AND_RE.match(written)
+        part = written if lead is None else written[lead.end() :]
         if not part:
-            return f"has an empty part {number}"
+            return f"has an empty part {number}; to fix, remove the extra comma or semicolon"
+        if _says_none(part):
+            continue
         if REFERENCE_START_RE.match(part) is None:
             waits.append(part)
             continue
         named = _reference(part)
-        if named is None:
+        if isinstance(named, str):
+            return f"part {number} {named}"
+        ids.extend(named[0])
+        notes.append((number, named[1]))
+    for number, noted in notes:
+        if others := sorted(noted - set(ids)):
             return (
-                f"part {number} starts as a task reference and does not read as one "
-                "(Task <id>, T<id>, <id>, Tasks <id> and <id>, Tasks <id> to <id>)"
+                f"part {number} names {'task' if len(others) == 1 else 'tasks'} "
+                f"{', '.join(others)} inside its note in "
+                "parentheses and nowhere else in the field; to fix, name each task it waits "
+                "for outside the parentheses, as a part of its own"
             )
-        ids.extend(named)
     return tuple(dict.fromkeys(ids)), tuple(waits)
 
 
 def _status(value: str) -> tuple[bool, datetime | None] | None:
-    """`(closed, closing time)` of a Status value, or None when it begins with neither box."""
+    """`(closed, closing time)` of a Status value, or None when it begins with neither box. The
+    closing time is the last UTC stamp in the value, so `started <t1>, closed <t2>` closes at
+    `t2`."""
     if value.startswith("[ ]"):
         return False, None
     if not value.startswith("[x]"):
         return None
-    stamp = STAMP_RE.search(value)
+    stamps = [match["at"] for match in STAMP_RE.finditer(value)]
     try:
-        at = None if stamp is None else datetime.fromisoformat(stamp["at"])
+        at = datetime.fromisoformat(stamps[-1]) if stamps else None
     except ValueError:  # no calendar time: closed, with nothing measured
         at = None
     return True, None if at is None else at.replace(tzinfo=UTC)
 
 
+def _below(line: SourceLine, blank: bool) -> str:
+    """What a line below a field bullet is to that bullet: `blank`; `continues` its value (an
+    indented line); `ends` it (a line at the margin that opens a block, any line at the margin
+    after a blank line, or an indented quote such as a `> Changed after approval` note);
+    `nested` inside it (a list, a code block, or a paragraph after a blank line); or `lazy`, a
+    line at the margin that Markdown joins to the bullet's value."""
+    text = line.text
+    if not text.strip():
+        return "blank"
+    if text[:1] not in (" ", "\t"):
+        opens = (
+            line.fenced
+            or spec_tables.LIST_ITEM_RE.match(text) is not None
+            or spec_tables.HEADING_RE.fullmatch(text) is not None
+            or MARGIN_BLOCK_RE.match(text) is not None
+        )
+        return "ends" if blank or opens else "lazy"
+    if QUOTE_RE.match(text):
+        return "ends"
+    if blank or line.fenced or spec_tables.LIST_ITEM_RE.match(text):
+        return "nested"
+    return "continues"
+
+
 def _fields(
-    path: Path, section: spec_tables.Section, owner: str
+    path: Path, section: spec_tables.Section, owner: str, commented: set[int]
 ) -> tuple[dict[str, tuple[int, str]], list[CouldNotMeasure]]:
     """`name -> (line, value)` for the Status and Depends on bullets of one task, an indented
-    continuation line joined to its value; a second bullet of either is a problem."""
+    continuation line joined to its value. A second bullet of either is a problem, and so is
+    whatever Markdown would make part of a bullet that the board does not read: a line at the
+    margin joined to either, and a block nested in Depends on. Under Status a nested block is
+    read past: a Status is read from its first characters, and plans nest evidence notes there.
+    A line inside an HTML comment (`commented`) continues nothing: the comment is refused on its
+    own (`_outside_the_list`)."""
     found: dict[str, tuple[int, str]] = {}
     problems: list[CouldNotMeasure] = []
-    current: str | None = None
+    current: str | None = None  # the field the next line may belong to
+    blank = False  # a blank line has come since the field's bullet
     for line in section.lines:
         match = None if line.fenced else spec_tables.TASK_FIELD_RE.fullmatch(line.text)
+        if match is None and line.number in commented:
+            current = None
+            continue
         if match is not None:
             name = match["name"].strip()
-            current = name if name in FIELDS else None
-            if current in found:
+            current, blank = None, False
+            if name in found:
                 problems.append(
-                    CouldNotMeasure(
-                        path, line.number, f"{owner} has a second {name} bullet"
+                    _problem(
+                        path,
+                        line.number,
+                        f"{owner} has a second {name} bullet",
+                        "keep one",
                     )
                 )
-                current = None
-            elif current is not None:
-                found[current] = (line.number, match["value"])
-        elif (
-            current is not None
-            and not line.fenced
-            and line.text[:1] in (" ", "\t")
-            and line.text.strip()
-            and CONTINUATION_STOP_RE.match(line.text) is None
-        ):
+            elif name in FIELDS:
+                found[name] = (line.number, match["value"])
+                current = name
+            continue
+        if current is None:
+            continue
+        kind = _below(line, blank)
+        if kind == "blank":
+            blank = True
+        elif kind == "continues":
             number, value = found[current]
             found[current] = (number, f"{value} {line.text.strip()}".strip())
+        elif kind == "lazy":
+            problems.append(
+                _problem(
+                    path,
+                    line.number,
+                    f"{owner}: a line at the margin under the {current} bullet, which "
+                    "Markdown joins to its value",
+                    "indent it to continue the value, or put a blank line above it",
+                )
+            )
+            current = None
+        elif kind == "nested" and current == DEPENDS:
+            problems.append(
+                _problem(
+                    path,
+                    line.number,
+                    f"{owner}: a list, a code block or a second paragraph inside the "
+                    "Depends on bullet, which the board does not read",
+                    "write the tasks on the bullet's own line, separated by commas",
+                )
+            )
+            current = None
         else:
             current = None
     return found, problems
 
 
 def _task(
-    path: Path, section: spec_tables.Section, task_id: str
+    path: Path, section: spec_tables.Section, task_id: str, commented: set[int]
 ) -> Task | list[CouldNotMeasure]:
     owner = f"task {task_id}"
-    found, problems = _fields(path, section, owner)
+    found, problems = _fields(path, section, owner, commented)
+    fixes = {
+        STATUS: "add `- **Status**: [ ] Not started`, or `[x] Done` when it is closed",
+        DEPENDS: "add `- **Depends on**: None`, or the tasks it waits for",
+    }
     problems += [
-        CouldNotMeasure(path, section.heading.line, f"{owner} has no {name} bullet")
+        _problem(
+            path, section.heading.line, f"{owner} has no {name} bullet", fixes[name]
+        )
         for name in FIELDS
         if name not in found
     ]
@@ -216,10 +396,11 @@ def _task(
     depends = _depends(depends_value)
     if status is None:
         problems.append(
-            CouldNotMeasure(
+            _problem(
                 path,
                 status_line,
                 f"{owner}: the Status bullet begins with neither [x] nor [ ]",
+                "begin it with `[ ]` (open) or `[x]` (closed, a lower-case x)",
             )
         )
     if isinstance(depends, str):
@@ -233,86 +414,209 @@ def _task(
     return Task(task_id, status[0], status[1], depends[0], depends_line, depends[1])
 
 
+def _task_id(heading: str) -> str | None:
+    """The task id a heading's text names, or None when it is no task heading."""
+    match = spec_tables.TASK_HEADING_RE.fullmatch(heading) or T_HEADING_RE.fullmatch(
+        heading
+    )
+    if match is None:
+        return None
+    short = T_ID_RE.fullmatch(match["id"])
+    return match["id"] if short is None else short["id"]
+
+
+def _in_comments(lines: Sequence[SourceLine]) -> Iterator[SourceLine]:
+    """Each line, outside code blocks, that begins inside an HTML comment opened above it."""
+    inside = False
+    for line in lines:
+        if line.fenced:
+            continue
+        if inside:
+            yield line
+        text = INLINE_CODE_RE.sub("", line.text)
+        position = 0
+        while (at := text.find("-->" if inside else "<!--", position)) >= 0:
+            position = at + (3 if inside else 4)
+            inside = not inside
+
+
+def _outside_the_list(
+    path: Path,
+    document: spec_tables.Document,
+    counted: set[int],
+    commented: Sequence[SourceLine],
+) -> list[CouldNotMeasure]:
+    """A problem for each heading or field bullet inside an HTML comment (`commented`), and for
+    each task heading that is not one of the Task List's level-3 headings (`counted`): the board
+    would count the first and drop the second without a word."""
+    problems: list[CouldNotMeasure] = []
+    for line in commented:
+        field = spec_tables.TASK_FIELD_RE.fullmatch(line.text)
+        if spec_tables.HEADING_RE.fullmatch(line.text) or (
+            field is not None and field["name"].strip() in FIELDS
+        ):
+            problems.append(
+                _problem(
+                    path,
+                    line.number,
+                    "a heading or a Status or Depends on bullet inside an HTML comment, "
+                    "which the board can neither count nor drop",
+                    "delete the comment, or move the text out of it",
+                )
+            )
+    skipped = counted | {line.number for line in commented}
+    for line in document.lines:
+        if line.fenced or line.number in skipped:
+            continue
+        heading = spec_tables.HEADING_RE.fullmatch(line.text)
+        if heading is not None and _task_id(heading[2]) is not None:
+            problems.append(
+                _problem(
+                    path,
+                    line.number,
+                    "a task heading the board does not count: tasks are the level-3 "
+                    "headings under ## Task List",
+                    "make it a level-3 heading under ## Task List, or reword it so it "
+                    "does not read as a task",
+                )
+            )
+    return problems
+
+
+def _read_fix(what: str) -> str:
+    """How to fix a file the shared reader refused, by what it said."""
+    if what == "the file is absent":
+        return "name a tasks.md, or the spec folder that holds one"
+    if what.startswith("the file could not be read"):
+        return "make the file readable"
+    if "UTF-8" in what:
+        return "save the file as UTF-8 text"
+    return "close the code block it names, or put a longer fence around an example"
+
+
 def read_plan(path: Path) -> Plan | list[CouldNotMeasure]:
     """The tasks under the `## Task List` of the `tasks.md` at `path`, or every reason it
     cannot be read: a plan read in part would give a figure for a plan nobody wrote."""
     try:
         document = spec_tables.read_document(path)
-        section = spec_tables.find_section(path, document.lines, "Task List")
+    except CouldNotMeasure as problem:
+        return [_problem(path, problem.line, problem.what, _read_fix(problem.what))]
+    try:
+        section = spec_tables.find_section(path, document.lines, TASK_LIST)
         changed = path.stat().st_mtime
     except CouldNotMeasure as problem:
-        return [problem]
+        return [_problem(path, problem.line, problem.what, "keep one ## Task List")]
     except OSError as error:
+        what = f"the file could not be read ({type(error).__name__})"
+        return [_problem(path, None, what, "make the file readable")]
+    if section is None:
         return [
-            CouldNotMeasure(
-                path, None, f"the file could not be read ({type(error).__name__})"
+            _problem(
+                path,
+                None,
+                "no `## Task List` section",
+                "put the tasks under a `## Task List` heading",
             )
         ]
-    if section is None:
-        return [CouldNotMeasure(path, None, "no `## Task List` section")]
     tasks: list[Task] = []
     problems: list[CouldNotMeasure] = []
     seen: dict[str, int] = {}
-    for task_section in spec_tables.sections(section.lines, 3):
+    commented = list(_in_comments(document.lines))
+    inside = {line.number for line in commented}
+    task_sections = spec_tables.sections(section.lines, 3)
+    for task_section in task_sections:
         heading = task_section.heading
-        named = spec_tables.TASK_HEADING_RE.fullmatch(heading.text)
-        match = named or T_HEADING_RE.fullmatch(heading.text)
-        if match is None:
-            what = (
-                "a level-3 heading under ## Task List that reads neither "
-                "`### Task <id>: <title>` nor `### T<n>: <title>`"
+        task_id = _task_id(heading.text)
+        if task_id is None:
+            problems.append(
+                _problem(
+                    path,
+                    heading.line,
+                    "a level-3 heading under ## Task List that reads neither "
+                    "`### Task <id>: <title>` nor `### T<n>: <title>`",
+                    "name it `### Task <id>: <title>`, or move it out of the Task List",
+                )
             )
-        elif match["id"] in seen:
-            what = (
-                f"a second task {match['id']}; the first is at line {seen[match['id']]}"
+        elif task_id in seen:
+            problems.append(
+                _problem(
+                    path,
+                    heading.line,
+                    f"a second task {task_id}; the first is at line {seen[task_id]}",
+                    "give each task its own id",
+                )
             )
         else:
-            seen[match["id"]] = heading.line
-            task = _task(path, task_section, match["id"])
+            seen[task_id] = heading.line
+            task = _task(path, task_section, task_id, inside)
             if isinstance(task, Task):
                 tasks.append(task)
             else:
                 problems += task
-            continue
-        problems.append(CouldNotMeasure(path, heading.line, what))
+    counted = {task_section.heading.line for task_section in task_sections}
+    problems += _outside_the_list(path, document, counted, commented)
     if not seen and not problems:
         problems.append(
-            CouldNotMeasure(path, section.heading.line, "no task under ## Task List")
+            _problem(
+                path,
+                section.heading.line,
+                "no task under ## Task List",
+                "add a `### Task <id>: <title>` block under it",
+            )
         )
+    problems.sort(key=lambda problem: problem.line or 0)  # top-down, as the file reads
     return problems or Plan(path, tuple(tasks), changed)
 
 
 def _cycles(tasks: Sequence[Task]) -> list[list[Task]]:
-    """Each set of tasks that depend on one another in a loop, in the plan's order."""
-    ids = {task.id for task in tasks}
-    edges = {task.id: [d for d in task.depends if d in ids] for task in tasks}
+    """Each set of tasks that depend on one another in a loop, in the plan's order: the strongly
+    connected components of more than one task, or of one task that depends on itself (Tarjan's
+    algorithm, iterative, so a long chain needs neither deep recursion nor a set per task)."""
+    by_id = {task.id: task for task in tasks}
+    edges = {task.id: [d for d in task.depends if d in by_id] for task in tasks}
+    index: dict[str, int] = {}
+    low: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    groups: list[list[str]] = []
+    for start in edges:
+        if start in index:
+            continue
+        work: list[tuple[str, Iterator[str]]] = [(start, iter(edges[start]))]
+        index[start] = low[start] = len(index)
+        stack.append(start)
+        on_stack.add(start)
+        while work:
+            node, children = work[-1]
+            child = next((c for c in children if c not in index or c in on_stack), None)
+            if child is not None and child not in index:
+                index[child] = low[child] = len(index)
+                stack.append(child)
+                on_stack.add(child)
+                work.append((child, iter(edges[child])))
+                continue
+            if child is not None:
+                low[node] = min(low[node], index[child])
+                continue
+            work.pop()
+            if work:
+                parent = work[-1][0]
+                low[parent] = min(low[parent], low[node])
+            if low[node] == index[node]:
+                group: list[str] = []
+                while not group or group[-1] != node:
+                    group.append(stack.pop())
+                    on_stack.discard(group[-1])
+                if len(group) > 1 or node in edges[node]:
+                    groups.append(group)
+    order = {task.id: position for position, task in enumerate(tasks)}
+    loops = [sorted(group, key=order.__getitem__) for group in groups]
+    loops.sort(key=lambda loop: order[loop[0]])
+    return [[by_id[member] for member in loop] for loop in loops]
 
-    def reached(start: str) -> set[str]:
-        seen: set[str] = set()
-        stack = list(edges[start])
-        while stack:
-            node = stack.pop()
-            if node not in seen:
-                seen.add(node)
-                stack.extend(edges[node])
-        return seen
 
-    reach = {task.id: reached(task.id) for task in tasks}
-    loops: list[list[Task]] = []
-    placed: set[str] = set()
-    for task in tasks:
-        if task.id in reach[task.id] and task.id not in placed:
-            loop = [
-                t for t in tasks if t.id in reach[task.id] and task.id in reach[t.id]
-            ]
-            placed.update(t.id for t in loop)
-            loops.append(loop)
-    return loops
-
-
-def _plan_lines(plan: Plan, root: Path) -> tuple[list[str], bool]:
+def _plan_lines(plan: Plan, where: str) -> tuple[list[str], bool]:
     """The plan's own line and its broken-graph lines, and whether its graph is broken."""
-    where = spec_tables.shown(plan.path, root)
     by_id = {task.id: task for task in plan.tasks}
     faults = [
         f"{where}:{task.depends_line}: broken graph: task {task.id} depends on "
@@ -347,12 +651,30 @@ def _plan_lines(plan: Plan, root: Path) -> tuple[list[str], bool]:
     return [line, *faults], bool(faults)
 
 
-def _notes(root: Path) -> list[tuple[str, float]] | str:
-    """Each file name in `.ai/handoffs/` with its modification time, none when the folder is
-    absent, or what went wrong when it cannot be listed."""
-    folder = root / ".ai" / "handoffs"
+def _placed(path: Path, root: Path) -> tuple[str, Path | None]:
+    """How a plan is named in a line, and the project whose hand-offs its stale check reads:
+    under the project root, the root and the path from it; elsewhere, the folder that holds its
+    nearest `.specs/` folder and the path from there; with no such folder, its full path and
+    no project."""
+    absolute = Path(os.path.abspath(path))
+    try:
+        absolute.relative_to(os.path.abspath(root))
+    except ValueError:
+        pass
+    else:
+        return spec_tables.shown(path, root), root
+    for folder in absolute.parents:
+        if folder.name == ".specs":
+            return absolute.relative_to(folder.parent).as_posix(), folder.parent
+    return absolute.as_posix(), None
+
+
+def _notes(project: Path) -> list[tuple[str, float]] | str:
+    """Each file name in the project's `.ai/handoffs/` with its modification time, or why none
+    was read: the folder is absent, or it cannot be listed."""
+    folder = project / HANDOFFS
     if not folder.is_dir():
-        return []
+        return f"its project has no {HANDOFFS} folder"
     try:
         with os.scandir(folder) as entries:
             return [
@@ -361,7 +683,7 @@ def _notes(root: Path) -> list[tuple[str, float]] | str:
                 if entry.is_file()
             ]
     except OSError as error:
-        return f".ai/handoffs/ could not be listed ({type(error).__name__}): no stale check"
+        return f"{HANDOFFS} could not be listed ({type(error).__name__})"
 
 
 def _note_fits(name: str, slug: str) -> bool:
@@ -377,10 +699,24 @@ def _note_fits(name: str, slug: str) -> bool:
     return rest == slug or (part != rest and NOTE_PART_RE.fullmatch(part) is not None)
 
 
-def _stale(plan: Plan, notes: list[tuple[str, float]], root: Path) -> str | None:
-    """The `may be stale` note when a hand-off of the plan's slug is newer than the file."""
+def _stale(
+    plan: Plan,
+    where: str,
+    project: Path | None,
+    read: dict[Path, list[tuple[str, float]] | str],
+) -> str | None:
+    """The `may be stale` note when a hand-off of the plan's slug is newer than the file, or the
+    note that no hand-off was read; None when no task is open. `read` keeps each project's
+    listing, so a project is listed once."""
     if all(task.closed for task in plan.tasks):
         return None
+    if project is None:
+        return f"note: {where}: no stale check, it sits in no .specs/ folder"
+    if project not in read:
+        read[project] = _notes(project)
+    notes = read[project]
+    if isinstance(notes, str):
+        return f"note: {where}: no stale check, {notes}"
     slug = plan.path.parent.name
     newest = max(
         ((changed, name) for name, changed in notes if _note_fits(name, slug)),
@@ -390,32 +726,68 @@ def _stale(plan: Plan, notes: list[tuple[str, float]], root: Path) -> str | None
         return None
     changed = datetime.fromtimestamp(plan.changed, UTC).strftime("%Y-%m-%dT%H:%MZ")
     return (
-        f"note: {spec_tables.shown(plan.path, root)} may be stale: .ai/handoffs/{newest[1]} "
-        f"was written after the file's last change at {changed}"
+        f"note: {where} may be stale: {HANDOFFS}{newest[1]} was written after the file's "
+        f"last change at {changed}"
     )
 
 
-def _estimate(plans: Sequence[Plan]) -> str:
-    """`about <H> h left (measured over <k> closed tasks)`, or `ETA unknown`."""
+def _hours(hours: float) -> str:
+    return f"{hours:.1f}".removesuffix(".0")
+
+
+def _gap(seconds: float) -> str:
+    """A gap between closing times in the unit that shows it: seconds, minutes or hours."""
+    if seconds < 60:
+        return f"{seconds:.0f} s"
+    if seconds < 3600:
+        return f"{seconds / 60:.0f} min"
+    return f"{_hours(seconds / 3600)} h"
+
+
+def _estimate(plans: Sequence[Plan]) -> tuple[str, str | None]:
+    """`about <H> h left (measured over <k> closed tasks)` and the line it rests on,
+    `estimate basis: median gap <G> times <m> open tasks`; or `ETA unknown` and None. While a
+    task is open the estimate is never under 0.1 h: a gap was measured, so the work left is not
+    nothing."""
     stamps = sorted(
         t.closed_at for p in plans for t in p.tasks if t.closed_at is not None
     )
     gaps = [(later - earlier).total_seconds() for earlier, later in pairwise(stamps)]
     gaps = [gap for gap in gaps if gap > 0]
-    if len(stamps) < 2 or not gaps:
-        return "ETA unknown"
+    if not gaps:
+        return "ETA unknown", None
     left = sum(not task.closed for plan in plans for task in plan.tasks)
-    hours = f"{statistics.median(gaps) * left / 3600:.1f}".removesuffix(".0")
-    return f"about {hours} h left (measured over {len(stamps)} closed tasks)"
+    median = statistics.median(gaps)
+    hours = median * left / 3600
+    if left:
+        hours = max(hours, 0.1)
+    return (
+        f"about {_hours(hours)} h left (measured over {len(stamps)} closed tasks)",
+        f"estimate basis: median gap {_gap(median)} times {left} open tasks",
+    )
 
 
 def _named(paths: Sequence[Path], root: Path) -> list[Path]:
-    """Each named plan once: a relative path read against `root`, a folder as its tasks.md."""
-    found: list[Path] = []
+    """Each named plan once: a relative path read against `root`, a folder as its tasks.md, and
+    two names of one file (a link, `..`) counted as one, the first as given."""
+    found: dict[Path, Path] = {}
     for given in paths:
         path = Path(os.path.normpath(given if given.is_absolute() else root / given))
-        found.append(path / "tasks.md" if path.is_dir() else path)
-    return list(dict.fromkeys(found))
+        path = path / "tasks.md" if path.is_dir() else path
+        try:
+            key = path.resolve()
+        except (OSError, RuntimeError):  # a link loop: the file is refused when read
+            key = path
+        found.setdefault(key, path)
+    return list(found.values())
+
+
+def _render(problem: CouldNotMeasure, where: str) -> str:
+    """`<where>[:<line>]: could not measure: <what>`, as `CouldNotMeasure.render` writes it,
+    with the plan named as the board names it."""
+    at = where if problem.line is None else f"{where}:{problem.line}"
+    unprintable = spec_tables.UNPRINTABLE_RE.search(problem.what)
+    return f"{at}: could not measure: {'unprintable value' if unprintable else problem.what}"
 
 
 def board(paths: Sequence[Path], root: Path) -> Board:
@@ -424,24 +796,24 @@ def board(paths: Sequence[Path], root: Path) -> Board:
     lines: list[str] = []
     plans: list[Plan] = []
     unreadable = broken = False
-    notes = _notes(root)
-    if isinstance(notes, str):
-        lines.append(f"note: {notes}")
-        notes = []
+    read: dict[Path, list[tuple[str, float]] | str] = {}
     for path in _named(paths, root):
+        where, project = _placed(path, root)
         plan = read_plan(path)
         if not isinstance(plan, Plan):
             unreadable = True
-            lines += [problem.render(root) for problem in plan]
+            lines += [_render(problem, where) for problem in plan]
             continue
         plans.append(plan)
-        own, faulty = _plan_lines(plan, root)
+        own, faulty = _plan_lines(plan, where)
         broken = broken or faulty
-        stale = _stale(plan, notes, root)
+        stale = _stale(plan, where, project, read)
         lines += [*own, stale] if stale else own
     if unreadable:
         return Board(tuple(lines), 2)
     closed = sum(task.closed for plan in plans for task in plan.tasks)
     total = sum(len(plan.tasks) for plan in plans)
-    lines.append(f"Progress: {closed} of {total} plan tasks closed; {_estimate(plans)}")
+    estimate, basis = _estimate(plans)
+    lines.append(f"Progress: {closed} of {total} plan tasks closed; {estimate}")
+    lines += [basis] if basis else []
     return Board(tuple(lines), 1 if broken else 0)
