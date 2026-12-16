@@ -2,34 +2,36 @@
 
 A task is a `### Task <id>: <title>` or `### T<n>: <title>` block under `## Task List` (`Task T3`
 names task 3), with a `Status` bullet that begins `[x]` (closed) or `[ ]` (open) and a `Depends
-on` bullet. Depends on holds `None` (or `N/A`, or `-`), with at most a note after it in
-parentheses, after a dash or after a period; or parts separated by commas or semicolons outside
-parentheses, a leading `and` dropped. A part is `None` again, a task of this plan (`Task 2`,
+on` bullet. Depends on holds parts separated by commas or semicolons outside parentheses, a
+leading `and` dropped. A part is `None` (or `N/A`, or `-`), with at most a note after it in
+parentheses, after a dash or after a period, which names no task; a task of this plan (`Task 2`,
 `T2`, `2`, `Tasks 1 and 3`, `Tasks 1 to 4`, at most 1,000 in a range, a note in parentheses
-after it that names no task the field does not name as a dependency), or, when it does not start
-as a task reference, an outside wait. The board prints a line per file with its closed, ready and
-blocked tasks, then one total, `Progress: <n> of <N> plan tasks closed`, then `; about <H> h left
-(measured over <k> closed tasks)` or `; ETA unknown`, and after an estimate the line it rests on,
-`estimate basis: median gap <G> times <m> open tasks`. Three rules hold, because a board that
-guesses is worse than none:
+after it); or, when it does not start as a task reference, an outside wait. When the field names
+tasks, every note in it, a None part's too, may name only tasks the field names. The board
+prints a line per file with its closed, ready and blocked tasks, then one total, `Progress: <n>
+of <N> plan tasks closed`, then `; about <H> h left (measured over <k> closed tasks)` or `; ETA
+unknown`, and after an estimate the line it rests on, `estimate basis: median gap <G> times <m>
+open tasks`. Three rules hold, because a board that guesses is worse than none:
 
 1. **A file it cannot read gives no figure.** Whatever could hide a task or a dependency is
    refused: a task with no Status or Depends on bullet, or two of one; a Status that begins with
    neither box; an empty Depends on, or a part of one that starts as a task reference (`Task`,
    `Tasks`, `T<digit>`, a digit) and does not read as one in full; a note that names a task the
-   field's own references do not name; a list, a code block or a second paragraph inside the Depends on bullet; a line at the margin
-   that Markdown would join to either bullet; a task heading anywhere but at level 3 under
-   `## Task List`; a heading or a field bullet inside an HTML comment. Each line names the file,
-   the line and how to fix it, no `Progress:` line is printed, exit 2.
+   field's own references do not name; a list, a code block or a second paragraph inside the
+   Depends on bullet; a line at the margin that Markdown joins to either bullet (a table row and
+   HTML other than a comment too); a task heading anywhere but at level 3 at the margin under
+   `## Task List` (an indented or quoted one too); a heading or a field bullet inside an HTML
+   comment. Each line names the file, the line and how to fix it, no `Progress:` line is
+   printed, exit 2.
 2. **Ready means every dependency is closed.** A dependency that is open or names no task of the
    plan keeps a task blocked, and so does every outside wait ("the owner's word"), printed as
    written. A dependency that names no task, or a cycle, is a broken graph: exit 1. Exit 2 wins
    over 1.
-3. **An estimate only from measured times.** The last UTC stamp in a closed Status
+3. **An estimate only from measured times.** The latest UTC stamp in a closed Status
    (`[x] Done 2026-12-15T14:00Z`) is its closing time. The estimate is the median gap between
    consecutive closing times, times the open tasks, never under 0.1 h while one is open, and a
-   line of its own names both; it needs two closing times that differ. A zero gap, tasks closed in one
-   batch, measures no work, so it is left out of the median.
+   line of its own names both and the floor; it needs two closing times that differ. Tasks that
+   close at one time share the gap before it, each counted once in the median.
 
 The hand-offs of a plan's slug, its folder's name, are read from the `.ai/handoffs/` of the
 project that holds the plan: the project root when the plan is under it, else the folder that
@@ -43,6 +45,7 @@ from __future__ import annotations
 import os
 import re
 import statistics
+from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -70,7 +73,8 @@ MAX_RANGE = 1000  # a longer range is a typo, and printing it would flood the bo
 # The tasks a note names: `Task 2`, `Tasks 2 and 3`, `Tasks 1 to 4`, `T2`, `T1 to T3 and T5`.
 # A bare number is no task (`PR 12`, `wave 4`). A note may name only tasks the field's own
 # references name: any other may be a dependency the board would not read.
-_NOTE_RUN = rf"{_ID}(?:\s*(?:,|\band\b|\bto\b)\s*{_ID})*"
+_NOTE_ID = rf"#?{_ID}"  # `task #2` names task 2
+_NOTE_RUN = rf"{_NOTE_ID}(?:\s*(?:,|\band\b|\bto\b)\s*{_NOTE_ID})*"
 NOTE_TASKS_RE = re.compile(
     rf"\b[Tt]asks?\s+(?P<word>{_NOTE_RUN})|(?<![\w.])(?P<short>(?=T[0-9]){_NOTE_RUN})"
 )
@@ -83,9 +87,13 @@ LEADING_AND_RE = re.compile(r"and\s+", re.IGNORECASE)
 SEPARATORS = ",;"
 QUOTE_RE = re.compile(r"\s*>")
 # A line at the margin that opens a block of its own, so it ends the bullet above it rather than
-# continuing it: a quote, HTML, a table row or a thematic break (a heading and a list item are
-# matched with spec_tables' own patterns).
-MARGIN_BLOCK_RE = re.compile(r"[<>|]|(?:[-*_][ \t]*){3,}$")
+# continuing it: a quote, an HTML comment or a thematic break (a heading and a list item are
+# matched with spec_tables' own patterns). A table row or other HTML at the margin is joined to
+# the value it follows (GFM), so it is a line the board cannot read.
+MARGIN_BLOCK_RE = re.compile(r"<!--|>|(?:[-*_][ \t]*){3,}$")
+# A heading Markdown reads that spec_tables' pattern does not: indented one to three spaces, or
+# inside a block quote. A task heading written so is neither counted nor dropped: refused.
+HIDDEN_HEADING_RE = re.compile(r"(?: {1,3}|[ \t]*>[ \t>]*)(#{1,6})[ \t]+(.*?)[ \t]*")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 STAMP_RE = re.compile(
     r"(?<![0-9])(?P<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?)Z"
@@ -143,19 +151,19 @@ def _closes_at_end(text: str) -> bool:
     return False
 
 
-def _says_none(text: str) -> bool:
-    """Whether a value or a part names no task: `None`, `N/A` or `-`, with at most a note after
-    it in parentheses, after a dash or after a period. Anything else after it is read as parts,
-    so a task it names keeps the task blocked rather than ready."""
-    if text == "-":
-        return True
-    match = NONE_RE.match(text)
+def _none_note(part: str) -> str | None:
+    """The note of a part that names no task, `None`, `N/A` or `-` with at most a note after it
+    in parentheses, after a dash or after a period (`""` for none); None for any other part.
+    A part is cut at the separators first, so a note never runs on into the next part."""
+    if part == "-":
+        return ""
+    match = NONE_RE.match(part)
     if match is None:
-        return False
-    rest = text[match.end() :]
+        return None
+    rest = part[match.end() :]
     if rest.lstrip().startswith("("):
-        return _closes_at_end(rest.lstrip())
-    return not rest or NONE_NOTE_RE.fullmatch(rest) is not None
+        return rest if _closes_at_end(rest.lstrip()) else None
+    return rest if not rest or NONE_NOTE_RE.fullmatch(rest) else None
 
 
 def _parts(value: str) -> list[str]:
@@ -182,8 +190,8 @@ def _noted(note: str) -> set[str]:
     for match in NOTE_TASKS_RE.finditer(note):
         run = str(match["word"] or match["short"])
         tokens = [str(token) for token in NOTE_SEPARATOR_RE.split(run)]
-        # the run alternates ids and separators; an id is its token less a leading T
-        named = [token.removeprefix("T") for token in tokens[::2]]
+        # the run alternates ids and separators; an id is its token less a leading # or T
+        named = [token.removeprefix("#").removeprefix("T") for token in tokens[::2]]
         ids.update(named)
         for low, separator, high in zip(named, tokens[1::2], named[1:], strict=False):
             if separator == "to" and low.isdigit() and high.isdigit():
@@ -229,19 +237,18 @@ def _depends(value: str) -> tuple[tuple[str, ...], tuple[str, ...]] | str:
     """`(ids, waits)` of a Depends on value, or what makes it unreadable and how to fix it."""
     if not value:
         return "is empty; to fix, write None, or the tasks it waits for"
-    if _says_none(value):
-        return (), ()
     ids: list[str] = []
     waits: list[str] = []
-    notes: list[
-        tuple[int, set[str]]
-    ] = []  # each part's number and the ids its note names
+    # Each part's number and the ids its note names. A None part's note is checked only when
+    # the field names tasks: a field that is None alone may name other plans' tasks.
+    notes: list[tuple[int, set[str]]] = []
     for number, written in enumerate(_parts(value), start=1):
         lead = LEADING_AND_RE.match(written)
         part = written if lead is None else written[lead.end() :]
         if not part:
             return f"has an empty part {number}; to fix, remove the extra comma or semicolon"
-        if _says_none(part):
+        if (note := _none_note(part)) is not None:
+            notes.append((number, _noted(note)))
             continue
         if REFERENCE_START_RE.match(part) is None:
             waits.append(part)
@@ -251,7 +258,7 @@ def _depends(value: str) -> tuple[tuple[str, ...], tuple[str, ...]] | str:
             return f"part {number} {named}"
         ids.extend(named[0])
         notes.append((number, named[1]))
-    for number, noted in notes:
+    for number, noted in notes if ids else ():
         if others := sorted(noted - set(ids)):
             return (
                 f"part {number} names {'task' if len(others) == 1 else 'tasks'} "
@@ -264,18 +271,19 @@ def _depends(value: str) -> tuple[tuple[str, ...], tuple[str, ...]] | str:
 
 def _status(value: str) -> tuple[bool, datetime | None] | None:
     """`(closed, closing time)` of a Status value, or None when it begins with neither box. The
-    closing time is the last UTC stamp in the value, so `started <t1>, closed <t2>` closes at
-    `t2`."""
+    closing time is the latest UTC stamp in the value that is a calendar time, so `started <t1>,
+    closed <t2>` closes at `t2`, and so does `closed <t2> (was due <t1>)`."""
     if value.startswith("[ ]"):
         return False, None
     if not value.startswith("[x]"):
         return None
-    stamps = [match["at"] for match in STAMP_RE.finditer(value)]
-    try:
-        at = datetime.fromisoformat(stamps[-1]) if stamps else None
-    except ValueError:  # no calendar time: closed, with nothing measured
-        at = None
-    return True, None if at is None else at.replace(tzinfo=UTC)
+    times: list[datetime] = []
+    for match in STAMP_RE.finditer(value):
+        try:
+            times.append(datetime.fromisoformat(match["at"]).replace(tzinfo=UTC))
+        except ValueError:  # no calendar time: not a closing time
+            continue
+    return True, max(times, default=None)
 
 
 def _below(line: SourceLine, blank: bool) -> str:
@@ -468,7 +476,9 @@ def _outside_the_list(
     for line in document.lines:
         if line.fenced or line.number in skipped:
             continue
-        heading = spec_tables.HEADING_RE.fullmatch(line.text)
+        heading = spec_tables.HEADING_RE.fullmatch(
+            line.text
+        ) or HIDDEN_HEADING_RE.fullmatch(line.text)
         if heading is not None and _task_id(heading[2]) is not None:
             problems.append(
                 _problem(
@@ -476,7 +486,8 @@ def _outside_the_list(
                     line.number,
                     "a task heading the board does not count: tasks are the level-3 "
                     "headings under ## Task List",
-                    "make it a level-3 heading under ## Task List, or reword it so it "
+                    "make it a level-3 heading at the margin under ## Task List, or reword "
+                    "it so it "
                     "does not read as a task",
                 )
             )
@@ -746,24 +757,31 @@ def _gap(seconds: float) -> str:
 
 def _estimate(plans: Sequence[Plan]) -> tuple[str, str | None]:
     """`about <H> h left (measured over <k> closed tasks)` and the line it rests on,
-    `estimate basis: median gap <G> times <m> open tasks`; or `ETA unknown` and None. While a
-    task is open the estimate is never under 0.1 h: a gap was measured, so the work left is not
-    nothing."""
-    stamps = sorted(
+    `estimate basis: median gap <G> times <m> open tasks`; or `ETA unknown` and None.
+
+    Tasks that close at one time, a batch, share the gap before it: the gap is divided by the
+    batch's size and counted once per task of it, so a batch neither shrinks the median to zero
+    nor counts as one task. The first time's batch has no gap before it. While a task is open
+    the estimate is never under 0.1 h, and the basis says when that floor was applied."""
+    batches = Counter(
         t.closed_at for p in plans for t in p.tasks if t.closed_at is not None
     )
-    gaps = [(later - earlier).total_seconds() for earlier, later in pairwise(stamps)]
-    gaps = [gap for gap in gaps if gap > 0]
+    gaps: list[float] = []
+    for earlier, later in pairwise(sorted(batches)):
+        share = (later - earlier).total_seconds() / batches[later]
+        gaps += [share] * batches[later]
     if not gaps:
         return "ETA unknown", None
     left = sum(not task.closed for plan in plans for task in plan.tasks)
     median = statistics.median(gaps)
     hours = median * left / 3600
-    if left:
-        hours = max(hours, 0.1)
+    floor = bool(left) and hours < 0.1
     return (
-        f"about {_hours(hours)} h left (measured over {len(stamps)} closed tasks)",
-        f"estimate basis: median gap {_gap(median)} times {left} open tasks",
+        f"about {_hours(0.1 if floor else hours)} h left (measured over "
+        f"{sum(batches.values())} closed tasks)",
+        f"estimate basis: median gap {_gap(median)} times {left} open "
+        f"{'task' if left == 1 else 'tasks'}"
+        + (", raised to the 0.1 h floor" if floor else ""),
     )
 
 

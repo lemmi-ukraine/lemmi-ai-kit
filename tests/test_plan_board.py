@@ -415,6 +415,7 @@ def test_tc04_a_file_that_cannot_be_read_as_a_plan_gives_no_progress_line(
         ("Task 2, T2, 2", None, "by 2"),
         ("Task 3, and T2", None, "by 3, 2"),
         ("Task 2, Task 3 (after Task 2)", None, "by 2, 3"),
+        ("Task 2, None (after Task 2)", None, "by 2"),
         ("Tasks 1 to 3 (T2 first, then T1 and T3)", None, "by 1, 2, 3"),
     ],
     ids=[
@@ -431,6 +432,7 @@ def test_tc04_a_file_that_cannot_be_read_as_a_plan_gives_no_progress_line(
         "row 11: one task named three ways counts once",
         "row 5: a part that opens with and",
         "row 4: a note that names a task the field names",
+        "fix2 C: a None part's note may name a task the field names",
         "row 4: a note that names tasks of the field's range",
     ],
 )
@@ -527,7 +529,7 @@ def test_tc12_an_outside_wait_keeps_a_task_blocked_and_is_printed(
         "None (Task 3 is another plan's)",
         "None — Task 3 may land first",
         "None - first",
-        "None. One builder writes T2 and T3 together; T3's tests are written first",
+        "None. One builder writes T2 and T3 together.",
         "None.",
         "N/A",
         "n/a (the first task)",
@@ -537,7 +539,7 @@ def test_tc12_an_outside_wait_keeps_a_task_blocked_and_is_printed(
         "a note in parentheses, holding a task",
         "a note after a dash",
         "a note after a spaced hyphen",
-        "a note after a period",
+        "a note after a period, to the end of the value",
         "a period alone",
         "row 13: N/A",
         "row 13: n/a with a note",
@@ -554,6 +556,36 @@ def test_row2_none_with_a_note_names_no_task(
     code, lines = _board(capsys, tmp_path, _WHERE)
     assert code == 0, (form, lines)
     assert _parsed(lines)["ready"] == {"2", "3"}, (form, lines)
+
+
+@pytest.mark.parametrize(
+    "form",
+    [
+        "None. Docs only; Task 1",
+        "None - first, Task 1",
+        "None \u2014 see below; T1",
+        "N/A. Docs; Task 1",
+        "None (first), Task 1",
+    ],
+    ids=[
+        "a period note, then a semicolon",
+        "a hyphen note, then a comma",
+        "a dash note, then a semicolon",
+        "N/A with a period note",
+        "a note in parentheses, then a comma",
+    ],
+)
+def test_fix2_a_none_note_ends_at_the_next_separator(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """Fix round 2, A: the value is split at commas and semicolons before a part is judged, so
+    a note after None, after a dash or a period, ends at the next separator and the task named
+    after it is read: task 1 open, task 2 waits for it."""
+    _plan(tmp_path, [_task("1"), _task("2", form)])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, (form, lines)
+    assert _parsed(lines)["ready"] == {"1"}, (form, lines)
+    assert _parsed(lines)["blocked"] == {"2": "by 1"}, (form, lines)
 
 
 def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
@@ -590,6 +622,11 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         ('Task 1 (Task 3 when Q-01 is "no" or still open)', "Task 1 (Task 3 when"),
         ("Task 1 (and through it T3), Task 4 (T1 first)", "Task 1 (and through it"),
         ("Task 1, Task 3 (once T1 to T3 are merged)", "Task 1, Task 3 (once"),
+        ("None. Docs only; T3's tests come first", "None. Docs only"),
+        ("Task 1, None (after Task 3)", "Task 1, None (after"),
+        ("Task 1 (task #3 first)", "Task 1 (task #3"),
+        ("Task 1\n| Task 3 |", "| Task 3 |"),
+        ("Task 1\n<br>Task 3", "<br>Task 3"),
     ],
     ids=[
         "row 1: a list nested under Depends on",
@@ -607,6 +644,11 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         "row 4: a note names a task, a condition, and no part names it",
         "row 4: a note names a task no part names, beside one that does",
         "row 4: a range in a note names every task in it",
+        "fix2 A: the sentence after a None part's period is a part of its own",
+        "fix2 C: a None part's note names a task the field does not",
+        "fix2 F: task #3 in a note names task 3",
+        "fix2 F: a table row at the margin joins the value",
+        "fix2 F: inline HTML at the margin joins the value",
     ],
 )
 def test_rows_1_4_12_a_dependency_the_board_might_drop_is_refused(
@@ -694,6 +736,57 @@ def test_row3_a_task_outside_the_task_list_is_refused(
         f"{_WHERE}:{_line_of(path, text)}"
         for text in ("#### Task 5", "**Status**: done", "### Task 3", "### Task 4")
     ]
+
+
+_HIDDEN = "\n- **Depends on**: None\n- **Status**: [ ] Not started\n"
+
+
+@pytest.mark.parametrize(
+    ("blocks", "tail", "heading"),
+    [
+        (
+            ["  ### Task 1: one\n" + _HIDDEN, _task("2", status=_CLOSED)],
+            "",
+            "  ### Task 1",
+        ),
+        (
+            [_task("1", status=_CLOSED)],
+            "\n## Later\n\n   ### Task 2: two\n" + _HIDDEN,
+            "   ### Task 2",
+        ),
+        (
+            [
+                _task("1", status=_CLOSED),
+                "> ### Task 2: two\n>\n> - **Status**: [ ] open\n",
+            ],
+            "",
+            "> ### Task 2",
+        ),
+    ],
+    ids=[
+        "indented two spaces, first under the Task List",
+        "indented three spaces, under a later heading",
+        "inside a block quote",
+    ],
+)
+def test_fix2_b_an_indented_or_quoted_task_heading_is_refused(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    blocks: list[str],
+    tail: str,
+    heading: str,
+) -> None:
+    """Fix round 2, B: Markdown reads a heading indented one to three spaces, or inside a block
+    quote, as a heading. The board reads neither as a task, so it refuses each rather than
+    print a count that leaves the task out."""
+    path = _plan(tmp_path, blocks, tail=tail)
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 2, lines
+    assert _progress(lines) == []
+    assert lines == _refusals(lines), lines
+    assert any(
+        line.startswith(f"{_WHERE}:{_line_of(path, heading)}: ") for line in lines
+    ), lines
 
 
 def test_row3_a_task_heading_in_a_code_block_is_an_example(
@@ -1099,14 +1192,14 @@ def test_row6_a_handoff_folder_that_cannot_be_listed_is_said(
             ("2026-12-15T10:00Z", "2026-12-15T10:01Z"),
             (
                 "about 0.1 h left (measured over 2 closed tasks)",
-                "median gap 1 min times 3 open tasks",
+                "median gap 1 min times 3 open tasks, raised to the 0.1 h floor",
             ),
         ),
         (
             ("2026-12-15T10:00:00Z", "2026-12-15T10:00:30Z"),
             (
                 "about 0.1 h left (measured over 2 closed tasks)",
-                "median gap 30 s times 3 open tasks",
+                "median gap 30 s times 3 open tasks, raised to the 0.1 h floor",
             ),
         ),
         (
@@ -1133,6 +1226,13 @@ def test_row6_a_handoff_folder_that_cannot_be_listed_is_said(
                 "median gap 336 h times 3 open tasks",
             ),
         ),
+        (
+            ("2026-12-15T10:00Z", "2026-12-15T12:00Z (was due 2026-12-01T09:00Z)"),
+            (
+                "about 6 h left (measured over 2 closed tasks)",
+                "median gap 2 h times 3 open tasks",
+            ),
+        ),
     ],
     ids=[
         "TC-07a two stamps",
@@ -1144,6 +1244,7 @@ def test_row6_a_handoff_folder_that_cannot_be_listed_is_said(
         "row 11: a fraction of an hour",
         "row 7: the last stamp of a Status",
         "row 7: idle days are named in the basis",
+        "fix2 D: the latest stamp of a Status, not its last",
     ],
 )
 def test_tc07_an_estimate_only_from_two_or_more_measured_closing_times(
@@ -1154,8 +1255,9 @@ def test_tc07_an_estimate_only_from_two_or_more_measured_closing_times(
 ) -> None:
     """TC-07a, TC-07b (AC-07, NFR-03): the median gap between closing times times the open
     tasks, the Progress line exactly as NFR-03 writes it, and (row 7) a line of its own after it
-    that names both. Two closes at one time measure no gap (a batch close), a time with no `Z`
-    is no UTC stamp, and a Status with two stamps closed at its last."""
+    that names both, and the 0.1 h floor when it applies. Two closes at one time measure no
+    gap (a batch close), a time with no `Z` is no UTC stamp, and a Status with two stamps
+    closed at its latest."""
     closed = [
         _task(str(n), status=f"{_CLOSED} {stamp or ''}".strip())
         for n, stamp in enumerate(stamps, 1)
@@ -1192,7 +1294,15 @@ def test_tc07_an_estimate_only_from_two_or_more_measured_closing_times(
             1,
             (
                 "about 1 h left (measured over 4 closed tasks)",
-                "median gap 1 h times 1 open tasks",
+                "median gap 1 h times 1 open task",
+            ),
+        ),
+        (
+            ("2026-12-15T10:00Z", "2026-12-15T12:00Z", "2026-12-15T11:00Z"),
+            1,
+            (
+                "about 1 h left (measured over 3 closed tasks)",
+                "median gap 1 h times 1 open task",
             ),
         ),
         (
@@ -1200,7 +1310,7 @@ def test_tc07_an_estimate_only_from_two_or_more_measured_closing_times(
             1,
             (
                 "about 1 h left (measured over 3 closed tasks)",
-                "median gap 1 h times 1 open tasks",
+                "median gap 1 h times 1 open task",
             ),
         ),
         (
@@ -1211,12 +1321,42 @@ def test_tc07_an_estimate_only_from_two_or_more_measured_closing_times(
                 "median gap 1 h times 0 open tasks",
             ),
         ),
+        (
+            (
+                "2026-12-15T10:00Z",
+                "2026-12-15T12:00Z",
+                "2026-12-15T12:00Z",
+                "2026-12-15T12:00Z",
+            ),
+            1,
+            (
+                "about 0.7 h left (measured over 4 closed tasks)",
+                "median gap 40 min times 1 open task",
+            ),
+        ),
+        (
+            (
+                "2026-12-15T10:00Z",
+                "2026-12-15T11:00Z",
+                "2026-12-15T11:30Z",
+                "2026-12-15T11:30Z",
+                "2026-12-15T11:30Z",
+            ),
+            2,
+            (
+                "about 0.3 h left (measured over 5 closed tasks)",
+                "median gap 10 min times 2 open tasks",
+            ),
+        ),
     ],
     ids=[
         "AC-07: the median ignores a long pause",
         "row 11: stamps out of the plan's order",
+        "fix2: stamps out of order give no negative gap",
         "row 11: k counts every stamp, a batch too",
         "row 7: nothing open, nothing left",
+        "fix2 E: a batch closed after a gap shares it",
+        "fix2 E: the batch's share of its gap enters the median once per task",
     ],
 )
 def test_tc07_the_median_gap_over_the_closing_times_in_time_order(
@@ -1226,8 +1366,9 @@ def test_tc07_the_median_gap_over_the_closing_times_in_time_order(
     open_tasks: int,
     expected: tuple[str, ...],
 ) -> None:
-    """AC-07: the gaps are taken between closing times sorted in time, not in the plan's order;
-    a zero gap is left out of the median but its tasks are counted."""
+    """AC-07: the gaps are taken between closing times sorted in time, not in the plan's order.
+    Fix round 2, E: tasks that close at one time share the gap before it, each counted in the
+    median; a zero gap is no gap, and the first time's batch gives none."""
     closed = [_task(str(n), status=f"{_CLOSED} {t}") for n, t in enumerate(times, 1)]
     opened = [_task(str(n)) for n in range(len(times) + 1, len(times) + 1 + open_tasks)]
     _plan(tmp_path, [*closed, *opened])
@@ -1322,5 +1463,5 @@ def test_row8_the_templates_closing_command_prints_a_stamp_the_board_reads(
     assert code == 0, lines
     assert lines[-2:] == [
         "Progress: 2 of 3 plan tasks closed; about 1 h left (measured over 2 closed tasks)",
-        "estimate basis: median gap 1 h times 1 open tasks",
+        "estimate basis: median gap 1 h times 1 open task",
     ]
