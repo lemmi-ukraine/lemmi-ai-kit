@@ -9,9 +9,9 @@ second coordinator freed 2.7 GB of handed-over worktrees and 4.8 GB of its own s
 (observed once, 2026-12-16). Every number below is a starting value, uncalibrated.
 
 This adds a duty and loosens no safeguard. Before any `git worktree remove`, the checks of
-`parallel-session-safety` § 11 apply; retiring an initiative's tracked artifacts and specs is
-`initiative-cleanup`'s, which partitions every target into tracked, untracked and ignored files first
-(its Step 3). A sweep never runs `git clean`, `git stash`, `git reset`, `git checkout -- <path>` or
+[`parallel-session-safety`](../../parallel-session-safety/SKILL.md) § 11 apply; retiring an
+initiative's tracked artifacts and specs is [`initiative-cleanup`](../../initiative-cleanup/SKILL.md)'s,
+which partitions every target into tracked, untracked and ignored files first (its Step 3). A sweep never runs `git clean`, `git stash`, `git reset`, `git checkout -- <path>` or
 `git restore`, and never uses "Discard changes": it removes folders by path and worktrees by
 `git worktree remove`, and changes no file in a checkout someone works in.
 
