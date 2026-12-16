@@ -42,6 +42,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Why:** what must never leave this repository was checked only in CI, after the push had made it public: 29 of 96 unpushed commits were once rewritten to take such details out, and a push sends every commit, so a later commit that removes a text leaves it readable in the earlier one. The hook reads each commit before it leaves. Run once for each of the last 200 non-merge commits before this layer's base, and for each of 100 merges, with an empty deny list, it refuses none.
 - **Files:** `.githooks/pre-push` (new), `tests/check_pushed.py` (new), `tests/test_check_pushed.py` (new), `CONTRIBUTING.md`, `docs/working-on-the-kit.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`
 - **Affected workflows:** pushes from a clone of this repository that opted into `.githooks`, which now also ask the remote what it holds. None for an adopter.
+- **Adopter action:** none for an installed plugin, which does not carry the hook; a clone of this repository that set `core.hooksPath .githooks` creates the deny list before its next push, as the action line above says
 
 ## 2026-12-15
 
