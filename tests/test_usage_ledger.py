@@ -5531,14 +5531,14 @@ def test_an_unmeasured_item_of_a_session_left_for_later_writes_nothing(
 def test_a_ledger_line_nested_too_deep_to_parse_is_a_printed_reason_and_the_sweep_goes_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """W's ledger holds one line nested 100000 deep, which Python's JSON parser refuses with a
+    """W's ledger holds one line nested a million deep, which Python's JSON parser refuses with a
     RecursionError, and W's store a session; R's store holds a session too. The sweep exits 0
     with nothing on stderr: W reads not measured with the ledger writer's reason, and R is
     swept. Guard: the line does raise RecursionError when parsed."""
     space = _workspace(tmp_path, monkeypatch)
     _stored(_store(space.home, space.w), _S1, "2027-01-08")
     _stored(_store(space.home, space.r), _S2, "2027-01-08")
-    deep = "[" * 100000 + "]" * 100000
+    deep = "[" * 1_000_000 + "]" * 1_000_000
     _ledger(space.w, deep + "\n")
     with pytest.raises(RecursionError):
         json.loads(deep)
@@ -5561,10 +5561,10 @@ def test_a_ledger_line_nested_too_deep_to_parse_is_a_printed_reason_and_the_swee
 def test_a_ledger_line_nested_too_deep_to_parse_is_a_malformed_line_not_a_traceback() -> (
     None
 ):
-    """The ledger's parser reads a line nested deeper than the JSON parser's recursion limit as
-    malformed, with its line number, and goes on with the lines after it (the table and `usage
-    lessons` read the ledger through it too). Guard: the line does raise RecursionError."""
-    deep = "[" * 100000 + "]" * 100000
+    """The ledger's parser reads a line nested deeper than the JSON parser reads as malformed,
+    with its line number, and goes on with the lines after it (the table and `usage lessons`
+    read the ledger through it too). Guard: the line does raise RecursionError."""
+    deep = "[" * 1_000_000 + "]" * 1_000_000
     with pytest.raises(RecursionError):
         json.loads(deep)
 
@@ -5875,12 +5875,13 @@ def test_a_session_the_extractor_could_not_process_is_recorded_not_measured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """W's store holds S1, clean; S2, whose operator turn holds a lone surrogate, so that its
-    processing raises; and S3, with one line nested 5000 deep. The sweep records S1 and S3
+    processing raises; and S3, with one line nested a million deep. The sweep records S1 and S3
     measured (S3 with one unreadable line not counted) and S2 `measured: false` under
     `unattributed`; `usage append` of the aggregate the sweep left records S2 not measured too.
     Both date S2 by its own day, 2027-01-08, which its `unmeasured` item gives as its times,
     never by the day of the run (it would be --since for the sweep and the clock's day for the
-    append). Guard: the plant is in S2's transcript, and the extractor lists S2 in `unmeasured`."""
+    append). Guard: the plant is in S2's transcript, and the extractor lists S2 in `unmeasured`;
+    S3's line does raise RecursionError when parsed."""
     space = _workspace(tmp_path, monkeypatch)
     store = _store(space.home, space.w)
     for session in (_S1, _S2, _S3):
@@ -5890,7 +5891,10 @@ def test_a_session_the_extractor_could_not_process_is_recorded_not_measured(
     assert text.count('"zz task"') == 1
     _write(s2, text.replace('"zz task"', '"zz \\ud800 task"'))
     with (store / f"{_S3}.jsonl").open("a", encoding="utf-8") as handle:
-        handle.write("[" * 5000 + "]" * 5000 + "\n")
+        deep = "[" * 1_000_000 + "]" * 1_000_000
+        handle.write(deep + "\n")
+    with pytest.raises(RecursionError):  # the premise, on the Python that runs the test
+        json.loads(deep)
 
     _run(capsys, _sweep_argv(space.w))
     swept = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"

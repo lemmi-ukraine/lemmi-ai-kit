@@ -3221,7 +3221,10 @@ def test_a_file_that_is_not_utf8_is_unusable_not_a_crash(tmp_path: Path) -> None
 def test_a_file_nested_too_deeply_is_unusable_and_says_so(tmp_path: Path) -> None:
     """The JSON reader raises RecursionError, which is not a ValueError. Left uncaught it would end
     the call in the outer guard, which allows it in silence: a broken switch with no warning."""
-    _write_config(tmp_path, '{"a":' * 100_000 + "1" + "}" * 100_000)
+    deep = '{"a":' * 1_000_000 + "1" + "}" * 1_000_000
+    with pytest.raises(RecursionError):  # the premise, on the Python that runs the test
+        json.loads(deep)
+    _write_config(tmp_path, deep)
     reply = cast(dict[str, Any], json.loads(_decide_in(tmp_path, "Bash", "cd /x")))
     assert set(reply) == {"systemMessage"}
     assert "nested too deeply" in str(reply["systemMessage"])
