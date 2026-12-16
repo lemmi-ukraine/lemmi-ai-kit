@@ -95,6 +95,7 @@ _COUNT_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 class _Step:
     commands: tuple[str, ...]  # empty for a step that only `uses:` an action
     tolerates_failure: bool  # `continue-on-error: true`
+    uses: str | None  # as written, its `# v7.0.1` comment kept: a pin's check reads it
 
 
 _STEPS_KEY = re.compile(r"^(?P<indent> *)steps:[ \t]*(?:#.*)?$")
@@ -126,6 +127,7 @@ def _parse_step(lines: list[str], dash_indent: int) -> _Step:
     texts = [lines[0].lstrip()[2:]]
     texts += [line[key_indent:] for line in lines[1:] if _indent(line) == key_indent]
     pairs: dict[str, str] = {}
+    uses: str | None = None
     for text in texts:
         pair = _KEY_VALUE.match(text)
         if pair is None:
@@ -137,6 +139,7 @@ def _parse_step(lines: list[str], dash_indent: int) -> _Step:
                 "command on one line"
             )
         pairs[pair["key"]] = _scalar(raw)
+        uses = raw.strip() if pair["key"] == "uses" else uses
     tolerant = pairs.get("continue-on-error", "false").lower()
     if tolerant not in ("true", "false"):
         raise ValueError(
@@ -144,7 +147,9 @@ def _parse_step(lines: list[str], dash_indent: int) -> _Step:
             "reader cannot tell whether the step can fail the job"
         )
     run = pairs.get("run")
-    return _Step(commands=(run,) if run else (), tolerates_failure=tolerant == "true")
+    return _Step(
+        commands=(run,) if run else (), tolerates_failure=tolerant == "true", uses=uses
+    )
 
 
 def _parse_block(block: list[str]) -> list[_Step]:

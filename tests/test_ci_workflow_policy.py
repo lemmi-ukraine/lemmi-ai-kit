@@ -1,0 +1,582 @@
+"""CI's supply-chain policy is a test, not a comment.
+
+`.github/workflows/ci.yaml` says in comments that it runs on `pull_request`, never
+`pull_request_target`, that its token is read-only, and that its actions are pinned to
+commit SHAs. On 2026-12-15 all three were broken in the workflow at once
+(`pull_request_target`, `actions/checkout@v7`, `permissions: write-all`) and every test
+still passed. This module makes each comment a check over the parsed workflow, adds two
+rules the comments do not state (CI's `uv sync` refuses a stale `uv.lock` because it
+carries `--locked`, and Dependabot keeps moving both ecosystems that are pinned), and
+checks the pin shape of the sample workflow `docs/sharing-usage-with-a-team.md` gives a
+team to copy.
+
+**What a check reads.** Parsed values only: a trigger key, a permissions mapping, an
+action reference and its commit, a command's words, an ecosystem name. Of a pin's comment
+only the shape is read, `# v<digits>(.<digits>)*`, the form Dependabot writes when it moves
+a SHA; no comment's or document's wording is checked.
+
+**Why a hand-written reader.** As in `test_ci_gates_documented.py`, whose step reader this
+module reuses: PyYAML is not a dev dependency. The readers below understand the block
+mappings and sequences these files use and RAISE "cannot read" on any other shape, because
+a check that cannot see its subject must fail, never pass.
+
+**Each check is fired at a planted violation.** A plant is the live file with one change
+that breaks one rule, made from the live text so that it follows the file, and the live
+file is its positive control. A check never shown to fail has not been shown to work.
+"""
+
+import re
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+from test_ci_gates_documented import (
+    _KEY_VALUE,  # pyright: ignore[reportPrivateUsage]
+    _PLANTED_WORKFLOW,  # pyright: ignore[reportPrivateUsage]
+    _indent,  # pyright: ignore[reportPrivateUsage]
+    _is_content,  # pyright: ignore[reportPrivateUsage]
+    _is_dependency_sync,  # pyright: ignore[reportPrivateUsage]
+    _read_steps,  # pyright: ignore[reportPrivateUsage]
+    _scalar,  # pyright: ignore[reportPrivateUsage]
+    _Step,  # pyright: ignore[reportPrivateUsage]
+)
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_WORKFLOWS = _REPO_ROOT / ".github" / "workflows"
+_CI = _WORKFLOWS / "ci.yaml"
+_DEPENDABOT = _REPO_ROOT / ".github" / "dependabot.yml"
+_SAMPLE_DOC = _REPO_ROOT / "docs" / "sharing-usage-with-a-team.md"
+
+# A floor on the scan surface, as `_GATE_FLOOR` is one on the gates: a glob that finds no
+# workflow would let every check below pass over nothing.
+_WORKFLOW_FLOOR = 1
+
+# The one grant a workflow carries without an allowlist entry, at its top level only.
+_READ_ONLY = {"contents": "read"}
+
+# A widening of the permissions, keyed by job id, or "top" for the workflow's own block:
+# the permissions as `_render` writes them, and the reason the job needs them. Empty: no
+# job needs more than to read the repository.
+_PERMISSION_ALLOWLIST: dict[str, tuple[str, str]] = {}
+
+# Dependabot moves the pinned actions' SHAs and the dev tools' versions in uv.lock; a pin
+# nobody moves stays on a release nobody watches.
+_ECOSYSTEMS = ("github-actions", "uv")
+
+_PIN = re.compile(
+    r"^(?P<action>[\w.-]+/[\w.-]+(?:/[^@\s]+)?)@(?P<ref>[^\s#]+)"
+    r"(?:[ \t]+(?P<comment>#.*))?$"
+)
+_SHA = re.compile(r"[0-9a-f]{40}")
+_VERSION_COMMENT = re.compile(r"# v\d+(?:\.\d+)*")
+_ITEM = re.compile(r"^(?P<dash> *)- +(?P<text>\S.*)$")
+_YAML_FENCE = re.compile(r"^[ \t]*```yaml[ \t]*$")
+_FENCE_END = re.compile(r"^[ \t]*```[ \t]*$")
+_USES_LINE = re.compile(r"^[ \t]*(?:- +)?uses:[ \t]+(?P<value>\S.*?)[ \t]*$")
+
+# A mapping's keys, each with its inline value as written and the lines nested under it.
+_Entries = dict[str, tuple[str, list[str]]]
+_Permissions = dict[str, str] | str
+
+
+def _value(raw: str) -> str:
+    """An inline value without its quotes or comment; empty when only a comment follows the key."""
+    return "" if raw.startswith("#") else _scalar(raw)
+
+
+def _mapping(lines: list[str], where: str) -> _Entries:
+    """A block mapping whose keys sit at the indent of its first content line.
+
+    A sequence written at its key's own indent (`steps:`, then `- name:` beneath it with no
+    further indent) belongs to that key, as in YAML. Any other line this reader cannot place
+    raises, so a key it cannot see is never silently absent.
+    """
+    entries: _Entries = {}
+    content = [line for line in lines if _is_content(line)]
+    if not content:
+        return entries
+    indent = _indent(content[0])
+    key: str | None = None
+    for line in content:
+        at = _indent(line)
+        text = line[at:]
+        if at == indent and not text.startswith("- "):
+            pair = _KEY_VALUE.match(text)
+            if pair is None or pair["key"] in entries:
+                raise ValueError(f"cannot read {where}: {line!r}")
+            name: str = pair["key"]
+            entries[name] = ((pair["value"] or "").strip(), [])
+            key = name
+        elif key is not None and (
+            at > indent or (at == indent and not _value(entries[key][0]))
+        ):
+            entries[key][1].append(line)
+        else:
+            raise ValueError(f"cannot read {where}: {line!r}")
+    return entries
+
+
+def _items(lines: list[str], where: str) -> list[_Entries]:
+    """A block sequence of mappings, each item read by `_mapping`."""
+    items: list[list[str]] = []
+    content = [line for line in lines if _is_content(line)]
+    dash = _indent(content[0]) if content else 0
+    for line in content:
+        item = _ITEM.match(line)
+        if item is not None and len(item["dash"]) == dash:
+            # The item's first key moves to the column its text starts at, beside its other keys.
+            items.append([" " * (len(line) - len(item["text"])) + item["text"]])
+        elif items and _indent(line) > dash:
+            items[-1].append(line)
+        else:
+            raise ValueError(f"cannot read {where}: {line!r}")
+    return [_mapping(item, where) for item in items]
+
+
+def _block(entries: _Entries, key: str, where: str) -> list[str]:
+    """The lines under `key`, which must be a block, not an inline value."""
+    if key not in entries:
+        raise ValueError(f"cannot read {where}: no `{key}:`")
+    raw, lines = entries[key]
+    if _value(raw):
+        raise ValueError(f"cannot read {where}: `{key}: {raw}`; write it as a block")
+    return lines
+
+
+def _permissions(raw: str, lines: list[str], where: str) -> _Permissions:
+    value = _value(raw)
+    if value:
+        if value[0] in "{[" or lines:
+            raise ValueError(f"cannot read {where}: `permissions: {raw}`")
+        return value
+    found: dict[str, str] = {}
+    for scope, (level_raw, nested) in _mapping(lines, where).items():
+        level = _value(level_raw)
+        if not level or nested:
+            raise ValueError(f"cannot read {where}: the `{scope}` permission")
+        found[scope] = level
+    if not found:
+        raise ValueError(f"cannot read {where}: an empty `permissions:`")
+    return found
+
+
+def _render(permissions: _Permissions) -> str:
+    if isinstance(permissions, str):
+        return permissions
+    return ", ".join(f"{scope}: {level}" for scope, level in permissions.items())
+
+
+@dataclass(frozen=True)
+class _Workflow:
+    triggers: tuple[str, ...]
+    permissions: _Permissions | None  # None: the workflow has no top-level block
+    job_permissions: dict[str, _Permissions]
+    job_uses: tuple[str, ...]  # a job that calls a reusable workflow
+    steps: tuple[_Step, ...]
+
+
+def _read_workflow(text: str, where: str) -> _Workflow:
+    top = _mapping(text.splitlines(), where)
+    triggers = tuple(_mapping(_block(top, "on", where), f"{where} `on:`"))
+    if not triggers:
+        raise ValueError(f"cannot read {where}: `on:` names no trigger")
+    permissions = (
+        _permissions(*top["permissions"], where) if "permissions" in top else None
+    )
+    job_permissions: dict[str, _Permissions] = {}
+    job_uses: list[str] = []
+    for job, (raw, lines) in _mapping(_block(top, "jobs", where), where).items():
+        if _value(raw):
+            raise ValueError(f"cannot read {where}: job `{job}: {raw}`")
+        keys = _mapping(lines, f"{where} job `{job}`")
+        if "permissions" in keys:
+            job_permissions[job] = _permissions(
+                *keys["permissions"], f"{where} job `{job}`"
+            )
+        if "uses" in keys:
+            job_uses.append(keys["uses"][0])
+    return _Workflow(
+        triggers=triggers,
+        permissions=permissions,
+        job_permissions=job_permissions,
+        job_uses=tuple(job_uses),
+        steps=tuple(_read_steps(text)),
+    )
+
+
+def _workflow_files(folder: Path) -> list[Path]:
+    files = sorted([*folder.glob("*.yml"), *folder.glob("*.yaml")])
+    if len(files) < _WORKFLOW_FLOOR:
+        raise ValueError(
+            f"found {len(files)} workflow file(s) under {folder}, expected at least "
+            f"{_WORKFLOW_FLOOR}: a check over no file proves nothing"
+        )
+    return files
+
+
+def _uses_values(text: str, where: str) -> list[str]:
+    workflow = _read_workflow(text, where)
+    steps = [step.uses for step in workflow.steps if step.uses is not None]
+    return [*steps, *workflow.job_uses]
+
+
+def _sync_commands(text: str, where: str) -> list[str]:
+    return [
+        command
+        for step in _read_workflow(text, where).steps
+        for command in step.commands
+        if _is_dependency_sync(command)
+    ]
+
+
+def _pin_problem(uses: str) -> str | None:
+    pin = _PIN.match(uses)
+    if pin is None:
+        return "is not `<owner>/<repo>[/<path>]@<commit>`"
+    if _SHA.fullmatch(pin["ref"]) is None:
+        return "is not pinned to a 40-character commit SHA"
+    if pin["comment"] is None or _VERSION_COMMENT.fullmatch(pin["comment"]) is None:
+        return "has no `# v<version>` comment after its SHA"
+    return None
+
+
+def _trigger_findings(where: str, text: str) -> list[str]:
+    return [
+        f"{where}: the trigger `{trigger}` runs a pull request's code with the base "
+        "repository's token and secrets; use `pull_request`"
+        for trigger in _read_workflow(text, where).triggers
+        if trigger == "pull_request_target"
+    ]
+
+
+def _allowed(
+    scope: str, permissions: _Permissions, allowlist: Mapping[str, tuple[str, str]]
+) -> bool:
+    entry = allowlist.get(scope)
+    return entry is not None and entry[0] == _render(permissions)
+
+
+def _permission_findings(
+    where: str,
+    text: str,
+    allowlist: Mapping[str, tuple[str, str]] = _PERMISSION_ALLOWLIST,
+) -> list[str]:
+    workflow = _read_workflow(text, where)
+    findings: list[str] = []
+    if workflow.permissions is None:
+        findings.append(
+            f"{where}: no top-level `permissions:`, so every job gets the repository's "
+            "default token; add `permissions:` with `contents: read`"
+        )
+    elif workflow.permissions != _READ_ONLY and not _allowed(
+        "top", workflow.permissions, allowlist
+    ):
+        findings.append(
+            f"{where}: top-level permissions `{_render(workflow.permissions)}`, where "
+            "`contents: read` is the only grant without an allowlist entry"
+        )
+    for job, permissions in workflow.job_permissions.items():
+        if not _allowed(job, permissions, allowlist):
+            findings.append(
+                f"{where}: job `{job}` sets permissions `{_render(permissions)}`; name the "
+                "widening and its reason in _PERMISSION_ALLOWLIST, or remove it"
+            )
+    return findings
+
+
+def _pin_findings(where: str, text: str) -> list[str]:
+    return [
+        f"{where}: `{uses}` {problem}; pin it as `<action>@<commit SHA> # v<version>`"
+        for uses in _uses_values(text, where)
+        if (problem := _pin_problem(uses)) is not None
+    ]
+
+
+def _sync_findings(where: str, text: str) -> list[str]:
+    return [
+        f"{where}: `{command}` rewrites a stale uv.lock inside the runner instead of "
+        "failing; add `--locked`"
+        for command in _sync_commands(text, where)
+        if "--locked" not in command.split()
+    ]
+
+
+def _ecosystems(text: str, where: str) -> list[str]:
+    updates = _block(_mapping(text.splitlines(), where), "updates", where)
+    names: list[str] = []
+    for item in _items(updates, where):
+        if "package-ecosystem" not in item:
+            raise ValueError(f"cannot read {where}: an update with no ecosystem")
+        names.append(_value(item["package-ecosystem"][0]))
+    return names
+
+
+def _ecosystem_findings(where: str, text: str) -> list[str]:
+    found = _ecosystems(text, where)
+    return [
+        f"{where}: no update for the `{name}` ecosystem, so its pins stay on a release "
+        "nobody watches"
+        for name in _ECOSYSTEMS
+        if name not in found
+    ]
+
+
+def _sample_uses(text: str) -> list[str]:
+    """Every `uses:` value inside the document's fenced yaml blocks; no other line is read."""
+    found: list[str] = []
+    inside = False
+    for line in text.splitlines():
+        if not inside:
+            inside = _YAML_FENCE.match(line) is not None
+        elif _FENCE_END.match(line) is not None:
+            inside = False
+        elif (uses := _USES_LINE.match(line)) is not None:
+            found.append(uses["value"])
+    return found
+
+
+def _docs_pin_findings(where: str, text: str) -> list[str]:
+    values = _sample_uses(text)
+    if not values:
+        raise ValueError(
+            f"cannot read {where}: no `uses:` line in a fenced yaml sample, and a check "
+            "over no pin proves nothing"
+        )
+    return [
+        f"{where}: the sample's `{uses}` {problem}"
+        for uses in values
+        if (problem := _pin_problem(uses)) is not None
+    ]
+
+
+def _where(path: Path) -> str:
+    return path.relative_to(_REPO_ROOT).as_posix()
+
+
+def _live_workflows() -> list[tuple[str, str]]:
+    return [
+        (_where(path), path.read_text(encoding="utf-8"))
+        for path in _workflow_files(_WORKFLOWS)
+    ]
+
+
+@dataclass(frozen=True)
+class _Plant:
+    surface: Path  # the live file the plant is made from
+    pattern: str  # replaced once, multi-line mode
+    replacement: str
+    check: Callable[[str, str], list[str]]
+    expected: tuple[str, ...]  # words the findings hold; none: "cannot read"
+
+
+def _plant(text: str, plant: _Plant) -> str:
+    planted, count = re.subn(
+        plant.pattern, plant.replacement, text, count=1, flags=re.MULTILINE
+    )
+    assert count == 1, (
+        f"the plant {plant.pattern!r} matched nothing in {_where(plant.surface)}: the live "
+        "text moved, so rebuild the plant from it"
+    )
+    return planted
+
+
+_PLANTS: dict[str, _Plant] = {
+    "pull-request-target": _Plant(
+        _CI,
+        r"^  pull_request:$",
+        "  pull_request_target:",
+        _trigger_findings,
+        ("ci.yaml", "pull_request_target"),
+    ),
+    "tag-pin": _Plant(
+        _CI,
+        r"(actions/checkout@)[0-9a-f]{40} # v[\d.]+",
+        r"\1v7",
+        _pin_findings,
+        ("actions/checkout@v7", "40-character"),
+    ),
+    "pin-without-version-comment": _Plant(
+        _CI,
+        r"(actions/checkout@[0-9a-f]{40}) # v[\d.]+",
+        r"\1",
+        _pin_findings,
+        ("actions/checkout@", "# v<version>"),
+    ),
+    "top-level-write-all": _Plant(
+        _CI,
+        r"^permissions:\n  contents: read$",
+        "permissions: write-all",
+        _permission_findings,
+        ("ci.yaml", "write-all"),
+    ),
+    "job-level-write-all": _Plant(
+        _CI,
+        r"^(  checks:\n)(    runs-on:)",
+        r"\1    permissions: write-all\n\2",
+        _permission_findings,
+        ("`checks`", "write-all"),
+    ),
+    "no-top-level-permissions": _Plant(
+        _CI,
+        r"^permissions:\n  contents: read\n",
+        "",
+        _permission_findings,
+        ("ci.yaml", "no top-level `permissions:`"),
+    ),
+    "sync-without-locked": _Plant(
+        _CI,
+        r"^(\s*run: uv sync\b.*?) --locked\b",
+        r"\1",
+        _sync_findings,
+        ("`uv sync --dev`",),
+    ),
+    "dependabot-without-uv": _Plant(
+        _DEPENDABOT,
+        r"^  - package-ecosystem: uv\n(?:(?:    .*)?\n)*",
+        "",
+        _ecosystem_findings,
+        ("dependabot.yml", "`uv`"),
+    ),
+    "on-as-a-flow-list": _Plant(
+        _CI,
+        r"^on:\n(?:(?:  .*)?\n)*",
+        "on: [push, pull_request_target]\n",
+        _trigger_findings,
+        (),
+    ),
+    "docs-sample-tag-pin": _Plant(
+        _SAMPLE_DOC,
+        r"(uses: actions/setup-python@)[0-9a-f]{40} # v[\d.]+",
+        r"\1v7",
+        _docs_pin_findings,
+        ("sharing-usage-with-a-team.md", "actions/setup-python@v7"),
+    ),
+}
+
+_WORKFLOW_CHECKS: dict[str, Callable[[str, str], list[str]]] = {
+    "trigger": _trigger_findings,
+    "permissions": _permission_findings,
+    "pins": _pin_findings,
+    "locked-sync": _sync_findings,
+}
+
+
+@pytest.mark.parametrize("name", list(_WORKFLOW_CHECKS))
+def test_the_live_workflows_pass_each_check(name: str) -> None:
+    findings = [
+        finding
+        for where, text in _live_workflows()
+        for finding in _WORKFLOW_CHECKS[name](where, text)
+    ]
+    assert not findings, "\n".join(findings)
+
+
+def test_the_reader_sees_pins_and_a_sync_in_the_live_workflows() -> None:
+    """The floor under the pin and sync checks: over no `uses:` and no sync, both pass blind."""
+    workflows = _live_workflows()
+    pins = [uses for where, text in workflows for uses in _uses_values(text, where)]
+    syncs = [cmd for where, text in workflows for cmd in _sync_commands(text, where)]
+    assert pins, f"read no `uses:` in {len(workflows)} workflow file(s)"
+    assert syncs, f"read no `uv sync` step in {len(workflows)} workflow file(s)"
+
+
+def test_dependabot_moves_every_pinned_ecosystem() -> None:
+    text = _DEPENDABOT.read_text(encoding="utf-8")
+    findings = _ecosystem_findings(_where(_DEPENDABOT), text)
+    assert not findings, "\n".join(findings)
+
+
+@pytest.mark.parametrize("name", list(_PLANTS))
+def test_each_planted_violation_fails_its_check(name: str) -> None:
+    plant = _PLANTS[name]
+    where = _where(plant.surface)
+    live = plant.surface.read_text(encoding="utf-8")
+    planted = _plant(live, plant)
+    assert plant.check(where, live) == [], "the live file is the positive control"
+    if not plant.expected:
+        with pytest.raises(ValueError, match="cannot read"):
+            plant.check(where, planted)
+        return
+    findings = plant.check(where, planted)
+    assert findings, f"{plant.check.__name__} passed the plant {name}"
+    for word in plant.expected:
+        assert word in "\n".join(findings), (word, findings)
+
+
+def test_the_docs_sample_workflow_pins_every_action() -> None:
+    """Shape only: the sample's SHAs need not equal ci.yaml's, so a Dependabot bump fails nothing."""
+    text = _SAMPLE_DOC.read_text(encoding="utf-8")
+    findings = _docs_pin_findings(_where(_SAMPLE_DOC), text)
+    assert not findings, "\n".join(findings)
+
+
+def _scan_an_empty_folder(folder: Path) -> object:
+    return _workflow_files(folder)
+
+
+def _scan_a_document_with_no_yaml_sample(folder: Path) -> object:
+    return _docs_pin_findings("planted.md", "```bash\n- uses: actions/x@v1\n```\n")
+
+
+@pytest.mark.parametrize(
+    "scan",
+    [_scan_an_empty_folder, _scan_a_document_with_no_yaml_sample],
+    ids=["no-workflow-file", "no-yaml-sample"],
+)
+def test_an_empty_scan_surface_fails_rather_than_passing(
+    scan: Callable[[Path], object], tmp_path: Path
+) -> None:
+    with pytest.raises(ValueError, match="proves nothing"):
+        scan(tmp_path)
+
+
+def test_the_allowlist_admits_only_the_widening_it_names() -> None:
+    where = _where(_CI)
+    planted = _plant(_CI.read_text(encoding="utf-8"), _PLANTS["job-level-write-all"])
+    named = {"checks": ("write-all", "a planted reason")}
+    assert _permission_findings(where, planted, named) == []
+    for other in (
+        {"checks": ("contents: write", "a planted reason")},
+        {"another-job": ("write-all", "a planted reason")},
+    ):
+        assert _permission_findings(where, planted, other) != [], other
+
+
+def test_the_reader_reads_the_gates_test_planted_workflow() -> None:
+    """A known-positive: block triggers, two jobs, a sequence at its key's indent, a pin comment kept."""
+    workflow = _read_workflow(_PLANTED_WORKFLOW, "planted")
+    assert workflow.triggers == ("pull_request",)
+    assert workflow.permissions is None
+    assert [step.uses for step in workflow.steps if step.uses] == [
+        "actions/checkout@abc # pinned"
+    ]
+    assert len(workflow.steps) == 6
+
+
+_ON = "on:\n  push:\n"
+_JOB = "jobs:\n  j:\n    steps:\n      - run: x\n"
+
+
+@pytest.mark.parametrize(
+    "workflow",
+    [
+        f"on: push\n{_JOB}",
+        f"on:\n  - push\n{_JOB}",
+        f"{_ON}permissions: {{contents: read}}\n{_JOB}",
+        f"{_ON}permissions:\n  contents:\n    nested: read\n{_JOB}",
+        _ON,
+        f'"on":\n  push:\n{_JOB}',
+    ],
+    ids=[
+        "on-scalar",
+        "on-sequence",
+        "permissions-flow-mapping",
+        "permissions-nested",
+        "no-jobs",
+        "quoted-key",
+    ],
+)
+def test_a_shape_the_policy_reader_cannot_read_fails_loudly(workflow: str) -> None:
+    with pytest.raises(ValueError, match="cannot read"):
+        _read_workflow(workflow, "planted")
