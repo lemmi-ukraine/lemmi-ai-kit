@@ -36,6 +36,37 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### SKILL-MODIFIED: Thirteen shipped skill files lose the consumer project's names that the residue sweep listed, and one gains a pointer
+- **What:** some measured examples behind rules of the Orchestration, Python and Core skills carried one consumer project's file,
+  script, symbol and product names in the examples: spec and task-document names, script names, a class and a helper's symbol, a
+  validator's name, a package chain and features of its product. Each now says the general case ("a regeneration script", "one
+  shared helper's symbol", "a leaf schema module") and keeps every rule and number of its unit. Places: `initiative-cleanup`
+  (`SKILL.md`, `references/artifact-kinds.md`, `references/self-review-gate.md`, and the comments and four function docstrings of
+  `scripts/audit_cleanup_targets.py`, whose code is unchanged: its syntax tree with docstrings blanked is equal before and after);
+  `orchestrate`'s brief-contract item on definitions of done that demand zero hits; `branch-diff-review`
+  (`references/finding-verification.md`, `references/findings-report-format.md`); `stacked-pr-planner` (worked example 2 and two
+  pointers); `parallel-session-safety` (`references/shared-index-protocol.md`); `python-conventions`
+  (`references/coding-patterns.md`); `test-conventions` (`references/legacy-mock-suite.md`); and in Core `post-task-review` (two examples and one step) and
+  `ai-docs-lookup` (one example). `orchestrate/references/external-agents.md` also gains, at its two instructions to run only
+  inside an isolated worktree, a pointer to `parallel-session-safety` section 11, which says whether you may create one.
+- **Why:** `AGENTS.md` ("This repository is public") forbids a consumer project's name or internal identifier in a tracked file,
+  and every install copies shipped skill text to adopters. The earlier residue build removed one set of such names, and its
+  reviews found these after it was approved, in files its spec had not declared. Measured at `6f4479e1` with a pattern file of
+  57 fixed strings, one per name: 69 lines in 13 files, every string at least once; at the patch's tip none in the tracked tree
+  (`git grep -n -i -F -f`), none in any commit's added lines, any message or any untracked file with separators removed and lines
+  joined, while the same check over the removed text finds all 57 and over one name cut by markup and a line break finds it. How
+  often a reader was misled by these examples is not measured; the rule is a do-not of this repository, so the exposure is the
+  measure.
+- **Files:** the fourteen files named above, under `plugins/orchestration/skills/`, `plugins/python/skills/` and
+  `plugins/core/skills/`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the `plugin.json` stamps of Core,
+  Orchestration and Python (two manifests each)
+- **Affected workflows:** `initiative-cleanup`'s evidence, extraction and fundep gates (comments only), briefs written from
+  `orchestrate`'s contract, `branch-diff-review`'s per-finding verification, `stacked-pr-planner`'s worked example, and the Python
+  pack's pattern and legacy-mock references, `parallel-session-safety`'s shared-index protocol, and `post-task-review`'s
+  and `ai-docs-lookup`'s examples; nothing a skill decides changes. Other identifiers of the same project remain in examples
+  of these and other skills, which this sweep did not list; they are recorded for a later change
+- **Adopter action:** none; the skills read the same rules, with general words in place of the examples' names
+
 ### INFRA-ADDED: An opt-in card that re-orients a session after a compaction
 - **What:** a new `SessionStart` hook for the `compact` source, `reorient_after_compact.py`, off unless `.ai/compaction-card.json` holds `{"enabled": true}`. After a compaction it adds a card of at most 2,000 characters to the session's context: the path of the newest hand-off note the session wrote (its `Written:` line names the session and no other session its `Sessions:` line lists), else of the newest whose `Sessions:` line lists it, with a first line saying another session may have written that one; the note's `Written:`, `**Status:**` and `- **Not done` lines (with the first indented item below a label that is empty or ends in `:`), and from `## Continue` its `Next step:` line, else its first non-blank line that is not the "Paste into" prompt, are quoted, each marked `> `. When no note lists the session, the card lists up to three open review starts from `.ai/tmp/review-starts/` with their start times and newest notes, and says any of them may be another session's task. It lists only review starts of the last 14 days of the hook's clock, because a record is never removed and a task closed without a hand-off would otherwise stay on the card for good; a record dated in the future counts as started now. A last line names `AGENTS.md` or `CLAUDE.md`, and the task, when either changed after that task's review start; in a linked worktree a file modified before the worktree's `.git` file, or up to a minute after it, does not count, so an edit in the worktree's first minute, or before a `git worktree move`, is not named. It reads the project folder's notes first, then, for a linked worktree, the main worktree's, which it finds from the worktree's `.git` file and `commondir`, resolved past symbolic links, without starting git: switched off, it starts no process and reads only the switch file, and in a linked worktree those two files and the main worktree's switch file. A switch file it cannot use, a named pipe or a file over 4 KiB included, gives one warning; any other failure prints nothing, and its registered command exits 0 whatever `uv` does. It is registered in `plugins/core/hooks/claude-code-hooks.json` beside the README reminder, so Codex never reads it. In headless Claude Code sessions, with the hook's first build in a project folder and with its second in a linked worktree whose note was in the main worktree, the model, asked after `/compact`, gave the note's path and its next step; on the build machine the registered command took 0.035 s over 200 notes and 0.083 s over 2,000 when no note names the session, and 0.026 s switched off (this build, fastest of 7: 0.033 s, 0.085 s and 0.027 s to 0.029 s). Adopter action: none: off by default; to use it, write `.ai/compaction-card.json`.
 - **Why:** after a compaction a session re-read its hand-off and plan again and again: one session read one hand-off 12 or more times across 8 compactions. Whether the card cuts that is read in the first retrospective after install, and the card is retired if re-reads stay at 5 or more.
