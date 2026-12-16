@@ -26,7 +26,8 @@ the plugin cache. This module places only the files a project owns and edits:
   the stateful `.ai/*.md` logs (changelog, hypotheses), the learnings store's
   `.ai/learnings/README.md` and the registers a project fills in
   (`_SEED_REGISTER_FILES`). Never touched on re-scaffold unless `reseed` is passed
-  explicitly.
+  explicitly. A seed that `reseed` replaces is reported as `overwritten`, as a managed
+  file `force` replaces is; `seeded` names a seed that was absent.
 
 No mode writes through a link or outside the project. A path a run would write that is a
 symbolic link, a hard link, under a link that loops, or resolves outside the project through
@@ -54,6 +55,7 @@ promise nine files when eleven were planned.
 
 from __future__ import annotations
 
+import difflib
 import errno
 import os
 import re
@@ -224,6 +226,14 @@ class PlannedFile:
 
 
 @dataclass(frozen=True)
+class Replaced:
+    """What an `overwritten` file held before the run, and the kit's bytes the run writes there."""
+
+    before: bytes
+    after: bytes
+
+
+@dataclass(frozen=True)
 class FileResult:
     relative: str
     action: Action
@@ -234,6 +244,8 @@ class FileResult:
     # Set only on a `skipped-link` result, whose `relative` is then the path the write would
     # have gone to: the `.kit-new` name for a kept hand-off template.
     link_reason: LinkReason | None = None
+    # Set only on an `overwritten` result, on a dry run too: what `overwrite_diff` shows.
+    replaced: Replaced | None = None
 
 
 @dataclass
@@ -431,7 +443,7 @@ def _decide(target: Path, item: PlannedFile, *, force: bool, reseed: bool) -> Ac
     if existing == item.content:
         return "unchanged"
     if item.kind == "seed":
-        return "seeded" if reseed else "skipped-seed"
+        return "overwritten" if reseed else "skipped-seed"
     if item.kind == "adaptable":
         return _decide_adaptable(existing, item, force=force, reseed=reseed)
     return "overwritten" if force else "skipped-exists"
@@ -703,6 +715,59 @@ def _diagnose(target: Path, item: PlannedFile, action: Action) -> SeedDiagnosis 
     return diagnose_claude_md(content)
 
 
+def _diff_lines(content: bytes) -> list[str] | None:
+    """The lines a diff compares, or None when the bytes are not UTF-8.
+
+    A byte-order mark is dropped, CRLF is read as LF and one last newline is dropped, so a
+    checkout that converts line endings, or an editor that adds or drops the last newline,
+    changes no line. The text is split at LF only: any other line break stays in its line,
+    where `_shown` makes it visible.
+    """
+    text = _read_as_text(content)
+    if text is None:
+        return None
+    return text.replace("\r\n", "\n").removesuffix("\n").split("\n")
+
+
+def _shown(line: str) -> str:
+    """A diff line as it is printed: each character that does not print, the tab apart, as
+    its escape (`\\x1b`, `\\xa0`), so a file cannot move the terminal's cursor, and text that
+    looks equal but is not still shows the difference. As `usage_check._shown` prints a path."""
+    return "".join(
+        char
+        if char == "\t" or char.isprintable()
+        else char.encode("unicode_escape").decode("ascii")
+        for char in line
+    )
+
+
+def overwrite_diff(relative: str, replaced: Replaced) -> list[str]:
+    """The lines that show what an overwrite of `relative` replaces, never cut.
+
+    A unified diff of the text before and after, under the headers `--- <relative> (before)`
+    and `+++ <relative> (after)`. When either side is not UTF-8, one line with both sizes;
+    when the lines are equal, one line that says so and names what else can differ. Each
+    line is `_shown`, so it may hold any printable character: the caller prints it as UTF-8.
+    """
+    before, after = _diff_lines(replaced.before), _diff_lines(replaced.after)
+    if before is None or after is None:
+        return [
+            f"{relative}: not UTF-8 text, so no diff ({len(replaced.before)} bytes "
+            f"before, {len(replaced.after)} bytes after)"
+        ]
+    diff = list(
+        difflib.unified_diff(
+            before, after, f"{relative} (before)", f"{relative} (after)", lineterm=""
+        )
+    )
+    if not diff:
+        return [
+            f"{relative}: the same text line for line; only its line endings, a "
+            "byte-order mark or its last newline differ"
+        ]
+    return [_shown(line) for line in diff]
+
+
 def scaffold(
     target: Path,
     manifest: Manifest,
@@ -714,7 +779,9 @@ def scaffold(
     """Place the project-owned files into `target`. Returns a per-file report.
 
     A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
-    nothing is written to it.
+    nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
+    check and before the write, on a dry run too, so they are the bytes the write replaces
+    and a linked file has none.
     """
     report = Report()
     for item in plan(manifest):
@@ -727,9 +794,12 @@ def scaffold(
             link_reason = _link_reason(target, written)
             if link_reason is not None:
                 action, relative = "skipped-link", written
+        replaced: Replaced | None = None
+        if action == "overwritten":
+            replaced = Replaced((target / item.relative).read_bytes(), item.content)
         if not dry_run:
             _write(target, item, action)
         report.results.append(
-            FileResult(relative, action, item.kind, diagnosis, link_reason)
+            FileResult(relative, action, item.kind, diagnosis, link_reason, replaced)
         )
     return report

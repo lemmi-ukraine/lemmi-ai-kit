@@ -5,8 +5,10 @@ keeps every seed that differs from the kit's bytes, and the hint under the kept-
 line, `--reseed`, would overwrite it. So a kept AGENTS.md that holds none of the kit's
 sections and a kept CLAUDE.md that does not import AGENTS.md are listed in a block of
 their own, after the kept-seeds block, and a file that is not UTF-8 is listed as not
-read, never as holding a section. Every other project's report is the base's, byte for
-byte, and no file, exit code or action changes.
+read, never as holding a section. Every other project's report is the one
+scaffold-report-names-files#NFR-01 gives, byte for byte: the base's, with the action blocks
+that name each file the run writes after the counts line; and no file, exit code or action
+changes.
 
 Each case plants synthetic files in `tmp_path` and drives the real command in-process
 with `main`, reading the report a person reads. Two things are written out by hand and
@@ -25,7 +27,8 @@ anchor is the begin marker of one of kit-setup's own Step 3 blocks and no other:
 mode's blocks, which a parent folder's AGENTS.md holds without any of the kit's rules, are
 not the kit's sections.
 
-A project that must get no diagnosis is compared with the WHOLE report the base prints,
+A project that must get no diagnosis is compared with the WHOLE report, its action blocks
+built from the plan and the code's heading constants (scaffold-report-names-files#NFR-01),
 and each such case turns red the moment a file leaves the kept-seeds line for a diagnosis
 it should not get. Most of them pass on the unchanged source by design. The cases that
 need the new code are the ones the base answered otherwise: a diagnosis it did not give,
@@ -132,8 +135,32 @@ def _plan_counts() -> tuple[int, int]:
     return len(plan), sum(1 for item in plan if item.kind == "seed")
 
 
+def _action_headings() -> tuple[str, str, str]:
+    """The headings of the action blocks a case here can print, the code's constants:
+    written, seeded and overwritten project-owned (scaffold-report-names-files#NFR-01)."""
+    return (cli.WRITTEN_HEADING, cli.SEEDED_HEADING, cli.OVERWRITTEN_OWNED_HEADING)
+
+
+def _is_action_heading(heading: str) -> bool:
+    text = re.sub(r"\d+", "{count}", heading.removeprefix(DRY_PREFIX), count=1)
+    return text in (*_action_headings(), cli.OVERWRITTEN_MANAGED_HEADING)
+
+
+def _action_block(heading: str, files: list[str], prefix: str) -> list[str]:
+    """One action block's lines, a blank line first, or none for no file."""
+    if not files:
+        return []
+    return [
+        "",
+        f"{prefix}{heading.format(count=len(files))}",
+        *(f"  - {relative}" for relative in files),
+    ]
+
+
 def _lists(out: str) -> list[tuple[str, list[str]]]:
-    """The lists the report prints after its two header lines: (heading, items), in order.
+    """The lists the report prints after its two header lines: (heading, items), in order,
+    less the action blocks, which name the files the run writes
+    (scaffold-report-names-files#NFR-01); the cases that compare whole reports hold them.
 
     Every item must carry the two-space bullet and the whole text after the header lines
     must be ASCII, as every line of this report is; a report that breaks either fails
@@ -144,6 +171,8 @@ def _lists(out: str) -> list[tuple[str, list[str]]]:
         assert block.isascii(), f"non-ASCII in the report: {block!r}"
         heading, *items = block.splitlines()
         assert all(item.startswith("  - ") for item in items), block
+        if _is_action_heading(heading):
+            continue
         lists.append((heading, [item.removeprefix("  - ") for item in items]))
     return lists
 
@@ -167,16 +196,26 @@ def _base_report(
     root: Path,
     *,
     prefix: str = "",
-    written: int = 0,
-    seeded: int = 0,
+    written: list[str] | None = None,
+    seeded: list[str] | None = None,
+    replaced: tuple[str, ...] = (),
     unchanged: int = 0,
     kept: tuple[str, ...] = (),
 ) -> str:
-    """The report the base prints, built here from the base's own rules (instruction-file-coexistence#NFR-01)."""
+    """The whole report, built here from scaffold-report-names-files#NFR-01: the base's two
+    header lines and its kept-seeds block (instruction-file-coexistence#NFR-01), with the
+    action blocks for the files named in `written`, `seeded` and `replaced` after the counts
+    line. With none of those, it is the base's report, byte for byte."""
+    new_files, new_seeds = written or [], seeded or []
     lines = [
         f"{prefix}lemmi-ai-kit {__version__} scaffold -> {root.resolve()}",
-        f"{prefix}written: {written}  seeded: {seeded}  overwritten: 0  unchanged: {unchanged}",
+        f"{prefix}written: {len(new_files)}  seeded: {len(new_seeds)}  "
+        f"overwritten: {len(replaced)}  unchanged: {unchanged}",
     ]
+    written_heading, seeded_heading, replaced_heading = _action_headings()
+    lines += _action_block(written_heading, new_files, prefix)
+    lines += _action_block(seeded_heading, new_seeds, prefix)
+    lines += _action_block(replaced_heading, list(replaced), prefix)
     if kept:
         lines += ["", _kept_heading(len(kept), prefix)]
         lines += [f"  - {relative}" for relative in kept]
@@ -184,12 +223,26 @@ def _base_report(
 
 
 def _first_run_report(
-    root: Path, *, prefix: str = "", kept: tuple[str, ...] = ()
+    root: Path,
+    *,
+    prefix: str = "",
+    kept: tuple[str, ...] = (),
+    replaced: tuple[str, ...] = (),
 ) -> str:
-    """The base's report for a first run in which the seeds named in `kept` already existed."""
-    files, seeds = _plan_counts()
+    """The report of a first run in which the seeds named in `kept` already existed, kept,
+    and those named in `replaced` already existed, overwritten. The names are the plan's."""
+    plan = scaffold.plan(load_manifest())
     return _base_report(
-        root, prefix=prefix, written=files - seeds, seeded=seeds - len(kept), kept=kept
+        root,
+        prefix=prefix,
+        written=[item.relative for item in plan if item.kind != "seed"],
+        seeded=[
+            item.relative
+            for item in plan
+            if item.kind == "seed" and item.relative not in (*kept, *replaced)
+        ],
+        replaced=replaced,
+        kept=kept,
     )
 
 
@@ -797,7 +850,8 @@ def test_a_file_that_is_not_utf_8_is_reported_as_not_read(
 def test_reseed_overwrites_the_seed_and_no_diagnosis_appears(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: tuple[str, ...]
 ) -> None:
-    """A dry run leaves the foreign file on disk, and still must not diagnose a file it would replace."""
+    """A dry run leaves the foreign file on disk, and still must not diagnose a file it would
+    replace. The replaced file is named as overwritten (scaffold-report-names-files#AC-01)."""
     foreign = _stand_in()
     _plant(tmp_path, AGENTS, foreign)
     before = _snapshot(tmp_path)
@@ -805,7 +859,7 @@ def test_reseed_overwrites_the_seed_and_no_diagnosis_appears(
     code, out = _run(tmp_path, capsys, *flags)
 
     assert code == 0
-    assert out == _first_run_report(tmp_path, prefix=_prefix(flags))
+    assert out == _first_run_report(tmp_path, prefix=_prefix(flags), replaced=(AGENTS,))
     if DRY_RUN in flags:
         assert _snapshot(tmp_path) == before
     else:
