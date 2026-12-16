@@ -32,6 +32,18 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ---
 
+## 2026-12-16
+
+### INFRA-MODIFIED: The scaffold never writes through a link or outside the project, and every write replaces its file whole
+- **What:**
+  - A file `scaffold` would write (written, overwritten, seeded, or the `.kit-new` copy of a kept hand-off template) is now left alone when its path is a symbolic link, a dangling one included, when it is a hard link, or when it resolves outside the project through a parent folder that is a link. The report lists each such file, with that reason, in a block of its own, printed last and only when it lists a file; the counts line counts none of them. A hard-linked pair is skipped under both names; of a symlinked pair only the link is skipped, so `--reseed` over a `CLAUDE.md` that links to `AGENTS.md` writes `AGENTS.md` and leaves the link. A parent link that stays inside the project is followed. A path a run would not write is not checked, so a run that writes nothing through a link prints the report it printed before.
+  - Every write goes to a temporary file created beside its destination and then replaces it, so a write that fails leaves the old bytes and no temporary file. An overwritten file keeps its permission bits, and a read-only one still stops the run with the system's error. A folder that refuses new files now stops a write the scaffold used to make in place, with the system's error, and changes nothing.
+  - `kit-setup` names the block and says to report each file to the user, never to retry with `--force` or `--reseed`.
+  - **Upgrading:** a project whose `.ai/` folder is a link to a folder outside the project now gets every `.ai/` file listed as resolving outside the project, and none written there; move the folder inside the project, or link to one inside it, to have them written.
+- **Why:** `scaffold --reseed` over a `CLAUDE.md` that links to `AGENTS.md`, the layout Claude Code's memory documentation suggests, wrote the kit's `AGENTS.md` and then the rendered `CLAUDE.md` through the link into the same file: both link kinds, run against the released payload, ended with an `AGENTS.md` that imports itself and none of the adopter's lines, while the report said nothing was overwritten. By the same code, a plain run wrote `.ai/` files into a folder outside the project when `.ai` linked there, and a dangling link created its target wherever it pointed.
+- **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_scaffold_links.py` (new), `plugins/core/skills/kit-setup/SKILL.md`, `docs/adoption-guide.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** `kit-setup` and every run of `scaffold`, workspace mode included
+
 ## 2026-12-15
 
 ### SKILL-MODIFIED: The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
