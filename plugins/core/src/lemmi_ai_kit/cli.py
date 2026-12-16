@@ -246,7 +246,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "working directory; a README named here is checked too. After the note's own "
             "findings it names the notes in .ai/handoffs/ of the note's 'Task:' slug dated "
             "later, latest date first, then those of its own day (a file name orders days, "
-            "not the notes of one day): a report, which never changes the exit"
+            "not the notes of one day), and says it could not look when .ai/handoffs/ "
+            "cannot be listed: a report, which never changes the exit"
         ),
     )
     lint_p.add_argument(
@@ -312,7 +313,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "a finding of the note's own lint, 2 for a document missing or unreadable, "
             "anchors that --resolve-anchors could not check, or a note with no Digest "
             "line and no finding. On a changed document it also says when the task has no "
-            "later note and none of the same day, or why it could not look"
+            "later note and none of the same day, or why it could not look, whatever the "
+            "cause; an unlisted .ai/handoffs/ is said on every named run, changed or not"
         ),
     )
     lint_p.add_argument(
@@ -1729,8 +1731,8 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
     blocking = files_blocking + (1 if report.drifted else 0)
     if blocking:
         advice = (
-            "Commit it, move it out of the payload if you wrote it, or publish from a "
-            "fresh clone -- never discard a file you did not write."
+            "Clear each block as its remedy says, or publish from a fresh clone -- never "
+            "discard a tracked or untracked file you did not write."
             if files_blocking
             else ""
         )

@@ -5,8 +5,9 @@ The guard runs in a real checkout, and several sessions can share one. A dirty t
 file or an untracked one may be a peer's uncommitted work, which nothing recovers once a
 remedy line has had it restored or deleted. So the remedy text of the two probes that
 name such files, and the closing `PUBLISH BLOCKED ...` line that `cli.py` prints after
-them, may offer keeping, committing or moving a file, and leaving the checkout alone, but
-never a command or an instruction that destroys it.
+them, may offer keeping, committing or moving a file, clearing each block as its own
+remedy says, and leaving the checkout alone, but never a command or an instruction that
+destroys it.
 
 The forbidden class is: `git restore`, `git checkout` in any form but creating a branch
 with `-b` or `-B` (and not even that with `-f` or `--force`), `git clean` in any form but
@@ -16,7 +17,8 @@ changes". These tests pin that class, never a sentence: the remedy can be reword
 freely as long as it stays out of it. The class is a list of the spellings a regression
 would most plausibly print, not a proof that no other spelling exists, so a new one is
 added with a planted line. The ignored-files remedy is outside this scope, since `git
-clean -X` removes only what git already ignores.
+clean -X` removes only what git already ignores; that is why the closing line, printed
+after that block too, forbids discarding only a tracked or untracked file.
 
 The two remedy tests build a real git repository and run the real command through the
 entry point, and neither fakes nor patches anything. The planted-line tests show that the

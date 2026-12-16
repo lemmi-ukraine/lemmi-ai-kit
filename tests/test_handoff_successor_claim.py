@@ -707,3 +707,62 @@ def test_the_reclaim_adds_its_line_only_when_no_file_of_the_task_changed_in_30_m
     added = stub.read_text(encoding="utf-8").removeprefix(claim.stub)
     assert added.startswith(f"\nreclaimed by {_SESSION_NAME} ({_RECEIVER}) at "), added
     assert len(added.splitlines()) == 2, added
+
+
+@pytest.mark.parametrize("shell_name", ["sh", "bash", "zsh"])
+def test_the_reclaim_stops_and_writes_nothing_when_there_is_no_stub_at_its_path(
+    tmp_path: Path, shell_name: str
+) -> None:
+    """RECLAIM's first stop: a stub path that names no file, as a mistyped path or a stub not
+    yet written gives. An append would create the file there and call the task this session's
+    with no claim behind it, so the command says so, exits 2 and writes nothing."""
+    shell = _shell(shell_name)
+    root = _project(tmp_path)
+    claim = _claim(root / _FOLDER)
+    stub = root / _FOLDER / Path(claim.path).name
+    assert not stub.exists()
+    _aged((root / _FIRST,))
+
+    done = _run(shell, claim.reclaim, root)
+
+    assert done.returncode == 2, done
+    assert "no stub at that path" in done.stderr, done
+    assert done.stdout == "", done
+    assert not stub.exists(), "the reclaim created a stub where there was none"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="a folder of mode 000 decides the case: POSIX only, and root reads it anyway",
+)
+@pytest.mark.parametrize("shell_name", ["sh", "bash", "zsh"])
+def test_the_reclaim_stops_and_adds_nothing_when_it_cannot_look_into_a_scope_folder(
+    tmp_path: Path, shell_name: str
+) -> None:
+    """RECLAIM's second stop: a folder the Scope names holds a subfolder this user may not
+    list, with a file changed a moment ago below it. Every file the command can see last
+    changed 40 minutes ago, so a look that took an incomplete answer for "nothing changed"
+    would add its line over a holder that is still working. The command says the look
+    failed, exits 2 and leaves the stub as it was."""
+    shell = _shell(shell_name)
+    root = _project(tmp_path)
+    claim = _claim(root / _FOLDER)
+    stub = root / _FOLDER / Path(claim.path).name
+    stub.write_text(claim.stub, encoding="utf-8")
+    scoped = root / _SCOPE[0] / "a.py"
+    _write(root, f"{_SCOPE[0]}/a.py", "x = 1\n")
+    _aged((stub, root / _FIRST, scoped))
+    locked = root / _SCOPE[0] / "locked"
+    _write(root, f"{_SCOPE[0]}/locked/fresh.py", "y = 2\n")
+    locked.chmod(0)
+    try:
+        with pytest.raises(PermissionError):
+            os.listdir(locked)
+        done = _run(shell, claim.reclaim, root)
+    finally:
+        locked.chmod(0o755)
+
+    assert done.returncode == 2, done
+    assert "the look failed" in done.stderr, done
+    assert done.stdout == "", done
+    assert stub.read_text(encoding="utf-8") == claim.stub
