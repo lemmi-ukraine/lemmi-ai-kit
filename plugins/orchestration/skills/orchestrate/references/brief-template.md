@@ -74,8 +74,11 @@ commands; the row is the copy you can always read.
 ## Definition of done (self-checkable)
 - <command that must pass / observable behavior / artifact that must exist>
 
-## Report back (keep it short)
-1. What you did (≤5 bullets)
+## Report back (at most 200 words; everything longer goes in the files the report names)
+The same cap holds for a workflow's result field. In the coordinators measured, a capped return took
+about 0.5K characters of their context and an uncapped one about 4.9K.
+1. What you did (≤5 bullets), and every step your brief or a skill you ran lists, each marked done or
+   skipped, with the reason for each skip
 2. Definition-of-done result (command output / evidence)
 3. Anything surprising or off-brief you noticed (do not fix it)
 4. Files changed (exact paths) — if any; and every script you wrote, with its size (a copy of a
