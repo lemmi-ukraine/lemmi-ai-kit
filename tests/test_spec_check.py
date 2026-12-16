@@ -34,7 +34,7 @@ import stat
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol, cast
@@ -6702,9 +6702,10 @@ def test_every_kind_spec_check_declares_has_a_planted_case() -> None:
 def refuse_stat(
     monkeypatch: pytest.MonkeyPatch, refused: Path, *, lstat: bool = True
 ) -> None:
-    """Make every stat of `refused` raise PermissionError, as a folder the run may not look at
-    does. Replaces code, to simulate what Windows cannot make: a folder without search
-    permission, which the chmod cases above make where the system allows it."""
+    """Make every stat and every listing of `refused` raise PermissionError, as a folder the run
+    may not look at does. Replaces code to prove a guard bites: the run's handling of such a
+    folder, on every system and Python, where the chmod cases above make one only where the
+    system allows it."""
     named = os.path.normcase(os.path.abspath(refused))
 
     def refusing(
@@ -6726,6 +6727,19 @@ def refuse_stat(
     monkeypatch.setattr(os, "stat", refusing(os.stat))
     if lstat:
         monkeypatch.setattr(os, "lstat", refusing(os.lstat))
+    # From Python 3.14 `Path.is_symlink` answers False where the stat is refused, so a walk
+    # goes on to list the folder: the folder refuses that too, as it does on a real system.
+    real_scandir = os.scandir
+
+    def scandir_unless_refused(path: object = ".") -> Iterator[os.DirEntry[str]]:
+        if (
+            isinstance(path, (str, Path))
+            and os.path.normcase(os.path.abspath(path)) == named
+        ):
+            raise PermissionError(errno.EACCES, "Permission denied", str(path))
+        return real_scandir(cast(str, path))
+
+    monkeypatch.setattr(os, "scandir", scandir_unless_refused)
 
 
 def test_a_brief_named_with_an_upper_case_suffix_is_read(
