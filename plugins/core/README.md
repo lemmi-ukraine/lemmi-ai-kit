@@ -93,6 +93,7 @@ session, or `unverified`. The last column is what Codex's hooks page says differ
 | `nudge_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | Its sources, `startup`, `resume` and `clear`, are documented there |
 | `remind_memory_lessons.py` | verified 2026-12-16, 2.1.341 | unverified | Its `if` field is not among the handler fields documented there, and it answers none of Codex's tools: the edit tool is `apply_patch` |
 | `remind_readme_reads.py` | verified 2026-12-16, 2.1.341 | unverified | Not registered there |
+| `reorient_after_compact.py` | unverified | unverified | Not registered there |
 
 A cell records one run and no lasting guarantee: a later change to the launcher or to a hook's code,
 or another host version, can change what it records. The Claude Code cells come from headless
