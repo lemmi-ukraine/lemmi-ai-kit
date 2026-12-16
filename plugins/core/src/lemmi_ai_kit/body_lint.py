@@ -4,32 +4,51 @@ A body is written to a file first, linted, posted with `gh ... --body-file`, and
 check looks for four classes and says, for each finding, the line and the class id, never the
 text: a report that quoted a name or a line would put it in a terminal log or a pasted comment.
 
-- `literal-newline`: a backslash and an `n` outside a code fence. A body written through a shell
-  string reaches the page with the two characters in place of a line break.
-- `name`: a line of the clone's body deny list found in a line of the body, in any case. The list
-  is `info/pr-body-deny-list` in the clone's git folder (`git rev-parse --git-common-dir`, so a
-  linked worktree reads its main clone's), one literal per line, a blank line or a `#` line
-  skipped. It is never tracked: it holds the names the repository must not carry.
-- `role-word`: a role or relationship word (`ROLE_WORDS`, a starting list, uncalibrated) on a
-  line that also holds a feedback verb (`FEEDBACK_VERBS`), both as whole words and in any case.
-  A word alone is not a finding: only the pair says who gave feedback.
-- `attribution`: a line that begins with a trailer or with "generated with <tool>" (symbols and
-  list marks before it are skipped), only when `--no-attribution` asks; that rule is the
-  repository owner's, not every adopter's.
+- `literal-newline`: a backslash and an `n` outside code. A body written through a shell string
+  reaches the page with the two characters in place of a line break. Code is a fenced block and an
+  indented code block (four spaces or a tab, after a blank line or at the top, as CommonMark reads
+  it; an indented line that continues a paragraph is no code).
+- `name`: a line of the clone's body deny list found in the body, in any case. The list is
+  `info/pr-body-deny-list` in the clone's git folder (`git rev-parse --git-common-dir`, so a linked
+  worktree reads its main clone's), one literal per line, a blank line or a `#` line skipped. It is
+  never tracked: it holds the names the repository must not carry. A name is compared with
+  whitespace, `_`, `-`, `*`, `~` and backticks removed from both sides, so a hard wrap, a double
+  space, markup, an underscore, a hyphen or no separator at all does not hide it; the match runs
+  across the lines of one paragraph and the finding is on the line where it starts. An entry of 6
+  or more letters and digits matches anywhere, a shorter one only at word edges (`Eve` is no
+  finding in `every`).
+- `role-word`: a role or relationship word (`ROLE_WORDS`, with an optional plural) on a line that
+  also holds a feedback verb (`FEEDBACK_PATTERNS`: review, suggest, report and ask, each bare and
+  in its s, ed and ing forms, the agent noun of review, the noun of suggest, and feedback), both as
+  whole words, in any case and in either order. Both lists are starting lists, uncalibrated. A word
+  alone is not a finding: only the pair says who gave feedback. The bare verbs are also nouns, so a
+  noun use beside a role word is a finding too, accepted like the two named below.
+- `attribution`: a line that begins with a co-author trailer (with its colon, or without it when a
+  tool follows) or with "generated with, by or using <tool>" (symbols and list marks before it
+  are skipped), only when `--no-attribution` asks; that rule is the repository owner's, not every
+  adopter's.
+
+A body or a list saved with a UTF-8 byte order mark is read without it.
 
 THE EXITS. 0 for a clean body and, report-only, for a body with findings; with `--strict` a
 finding exits 1. 2 is "could not check", and it is never a clean pass: a body file that cannot be
 read (the one stop that prints no findings), a git that cannot say where the clone's git folder
 is, and a list that exists and cannot be read are exit 2, each named on a `names: NOT CHECKED`
 line while the checks that did run still report. No list at all is `names: NOT CHECKED (no list
-at <path>)` and exit 0, or 2 under `--strict` when no finding already makes it 1.
+at <path>)` and exit 0, or 2 under `--strict` when no finding already makes it 1. The path is
+shown relative to the project root when the list is inside it, else as
+`<git common dir>/info/pr-body-deny-list`, never as an absolute path of the machine.
 
-WHAT IT DOES NOT SEE. A name is a literal: a list entry written with other separators than the
-body's, or a name split across two lines, passes. A code span is read as prose, so a body that
-quotes the two characters of the first class in backticks is a finding, to be reworded or
-fenced. An attribution tool outside `_ATTRIBUTION_TOOLS` passes. The report's own `read:` line
-prints how many lines were read and how many sat inside code fences, so a fence that is never
-closed shows as the rest of the body counted as code.
+WHAT IT DOES NOT SEE, and the findings it makes that it should not. Accepted, because a report-only
+check that reads a line cannot tell them from the real thing: a Windows path with a `\\new\\folder`
+part reads as the first class, and "The HTTP client reported a timeout." as the third. A name with
+other punctuation inside it (a dot, an apostrophe) than the separators above, or one split across
+two paragraphs, passes. A list item's text indented four spaces after a blank line reads as an
+indented code block. A code span is read as prose, so a body that quotes the two characters of the
+first class in backticks is a finding, to be reworded or fenced. An attribution tool outside
+`_ATTRIBUTION_TOOLS` passes. The report's own `read:` line prints how many lines were read and how
+many sat inside code fences and in indented code, so a fence that is never closed shows as the rest
+of the body counted as code.
 
 Git is started only through `find_program`, as every program a shipped module starts is.
 """
@@ -39,6 +58,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,11 +82,11 @@ ROLE_WORDS: tuple[str, ...] = (
     "friend",
     "former",
 )
-FEEDBACK_VERBS: tuple[str, ...] = (
-    "reviewed",
-    "suggested",
-    "reported",
-    "asked",
+FEEDBACK_PATTERNS: tuple[str, ...] = (
+    "review(?:s|ed|ing|er|ers)?",
+    "suggest(?:s|ed|ing|ion|ions)?",
+    "report(?:s|ed|ing)?",
+    "ask(?:s|ed|ing)?",
     "feedback",
 )
 
@@ -83,16 +103,24 @@ _GIT_TIMEOUT_SECONDS = 30
 _LINE_BREAK_RE = re.compile(r"\r\n|\r|\n")
 _FENCE_RE = re.compile(r"^[ \t]*(`{3,}|~{3,})(.*)$")
 _LITERAL_NEWLINE = "\\" + "n"
-_ROLE_RE = re.compile(rf"\b(?:{'|'.join(ROLE_WORDS)})\b", re.IGNORECASE)
-_VERB_RE = re.compile(rf"\b(?:{'|'.join(FEEDBACK_VERBS)})\b", re.IGNORECASE)
+_ROLE_RE = re.compile(rf"\b(?:{'|'.join(ROLE_WORDS)})s?\b", re.IGNORECASE)
+_VERB_RE = re.compile(rf"\b(?:{'|'.join(FEEDBACK_PATTERNS)})\b", re.IGNORECASE)
+_TOOL_ALTERNATIVES = "|".join(_ATTRIBUTION_TOOLS)
 _ATTRIBUTION_RE = re.compile(
-    r"^\W*(?:co-authored-by\s*:"
-    rf"|generated\s+(?:with|by)\s+\W*(?:{'|'.join(_ATTRIBUTION_TOOLS)})\b)",
+    rf"^\W*(?:co-authored-by(?:\s*:|\s+\W*(?:{_TOOL_ALTERNATIVES})\b)"
+    rf"|generated\s+(?:with|by|using)[\s:]+\W*(?:{_TOOL_ALTERNATIVES})\b)",
     re.IGNORECASE,
 )
+_INDENT_RE = re.compile(r"^(?: {4}|\t)")
+_SEPARATORS = frozenset("_-*~`")
+_ANYWHERE_FROM = 6
+FENCE = "fence"
+INDENT = "indent"
+_NOT_CODE = ""
+_SHOWN_COMMON_DIR = "<git common dir>"
 
 _DESCRIPTIONS = {
-    LITERAL_NEWLINE: "a backslash and an n outside a code fence: write a real line break",
+    LITERAL_NEWLINE: "a backslash and an n outside code: write a real line break",
     NAME: "a line of the clone's body deny list is in this line",
     ROLE_WORD: "a role or relationship word on a line that also holds a feedback verb",
     ATTRIBUTION: "an attribution line",
@@ -127,7 +155,7 @@ class Names:
     """What the body deny list gave: its entries and where they came from, or why not."""
 
     entries: tuple[str, ...]
-    path: Path | None
+    shown: str
     checked: bool
     absent: bool
     note: str
@@ -137,7 +165,7 @@ def read_body(path: Path, shown: str) -> str:
     """The body file's text. `shown` is how the file is named in a stop, never an absolute path
     the run did not receive."""
     try:
-        return path.read_bytes().decode("utf-8")
+        return path.read_bytes().decode("utf-8-sig")
     except UnicodeDecodeError:
         raise BodyUnreadable(f"the body file {shown} is not UTF-8 text") from None
     except OSError as error:
@@ -155,46 +183,121 @@ def split_lines(text: str) -> list[str]:
     return lines
 
 
-def fenced_lines(lines: list[str]) -> list[bool]:
-    """For each line, whether it is a fence line or inside a fenced block. A fence opens with
-    three or more backticks or tildes, indented by any spaces or tabs (a fence nested in a list
-    item is indented, and a line of an indented code block that looks like a fence is rare) and
-    with no backtick in a backtick fence's info string, and closes on a line of the same
-    character, at least as long, with nothing after it. One that never closes holds the rest."""
-    marks: list[bool] = []
+def code_states(lines: list[str]) -> list[str]:
+    """For each line, FENCE for a fence line or a line inside a fenced block, INDENT for a line of an
+    indented code block, else the empty string.
+
+    A fence opens with three or more backticks or tildes, indented by any spaces or tabs (a fence
+    nested in a list item is indented, and a line of an indented code block that looks like a
+    fence is rare) and with no backtick in a backtick fence's info string, and closes on a line of
+    the same character, at least as long, with nothing after it. One that never closes holds the
+    rest. An indented code block is a line of four spaces or a tab that follows a blank line (or
+    opens the body) or another line of the block; blank lines between its lines keep it open. An
+    indented line that follows a line of text continues its paragraph and is no code."""
+    states: list[str] = []
     opened: str | None = None
+    after_blank = True
+    in_block = False
     for line in lines:
         fence = _FENCE_RE.match(line)
-        if opened is None:
-            if fence is not None and not (fence[1][0] == "`" and "`" in fence[2]):
-                opened = fence[1]
-                marks.append(True)
-            else:
-                marks.append(False)
+        if opened is not None:
+            states.append(FENCE)
+            if (
+                fence is not None
+                and fence[1][0] == opened[0]
+                and len(fence[1]) >= len(opened)
+                and not fence[2].strip()
+            ):
+                opened = None
             continue
-        marks.append(True)
-        if (
-            fence is not None
-            and fence[1][0] == opened[0]
-            and len(fence[1]) >= len(opened)
-            and not fence[2].strip()
-        ):
-            opened = None
-    return marks
+        if fence is not None and not (fence[1][0] == "`" and "`" in fence[2]):
+            opened, after_blank, in_block = fence[1], False, False
+            states.append(FENCE)
+        elif not line.strip():
+            states.append(_NOT_CODE)
+            after_blank = True
+        elif _INDENT_RE.match(line) and (after_blank or in_block):
+            states.append(INDENT)
+            after_blank, in_block = False, True
+        else:
+            states.append(_NOT_CODE)
+            after_blank, in_block = False, False
+    return states
+
+
+def _is_separator(char: str) -> bool:
+    return char.isspace() or char in _SEPARATORS
+
+
+def _squeeze(text: str) -> str:
+    """`text` in lower case, with whitespace and the markup separators removed."""
+    return "".join(
+        folded for char in text if not _is_separator(char) for folded in char.casefold()
+    )
+
+
+def _paragraphs(lines: list[str]) -> Iterator[list[tuple[int, str]]]:
+    """The runs of lines between blank lines, each line with its number from 1."""
+    group: list[tuple[int, str]] = []
+    for number, line in enumerate(lines, start=1):
+        if line.strip():
+            group.append((number, line))
+        elif group:
+            yield group
+            group = []
+    if group:
+        yield group
+
+
+def _at_word_edge(text: str, index: int) -> bool:
+    """Whether `text` has no letter, digit or underscore at `index` (or none at all there)."""
+    return not 0 <= index < len(text) or not (
+        text[index].isalnum() or text[index] == "_"
+    )
+
+
+def find_name_lines(lines: list[str], names: tuple[str, ...]) -> set[int]:
+    """The lines where a list entry's match starts; every entry is non-empty once squeezed
+    (`read_names` drops the others). Entry and text are compared with whitespace,
+    `_`, `-`, `*`, `~` and backticks removed, across the lines of one paragraph; an entry of
+    `_ANYWHERE_FROM` letters and digits or more matches anywhere, a shorter one only where the
+    characters around the match in the text itself are no letter, digit or underscore."""
+    prepared = [
+        (squeezed, sum(char.isalnum() for char in squeezed) >= _ANYWHERE_FROM)
+        for squeezed in map(_squeeze, names)
+    ]
+    found: set[int] = set()
+    for group in _paragraphs(lines):
+        joined = "\n".join(text for _, text in group)
+        line_of = [number for number, text in group for _ in range(len(text) + 1)]
+        kept: list[str] = []
+        origin: list[int] = []
+        for index, char in enumerate(joined):
+            if not _is_separator(char):
+                for folded in char.casefold():
+                    kept.append(folded)
+                    origin.append(index)
+        flat = "".join(kept)
+        for entry, anywhere in prepared:
+            at = flat.find(entry)
+            while at != -1:
+                first, last = origin[at], origin[at + len(entry) - 1]
+                if anywhere or (
+                    _at_word_edge(joined, first - 1) and _at_word_edge(joined, last + 1)
+                ):
+                    found.add(line_of[first])
+                at = flat.find(entry, at + 1)
+    return found
 
 
 def find_findings(
-    lines: list[str], fenced: list[bool], names: tuple[str, ...], attribution: bool
+    lines: list[str], states: list[str], names: tuple[str, ...], attribution: bool
 ) -> list[Finding]:
     """Every finding of the body, by line and then by class, once per class per line."""
-    lowered = [name.casefold() for name in names]
-    found: list[Finding] = []
-    for number, (line, inside) in enumerate(zip(lines, fenced, strict=True), start=1):
-        if not inside and _LITERAL_NEWLINE in line:
+    found = [Finding(number, NAME) for number in find_name_lines(lines, names)]
+    for number, (line, state) in enumerate(zip(lines, states, strict=True), start=1):
+        if state == _NOT_CODE and _LITERAL_NEWLINE in line:
             found.append(Finding(number, LITERAL_NEWLINE))
-        folded = line.casefold()
-        if any(name in folded for name in lowered):
-            found.append(Finding(number, NAME))
         if _ROLE_RE.search(line) and _VERB_RE.search(line):
             found.append(Finding(number, ROLE_WORD))
         if attribution and _ATTRIBUTION_RE.match(line):
@@ -230,41 +333,52 @@ def _git_common_dir(root: Path) -> Path:
             "so this is not a clone it can read"
         )
     folder = Path(answer)
-    return folder if folder.is_absolute() else root / folder
+    return (folder if folder.is_absolute() else root / folder).resolve()
+
+
+def _shown(path: Path, root: Path) -> str:
+    """The list's path as the report says it: relative to the project root when the list is
+    inside it, else under `<git common dir>`, never an absolute path of the machine."""
+    try:
+        return path.relative_to(root).as_posix()
+    except ValueError:
+        return f"{_SHOWN_COMMON_DIR}/{DENY_LIST.as_posix()}"
 
 
 def read_names(root: Path) -> Names:
-    """The clone's body deny list, read, absent or not readable, each said as it is."""
+    """The clone's body deny list, read, absent or not readable, each said as it is. `root` is the
+    resolved project root, as the command's own lookup gives it."""
     try:
         path = _git_common_dir(root) / DENY_LIST
     except _GitUnavailable as error:
         return Names(
             (),
-            None,
+            "",
             False,
             False,
             f"git could not say where this clone's git folder is: {error}",
         )
+    shown = _shown(path, root)
     try:
-        text = path.read_bytes().decode("utf-8")
+        text = path.read_bytes().decode("utf-8-sig")
     except (FileNotFoundError, NotADirectoryError):
-        return Names((), path, False, True, f"no list at {path}")
+        return Names((), shown, False, True, f"no list at {shown}")
     except UnicodeDecodeError:
-        return Names((), path, False, False, f"the list at {path} is not UTF-8 text")
+        return Names((), shown, False, False, f"the list at {shown} is not UTF-8 text")
     except OSError as error:
         return Names(
             (),
-            path,
+            shown,
             False,
             False,
-            f"the list at {path} cannot be read ({type(error).__name__})",
+            f"the list at {shown} cannot be read ({type(error).__name__})",
         )
     entries = tuple(
         entry
         for entry in (line.strip() for line in split_lines(text))
-        if entry and not entry.startswith("#")
+        if _squeeze(entry) and not entry.startswith("#")
     )
-    return Names(entries, path, True, False, "")
+    return Names(entries, shown, True, False, "")
 
 
 def _count(number: int, noun: str) -> str:
@@ -277,16 +391,17 @@ def build_report(
     """The report of one body: its scan surface, each finding, what was and was not checked,
     and the exit code."""
     lines = split_lines(text)
-    fenced = fenced_lines(lines)
-    findings = find_findings(lines, fenced, names.entries, attribution)
+    states = code_states(lines)
+    findings = find_findings(lines, states, names.entries, attribution)
     out = [
         f"lint body: {shown}",
-        f"read: {len(lines)} lines, {sum(fenced)} inside code fences",
+        f"read: {len(lines)} lines, {states.count(FENCE)} inside code fences, "
+        f"{states.count(INDENT)} in indented code",
     ]
     out += [f"line {f.line}: {f.kind}: {_DESCRIPTIONS[f.kind]}" for f in findings]
     if names.checked:
         out.append(
-            f"names: checked {_count(len(names.entries), 'name')} from {names.path}"
+            f"names: checked {_count(len(names.entries), 'name')} from {names.shown}"
         )
     else:
         out.append(f"names: NOT CHECKED ({names.note})")
@@ -301,6 +416,9 @@ def build_report(
     elif not names.checked and (strict or not names.absent):
         code = 2
         verdict = "names could not be checked: exit 2, never a pass"
+    elif strict:
+        code = 0
+        verdict = f"{_count(len(findings), 'finding')}, and --strict: exit 0"
     else:
         code = 0
         verdict = (

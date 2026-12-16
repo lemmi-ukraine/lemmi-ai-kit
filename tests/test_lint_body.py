@@ -29,7 +29,10 @@ from lemmi_ai_kit.cli import main
 
 _LIST = Path("info") / "pr-body-deny-list"
 _FINDING_RE = re.compile(r"^line (\d+): ([a-z-]+)\b")
-_READ_RE = re.compile(r"^read: (\d+) lines?, (\d+) inside code fences?$")
+_READ_RE = re.compile(
+    r"^read: (\d+) lines?, (\d+) inside code fences?(?:, (\d+) in indented code)?$"
+)
+_BOM = b"\xef\xbb\xbf"
 _NAMES_RE = re.compile(r"^names: (NOT CHECKED|checked (\d+) names?)\b")
 
 
@@ -52,10 +55,40 @@ _ROLE_WORDS = tuple(
         "for|mer",
     )
 )
-_FEEDBACK_VERBS = ("reviewed", "suggested", "reported", "asked", "feedback")
+_FEEDBACK_FORMS = (
+    "review",
+    "reviews",
+    "reviewed",
+    "reviewing",
+    _join("revie|wer"),
+    _join("revie|wers"),
+    "suggest",
+    "suggests",
+    "suggested",
+    "suggesting",
+    "suggestion",
+    "suggestions",
+    "report",
+    "reports",
+    "reported",
+    "reporting",
+    "ask",
+    "asks",
+    "asked",
+    "asking",
+    "feedback",
+)
 _TRAILER = _join("Co-Auth|ored-By: A Person <person@example.invalid>")
 _GENERATED = _join("🤖 Gener|ated with [Cla|ude Code](https://example.invalid/tool)")
 _CODEX_TRAILER = _join("co-auth|ored-by: Cod|ex <noreply@example.invalid>")
+_WIDER_ATTRIBUTION = (
+    _join("Gener|ated with: Cla|ude"),
+    _join("Gener|ated using Cla|ude"),
+    _join("Gener|ated using: Cod|ex Cli"),
+    _join("Co-auth|ored-by Cla|ude"),
+    _join("Co-auth|ored-by Cla|ude <noreply@example.invalid>"),
+)
+_TWO_WORDS = (_join("Qor|van"), _join("Tes|sel"))
 _NEWLINE = "\\" + "n"
 
 
@@ -136,6 +169,12 @@ def _findings(out: list[str]) -> dict[int, list[str]]:
 
 def _names_line(out: list[str]) -> str:
     found = [line for line in out if _NAMES_RE.match(line)]
+    assert len(found) == 1, out
+    return found[0]
+
+
+def _result_line(out: list[str]) -> str:
+    found = [line for line in out if line.startswith("result:")]
     assert len(found) == 1, out
     return found[0]
 
@@ -234,6 +273,16 @@ def test_what_opens_a_fence_and_what_does_not(
     )
     run = _lint(capsys, repo, nested)
     assert _findings(run.out) == {6: ["literal-newline"]}, run.out
+    under_item = _body(
+        tmp_path,
+        "- An item",
+        "   ```sh",
+        f"   inside{_NEWLINE}the item",
+        "   ```",
+        f"after{_NEWLINE}it",
+    )
+    run = _lint(capsys, repo, under_item)
+    assert _findings(run.out) == {5: ["literal-newline"]}, run.out
 
 
 def test_a_fence_that_never_closes_holds_the_rest_and_the_report_says_so(
@@ -283,13 +332,16 @@ def test_the_body_without_the_names_is_clean_with_the_list_read(
 def test_blank_and_comment_lines_of_the_list_name_nothing(
     capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
 ) -> None:
-    _write_list(repo, "", "# consumer names", "   ", f"  {_NAME}  ")
+    _write_list(
+        repo, "", "# consumer names", "   ", f"  {_NAME}  ", "  # indented comment"
+    )
     body = _body(
         tmp_path,
         "A consumer names line.",
         "# consumer names",
         f"x {_NAME}",
         "three   spaces",
+        "# indented comment",
     )
     run = _lint(capsys, repo, body)
     assert _findings(run.out) == {3: ["name"]}, run.out
@@ -328,7 +380,7 @@ def test_each_role_word_is_found_beside_a_feedback_verb_only(
     assert _findings(run.out) == {1: ["role-word"]}, run.out
 
 
-@pytest.mark.parametrize("verb", _FEEDBACK_VERBS)
+@pytest.mark.parametrize("verb", _FEEDBACK_FORMS)
 def test_each_feedback_verb_makes_a_role_word_a_finding(
     capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path, verb: str
 ) -> None:
@@ -372,6 +424,7 @@ def test_strict_turns_a_finding_into_exit_1(
         assert loose.code == 0, (kind, loose.out)
     clean = _lint(capsys, repo, _body(tmp_path, "A clean line."), "--strict")
     assert clean.code == 0 and _findings(clean.out) == {}, clean.out
+    assert "report-only" not in _result_line(clean.out), clean.out
 
 
 # TC-06e: no list is NOT CHECKED with its path, exit 0, and exit 2 with --strict when there is no
@@ -384,7 +437,8 @@ def test_no_list_is_not_checked_and_never_a_clean_pass(
     assert run.code == 0, run.out
     names = _names_line(run.out)
     assert names.startswith("names: NOT CHECKED"), run.out
-    assert str(_list_path(repo)) in names, names
+    assert ".git/info/pr-body-deny-list" in names, names
+    assert str(repo.parent) not in names, names
     strict = _lint(capsys, repo, body, "--strict")
     assert strict.code == 2, strict.out
     assert _names_line(strict.out).startswith("names: NOT CHECKED"), strict.out
@@ -416,6 +470,7 @@ _TOOLS = ("claude", "codex", "cursor", "copilot", "chatgpt", "gemini", "grok")
         _TRAILER,
         _GENERATED,
         _CODEX_TRAILER,
+        *_WIDER_ATTRIBUTION,
         *(_join(f"Gener|ated by {tool.title()}") for tool in _TOOLS),
     ],
 )
@@ -445,6 +500,8 @@ def test_an_attribution_word_in_prose_is_not_an_attribution_line(
         _join(
             "Note: a line with Co-Auth|ored-By: in it, or Gener|ated with Cla|ude, is no trailer."
         ),
+        _join("Gener|ated using a script."),
+        _join("Co-auth|ored-by the whole team."),
     )
     run = _lint(capsys, repo, body, "--no-attribution")
     assert _findings(run.out) == {}, run.out
@@ -599,15 +656,269 @@ def test_lint_all_does_not_run_the_body_target(
     assert "names:" not in out, out
 
 
-# The report is ASCII whatever the folder's name holds: a console of a legacy code page must not
-# crash on the path it prints.
+# The report is ASCII whatever the names of the folder and of the body file hold: a console of a
+# legacy code page must not crash on a name it prints.
 def test_the_report_is_ascii_when_the_clone_folder_is_not(
     capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     folder = tmp_path / "klon-\u00e9\u4e2d"
     folder.mkdir()
     _git(folder, "init", "-q")
-    run = _lint(capsys, folder.resolve(), _body(tmp_path, "A clean line."))
+    named = folder / "t\u00e9lo-\u4e2d.md"
+    named.write_text("A clean line.\n", encoding="utf-8")
+    run = _lint(capsys, folder.resolve(), named)
     assert run.code == 0, run.out
     assert _names_line(run.out).startswith("names: NOT CHECKED"), run.out
+    assert run.out[0].startswith("lint body: t"), run.out
     assert all(line.isascii() for line in run.out), run.out
+
+
+# --- fix round 1 ---------------------------------------------------------------------------------
+
+
+# A: a list or a body saved with a UTF-8 byte order mark is read whole. The mark must not become part
+# of the first list entry, nor keep a fence on line 1 from opening.
+def test_a_list_saved_with_a_byte_order_mark_keeps_its_first_entry(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    path = _list_path(repo)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_BOM + f"{_NAME}\n{_OTHER_NAME}\n".encode())
+    body = _body(tmp_path, f"x {_NAME}", f"y {_OTHER_NAME}")
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {1: ["name"], 2: ["name"]}, run.out
+    assert _names_line(run.out).startswith("names: checked 2 names"), run.out
+
+
+def test_a_body_saved_with_a_byte_order_mark_still_opens_a_fence_on_line_1(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    path = tmp_path / "bom-body.md"
+    path.write_bytes(_BOM + f"```\ninside{_NEWLINE}the fence\n```\n".encode())
+    run = _lint(capsys, repo, path)
+    assert _findings(run.out) == {}, run.out
+    read = [m for line in run.out if (m := _READ_RE.match(line))]
+    assert [(m[1], m[2]) for m in read] == [("3", "3")], run.out
+
+
+# B: a name is found with separators and markup removed (whitespace, `_`, `-`, `*`, `~`, backticks),
+# across the lines of one paragraph, and the finding is on the line where the match starts. A name of
+# 6 or more letters and digits matches anywhere, a shorter one only at word edges.
+def test_a_name_is_found_through_wraps_spaces_markup_and_separators(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    first, second = _TWO_WORDS
+    _write_list(repo, f"{first} {second}")
+    body = _body(
+        tmp_path,
+        "Summary",
+        "",
+        f"Written for {first}",
+        f"{second} last week.",
+        "",
+        f"Double space: {first}  {second}",
+        "",
+        f"Markup: **{first}** {second}",
+        "",
+        f"Underscore: {first.lower()}_{second.lower()}",
+        "",
+        f"Hyphen: {first}-{second}",
+        "",
+        f"Joined: {first}{second}",
+        "",
+        f"Backticks: `{first}` `{second}`",
+        "",
+        f"Strike: ~~{first}~~ {second}",
+        "",
+        f"Apart: {first} and {second}.",
+        "",
+        f"One paragraph ends with {first}",
+        "",
+        f"{second} starts the next one.",
+    )
+    run = _lint(capsys, repo, body)
+    expected = {3, 6, 8, 10, 12, 14, 16, 18}
+    assert _findings(run.out) == {line: ["name"] for line in expected}, run.out
+    assert "\n".join(run.out).lower().count(first.lower()) == 0, run.out
+
+
+def test_a_name_inside_a_fenced_line_is_still_found(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    _write_list(repo, _NAME)
+    run = _lint(capsys, repo, _body(tmp_path, "```", f"x {_NAME}", "```"))
+    assert _findings(run.out) == {2: ["name"]}, run.out
+
+
+def test_a_name_found_twice_in_one_paragraph_is_reported_on_both_lines(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    _write_list(repo, _NAME)
+    run = _lint(capsys, repo, _body(tmp_path, f"x {_NAME}", "between", f"y {_NAME}"))
+    assert _findings(run.out) == {1: ["name"], 3: ["name"]}, run.out
+
+
+def test_a_list_entry_of_separators_only_is_no_name(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    _write_list(repo, "---", "***", "_ _", _NAME)
+    body = _body(tmp_path, "a - b -- c", "***", f"x {_NAME}")
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {3: ["name"]}, run.out
+    assert _names_line(run.out).startswith("names: checked 1 name "), run.out
+
+
+def test_a_short_name_is_found_at_word_edges_only(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    _write_list(repo, _join("E|ve"))
+    body = _body(
+        tmp_path,
+        "met Eve today",
+        "every day",
+        "I believe it",
+        "(eve)",
+        "Eve's plan",
+        "eve_ready",
+        "ready_eve",
+        "",
+        "Eve",
+    )
+    run = _lint(capsys, repo, body)
+    expected = {1: ["name"], 4: ["name"], 5: ["name"], 9: ["name"]}
+    assert _findings(run.out) == expected, run.out
+
+
+def test_a_name_of_six_letters_and_digits_matches_anywhere_a_shorter_one_does_not(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    six, five, dashed = _join("zor|vex"), _join("ylu|mb"), _join("ka-wo|-p")
+    dotted = _join("ki.mo|.q")
+    _write_list(repo, six, five, dashed, dotted)
+    body = _body(
+        tmp_path,
+        f"x{six}y",
+        f"x{five}y",
+        f"x {five} y",
+        "xkawopy",
+        "x ka-wo-p y",
+        "xki.mo.qy",
+        "x ki.mo.q y",
+    )
+    run = _lint(capsys, repo, body)
+    expected = {1: ["name"], 3: ["name"], 5: ["name"], 7: ["name"]}
+    assert _findings(run.out) == expected, run.out
+
+
+# C: role words in the plural and verbs in their inflections are found; a role word before or after
+# the verb counts.
+@pytest.mark.parametrize("word", _ROLE_WORDS)
+def test_a_plural_role_word_is_found_beside_a_verb(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path, word: str
+) -> None:
+    run = _lint(capsys, repo, _body(tmp_path, f"My {word}s reviewed this."))
+    assert _findings(run.out) == {1: ["role-word"]}, run.out
+
+
+def test_inflected_role_words_and_verbs_are_found_in_either_order(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    one, two, three = _ROLE_WORDS[0], _ROLE_WORDS[3], _ROLE_WORDS[2]
+    body = _body(
+        tmp_path,
+        f"My {one}s reviewed this.",
+        f"Our {two} reviews it.",
+        f"Based on feedback from my {three}s.",
+        f"Reviewed by a {one}.",
+        f"Suggestions came from the {two}s.",
+        f"A {one} will review this.",
+        f"My {_ROLE_WORDS[1]} is asking for changes.",
+        "Nothing here.",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {n: ["role-word"] for n in range(1, 8)}, run.out
+
+
+def test_a_role_word_after_the_verb_counts(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    body = _body(tmp_path, f"Reviewed by a {_ROLE_WORDS[0]}.", "Reviewed by someone.")
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {1: ["role-word"]}, run.out
+
+
+# D: the wider attribution forms are in the parametrized case of TC-07 above.
+
+
+# E: a line of an indented code block (four spaces or a tab, after a blank line or at the top) is
+# code, as CommonMark reads it: a literal backslash-n there is not reported. An indented line that
+# continues a paragraph is no code.
+def test_a_literal_newline_in_an_indented_code_block_is_not_reported(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    body = _body(
+        tmp_path,
+        "Summary",
+        "",
+        f"    code with a{_NEWLINE}b",
+        f"\ttab code with a{_NEWLINE}b",
+        "",
+        f"    still code{_NEWLINE}here",
+        "",
+        f"after{_NEWLINE}it",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {8: ["literal-newline"]}, run.out
+    read = [m for line in run.out if (m := _READ_RE.match(line))]
+    assert [(m[1], m[2], m[3]) for m in read] == [("8", "0", "3")], run.out
+
+
+def test_an_indented_line_that_continues_a_paragraph_is_no_code(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    body = _body(
+        tmp_path,
+        "text",
+        f"    continued{_NEWLINE}here",
+        "- an item",
+        f"    nested{_NEWLINE}text",
+        "",
+        f"    code at the end{_NEWLINE}of the body",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {2: ["literal-newline"], 4: ["literal-newline"]}, (
+        run.out
+    )
+    top = _lint(
+        capsys, repo, _body(tmp_path, f"    first{_NEWLINE}line", "", f"x{_NEWLINE}y")
+    )
+    assert _findings(top.out) == {3: ["literal-newline"]}, top.out
+
+
+# F: the names line shows the list relative to the project root when it is inside it, else as the
+# common git folder, and never the absolute path of the machine.
+def test_the_names_line_shows_the_list_relative_or_as_the_common_git_folder(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    inside = ".git/info/pr-body-deny-list"
+    outside = "<git common dir>/info/pr-body-deny-list"
+    body = _body(tmp_path, f"x {_NAME}")
+    missing = _lint(capsys, repo, body)
+    assert f"no list at {inside})" in _names_line(missing.out), missing.out
+    _write_list(repo, _NAME)
+    run = _lint(capsys, repo, body)
+    assert _names_line(run.out).endswith(f"from {inside}"), run.out
+    sub = repo / "sub"
+    sub.mkdir()
+    from_sub = _lint(capsys, sub.resolve(), body)
+    assert _findings(from_sub.out) == {1: ["name"]}, from_sub.out
+    assert _names_line(from_sub.out).endswith(f"from {outside}"), from_sub.out
+    _git(repo, "commit", "-q", "--allow-empty", "-m", "Synthetic base")
+    worktree = tmp_path / "side"
+    _git(repo, "worktree", "add", "-q", str(worktree), "-b", "side")
+    from_worktree = _lint(capsys, worktree.resolve(), body)
+    assert _names_line(from_worktree.out).endswith(f"from {outside}"), from_worktree.out
+    assert str(tmp_path) not in "\n".join(from_worktree.out + from_sub.out + run.out)
+    _list_path(repo).unlink()
+    gone = _lint(capsys, worktree.resolve(), body)
+    assert f"no list at {outside})" in _names_line(gone.out), gone.out
