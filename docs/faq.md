@@ -213,7 +213,9 @@ git can undo it:
 
 1. Find the commit that setup went in with:
    `git log --oneline --diff-filter=A -- .ai/ai-changelog.md`. Setup writes that file in
-   every project, and the command lists the commit that added it.
+   every project, and the command lists the commit that added it: the setup commit, if
+   setup went in as one commit. If it prints nothing, or a commit that is not setup (your
+   first commit, or one with only `.ai/` logs), remove the kit's parts by hand, as above.
 2. Read what else is in it: `git show --stat <commit>`. The revert undoes the whole
    commit, other work included.
 3. Move or delete the hidden files, as for `.ai/` above. The revert deletes the same
