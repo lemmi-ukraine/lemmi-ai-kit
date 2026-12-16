@@ -7,13 +7,14 @@ one exception is TC-02d: no input file can trigger the line-count check, so it i
 planted lists.
 
 * **A resolved case** compares the whole file with the log a person would have written, and
-  counts every (date, line) pair against ours plus theirs less the base (`_differences`), with
+  counts every (date, entry, line) place against ours plus theirs less the base (`_differences`), with
   code of its own, so that neither the tool nor a wrong expectation is trusted alone.
 * **A refused case** checks the exit status, the code after `REFUSE` (a crash exits 1 too) and
   that the file is byte-identical. The codes are written out here, not imported: they are the
   contract. If the tool resolves such a case, the failure shows the pairs and the file.
-* **Isolation.** git and the tool run with no `GIT_*` variable of the outer process, an empty
-  global and system configuration, and a ceiling above the repository.
+* **Isolation.** git and the tool run with no `GIT_*` variable of the outer process, a global
+  configuration that empties the user's attributes and excludes files, an empty system
+  configuration, and a ceiling above the repository.
 """
 
 import os
@@ -105,9 +106,17 @@ def _conflict(
     `\\udcff` in a version is the byte ff, which is not UTF-8."""
     empty = folder / "empty-gitconfig"
     empty.write_text("", encoding="utf-8")
+    # An empty GIT_CONFIG_GLOBAL still leaves git's default attributes and excludes files under
+    # the user's config home: one `*.md merge=union` line there turned 75 cases red.
+    own = folder / "gitconfig-global"
+    own.write_text(
+        f'[core]\n\tattributesFile = "{empty.as_posix()}"\n'
+        f'\texcludesFile = "{empty.as_posix()}"\n',
+        encoding="utf-8",
+    )
     env = {key: value for key, value in os.environ.items() if key[:4] != "GIT_"}
     env.update(
-        GIT_CONFIG_GLOBAL=str(empty),
+        GIT_CONFIG_GLOBAL=str(own),
         GIT_CONFIG_SYSTEM=str(empty),
         GIT_CEILING_DIRECTORIES=str(folder),
         PYTHONDONTWRITEBYTECODE="1",
@@ -574,6 +583,37 @@ def test_tc_02_a_conflict_the_rule_does_not_fit_is_refused(
     _assert_refused(_conflict(tmp_path, versions), code)
 
 
+def test_an_entry_one_side_renamed_and_the_other_changed_is_refused_naming_it(
+    tmp_path: Path,
+) -> None:
+    """Outside the conflict git merges the rename and the new line; the result is right, but
+    the proof keys a line by its entry's title, so it refuses and names the entry."""
+    base, ours, theirs = _logs("10 Top Old", "10 Ours Top Old", "10 Theirs Top Old")
+    merge = _conflict(
+        tmp_path,
+        (
+            base,
+            ours.replace("### Old\n", "### Older\n"),
+            theirs.replace("- Old line\n", "- Old line\n- Fourth\n"),
+        ),
+    )
+    _assert_refused(merge, "stages-disagree")
+    message = _tool(merge).stderr
+    assert "entry '### Old'" in message, message
+    assert "'- Fourth'" in message, message
+
+
+def test_the_tests_own_counter_tells_two_entries_of_one_date_apart() -> None:
+    """The planted positive for the counter's entry key: the same lines under one date, one of
+    them moved to the other entry."""
+    kept = "## 2026-12-10\n\n### A\n- x\n\n### B\n- y\n"
+    moved = "## 2026-12-10\n\n### A\n\n### B\n- y\n- x\n"
+    assert sorted(line for _, _, line in _pairs(kept).elements()) == sorted(
+        line for _, _, line in _pairs(moved).elements()
+    )
+    assert _pairs(kept) != _pairs(moved)
+
+
 def test_tc_02d_the_line_count_check_refuses_a_lost_and_a_doubled_line() -> None:
     ours = ["## 2026-12-10", "", "### Ours", "- Ours line"]
     theirs = ["## 2026-12-10", "", "### Theirs", "- Theirs line"]
@@ -688,7 +728,8 @@ def test_an_index_without_ours_or_theirs_is_refused(
     merge = _conflict(tmp_path, _SAME_DATE)
     stages = _git(merge, "ls-files", "--unmerged").splitlines(keepends=True)
     kept = [line for line in stages if line.split()[2] != missing]
-    removal = f"0 {'0' * 40}\t{_NAME}\n"
+    zeros = "0" * len(_git(merge, "rev-parse", "HEAD").strip())  # SHA-1 or SHA-256
+    removal = f"0 {zeros}\t{_NAME}\n"
     _git(merge, "update-index", "--index-info", stdin=removal + "".join(kept))
     _assert_refused(merge, "no-stages")
 

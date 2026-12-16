@@ -18,9 +18,10 @@ merge, but the branch you rebase onto in a rebase, so there the layer below come
 **The proof.** Nothing is written unless the whole result agrees with the three versions in
 git's index: each date of ours and theirs, less one that a side removed, has one heading, newest
 first, and every other line that is not blank stands under its date and its entry's `### ` line
-as often as in ours plus theirs less the base. So an entry that a side edited, renamed, deleted or
-dated anew inside the conflict is refused, and so is a line that both sides added and git kept
-once. An entry that both sides added, with both copies inside the conflict, stays twice. Blank
+(two entries with one title count as one) as often as in ours plus theirs less the base. So an
+entry that a side edited, renamed, deleted or dated anew inside the conflict is refused, and so
+is a line that both sides added and git kept once. So is an entry that one side renamed while
+the other changed a line of it, even outside the conflict. An entry that both sides added, with both copies inside the conflict, stays twice. Blank
 lines are not counted.
 
 **Exit status.** 0: resolved and written. 1: refused, the file is byte-identical, and stderr
@@ -289,7 +290,8 @@ def check_stages(result: Sequence[str], stages: Sequence[Sequence[str]]) -> None
         if held[key] != in_ours[key] + in_theirs[key] - in_base[key]:
             raise Refusal(
                 Reason.STAGES_DISAGREE,
-                f"under {key[0] or 'no date'} the result would hold {held[key]}, where "
+                f"under {key[0] or 'no date'}, entry {key[1][:SHOWN_WIDTH]!r}, the result "
+                f"would hold {held[key]}, where "
                 f"ours hold {in_ours[key]}, theirs {in_theirs[key]} and the base "
                 f"{in_base[key]}, of {key[2][:SHOWN_WIDTH]!r}",
             )
