@@ -39,6 +39,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Why:** a coordinator learned that a delegated worker had stopped only when it happened to look: one fix round sat silent for 2 h 26 min after its last real message with no notice, and was launched 3 times in all (one incident). The workers already write the checkpoint the preamble asks for, and nothing read it.
 - **Files:** `plugins/orchestration/skills/orchestrate/scripts/watch_workers.py` (new), `plugins/orchestration/skills/orchestrate/references/limit-recovery.md`, `tests/test_watch_workers.py` (new), Orchestration's two `plugin.json` stamps
 - **Affected workflows:** `orchestrate`: a coordinator that dispatches workers can register them and run the script. `agent-delegate` and its worker preamble are unchanged.
+- **Adopter action:** none
 
 ## 2026-12-15
 
