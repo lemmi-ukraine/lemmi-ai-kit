@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-16
+
+### SKILL-MODIFIED: The close line never says no for the task's lessons
+- **What:** `post-task-review`'s `close_state.py` leaves a lessons path out of the task's paths before git is asked: the legacy buffer `.ai/learnings.md`, the store `.ai/learnings/` or any path in it, read from the repository root after `.` and `..` are resolved. Passed in `--paths`, such a path is never named as uncommitted and never makes the line `no`, and one not written yet is no refusal; a folder passed whole, such as `.ai` or `.`, is measured with both excluded by pathspec. A path that only looks like one (`docs/learnings.md`, `docs/.ai/learnings.md`, `.ai/learnings.md.bak`, `.ai/learnings-old.md`) still counts. The line's format and its lessons note are unchanged, and the close line's command in SKILL.md section 10 says a session need not pass a lessons path. 20 new cases in `tests/test_close_state.py`, 19 of them red on the old script.
+- **Why:** the script's docstring says the task's lessons are never a reason to keep a session open, yet a session that listed the lessons file got "Safe to close: no" whenever the file held uncommitted lessons: in the 2026-12-15 retrospective 213 of 281 runs listed it, and 98 of 115 `no` lines named it (its N1).
+- **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `plugins/core/skills/post-task-review/SKILL.md`, `tests/test_close_state.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps
+- **Affected workflows:** `post-task-review`'s close line, and the `Safe to close:` line of every hand-off
+
 ## 2026-12-15
 
 ### SKILL-MODIFIED: The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
