@@ -18,11 +18,22 @@ a SHA; no comment's or document's wording is checked.
 **Why a hand-written reader.** As in `test_ci_gates_documented.py`, whose step reader this
 module reuses: PyYAML is not a dev dependency. The readers below understand the block
 mappings and sequences these files use and RAISE "cannot read" on any other shape, because
-a check that cannot see its subject must fail, never pass.
+a check that cannot see its subject must fail, never pass. Each job must have `uses:` or a
+`steps:` block, so steps written as a flow list, an anchor or an alias are never skipped.
 
-**Each check is fired at a planted violation.** A plant is the live file with one change
-that breaks one rule, made from the live text so that it follows the file, and the live
-file is its positive control. A check never shown to fail has not been shown to work.
+**What it does not support yet.** Each of these is legal on GitHub and fails here loudly,
+as a finding or as an error, never as a pass; whoever adds one extends the reader or the
+pin rule:
+- a local action or reusable workflow (`uses: ./...`) and a `docker://` image;
+- a quoted `uses:` value, or a version comment without its `v` (`# 1.2.3`);
+- `permissions:` written inline as a mapping (`permissions: {}`);
+- a multi-line `run: |` step (the step reader's own limit).
+
+**Each check is fired at a planted violation.** A plant in `_PLANTS` is the live file with
+one change that breaks one rule, made from the live text so that it follows the file, and
+the live file is its positive control. Where no live line reaches a branch (a job that
+calls a reusable workflow, a shape the reader cannot read, an allowlist entry), the test
+writes its own short input. A check never shown to fail has not been shown to work.
 """
 
 import re
