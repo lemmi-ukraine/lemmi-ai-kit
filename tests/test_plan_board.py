@@ -484,6 +484,17 @@ def test_tc11_each_dependency_form_resolves_to_the_tasks_it_names(
         ("None until Task 3 is merged", "waits for: None until Task 3 is merged"),
         ("None; the owner's word", "waits for: the owner's word"),
         ("None (for now) and Task 3", "waits for: None (for now) and Task 3"),
+        ("Task 3 landed", "by 3; waits for: Task 3 landed"),
+        ("Task 1 landed", "waits for: Task 1 landed"),
+        (
+            "T3: at least one half is still needed",
+            "by 3; waits for: T3: at least one half is still needed",
+        ),
+        (
+            "None yet, Task 3 later",
+            "by 3; waits for: None yet; waits for: Task 3 later",
+        ),
+        ("Task 1 (landed) and 3 (soon)", "waits for: Task 1 (landed) and 3 (soon)"),
         ("Nonesuch review", "waits for: Nonesuch review"),
         ("None-blocking review", "waits for: None-blocking review"),
         ("task 1", "waits for: task 1"),
@@ -501,6 +512,11 @@ def test_tc11_each_dependency_form_resolves_to_the_tasks_it_names(
         "row 2: None and a sentence that names a task",
         "row 2: None, then a wait",
         "row 2: a note in parentheses that does not end the value",
+        "fix3 D: a reference with words is the task and a wait",
+        "fix3 D: the wait stays when the task is closed",
+        "fix3 D: words after a colon",
+        "fix3 D: None yet, then a task with words",
+        "fix3 D: a note in the middle is words",
         "row 11: a word that starts with None",
         "a hyphen with no space after None",
         "a lower-case task is a wait",
@@ -617,8 +633,9 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         ("Task 1 (and Task 3)", "Task 1 (and Task 3)"),
         ("Task 1 (T3 first)", "Task 1 (T3 first)"),
         ("Tasks 1 to 1001", "Tasks 1 to 1001"),
-        ("None yet, Task 3 later", "None yet"),
-        ("Task 1 (landed) and 3 (soon)", "Task 1 (landed)"),
+        ("Task 1 & Task 3", "Task 1 & Task 3"),
+        ("Task 1 and", "Task 1 and"),
+        ("Task 1 and Task", "Task 1 and Task"),
         ('Task 1 (Task 3 when Q-01 is "no" or still open)', "Task 1 (Task 3 when"),
         ("Task 1 (and through it T3), Task 4 (T1 first)", "Task 1 (and through it"),
         ("Task 1, Task 3 (once T1 to T3 are merged)", "Task 1, Task 3 (once"),
@@ -627,6 +644,12 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         ("Task 1 (task #3 first)", "Task 1 (task #3"),
         ("Task 1\n| Task 3 |", "| Task 3 |"),
         ("Task 1\n<br>Task 3", "<br>Task 3"),
+        ("Task 1 (after Task3)", "Task 1 (after Task3)"),
+        ("Task 1 (after Task-3)", "Task 1 (after Task-3)"),
+        ("Task 1 (after t3)", "Task 1 (after t3)"),
+        ("Task 1 (after T 3)", "Task 1 (after T 3)"),
+        ("Task 1; None - T3 first", "Task 1; None - T3 first"),
+        ("Task 1 <!--, Task 3 -->", "Task 1 <!--"),
     ],
     ids=[
         "row 1: a list nested under Depends on",
@@ -639,8 +662,9 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         "row 4: a note that names a task",
         "row 4: a note that names a T-task",
         "row 12: a range of more than 1000 tasks",
-        "row 2: None, then a task reference that does not read",
-        "row 4: a note in the middle hides a task",
+        "fix3 D: words after a reference that name another task",
+        "fix3 D: a list that stops at and",
+        "fix3 D: a list that stops at a word with no id",
         "row 4: a note names a task, a condition, and no part names it",
         "row 4: a note names a task no part names, beside one that does",
         "row 4: a range in a note names every task in it",
@@ -649,6 +673,12 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         "fix2 F: task #3 in a note names task 3",
         "fix2 F: a table row at the margin joins the value",
         "fix2 F: inline HTML at the margin joins the value",
+        "fix3 C: Task3 in a note",
+        "fix3 C: Task-3 in a note",
+        "fix3 C: t3 in a note",
+        "fix3 C: T 3 in a note",
+        "fix3 F: a dash note after None names a task the field does not",
+        "fix3 D: an HTML comment inside the value is not words",
     ],
 )
 def test_rows_1_4_12_a_dependency_the_board_might_drop_is_refused(
@@ -657,7 +687,8 @@ def test_rows_1_4_12_a_dependency_the_board_might_drop_is_refused(
     """Rows 1, 4 and 12: task 1 closed, task 3 open; task 2's Depends on names task 1 where the
     board reads it and task 3 where it might not (a nested list, a lazy line, a note), or a
     range too long to print. Each is refused at the line that holds it, with no Progress line,
-    so task 2 is never shown ready while task 3 is open."""
+    so task 2 is never shown ready while task 3 is open. A note that is not in parentheses is
+    not called one that is."""
     path = _plan(
         tmp_path, [_task("1", status=_CLOSED), _task("2", depends), _task("3")]
     )
@@ -668,6 +699,8 @@ def test_rows_1_4_12_a_dependency_the_board_might_drop_is_refused(
     assert len(lines) == 1 and lines == _refusals(lines), lines
     assert lines[0].startswith(f"{_WHERE}:{number}: could not measure: task 2"), lines
     assert "Depends on" in lines[0], lines
+    if "inside its note" in lines[0] and "(" not in depends:
+        assert "parenthes" not in lines[0], lines
 
 
 def test_row12_a_range_of_1000_tasks_is_read(
@@ -762,11 +795,33 @@ _HIDDEN = "\n- **Depends on**: None\n- **Status**: [ ] Not started\n"
             "",
             "> ### Task 2",
         ),
+        (
+            [_task("1", status=_CLOSED), " ### Task 2: two\n" + _HIDDEN],
+            "",
+            " ### Task 2",
+        ),
+        ([_task("1", status=_CLOSED), "- ### Task 2: two\n"], "", "- ### Task 2"),
+        ([_task("1", status=_CLOSED), "1. ### Task 2: two\n"], "", "1. ### Task 2"),
+        ([_task("1", status=_CLOSED), "> - ### Task 2: two\n"], "", "> - ### Task 2"),
+        (
+            [_task("1", status=f"{_CLOSED}\n    ### Task 2: two")],
+            "",
+            "    ### Task 2",
+        ),
+        ([_task("1", status=_CLOSED), "Task 2: two\n---\n"], "", "Task 2: two"),
+        ([_task("1", status=_CLOSED)], "\n## Later\n\nT2: two\n===\n", "T2: two"),
     ],
     ids=[
         "indented two spaces, first under the Task List",
         "indented three spaces, under a later heading",
         "inside a block quote",
+        "fix3 F: indented one space",
+        "fix3 A: inside a list item",
+        "fix3 A: inside a numbered list item",
+        "fix3 A: inside a list item inside a quote",
+        "fix3 A: indented four spaces inside a bullet",
+        "fix3 A: a setext heading over dashes",
+        "fix3 A: a setext heading over equals, under a later heading",
     ],
 )
 def test_fix2_b_an_indented_or_quoted_task_heading_is_refused(
@@ -855,7 +910,7 @@ def test_row12_a_comment_mark_in_inline_code_opens_no_comment(
         "a Status with no box",
         "an empty Depends on",
         "an empty part",
-        "a reference with words after it",
+        "a reference that does not read in full",
         "a reversed range",
         "a range too long",
         "a note naming a task",
@@ -884,7 +939,7 @@ def test_row13_every_refusal_says_how_to_fix_the_file(
         "no Depends on": None,
         "an empty Depends on": "",
         "an empty part": "Task 1,",
-        "a reference with words after it": "Task 1 landed",
+        "a reference that does not read in full": "Tasks 1-3",
         "a reversed range": "Tasks 2 to 1",
         "a range too long": "Tasks 1 to 5000",
         "a note naming a task": "Task 1 (and Task 3)",
@@ -912,6 +967,114 @@ def test_row13_every_refusal_says_how_to_fix_the_file(
     assert lines and lines == _refusals(lines), (build, lines)
     assert all(line.startswith(_WHERE) for line in lines), (build, lines)
     assert all(re.search(r"; to fix, \S", line) for line in lines), (build, lines)
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        f"{_CLOSED} started 2026-12-15T10:30Z, closed 2026-12-15T11:00Z",
+        f"{_CLOSED} 2026-12-15T12:00Z (was due 2026-12-01T09:00Z)",
+    ],
+    ids=["a start and a close", "a close and a due date"],
+)
+def test_fix3_b_a_closed_status_with_two_times_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], status: str
+) -> None:
+    """Fix round 3, B: no rule that picks one of two times in a closed Status is right both
+    ways (a start before the close, a due date after it), so the board refuses it at the
+    Status line and asks for the closing time alone."""
+    path = _plan(
+        tmp_path,
+        [
+            _task("1", status=f"{_CLOSED} 2026-12-15T10:00Z"),
+            _task("2", status=status),
+            _task("3"),
+        ],
+    )
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    number = _line_of(path, "**Status**", after="### Task 2")
+    assert code == 2, lines
+    assert _progress(lines) == []
+    assert len(lines) == 1 and lines[0].startswith(
+        f"{_WHERE}:{number}: could not measure: task 2"
+    ), lines
+    assert "Status" in lines[0] and "; to fix, " in lines[0], lines
+
+
+@pytest.mark.parametrize(
+    ("block", "line_text"),
+    [
+        (
+            _task("2", status=f"{_OPEN}\n  - **Status**: {_CLOSED}"),
+            f"  - **Status**: {_CLOSED}",
+        ),
+        (
+            _swap(
+                _task("2"),
+                r"  - \[ \] \{Verifiable criterion 1\}",
+                "  - **Depends on**: Task 3",
+            ),
+            "  - **Depends on**: Task 3",
+        ),
+        (_task("2") + "> - **Status**: [x] Done\n", "> - **Status**: [x] Done"),
+    ],
+    ids=[
+        "a second Status bullet nested under the first",
+        "a Depends on bullet nested in another bullet",
+        "a Status bullet inside a quote",
+    ],
+)
+def test_fix3_f_an_indented_or_quoted_field_bullet_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], block: str, line_text: str
+) -> None:
+    """Fix round 3, F: a Status or Depends on bullet that is indented or quoted is a field the
+    board would read past, so it is refused at its line, whatever the bullet at the margin
+    says."""
+    path = _plan(tmp_path, [_task("1", status=_CLOSED), block, _task("3")])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    number = _line_of(path, line_text, after="### Task 2")
+    assert code == 2, lines
+    assert _progress(lines) == []
+    assert any(line.startswith(f"{_WHERE}:{number}: ") for line in lines), lines
+
+
+@pytest.mark.parametrize(
+    ("nested_notes", "root_note", "named"),
+    [
+        (True, False, "nested/.ai/handoffs"),
+        (False, True, ".ai/handoffs"),
+    ],
+    ids=["the nested project's own hand-offs", "the root's when the nested has none"],
+)
+def test_fix3_e_handoffs_of_the_project_that_holds_the_specs_come_first(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    nested_notes: bool,
+    root_note: bool,
+    named: str,
+) -> None:
+    """Fix round 3, E: a plan in a repository nested under the project root is checked against
+    the hand-offs of the project that holds its `.specs/` folder, and against the root's only
+    when that project has no hand-off folder."""
+    nested = tmp_path / "nested"
+    path = _plan(nested, [_task("1", status=_CLOSED), _task("2")])
+    changed = 1_800_000_000
+    _aged(path, changed)
+    (tmp_path / ".ai" / "handoffs").mkdir(parents=True)
+    for project, wanted in ((nested, nested_notes), (tmp_path, root_note)):
+        if wanted:
+            folder = project / ".ai" / "handoffs"
+            folder.mkdir(parents=True, exist_ok=True)
+            note = folder / f"2026-12-15-{_SLUG}.md"
+            note.write_text("note\n", encoding="utf-8")
+            _aged(note, changed + _HOUR)
+    code, lines = _board(capsys, tmp_path, str(path))
+    where = f"nested/{_WHERE}"
+    assert code == 0, lines
+    assert [line for line in lines if line.startswith("note: ")] == [
+        f"note: {where} may be stale: {named}/2026-12-15-{_SLUG}.md was written after the "
+        f"file's last change at {_utc(changed)}"
+    ]
 
 
 # --- AC-05, NFR-01: several plans at once, and nothing written -------------------------------
@@ -1132,7 +1295,7 @@ def test_row6_a_plan_in_no_spec_folder_is_named_in_full_and_says_no_stale_check(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Row 6: a plan outside the project and outside any `.specs/` folder is named by its full
-    path, and the board says it read no hand-offs for it."""
+    path; its hand-offs are the project root's (fix round 3, E), and here there are none."""
     project = tmp_path / "project"
     project.mkdir()
     loose = tmp_path / "loose"
@@ -1143,7 +1306,7 @@ def test_row6_a_plan_in_no_spec_folder_is_named_in_full_and_says_no_stale_check(
     where = Path(os.path.abspath(path)).as_posix()
     assert code == 0, lines
     assert _parsed(lines, where)["ready"] == {"1"}
-    assert f"note: {where}: no stale check, it sits in no .specs/ folder" in lines
+    assert f"note: {where}: {_NO_FOLDER}" in lines
 
 
 def test_row6_a_handoff_folder_that_cannot_be_listed_is_said(
@@ -1210,10 +1373,7 @@ def test_row6_a_handoff_folder_that_cannot_be_listed_is_said(
             ),
         ),
         (
-            (
-                "2026-12-15T10:00Z",
-                "started 2026-12-15T10:30Z, closed 2026-12-15T11:00Z",
-            ),
+            ("2026-12-15T10:00Z", "2026-12-15T11:00Z, logged 2026-12-15T11:00Z"),
             (
                 "about 3 h left (measured over 2 closed tasks)",
                 "median gap 1 h times 3 open tasks",
@@ -1226,13 +1386,6 @@ def test_row6_a_handoff_folder_that_cannot_be_listed_is_said(
                 "median gap 336 h times 3 open tasks",
             ),
         ),
-        (
-            ("2026-12-15T10:00Z", "2026-12-15T12:00Z (was due 2026-12-01T09:00Z)"),
-            (
-                "about 6 h left (measured over 2 closed tasks)",
-                "median gap 2 h times 3 open tasks",
-            ),
-        ),
     ],
     ids=[
         "TC-07a two stamps",
@@ -1242,9 +1395,8 @@ def test_row6_a_handoff_folder_that_cannot_be_listed_is_said(
         "row 7: never 0 h while a task is open",
         "row 11: a stamp with seconds",
         "row 11: a fraction of an hour",
-        "row 7: the last stamp of a Status",
+        "fix3 B: one time written twice is one closing time",
         "row 7: idle days are named in the basis",
-        "fix2 D: the latest stamp of a Status, not its last",
     ],
 )
 def test_tc07_an_estimate_only_from_two_or_more_measured_closing_times(

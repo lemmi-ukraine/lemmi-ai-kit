@@ -4,40 +4,45 @@ A task is a `### Task <id>: <title>` or `### T<n>: <title>` block under `## Task
 names task 3), with a `Status` bullet that begins `[x]` (closed) or `[ ]` (open) and a `Depends
 on` bullet. Depends on holds parts separated by commas or semicolons outside parentheses, a
 leading `and` dropped. A part is `None` (or `N/A`, or `-`), with at most a note after it in
-parentheses, after a dash or after a period, which names no task; a task of this plan (`Task 2`,
-`T2`, `2`, `Tasks 1 and 3`, `Tasks 1 to 4`, at most 1,000 in a range, a note in parentheses
-after it); or, when it does not start as a task reference, an outside wait. When the field names
-tasks, every note in it, a None part's too, may name only tasks the field names. The board
-prints a line per file with its closed, ready and blocked tasks, then one total, `Progress: <n>
-of <N> plan tasks closed`, then `; about <H> h left (measured over <k> closed tasks)` or `; ETA
-unknown`, and after an estimate the line it rests on, `estimate basis: median gap <G> times <m>
-open tasks`. Three rules hold, because a board that guesses is worse than none:
+parentheses, after a dash or after a period, which names no task; a reference to tasks of this
+plan (`Task 2`, `T2`, `2`, `Tasks 1 and 3`, `Tasks 1 to 4`, at most 1,000 in a range), then
+nothing, a note in parentheses, or words (`Task 7 landed`), which make the part an outside wait
+as well; or, when it does not start as a task reference, an outside wait. A note or words may
+name only tasks the field's own references name (`Task2`, `Task-2`, `task #2`, `t2` and `T 2`
+name task 2), and so may a None part's note when the field names tasks. The board prints a line
+per file with its closed, ready and blocked tasks, then one total, `Progress: <n> of <N> plan
+tasks closed`, then `; about <H> h left (measured over <k> closed tasks)` or `; ETA unknown`,
+and after an estimate the line it rests on, `estimate basis: median gap <G> times <m> open
+tasks`. Three rules hold, because a board that guesses is worse than none:
 
 1. **A file it cannot read gives no figure.** Whatever could hide a task or a dependency is
-   refused: a task with no Status or Depends on bullet, or two of one; a Status that begins with
-   neither box; an empty Depends on, or a part of one that starts as a task reference (`Task`,
-   `Tasks`, `T<digit>`, a digit) and does not read as one in full; a note that names a task the
-   field's own references do not name; a list, a code block or a second paragraph inside the
-   Depends on bullet; a line at the margin that Markdown joins to either bullet (a table row and
-   HTML other than a comment too); a task heading anywhere but at level 3 at the margin under
-   `## Task List` (an indented or quoted one too); a heading or a field bullet inside an HTML
-   comment. Each line names the file, the line and how to fix it, no `Progress:` line is
-   printed, exit 2.
+   refused: a task with no Status or Depends on bullet, two of one, or one indented or quoted;
+   a Status that begins with neither box, or a closed one that holds two different times; an
+   empty Depends on, or a part of one that starts as a task reference (`Task`, `Tasks`,
+   `T<digit>`, a digit) and does not read as one, or stops at `and` or `to`; a note or words
+   that name a task the field's own references do not name; a list, a code block or a second
+   paragraph inside the Depends on bullet; a line at the margin that Markdown joins to either
+   bullet (a table row and HTML other than a comment too); a task heading that is not a level-3
+   heading at the margin under `## Task List`: under another heading, indented, quoted, inside
+   a list item, or a setext heading (a line over `===` or `---`); a heading or a field bullet
+   inside an HTML comment. Each line names the file, the line and how to fix it, no `Progress:`
+   line is printed, exit 2.
 2. **Ready means every dependency is closed.** A dependency that is open or names no task of the
-   plan keeps a task blocked, and so does every outside wait ("the owner's word"), printed as
-   written. A dependency that names no task, or a cycle, is a broken graph: exit 1. Exit 2 wins
-   over 1.
-3. **An estimate only from measured times.** The latest UTC stamp in a closed Status
+   plan keeps a task blocked, and so does every outside wait ("the owner's word", the words of
+   `Task 7 landed`), printed as written. A dependency that names no task, or a cycle, is a
+   broken graph: exit 1. Exit 2 wins over 1.
+3. **An estimate only from measured times.** The one UTC stamp in a closed Status
    (`[x] Done 2026-12-15T14:00Z`) is its closing time. The estimate is the median gap between
    consecutive closing times, times the open tasks, never under 0.1 h while one is open, and a
    line of its own names both and the floor; it needs two closing times that differ. Tasks that
    close at one time share the gap before it, each counted once in the median.
 
 The hand-offs of a plan's slug, its folder's name, are read from the `.ai/handoffs/` of the
-project that holds the plan: the project root when the plan is under it, else the folder that
-holds the plan's `.specs/` folder (a plan of the main checkout read from a worktree). One written
-after the file's last change prints a `may be stale` note while tasks are open, and a note says
-so when no hand-off folder was read: notes, never findings, so the exit code is unchanged.
+project that holds the plan's nearest `.specs/` folder (a repository nested under the root, or a
+main checkout read from a worktree), or, when that project has none, of the project root. One
+written after the file's last change prints a `may be stale` note while tasks are open, and a
+note says so when no hand-off folder was read: notes, never findings, so the exit code is
+unchanged.
 """
 
 from __future__ import annotations
@@ -70,15 +75,22 @@ RANGE_RE = re.compile(rf"{_WORD}T?(?P<low>[0-9]+)\s+to\s+{_WORD}T?(?P<high>[0-9]
 ID_RE = re.compile(r"(?<![\w.])T?(?P<id>[0-9]+(?:\.[0-9]+)*[a-z]?)")
 REFERENCE_START_RE = re.compile(r"Tasks?\b|T?[0-9]")
 MAX_RANGE = 1000  # a longer range is a typo, and printing it would flood the board
-# The tasks a note names: `Task 2`, `Tasks 2 and 3`, `Tasks 1 to 4`, `T2`, `T1 to T3 and T5`.
-# A bare number is no task (`PR 12`, `wave 4`). A note may name only tasks the field's own
-# references name: any other may be a dependency the board would not read.
-_NOTE_ID = rf"#?{_ID}"  # `task #2` names task 2
+# The tasks a note names: `Task 2`, `Task2`, `Task-2`, `task #2`, `Tasks 2 and 3`, `Tasks 1 to
+# 4`, `T2`, `t2`, `T 2`, `T1 to T3 and T5`. A bare number is no task (`PR 12`, `wave 4`). A note
+# may name only tasks the field's own references name: any other may be a dependency the board
+# would not read.
+_NOTE_ID_PREFIX = r"#?(?:[Tt][ \t-]?)?"
+_NOTE_ID = rf"{_NOTE_ID_PREFIX}[0-9]+(?:\.[0-9]+)*[a-z]?"
 _NOTE_RUN = rf"{_NOTE_ID}(?:\s*(?:,|\band\b|\bto\b)\s*{_NOTE_ID})*"
 NOTE_TASKS_RE = re.compile(
-    rf"\b[Tt]asks?\s+(?P<word>{_NOTE_RUN})|(?<![\w.])(?P<short>(?=T[0-9]){_NOTE_RUN})"
+    rf"\b[Tt]asks?[ \t-]*(?P<word>{_NOTE_RUN})"
+    rf"|(?<![\w.])(?P<short>(?=[Tt][ \t-]?[0-9]){_NOTE_RUN})"
 )
+NOTE_ID_PREFIX_RE = re.compile(_NOTE_ID_PREFIX)
 NOTE_SEPARATOR_RE = re.compile(r"\s*(,|\band\b|\bto\b)\s*")
+# After a part's reference, `and` or `to` with nothing after it, or with the start of another
+# reference, is a list or a range cut short: unreadable, never a wait.
+CUT_SHORT_RE = re.compile(r"(?:and|to)\b\s*(?P<after>.*)")
 NONE_RE = re.compile(r"none|n/a", re.IGNORECASE)
 # After `None`, a note after a dash (an en or em dash, or a hyphen with a space on each side) or
 # after a period; a note in parentheses is matched apart, as it must close at the end.
@@ -91,9 +103,15 @@ QUOTE_RE = re.compile(r"\s*>")
 # matched with spec_tables' own patterns). A table row or other HTML at the margin is joined to
 # the value it follows (GFM), so it is a line the board cannot read.
 MARGIN_BLOCK_RE = re.compile(r"<!--|>|(?:[-*_][ \t]*){3,}$")
-# A heading Markdown reads that spec_tables' pattern does not: indented one to three spaces, or
-# inside a block quote. A task heading written so is neither counted nor dropped: refused.
-HIDDEN_HEADING_RE = re.compile(r"(?: {1,3}|[ \t]*>[ \t>]*)(#{1,6})[ \t]+(.*?)[ \t]*")
+# A heading Markdown reads that spec_tables' pattern does not: indented, inside a block quote
+# or inside a list item, at any depth (`  ### Task 2`, `> ### Task 2`, `- ### Task 2`,
+# `1. ### Task 2`, `> - ### Task 2`), and a setext heading, a line of text over a line of `=` or
+# `-`. A task heading written so is neither counted nor dropped: refused. Four spaces at the top
+# level is a code block, not a heading, and is refused too: the board does not track containers.
+_CONTAINER = r"[ \t>]*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+[ \t>]*)*"
+HIDDEN_HEADING_RE = re.compile(rf"{_CONTAINER}(#{{1,6}})[ \t]+(.*?)[ \t]*")
+SETEXT_TEXT_RE = re.compile(rf"{_CONTAINER}(?P<text>.*?)[ \t]*")
+SETEXT_UNDERLINE_RE = re.compile(r"[ \t>]*(?:=+|-+)[ \t]*")
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 STAMP_RE = re.compile(
     r"(?<![0-9])(?P<at>[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(?::[0-9]{2})?)Z"
@@ -190,8 +208,8 @@ def _noted(note: str) -> set[str]:
     for match in NOTE_TASKS_RE.finditer(note):
         run = str(match["word"] or match["short"])
         tokens = [str(token) for token in NOTE_SEPARATOR_RE.split(run)]
-        # the run alternates ids and separators; an id is its token less a leading # or T
-        named = [token.removeprefix("#").removeprefix("T") for token in tokens[::2]]
+        # the run alternates ids and separators; an id is its token less `#`, `T`, `T `, `T-`
+        named = [token[_match_end(NOTE_ID_PREFIX_RE, token) :] for token in tokens[::2]]
         ids.update(named)
         for low, separator, high in zip(named, tokens[1::2], named[1:], strict=False):
             if separator == "to" and low.isdigit() and high.isdigit():
@@ -200,26 +218,48 @@ def _noted(note: str) -> set[str]:
     return ids
 
 
-def _reference(part: str) -> tuple[tuple[str, ...], set[str]] | str:
-    """The ids a task-reference part names and the ids its note names, or what keeps it from
-    reading as one in full."""
+def _match_end(pattern: re.Pattern[str], text: str) -> int:
+    """Where `pattern`, matched at the start of `text`, ends (0 when it does not match)."""
+    match = pattern.match(text)
+    return 0 if match is None else match.end()
+
+
+def _bounded(part: str, end: int) -> bool:
+    """Whether a reference that ends at `end` stops at a word's end: the part ends there, or
+    goes on after a space, a colon, a note's parenthesis or a sentence's period."""
+    rest = part[end:]
+    return not rest or rest[0] in " \t:(" or (rest[0] == "." and rest[1:2] in ("", " "))
+
+
+def _reference(part: str) -> tuple[tuple[str, ...], set[str], str | None] | str:
+    """The ids a task-reference part names, the ids its note or its words name, and its words;
+    or what keeps it from reading. The reference comes first and stops at a word's end; what
+    follows is nothing, a note in parentheses, or words (`Task 7 landed`), which make the part
+    an outside wait as well. `and` or `to` with nothing after it, or with another reference
+    after it, is a list or a range cut short."""
     unread = (
         "starts as a task reference and does not read as one (Task <id>, T<id>, <id>, Tasks "
         f"<id> and <id>, Tasks <id> to <id>); to fix, {FIX_REFERENCE}"
     )
-    reference = part
-    noted: set[str] = set()
-    opening = part.find("(")
-    if opening >= 0:
-        if not _closes_at_end(part[opening:]):
-            return unread
-        reference = part[:opening].strip()
-        noted = _noted(part[opening:])
-    if LIST_RE.fullmatch(reference):
-        return tuple(match["id"] for match in ID_RE.finditer(reference)), noted
-    span = RANGE_RE.fullmatch(reference)
-    if span is None:
+    span = RANGE_RE.match(part)
+    listed = LIST_RE.match(part)
+    if span is not None and _bounded(part, span.end()):
+        end = span.end()
+    elif listed is not None and _bounded(part, listed.end()):
+        end, span = listed.end(), None
+    else:
         return unread
+    rest = part[end:].strip()
+    words = (
+        None if rest in ("", ".") or (rest[0] == "(" and _closes_at_end(rest)) else rest
+    )
+    cut = None if words is None else CUT_SHORT_RE.match(words)
+    if cut is not None and (not cut["after"] or REFERENCE_START_RE.match(cut["after"])):
+        return unread
+    noted = _noted(rest)
+    if span is None:
+        named = tuple(match["id"] for match in ID_RE.finditer(part[:end]))
+        return named, noted, words
     low, high = int(span["low"]), int(span["high"])
     if low > high:
         return (
@@ -230,25 +270,29 @@ def _reference(part: str) -> tuple[tuple[str, ...], set[str]] | str:
             f"is a range of more than {MAX_RANGE:,} tasks; to fix, name the tasks of this "
             "plan it waits for"
         )
-    return tuple(str(n) for n in range(low, high + 1)), noted
+    return tuple(str(n) for n in range(low, high + 1)), noted, words
 
 
 def _depends(value: str) -> tuple[tuple[str, ...], tuple[str, ...]] | str:
     """`(ids, waits)` of a Depends on value, or what makes it unreadable and how to fix it."""
     if not value:
         return "is empty; to fix, write None, or the tasks it waits for"
+    # Markdown hides what an HTML comment holds: the board can neither read it nor drop it.
+    if "<!--" in value or "-->" in value:
+        return "holds an HTML comment; to fix, delete the comment or move it off the bullet"
     ids: list[str] = []
     waits: list[str] = []
-    # Each part's number and the ids its note names. A None part's note is checked only when
-    # the field names tasks: a field that is None alone may name other plans' tasks.
-    notes: list[tuple[int, set[str]]] = []
+    # Each part's number, the ids its note or its words name, and which of the two. A None
+    # part's note is checked only when the field names tasks: a field that is None alone may
+    # name other plans' tasks.
+    notes: list[tuple[int, set[str], str]] = []
     for number, written in enumerate(_parts(value), start=1):
         lead = LEADING_AND_RE.match(written)
         part = written if lead is None else written[lead.end() :]
         if not part:
             return f"has an empty part {number}; to fix, remove the extra comma or semicolon"
         if (note := _none_note(part)) is not None:
-            notes.append((number, _noted(note)))
+            notes.append((number, _noted(note), "inside its note"))
             continue
         if REFERENCE_START_RE.match(part) is None:
             waits.append(part)
@@ -257,33 +301,46 @@ def _depends(value: str) -> tuple[tuple[str, ...], tuple[str, ...]] | str:
         if isinstance(named, str):
             return f"part {number} {named}"
         ids.extend(named[0])
-        notes.append((number, named[1]))
-    for number, noted in notes if ids else ():
+        words = named[2]
+        notes.append(
+            (number, named[1], "inside its note" if words is None else "in its words")
+        )
+        if words is not None:
+            waits.append(part)
+    for number, noted, where in notes if ids else ():
         if others := sorted(noted - set(ids)):
             return (
                 f"part {number} names {'task' if len(others) == 1 else 'tasks'} "
-                f"{', '.join(others)} inside its note in "
-                "parentheses and nowhere else in the field; to fix, name each task it waits "
-                "for outside the parentheses, as a part of its own"
+                f"{', '.join(others)} {where} and nowhere else in the field; to fix, name "
+                "each task it waits for as a part of its own"
             )
     return tuple(dict.fromkeys(ids)), tuple(waits)
 
 
-def _status(value: str) -> tuple[bool, datetime | None] | None:
-    """`(closed, closing time)` of a Status value, or None when it begins with neither box. The
-    closing time is the latest UTC stamp in the value that is a calendar time, so `started <t1>,
-    closed <t2>` closes at `t2`, and so does `closed <t2> (was due <t1>)`."""
+def _status(value: str) -> tuple[bool, datetime | None] | str:
+    """`(closed, closing time)` of a Status value, or what makes it unreadable and how to fix
+    it. A closed Status's closing time is the one UTC stamp in it that is a calendar time. A
+    closed Status that holds two different times is refused: no rule that picks one is right
+    both ways, a start before the close and a due date after it."""
     if value.startswith("[ ]"):
         return False, None
     if not value.startswith("[x]"):
-        return None
-    times: list[datetime] = []
+        return (
+            "begins with neither [x] nor [ ]; to fix, begin it with `[ ]` (open) or `[x]` "
+            "(closed, a lower-case x)"
+        )
+    times: set[datetime] = set()
     for match in STAMP_RE.finditer(value):
         try:
-            times.append(datetime.fromisoformat(match["at"]).replace(tzinfo=UTC))
+            times.add(datetime.fromisoformat(match["at"]).replace(tzinfo=UTC))
         except ValueError:  # no calendar time: not a closing time
             continue
-    return True, max(times, default=None)
+    if len(times) > 1:
+        return (
+            "of a closed task holds more than one time; to fix, keep only the closing time, "
+            "as `[x] Done <YYYY-MM-DDTHH:MMZ>`"
+        )
+    return True, min(times, default=None)
 
 
 def _below(line: SourceLine, blank: bool) -> str:
@@ -327,6 +384,21 @@ def _fields(
     for line in section.lines:
         match = None if line.fenced else spec_tables.TASK_FIELD_RE.fullmatch(line.text)
         if match is None and line.number in commented:
+            current = None
+            continue
+        inner = None
+        if match is None and not line.fenced and line.text[:1] in (" ", "\t", ">"):
+            inner = spec_tables.TASK_FIELD_RE.fullmatch(line.text.lstrip(" \t>"))
+        if inner is not None and inner["name"].strip() in FIELDS:
+            problems.append(
+                _problem(
+                    path,
+                    line.number,
+                    f"{owner} has an indented or quoted {inner['name'].strip()} bullet, "
+                    "which the board does not read",
+                    f"keep one {inner['name'].strip()} bullet, at the margin",
+                )
+            )
             current = None
             continue
         if match is not None:
@@ -402,14 +474,9 @@ def _task(
     depends_line, depends_value = found[DEPENDS]
     status = _status(status_value)
     depends = _depends(depends_value)
-    if status is None:
+    if isinstance(status, str):
         problems.append(
-            _problem(
-                path,
-                status_line,
-                f"{owner}: the Status bullet begins with neither [x] nor [ ]",
-                "begin it with `[ ]` (open) or `[x]` (closed, a lower-case x)",
-            )
+            CouldNotMeasure(path, status_line, f"{owner}: the Status bullet {status}")
         )
     if isinstance(depends, str):
         problems.append(
@@ -417,7 +484,7 @@ def _task(
                 path, depends_line, f"{owner}: the Depends on bullet {depends}"
             )
         )
-    if status is None or isinstance(depends, str):
+    if isinstance(status, str) or isinstance(depends, str):
         return problems
     return Task(task_id, status[0], status[1], depends[0], depends_line, depends[1])
 
@@ -473,22 +540,32 @@ def _outside_the_list(
                 )
             )
     skipped = counted | {line.number for line in commented}
-    for line in document.lines:
+    lines = document.lines
+    for index, line in enumerate(lines):
         if line.fenced or line.number in skipped:
             continue
         heading = spec_tables.HEADING_RE.fullmatch(
             line.text
         ) or HIDDEN_HEADING_RE.fullmatch(line.text)
-        if heading is not None and _task_id(heading[2]) is not None:
+        below = lines[index + 1] if index + 1 < len(lines) else None
+        text = SETEXT_TEXT_RE.fullmatch(line.text)
+        setext = (
+            below is not None
+            and not below.fenced
+            and SETEXT_UNDERLINE_RE.fullmatch(below.text) is not None
+            and text is not None
+            and _task_id(text["text"]) is not None
+        )
+        if setext or (heading is not None and _task_id(heading[2]) is not None):
             problems.append(
                 _problem(
                     path,
                     line.number,
                     "a task heading the board does not count: tasks are the level-3 "
                     "headings under ## Task List",
-                    "make it a level-3 heading at the margin under ## Task List, or reword "
-                    "it so it "
-                    "does not read as a task",
+                    "make it a level-3 heading (`### Task <id>: <title>`) at the margin "
+                    "under ## Task List, outside any list or quote, or reword it so it does "
+                    "not read as a task",
                 )
             )
     return problems
@@ -662,30 +739,39 @@ def _plan_lines(plan: Plan, where: str) -> tuple[list[str], bool]:
     return [line, *faults], bool(faults)
 
 
-def _placed(path: Path, root: Path) -> tuple[str, Path | None]:
-    """How a plan is named in a line, and the project whose hand-offs its stale check reads:
-    under the project root, the root and the path from it; elsewhere, the folder that holds its
-    nearest `.specs/` folder and the path from there; with no such folder, its full path and
-    no project."""
-    absolute = Path(os.path.abspath(path))
+def _under(path: Path, root: Path) -> bool:
     try:
-        absolute.relative_to(os.path.abspath(root))
+        Path(os.path.abspath(path)).relative_to(os.path.abspath(root))
     except ValueError:
-        pass
-    else:
-        return spec_tables.shown(path, root), root
-    for folder in absolute.parents:
-        if folder.name == ".specs":
-            return absolute.relative_to(folder.parent).as_posix(), folder.parent
-    return absolute.as_posix(), None
+        return False
+    return True
 
 
-def _notes(project: Path) -> list[tuple[str, float]] | str:
-    """Each file name in the project's `.ai/handoffs/` with its modification time, or why none
-    was read: the folder is absent, or it cannot be listed."""
-    folder = project / HANDOFFS
-    if not folder.is_dir():
-        return f"its project has no {HANDOFFS} folder"
+def _placed(path: Path, root: Path) -> tuple[str, list[Path]]:
+    """How a plan is named in a line, and the projects whose hand-offs its stale check may read,
+    in order: the folder that holds the plan's nearest `.specs/` folder (a repository nested
+    under the root, or a main checkout read from a worktree), then the project root. Under the
+    root a plan is named from the root; elsewhere from the folder that holds its `.specs/`, or
+    by its full path when it has none."""
+    absolute = Path(os.path.abspath(path))
+    holder = next(
+        (folder.parent for folder in absolute.parents if folder.name == ".specs"), None
+    )
+    projects = [root]
+    if holder is not None and Path(os.path.abspath(holder)) != Path(
+        os.path.abspath(root)
+    ):
+        projects.insert(0, holder)
+    if _under(absolute, root):
+        return spec_tables.shown(path, root), projects
+    if holder is not None:
+        return absolute.relative_to(holder).as_posix(), projects
+    return absolute.as_posix(), projects
+
+
+def _notes(folder: Path) -> list[tuple[str, float]] | str:
+    """Each file name in a `.ai/handoffs/` folder with its modification time, or why none was
+    read: it cannot be listed."""
     try:
         with os.scandir(folder) as entries:
             return [
@@ -713,19 +799,30 @@ def _note_fits(name: str, slug: str) -> bool:
 def _stale(
     plan: Plan,
     where: str,
-    project: Path | None,
+    projects: Sequence[Path],
+    root: Path,
     read: dict[Path, list[tuple[str, float]] | str],
 ) -> str | None:
     """The `may be stale` note when a hand-off of the plan's slug is newer than the file, or the
-    note that no hand-off was read; None when no task is open. `read` keeps each project's
-    listing, so a project is listed once."""
+    note that no hand-off was read; None when no task is open. The hand-offs are those of the
+    first of `projects` that has a hand-off folder. `read` keeps each folder's listing, so a
+    folder is listed once."""
     if all(task.closed for task in plan.tasks):
         return None
-    if project is None:
-        return f"note: {where}: no stale check, it sits in no .specs/ folder"
-    if project not in read:
-        read[project] = _notes(project)
-    notes = read[project]
+    folder = next(
+        (project / HANDOFFS for project in projects if (project / HANDOFFS).is_dir()),
+        None,
+    )
+    if folder is None:
+        holders = (
+            "its project has no"
+            if len(projects) == 1
+            else "neither its project nor the project root has a"
+        )
+        return f"note: {where}: no stale check, {holders} {HANDOFFS} folder"
+    if folder not in read:
+        read[folder] = _notes(folder)
+    notes = read[folder]
     if isinstance(notes, str):
         return f"note: {where}: no stale check, {notes}"
     slug = plan.path.parent.name
@@ -736,9 +833,14 @@ def _stale(
     if newest is None or newest[0] <= plan.changed:
         return None
     changed = datetime.fromtimestamp(plan.changed, UTC).strftime("%Y-%m-%dT%H:%MZ")
+    named = (
+        spec_tables.shown(folder / newest[1], root)
+        if _under(folder, root)
+        else f"{HANDOFFS}{newest[1]}"
+    )
     return (
-        f"note: {where} may be stale: {HANDOFFS}{newest[1]} was written after the file's "
-        f"last change at {changed}"
+        f"note: {where} may be stale: {named} was written after the file's last change at "
+        f"{changed}"
     )
 
 
@@ -816,7 +918,7 @@ def board(paths: Sequence[Path], root: Path) -> Board:
     unreadable = broken = False
     read: dict[Path, list[tuple[str, float]] | str] = {}
     for path in _named(paths, root):
-        where, project = _placed(path, root)
+        where, projects = _placed(path, root)
         plan = read_plan(path)
         if not isinstance(plan, Plan):
             unreadable = True
@@ -825,7 +927,7 @@ def board(paths: Sequence[Path], root: Path) -> Board:
         plans.append(plan)
         own, faulty = _plan_lines(plan, where)
         broken = broken or faulty
-        stale = _stale(plan, where, project, read)
+        stale = _stale(plan, where, projects, root, read)
         lines += [*own, stale] if stale else own
     if unreadable:
         return Board(tuple(lines), 2)
