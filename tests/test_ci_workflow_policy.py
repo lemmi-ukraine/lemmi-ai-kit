@@ -8,7 +8,11 @@ still passed. This module makes each comment a check over the parsed workflow, a
 rules the comments do not state (CI's `uv sync` refuses a stale `uv.lock` because it
 carries `--locked`, and Dependabot keeps moving both ecosystems that are pinned), and
 checks the pin shape of the sample workflow `docs/sharing-usage-with-a-team.md` gives a
-team to copy.
+team to copy. A third rule holds ci.yaml's portability report to the Python each cell
+names: in a job whose matrix has a `python` key, each `uv sync` and `uv run` carries
+`--python ${{ matrix.python }}` before the program, no `UV_PYTHON` or `python-version` key
+appears in the workflow, and a workflow with no such job fails, because a check over
+nothing proves nothing.
 
 **What a check reads.** Parsed values only: a trigger key, a permissions mapping, an
 action reference and its commit, a command's words, an ecosystem name. Of a pin's comment
@@ -30,20 +34,26 @@ pin rule:
 - a local action or reusable workflow (`uses: ./...`) and a `docker://` image;
 - a quoted `uses:` value, or a version comment without its `v` (`# 1.2.3`);
 - `permissions:` written inline as a mapping (`permissions: {}`);
-- a block-scalar `run:` (`run: |`, `run: >`), the step reader's own limit.
+- a block-scalar `run:` (`run: |`, `run: >`), the step reader's own limit;
+- in a job whose matrix names a `python`: a `uv` command other than `uv sync` and `uv run`,
+  one behind another word (`cd x && uv run ...`), and the flag written `--python=...` or
+  `-p`; and a `strategy:`, `matrix:` or `include:` written inline or as an expression.
 
 **What it reads wrong, unseen.** The step reader (`_parse_step`) reads a step's keys at the
 step's own indent and skips the lines further in, which hold a key's block (`with:`) but
 also the rest of a value written across lines. So a `run:` continued on the next lines,
 plain or quoted (`run: uv`, then `sync --dev` further in), is read as its first line: the
-sync check never sees that `uv sync` and passes. Keep each command on one line; whoever
+sync check never sees that `uv sync`, nor the Python check a `uv` command that starts on a
+later line, and both pass. Keep each command on one line; whoever
 needs another form makes the step reader refuse such lines first.
 
 **Each check is fired at a planted violation.** A plant in `_PLANTS` is the live file with
 one change that breaks one rule, made from the live text so that it follows the file, and
 the live file is its positive control. Where no live line reaches a branch (a job that
 calls a reusable workflow, a shape the reader cannot read, an allowlist entry), the test
-writes its own short input. A check never shown to fail has not been shown to work.
+writes its own short input. The Python check's plants, `_PYTHON_PLANTS`, are made the same
+way, but each pattern is replaced everywhere it matches, so that renaming every cell's
+`python` key is one plant. A check never shown to fail has not been shown to work.
 """
 
 import re
@@ -95,6 +105,16 @@ _ITEM = re.compile(r"^(?P<dash> *)- +(?P<text>\S.*)$")
 _YAML_FENCE = re.compile(r"^[ \t]*```yaml[ \t]*$")
 _FENCE_END = re.compile(r"^[ \t]*```[ \t]*$")
 _USES_LINE = re.compile(r"^[ \t]*(?:- +)?uses:[ \t]+(?P<value>\S.*?)[ \t]*$")
+
+# A cell that names its Python in a matrix: `uv sync` or `uv run`, its own flags, then the
+# matrix value, then the program. A bare `uv run` goes back to the Python `.python-version`
+# pins, so the cell would test 3.11 under another name.
+_HOLDS_THE_CELL_PYTHON = re.compile(
+    r"^uv (?:sync|run)(?: --[\w-]+)* --python \$\{\{ matrix\.python \}\}(?: |$)"
+)
+# `UV_PYTHON`, or setup-uv's `python-version` input that sets it, reaches the suite's own
+# nested `uv run` calls; compared case-folded, as Windows reads environment names.
+_PYTHON_OVERRIDES = ("uv_python", "python-version")
 
 # A mapping's keys, each with its inline value as written and the lines nested under it.
 _Entries = dict[str, tuple[str, list[str]]]
@@ -346,6 +366,72 @@ def _ecosystem_findings(where: str, text: str) -> list[str]:
         for name in _ECOSYSTEMS
         if name not in found
     ]
+
+
+def _names_a_python(keys: _Entries, where: str) -> bool:
+    """Whether a job's matrix has a `python` key, at its top or in an `include` cell."""
+    if "strategy" not in keys:
+        return False
+    strategy = _mapping(_block(keys, "strategy", where), f"{where} `strategy:`")
+    if "matrix" not in strategy:
+        return False
+    matrix = _mapping(_block(strategy, "matrix", where), f"{where} `matrix:`")
+    cells = (
+        _items(_block(matrix, "include", where), f"{where} `include:`")
+        if "include" in matrix
+        else []
+    )
+    return "python" in matrix or any("python" in cell for cell in cells)
+
+
+def _keys_anywhere(text: str) -> list[str]:
+    """Every mapping key the file writes, at any depth, a list item's first key included."""
+    keys = (
+        _KEY_VALUE.match(line.lstrip(" ").removeprefix("- "))
+        for line in text.splitlines()
+        if _is_content(line)
+    )
+    return [pair["key"] for pair in keys if pair is not None]
+
+
+def _python_findings(where: str, text: str) -> list[str]:
+    """A job whose matrix names a Python tests that Python, and no setting overrides it."""
+    jobs = _mapping(_block(_mapping(text.splitlines(), where), "jobs", where), where)
+    findings: list[str] = []
+    checked = 0
+    for job, (_, lines) in jobs.items():
+        if not _names_a_python(_mapping(lines, f"{where} job `{job}`"), where):
+            continue
+        checked += 1
+        commands = [
+            command
+            for step in _read_steps("\n".join(lines))
+            for command in step.commands
+            if "uv" in command.split()
+        ]
+        if not any(command.split()[:2] == ["uv", "run"] for command in commands):
+            findings.append(
+                f"{where}: job `{job}` names a Python but runs no `uv run`, so nothing "
+                "was checked"
+            )
+        findings += [
+            f"{where}: job `{job}` runs `{command}`, which tests the Python of "
+            "`.python-version`, not the cell's; put `--python ${{ matrix.python }}` "
+            "right after the uv command's own flags"
+            for command in commands
+            if _HOLDS_THE_CELL_PYTHON.match(command) is None
+        ]
+    if not checked:
+        findings.append(
+            f"{where}: no job names its Python in a matrix, so nothing was checked"
+        )
+    findings += [
+        f"{where}: the key `{key}` sets UV_PYTHON, which reaches the suite's own nested "
+        "`uv run` calls; name the cell's Python with `--python` on each command instead"
+        for key in _keys_anywhere(text)
+        if key.casefold() in _PYTHON_OVERRIDES
+    ]
+    return findings
 
 
 def _sample_uses(text: str) -> list[str]:
@@ -627,3 +713,70 @@ def test_a_job_that_calls_a_reusable_workflow_is_held_to_the_pin_shape() -> None
     workflow = f"{_ON}jobs:\n  call:\n    uses: {call}\n"
     findings = _pin_findings("planted", workflow)
     assert len(findings) == 1 and f"`{call}`" in findings[0], findings
+
+
+def test_the_report_cells_test_the_python_they_name() -> None:
+    findings = _python_findings(_where(_CI), _CI.read_text(encoding="utf-8"))
+    assert not findings, "\n".join(findings)
+
+
+# Each way a cell can lose its Python, planted in the live ci.yaml: (pattern, replacement,
+# words the findings hold). Unlike `_PLANTS`, a pattern is replaced everywhere it matches,
+# at least once, so that renaming every cell's `python` key is one plant.
+_PORTABILITY = r"(?s)^(  portability:\n.*?"
+_PYTHON_PLANTS: dict[str, tuple[str, str, str]] = {
+    "run-without-python": (
+        r"^(\s+run: uv run --locked) --python \$\{\{ matrix\.python \}\}( pytest)$",
+        r"\1\2",
+        "`uv run --locked pytest`",
+    ),
+    "sync-without-python": (
+        r"^(\s+run: uv sync --dev --locked) --python \$\{\{ matrix\.python \}\}$",
+        r"\1",
+        "`uv sync --dev --locked`",
+    ),
+    "python-after-the-program": (
+        r"^(\s+run: uv run --locked) (--python \$\{\{ matrix\.python \}\}) (pytest)$",
+        r"\1 \3 \2",
+        "pytest --python",
+    ),
+    "a-literal-python": (
+        r"(run: uv run --locked --python )\$\{\{ matrix\.python \}\}",
+        r"\g<1>3.11",
+        "--python 3.11 pytest",
+    ),
+    "uv-python-in-the-env": (
+        _PORTABILITY + r"^    env:\n)",
+        '\\1      UV_PYTHON: "3.15"\n',
+        "`UV_PYTHON`",
+    ),
+    "python-version-on-the-uv-action": (
+        _PORTABILITY + r"^          enable-cache: true\n)",
+        "\\1          python-version: ${{ matrix.python }}\n",
+        "`python-version`",
+    ),
+    "no-python-key-in-any-matrix": (
+        r"^(\s+)python:( .*)$",
+        r"\1version:\2",
+        "no job names its Python in a matrix, so nothing was checked",
+    ),
+    "no-uv-run-in-the-job": (
+        r"^(\s+run:) uv run --locked --python \$\{\{ matrix\.python \}\} (pytest)$",
+        r"\1 \2",
+        "runs no `uv run`, so nothing was checked",
+    ),
+}
+
+
+@pytest.mark.parametrize("name", list(_PYTHON_PLANTS))
+def test_a_cell_that_would_test_another_python_is_named(name: str) -> None:
+    pattern, replacement, named = _PYTHON_PLANTS[name]
+    where = _where(_CI)
+    live = _CI.read_text(encoding="utf-8")
+    planted, count = re.subn(pattern, replacement, live, flags=re.MULTILINE)
+    assert count >= 1, (
+        f"the plant {name} matched nothing: rebuild it from the live text"
+    )
+    assert _python_findings(where, live) == [], "the live file is the positive control"
+    findings = _python_findings(where, planted)
+    assert any(named in finding for finding in findings), (named, findings)
