@@ -164,7 +164,7 @@ git config core.hooksPath .githooks     # opt in, for this clone: both hooks
 git config --unset core.hooksPath       # opt out
 ```
 
-The first notes below describe `pre-commit`.
+The first notes below describe `pre-commit`; the last two cover both hooks.
 
 - **What it checks.** The Python files (`*.py`, `*.pyi`) the commit stages, as staged:
   it reads each one from the index git hands the hook, never from the working tree, and

@@ -453,9 +453,10 @@ class Git:
         return None if asked.returncode else {ref: sha for sha, _, ref in rows}
 
     def fetch_command(self, name: str, address: str, ref: str = "refs/heads/") -> str:
-        """What brings every branch of the remote pushed to, in a clone of one branch too, or
-        another ref alone, which no branch need hold, into `FETCH_HEAD` and no ref. It names
-        the remote if git was given a name and fetches from the same address by it."""
+        """What brings every branch of the remote pushed to into this clone's refs of that remote,
+        in a clone of one branch too; or another ref alone, which no branch need hold, into
+        `FETCH_HEAD` and no ref. It names the remote if git was given a name and fetches from the
+        same address by it."""
         source, folder = _ADDRESS, "pushed-to"
         if name != address and ":" not in name and self.address_of(name) == address:
             source = folder = name
