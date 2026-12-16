@@ -157,9 +157,11 @@ stopped. Keep it where a stop or a cleanup cannot reach it:
   clone later: the check shows it started whole, and the backup is what you restore from. Make the
   clone with `git clone --no-local`: a default local clone hard-links its objects, and one came out
   without a pack's index files and failed at its first commit (about seven minutes lost).
-- **Point a test run's temporary folder (pytest's `--basetemp`) at the one folder your brief names,
-  and clear it in the same command as a green run** (`<test command> --basetemp <folder> && rm -rf <folder>`,
-  both paths written out). A failing run's folder stays until it has been read. A delete left for a
+- **Point a test run's temporary folder (pytest's `--basetemp`) at the `--basetemp` folder your brief
+  names, else one of its own inside your scratch folder, never the scratch folder itself, and clear it
+  in the same command as a green run** (`<test command> --basetemp <folder> && rm -rf <folder>`, both
+  paths written out). pytest deletes everything in that folder when a run starts, so read a failing
+  run's folder before the next run. A delete left for a
   later step is the one a stopped worker skips, and the folders left behind fill the disk. Reuse your
   clone and its virtualenv between runs rather than make new ones
   ([scratch-cleanup](../../orchestrate/references/scratch-cleanup.md)).

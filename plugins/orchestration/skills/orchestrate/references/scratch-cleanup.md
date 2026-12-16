@@ -6,7 +6,8 @@ that it and its own workers made. In one coordinator's scratch area they reached
 test-run trees of about 2 GB each that full test runs left behind, 171 repository copies and 11
 virtualenvs. The disk fell to 2.9 GB free and another session's gates could not run. The same day a
 second coordinator freed 2.7 GB of handed-over worktrees and 4.8 GB of its own scratch by hand
-(observed once, 2026-12-16). Every number below is a starting value, uncalibrated.
+(observed once, 2026-12-16). Every number below is a starting value, uncalibrated. The commands are
+POSIX shell (on Windows, Git Bash); a PowerShell host needs its own equivalents, not given or run here.
 
 This adds a duty and loosens no safeguard. Before any `git worktree remove`, the checks of
 [`parallel-session-safety`](../../parallel-session-safety/SKILL.md) § 11 apply; retiring an
@@ -17,6 +18,8 @@ which partitions every target into tracked, untracked and ignored files first (i
 
 ## 1. Ownership
 
+- Your scratch area is one folder you make for the task and no other session writes in; never a
+  folder sessions share, such as a project's whole `.ai/tmp/`.
 - Every brief names the scratch folder its worker writes under: one folder per worker, inside the
   coordinator's own scratch area, plus any worktree the brief lets it create. Write each into your
   checkpoint when you dispatch, so the list of what you may delete exists before anything is deleted.
@@ -30,8 +33,9 @@ which partitions every target into tracked, untracked and ignored files first (i
 
 a. **After each worker returns** and its result is verified: its throwaway copies, such as scratch
    clones, review copies, `git archive` exports, and the test-run trees of green runs. A failing
-   run's tree stays until someone has read it, then goes. A patch, a log the verification cites and a
-   checkpoint are results, not scratch: they stay where the brief put them.
+   run's tree stays until someone has read it, then goes. A patch, a log the verification cites, a
+   checkpoint, and a capture or export a result was computed from that cannot be fetched again
+   (`initiative-cleanup` § 4c) are results, not scratch: they stay where the brief put them.
 b. **When a branch is handed over and its tip is on the remote:** remove its worktree with
    `git worktree remove <worktree>`, never with `--force`; the branch is never deleted. First check:
    - `git ls-remote origin refs/heads/<branch>` prints the commit that
@@ -39,18 +43,19 @@ b. **When a branch is handed over and its tip is on the remote:** remove its wor
    - `git -C <worktree> status --porcelain` prints nothing (the remove refuses a worktree with
      modified or untracked files, but say so rather than find out);
    - `git -C <worktree> status --porcelain --ignored` lists the ignored files as `!!` lines, and the
-     remove deletes them with no warning: copy what is still needed, such as a usage ledger folder or
-     a local settings file, to a kept place first.
+     remove deletes them with no warning: copy what is still needed, such as a usage ledger folder, a
+     local settings file or a spec or task file the project keeps out of git, to a kept place first.
 c. **At the task's close:** a last sweep of your scratch area. The close record gives its size before
    and after (`du -sk <scratch area>`) and each path kept, with its reason.
 
 ## 3. Prevention
 
 - A brief that runs the test suite points the runner's temporary folder (pytest's `--basetemp`) at
-  one folder inside the worker's scratch folder, reused by every run, and clears it in the same
-  command as a green run: `<test command> --basetemp <folder> && rm -rf <folder>`, both paths written
-  out. pytest empties that folder when a run starts, so reuse mixes no two runs, and the `&&` keeps a
-  failing run's tree for reading.
+  one folder of its own inside the worker's scratch folder, never the scratch folder itself, reused
+  by every run, and clears it in the same command as a green run:
+  `<test command> --basetemp <folder> && rm -rf <folder>`, both paths written out. pytest deletes
+  that folder's contents when a run starts, so it holds nothing else and reuse mixes no two runs;
+  read a failing run's tree, which the `&&` keeps, before the next run.
 - No new clone or virtualenv per run where an existing one will do. Reuse the worker's clone and its
   environment between runs; make another only when a check needs a pristine tree, and remove it when
   that check has its verdict.
@@ -65,8 +70,9 @@ brief names.
 
 ## 5. The delete itself
 
-- Delete by a literal path, or a folder that `mktemp -d <scratch area>/<name>.XXXXXX` made in the same
-  command. Never `rm -rf` a variable that may be unset or was set in an earlier command: it deletes
+- Delete by a literal path written out in the command; a folder that
+  `mktemp -d <scratch area>/<name>.XXXXXX` made is deleted by the path it printed. Never `rm -rf` a
+  variable: a host's safety check can refuse it, and one unset or set in an earlier command deletes
   the wrong folder, or nothing, without a word.
 - Before deleting, check the target is inside your scratch area: resolve both paths (`pwd -P` inside
   each, or `realpath`) and go on only when the target's resolved path starts with the area's, followed
