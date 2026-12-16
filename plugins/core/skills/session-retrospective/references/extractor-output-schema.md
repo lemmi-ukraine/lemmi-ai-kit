@@ -260,6 +260,12 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   other hook's wording is encoded (the kit is public): a project's own hook stays in its
   behavioural class.
 
+  A shell result is a non-zero exit when the harness marked it `is_error` or when `Exit code N`
+  (N not 0) opens it, after leading whitespace; the same words further in (a search of a test
+  file, a digest's error line) are output, and an unmarked result is then data. Before the Core
+  build of 2026-12-16 they counted anywhere, so the shell categories, the totals and
+  `agentsWithErrors` of an older run read higher and are not comparable with a later one.
+
 ### `subAgentErrorTaxonomy`
 Same shape and ORIGIN-tool classifier as `errorTaxonomy`, but computed over **sub-agent** transcripts
 (`<id>/subagents/**/agent-*.jsonl` nested under each session, including workflow agents). A workflow
