@@ -280,7 +280,7 @@ told to establish every fact from a real file and to leave an honest
 | `.ai/critical-journeys.md`, `.ai/review-rules.md` | Two registers your project fills in, both starting empty: its critical journeys, step by step with the case that covers each step, which `test-planner` reads; and the team's own review rules, each with its reason and an example | **yours** — never overwritten |
 | `.ai/templates/design.md`, `overview.md`, `requirements.md`, `tasks.md`, `test-cases.md`, `test-plan.md`, `checklist.md`, `handoff.md` | Spec and verification templates used by `spec-driven-dev` and `test-planner` (`checklist.md` for a ticket's lighter verification levels), and the hand-off template to copy when writing a note for another session | kit-managed — refreshed with `--force`, except `handoff.md`: once your copy differs from the kit's (edited, or an older kit version kept on purpose), `--force` keeps it and writes the kit's beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | Reference doc for the stacked-PR workflow | kit-managed — refreshed with `--force` |
-| `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs and retrospective reports kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
+| `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore` | One self-ignoring file (`*`, then `!.gitignore`) in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports and usage ledger kept there. No other ignore file is touched | kit-managed — refreshed with `--force` |
 
 Every file in that table, all additive. Nothing else in your repository is
 touched, and this page prints no total for the same reason it prints no skill
@@ -594,7 +594,7 @@ Against a project that already has an `AGENTS.md` of its own, that prints:
 
 ```text
 [dry-run] lemmi-ai-kit <version> scaffold -> /path/to/your/project
-[dry-run] written: 12  seeded: 6  overwritten: 0  unchanged: 0
+[dry-run] written: 13  seeded: 6  overwritten: 0  unchanged: 0
 
 [dry-run] kept 1 instruction file(s) that lack the kit's sections or import, or could not be read; --reseed would overwrite them, so follow kit-setup's "Instruction files without the kit's sections" instead:
   - AGENTS.md: holds none of the kit's sections (no "### Project rules" heading, no lemmi-ai-kit:begin marker of a block kit-setup fills, no TODO(project) stub)
@@ -613,7 +613,7 @@ under `kept N project-owned seed file(s)` instead.
 > milder — it touches only the kit-managed files, which are everything the scaffold
 > places under `.ai/` except the state logs and the registers: today `.ai/templates/`,
 > `.ai/git-stacked-pr-workflow.md` and the self-ignoring `.gitignore` in each of
-> `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. It never touches a seed
+> `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/`. It never touches a seed
 > file, and it keeps a hand-off template that differs from the kit's (edited, or an
 > older kit version), writing the kit's copy beside it as
 > `.ai/templates/handoff.md.kit-new` instead.)

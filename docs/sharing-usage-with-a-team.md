@@ -38,9 +38,11 @@ from](#where-the-records-come-from) has the details and the limits.
 
 **2. Track the team folder and ignore the ledger.** Git must track `.ai/team-usage/` in the team
 repository, or the share writes nothing, and it must ignore `.ai/usage/`, or the ledger records
-nothing there. The `.gitignore` kit-setup gives a workspace folder re-includes `.ai/` but does not
-ignore `.ai/usage/`, and its `/*/` line also hides `.github/`, where the CI job lives. Add two lines
-after its `!/.ai/` line:
+nothing there. The kit's scaffold ignores `.ai/usage/` with a self-ignoring `.ai/usage/.gitignore`
+it places in that folder; a scaffold run before it placed that file did not. The `.gitignore`
+kit-setup gives a workspace folder re-includes `.ai/` and does not ignore `.ai/usage/` itself, and
+its `/*/` line also hides `.github/`, where the CI job lives. Add `!/.github/` after its `!/.ai/`
+line, and `/.ai/usage/` too in a folder that has no `.ai/usage/.gitignore`:
 
 ```text
 /*/
@@ -50,9 +52,10 @@ after its `!/.ai/` line:
 /.ai/usage/
 ```
 
-A team repository of any other layout needs `/.ai/usage/` too, if its `.gitignore` does not ignore
-that folder yet. So does every other repository whose sessions count, each service among them: its
-ledger records nothing until git ignores it. To check a repository, run this in its top folder. It
+A team repository of any other layout needs `/.ai/usage/` too, if neither its `.gitignore` nor an
+`.ai/usage/.gitignore` ignores that folder yet. So does every other repository whose sessions count,
+each service among them: its ledger records nothing until git ignores it, and a run of the kit's
+scaffold there places the folder's own file. To check a repository, run this in its top folder. It
 prints one line, for the ledger, and nothing for the team file:
 
 ```bash
