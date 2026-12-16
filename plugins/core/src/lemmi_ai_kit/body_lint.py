@@ -10,23 +10,33 @@ text: a report that quoted a name or a line would put it in a terminal log or a 
   it; an indented line that continues a paragraph is no code).
 - `name`: a line of the clone's body deny list found in the body, in any case. The list is
   `info/pr-body-deny-list` in the clone's git folder (`git rev-parse --git-common-dir`, so a linked
-  worktree reads its main clone's), one literal per line, a blank line or a `#` line skipped. It is
-  never tracked: it holds the names the repository must not carry. A name is compared with
-  whitespace, `_`, `-`, `*`, `~` and backticks removed from both sides, so a hard wrap, a double
-  space, markup, an underscore, a hyphen or no separator at all does not hide it; the match runs
-  across the lines of one paragraph and the finding is on the line where it starts. An entry of 6
-  or more letters and digits matches anywhere, a shorter one only at word edges (`Eve` is no
-  finding in `every`).
-- `role-word`: a role or relationship word (`ROLE_WORDS`, with an optional plural) on a line that
-  also holds a feedback verb (`FEEDBACK_PATTERNS`: review, suggest, report and ask, each bare and
-  in its s, ed and ing forms, the agent noun of review, the noun of suggest, and feedback), both as
-  whole words, in any case and in either order. Both lists are starting lists, uncalibrated. A word
-  alone is not a finding: only the pair says who gave feedback. The bare verbs are also nouns, so a
-  noun use beside a role word is a finding too, accepted like the two named below.
-- `attribution`: a line that begins with a co-author trailer (with its colon, or without it when a
-  tool follows) or with "generated with, by or using <tool>" (symbols and list marks before it
-  are skipped), only when `--no-attribution` asks; that rule is the repository owner's, not every
-  adopter's.
+  worktree reads its main clone's), one entry per line, a blank line or a `#` line skipped (so is
+  an entry with no letter or digit). It is never tracked: it holds the names the repository must
+  not carry. Part 1's matcher is the model (`tests/check_pushed.py` of the push gate): entry and
+  text are read as their letters and digits, in NFC and case-folded, and every run of other
+  characters is a gap, so a hard wrap, a double space, markup, `_`, `-`, `.`, `/` or `@` does not
+  hide a name. The text is read as written and with its percent, backslash and HTML escapes
+  decoded (`%20`, `&nbsp;`, `\\u0020`, a literal backslash-n), in each paragraph (the lines
+  between blank lines, joined), and the finding is on the line where the match starts. An entry
+  of 6 or more letters and digits counts anywhere in a word; over a gap it does not have itself
+  it counts only from the start of a word to the end of one (`Andrew` is no finding in `brand
+  rewrite`). A shorter entry counts only from the start of a word to the end of one, over no gap
+  but its own, with the same separator there (`Eve` is no finding in `every`, a finding in
+  `_Eve_` and `EveClient`; `Ana` none in `an A/B test`). A word starts and ends at a gap, at a
+  change from lower to upper case and between a letter and a digit.
+- `role-word`: a role or relationship word (`ROLE_WORDS`, with an optional plural) beside a feedback
+  verb (`FEEDBACK_PATTERNS`: review, suggest, report and ask, each bare and in its s, ed and ing
+  forms, the agent noun of review, the noun of suggest, and feedback), both as whole words, in any
+  case and in either order, on one line or in one sentence of a paragraph (the lines between blank
+  lines, joined; a sentence ends at `.`, `!` or `?` before white space). The finding is on the
+  line of the sentence's first role word. Both lists are starting lists, uncalibrated. A word
+  alone is not a finding: only the pair says who gave feedback. The bare verbs are also nouns, so
+  a noun use beside a role word is a finding too, accepted like the two named below. Code is read
+  for this class and for names, as for attribution: only the first class skips it.
+- `attribution`: a line that begins with a co-author trailer (a hyphen or a space in its name; with
+  its colon, or without it when a tool follows) or with "generated with, by or using <tool>"
+  (symbols and list marks before it are skipped), only when `--no-attribution` asks; that rule is
+  the repository owner's, not every adopter's.
 
 A body or a list saved with a UTF-8 byte order mark is read without it.
 
@@ -41,9 +51,10 @@ shown relative to the project root when the list is inside it, else as
 
 WHAT IT DOES NOT SEE, and the findings it makes that it should not. Accepted, because a report-only
 check that reads a line cannot tell them from the real thing: a Windows path with a `\\new\\folder`
-part reads as the first class, and "The HTTP client reported a timeout." as the third. A name with
-other punctuation inside it (a dot, an apostrophe) than the separators above, or one split across
-two paragraphs, passes. A list item's text indented four spaces after a blank line reads as an
+part reads as the first class, and "The HTTP client reported a timeout." as the third; a short
+entry that is also a common token (`max` in `max_bytes`) is a finding between underscores. A name
+split across two paragraphs, spelled with other letters (a look-alike letter, a nickname) or
+written in an image passes. A list item's text indented four spaces after a blank line reads as an
 indented code block. A code span is read as prose, so a body that quotes the two characters of the
 first class in backticks is a finding, to be reworded or fenced. An attribution tool outside
 `_ATTRIBUTION_TOOLS` passes. The report's own `read:` line prints how many lines were read and how
@@ -58,8 +69,11 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import unicodedata
 from collections.abc import Iterator
 from dataclasses import dataclass
+from html import unescape
+from itertools import groupby
 from pathlib import Path
 
 from lemmi_ai_kit.programs import find_program
@@ -107,13 +121,19 @@ _ROLE_RE = re.compile(rf"\b(?:{'|'.join(ROLE_WORDS)})s?\b", re.IGNORECASE)
 _VERB_RE = re.compile(rf"\b(?:{'|'.join(FEEDBACK_PATTERNS)})\b", re.IGNORECASE)
 _TOOL_ALTERNATIVES = "|".join(_ATTRIBUTION_TOOLS)
 _ATTRIBUTION_RE = re.compile(
-    rf"^\W*(?:co-authored-by(?:\s*:|\s+\W*(?:{_TOOL_ALTERNATIVES})\b)"
+    rf"^\W*(?:co-authored[\s-]by(?:\s*:|\s+\W*(?:{_TOOL_ALTERNATIVES})\b)"
     rf"|generated\s+(?:with|by|using)[\s:]+\W*(?:{_TOOL_ALTERNATIVES})\b)",
     re.IGNORECASE,
 )
 _INDENT_RE = re.compile(r"^(?: {4}|\t)")
-_SEPARATORS = frozenset("_-*~`")
-_ANYWHERE_FROM = 6
+_SENTENCE_END_RE = re.compile(r"(?<=[.!?])\s+")
+_LONG_NAME = 6
+_BLANK_ESCAPES = "abfnrtv"
+_ESCAPE_DIGITS = {"x": 2, "u": 4, "U": 8}
+_HEX = frozenset("0123456789abcdefABCDEF")
+_CLOSING_MARKS = '`*_)]"'
+_LINE_MARKS = " \t#>*/"
+_PERCENT_RUN_RE = re.compile(r"(?:%[0-9A-Fa-f]{2})+")
 FENCE = "fence"
 INDENT = "indent"
 _NOT_CODE = ""
@@ -225,17 +245,6 @@ def code_states(lines: list[str]) -> list[str]:
     return states
 
 
-def _is_separator(char: str) -> bool:
-    return char.isspace() or char in _SEPARATORS
-
-
-def _squeeze(text: str) -> str:
-    """`text` in lower case, with whitespace and the markup separators removed."""
-    return "".join(
-        folded for char in text if not _is_separator(char) for folded in char.casefold()
-    )
-
-
 def _paragraphs(lines: list[str]) -> Iterator[list[tuple[int, str]]]:
     """The runs of lines between blank lines, each line with its number from 1."""
     group: list[tuple[int, str]] = []
@@ -249,44 +258,159 @@ def _paragraphs(lines: list[str]) -> Iterator[list[tuple[int, str]]]:
         yield group
 
 
-def _at_word_edge(text: str, index: int) -> bool:
-    """Whether `text` has no letter, digit or underscore at `index` (or none at all there)."""
-    return not 0 <= index < len(text) or not (
-        text[index].isalnum() or text[index] == "_"
+@dataclass(frozen=True)
+class _Stream:
+    """The letters and digits of a text as one string, in NFC and case-folded, and where its
+    words and the gaps between them are: a word ends at a gap and where the case changes from
+    lower to upper or a letter meets a digit; a gap is any run of other characters."""
+
+    text: str
+    lines: list[int]  # the line each character is on
+    gaps: dict[int, str]  # where a gap stood: it, less blanks, `-`, `_`, line marks
+    starts: set[int]  # where a word starts, but for the `s` of a possessive
+    ends: set[int]
+
+    def holds_at(self, start: int, name: _Stream) -> bool:
+        """Whether `name`, found at `start`, counts. An entry of `_LONG_NAME` letters and digits
+        or more counts anywhere in a word, and over a gap it does not have itself (`sentry` in
+        `reports entry`) only from the start of a word to the end of one. A shorter entry
+        counts only so, and over no gap but its own, with the same separator there."""
+        size = len(name.text)
+        whole = start in self.starts and start + size in self.ends
+        inside = {
+            place: self.gaps[start + place]
+            for place in range(1, size)
+            if start + place in self.gaps
+        }
+        if size >= _LONG_NAME:
+            return whole or inside.keys() <= name.gaps.keys()
+        return whole and inside.items() <= name.gaps.items()
+
+
+def _separator(gap: str) -> str:
+    """What a gap holds less its blanks, `-` and `_`, and less the marks that begin a line of a
+    quotation or a comment, so that `> ` before a wrapped line is no separator."""
+    head, *rest = gap.split("\n")
+    marks = head + "".join(line.lstrip(_LINE_MARKS) for line in rest)
+    return "".join(char for char in marks if not (char.isspace() or char in "-_"))
+
+
+def _stream_of(text: str, first: int = 1) -> _Stream:
+    kept: list[str] = []
+    lines: list[int] = []
+    gaps: dict[int, str] = {}
+    starts: set[int] = set()
+    ends: set[int] = set()
+    number, gap, last = first, "", ""
+    plain = unicodedata.normalize("NFC", text).replace("\u2019", "'")
+    for is_word, run in groupby(plain, str.isalnum):
+        piece = "".join(run)
+        if not is_word:
+            gap = piece
+            gaps[len(kept)] = _separator(piece)
+            number += piece.count("\n")
+            continue
+        # the `s` of `Eve's` is no word of its own
+        possessive = (
+            last
+            and gap.strip(_CLOSING_MARKS) == "'"
+            and (piece == "s" or (piece == "S" and last.isupper()))
+        )
+        if not possessive:
+            starts.add(len(kept))
+        last = piece[-1]
+        before = " "
+        for char in piece:
+            if (before.islower() and char.isupper()) or (
+                before != " " and before.isalpha() != char.isalpha()
+            ):
+                starts.add(len(kept))
+                ends.add(len(kept))
+            kept.extend(char.casefold())
+            lines.extend([number] * (len(kept) - len(lines)))
+            before = char
+        ends.add(len(kept))
+    return _Stream("".join(kept), lines, gaps, starts, ends)
+
+
+def _unquoted(text: str) -> str:
+    """`text` with each run of `%XX` escapes read as UTF-8, as `urllib.parse.unquote` reads it: that
+    module is a network module, which no shipped script imports."""
+    return _PERCENT_RUN_RE.sub(
+        lambda run: bytes.fromhex(run[0].replace("%", "")).decode("utf-8", "replace"),
+        text,
     )
 
 
+def _decoded(text: str, blanks: str) -> str:
+    """The text with its percent, backslash and HTML escapes read as what they stand for, so
+    that `two%20words`, `two\\nwords` and `two&nbsp;words` are two words. `blanks` are the
+    letters that make a blank after a backslash: with none, the `n` of `docs\\name` stays a
+    letter. Each line is decoded on its own and a line break in it becomes a blank, so a line
+    keeps its number."""
+    out: list[str] = []
+    for line in text.split("\n"):
+        head, *tails = _unquoted(line).split("\\")
+        parts = [head]
+        for tail in tails:
+            digits = tail[1 : 1 + _ESCAPE_DIGITS.get(tail[:1], 0)]
+            if digits and _HEX.issuperset(digits):
+                parts.append(f"&#x{digits};{tail[1 + len(digits) :]}")
+            elif tail and tail[0] in blanks:
+                parts.append(f" {tail[1:]}")
+            else:
+                parts.append(f"\\{tail}")
+        out.append(unescape("".join(parts)).replace("\n", " "))
+    return "\n".join(out)
+
+
+def _places(text: str, wanted: str) -> Iterator[int]:
+    start = text.find(wanted)
+    while start != -1:
+        yield start
+        start = text.find(wanted, start + 1)
+
+
 def find_name_lines(lines: list[str], names: tuple[str, ...]) -> set[int]:
-    """The lines where a list entry's match starts; every entry is non-empty once squeezed
-    (`read_names` drops the others). Entry and text are compared with whitespace,
-    `_`, `-`, `*`, `~` and backticks removed, across the lines of one paragraph; an entry of
-    `_ANYWHERE_FROM` letters and digits or more matches anywhere, a shorter one only where the
-    characters around the match in the text itself are no letter, digit or underscore."""
-    prepared = [
-        (squeezed, sum(char.isalnum() for char in squeezed) >= _ANYWHERE_FROM)
-        for squeezed in map(_squeeze, names)
-    ]
+    """The lines where a list entry's match starts, read in each paragraph (the lines between
+    blank lines, joined) as written and with its escapes decoded. Every entry holds a letter or
+    a digit (`read_names` drops the others)."""
+    streams = [_stream_of(name) for name in names]
     found: set[int] = set()
     for group in _paragraphs(lines):
-        joined = "\n".join(text for _, text in group)
-        line_of = [number for number, text in group for _ in range(len(text) + 1)]
-        kept: list[str] = []
-        origin: list[int] = []
-        for index, char in enumerate(joined):
-            if not _is_separator(char):
-                for folded in char.casefold():
-                    kept.append(folded)
-                    origin.append(index)
-        flat = "".join(kept)
-        for entry, anywhere in prepared:
-            at = flat.find(entry)
-            while at != -1:
-                first, last = origin[at], origin[at + len(entry) - 1]
-                if anywhere or (
-                    _at_word_edge(joined, first - 1) and _at_word_edge(joined, last + 1)
-                ):
-                    found.add(line_of[first])
-                at = flat.find(entry, at + 1)
+        text = "\n".join(line for _, line in group)
+        for form in {text, _decoded(text, _BLANK_ESCAPES), _decoded(text, "")}:
+            stream = _stream_of(form, group[0][0])
+            for name in streams:
+                for start in _places(stream.text, name.text):
+                    if stream.holds_at(start, name):
+                        found.add(stream.lines[start])
+    return found
+
+
+def _role_beside_verb(text: str) -> re.Match[str] | None:
+    """The first role word of `text`, when `text` also holds a feedback verb."""
+    role = _ROLE_RE.search(text)
+    return role if role and _VERB_RE.search(text) else None
+
+
+def find_role_lines(lines: list[str]) -> set[int]:
+    """The lines that hold a role word beside a feedback verb: both on one line, or both in one
+    sentence of a paragraph (the lines between blank lines, joined; a sentence ends at `.`, `!`
+    or `?` before white space), then on the line of the sentence's first role word."""
+    found = {
+        number for number, line in enumerate(lines, start=1) if _role_beside_verb(line)
+    }
+    for group in _paragraphs(lines):
+        text = "\n".join(line for _, line in group)
+        line_of = [number for number, line in group for _ in range(len(line) + 1)]
+        start = 0
+        for end in [*_SENTENCE_END_RE.finditer(text), None]:
+            stop = len(text) if end is None else end.start()
+            role = _role_beside_verb(text[start:stop])
+            if role:
+                found.add(line_of[start + role.start()])
+            start = stop if end is None else end.end()
     return found
 
 
@@ -295,11 +419,10 @@ def find_findings(
 ) -> list[Finding]:
     """Every finding of the body, by line and then by class, once per class per line."""
     found = [Finding(number, NAME) for number in find_name_lines(lines, names)]
+    found += [Finding(number, ROLE_WORD) for number in find_role_lines(lines)]
     for number, (line, state) in enumerate(zip(lines, states, strict=True), start=1):
         if state == _NOT_CODE and _LITERAL_NEWLINE in line:
             found.append(Finding(number, LITERAL_NEWLINE))
-        if _ROLE_RE.search(line) and _VERB_RE.search(line):
-            found.append(Finding(number, ROLE_WORD))
         if attribution and _ATTRIBUTION_RE.match(line):
             found.append(Finding(number, ATTRIBUTION))
     return sorted(found, key=lambda f: (f.line, _CLASS_ORDER.index(f.kind)))
@@ -376,7 +499,7 @@ def read_names(root: Path) -> Names:
     entries = tuple(
         entry
         for entry in (line.strip() for line in split_lines(text))
-        if _squeeze(entry) and not entry.startswith("#")
+        if _stream_of(entry).text and not entry.startswith("#")
     )
     return Names(entries, shown, True, False, "")
 

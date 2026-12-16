@@ -87,6 +87,8 @@ _WIDER_ATTRIBUTION = (
     _join("Gener|ated using: Cod|ex Cli"),
     _join("Co-auth|ored-by Cla|ude"),
     _join("Co-auth|ored-by Cla|ude <noreply@example.invalid>"),
+    _join("Co-auth|ored by: Cla|ude"),
+    _join("Co-auth|ored by Cla|ude"),
 )
 _TWO_WORDS = (_join("Qor|van"), _join("Tes|sel"))
 _NEWLINE = "\\" + "n"
@@ -683,8 +685,8 @@ def test_a_list_saved_with_a_byte_order_mark_keeps_its_first_entry(
 ) -> None:
     path = _list_path(repo)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(_BOM + f"{_NAME}\n{_OTHER_NAME}\n".encode())
-    body = _body(tmp_path, f"x {_NAME}", f"y {_OTHER_NAME}")
+    path.write_bytes(_BOM + f"# a note\n{_NAME}\n{_OTHER_NAME}\n".encode())
+    body = _body(tmp_path, f"x {_NAME}", f"y {_OTHER_NAME}", "write a note here")
     run = _lint(capsys, repo, body)
     assert _findings(run.out) == {1: ["name"], 2: ["name"]}, run.out
     assert _names_line(run.out).startswith("names: checked 2 names"), run.out
@@ -779,13 +781,14 @@ def test_a_short_name_is_found_at_word_edges_only(
         "I believe it",
         "(eve)",
         "Eve's plan",
-        "eve_ready",
-        "ready_eve",
         "",
         "Eve",
+        "",
+        "Evening",
+        "EVEry",
     )
     run = _lint(capsys, repo, body)
-    expected = {1: ["name"], 4: ["name"], 5: ["name"], 9: ["name"]}
+    expected = {1: ["name"], 4: ["name"], 5: ["name"], 7: ["name"]}
     assert _findings(run.out) == expected, run.out
 
 
@@ -922,3 +925,219 @@ def test_the_names_line_shows_the_list_relative_or_as_the_common_git_folder(
     _list_path(repo).unlink()
     gone = _lint(capsys, worktree.resolve(), body)
     assert f"no list at {outside})" in _names_line(gone.out), gone.out
+
+
+# --- fix round 2 ---------------------------------------------------------------------------------
+
+
+# A: a short name counts from the start of a word to its end, and an underscore ends a word, as does
+# a change from lower to upper case.
+def test_a_short_name_counts_between_underscores_and_at_a_case_change(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    _write_list(repo, _join("E|ve"))
+    body = _body(
+        tmp_path,
+        "_Eve_",
+        "__Eve__",
+        "eve_k",
+        "EveClient",
+        "eve_ready",
+        "ready_eve",
+        "ReadyEve",
+        "x.eve.y",
+        "eve2",
+        "2eve",
+        "",
+        "every",
+        "believe",
+        "Evening",
+        "EVEry",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {n: ["name"] for n in range(1, 11)}, run.out
+
+
+# B: every run of characters that are no letter or digit is a gap, whatever it holds, for a name of
+# several words that is long; for a short one the gap must hold what its own gap holds.
+def test_a_name_is_found_across_any_gap_and_in_its_decoded_forms(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    first, second = (_join("zo|rv"), _join("plom|bakie"))
+    _write_list(repo, f"{first} {second}")
+    body = _body(
+        tmp_path,
+        f"Asked {first}.{second}@example.invalid first.",
+        "",
+        f"{first.title()}/{second.title()}",
+        "",
+        f"See https://example.invalid/people/{first}-{second}/profile",
+        "",
+        f"{first}%20{second}",
+        "",
+        f"{first}&nbsp;{second}",
+        "",
+        f"{first}&#32;{second}",
+        "",
+        f"{first}\\u0020{second}",
+        "",
+        f"{first}%2F{second}",
+        "",
+        f"{second}, {first}",
+        "",
+        f"{first} and {second}",
+        "",
+        "```",
+        f"{first}{_NEWLINE}{second}",
+        "```",
+        "",
+        f"{first.title()}{_NEWLINE}{second.title()} again",
+    )
+    run = _lint(capsys, repo, body)
+    expected = {1, 3, 5, 7, 9, 11, 13, 15, 22, 25}
+    found = _findings(run.out)
+    assert {n for n, kinds in found.items() if "name" in kinds} == expected, run.out
+    assert found[25] == ["literal-newline", "name"], run.out
+    assert 17 not in found and 19 not in found, run.out
+
+
+def test_a_short_name_of_two_words_must_have_its_own_gap(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    _write_list(repo, _join("ka wo"))
+    body = _body(
+        tmp_path,
+        "ka wo",
+        "",
+        "ka   wo",
+        "",
+        "ka-wo",
+        "",
+        "ka_wo",
+        "",
+        "KaWo",
+        "",
+        "ka",
+        "wo",
+        "",
+        "> ka",
+        "> wo",
+        "",
+        "ka.wo",
+        "",
+        "ka/wo",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {n: ["name"] for n in (1, 3, 5, 7, 9, 11, 14)}, run.out
+
+
+def test_a_name_after_a_backslash_is_found_whether_or_not_the_escape_is_a_blank(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    first, second = _join("nor|vask"), _join("plo|mb")
+    _write_list(repo, f"{first} {second}")
+    body = _body(tmp_path, "```", f"see dir\\{first}%20{second} there", "```")
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {2: ["name"]}, run.out
+
+
+def test_the_s_of_a_possessive_is_no_word_start(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    _write_list(repo, _join("san|dro"))
+    body = _body(
+        tmp_path,
+        "Pete's andro",
+        "",
+        "Pete\u2019s andro",
+        "",
+        "Pete sandro",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {5: ["name"]}, run.out
+
+
+def test_percent_escapes_of_non_ascii_letters_are_decoded_as_utf_8(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    _write_list(repo, "zo\u00ebvan")
+    body = _body(tmp_path, "see zo%C3%ABvan here", "", "see zo%FFvan and %zz here")
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {1: ["name"]}, run.out
+
+
+def test_a_name_is_compared_in_normal_form_c(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    decomposed, composed = "zoe\u0308van", "zo\u00ebvan"
+    _write_list(repo, decomposed)
+    run = _lint(capsys, repo, _body(tmp_path, f"for {composed} today"))
+    assert _findings(run.out) == {1: ["name"]}, run.out
+    _write_list(repo, composed)
+    run = _lint(capsys, repo, _body(tmp_path, f"for {decomposed} today"))
+    assert _findings(run.out) == {1: ["name"]}, run.out
+
+
+# D: a match across a gap the entry does not have counts only from the start of a word to the end of
+# one, so letters taken from the middle of two words are not a name, and a name split into whole
+# words is.
+def test_a_match_across_words_the_entry_does_not_span_is_no_name(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    short, long_ = _join("pi|a"), _join("klo|mex")
+    _write_list(repo, short, long_)
+    body = _body(
+        tmp_path,
+        "pi a/b test",
+        "",
+        "sklom exit",
+        "",
+        "from klom ex",
+        "",
+        f"{short} and {long_}",
+        "",
+        f"x{long_}y",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {5: ["name"], 7: ["name"], 9: ["name"]}, run.out
+
+
+# C: a role word and a feedback verb in one sentence of a paragraph's joined lines count as they do
+# on one line; the finding is on the role word's line. A line that holds both counts as before.
+def test_a_role_word_and_a_verb_in_one_sentence_across_lines_count(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    one, two, three = _ROLE_WORDS[7], _ROLE_WORDS[0], _ROLE_WORDS[3]
+    body = _body(
+        tmp_path,
+        f"Thanks to my {one} {two} for",
+        "reviewing the matcher.",
+        "",
+        f"The {three} said no.",
+        "Reviewed yesterday.",
+        "",
+        f"A {three} wrote this!",
+        "It was reviewed in turn.",
+        "",
+        f"Our {three} was glad, and",
+        "asked for more? Yes.",
+        "",
+        f"Reviewed by Sam. The {three} was happy.",
+        "",
+        f"Was the {three} happy?",
+        "Reviewed yesterday.",
+        "",
+        f"Our {three} was glad.",
+        "",
+        "reviewing the matcher.",
+    )
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {n: ["role-word"] for n in (1, 10, 13)}, run.out
+
+
+def test_a_role_word_inside_code_is_still_read(
+    capsys: pytest.CaptureFixture[str], repo: Path, tmp_path: Path
+) -> None:
+    body = _body(tmp_path, "```", f"The {_ROLE_WORDS[3]} reviewed it", "```")
+    run = _lint(capsys, repo, body)
+    assert _findings(run.out) == {2: ["role-word"]}, run.out
