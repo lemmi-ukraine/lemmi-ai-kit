@@ -29,7 +29,7 @@ support CLI is for, and what a version bump has to touch.
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
 | `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
 | `.vscode/` | editor settings and extension recommendations, shared rather than personal |
-| `.githooks/` | the optional, check-only `pre-commit` hook: a shell wrapper that runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report); a clone turns it on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
+| `.githooks/` | the two optional, check-only hooks, each a shell wrapper that runs a checker in `tests/`: `pre-commit` runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report), and `pre-push` runs `tests/check_pushed.py` (the added lines and messages of the pushed commits, read for text this public repository must never hold, with the hygiene tests' own patterns and a deny list that stays in the clone's git folder); a clone turns both on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
 
 Two things about that table are worth stating rather than leaving to be inferred.
 
@@ -490,6 +490,65 @@ Windows. The suite still carries Windows branches.
 - An ACL deny (`icacls <dir> /deny <user>:(RD)`), not `chmod(0)`, makes `os.listdir` raise
   `PermissionError` and so fires a cannot-list guard on Windows.
 
+## The portability report
+
+CI's gates run on Linux with the Python that `.python-version` pins. The `portability` job in
+`.github/workflows/ci.yaml` runs the same suite on Windows and macOS with that Python, on every pull
+request and every push to `main`. No cell runs the newest Python yet. The job carries
+`continue-on-error`, so nothing it finds fails a run, though GitHub can still show a red mark beside
+a cell. Each uv command in the job names the cell's Python with `--python`, never with `UV_PYTHON`:
+a bare `uv run` goes back to the pinned Python, and `UV_PYTHON` reaches the suite's own nested
+`uv run` calls. `tests/test_ci_workflow_policy.py` fails on either slip. It also fails when the
+flag moves from the job to a step, where the cell would show green while its suite fails, and when a
+cell changes both its system and its Python from `checks`, or neither: a cell that changes one of the
+two names its cause when it turns red.
+
+Read a run in two steps, with the run's id from `gh run list --workflow ci.yaml`:
+
+```bash
+gh run view <run id> --json conclusion,jobs -q '.conclusion, (.jobs[] | [.databaseId, .conclusion, .name] | @tsv)'
+gh run view --job <job id> --log | grep -aE 'Z (platform .* -- Python|FAILED |ERROR |SKIPPED |=+ .* in [0-9.]+s)'
+```
+
+The first prints the run's conclusion and one line per job. The second prints from a cell's log the
+`platform` line, which names the system and the Python the suite ran on, each test that failed,
+erred or was skipped, and pytest's last line, the verdict. A cell whose log lacks the `platform`
+line or the verdict was not measured, whatever mark GitHub shows beside it. The `Z` ends GitHub's
+time stamp: without it the pattern also catches a FAILED line of a suite that one of the tests runs
+inside itself, which reads as one more failure of the cell.
+
+To judge a cell over time, list its conclusion in each green run on `main`, oldest first, with the
+run's id and the job's:
+
+```bash
+gh run list --workflow ci.yaml --branch main --event push --status success --created ">=<date>" --limit 100 --json databaseId -q 'reverse | .[].databaseId' | while read -r id; do
+  gh run view "$id" --json databaseId,jobs -q '.databaseId as $r | .jobs[] | select(.name | startswith("Portability")) | [$r, .conclusion, .databaseId, .name] | @tsv' < /dev/null
+done
+```
+
+Read each line that is not `success` with the log command above before you count it. Until a cell
+that failed has been seen to carry another conclusion than `success` in this listing, read the
+`success` lines too.
+
+A run counts for a cell when it is a push to `main`, its `checks` job passed and the cell was
+measured. A test that fails in such a run is the cell's own failure, because the same commit passed
+on Linux. Two kinds are named and left out: one that only the hosted image causes, and one that is
+gone in the next counted run with no change between them that touches it. Never run a cell again
+on a commit of `main`: a re-run, even of one job, makes the whole run a second attempt, and the run
+then no longer shows that the gates passed at the first. A pull request's run may be run again.
+Each cell is judged alone:
+
+| What the cell shows | What happens to it |
+|---|---|
+| No failure of its own in its first 10 counted runs, spread over at least 14 days | It never becomes a gate. The maintainer removes it, or keeps it as a report and writes why beside it |
+| A failure of its own in those runs | The failure is fixed in a change of its own. After 10 counted runs in a row with no failure, a pull request makes the cell a gate |
+| A failure of its own later, in a cell that was kept | The failure is fixed, and the cell stays a report |
+| Still failing 90 days after the job landed | The maintainer decides between the fix and the removal: nobody reads a report that is always red |
+
+A cell whose system or Python changes starts its count again. A cell that becomes a gate moves to a
+job without the flag, and `tests/test_ci_gates_documented.py` then asks both contributor documents
+to name its command.
+
 ## Git refs and clones
 
 - Plan and measure against `origin/main` after `git fetch`, never local `main`, and name the base
@@ -583,7 +642,9 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
 ## Versioning and releasing
 
 There is no publish pipeline. The marketplaces serve this repository directly, so
-**pushing to `main` is the release**, and CI gates code quality only.
+**pushing to `main` is the release**, and CI gates code quality only. A version tag names one
+commit of `main` afterwards: [the release standard](#release-standard) says what that commit must
+meet and who decides.
 
 A release-version bump touches `pyproject.toml` and both manifests of every pack:
 
@@ -704,6 +765,82 @@ switch branches in a shared checkout to measure it: copy its three versions ther
 merge base and both tips), run `git merge-file -p` on them and count the bytes of the
 output with `wc -c`, and run it again on copies with a planted conflict, which the
 command must report.
+
+### Release standard
+
+A numbered release is a version tag on a commit of `main`, with a GitHub release published for that
+tag. The tag holds nothing back: an adopter who updates from `main` gets a change once it merges.
+So this standard decides which commit may carry a release number, not what reaches adopters.
+
+- **Version marker:** the blob id of this file at the commit read,
+  `git rev-parse "<commit>:docs/working-on-the-kit.md"`
+- **Owner:** the release owner, the repository administrator who publishes the kit's releases;
+  approved by the release owner on 2026-12-16; revisit by 2027-03-31
+- **Decided by:** the release owner, before the tag is made
+- **Waivers:** none, so there is no list of reasons, no expiry rule and no approver per risk level;
+  the way out is a later commit that meets every criterion
+- **Late changes:** no freeze and no exception class; a fix makes a new candidate
+
+The candidate is one commit of `main`, named by its full id. Each row below is an exit criterion
+with no threshold, not waivable, resting on evidence recorded for that commit (binding
+`recorded`), and added in the first release whose tagged commit holds this section.
+
+| Criterion | Passes when | Run tier | Evidence |
+|---|---|---|---|
+| RS-1: CI passed on the candidate | the push run of the CI workflow on `main` for this commit concluded `success` at its first attempt; a failed attempt counts as a failure even when a rerun passes. That run holds every gate, `publish-check` included | `ci` | the run, by commit id |
+| RS-2: the version follows the tag | `project.version` in `pyproject.toml` at the candidate equals the tag, with nothing added. CI's tests hold every pack's manifests to that number | none | `pyproject.toml` at the candidate |
+| RS-3: the RELEASE entry comes first | `CHANGELOG.md` at the candidate holds a heading that starts ``### RELEASE: `<tag>` ``, under the date the tag will be made, so the entry is written before the tag exists; when its pull request's merge slips to a later day, move the entry under that day before the merge | none | `CHANGELOG.md` at the candidate |
+| RS-4: the drawn flows still match | the pull request that brought the RELEASE entry names each skill whose commits the `git log` command of [Versioning and releasing](#versioning-and-releasing) prints, as that command stands at the candidate and with the candidate checked out, and says its flow was re-read and holds, or says the command printed nothing | none | that pull request's description |
+
+Before you tag, check the first three, RS-3's date by eye. The chain stops at the first that
+does not hold, and it passes only when its last line reads `success 1` (the conclusion, then the
+attempt):
+
+```bash
+tag="<the new version, such as 1.4.0>"
+commit="<the candidate's full commit id>"
+git fetch origin main &&
+git merge-base --is-ancestor "$commit" origin/main &&
+git show "$commit:pyproject.toml" | grep -n -x -F "version = \"$tag\"" &&
+git show "$commit:CHANGELOG.md" | grep -n "^### RELEASE: \`$tag\`" &&
+gh run list --workflow ci.yaml --branch main --event push --commit "$commit" \
+  --json conclusion,attempt --jq '.[] | "\(.conclusion) \(.attempt)"' | grep -x 'success 1'
+```
+
+Then tag that commit by its id, never the branch, push the tag and publish the GitHub release. The
+chain does not see a number that is already taken, because `main` keeps the last release's number
+and entry until the next bump: if `git tag` or the push answers that the tag already exists, stop
+and start again with a new version number.
+
+The `release-readiness` skill can assess a candidate against this section. A candidate on `main`
+already holds its own edits, so the skill reads the standard at the previous version tag. A release
+whose previous tag lacks this section therefore comes out `not-assessed`, as the first one tagged
+after it lands does: check that one by hand, as above. The release after it is the first the skill
+can assess, and an edited criterion applies one release late for the same reason. Run the skill on
+that second release, then decide whether to go on: if it found nothing that this list and CI had
+not shown, the list is enough.
+
+### Release profile
+
+What `release-readiness` reads from a project's profile, kept here so nobody retypes it:
+
+- **Standard:** [Release standard](#release-standard) above, named to the skill as this file's path
+  followed by `#release-standard`; pinned version: none, because a file cannot hold its own blob id
+- **Candidate identity:** the full commit id, since the release is the source itself
+- **Environment:** the job and the runner image the CI run names
+- **Repositories:** `lemmi-ai-kit`; the base is the previous version tag, the one `git describe`
+  prints in the command of [Versioning and releasing](#versioning-and-releasing), as it stands at
+  the candidate; releases land on `main`
+- **Cut-off:** the candidate's own commit, so no change in the range is late
+- **Tiers:** `ci`, the push runs of the CI workflow on `main`
+- **Items, defects and waivers:** none is kept in a tracker; the merged pull requests are the
+  changes
+- **Roles:** the release owner decides
+- **Safety net:** no element applies: a merge reaches adopters at their next update, and the way
+  back is a revert on `main`
+- **None of these is kept, so the skill need not ask:** a link convention, an area map (areas are
+  read by path), an interface inventory, an internal summary, signal thresholds, verification
+  traces, no-test labels
 
 ## Scanning before a push
 
