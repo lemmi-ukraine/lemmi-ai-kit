@@ -11,8 +11,10 @@ The check reads structure, never wording: `## YYYY-MM-DD` date headings and `###
 headings, with everything inside a code fence ignored (the file's own header shows the entry
 format in a fence). An entry under a date on or after `ADOPTED_ON` needs exactly one field line
 with a value that is neither empty nor a `{...}` placeholder; an earlier entry is not judged. A
-heading the check cannot place (an entry under no date, or a fence that never closes) fails,
-because a check that cannot see its subject must not report a pass.
+line the check cannot place fails, because a check that cannot see its subject must not report
+a pass: an entry under no date (a `#` or `##` heading that is no date ends a dated section), a
+fence that never closes, a heading inside a list, a quote or an indented block, and an entry
+heading or field line inside an HTML comment.
 
 TC-01 to TC-04 run the check on text built in `tmp_path`, each with a cutoff of its own, so the
 cases do not move when `ADOPTED_ON` does. TC-05 runs it on the repository's own file.
@@ -34,8 +36,15 @@ _FIELD_NAME = "Adopter action"
 # A heading may be indented up to three spaces, a tab may follow its hashes, it may be empty
 # (hashes alone), and a date heading may close with hashes, as in Markdown.
 _DATE_HEADING_RE = re.compile(r"^ {0,3}##[ \t]+(\d{4}-\d{2}-\d{2})(?:[ \t]+#+)?[ \t]*$")
-_SECTION_HEADING_RE = re.compile(r"^ {0,3}##(?:[ \t]|$)")
+_SECTION_HEADING_RE = re.compile(r"^ {0,3}##?(?:[ \t]|$)")
 _ENTRY_HEADING_RE = re.compile(r"^ {0,3}###(?:[ \t]+|$)(?P<title>.*)$")
+# A line that is no margin heading but reads as a `##` or `###` heading once leading whitespace,
+# `>` marks and list markers (`-`, `*`, `+`, `N.`, `N)`) are stripped: it sits in an indented
+# block, a quote or a list item, and the check cannot place it.
+_WRAPPED_HEADING_RE = re.compile(
+    r"^(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*#{2,3}(?:[ \t]|$)"
+)
+_CODE_SPAN_RE = re.compile(r"(`+)(?:(?!\1).)+?\1")
 _FIELD_RE = re.compile(r"^- \*\*" + _FIELD_NAME + r":\*\*(?P<value>.*)$")
 _FENCE_RE = re.compile(r"^ {0,3}(?P<mark>`{3,}|~{3,})(?P<info>.*)$")
 _PLACEHOLDER_RE = re.compile(r"\{[^{}]*\}")
@@ -71,6 +80,7 @@ class _Scan:
     entries: list[Entry] = field(default_factory=list)
     header_fenced: list[str] = field(default_factory=list)
     open_fence_line: int | None = None
+    unplaced: list[tuple[int, str, str]] = field(default_factory=list)
 
 
 def _parse_day(text: str) -> date | None:
@@ -87,6 +97,23 @@ def _opens(line: str) -> str | None:
     if found is None or (found["mark"][0] == "`" and "`" in found["info"]):
         return None
     return found["mark"]
+
+
+def _opens_comment(line: str) -> bool:
+    """Whether a line leaves an HTML comment open: a `<!--` outside a code span with no `-->`
+    after it. A comment that opens and closes on one line is text, and so is a `<!--` that a
+    code span quotes."""
+    bare = _CODE_SPAN_RE.sub("", line)
+    start = bare.rfind("<!--")
+    return start != -1 and "-->" not in bare[start + 4 :]
+
+
+def _reads_as_heading(line: str) -> bool:
+    return bool(
+        _SECTION_HEADING_RE.match(line)
+        or _ENTRY_HEADING_RE.match(line)
+        or _WRAPPED_HEADING_RE.match(line)
+    )
 
 
 def _closes(fence: str, line: str) -> bool:
@@ -107,12 +134,20 @@ def scan(text: str) -> _Scan:
     current: Entry | None = None
     fence: str | None = None
     fence_line = 0
+    in_comment = False
     for number, line in enumerate(text.splitlines(), start=1):
         if fence is not None:
             if _closes(fence, line):
                 fence = None
             elif not dated_yet:
                 result.header_fenced.append(line)
+            continue
+        if in_comment:
+            if _reads_as_heading(line) or _FIELD_RE.match(line):
+                result.unplaced.append(
+                    (number, line.strip(), "is inside an HTML comment, cannot place")
+                )
+            in_comment = "-->" not in line
             continue
         opened = _opens(line)
         if opened is not None:
@@ -126,10 +161,19 @@ def scan(text: str) -> _Scan:
         elif (heading := _ENTRY_HEADING_RE.match(line)) is not None:
             current = Entry(heading["title"].strip(), number, day)
             result.entries.append(current)
+        elif _WRAPPED_HEADING_RE.match(line):
+            result.unplaced.append(
+                (
+                    number,
+                    line.strip(),
+                    "is a heading inside a list, quote or indented block, cannot place",
+                )
+            )
         elif current is not None:
             match = _FIELD_RE.match(line)
             if match is not None:
                 current.fields.append((number, match["value"].strip()))
+        in_comment = _opens_comment(line)
     if fence is not None:
         result.open_fence_line = fence_line
     return result
@@ -168,6 +212,8 @@ def check_changelog(text: str, adopted_on: date) -> Report:
             problem = _field_problem(entry)
             if problem is not None:
                 findings.append(Finding(entry.line, entry.heading, problem))
+    for number, heading, problem in result.unplaced:
+        findings.append(Finding(number, heading, problem))
     if result.open_fence_line is not None:
         findings.append(
             Finding(
@@ -437,6 +483,7 @@ def test_a_bare_entry_heading_is_an_entry_that_takes_the_field_after_it(
 
     heading = f"INFRA-MODIFIED: {title}"
     assert (report.seen, report.judged) == (2, 2)
+    assert report.seen == _count_entry_headings_outside_fences(text)
     assert len(report.findings) == 1, [str(f) for f in report.findings]
     assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
     assert "has no" in report.findings[0].problem
@@ -451,6 +498,7 @@ def test_a_bare_entry_heading_with_no_field_is_judged_like_any_other_entry(
     report = _check(tmp_path, text, date(2031, 2, 4))
 
     assert (report.seen, report.judged) == (2, 2)
+    assert report.seen == _count_entry_headings_outside_fences(text)
     assert len(report.findings) == 1, [str(f) for f in report.findings]
     assert report.findings[0].line == _line_of(text, "###")
     assert "has no" in report.findings[0].problem
@@ -525,6 +573,165 @@ def test_a_line_that_opens_with_an_inline_code_span_does_not_open_a_fence(
     assert "has no" in report.findings[0].problem
 
 
+@pytest.mark.parametrize(
+    "heading_line",
+    [
+        "    ### INFRA-ADDED: N no field",
+        "\t### INFRA-ADDED: N no field",
+        "- ### INFRA-ADDED: N no field",
+        "* ### INFRA-ADDED: N no field",
+        "+ ### INFRA-ADDED: N no field",
+        "1. ### INFRA-ADDED: N no field",
+        "2) ### INFRA-ADDED: N no field",
+        "> ### INFRA-ADDED: N no field",
+        ">> - ### INFRA-ADDED: N no field",
+        "    ## 2031-03-05",
+        "> ## 2031-03-05",
+    ],
+    ids=[
+        "four-spaces",
+        "tab",
+        "dash",
+        "star",
+        "plus",
+        "number-dot",
+        "number-paren",
+        "quote",
+        "nested-quote-and-list",
+        "indented-date",
+        "quoted-date",
+    ],
+)
+def test_a_heading_inside_a_list_quote_or_indented_block_is_a_finding(
+    tmp_path: Path, heading_line: str
+) -> None:
+    text = _HEADER + _section(
+        "2031-03-02",
+        _entry("The good one", "- **Adopter action:** none", heading_line),
+    )
+
+    report = _check(tmp_path, text, date(2031, 3, 2))
+
+    assert report.seen == 1 == _count_entry_headings_outside_fences(text)
+    assert _count_unplaceable_headings_outside_fences(text) == 1
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(
+        report.findings[0], heading_line.strip(), _line_of(text, heading_line)
+    )
+    assert "cannot place" in report.findings[0].problem
+    assert "list, quote or indented block" in report.findings[0].problem
+
+
+def test_a_heading_like_line_in_a_fence_or_a_margin_heading_is_not_unplaceable(
+    tmp_path: Path,
+) -> None:
+    text = _HEADER + _section(
+        "2031-03-03",
+        _entry(
+            "The good one",
+            "- **Adopter action:** none",
+            "```markdown",
+            "    ### INFRA-ADDED: in a fence",
+            "- ### INFRA-ADDED: in a fence",
+            "```",
+            "#### A fourth-level heading is no entry",
+        ),
+    )
+
+    report = _check(tmp_path, text, date(2031, 3, 3))
+
+    assert (report.seen, report.judged, report.findings) == (1, 1, [])
+    assert _count_unplaceable_headings_outside_fences(text) == 0
+
+
+def test_a_backtick_fence_closed_by_a_longer_run_is_closed_for_the_second_count(
+    tmp_path: Path,
+) -> None:
+    text = _HEADER + _section(
+        "2031-03-04",
+        _entry(
+            "The first",
+            "- **Adopter action:** none",
+            "```markdown",
+            "### INFRA-ADDED: an example inside the fence",
+            "````",
+        ),
+        _entry("The second", "- **Adopter action:** none"),
+    )
+
+    report = _check(tmp_path, text, date(2031, 3, 4))
+
+    assert report.findings == []
+    assert report.seen == 2 == _count_entry_headings_outside_fences(text)
+
+
+def test_a_tilde_fence_may_hold_a_backtick_in_its_info_string(tmp_path: Path) -> None:
+    title = "The entry with no field before the tilde block"
+    text = _HEADER + _section(
+        "2031-03-06", _entry(title) + "~~~ a`b\n- **Adopter action:** none\n~~~\n"
+    )
+
+    report = _check(tmp_path, text, date(2031, 3, 6))
+
+    heading = f"INFRA-MODIFIED: {title}"
+    assert report.seen == 1 == _count_entry_headings_outside_fences(text)
+    assert len(report.findings) == 1, [str(f) for f in report.findings]
+    assert _named(report.findings[0], heading, _line_of(text, f"### {heading}"))
+    assert "has no" in report.findings[0].problem
+
+
+def test_an_entry_heading_and_a_field_line_inside_an_html_comment_are_findings(
+    tmp_path: Path,
+) -> None:
+    text = _HEADER + _section(
+        "2031-03-07",
+        _entry(
+            "The real one",
+            "- **Adopter action:** none",
+            "<!--",
+            "### INFRA-ADDED: hidden entry",
+            "- **Adopter action:** none",
+            "-->",
+        ),
+        _entry("The one after the comment"),
+    )
+
+    report = _check(tmp_path, text, date(2031, 3, 7))
+
+    hidden = _line_of(text, "### INFRA-ADDED: hidden entry")
+    comment_findings = [f for f in report.findings if "HTML comment" in f.problem]
+    assert [f.line for f in comment_findings] == [hidden, hidden + 1]
+    assert all("cannot place" in f.problem for f in comment_findings)
+    assert report.seen == 2
+    # The entry after the comment is read again: its missing field is the one other finding.
+    others = [f for f in report.findings if "HTML comment" not in f.problem]
+    assert len(others) == 1, [str(f) for f in report.findings]
+    assert "has no" in others[0].problem
+
+
+def test_an_html_comment_in_a_code_span_or_on_one_line_hides_nothing(
+    tmp_path: Path,
+) -> None:
+    text = _HEADER + _section(
+        "2031-03-08",
+        _entry(
+            "Quotes an opener",
+            "- **Adopter action:** none",
+            "A `<!--` opener in a code span opens no comment.",
+        ),
+        _entry(
+            "Has a one-line comment",
+            "- **Adopter action:** none",
+            "A <!-- note --> on one line opens no comment either.",
+        ),
+        _entry("The one after", "- **Adopter action:** none"),
+    )
+
+    report = _check(tmp_path, text, date(2031, 3, 8))
+
+    assert (report.seen, report.judged, report.findings) == (3, 3, [])
+
+
 # --- A changelog the check cannot read fails instead of passing ---------------------------
 
 
@@ -542,12 +749,19 @@ def test_a_backtick_line_inside_a_tilde_block_does_not_close_it(tmp_path: Path) 
     assert "has no" in report.findings[0].problem
 
 
-def test_an_entry_after_a_section_that_is_not_a_date_is_undated(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "section_heading",
+    ["## Notes", "# Archive"],
+    ids=["h2-that-is-no-date", "h1"],
+)
+def test_an_entry_after_a_section_that_is_not_a_date_is_undated(
+    tmp_path: Path, section_heading: str
+) -> None:
     title = "The entry after the notes"
     text = (
         _HEADER
         + _section("2031-01-10", _entry("Before", "- **Adopter action:** none"))
-        + "\n## Notes\n\n"
+        + f"\n{section_heading}\n\n"
         + _entry(title, "- **Adopter action:** none")
     )
 
@@ -587,14 +801,30 @@ def test_a_code_fence_that_never_closes_fails_naming_where_it_opened(
 # --- TC-05: the repository's own file (AC-04) ---------------------------------------------
 
 
-def _count_entry_headings_outside_fences(text: str) -> int:
-    """A second instrument for the scan surface: strip each fenced block, then count headings."""
-    unfenced = re.sub(
-        r"(?ms)^ {0,3}(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n.*?^ {0,3}(?:\1|\2)[ \t]*$",
+def _unfenced(text: str) -> str:
+    """The text with each fenced block removed; a fence closes on a run at least as long."""
+    return re.sub(
+        r"(?ms)^ {0,3}(?:(`{3,})[^`\n]*|(~{3,})[^\n]*)\n.*?^ {0,3}(?:\1`*|\2~*)[ \t]*$",
         "",
         text,
     )
-    return len(re.findall(r"(?m)^ {0,3}###(?:[ \t]|$)", unfenced))
+
+
+def _count_entry_headings_outside_fences(text: str) -> int:
+    """A second instrument for the scan surface: strip each fenced block, then count headings."""
+    return len(re.findall(r"(?m)^ {0,3}###(?:[ \t]|$)", _unfenced(text)))
+
+
+def _count_unplaceable_headings_outside_fences(text: str) -> int:
+    """The same second instrument for lines the scan cannot place: a `##` or `###` heading that
+    sits behind four spaces, a tab, a `>` or a list marker (`-`, `*`, `+`, `N.`, `N)`)."""
+    return len(
+        re.findall(
+            r"(?m)^(?! {0,3}#{2,3}(?:[ \t]|$))"
+            r"(?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*[ \t]*#{2,3}(?:[ \t]|$)",
+            _unfenced(text),
+        )
+    )
 
 
 def test_tc05_the_real_changelog_gives_every_judged_entry_an_adopter_action() -> None:
@@ -604,6 +834,9 @@ def test_tc05_the_real_changelog_gives_every_judged_entry_an_adopter_action() ->
 
     assert report.seen == _count_entry_headings_outside_fences(text), (
         "the scan and an independent count disagree on how many entries the file holds"
+    )
+    assert _count_unplaceable_headings_outside_fences(text) == 0, (
+        "the file holds a heading inside a list, quote or indented block"
     )
     assert report.judged >= 1, (
         f"no entry is dated on or after {ADOPTED_ON}: the check judged nothing"
