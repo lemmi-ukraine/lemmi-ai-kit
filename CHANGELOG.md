@@ -26,13 +26,27 @@ rules say not to ship. The git log is the record for that period, and
 [`docs/research/`](docs/research/) carries the dated engineering notes behind the decisions.
 
 For what an entry means to an adopter: skills are delivered by the plugin, so a change here
-reaches you on the next plugin update with nothing to re-sync in your repository. Files the
-kit *seeds* into your project (`AGENTS.md`, `.ai/`) are yours once written and are never
-rewritten except inside `kit-setup`'s own marked blocks.
+reaches you on the next plugin update (if you pinned a release, when you change the pin), with
+nothing to re-sync in your repository. Files the kit *seeds* into your project (`AGENTS.md`,
+`.ai/`) are yours once written and are never rewritten except inside `kit-setup`'s own marked
+blocks.
 
 ---
 
 ## 2026-12-16
+
+### INFRA-MODIFIED: The adoption guide says how to stay on a numbered release
+- **What:** the guide's install section tells a Claude Code user how to pin the marketplace to a release tag,
+  that changing the pin means removing the marketplace and installing again, and what that costs. The release
+  standard gains the rule a pin rests on: a published version tag never moves and is never deleted.
+  `tests/test_doc_references.py` accepts `@<tag>` after the repository's name in a documented
+  `marketplace add`, and still refuses a release number there.
+- **Why:** no document said that a release can be installed, or what changing one takes away. `main` held 30
+  different Core versions between 1.2.0 and 1.3.0.
+- **Files:** `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-on-the-kit.md`, `README.md`,
+  `CHANGELOG.md`, `tests/test_doc_references.py`
+- **Affected workflows:** none. An install that follows `main` behaves as before.
+- **Adopter action:** none
 
 ### CONV-ADDED: The kit has a written release standard: what a commit must meet before a version tag names it, and who decides
 - **What:** `docs/working-on-the-kit.md` gains two sections at the end of "Versioning and releasing". "Release standard" lists what

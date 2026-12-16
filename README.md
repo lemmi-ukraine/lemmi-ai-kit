@@ -668,6 +668,9 @@ claude plugin install lemmi-ai-kit-skill-authoring@lemmi
 claude plugin install lemmi-ai-kit-python@lemmi
 ```
 
+These commands follow `main`. To install one numbered release instead, see
+[Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release).
+
 Each install line is optional according to the dependency rules above. For
 example, you can install Research alone, or Core with Orchestration. Use your
 host's native plugin controls to enable, disable, or update a pack.

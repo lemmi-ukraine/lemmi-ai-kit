@@ -710,8 +710,10 @@ command must report.
 ### Release standard
 
 A numbered release is a version tag on a commit of `main`, with a GitHub release published for that
-tag. The tag holds nothing back: an adopter who updates from `main` gets a change once it merges.
-So this standard decides which commit may carry a release number, not what reaches adopters.
+tag. The tag holds nothing back: an adopter who follows `main` gets a change once it merges. Only
+an adopter who [pinned a release](adoption-guide.md#stay-on-a-numbered-release) gets what the tag
+names. So this standard decides which commit may carry a release number, and what a pinned install
+holds.
 
 - **Version marker:** the blob id of this file at the commit read,
   `git rev-parse "<commit>:docs/working-on-the-kit.md"`
@@ -752,6 +754,15 @@ Then tag that commit by its id, never the branch, push the tag and publish the G
 chain does not see a number that is already taken, because `main` keeps the last release's number
 and entry until the next bump: if `git tag` or the push answers that the tag already exists, stop
 and start again with a new version number.
+
+**A published version tag never moves and is never deleted.** A
+[pinned install](adoption-guide.md#stay-on-a-numbered-release) follows its tag, not the commit. Move the
+tag, and those adopters can get other files under the same number at their next update, while a pack they
+add later comes from the new commit beside packs from the old one. Delete it, and their marketplace
+updates fail. Put a wrong release right with a new version number. The one exception is content that must
+not be public. Deleting a tag alone hides nothing, because its commit stays on `main`: take the content out
+of the history, delete every version tag that still reaches it, never use those numbers again, and say so
+in the changelog.
 
 The `release-readiness` skill can assess a candidate against this section. A candidate on `main`
 already holds its own edits, so the skill reads the standard at the previous version tag. A release
