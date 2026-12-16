@@ -124,7 +124,7 @@ def blocks_of(document: Document, where: str) -> FileBlocks:
         faults += [
             (
                 again.begin_line,
-                f"a second {block} block: the first begins at line {found[0].begin_line}",
+                f"another {block} block: the first begins at line {found[0].begin_line}",
             )
             for again in found[1:]
         ]
@@ -148,14 +148,30 @@ def blocks_of(document: Document, where: str) -> FileBlocks:
 
 
 def _same_as_read(path: Path, standing: list[Path]) -> bool:
-    """Whether `path` is a second name of a file already read. Could not measure when the
-    system refuses to say: an `OSError` would carry the absolute path into the report."""
+    """Whether `path` is a second name of a file already read: the two stats compared, as
+    `os.path.samefile` compares them. Could not measure when the system refuses a stat, because
+    its `OSError` would carry the absolute path into the report. The file not checked is `path`
+    either way; the reason names the file read before it when that one is the stat that failed."""
     try:
-        return any(os.path.samefile(path, other) for other in standing)
+        mine = path.stat()
     except OSError as error:
         raise CouldNotMeasure(
             path, None, f"the file could not be read ({type(error).__name__})"
         ) from None
+    for other in standing:
+        try:
+            theirs = other.stat()
+        except OSError as error:
+            raise CouldNotMeasure(
+                path,
+                None,
+                f"it could not be compared with {other.name}, read before it "
+                f"({type(error).__name__})",
+                (path, other),
+            ) from None
+        if os.path.samestat(mine, theirs):
+            return True
+    return False
 
 
 def read_blocks(root: Path) -> BlocksReport:

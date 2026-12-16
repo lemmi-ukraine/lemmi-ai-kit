@@ -19,7 +19,7 @@ import pytest
 from lemmi_ai_kit import block_check, checks, scaffold
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import assets_root, load_manifest
-from lemmi_ai_kit.spec_tables import parse_document
+from lemmi_ai_kit.spec_tables import CouldNotMeasure, parse_document
 
 OK, BROKEN, NOT_CHECKED = "BLOCKS OK", "BLOCKS BROKEN", "BLOCKS NOT CHECKED"
 IDS = ("commands", "restart", "team-map")
@@ -361,6 +361,29 @@ def test_one_file_under_two_names_is_read_once(
         os.link(tmp_path / "AGENTS.md", tmp_path / "CLAUDE.md")
     code, out = run(tmp_path, capsys)
     assert (code, at(out), at(out, "CLAUDE.md")) == (0, [4], []), out
+
+
+def test_a_second_name_the_system_cannot_compare_is_not_checked(
+    tmp_path: Path,
+) -> None:
+    """kit-block-lint#TC-13, CH-04: when the system cannot say whether CLAUDE.md is a second name
+    of the file read before it, CLAUDE.md is not checked, the reason names the file that could
+    not be compared, and no absolute path is printed. Called directly, because through the CLI
+    the file read first would have to vanish between two system calls."""
+    there, gone = tmp_path / "CLAUDE.md", tmp_path / "AGENTS.md"
+    there.write_text("# CLAUDE.md\n", encoding="utf-8")
+    for path, standing, named, unnamed in (
+        (there, [gone], gone.name, None),
+        (gone, [there], None, there.name),
+    ):
+        with pytest.raises(CouldNotMeasure) as caught:
+            block_check._same_as_read(path, standing)  # pyright: ignore[reportPrivateUsage]
+        shown = caught.value.render(tmp_path)
+        assert caught.value.path == path, shown
+        assert shown.startswith(f"{path.name}: "), shown
+        assert named is None or named in caught.value.what, shown
+        assert unnamed is None or unnamed not in caught.value.what, shown
+        assert str(tmp_path) not in shown, shown
 
 
 @pytest.mark.parametrize("target", [[], ["all"], ["instructions"]])
