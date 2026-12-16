@@ -430,7 +430,14 @@ paths and nothing else" above is about sessions that write here.
   operator"; the fourth then used sub-agents and came back with an audit and two verified
   patches. A worker's report is a claim: read the file it wrote, not its summary.
 - **A sub-agent that writes works in a `git archive` export of one pinned commit and delivers a
-  patch; only the main session applies and commits it.** Make the export with `mktemp -d`, because
+  patch, which only the main session applies and commits, or, in a worktree no other writer uses,
+  commits there and runs the gates with their output in log files.** Such a worktree is made as
+  "This is a shared checkout" says, with its own `uv sync --dev` venv. The coordinator checks it by
+  bounded commands (the tip, `git status`, the changed files against the declared set, the gates'
+  exit codes, a scan of each log), never by reading the whole patch or log, and a fresh reviewer
+  reads the diff; pushes, pull requests and merges stay with the sessions these rules name (operator
+  ruling, 2026-12-16: in two initiatives run so, the coordinator ran a handful of test runs while its
+  sub-agents ran hundreds, and neither session compacted). Make the export with `mktemp -d`, because
   the deepest tracked path was 134 characters at `b723236` and a long scratch root breaks the
   Windows path limit. Never `git init` in a tree you deliver: a worker's `.git` and `.ruff_cache`
   went into one diff, 183,227 bytes and 3,281 lines, before the patch was built from the named
