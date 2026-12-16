@@ -34,6 +34,27 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-MODIFIED: The suite's deep-nesting guards and one spec-check case hold on every Python from 3.11
+- **What:** eight tests that failed on CPython 3.15 (all eight on 3.14 too, one since 3.12) pass on every Python from 3.11 to
+  3.15, with no assertion removed and no shipped code changed. The seven deep-nesting guards, of `cite-check`, the shell-prefix
+  and drain-nudge hooks, `service-index`, the usage ledger's parser and the session extractor, build their JSON a million levels
+  deep, not 5,000 to 100,000, and each changed guard checks on the Python that runs it that `json.loads` refuses its text with
+  `RecursionError`: a Python that reads the text fails at that premise, not with a reader's message. Two more cases that passed
+  for another reason take the same depth: the third session of the usage sweep's case, whose 5,000-deep line the extractor read
+  on 3.12 and later, and the drain-nudge hook's stdin case of the same name. The spec-check tests' helper that makes a folder
+  refuse a stat now makes it refuse a listing too, as a real folder without search permission does.
+- **Why:** the kit's hooks run under any Python from 3.11 up that uv finds, while CI ran the suite on 3.11 only. The JSON
+  parser's limit moved: about 1,000 levels on 3.11, 10,000 on 3.12 and 3.13, and from 3.14 the stack it has used (measured on
+  3.15.2 in macOS's 16 MB main thread: the first level it refuses is 130,747), so on newer Pythons the guards' texts parsed and the
+  readers' handlers for the refusal went unguarded. From 3.14 `Path.is_symlink` answers False where the stat is refused, so
+  the helper's refusal never reached the walk and the folder read as unchanged.
+- **Files:** `tests/test_cite_check.py`, `tests/test_gate_shell_prefix.py`, `tests/test_nudge_learnings_drain.py`,
+  `tests/test_service_index.py`, `tests/test_usage_ledger.py`, `tests/test_spec_check.py`,
+  `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `docs/upstream-sync.toml`,
+  `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `CHANGELOG.md`
+- **Affected workflows:** running the kit's own suite on a Python newer than 3.11; nothing an adopter installs behaves differently
+- **Adopter action:** none
+
 ### INFRA-ADDED: CI reports on Windows and macOS
 - **What:** a second CI job, `portability`, runs the suite on Windows and macOS with Python 3.11, on every pull request and every
   push to `main`. It reports and never fails a run: the job carries `continue-on-error`, and its matrix sets `fail-fast: false`.
