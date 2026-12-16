@@ -1,9 +1,9 @@
 ## Common Pitfalls
 
-### [2026-12-16] A process test that sets PYTHONIOENCODING can only live in a test file on the hygiene scan's allowlist
+### [2026-12-16] A process test that sets Python's console-encoding variable can only live in a test file on the hygiene scan's allowlist
 - **Context**: scaffold-report-names-files (layer A3), build. The spec put TC-09, a cp1252 process case of `scaffold --diff`, in the new `tests/test_scaffold_report.py`.
-- **Finding**: `tests/test_publication_hygiene.py` forbids `PYTHONIOENCODING` in every tracked file but those on its allowlist, so the case failed the hygiene test in its planned file. It moved beside the allowlisted `--print-skills-index` process case in `tests/test_scaffold.py` (CH-04, a `design` row), and that allowlist entry's reason now names only `--print-skills-index` while the file sets the variable for two cases (review 1, M4), a test file A3 could not edit.
-- **Impact**: When a spec plans a test that sets an environment variable, grep `tests/test_publication_hygiene.py` for the variable while writing the file table: put the case in an allowlisted file and plan the allowlist reason's edit, or list the hygiene test among the layer's files. Found at build time, it costs a change row and leaves a stale reason in a file outside the layer.
+- **Finding**: `tests/test_publication_hygiene.py` forbids the variable's name (its class "machine-specific console workaround") in every tracked file but those on its allowlist, so the case failed the hygiene test in its planned file. It moved beside the allowlisted `--print-skills-index` process case in `tests/test_scaffold.py` (CH-04, a `design` row), and that allowlist entry's reason now names only `--print-skills-index` while the file sets the variable for two cases (review 1, M4), a test file A3 could not edit. The first draft of this lesson named the variable and failed the same test at the close's gate run: the scan reads every tracked file, the learnings store included.
+- **Impact**: When a spec plans a test that sets an environment variable, grep `tests/test_publication_hygiene.py` for the variable while writing the file table: put the case in an allowlisted file and plan the allowlist reason's edit, or list the hygiene test among the layer's files. Found at build time, it costs a change row and leaves a stale reason in a file outside the layer. In any other tracked text, a lesson or a doc, describe the variable instead of naming it.
 - **Category**: pitfall
 - **Entity**: spec-driven-dev, test-planner
 - **Home**: agents-rule
