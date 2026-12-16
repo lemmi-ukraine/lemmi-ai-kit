@@ -514,7 +514,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Affected workflows:** any CI step that runs `audit-skills --fail-on`, and `skill-reviewer`'s quality audit when run with it; the kit's own gate scans the bundled fleet and is unchanged
 
 ### RELEASE: `1.2.0`
-- **What:** backfilled on 2026-12-16. The release tag `1.2.0`, published on GitHub as "1.2.0: Citation checks, safer hand-offs and
+- **What:** Backfilled on 2026-12-16: the release tag `1.2.0`, published on GitHub as "1.2.0: Citation checks, safer hand-offs and
   lessons built into the skills" on 2026-12-04, after `1.1.0` the same day. It holds the entry below this one, "Drain the learnings
   buffer into the skills that need each lesson (118 lessons)", and entries that sit under `## 2026-12-03` and `## 2026-12-02` because
   each is dated by its own work, among them "cite-check resolves a document's line citations, checks that each pinned commit is held by
@@ -534,7 +534,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Affected workflows:** fix rounds and their readers, plan reviews, spec gates, append-log merges, delegated workers and their briefs, waves under usage limits, landing in a shared checkout, skill creation and review, and hypothesis tracking. Adopters get the skill changes on the next plugin update.
 
 ### RELEASE: `1.1.0`
-- **What:** backfilled on 2026-12-16. The release tag `1.1.0`, published on GitHub as "1.1.0: QA workflows and multi-service specs" on
+- **What:** Backfilled on 2026-12-16: the release tag `1.1.0`, published on GitHub as "1.1.0: QA workflows and multi-service specs" on
   2026-12-04: QA skills in Core, specs that span several service repositories, and verification planning for a single ticket. It holds
   entries dated from `## 2026-10-15` to `## 2026-12-03`, though not all of them, since those that `1.2.0` added sit under the same
   dates, and none of this date's entries above it, which landed after the tag. Among them: "Add requirements-review, a review of
@@ -1532,7 +1532,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
 ## 2026-09-14
 
 ### RELEASE: `1.0.0`
-- **What:** backfilled on 2026-12-16. The release tag `1.0.0`, published on GitHub as "1.0.0 Initial version" on 2026-09-14, the first
+- **What:** Backfilled on 2026-12-16: the release tag `1.0.0`, published on GitHub as "1.0.0 Initial version" on 2026-09-14, the first
   release after the `v0.1.0-preview.1` preview: skills for day-to-day engineering work, from carrying out one task to leading an
   initiative. It holds the entries from `## 2026-08-31` to this date's, every one of this date's included, among them "CI hardened for a
   public repository that accepts contributions" and "Content-safety gate over shipped prose and scripts" (2026-08-31), "The kit's first
