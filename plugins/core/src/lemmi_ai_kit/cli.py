@@ -265,8 +265,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "with 'handoffs', check only this hand-off; with 'body', the file that holds "
             "the pull request's text; write it right after the target. A relative path "
-            "resolves against the project root, not the working directory; with "
-            "'handoffs', a README named here is checked too"
+            "resolves against the project root, not the working directory. With "
+            "'handoffs', a README named here is checked too, and after the note's own "
+            "findings it names the notes in .ai/handoffs/ of the note's 'Task:' slug dated "
+            "later, latest date first, then those of its own day (a file name orders days, "
+            "not the notes of one day), and says it could not look when .ai/handoffs/ "
+            "cannot be listed: a report, which never changes the exit"
         ),
     )
     lint_p.add_argument(
@@ -331,10 +335,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "LF), after the usual lint of the note: exit 1 for a document that changed or "
             "a finding of the note's own lint, 2 for a document missing or unreadable, "
             "anchors that --resolve-anchors could not check, or a note with no Digest "
-            "line and no finding. On a changed document it also names the notes in "
-            ".ai/handoffs/ of the note's 'Task:' slug dated later, latest date first, then "
-            "those of its own day (a file name orders days, not the notes of one day), or "
-            "says it found none or could not look"
+            "line and no finding. On a changed document it also says when the task has no "
+            "later note and none of the same day, or why it could not look, whatever the "
+            "cause; an unlisted .ai/handoffs/ is said on every named run, changed or not"
         ),
     )
     lint_p.add_argument(
@@ -1201,17 +1204,31 @@ def _digest_verdict(
     return "PASSED (0 finding(s))", 0
 
 
-def _same_task_lines(found: checks.SameTaskNotes) -> list[str]:
-    """What a run with a changed digest says about the note's task's other notes."""
+def _same_task_lines(found: checks.SameTaskNotes, changed: bool) -> list[str]:
+    """What a run on one named note says about the other notes of the note's task.
+
+    After a `changed` digest it always answers, in the words it has had since that check
+    shipped: the notes, or that there is none, or that it could not look. Any other run is
+    quiet when there is nothing to read: no other note, or a note that names no one task or
+    no day, as an old one may. A folder that could not be listed is said in both, because
+    silence would read as "no other note"; its problem is the one that opens with the
+    folder's own path.
+    """
     if found.problem:
+        unlisted = found.problem.startswith(f"{found.folder}/")
+        if not changed and not unlisted:
+            return []
         return [f"could not look for a newer hand-off: {found.problem}"]
     if not found.notes:
+        if not changed:
+            return []
         return [
             f"no newer hand-off of task '{found.slug}' among {found.scanned} file(s) "
             f"in {found.folder}/"
         ]
+    kind = "newer" if changed else "later"
     return [
-        f"newer hand-off of task '{found.slug}': {note.path}"
+        f"{kind} hand-off of task '{found.slug}': {note.path}"
         if note.order == "later"
         else f"hand-off of task '{found.slug}' from the same day, its name does not say "
         f"which is newer: {note.path}"
@@ -1219,20 +1236,23 @@ def _same_task_lines(found: checks.SameTaskNotes) -> list[str]:
     ]
 
 
-def _print_same_task_notes(root: Path, path: Path, where: str, text: str) -> None:
-    """After a changed digest, name the other notes of the note's task, or say why not.
+def _print_same_task_notes(root: Path, named: str, changed: bool) -> None:
+    """Name the other notes of the named note's task, once in a run, after its findings.
 
-    No line here is a finding, and none changes the exit or the verdict: the run has already
-    failed on the changed digest. They point the receiver at the note it may need instead.
+    No line here is a finding, and none changes the exit or the verdict. They point the
+    receiver at the note it may need instead: a later note can replace this one, or be a
+    peer's note beside it, and a reader of both can tell.
     """
-    found = checks.same_task_notes(text, path, root)
-    for line in _same_task_lines(found):
+    path = _handoff_file(named, root)
+    found = checks.same_task_notes(checks.read_text(path), path, root)
+    where = checks.display_path(path, root)
+    for line in _same_task_lines(found, changed):
         print(checks.ascii_safe(f"{where}:{found.line}: {line}"))
 
 
 def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int:
     """`lint handoffs FILE --check-digests`: the note's own lint, unchanged, then its digests,
-    and on a changed digest the other notes of its task."""
+    then the other notes of its task."""
     run = _lint_handoffs(root, named, resolve_anchors)
     path = _handoff_file(named, root)
     where = checks.display_path(path, root)
@@ -1250,8 +1270,7 @@ def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int
         print(checks.ascii_safe(f"{where}:1: could not measure: {_NO_DIGEST_LINE}"))
     changed = sum(1 for result in results if result.state == "changed")
     unmeasured = sum(1 for result in results if result.state == "unmeasured")
-    if changed:
-        _print_same_task_notes(root, path, where, text)
+    _print_same_task_notes(root, named, changed > 0)
     print(
         checks.ascii_safe(
             f"--- digests: {len(results)} line(s): "
@@ -1332,6 +1351,8 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             if inventory_only:
                 continue
             run = _lint_handoffs(root, named_file, args.resolve_anchors)
+            if named_file is not None:
+                _print_same_task_notes(root, named_file, changed=False)
         elif name == "learnings":
             run = _lint_learnings(root, target != "all", since, inventory_only)
         elif name == checks.INSTRUCTIONS_TARGET:
@@ -1812,7 +1833,8 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
     blocking = files_blocking + (1 if report.drifted else 0)
     if blocking:
         advice = (
-            "Commit it, delete it, or do not publish -- there is no third option here."
+            "Clear each block as its remedy says, or publish from a fresh clone -- never "
+            "discard a tracked or untracked file you did not write."
             if files_blocking
             else ""
         )
