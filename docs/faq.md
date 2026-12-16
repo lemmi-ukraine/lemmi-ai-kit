@@ -106,9 +106,9 @@ Skills of your own have a place too: see [your project's own skills](adoption-gu
 Core's `kit-setup` writes `AGENTS.md`, `CLAUDE.md` and an `.ai/` directory.
 Your project owns the first two files and the `.ai/` intake and logs. The kit
 manages the spec templates, the hand-off template, the stacked-PR workflow note
-and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/` and
-`.ai/retrospectives/`, so git ignores the scratch files, hand-offs and
-retrospective reports kept there.
+and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`,
+`.ai/retrospectives/` and `.ai/usage/`, so git ignores the scratch files,
+hand-offs, retrospective reports and usage ledger kept there.
 Installing a plugin does not touch your source code.
 
 ## Will it overwrite my existing `AGENTS.md`?

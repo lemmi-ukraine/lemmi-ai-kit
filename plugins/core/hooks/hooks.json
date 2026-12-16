@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and runpy.run_path(p,run_name='__main__')\" \"${CLAUDE_PLUGIN_ROOT}/hooks/gate_learnings_drain.py\"; exit $LASTEXITCODE",
+            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/gate_learnings_drain.py\"; exit $LASTEXITCODE",
             "timeout": 10
           }
         ]
@@ -16,7 +16,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and runpy.run_path(p,run_name='__main__')\" \"${CLAUDE_PLUGIN_ROOT}/hooks/gate_shell_prefix.py\"; exit $LASTEXITCODE",
+            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/gate_shell_prefix.py\"; exit $LASTEXITCODE",
             "timeout": 10
           }
         ]
@@ -28,7 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and runpy.run_path(p,run_name='__main__')\" \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_memory_lessons.py\"; exit $LASTEXITCODE",
+            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_memory_lessons.py\"; exit $LASTEXITCODE",
             "timeout": 10,
             "if": "Write(~/.claude/projects/*/memory/*)"
           }
@@ -39,7 +39,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and runpy.run_path(p,run_name='__main__')\" \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_memory_lessons.py\"; exit $LASTEXITCODE",
+            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_memory_lessons.py\"; exit $LASTEXITCODE",
             "timeout": 10,
             "if": "Edit(~/.claude/projects/*/memory/*)"
           }
@@ -50,7 +50,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and runpy.run_path(p,run_name='__main__')\" \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_memory_lessons.py\"; exit $LASTEXITCODE",
+            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_memory_lessons.py\"; exit $LASTEXITCODE",
             "timeout": 10,
             "if": "MultiEdit(~/.claude/projects/*/memory/*)"
           }
@@ -63,7 +63,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and runpy.run_path(p,run_name='__main__')\" \"${CLAUDE_PLUGIN_ROOT}/hooks/nudge_learnings_drain.py\"; exit $LASTEXITCODE",
+            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/nudge_learnings_drain.py\"; exit $LASTEXITCODE",
             "timeout": 10
           }
         ]
