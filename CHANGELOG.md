@@ -40,11 +40,12 @@ rewritten except inside `kit-setup`'s own marked blocks.
   from its GitHub release and from the changelog's own entries. A `RELEASE` entry sits under its tag's date, not the date it was
   written. `tests/test_release_entries.py` (new) reads the version tags merged into HEAD
   (`git tag --list --merged HEAD '[0-9]*' 'v[0-9]*'`) and fails on each one with no heading line that starts ``### RELEASE: `<tag>` ``;
-  without git, in a shallow clone or with no version tag it fails with "could not measure". Adopter action: none.
+  without git, in a shallow clone or with no version tag it fails with "could not measure".
 - **Why:** this file says each release tag is named in its own `RELEASE` entry, and nothing checked it: 3 of the kit's 5 version tags
   had none, so a reader could not find where those releases begin.
 - **Files:** `CHANGELOG.md`, `tests/test_release_entries.py` (new)
 - **Affected workflows:** tagging a release: CI now fails on a version tag whose `RELEASE` entry is missing.
+- **Adopter action:** none
 
 ### SKILL-MODIFIED: The session extractor counts a shell exit code only where it opens the result
 - **What:** session-retrospective's `classify_error` counts a shell result as a non-zero exit when the harness marked it `is_error`, as
