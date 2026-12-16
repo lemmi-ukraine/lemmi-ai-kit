@@ -120,8 +120,9 @@ a diff, and fold in rather than delete.
 
 **One honest caveat, worth knowing before you rely on it.** The generated blocks are
 delimited by HTML-comment markers, but the mechanism that respects them is
-*instructions to an agent, not a deterministic transform* — no code parses the
-markers and mechanically splices content. In practice that means: keep `AGENTS.md`
+*instructions to an agent, not a deterministic transform*. Before a refresh, code checks
+that every marker has its pair (`lint blocks`), but no code splices content between
+them. In practice that means: keep `AGENTS.md`
 in version control, and read the diff `kit-setup` shows you before approving it.
 Then a bad refresh is one `git diff` away from being spotted.
 

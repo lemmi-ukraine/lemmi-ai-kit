@@ -337,7 +337,18 @@ the empty-state line Step 3 fills, and the kit's own rendering of a kept
 
 ## Step 5 — Refresh mode
 
-On `refresh`: re-run detection, then for each marked block compare the freshly
+On `refresh`, first check the markers. This writes nothing, and exits 0 even on a broken one:
+
+```bash
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint blocks --project "<absolute project root>"
+```
+
+Go on only when its last line starts with `BLOCKS OK`. Otherwise write nothing and show the user
+its report, or its last line when it did not run. After a fix, run it again: it names one fault
+of a block at a time. The user may tell you to go on with a file it read and found nothing wrong
+in, never one it did not read. Never repair a marker yourself: where a block ends is theirs to say.
+
+Then re-run detection, and for each marked block compare the freshly
 generated content against what is in the file. Unchanged → skip. Changed → show
 a per-block diff; where the current content differs from what generation would
 have produced *and* shows signs of manual editing, say so explicitly and let the
