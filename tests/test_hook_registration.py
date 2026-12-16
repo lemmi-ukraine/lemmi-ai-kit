@@ -66,6 +66,7 @@ import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple, cast
 
@@ -1721,6 +1722,161 @@ def test_the_readme_says_the_nudge_is_off_by_default_and_names_its_switch() -> N
     assert len(rows) == 1, f"{len(rows)} table rows start with the nudge's name"
     assert "Off by default" in rows[0], rows[0]
     assert ".ai/drain-nudge-hook.json" in own and '{"enabled": true}' in own
+
+
+# The per-host table: one row per registered script, keyed by its file name, and a host cell holds a
+# status alone. A status is `unverified`, or `verified <date>, <host version>` for one recorded run.
+_HOST_HEADING = "### Hooks per host"
+_HOST_ROW = re.compile(r"\| `([^`]+)` \|(.*)\|\s*")
+_STATUS = re.compile(r"unverified|verified (\d{4}-\d{2}-\d{2}), \d+\.\d+\.\d+")
+
+
+def _status_ok(cell: str) -> bool:
+    match = _STATUS.fullmatch(cell)
+    if match is None:
+        return False
+    if match[1] is None:
+        return True
+    try:
+        date.fromisoformat(match[1])
+    except ValueError:
+        return False
+    return True
+
+
+def _host_rows(readme: str) -> dict[str, list[list[str]]] | None:
+    """The per-host table's rows by the script each names, or None when the section or its rows are
+    missing. The section runs to the next heading of its level or a higher one."""
+    lines = readme.replace("\r\n", "\n").split("\n")
+    if _HOST_HEADING not in lines:
+        return None
+    rows: dict[str, list[list[str]]] = {}
+    for line in lines[lines.index(_HOST_HEADING) + 1 :]:
+        if line.startswith(("# ", "## ", "### ")):
+            break
+        match = _HOST_ROW.fullmatch(line)
+        if match:
+            cells = [cell.strip() for cell in match[2].split("|")]
+            rows.setdefault(match[1], []).append(cells)
+    return rows or None
+
+
+def _host_table_problems(readme: str, scripts: set[str]) -> list[str]:
+    """What is wrong with the per-host table, each finding naming its script."""
+    rows = _host_rows(readme)
+    if rows is None:
+        return [f"the Core README has no per-host table under {_HOST_HEADING!r}"]
+    problems = [f"{script}: no row" for script in sorted(scripts - set(rows))]
+    problems += [
+        f"{script}: a row, and no hooks file registers it"
+        for script in sorted(set(rows) - scripts)
+    ]
+    for script, found in sorted(rows.items()):
+        if len(found) != 1:
+            problems.append(f"{script}: {len(found)} rows")
+        for cells in found:
+            if len(cells) != 3:
+                problems.append(f"{script}: {len(cells) + 1} cells, not four")
+                continue
+            problems += [
+                f"{script}: the status {cell!r}"
+                for cell in cells[:2]
+                if not _status_ok(cell)
+            ]
+    return problems
+
+
+def _replace_row(readme: str, script: str, row: str | None) -> str:
+    """The README with the script's row replaced by `row`, or removed when `row` is None."""
+    lines = readme.split("\n")
+    (index,) = [n for n, line in enumerate(lines) if line.startswith(f"| `{script}` |")]
+    lines[index : index + 1] = [] if row is None else [row]
+    return "\n".join(lines)
+
+
+def test_the_per_host_table_has_one_row_per_registered_script_and_a_status_per_host() -> (
+    None
+):
+    """TC-12. The scripts come from the hooks files, so a hook added there is a missing row here
+    until its row is written. Each fault is planted in the live README first, and found by name."""
+    readme = _README.read_text(encoding="utf-8")
+    scripts = {item.script for item in _registered()}
+    assert _host_table_problems(readme, scripts) == []
+
+    script = sorted(scripts)[0]
+    (live_row,) = [
+        line for line in readme.split("\n") if line.startswith(f"| `{script}` |")
+    ]
+    cells = live_row.split("|")
+    ghost = live_row.replace(f"`{script}`", "`ghost_hook.py`", 1)
+    assert _host_table_problems(_replace_row(readme, script, None), scripts) == [
+        f"{script}: no row"
+    ]
+    assert _host_table_problems(
+        _replace_row(readme, script, f"{live_row}\n{ghost}"), scripts
+    ) == ["ghost_hook.py: a row, and no hooks file registers it"]
+    assert _host_table_problems(
+        _replace_row(readme, script, f"{live_row}\n{live_row}"), scripts
+    ) == [f"{script}: 2 rows"]
+    for status in ("works", "verified 2026-12-15", "verified 2026-13-40, 2.1.341"):
+        planted = "|".join([*cells[:2], f" {status} ", *cells[3:]])
+        assert _host_table_problems(_replace_row(readme, script, planted), scripts) == [
+            f"{script}: the status {status!r}"
+        ], status
+    assert _host_table_problems(
+        readme.replace(_HOST_HEADING, "### Other"), scripts
+    ) == [f"the Core README has no per-host table under {_HOST_HEADING!r}"]
+
+
+def test_the_drain_guard_gives_no_decision_on_a_codex_file_edit(tmp_path: Path) -> None:
+    """TC-13, a known limit that the guard's docstring and its per-host row state. Codex reports a
+    file edit as `apply_patch` (its hooks page, read and not run), and the guard does not inspect
+    it: a patch that removes an entry gets no decision. The control: the same removal as an Edit is
+    denied. When an `apply_patch` arm is built this turns red, and the docstring and the row change
+    with it."""
+    project = tmp_path / "project"
+    (project / ".ai").mkdir(parents=True)
+    buffer = project / ".ai" / "learnings.md"
+    buffer.write_text(
+        "# Learnings\n\n### [2026-03-01] One\nbody\n\n### [2026-03-01] Two\nbody\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    patch = (
+        "*** Begin Patch\n*** Update File: .ai/learnings.md\n@@\n"
+        "-### [2026-03-01] Two\n-body\n*** End Patch\n"
+    )
+
+    def run(
+        tool: str, tool_input: dict[str, str]
+    ) -> "subprocess.CompletedProcess[bytes]":
+        payload = {"tool_name": tool, "tool_input": tool_input, "cwd": str(project)}
+        return subprocess.run(
+            [sys.executable, "-B", str(_HOOKS_DIR / _DRAIN)],
+            input=json.dumps(payload).encode("utf-8"),
+            capture_output=True,
+            env={
+                **os.environ,
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "CLAUDE_PROJECT_DIR": str(project),
+            },
+            timeout=60,
+            check=False,
+        )
+
+    edit = run(
+        "Edit",
+        {
+            "file_path": str(buffer),
+            "old_string": "### [2026-03-01] Two\nbody\n",
+            "new_string": "",
+        },
+    )
+    assert edit.returncode == 0, edit.stderr[-300:]
+    reply = cast(dict[str, Any], json.loads(edit.stdout.decode("utf-8")))
+    assert reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+    patched = run("apply_patch", {"command": patch})
+    assert (patched.returncode, patched.stdout) == (0, b""), patched.stderr[-300:]
 
 
 # ------------------------------------------------------------ what the registration cannot protect

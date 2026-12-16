@@ -635,8 +635,8 @@ Start with Core for the development lifecycle, then add the packs your work need
 Install one pack, several, or all five. Fresh Claude installs of a dependent pack
 install Core automatically; upgrade an existing Core first. On Codex, add or
 refresh Core before Orchestration or Skill Authoring. Core also bundles the
-[FFF file-search MCP](plugins/core/README.md#fff-file-search) for both hosts,
-using uv with no separate FFF installation.
+[FFF file-search MCP](plugins/core/README.md#fff-file-search) for Claude Code
+(Codex: unverified), using uv with no separate FFF installation.
 
 ## Install
 
