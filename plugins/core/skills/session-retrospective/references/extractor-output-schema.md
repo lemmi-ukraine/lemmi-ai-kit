@@ -6,14 +6,18 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **11**. v11 renames and removes no key and moves no count. Inside
-`sessions[].kitUsage` it adds the tokens of each API response, counted once per response: `tokens`
-by thread and model, `spanTokens` beside each skill's `spans` and `tokens` in each Workflow kind;
-`loadVersions`, the plugin version each skill load names; and `notCounted.unreadableUsage`, the
-assistant records whose usage could not be read (§ `sessions[].kitUsage`, below). `SCHEMA_KEYS`
-gains no key, since the new ones sit inside `kitUsage`. **A report that compares a window with one
-built by v10 must say so:** that window has no token figures and no load versions, so they read
-"not measured" there, never 0.
+`schemaVersion`: **11**. v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its
+counts without a new version, so from the Core build that carries both, a window's counts are not
+comparable with an aggregate made before: a forked session's response, token and other `kitUsage`
+counts no longer include the records it copied (**Forked sessions**, below), and the shell error
+counts no longer include a successful command whose output only quotes an exit code (§
+`errorTaxonomy`, below). Inside `sessions[].kitUsage` v11 adds the tokens of each API response,
+counted once per response: `tokens` by thread and model, `spanTokens` beside each skill's `spans`
+and `tokens` in each Workflow kind; `loadVersions`, the plugin version each skill load names; and
+`notCounted.unreadableUsage`, the assistant records whose usage could not be read (§
+`sessions[].kitUsage`, below). `SCHEMA_KEYS` gains no key, since the new ones sit inside `kitUsage`.
+**A report that compares a window with one built by v10 must say so:** that window has no token
+figures and no load versions, so they read "not measured" there, never 0.
 
 v10 renames and removes no key and moves no count. It adds
 `sessions[].kitUsage`: per session, the use of the kit's skills and of Claude Code's tools, by
@@ -259,6 +263,12 @@ content containing the word "Error:" is NOT counted (the false-positive fix).
   `Exit code N` whoever failed, so that opening names no shape and keeps its behavioural class. No
   other hook's wording is encoded (the kit is public): a project's own hook stays in its
   behavioural class.
+
+  A shell result is a non-zero exit when the harness marked it `is_error` or when `Exit code N`
+  (N not 0) opens it, after leading whitespace; the same words further in (a search of a test
+  file, a digest's error line) are output, and an unmarked result is then data. Before the Core
+  build of 2026-12-16 they counted anywhere, so the shell categories, the totals and
+  `agentsWithErrors` of an older run read higher and are not comparable with a later one.
 
 ### `subAgentErrorTaxonomy`
 Same shape and ORIGIN-tool classifier as `errorTaxonomy`, but computed over **sub-agent** transcripts

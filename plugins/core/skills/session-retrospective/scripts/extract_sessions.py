@@ -88,11 +88,15 @@ SCHEMA_VERSION = 11
 # (the comment above kit_shell_uses). It also adds the top-level `unmeasured`: the sessions a
 # task-mode run was given and could not read, those whose kit-usage pass failed, and those a window
 # walk drops for having no user message, each with a fixed reason (unmeasured_sessions).
-# v11 renames and removes no key and moves no count. Inside sessions[].kitUsage it adds the tokens
-# of each API response, counted once per response: kitUsage.tokens by thread and model key, each
-# skill's spanTokens beside its spans and each Workflow kind's tokens; kitUsage.loadVersions, the
-# plugin version each skill load names; and notCounted.unreadableUsage, the assistant records whose
-# usage could not be read. SCHEMA_KEYS gains no key (see the comment above KIT_API_QUANTITIES).
+# v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its counts without a new
+# version: a forked session's kitUsage no longer counts the records it copied, and a shell error
+# count no longer counts a successful command whose output only quotes an exit code (see
+# extractor-output-schema.md, where the paragraph on v11 says so). Inside sessions[].kitUsage v11
+# adds the tokens of each API response, counted once per response: kitUsage.tokens by thread and
+# model key, each skill's spanTokens beside its spans and each Workflow kind's tokens;
+# kitUsage.loadVersions, the plugin version each skill load names; and notCounted.unreadableUsage,
+# the assistant records whose usage could not be read. SCHEMA_KEYS gains no key (see the comment
+# above KIT_API_QUANTITIES).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -796,8 +800,9 @@ def classify_error(origin, is_error, text):
     """Return an error category, 'user-rejected', or None. Classifies by ORIGIN tool.
 
     Content tools are never errors unless is_error is set. Shell tools may also error via a
-    non-zero exit code surfaced in the result body. 'user-rejected' is USER_REJECTED_SENTENCE at
-    the start of an is_error result and nothing looser; leading whitespace is tolerated because
+    non-zero exit code that OPENS the result body, never one quoted further in. 'user-rejected'
+    is USER_REJECTED_SENTENCE at the start of an is_error result and nothing looser; leading
+    whitespace (but nothing else) is tolerated at either opening because
     a list-of-blocks result joins an empty first block into a leading newline. 'environment' is
     an is_error result that opens with one of the shapes environment_shape names, read before
     every behavioural rule: a refused sleep put in front of a test run is no test failure.
@@ -809,7 +814,12 @@ def classify_error(origin, is_error, text):
 
     low = text.lower()
     is_shell = origin in SHELL_TOOLS
-    nonzero_exit = bool(re.search(r"exit code:?\s*[1-9]", low))
+    # The harness writes a failed call's code as the result's first line, "Exit code N", and marks
+    # the result is_error, so the code is read at the opening and nowhere else: further in, the
+    # words are output (a search of a test file, a digest's error line) and the result is data.
+    # Matched anywhere, 111 unmarked results were counted as errors (2026-12-15 retrospective);
+    # in the store measured on 2026-12-16 every result that opened so was marked as well.
+    nonzero_exit = re.match(r"exit code:?\s*[1-9]", low.lstrip()) is not None
     if not (is_error or (is_shell and nonzero_exit)):
         return None
 
