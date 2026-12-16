@@ -241,8 +241,10 @@ writes the file itself; one made by hand needs an ignore line of its own. The co
 fields and has the script's path written out where the plugin's own file names the plugin root, and
 it then pays one launcher start on every Write, Edit and MultiEdit. That path holds the plugin's version folder,
 so it is pointed at the new one after each Core update: until then the launcher finds no script,
-exits 0 and the line stops arriving with no message. And the filter on MultiEdit was not tried in a
-live session: the note writes of the trial were a Write and an Edit.
+exits 0 and the line stops arriving. A copy taken before the launcher said so stays silent then; a
+copy of the current command says once per session that its script is missing (see
+[Registration](#registration)), so copy the command again to get that message. And the filter on
+MultiEdit was not tried in a live session: the note writes of the trial were a Write and an Edit.
 
 To check that it fires: after a session saves a memory note, its transcript holds an attachment
 record of type `hook_additional_context` that carries the call's tool-use id and the line, and a
@@ -336,9 +338,18 @@ it checks that the script file exists, runs it with `runpy` when it does, and en
 `exit $LASTEXITCODE`, which passes the script's own exit code on in POSIX shells (where the variable
 is empty and `exit` reports the last command's status) and in PowerShell (whose `-Command` otherwise
 reports 1 where the script exited 2). The README reminder's command alone ends with `exit 0` instead
-(see below). With the script missing the command exits 0 and prints nothing
-in sh, Git Bash and PowerShell; with it present, its own output and exit code reach the harness
-unchanged, the reminder's exit code aside. The launcher runs under `python -P`, which keeps the working directory off the import
+(see below). With the script present, its own output and exit code reach the harness unchanged, the
+reminder's exit code aside, and the launcher does nothing more. With the script missing the command
+exits 0 in sh, Git Bash and PowerShell, and says once per session and script that the hook does
+nothing: one JSON object whose only field is a `systemMessage` that names the missing script's path
+and says to start a new session, then to update or reinstall the plugin if the message comes back.
+Later calls of that session for that script print nothing. What was said is kept as an empty folder,
+named by a hash of the session id and the script's path, in the temporary folder (`TMPDIR`, else
+`TEMP`, else `/tmp`; a relative value is read from the root of the file system, never from the
+project), and the system's own cleanup removes it. When the payload holds no session id, or that
+folder cannot be made, nothing is printed, as before this message existed: printing without the
+folder would repeat it on every call. The launcher reads the payload to its end before it decides,
+as every hook script does. The launcher runs under `python -P`, which keeps the working directory off the import
 path: with `-c` alone, a file named `json.py` in the project would be run in place of the module. The
 same flag keeps the script's own folder off the import path, so a hook script is one file that
 imports only the standard library: a sibling module would not be found, the script would exit 1
