@@ -19,6 +19,14 @@
 
 ## 2026-12-16
 
+### [INFRA-ADDED] A read-only watcher tells a coordinator, from file times, which delegated worker has stalled
+- **Category:** Observability
+- **Hypothesis:** By giving a coordinator one command that reads a register written at dispatch and reports each worker's state from file times, we expect no delegated worker silent past 3 of its intervals to go unnoticed, and a stalled round to be relaunched once at most, where the one on record was launched 3 times in all, because the workers already write the files the command reads and the reference says who acts and how.
+- **Signal:** The session retrospectives after an Orchestration build with this change is installed: the first one, or those of the 8 weeks after the install, whichever comes first. From the coordinators' transcripts, which hold each register, and each worker's own transcript, list each registered worker whose files did not change for 3 or more of its intervals. CONFIRMED if each has a STALLED line from `watch_workers.py` before its session stopped waiting on it, and no fix round was relaunched more than once; REFUTED if one went unnoticed, or if a STALLED line named a worker that was still working; INCONCLUSIVE if no worker was silent that long.
+- **Risk:** The baseline is one incident. File times can mislead: a long read writes nothing, so LATE comes before STALLED and the interval is the coordinator's own estimate; a log or a cache that something else keeps changing in the tree keeps a dead worker ALIVE, and the line names that file. A worker that was never registered is never reported.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-16 — A read-only watcher tells a coordinator, from file times, which delegated worker has stalled
+
 ### [INFRA-ADDED] An opt-in pre-push hook refuses a push whose commits hold text this public repository must not publish
 - **Category:** Quality
 - **Hypothesis:** By reading every commit of a push for the forbidden classes before it leaves the machine, we expect no rewrite of unpushed history and no text removed from this repository after a push for a consumer name, a home path, a credential, a session id or attribution, because the same patterns CI applies after a push, and a private list of names CI cannot hold, now stop it before.
