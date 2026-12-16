@@ -21,3 +21,14 @@
 - **Enforce-via**: prose
 - **Verify-at**: plugins/core/src/lemmi_ai_kit/cli.py (the `usage` subcommand's help text)
 - **Scope**: durable
+
+### [2026-12-16] Only a dry run without `--force` names the managed files `scaffold --force` would overwrite: a forced dry run and a forced run print a count alone
+- **Context**: usage-folder-self-ignore (layer A2), review 2's Minor on `f59483ea`: the ledger's refusal advised `--force` for a project's own `.ai/usage/.gitignore` without saying that `--force` also overwrites the other managed files the project edited, although this slug's first lesson, written in the same close, said to say so; fixed in `22a84c9e`
+- **Finding**: on a scratch project with three managed files edited (a template, the stacked-PR guide, `.ai/usage/.gitignore`) and the hand-off template edited, `scaffold --dry-run` listed the three by name under "skipped 3 locally modified managed file(s) (use --force to overwrite)", while `scaffold --force --dry-run` and `scaffold --force` printed only `overwritten: 3`: `_cmd_scaffold` prints the managed-file list only for the `skipped-exists` action. `--force` kept the hand-off template and reported it in its own block. So adding `--dry-run` to the destructive run, the obvious preview, names no file. The miss cost one review finding, one fix commit, a third Core restamp and a full gate run
+- **Impact**: wherever a message, doc or skill advises `--force`, say in the same clause that it also overwrites the other edited managed files, and name a run with only `--dry-run` as the preview that lists them; a forced dry run that listed what it would overwrite would remove the trap (a `cli.py` change and its test, work for a layer whose file set holds `cli.py`)
+- **Category**: pitfall
+- **Entity**: LAK-C001, LAK-C012
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: test
+- **Verify-at**: plugins/core/src/lemmi_ai_kit/cli.py `_cmd_scaffold`
+- **Scope**: durable
