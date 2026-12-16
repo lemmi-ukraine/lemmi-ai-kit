@@ -724,16 +724,16 @@ So this standard decides which commit may carry a release number, not what reach
 
 The candidate is one commit of `main`, named by its full id. Each row below is an exit criterion
 with no threshold, not waivable, resting on evidence recorded for that commit (binding
-`recorded`), and added in `1.4.0`.
+`recorded`), and added in the first release whose tagged commit holds this section.
 
 | Criterion | Passes when | Run tier | Evidence |
 |---|---|---|---|
 | RS-1: CI passed on the candidate | the push run of the CI workflow on `main` for this commit concluded `success` at its first attempt; a failed attempt counts as a failure even when a rerun passes. That run holds every gate, `publish-check` included | `ci` | the run, by commit id |
 | RS-2: the version follows the tag | `project.version` in `pyproject.toml` at the candidate equals the tag, with nothing added. CI's tests hold every pack's manifests to that number | none | `pyproject.toml` at the candidate |
-| RS-3: the RELEASE entry comes first | `CHANGELOG.md` at the candidate holds a heading that starts ``### RELEASE: `<tag>` ``, so the entry is written before the tag exists | none | `CHANGELOG.md` at the candidate |
-| RS-4: the drawn flows still match | the pull request that brought the RELEASE entry names each skill whose commits the `git log` command above prints with the candidate checked out, and says its flow was re-read and holds, or says the command printed nothing | none | that pull request's description |
+| RS-3: the RELEASE entry comes first | `CHANGELOG.md` at the candidate holds a heading that starts ``### RELEASE: `<tag>` ``, under the date the tag will be made, so the entry is written before the tag exists; when its pull request's merge slips to a later day, move the entry under that day before the merge | none | `CHANGELOG.md` at the candidate |
+| RS-4: the drawn flows still match | the pull request that brought the RELEASE entry names each skill whose commits the `git log` command of [Versioning and releasing](#versioning-and-releasing) prints, as that command stands at the candidate and with the candidate checked out, and says its flow was re-read and holds, or says the command printed nothing | none | that pull request's description |
 
-Before you tag, check the first three. The chain stops at the first that does not hold, and it
+Before you tag, check the first three, RS-3's date by eye. The chain stops at the first that does not hold, and it
 passes only when its last line reads `success 1` (the conclusion, then the attempt):
 
 ```bash
@@ -769,14 +769,15 @@ What `release-readiness` reads from a project's profile, kept here so nobody ret
 - **Candidate identity:** the full commit id, since the release is the source itself
 - **Environment:** the job and the runner image the CI run names
 - **Repositories:** `lemmi-ai-kit`; the base is the previous version tag, the one `git describe`
-  prints in the command above; releases land on `main`
+  prints in the command of [Versioning and releasing](#versioning-and-releasing), as it stands at
+  the candidate; releases land on `main`
 - **Cut-off:** the candidate's own commit, so no change in the range is late
 - **Tiers:** `ci`, the push runs of the CI workflow on `main`
 - **Items, defects and waivers:** none is kept in a tracker; the merged pull requests are the
   changes
 - **Roles:** the release owner decides
-- **Safety net:** no element applies, because nothing is deployed: a bad change is reverted on
-  `main`
+- **Safety net:** no element applies: a merge reaches adopters at their next update, and the way
+  back is a revert on `main`
 - **None of these is kept, so the skill need not ask:** a link convention, an area map (areas are
   read by path), an interface inventory, an internal summary, signal thresholds, verification
   traces, no-test labels
