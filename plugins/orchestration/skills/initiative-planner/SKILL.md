@@ -37,9 +37,9 @@ requirements/design (`spec-driven-dev`), or for the branch table alone (`stacked
 | Runs | **once, before any work** | **inside one session**, every time |
 | Horizon | the whole initiative | this session's task |
 | Output | **durable artifacts that outlive the session** | briefs, verifications, a synthesis |
-| Owns | charter → sessions → concurrency → gates → operator critical path | decompose · route to workers · verify · merge |
+| Owns | charter → slices → concurrency → gates → operator critical path | decompose · route to workers · verify · merge |
 
-The distinction is **not scale**. `orchestrate` already dispatches across sessions. The test is
+The distinction is **not scale**. `orchestrate` already dispatches across slices. The test is
 whether the artifact survives the session that wrote it.
 
 ## Why this exists — measured, do not soften
