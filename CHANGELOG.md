@@ -59,7 +59,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
   refuse a stat now makes it refuse a listing too, as a real folder without search permission does.
 - **Why:** the kit's hooks run under any Python from 3.11 up that uv finds, while CI ran the suite on 3.11 only. The JSON
   parser's limit moved: about 1,000 levels on 3.11, 10,000 on 3.12 and 3.13, and from 3.14 the stack it has used (measured on
-  3.15.2 in macOS's 16 MB main thread: the first level it refuses is 130,747), so on newer Pythons the guards' texts parsed and the
+  3.15.2 in macOS's 16 MB main thread: it refuses from about 130,750 levels), so on newer Pythons the guards' texts parsed and the
   readers' handlers for the refusal went unguarded. From 3.14 `Path.is_symlink` answers False where the stat is refused, so
   the helper's refusal never reached the walk and the folder read as unchanged.
 - **Files:** `tests/test_cite_check.py`, `tests/test_gate_shell_prefix.py`, `tests/test_nudge_learnings_drain.py`,
