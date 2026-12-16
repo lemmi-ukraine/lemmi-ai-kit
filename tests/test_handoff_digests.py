@@ -1292,6 +1292,8 @@ _FOLDER = ".ai/handoffs"
 _OLDER = f"{_FOLDER}/2026-12-09-{_SLUG}.md"
 _TASK_LINE = 4  # the label, the title and a blank line come first
 _NEWER = "newer hand-off of task 'plant-task': "
+# The same note in a run with no changed digest.
+_LATER = "later hand-off of task 'plant-task': "
 _SAME_DAY = (
     "hand-off of task 'plant-task' from the same day, its name does not say which is "
     "newer: "
@@ -1456,9 +1458,9 @@ def test_a_changed_digest_with_no_newer_note_says_so_and_what_it_read(
 def test_the_pointer_changes_neither_the_exit_nor_the_verdict(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """digest-check-names-newer-handoff#TC-04: with a newer note present, an unchanged
-    document prints no pointer and passes; a changed one keeps the verdict and the summary it
-    always had."""
+    """digest-check-names-newer-handoff#TC-04, as handoff-successor-claim#AC-01 changed it:
+    with a newer note present, an unchanged document names it as a later note and passes all
+    the same; a changed one keeps the verdict and the summary it always had."""
     newer = f"{_FOLDER}/2026-12-10-{_SLUG}.md"
     root = _task_project(
         tmp_path, _OLDER, _v3_note("2026-12-09", _digest_of_a()), (newer,)
@@ -1467,7 +1469,7 @@ def test_the_pointer_changes_neither_the_exit_nor_the_verdict(
     code, lines = _check_note(capsys, root, _OLDER)
 
     assert code == 0, lines
-    assert _pointers(lines, _OLDER) == [], lines
+    assert _pointers(lines, _OLDER) == [f"{_LATER}{newer}"], lines
     assert _summary(lines) == _summary_line("1 line(s): 1 unchanged, 0 changed, 0")
     assert lines[-1] == "LINT PASSED (0 finding(s))"
 
@@ -1500,22 +1502,24 @@ def _summary_line(counts: str) -> str:
         ),
     ],
 )
-def test_a_run_with_no_changed_digest_names_no_other_note(
+def test_a_run_with_no_changed_digest_names_the_later_note_and_keeps_its_verdict(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     anchors: tuple[str, ...],
     verdict: str,
 ) -> None:
-    """digest-check-names-newer-handoff#TC-07: AC-05's other half. With a newer note present,
-    a run whose only digest cannot be measured (its document is gone), or that records none,
-    prints no pointer and keeps the verdict and exit it always had."""
+    """digest-check-names-newer-handoff#TC-07, as handoff-successor-claim#AC-01 changed it:
+    with a newer note present, a run whose only digest cannot be measured (its document is
+    gone), or that records none, names it as a later note and keeps the verdict and exit it
+    always had."""
     newer = f"{_FOLDER}/2026-12-10-{_SLUG}.md"
     root = _task_project(tmp_path, _OLDER, _v3_note("2026-12-09", *anchors), (newer,))
 
     code, lines = _check_note(capsys, root, _OLDER)
 
     assert code == 2, lines
-    assert not any("hand-off of task" in line for line in lines), lines
+    assert f"{_OLDER}:{_TASK_LINE}: {_LATER}{newer}" in lines, lines
+    assert len([line for line in lines if newer in line]) == 1, lines
     assert not any("could not look" in line for line in lines), lines
     _no_usage_error(lines)
     assert lines[-1] == verdict
