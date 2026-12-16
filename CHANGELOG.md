@@ -50,7 +50,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
   7 of one project's 12 had never been edited while its AGENTS.md took 15 commits.
 - **Files:** `plugins/core/skills/learning-consolidator/SKILL.md`, `references/consolidation-actions.md`,
   `references/cross-reference-targets.md`; `plugins/core/skills/consolidation-critic/SKILL.md`; `docs/syncing-from-upstream.md`;
-  `docs/upstream-sync.toml`
+  `docs/upstream-sync.toml`; Core's two `plugin.json` stamps
 - **Affected workflows:** learning-consolidator's PROMOTE_TO_SKILL, its PROMOTE_TO_RULE cross-reference step and its Phase 6 verification;
   consolidation-critic's description, which decides when it is loaded
 
