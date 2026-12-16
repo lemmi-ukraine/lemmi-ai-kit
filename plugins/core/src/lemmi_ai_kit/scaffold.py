@@ -29,9 +29,10 @@ the plugin cache. This module places only the files a project owns and edits:
   explicitly.
 
 No mode writes through a link or outside the project. A path a run would write that is a
-symbolic link, a hard link, or resolves outside the project through a parent folder that is
-a link is left alone and reported as `skipped-link` with its reason (`LinkReason`); a parent
-link that stays inside the project is followed. A path the run would not write is not
+symbolic link, a hard link, under a link that loops, or resolves outside the project through
+a parent folder that is a link is left alone and reported as `skipped-link` with its reason
+(`LinkReason`); a parent link that stays inside the project is followed, however its target
+spells the project folder. A path the run would not write is not
 checked, so a link the run leaves alone changes nothing in its report. Every write replaces
 its file from a temporary file beside it.
 
@@ -82,9 +83,10 @@ Action = Literal[
 Kind = Literal["managed", "adaptable", "seed"]
 
 # Why a write was not made (`skipped-link`): the path written is a symbolic link (a dangling
-# one, or a Windows junction, included), or it resolves outside the project through a parent
-# folder that is a link, or the file there has a second name, a hard link.
-LinkReason = Literal["symbolic link", "hard link", "outside the project"]
+# one, or a Windows junction, included), or a parent folder is a link that loops, or the path
+# resolves outside the project through a parent folder that is a link, or the file there has
+# a second name, a hard link.
+LinkReason = Literal["symbolic link", "hard link", "outside the project", "link loop"]
 
 # What a kept AGENTS.md or CLAUDE.md can lack of what kit-setup works on. Only a lack is
 # named: a file that holds one of the kit's sections, or imports AGENTS.md, has no
@@ -448,21 +450,42 @@ def _link_reason(target: Path, relative: str) -> LinkReason | None:
 
     Asked only of a path a run would write, so a link the run leaves alone changes nothing
     in its report. In this order: the path is a link itself, dangling or not, so a
-    write would land wherever it points; the path resolves outside the project, through a
-    parent folder that is a link (one that stays inside is followed); a file there has a
-    second name, and neither name is the real one. `workspace.guard` resolves links and
-    junctions and checks containment lexically and after resolving.
+    write would land wherever it points; a parent folder is a link that loops, so the path
+    cannot be resolved; the path resolves outside the project, through a parent folder that
+    is a link (one that stays inside is followed); a file there has a second name, and
+    neither name is the real one. `workspace.guard` resolves links and junctions and checks
+    containment lexically and after resolving; a path it turns away is still inside when
+    the disk says so (`_inside`).
     """
     path = target / relative
     if workspace.is_link(path):
         return "symbolic link"
-    if workspace.guard(target, relative).path is None:
+    try:
+        os.stat(path.parent)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            return "link loop"
+    if workspace.guard(target, relative).path is None and not _inside(path, target):
         return "outside the project"
     try:
         names = os.lstat(path).st_nlink
     except (FileNotFoundError, NotADirectoryError):
         return None
     return "hard link" if names > 1 else None
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """Whether `path`, links resolved, lies in the folder `root`, judged by the disk and not
+    by the spelling: a folder that is `root` under another name, such as other letter case
+    on a disk that ignores it, is `root`."""
+    root_stat = os.stat(root)
+    for folder in Path(os.path.realpath(path)).parents:
+        try:
+            if os.path.samestat(os.stat(folder), root_stat):
+                return True
+        except OSError:  # a folder the run has not made yet
+            continue
+    return False
 
 
 def _write(target: Path, item: PlannedFile, action: Action) -> None:
@@ -473,8 +496,10 @@ def _write(target: Path, item: PlannedFile, action: Action) -> None:
     already at that name, a link included, is written through; it then replaces the
     destination, so a write that fails leaves the old bytes and no half-written file. An
     existing destination the user may not write still stops the run with `PermissionError`,
-    as an in-place write did, and an overwritten file keeps its permission bits. On an
-    `OSError` the temporary file is removed and the error raised again.
+    as an in-place write did, and an overwritten file keeps its permission bits. A folder
+    that refuses the temporary file stops the run with an error that names the destination.
+    On any error after the temporary file was made, a Ctrl-C included, it is removed and the
+    error raised again; nothing this run did not make is removed.
     """
     relative = _written_relative(item, action)
     if relative is None:
@@ -490,18 +515,22 @@ def _write(target: Path, item: PlannedFile, action: Action) -> None:
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     if sys.platform == "win32":
         flags |= os.O_BINARY  # else the C runtime writes each LF as CRLF
-    created = False
     try:
         handle = os.open(temporary, flags, 0o666)
-        created = True
+    except FileExistsError:
+        raise  # what sits at the temporary file's name is what the user must look at
+    except OSError as error:
+        # Nothing was created: name the file being written, not a name that never existed.
+        raise type(error)(error.errno, error.strerror, str(dest)) from error
+    try:
         with os.fdopen(handle, "wb") as stream:
             stream.write(item.content)
         if mode is not None:
             os.chmod(temporary, mode)
         os.replace(temporary, dest)
-    except OSError:
-        if created:
-            temporary.unlink(missing_ok=True)
+    except BaseException:
+        # A Ctrl-C too: the name holds the process id, so no later run would remove the file.
+        temporary.unlink(missing_ok=True)
         raise
 
 

@@ -51,6 +51,7 @@ EDIT = b"\n## Our own section\n"
 SYMBOLIC: scaffold.LinkReason = "symbolic link"
 HARD: scaffold.LinkReason = "hard link"
 OUTSIDE: scaffold.LinkReason = "outside the project"
+LOOP: scaffold.LinkReason = "link loop"
 
 # The pattern `tests/test_cli.py` reads an absolute path with: a drive letter or a leading
 # slash that does not continue a word or a relative path.
@@ -327,6 +328,62 @@ def test_the_skipped_link_block_is_ascii_and_prints_no_absolute_path(
         assert not _ABSOLUTE_PATH_RE.search(line), line
 
 
+def test_a_skipped_file_is_in_no_count(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """scaffold-link-safe-writes#TC-21. The counts line counts only what the run wrote or left
+    unchanged: with every .ai/ file skipped, it counts the files outside .ai/ and nothing more."""
+    root, _outside = _ai_linked_outside(tmp_path)
+    elsewhere = [
+        item
+        for item in scaffold.plan(load_manifest())
+        if not item.relative.startswith(".ai/")
+    ]
+    expected = (
+        sum(1 for item in elsewhere if item.kind != "seed"),
+        sum(1 for item in elsewhere if item.kind == "seed"),
+        0,
+        0,
+    )
+
+    code, out = _run(root, capsys)
+
+    assert code == 0
+    counts = _COUNTS_RE.search(out)
+    assert counts is not None, out
+    assert tuple(int(number) for number in counts.groups()) == expected, out
+    assert len(_skipped_links(out) or []) == len(_planned_ai()), out
+
+
+# --- a parent link that loops -----------------------------------------------------------------
+
+
+def test_a_parent_link_that_loops_is_named_as_a_loop(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """scaffold-link-safe-writes#TC-23. `.ai/templates` links to itself: each file under it is
+    listed as under a link that loops, not as outside the project, and every other file is written."""
+    (tmp_path / ".ai").mkdir()
+    _symlink("templates", tmp_path / TEMPLATES, folder=True)
+    assert os.path.islink(tmp_path / TEMPLATES)
+    with pytest.raises(OSError):
+        os.stat(tmp_path / TEMPLATES)
+    looped = [
+        relative for relative in _planned() if relative.startswith(f"{TEMPLATES}/")
+    ]
+    assert looped, "the plan holds no file under .ai/templates/"
+
+    code, out = _run(tmp_path, capsys)
+
+    assert code == 0
+    assert _skipped_links(out) == [_item(relative, LOOP) for relative in looped], out
+    assert os.path.islink(tmp_path / TEMPLATES)
+    others = [relative for relative in _planned() if relative not in looped]
+    assert [
+        relative for relative in others if not (tmp_path / relative).is_file()
+    ] == []
+
+
 # --- `.ai` linked inside the project, the control ---------------------------------------------
 
 
@@ -343,6 +400,44 @@ def test_an_ai_folder_linked_inside_the_project_is_followed(tmp_path: Path) -> N
         relative
         for relative in planned
         if (tmp_path / "config" / "ai" / relative.removeprefix(".ai/")).is_file()
+    ]
+    assert placed == planned
+    assert [r.relative for r in report.results if r.action == "skipped-link"] == []
+
+
+def _ignores_letter_case(folder: Path) -> bool:
+    """Whether the disk under `folder` takes two spellings that differ only in letter case
+    for one name, as macOS and Windows disks do by default."""
+    probe = folder / "Case-Probe"
+    probe.touch()
+    try:
+        return (folder / "cASE-pROBE").exists()
+    finally:
+        probe.unlink()
+
+
+def test_an_ai_folder_linked_inside_by_other_letter_case_is_followed(
+    tmp_path: Path,
+) -> None:
+    """scaffold-link-safe-writes#TC-24. On a disk that ignores letter case, `.ai` linked by an
+    absolute path that spells the project folder in other letters still lands inside it."""
+    if not _ignores_letter_case(tmp_path):
+        pytest.skip("this disk tells letter case apart, so the layout cannot be made")
+    root = tmp_path / "Project"
+    (root / "config" / "ai").mkdir(parents=True)
+    spelled = tmp_path / "pROJECT" / "config" / "ai"
+    assert spelled.name == "ai" and spelled.parent.parent.name != root.name
+    assert os.path.samefile(spelled, root / "config" / "ai")
+    _symlink(spelled, root / ".ai", folder=True)
+    assert os.path.islink(root / ".ai")
+
+    report = scaffold.scaffold(root, load_manifest())
+
+    planned = _planned_ai()
+    placed = [
+        relative
+        for relative in planned
+        if (root / "config" / "ai" / relative.removeprefix(".ai/")).is_file()
     ]
     assert placed == planned
     assert [r.relative for r in report.results if r.action == "skipped-link"] == []
@@ -484,15 +579,14 @@ def test_a_folder_that_refuses_new_files_stops_the_write_and_keeps_the_old_bytes
     try:
         with pytest.raises(PermissionError) as raised:
             scaffold.scaffold(tmp_path, load_manifest(), force=True)
-        failed = Path(str(raised.value.filename))
-        assert failed.parent == folder
-        assert Path(DESIGN).name in failed.name
+        assert Path(str(raised.value.filename)) == tmp_path / DESIGN
         assert (tmp_path / DESIGN).read_bytes() == edited
         assert _temporary_files(folder) == []
 
-        code, _out = _run(tmp_path, capsys, "--force")
+        code, out = _run(tmp_path, capsys, "--force")
 
         assert code != 0
+        assert Path(DESIGN).name in out and TEMPORARY_SUFFIX not in out, out
         assert (tmp_path / DESIGN).read_bytes() == edited
     finally:
         folder.chmod(0o755)
@@ -556,6 +650,37 @@ def test_a_failed_replace_leaves_the_old_bytes_and_no_temporary_file(
     assert _temporary_files(tmp_path) == []
 
 
+def test_an_interrupted_write_leaves_the_old_bytes_and_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """scaffold-link-safe-writes#TC-22. A Ctrl-C between the temporary file and the replace
+    removes the temporary file too: its name holds the process id, so no later run would."""
+    edited = _edited_template(tmp_path)
+    seen: list[Path] = []
+    chmod = os.chmod
+
+    def interrupt(path: str | os.PathLike[str], mode: int) -> None:
+        # Replaces a function to prove a guard bites (AGENTS.md, Testing model): no
+        # deterministic setup delivers a Ctrl-C at this point of a real run. Any other
+        # chmod goes through.
+        if not str(path).endswith(TEMPORARY_SUFFIX):
+            chmod(path, mode)
+            return
+        assert Path(path).is_file(), path
+        seen.append(Path(path))
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(os, "chmod", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        scaffold.scaffold(tmp_path, load_manifest(), force=True)
+    monkeypatch.undo()
+
+    assert len(seen) == 1 and seen[0].parent == tmp_path / TEMPLATES
+    assert not os.path.lexists(seen[0])
+    assert (tmp_path / DESIGN).read_bytes() == edited
+    assert _temporary_files(tmp_path) == []
+
+
 def test_a_link_at_the_temporary_files_name_is_not_written_through(
     tmp_path: Path,
 ) -> None:
@@ -569,9 +694,10 @@ def test_a_link_at_the_temporary_files_name_is_not_written_through(
     _symlink(outside, planted)
     assert os.path.islink(planted)
 
-    with pytest.raises(FileExistsError):
+    with pytest.raises(FileExistsError) as raised:
         scaffold.scaffold(tmp_path, load_manifest(), force=True)
 
+    assert Path(str(raised.value.filename)) == planted
     assert outside.read_bytes() == OUTSIDE_BYTES
     assert os.path.islink(planted)
     assert (tmp_path / DESIGN).read_bytes() == edited

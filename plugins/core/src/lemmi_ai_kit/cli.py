@@ -1771,6 +1771,7 @@ LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
     "symbolic link": "is a symbolic link",
     "hard link": "is a hard link",
     "outside the project": "resolves outside the project",
+    "link loop": "is under a link that loops",
 }
 
 
