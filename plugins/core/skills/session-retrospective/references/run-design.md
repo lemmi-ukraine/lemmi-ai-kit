@@ -56,7 +56,10 @@ after about 10.2M tokens.
   history into its own file (`memory_routing_join.py` counts such a record once), so per-session
   counts summed over sessions count a copied response twice: de-duplicate `message.id` across every
   file in the window, or before summing run a count-only pass of the ids found in two sessions'
-  files over a window that holds a resumed or forked session.
+  files over a window that holds a resumed or forked session. Since its 2026-12-16 build the
+  extractor's `kitUsage`, and so each usage-ledger record it writes, skips every record a fork copied
+  (it carries `forkedFrom`): take nothing off those figures for such a record, or it is taken off
+  twice. A record an older build wrote still holds the copies.
 - **Count tool calls from `tool_use` blocks in assistant message records, deduplicated by id,** never
   by searching every record's text: `api-request-blob` records repeat earlier tool calls. Do not
   attribute work to a skill by `attributionSkill`; derive the skill's span from its load to the next

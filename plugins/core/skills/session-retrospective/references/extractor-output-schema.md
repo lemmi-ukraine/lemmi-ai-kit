@@ -538,7 +538,7 @@ to **Size limit** below describe them.
 |---|---|
 | `registry` | `"read"`, or `"not read"` when `manifest.toml` could not be read; then `registryReason` is a fixed phrase and the id-keyed keys are absent (the by-name counts remain, as `skillsByName` and `commandsByName`) |
 | `ccVersions` | the sorted distinct `version` strings of the session's records that fit the ledger's version shape (1 to 64 letters, digits and `.+_-`, the first a letter or a digit); each other one is left out and counted under `notCounted.unknownShapes` |
-| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, or a name is no key (below) and counts under `_other` |
+| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, a name is no key (below) and counts under `_other`, or a call is in a record a fork copied (**Forked sessions**, below) |
 | `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file; `seconds` run from the load's own timestamp (with none, from the first stamped record after it) to the latest record in the span. A slash command is a load when the registry maps its name, or unless the next user, assistant or system record begins with a built-in's local output: a built-in that printed local output (`/context`, `/model`) is not one and does not end a span, and a command at the end of the file, or followed by an assistant record or an operator prompt, is a load |
 | `exposure` | the sorted `LAK-Snnn` ids the session's `skill_listing` attachments named |
 | `commands` | `{ "LAK-Cnnn": use leaf }`: support-CLI runs by subcommand id. The leaf of `lint` also holds `"targets": { target: use leaf }`, the target being the first word after `lint`'s options and the values of those that take one (`learnings`, `changelog`, `hypotheses`, `handoffs` or any other, as typed); a run with no word left, such as `lint --help`, has no target |
@@ -605,6 +605,23 @@ pattern of `WORKFLOW_KINDS`, a fixed list in the extractor, found in the name in
 `unclassified`. **The kinds are a heuristic over run names**, not a label the run carries. A resume
 (`resumeFromRunId` set) and a `runId` already counted in the session are not counted again.
 
+**Forked sessions.** A fork starts its own transcript with copies of the records of the session it
+was forked from, each with a new `uuid` and a `forkedFrom` key that names the source session and
+record. The source session counts those responses, calls and loads, and a sum over sessions (the
+usage table's) would count them twice, so the pass skips every user and assistant record that
+carries `forkedFrom` with any value but null: it adds no tool, load, span, command, token figure
+or load version, and it neither ends nor times a span. It is skipped whether or not the source's
+transcript is still on disk, so a fork's figures never depend on which other transcripts are
+left: what the fork copied counts in the source's record, or nowhere when the source was never
+recorded. A fork's `kitUsage` therefore holds only what it did after the fork, and a task closed
+in a fork shows the skills loaded before the fork only through the source session's record. An
+attachment is still read, so a copied skill listing still gives the fork its `exposure`, and each
+record's `version` still counts in `ccVersions`. A copy that lacks the marker is counted again. The
+rule came on 2026-12-16 within schema 11, so an aggregate written earlier counts a fork's copies
+in the fork as well. The rule is this pass's alone: the session's other keys (`counts`,
+`toolsUsed`, `errorsByCategory`, `skillInvocations` and the rest) still read the copies, so a sum
+of them over sessions counts what a fork copied twice.
+
 **Tokens.** Claude Code writes one API response as several assistant records (a thinking, a text
 and a tool-call record, say) that share its `message.id` and repeat its `message.usage`, so a sum
 over records counts a response several times. The pass counts each response once per session,
@@ -612,9 +629,9 @@ under the thread of the first record of its `message.id` in the pass's reading o
 transcript, then each sub-agent, then each Workflow agent); a later record of the same id adds
 nothing, so a sub-agent that replays its parent's responses adds nothing. An assistant record with
 neither a `message.id` nor a `message.usage` key (a `message` that is not an object has neither)
-is no response and adds nothing. A response counts 1 in `responses` and gives seven token buckets
-that never overlap and add up to its four API quantities, so a sum over the buckets counts each
-token once:
+is no response and adds nothing, and nor does a record a fork copied (**Forked sessions**, above).
+A response counts 1 in `responses` and gives seven token buckets that never overlap and add up to
+its four API quantities, so a sum over the buckets counts each token once:
 
 - `input`: `input_tokens`;
 - `cacheWrite5m` and `cacheWrite1h`: `cache_creation.ephemeral_5m_input_tokens` and
