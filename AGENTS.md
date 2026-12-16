@@ -3,7 +3,7 @@
 ## Commands
 
 Run from the repository root. Every command below except `uv sync --dev` is a CI gate:
-CI runs each as its own step, in this order, and every one must be green.
+CI runs each as its own step, in this order, and all must be green.
 `.github/workflows/ci.yaml` is the authority on which gates exist and what each runs,
 so none is counted here, and `tests/test_ci_gates_documented.py` fails if one goes missing.
 
@@ -13,24 +13,24 @@ uv run ruff check .
 uv run ruff format --check .
 uv run basedpyright
 
-# ALWAYS pass --basetemp, your own folder outside any repository. Bare `pytest`
-# and `ruff format --check .` trip on an unreadable .pytest-tmp/: ruff exits 2
-# printing "already formatted", a false pass. Say which invocation you ran. CI
-# runs bare `uv run pytest`.
-uv run pytest -q --basetemp /tmp/kit-pt && rm -rf /tmp/kit-pt
+# ALWAYS pass --basetemp, your own folder outside any repository: write its real
+# path for <scratch>. Bare `pytest` and `ruff format --check .` trip on an
+# unreadable .pytest-tmp/: ruff exits 2 printing "already formatted", a false
+# pass. Say which invocation you ran. CI runs bare `uv run pytest`.
+uv run pytest -q --basetemp <scratch>/pt && rm -rf <scratch>/pt
 
-# The skill audit. Its 500-line SKILL.md cap can be crossed by an ordinary edit while
-# every gate above stays green.
+# The skill audit: an ordinary edit can cross its 500-line SKILL.md cap with every
+# gate above green.
 uv run python -B -m lemmi_ai_kit audit-skills --fail-on major
 
 # Before publishing or installing anything an adopter will consume, and as a CI gate.
 # -B is not optional: this package lives inside the plugin payload, so without it
-# the import writes .pyc into the tree being measured and the check blocks on
-# files it created itself. Exit 0 clean, 1 blocked, 2 could-not-measure — gate on
-# `!= 0`, because 2 means the answer is unknown, not good.
+# the import writes .pyc into the tree being measured and the check blocks on its
+# own files. Exit 0 clean, 1 blocked, 2 could-not-measure — gate on
+# `!= 0`: 2 means the answer is unknown, not good.
 # Run in a fresh clone of the tip, it is the push gate: it sees only what git holds.
 # Run in the real checkout, it is the install gate: an install copies the working
-# tree, so this run also sees untracked, ignored and modified files in the payload.
+# tree, so it also sees untracked, ignored and modified files in the payload.
 uv run python -B -m lemmi_ai_kit publish-check
 ```
 
