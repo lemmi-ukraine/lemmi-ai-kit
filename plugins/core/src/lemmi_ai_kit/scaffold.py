@@ -195,7 +195,8 @@ KIT_NEW_SUFFIX = ".kit-new"
 # `.<name>.<process id>` plus this suffix, so two runs never share one (`_write`).
 _TEMPORARY_SUFFIX = ".lemmi-tmp"
 
-# The local-only folders the skills call gitignored. Each gets ONE self-ignoring
+# The local-only folders the skills call gitignored, and `usage`, whose ledger records nothing
+# in a git project until git ignores it (`usage_ledger.check_ignore`). Each gets ONE self-ignoring
 # `.gitignore` -- a star, then an exception for the file itself -- so git ignores every
 # note in the folder but not the rule, and the rule travels with the folder. Where the
 # project's own ignore rules already cover the folder, git ignores the rule too, which
@@ -203,7 +204,7 @@ _TEMPORARY_SUFFIX = ".lemmi-tmp"
 # `assets/ai/`: a star in a payload folder would also ignore every other file put there
 # in the kit's own tree. No other ignore file is ever written; the project's root
 # `.gitignore` is not touched.
-_LOCAL_ONLY_FOLDERS: tuple[str, ...] = ("tmp", "handoffs", "retrospectives")
+_LOCAL_ONLY_FOLDERS: tuple[str, ...] = ("tmp", "handoffs", "retrospectives", "usage")
 _SELF_IGNORING = b"*\n!.gitignore\n"
 
 _CLAUDE_PLACEHOLDERS: dict[str, Literal["user", "auto", "internal"]] = {
