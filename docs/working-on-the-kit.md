@@ -29,7 +29,7 @@ support CLI is for, and what a version bump has to touch.
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
 | `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
 | `.vscode/` | editor settings and extension recommendations, shared rather than personal |
-| `.githooks/` | the optional, check-only `pre-commit` hook: a shell wrapper that runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report); a clone turns it on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
+| `.githooks/` | the two optional, check-only hooks, each a shell wrapper that runs a checker in `tests/`: `pre-commit` runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report), and `pre-push` runs `tests/check_pushed.py` (the added lines and messages of the pushed commits, read for text this public repository must never hold, with the hygiene tests' own patterns and a deny list that stays in the clone's git folder); a clone turns both on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
 
 Two things about that table are worth stating rather than leaving to be inferred.
 
@@ -196,12 +196,15 @@ the marked tests together before the text is approved or committed. A run of jus
 files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes
 on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds and the full
 suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
-took 10 seconds. The full run confirms rather than discovers:
+took 10 seconds. The full run confirms rather than discovers. Point `--basetemp` at a folder of
+your own outside every repository, with its path written out and short (a long one breaks the
+Windows path limit), and clear it in the same command as a green run; a red run keeps it to be read,
+and pytest empties it when the next run starts. A run beside another takes its own folder, and no
+`rm -rf` is given a shell variable (the `orchestrate` skill's `references/scratch-cleanup.md`,
+sections 3 and 5). Write the real path of your own scratch folder for `<scratch>`:
 
 ```sh
-T=$(mktemp -d)
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" -m whole_surface
-rm -rf "$T"
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp <scratch>/pt-marked -m whole_surface && rm -rf <scratch>/pt-marked
 ```
 
 Checks that ran none of them (per-edit scripts, or a test run picked by path) let a
