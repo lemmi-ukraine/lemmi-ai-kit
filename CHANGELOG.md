@@ -38,9 +38,9 @@ blocks.
 ### INFRA-MODIFIED: The adoption guide says how to stay on a numbered release
 - **What:** the guide's install section tells a Claude Code user how to pin the marketplace to a release tag,
   that changing the pin means removing the marketplace and installing again, and what that costs. The release
-  standard gains the rule a pin rests on: a published version tag never moves and is never deleted.
-  `tests/test_doc_references.py` accepts `@<tag>` after the repository's name in a documented
-  `marketplace add`, and still refuses a release number there.
+  standard gains the rule a pin rests on: a published version tag never moves, and is deleted only to take out
+  content that must not be public. `tests/test_doc_references.py` accepts `@<tag>` after the repository's name
+  in a documented `marketplace add`, and still refuses a release number there.
 - **Why:** no document said that a release can be installed, or what changing one takes away. `main` held 30
   different Core versions between 1.2.0 and 1.3.0.
 - **Files:** `docs/adoption-guide.md`, `docs/faq.md`, `docs/working-on-the-kit.md`, `README.md`,

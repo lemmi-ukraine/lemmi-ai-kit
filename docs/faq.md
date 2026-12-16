@@ -267,6 +267,8 @@ beside it as `handoff.md.kit-new`. There is no separate release
 channel either — the marketplaces serve this repository directly, so the published
 state of `main` is the release.
 On Claude Code you can [install a numbered release](adoption-guide.md#stay-on-a-numbered-release) instead.
+`claude plugin update` keeps such an install on its release and reports it as already at the latest
+version; to move to another release, change the pin.
 
 ## My `/lemmi-ai-kit:...` commands stopped working. What happened?
 
