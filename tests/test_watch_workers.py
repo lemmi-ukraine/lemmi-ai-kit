@@ -1,19 +1,22 @@
 """The stall watcher tells a coordinator, from file times, which delegated worker has stalled.
 
 `orchestrate/scripts/watch_workers.py` reads a TOML register that the coordinator wrote at dispatch
-(per worker: a checkpoint, a tree, an expected first-change interval, the dispatch time, the
-dispatching session) and prints one line per worker: ALIVE, LATE, STALLED, DONE or UNKNOWN. The
+(per worker: a checkpoint, a tree, the longest gap expected between two writes, the dispatch time,
+the dispatching session) and prints one line per worker: ALIVE, LATE, STALLED, DONE or UNKNOWN. The
 age it judges is the time since the newest modification among the worker's checkpoint and the files
 of its tree, floored at the dispatch time. Exit 0 means nothing stalled, 1 at least one STALLED, 2
 that it could not measure; 2 wins over 1, and a path it cannot read is UNKNOWN and never ALIVE.
-Spec: the `worker-stall-watcher` spec (cases TC-01 to TC-11, plus the additions marked below).
+Spec: the `worker-stall-watcher` spec (cases TC-01 to TC-11; the others are additions).
 
 Every behaviour case runs the real script in a subprocess, builds its register and files in
 `tmp_path`, and sets file ages with `os.utime` relative to the clock at the case: no fixed sleep,
 no fake clock, no `unittest.mock`. Ages sit at least 2 minutes clear of a boundary, so the seconds
 between writing the files and the run cannot move a case across one. The two checks that read the
 tree (the write check and the source scan) are each fired at a planted positive before they are
-believed. Not covered, by the test plan: an age exactly at the interval or at the factor times it.
+believed. Three cases need a process in a state no file can set (an older interpreter, an output that
+holds ASCII only, a path that goes away while the script walks): a driver sets that state, then runs
+the real script unchanged.
+Not covered, by the test plan: an age exactly at the interval or at the factor times it.
 """
 
 import ast
@@ -24,6 +27,7 @@ import stat
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -60,10 +64,10 @@ def _scratch_working_folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.chdir(tmp_path)
 
 
-def _run(*args: str) -> _Run:
+def _python(*args: str) -> _Run:
     assert _SCRIPT.is_file(), f"script not found: {_SCRIPT}"
     done = subprocess.run(
-        [sys.executable, "-B", "-I", str(_SCRIPT), *args],
+        [sys.executable, "-B", *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -71,6 +75,55 @@ def _run(*args: str) -> _Run:
         check=False,
     )
     return _Run(done.returncode, done.stdout, done.stderr)
+
+
+def _run(*args: str) -> _Run:
+    return _python("-I", str(_SCRIPT), *args)
+
+
+# Run as `python -c DRIVER script ...`: each sets one state of its own process, then runs the script.
+
+_AS_PYTHON_3 = """\
+import runpy, sys
+script, minor = sys.argv[1], int(sys.argv[2])
+sys.argv[:] = [script, *sys.argv[3:]]
+sys.version_info = (3, minor, 0, "final", 0)
+if minor < 11:
+    sys.modules["tomllib"] = None  # importing it fails, as it does in that Python
+runpy.run_path(script, run_name="__main__")
+"""
+
+_WITH_ASCII_OUTPUT = """\
+import runpy, sys
+sys.argv[:] = sys.argv[1:]
+sys.stdout.reconfigure(encoding="ascii", errors="strict")
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
+# Moves `victim` to `aside` the moment before the script lists the folder `watched` ("listing") or
+# reads the time of the directory entry `watched` ("stat"), both of which the interpreter announces.
+_VANISH = """\
+import os, runpy, sys
+script, moment, watched, victim, aside = sys.argv[1:6]
+sys.argv[:] = [script, *sys.argv[6:]]
+
+def vanish():
+    if not os.path.lexists(aside):
+        os.rename(victim, aside)
+
+def on_audit(event, args):
+    if moment == "listing" and event == "os.scandir" and args[0] == watched:
+        vanish()
+
+def on_call(frame, event, function):
+    if moment == "stat" and event == "c_call" and function.__name__ == "stat":
+        if getattr(function.__self__, "path", None) == watched:
+            vanish()
+
+sys.addaudithook(on_audit)
+sys.setprofile(on_call)
+runpy.run_path(script, run_name="__main__")
+"""
 
 
 # --- building a register and a worker's files ------------------------------------------------
@@ -179,6 +232,11 @@ def _age_minutes(line: str) -> float:
     return float(found.group(1))
 
 
+def _fields(line: str) -> dict[str, str]:
+    """The `key=value` fields of a worker's line, in their order (the first word of each value)."""
+    return dict(re.findall(r" ([a-z_]+)=(\S+)", line))
+
+
 def _expect(run: _Run, code: int) -> str:
     assert run.code == code, f"exit {run.code}; stdout {run.out!r}; stderr {run.err!r}"
     return run.out
@@ -241,6 +299,20 @@ def test_tc03a_a_stalled_line_names_its_newest_file_age_and_the_rule(
     assert _RULE_FILE.is_file(), _RULE_FILE
 
 
+@pytest.mark.parametrize(
+    ("age", "state", "code"), [(295, "LATE", 0), (305, "STALLED", 1)]
+)
+def test_tc03c_the_factor_is_three_when_none_is_given(
+    tmp_path: Path, age: float, state: str, code: int
+) -> None:
+    """An interval of 100 minutes puts 2.95 and 3.05 intervals 5 minutes clear of the boundary."""
+    worker = _worker(
+        tmp_path, "w1", tree_age=age, interval=100, dispatched_ago=age + 60
+    )
+    out = _expect(_watch(tmp_path, [worker]), code)
+    assert _state(out, "w1") == state
+
+
 # --- C-02: nothing written yet (AC-04) --------------------------------------------------------
 
 
@@ -261,9 +333,8 @@ def test_tc04a_a_worker_that_wrote_nothing_is_aged_from_its_dispatch(
 def test_tc04b_a_worker_that_wrote_nothing_since_its_dispatch_stalls(
     tmp_path: Path,
 ) -> None:
-    """The plan's input for this case (a tree file 20 minutes old, dispatched 40 minutes ago)
-    holds a file newer than the dispatch, which AC-04's own condition rules out and which reads
-    LATE: the file here is older than the dispatch, so the age is the dispatch's."""
+    """The tree file is older than the dispatch, so it is no change of this worker's and the age
+    is the dispatch's."""
     worker = _worker(tmp_path, "w1", tree_age=60, dispatched_ago=40)
     out = _expect(_watch(tmp_path, [worker]), 1)
     assert _state(out, "w1") == "STALLED"
@@ -298,6 +369,32 @@ def test_tc05b_when_every_worker_is_done_the_last_line_says_so(tmp_path: Path) -
     assert _state(out, "w1") == "DONE"
     assert _state(out, "w2") == "DONE"
     assert out.splitlines()[-1] == "all done"
+
+
+def _age(path: Path, minutes_ago: float) -> None:
+    moment = time.time() - minutes_ago * 60
+    os.utime(path, (moment, moment))
+
+
+def test_tc05c_a_done_file_of_an_earlier_round_is_unknown(tmp_path: Path) -> None:
+    """A relaunched worker keeps the done file's path: the file its predecessor left says nothing
+    about the worker that was dispatched after it."""
+    worker = _worker(tmp_path, "w1", tree_age=5, dispatched_ago=30)
+    done = _with_done_file(worker, tmp_path)
+    _age(done, 40)
+    out = _expect(_watch(tmp_path, [worker]), 2)
+    assert _state(out, "w1") == "UNKNOWN"
+    assert _fields(_line(out, "w1"))["path"] == str(done)
+    assert "all done" not in out
+
+
+def test_tc05d_a_done_file_written_after_the_dispatch_counts_however_old(
+    tmp_path: Path,
+) -> None:
+    worker = _worker(tmp_path, "w1", tree_age=230, dispatched_ago=240)
+    _age(_with_done_file(worker, tmp_path), 230)
+    out = _expect(_watch(tmp_path, [worker]), 0)
+    assert _state(out, "w1") == "DONE"
 
 
 # --- C-04: cannot measure (AC-06) -------------------------------------------------------------
@@ -435,6 +532,78 @@ def test_tc06h_a_checkpoint_that_is_a_folder_is_unknown(tmp_path: Path) -> None:
     assert str(folder) in _line(out, "w1")
 
 
+def _watch_while(
+    folder: Path, worker: dict[str, object], moment: str, watched: Path, victim: Path
+) -> _Run:
+    """The report of a run during which `victim` goes away at `moment`, seen by `_VANISH`."""
+    aside = folder / "gone"
+    register = _write_register(folder, [worker])
+    places = [str(watched), str(victim), str(aside)]
+    script = [str(_SCRIPT), moment, *places, "--register", str(register)]
+    run = _python("-I", "-c", _VANISH, *script)
+    assert aside.exists(), f"nothing went away during the run: {run}"
+    return run
+
+
+@pytest.mark.parametrize(
+    ("moment", "victim"),
+    [
+        pytest.param("stat", "work/temporary.txt", id="a-file"),
+        pytest.param("listing", "scratch", id="a-folder"),
+    ],
+)
+def test_tc06j_what_goes_away_during_the_walk_is_skipped(
+    tmp_path: Path, moment: str, victim: str
+) -> None:
+    """A busy worker deletes temporary files: one that was listed and is gone a moment later is not
+    unreadable, and the files that remain give the state."""
+    worker = _worker(tmp_path, "w1", tree_age=5, checkpoint_age=90)
+    tree = tmp_path / "w1" / "tree"
+    gone = tree / victim
+    _touch(gone if gone.suffix else gone / "temporary.txt", 1)
+    out = _expect(_watch_while(tmp_path, worker, moment, gone, gone), 0)
+    line = _line(out, "w1")
+    assert _state(out, "w1") == "ALIVE"
+    assert _fields(line)["newest"] == str(tree / "work" / "draft.txt")
+    assert _fields(line)["files"] == "1"
+
+
+@pytest.mark.parametrize(
+    ("moment", "watched"),
+    [
+        pytest.param("listing", "", id="before-it-is-listed"),
+        pytest.param("stat", "work/draft.txt", id="in-the-middle-of-the-walk"),
+    ],
+)
+@pytest.mark.skipif(os.name == "nt", reason="Windows does not rename an open folder")
+def test_tc06k_a_tree_that_goes_away_during_the_walk_is_unknown(
+    tmp_path: Path, moment: str, watched: str
+) -> None:
+    """With the tree gone, the 90-minute-old checkpoint alone would read as a stall."""
+    worker = _worker(tmp_path, "w1", tree_age=5, checkpoint_age=90)
+    tree = tmp_path / "w1" / "tree"
+    out = _expect(_watch_while(tmp_path, worker, moment, tree / watched, tree), 2)
+    assert _state(out, "w1") == "UNKNOWN"
+    assert _fields(_line(out, "w1"))["path"] == str(tree)
+
+
+@pytest.mark.parametrize("ahead", ["tree/work/draft.txt", "checkpoint.md"])
+def test_tc16_a_file_dated_in_the_future_is_unknown(tmp_path: Path, ahead: str) -> None:
+    """It would otherwise read ALIVE for as long as its date is ahead, whatever the worker does."""
+    worker = _worker(tmp_path, "w1", tree_age=32, checkpoint_age=90)
+    dated = _touch(tmp_path / "w1" / ahead, -3)
+    out = _expect(_watch(tmp_path, [worker]), 2)
+    assert _state(out, "w1") == "UNKNOWN"
+    assert _fields(_line(out, "w1"))["path"] == str(dated)
+
+
+def test_tc16b_a_file_dated_half_a_minute_ahead_is_a_change(tmp_path: Path) -> None:
+    """Two clocks that differ by seconds (a file on another machine's disk) are no fault."""
+    worker = _worker(tmp_path, "w1", tree_age=-0.5, checkpoint_age=90)
+    out = _expect(_watch(tmp_path, [worker]), 0)
+    assert _state(out, "w1") == "ALIVE"
+
+
 # --- C-05: invalid register (AC-07) -----------------------------------------------------------
 
 
@@ -547,6 +716,110 @@ def test_tc07c_a_register_of_the_wrong_shape_reads_nothing(
     assert "all done" not in out
 
 
+def _tree(worker: dict[str, object]) -> Path:
+    return Path(str(worker["tree"]))
+
+
+def _same(key: str) -> Callable[[dict[str, object], dict[str, object]], None]:
+    def share(one: dict[str, object], other: dict[str, object]) -> None:
+        other[key] = one[key]
+
+    return share
+
+
+def _tree_spelled_another_way(one: dict[str, object], other: dict[str, object]) -> None:
+    other["tree"] = os.path.join(_tree(one), "..", _tree(one).name)
+
+
+def _tree_inside(one: dict[str, object], other: dict[str, object]) -> None:
+    other["tree"] = str(_tree(one) / "work")
+
+
+def _tree_inside_through_a_link(
+    one: dict[str, object], other: dict[str, object]
+) -> None:
+    link = _tree(other).parent / "link"
+    link.symlink_to(_tree(one), target_is_directory=True)
+    other["tree"] = str(link / "work")
+
+
+def _checkpoint_inside(one: dict[str, object], other: dict[str, object]) -> None:
+    other["checkpoint"] = str(_tree(one) / "notes.md")
+
+
+def _one_done_file(one: dict[str, object], other: dict[str, object]) -> None:
+    one["done_file"] = other["done_file"] = str(_tree(one).parent / "done")
+
+
+_needs_links = pytest.mark.skipif(
+    os.name == "nt", reason="symbolic links need a privilege on Windows"
+)
+
+
+@pytest.mark.parametrize("swapped", [False, True], ids=["in-order", "swapped"])
+@pytest.mark.parametrize(
+    ("share", "key"),
+    [
+        pytest.param(_same("name"), "name", id="one-name"),
+        pytest.param(_same("checkpoint"), "checkpoint", id="one-checkpoint"),
+        pytest.param(_one_done_file, "done_file", id="one-done-file"),
+        pytest.param(_same("tree"), "tree", id="one-tree"),
+        pytest.param(_tree_spelled_another_way, "tree", id="one-tree-two-spellings"),
+        pytest.param(_tree_inside, "tree", id="a-tree-inside-a-tree"),
+        pytest.param(
+            _tree_inside_through_a_link,
+            "tree",
+            id="a-tree-inside-a-tree-through-a-link",
+            marks=_needs_links,
+        ),
+        pytest.param(
+            _checkpoint_inside, "checkpoint", id="a-checkpoint-in-another-workers-tree"
+        ),
+    ],
+)
+def test_tc07d_two_workers_that_share_a_name_or_a_place_are_refused(
+    tmp_path: Path,
+    share: Callable[[dict[str, object], dict[str, object]], None],
+    key: str,
+    swapped: bool,
+) -> None:
+    """One worker's writes would keep the other ALIVE after its death. The line names a worker and
+    the key, whichever of the two comes first in the register."""
+    one, other = _valid(tmp_path, "w1"), _valid(tmp_path, "w2")
+    share(one, other)
+    pair = [other, one] if swapped else [one, other]
+    out = _expect(_watch(tmp_path, pair), 2)
+    assert re.search(rf"\bworker w[12]: key {key}\b", out), out
+    assert len(set(out.splitlines())) == len(out.splitlines()), f"said twice: {out!r}"
+    assert _state_lines(out) == [], f"the register was read: {out!r}"
+
+
+def test_tc07e_neighbours_that_share_nothing_are_read(tmp_path: Path) -> None:
+    """The other half: a tree whose name only begins like another's, a checkpoint inside its own
+    worker's tree (it is one of that tree's files) and two checkpoints in one folder are all valid."""
+    one, other = _valid(tmp_path, "w1"), _valid(tmp_path, "w2")
+    one["checkpoint"] = str(_touch(_tree(one) / "notes.md", 4))
+    beside = _touch(tmp_path / "w1" / "tree-2" / "draft.txt", 5).parent
+    other["tree"] = str(beside)
+    other["checkpoint"] = str(tmp_path / "w1" / "other-notes.md")
+    out = _expect(_watch(tmp_path, [one, other]), 0)
+    assert (_state(out, "w1"), _state(out, "w2")) == ("ALIVE", "ALIVE")
+    assert _fields(_line(out, "w1"))["files"] == "2"
+
+
+def test_tc07f_every_fault_of_the_register_is_named_at_once(tmp_path: Path) -> None:
+    one = _without(_with(_valid(tmp_path, "w1"), intervall=10), "session")
+    other = _with(_valid(tmp_path, "w2"), interval_minutes=0, tree="tree")
+    out = _expect(_watch(tmp_path, [one, other]), 2)
+    for worker, key in [
+        ("w1", "intervall"),
+        ("w1", "session"),
+        ("w2", "interval_minutes"),
+        ("w2", "tree"),
+    ]:
+        assert re.search(rf"\bworker {worker}: .*\b{key}\b", out), (worker, key, out)
+
+
 def test_tc10_a_read_only_worker_is_alive_while_its_output_folder_changes(
     tmp_path: Path,
 ) -> None:
@@ -641,6 +914,38 @@ def test_tc08b_the_exit_is_one_when_only_a_worker_has_stalled(tmp_path: Path) ->
     assert _state(out, "w2") == "ALIVE"
 
 
+@pytest.mark.parametrize(
+    "shared", [False, True], ids=["errors-apart", "errors-in-the-same-pipe"]
+)
+@pytest.mark.parametrize(
+    "length", [1, 20_000], ids=["fails-at-the-end", "fails-at-a-line"]
+)
+def test_tc08c_a_report_nobody_can_read_exits_two(
+    tmp_path: Path, length: int, shared: bool
+) -> None:
+    """The reader of the output pipe is gone: a short report fails when the buffer is flushed at the
+    end, a long one at its line. Python's own exit would be 120, with a traceback."""
+    worker = _worker(tmp_path, "w1", tree_age=5, checkpoint_age=5)
+    worker["session"] = "s" * length
+    register = _write_register(tmp_path, [worker])
+    reader, writer = os.pipe()
+    os.close(reader)
+    try:
+        done = subprocess.run(
+            [sys.executable, "-B", "-I", str(_SCRIPT), "--register", str(register)],
+            stdout=writer,
+            stderr=writer if shared else subprocess.PIPE,
+            timeout=60,
+            check=False,
+        )
+    finally:
+        os.close(writer)
+    assert done.returncode == 2, done
+    if not shared:
+        (said,) = done.stderr.decode("utf-8").splitlines()
+        assert said.startswith("NOT MEASURED: "), said
+
+
 # --- the report is one line per worker, whatever the files are called --------------------------
 
 
@@ -653,6 +958,131 @@ def test_tc12_a_file_name_cannot_forge_a_report_line(tmp_path: Path) -> None:
     assert _state(out, "w1") == "STALLED"
     assert not [line for line in out.splitlines() if line.startswith("all done")]
     assert len(_state_lines(out)) == 1
+
+
+_FORGED = "x\nall done\u2028DONE w1"  # two kinds of line break
+
+
+@pytest.mark.parametrize(
+    ("key", "state"),
+    [
+        ("name", "ALIVE"),
+        ("session", "ALIVE"),
+        ("name", "DONE"),
+        ("session", "DONE"),
+        ("done_file", "DONE"),
+        ("name", "UNKNOWN"),
+        ("session", "UNKNOWN"),
+        ("tree", "UNKNOWN"),
+    ],
+)
+def test_tc12b_no_text_of_the_register_can_forge_a_report_line(
+    tmp_path: Path, key: str, state: str
+) -> None:
+    """The same for each text a line prints, in each form of the line: one line per worker and the
+    summary, beside a second worker that keeps 'all done' out of a true report."""
+    worker = _worker(tmp_path, "w1", tree_age=5, checkpoint_age=5)
+    if state == "DONE":
+        done = _with_done_file(worker, tmp_path)
+        if key == "done_file":
+            worker[key] = str(done.rename(done.with_name(_FORGED)))
+    if state == "UNKNOWN":
+        worker["tree"] = str(tmp_path / (_FORGED if key == "tree" else "no-such-tree"))
+    if key in ("name", "session"):
+        worker[key] = _FORGED
+    beside = _worker(tmp_path, "w2", tree_age=5, checkpoint_age=5)
+    out = _expect(_watch(tmp_path, [worker, beside]), 2 if state == "UNKNOWN" else 0)
+    lines = out.splitlines()
+    assert [line.split()[0] for line in lines] == [state, "ALIVE", "summary:"], out
+
+
+@pytest.mark.parametrize(
+    "where", ["name", "key", "top-level-key", "missing-path", "unparsable-path"]
+)
+def test_tc12c_an_invalid_register_cannot_forge_a_report_line(
+    tmp_path: Path, where: str
+) -> None:
+    worker = _worker(tmp_path, "w1", tree_age=5, checkpoint_age=5)
+    quoted = json.dumps(_FORGED)
+    if where == "name":
+        worker.update(name=_FORGED, interval_minutes=0)
+    if where == "key":
+        worker[quoted] = 1
+    register = _write_register(tmp_path, [worker])
+    if where == "top-level-key":
+        text = register.read_text(encoding="utf-8")
+        register.write_text(f"{quoted} = 1\n{text}", encoding="utf-8")
+    if where in ("missing-path", "unparsable-path"):
+        register = tmp_path / _FORGED
+    if where == "unparsable-path":
+        register.write_text("this is not toml", encoding="utf-8")
+    (line,) = _expect(_run("--register", str(register)), 2).splitlines()
+    assert line.startswith("NOT MEASURED: "), line
+
+
+def test_tc12d_a_name_the_output_cannot_encode_does_not_end_the_report(
+    tmp_path: Path,
+) -> None:
+    worker = _worker(tmp_path, "w1", tree_age=5, checkpoint_age=5)
+    worker["name"] = "w\u00f6rker-\u6f22"
+    beside = _worker(tmp_path, "w2", tree_age=32, checkpoint_age=90)
+    register = _write_register(tmp_path, [worker, beside])
+    script = [str(_SCRIPT), "--register", str(register)]
+    run = _python("-I", "-c", _WITH_ASCII_OUTPUT, *script)
+    out = _expect(run, 1)
+    assert _state(out, r"w\xf6rker-\u6f22") == "ALIVE"
+    assert _state(out, "w2") == "STALLED"
+
+
+def _in_state(folder: Path, name: str, state: str) -> dict[str, object]:
+    ages = {"ALIVE": 5, "LATE": 20, "STALLED": 60}
+    worker = _worker(folder, name, tree_age=ages.get(state, 5), checkpoint_age=90)
+    if state == "DONE":
+        _with_done_file(worker, folder)
+    if state == "UNKNOWN":
+        worker["tree"] = str(folder / "no-such-tree" / name)
+    return worker
+
+
+_AGED = ["age_min", "interval_min", "session", "files", "newest"]
+
+
+@pytest.mark.parametrize(
+    ("state", "code", "keys"),
+    [
+        ("ALIVE", 0, _AGED),
+        ("LATE", 0, _AGED),
+        ("STALLED", 1, [*_AGED[:-1], "rule", "newest"]),
+        ("DONE", 0, ["session", "done_file"]),
+        ("UNKNOWN", 2, ["session", "path", "reason"]),
+    ],
+)
+def test_tc14_each_state_prints_its_own_fields(
+    tmp_path: Path, state: str, code: int, keys: list[str]
+) -> None:
+    worker = _in_state(tmp_path, "w1", state)
+    out = _expect(_watch(tmp_path, [worker]), code)
+    fields = _fields(_line(out, "w1"))
+    assert _state(out, "w1") == state
+    assert list(fields) == keys
+    assert fields["session"] == "dispatcher-1"
+    assert fields.get("interval_min", "10") == "10"
+    assert fields.get("files", "1") == "1"
+
+
+def test_tc15_the_summary_counts_the_workers_of_each_state(tmp_path: Path) -> None:
+    wanted = {"ALIVE": 2, "LATE": 1, "STALLED": 3, "DONE": 4, "UNKNOWN": 5}
+    workers = [
+        _in_state(tmp_path, f"{state}-{number}", state)
+        for state, count in wanted.items()
+        for number in range(count)
+    ]
+    out = _expect(_watch(tmp_path, workers), 2)
+    assert Counter(line.split()[0] for line in _state_lines(out)) == wanted
+    (summary,) = [line for line in out.splitlines() if line.startswith("summary: ")]
+    counts = {state: int(n) for n, state in re.findall(r"(\d+) ([A-Z]+)\b", summary)}
+    assert counts == wanted
+    assert re.search(rf"\b{len(workers)} workers\b", summary), summary
 
 
 # --- the walk: what it reads and what it leaves alone (NFR-04) ---------------------------------
@@ -684,6 +1114,39 @@ def test_tc13_the_walk_skips_dependency_folders_and_symbolic_links(
     assert _state(out, "w1") == "STALLED"
     assert re.search(r"\bfiles=3\b", line), line
     assert str(tree / "a.txt") in line
+
+
+def test_tc13b_a_dependency_folder_is_skipped_at_any_depth(tmp_path: Path) -> None:
+    worker = _worker(tmp_path, "w1", tree_age=32, checkpoint_age=90)
+    _touch(tmp_path / "w1" / "tree" / "service" / ".venv" / "fresh.py", 1)
+    out = _expect(_watch(tmp_path, [worker]), 1)
+    assert _state(out, "w1") == "STALLED"
+
+
+@pytest.mark.parametrize("name", [".notes", "src", "docs", "build", "venv"])
+def test_tc13c_every_other_folder_is_read(tmp_path: Path, name: str) -> None:
+    """A worker that writes only there is at work: a skipped folder would be a false stall."""
+    worker = _worker(tmp_path, "w1", tree_age=60, checkpoint_age=90)
+    fresh = _touch(tmp_path / "w1" / "tree" / name / "fresh.txt", 5)
+    out = _expect(_watch(tmp_path, [worker]), 0)
+    assert _state(out, "w1") == "ALIVE"
+    assert _fields(_line(out, "w1"))["newest"] == str(fresh)
+
+
+@_needs_links
+@pytest.mark.parametrize("key", ["tree", "checkpoint"])
+def test_tc13d_a_register_path_that_is_a_link_is_followed(
+    tmp_path: Path, key: str
+) -> None:
+    """Links are skipped inside the tree; the two paths the coordinator wrote are what they name."""
+    ages = {"tree": (5, 90), "checkpoint": (90, 5)}[key]
+    worker = _worker(tmp_path, "w1", tree_age=ages[0], checkpoint_age=ages[1])
+    link = tmp_path / "link"
+    link.symlink_to(str(worker[key]), target_is_directory=key == "tree")
+    worker[key] = str(link)
+    out = _expect(_watch(tmp_path, [worker]), 0)
+    assert _state(out, "w1") == "ALIVE"
+    assert _fields(_line(out, "w1"))["newest"].startswith(str(link))
 
 
 # --- C-07: the script's own source (NFR-01, NFR-02) ------------------------------------------
@@ -747,29 +1210,8 @@ def _stdlib() -> frozenset[str]:
     return frozenset(sys.stdlib_module_names)
 
 
-def _unguarded_tomllib_imports(source: str) -> list[int]:
-    """Lines that import `tomllib` outside an `if` whose test reads `sys.version_info`."""
-    tree = ast.parse(source)
-    guarded: set[int] = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.If) and "version_info" in ast.unparse(node.test):
-            guarded.update(id(child) for child in ast.walk(node))
-    return [
-        node.lineno
-        for node in ast.walk(tree)
-        if id(node) not in guarded
-        and (
-            (
-                isinstance(node, ast.Import)
-                and any(a.name == "tomllib" for a in node.names)
-            )
-            or (isinstance(node, ast.ImportFrom) and node.module == "tomllib")
-        )
-    ]
-
-
 def test_the_source_checks_see_what_they_are_for() -> None:
-    """Known positives, then near-misses, for the two scans on the real script below."""
+    """Known positives, then a near-miss, for the scan of the real script below."""
     assert _source_faults("import yaml\n") == ["not standard library: yaml"]
     assert _source_faults("from yaml import safe_load\n") == [
         "not standard library: yaml"
@@ -789,10 +1231,6 @@ def test_the_source_checks_see_what_they_are_for() -> None:
         )
         == []
     )
-    assert _unguarded_tomllib_imports("import tomllib\n") == [1]
-    assert _unguarded_tomllib_imports("from tomllib import loads\n") == [1]
-    guarded = "import sys\nif sys.version_info >= (3, 11):\n    import tomllib\n"
-    assert _unguarded_tomllib_imports(guarded) == []
 
 
 def test_tc09_the_script_is_standard_library_and_controls_no_process() -> None:
@@ -801,9 +1239,21 @@ def test_tc09_the_script_is_standard_library_and_controls_no_process() -> None:
     assert _source_faults(source) == []
 
 
-def test_the_toml_reader_is_imported_only_after_a_version_check() -> None:
+@pytest.mark.parametrize(("minor", "code"), [(10, 2), (11, 0)])
+def test_the_toml_reader_is_imported_only_after_a_version_check(
+    tmp_path: Path, minor: int, code: int
+) -> None:
     """Addition (NFR-03): `tomllib` is new in Python 3.11, so an older Python must reach the
-    script's own message and exit 2 before the import fails."""
-    source = _SCRIPT.read_text(encoding="utf-8")
-    assert "tomllib" in source
-    assert _unguarded_tomllib_imports(source) == []
+    script's own message and exit 2 before the import fails with exit 1. The second case is the
+    driver's control: told 3.11, the same run measures."""
+    worker = _worker(tmp_path, "w1", tree_age=5, checkpoint_age=5)
+    register = _write_register(tmp_path, [worker])
+    script = [str(_SCRIPT), str(minor), "--register", str(register)]
+    run = _python("-I", "-c", _AS_PYTHON_3, *script)
+    out = _expect(run, code)
+    assert run.err == ""
+    if code == 2:
+        assert out.startswith("NOT MEASURED: "), out
+        assert "3.11" in out
+    else:
+        assert _state(out, "w1") == "ALIVE"

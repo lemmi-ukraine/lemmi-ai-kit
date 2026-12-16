@@ -20,35 +20,48 @@ Every key but `done_file` is required, a key not listed here is an error, and ev
     session = "dispatching-session"              # the one session that may act on a stall
     done_file = "/abs/path/to/done.txt"          # optional; when it exists the worker is DONE
 
+Two workers never share a name, a checkpoint or a done file, and no tree or checkpoint lies in another
+worker's tree (symbolic links resolved): one worker's writes would keep the other ALIVE after its
+death, or make it DONE.
+
 THE STATE of a worker comes from its newest change: the newest modification time among the
 checkpoint (when it exists) and every regular file under `tree` (folders named `.venv` or
 `node_modules`, and symbolic links, are skipped), never earlier than `dispatched_at`. Its age is the
 clock now minus that time:
 
-    DONE      the done file exists, whatever the age
+    DONE      the done file exists and is not older than `dispatched_at`, whatever the age
     ALIVE     age is at most the interval
     LATE      age is over the interval and under the factor times the interval
     STALLED   age is at least the factor times the interval (`--stall-factor`, 3 by default)
-    UNKNOWN   a tree, or the folder of a checkpoint or done file, does not exist, or a folder cannot
-              be listed, or a file cannot be read: the line names the path and the reason
+    UNKNOWN   a tree, or the folder of a checkpoint or done file, does not exist; a folder or a file
+              cannot be read; the done file is older than `dispatched_at` (an earlier round left it);
+              or the newest file is dated over a minute ahead: the line names the path and the reason
 
-UNKNOWN is never ALIVE: a path this script cannot read is reported, and is never a skipped file.
+UNKNOWN is never ALIVE: a path this script cannot read is reported, never skipped. Only what is gone
+from inside the tree when the walk reaches it is skipped: a busy worker deletes temporary files.
 
 THE REPORT is one line per worker, a summary line, and, when every worker is DONE, a last line
-`all done`. A worker's line is its state word, its name, and `key=value` fields: `age_min`,
-`interval_min`, `session`, `files` (the tree's files whose time was read, the checkpoint not
-counted), `rule` (a STALLED line only: where the relaunch rule is written) and, last, `newest` (the
-file that set the age, or the dispatch time when nothing is newer). A control character in a name or
-a path is printed as an escape, so no file name can start a line of its own.
+`all done`. A worker's line is its state word, its name, and these `key=value` fields:
+
+    ALIVE, LATE, STALLED    age_min, interval_min, session, files, rule (STALLED only), newest
+    DONE                    session, done_file
+    UNKNOWN                 session, path, reason
+
+`files` counts the tree's files whose time was read (a checkpoint is one of them only when it lies in
+the tree), `rule` is where the relaunch rule is written, and `newest` is the file that set the age,
+or the dispatch time when nothing is newer. A control character, or one the output's encoding does
+not have, is printed as an escape, so no name or path can start a line of its own or end the report.
 
 Exit codes: 0 = nothing stalled; 1 = at least one STALLED worker; 2 = it could not measure (an
-invalid register, an UNKNOWN worker, a usage error, or any unexpected error: the error is printed,
-never left to Python's own exit 1). 2 wins over 1. CANNOT MEASURE is never a pass.
+invalid register, an UNKNOWN worker, a usage error, a report nobody can read, or any unexpected
+error: the error is printed, never left to Python's own exit 1 or 120). 2 wins over 1. CANNOT
+MEASURE is never a pass.
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import math
 import os
 import stat
@@ -58,6 +71,8 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import permutations
+from pathlib import Path
 from typing import NamedTuple, cast
 
 # `tomllib` is new in Python 3.11: an older Python reaches this message and exit 2, not an
@@ -82,6 +97,8 @@ UNKNOWN = "UNKNOWN"
 STATES = (ALIVE, LATE, STALLED, DONE, UNKNOWN)
 
 DEFAULT_FACTOR = 3.0
+# How far ahead of the clock a file may be dated: two clocks differ by seconds.
+CLOCK_SLACK_MINUTES = 1.0
 SKIPPED_FOLDERS = frozenset({".venv", "node_modules"})
 RELAUNCH_RULE = "references/limit-recovery.md"
 DISPATCH_TIME = "(dispatch time)"
@@ -132,7 +149,7 @@ class RegisterError(Exception):
 
 
 class Unreadable(Exception):
-    """A path that could not be read: which one, and why."""
+    """A path that could not be read, or whose time says nothing: which one, and why."""
 
     def __init__(self, path: str, reason: str) -> None:
         super().__init__(f"{path}: {reason}")
@@ -245,6 +262,32 @@ def _read_worker(
     )
 
 
+def _real(path: str) -> Path:
+    """The path with symbolic links resolved, so that two spellings of one place are equal."""
+    return Path(os.path.realpath(path))
+
+
+def _shared(workers: list[Worker]) -> list[str]:
+    """One line per name or place a worker shares with another, where one's writes would hide the
+    other's silence. Places are compared by path parts: `tree-2` does not lie in `tree`."""
+    problems: list[str] = []
+    for one, other in permutations(workers, 2):
+        who, whose = f"worker {plain(one.name)}", f"of worker {plain(other.name)}"
+        checkpoint, tree = _real(one.checkpoint), _real(other.tree)
+        if one.name == other.name:
+            problems.append(f"{who}: key name is the name of two workers")
+        if _real(one.tree).is_relative_to(tree):
+            problems.append(f"{who}: key tree is, or lies in, the tree {whose}")
+        if checkpoint == _real(other.checkpoint):
+            problems.append(f"{who}: key checkpoint is the checkpoint {whose}")
+        elif checkpoint.is_relative_to(tree):
+            problems.append(f"{who}: key checkpoint lies in the tree {whose}")
+        done, others = one.done_file, other.done_file
+        if done and others and _real(done) == _real(others):
+            problems.append(f"{who}: key done_file is the done file {whose}")
+    return list(dict.fromkeys(problems))
+
+
 def load_register(path: str, now: float) -> list[Worker]:
     """The workers of the register at `path`; RegisterError when it cannot be used whole."""
     try:
@@ -252,9 +295,7 @@ def load_register(path: str, now: float) -> list[Worker]:
             document = tomllib.load(handle)
     except OSError as error:
         raise RegisterError(
-            [
-                f"register {plain(path)} cannot be read: {error.strerror or type(error).__name__}"
-            ]
+            [f"register {plain(path)} cannot be read: {_reason(error)}"]
         ) from error
     except tomllib.TOMLDecodeError as error:
         raise RegisterError(
@@ -277,6 +318,7 @@ def load_register(path: str, now: float) -> list[Worker]:
         worker = _read_worker(index, raw, now, problems)
         if worker is not None:
             workers.append(worker)
+    problems += _shared(workers)
     if problems:
         raise RegisterError(problems)
     return workers
@@ -308,7 +350,8 @@ def _require_folder(path: str, what: str) -> None:
 
 def _newest_in_tree(tree: str) -> tuple[float, str, int]:
     """The newest modification time under `tree`, the file that has it, and how many files were
-    read; (0.0, "", n) when the tree holds no file. Any OSError is Unreadable."""
+    read; (0.0, "", n) when the tree holds no file. What is gone when its turn comes is skipped,
+    unless it is the tree itself; any other OSError is Unreadable."""
     newest, where, count = 0.0, "", 0
     pending = [tree]
     while pending:
@@ -324,13 +367,18 @@ def _newest_in_tree(tree: str) -> tuple[float, str, int]:
                     elif entry.is_file(follow_symlinks=False):
                         try:
                             modified = entry.stat(follow_symlinks=False).st_mtime
+                        except FileNotFoundError:
+                            continue
                         except OSError as error:
                             raise Unreadable(entry.path, _reason(error)) from error
                         count += 1
                         if modified > newest:
                             newest, where = modified, entry.path
+        except FileNotFoundError:
+            continue
         except OSError as error:
             raise Unreadable(folder, _reason(error)) from error
+    _require_folder(tree, "tree")
     return newest, where, count
 
 
@@ -347,7 +395,11 @@ def _measure(worker: Worker, factor: float) -> Reading:
     _require_folder(os.path.dirname(worker.checkpoint), "folder of the checkpoint")
     if worker.done_file is not None:
         _require_folder(os.path.dirname(worker.done_file), "folder of the done file")
-        if _stat(worker.done_file) is not None:
+        done = _stat(worker.done_file)
+        if done is not None:
+            if done.st_mtime < worker.dispatched_at:
+                why = "the done file is older than dispatched_at: an earlier round's"
+                raise Unreadable(worker.done_file, why)
             fields = (
                 f"session={plain(worker.session)} done_file={plain(worker.done_file)}"
             )
@@ -363,6 +415,8 @@ def _measure(worker: Worker, factor: float) -> Reading:
     if tree_file and tree_time > newest_time:
         newest_time, newest = tree_time, tree_file
     age = (time.time() - newest_time) / 60
+    if age < -CLOCK_SLACK_MINUTES:
+        raise Unreadable(newest, f"it is dated {-age:.1f} minutes in the future")
     state = _state_of(age, worker.interval_minutes, factor)
     fields = [
         f"age_min={age:.1f}",
@@ -438,12 +492,25 @@ def main(argv: Sequence[str] | None = None) -> int:
         help="STALLED from this many intervals of silence (default 3, uncalibrated)",
     )
     args = parser.parse_args(argv)
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(errors="backslashreplace")
     try:
-        return watch(cast("str", args.register), cast("float", args.stall_factor))
+        code = watch(cast("str", args.register), cast("float", args.stall_factor))
+        sys.stdout.flush()  # inside the guard: at exit, a closed pipe is Python's exit 120
+        return code
     except Exception as error:
         # Any unexpected error is exit 2: left alone, Python would exit 1, which reads as STALLED.
-        print(f"NOT MEASURED: unexpected {type(error).__name__}: {plain(str(error))}")
-        return EXIT_UNKNOWN
+        said = f"NOT MEASURED: unexpected {type(error).__name__}: {plain(str(error))}"
+    try:
+        print(said, flush=True)
+    except OSError:
+        # Nobody reads the output: say it on the error stream, if that is open, and leave without
+        # Python's flush at exit, which would fail again and make the code 120.
+        with contextlib.suppress(OSError):
+            print(said, file=sys.stderr, flush=True)
+        os._exit(EXIT_UNKNOWN)
+    return EXIT_UNKNOWN
 
 
 if __name__ == "__main__":

@@ -158,42 +158,62 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   stop a worker whose files have not moved for about three times that interval, and tell its
   replacement to write in pieces of about 80 lines.
 - **Write that down in a register at dispatch and let `watch_workers.py` read it.** The register is
-  a TOML file with one `[[worker]]` table per worker and absolute paths: `name`, `checkpoint`,
-  `tree`, `interval_minutes`, `dispatched_at` (ISO 8601, with a time zone), `session` (the session
-  that dispatched it) and, optionally, `done_file` (a path whose existence means the worker
-  finished). `tree` is a building worker's worktree or export, or a read-only worker's output
-  folder, where its draft report and findings land, because a checkpoint's write time alone is
-  not liveness; a worker whose brief bars every write keeps no checkpoint and is not registered.
-  Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/watch_workers.py" --register WORKERS_TOML`
-  (`--stall-factor` changes the factor, 3 by default, a starting value, uncalibrated). It prints one
-  line per worker, ALIVE, LATE, STALLED, DONE or UNKNOWN (a live worker's line gives its newest
-  file, its age and the number of files it read, an UNKNOWN line the path it could not read), then a
-  summary line, and `all done` last when every worker is DONE. It writes nothing and stops nothing.
-  Exit 0 means nothing is STALLED or UNKNOWN, 1 that a worker is STALLED, and 2 that it could not
-  measure: a path it cannot read is UNKNOWN, never ALIVE, and 2 wins over 1. The script's own
-  docstring holds the register's format.
+  a TOML file with one table per worker and absolute paths:
+
+  ```toml
+  [[worker]]
+  name = "fix-round-2"
+  checkpoint = "/abs/path/fix-round-2/checkpoint.md"  # the file its brief tells it to keep
+  tree = "/abs/path/fix-round-2/export"               # where its work lands
+  interval_minutes = 10                               # the longest gap expected between two writes
+  dispatched_at = 2026-12-15T22:00:00+01:00           # with the time zone
+  session = "dispatching-session"                     # the one session that may act on a stall
+  done_file = "/abs/path/fix-round-2/done"            # optional: once it exists, the worker is DONE
+  ```
+
+  `tree` is a building worker's worktree or export, or a read-only worker's output folder, where its
+  draft report and findings land, because a checkpoint's write time alone is not liveness; do not
+  register a worker whose brief bars every write. The tree and the folders of the checkpoint and the
+  done file must exist at dispatch, and the brief names the done file when there is one. Each worker
+  has its own name, checkpoint, tree and done file, and no tree or checkpoint inside another
+  worker's tree: one worker's writes would hide the other's death, so the script refuses such a
+  register.
 - **Take `interval_minutes` from the brief's own checkpoint cadence, not from a feeling.** The
   [worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3, asks for the first
-  checkpoint within three tool calls and one at least every 15 tool calls after, and the register
-  counts minutes: write the measured minutes of 15 tool calls for that kind of work, or of the first
-  three calls plus the worker's start-up when that is longer (a starting value, uncalibrated:
-  replace it with your own measurement). The register's interval is the longest gap you expect
-  between two writes, the first included.
-- **Wait on the watcher with one Monitor.** Re-run the command from the Monitor at an interval well
-  under the shortest `interval_minutes`, on a ceiling you state, and stop waiting when it exits
-  non-zero or prints a line that starts with `all done`. Anchor that pattern to the start of a line
-  and run it once on the present state and once on a planted positive, as the waiter bullet above
-  says, and keep each report as the snapshot of that re-arm.
-- **Only the dispatching session acts, and only on a STALLED worker.** LATE is a prompt to look at
-  the worker's files, not to stop it: file times can mislead (a long read writes nothing), which is
-  why LATE comes before STALLED and the interval comes from the brief's own cadence. On STALLED, the
-  session named in the register stops the original first (a sub-agent or Workflow agent by its task
-  id, a headless peer by its process id, a peer the owner drives through the owner) and appends a
-  dated `reclaimed by <session> at <UTC time>` line to its checkpoint. Then it follows "After a
-  stop you made" in the [`agent-delegate` skill](../../agent-delegate/SKILL.md): a native sub-agent
-  is resumed in place with `SendMessage`, from its files read by command; a fresh copy is launched
-  only when that resume is refused, when the worker is a Workflow agent, or when it ended near its
-  window, and the copy gets its own checkpoint and output paths.
+  checkpoint within three tool calls and one at least every 15 tool calls after: write the measured
+  minutes of 15 tool calls for that kind of work, or of the first three calls plus the worker's
+  start-up when that is longer (a starting value, uncalibrated: replace it with your own
+  measurement).
+- **Wait on the watcher with one Monitor.** From it, re-run
+  `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/watch_workers.py" --register WORKERS_TOML`
+  at an interval well under the shortest `interval_minutes`, on a ceiling you state, and stop
+  waiting when it exits non-zero or prints a line that starts with `all done` (every worker is
+  DONE). Try that pattern as the waiter bullet above says, and keep each report as the snapshot of
+  that re-arm. The script only reads and prints: one line per worker, then a summary. Exit 1 means a
+  worker is STALLED; 2 means it could not measure (an UNKNOWN worker or an invalid register) and
+  wins over 1, so read every line.
+- **Do what each worker's state asks.** ALIVE: nothing. DONE: take its result. LATE, quiet for more
+  than one interval: look at its files and do not stop it, because file times can mislead (a long
+  read writes nothing); LATE exits 0, so no Monitor wakes you for it: read the last report. UNKNOWN
+  says nothing about the worker: correct what the line names (a missing folder, an earlier round's
+  done file, a file dated in the future) and run it again. STALLED, quiet for three intervals
+  (`--stall-factor`, a starting value, uncalibrated): the last of these bullets.
+- **Keep the register true, or a worker that left reads STALLED.** When a worker returns, create its
+  done file (with the key in its table) or remove its table before the next run. When you resume or
+  relaunch one, replace its table: the new dispatch time, and a copy's own paths. Remove a table
+  before you remove its tree: a missing tree reads UNKNOWN, and a register with no table left is
+  invalid.
+- **Only the dispatching session acts, and only on a STALLED worker.** When all running workers read
+  STALLED at once, or the machine was [asleep](#sleep-reboots-and-power-loss), wait one interval and
+  run it again first. Then stop the original: a sub-agent by its task id, a headless peer by its
+  process id, a peer the owner drives through the owner. Stopping a Workflow agent ends every agent
+  of its run: follow "Never stop a running workflow to change its pace" in
+  [runtime hazards](../../agent-delegate/references/runtime-hazards.md), and launch no copy while
+  the run goes on. Append a dated `reclaimed by <session> at <UTC time>` line to the checkpoint and
+  follow "After a stop you made" in the [`agent-delegate` skill](../../agent-delegate/SKILL.md): a
+  native sub-agent is resumed in place with `SendMessage`, from its files read by command; a fresh
+  copy is launched only when that resume is refused, when the worker is a Workflow agent, or when it
+  ended near its window, and the copy gets its own checkpoint and output paths.
 - **A long one-agent job that reads everything before it writes loses all of it to a usage stop:**
   split it into agents that own disjoint files, so each writes early and each keeps a checkpoint.
 - **On a resume, a checkpoint's "done" and "left" are claims.** A predecessor recorded a green check
