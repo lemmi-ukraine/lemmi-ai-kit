@@ -196,6 +196,11 @@ def _read_workflow(text: str, where: str) -> _Workflow:
             )
         if "uses" in keys:
             job_uses.append(keys["uses"][0])
+        if "steps" in keys or "uses" not in keys:
+            # `_read_steps` reads only a `steps:` written as a block. Any other form (a flow
+            # list, an anchor, an alias) or no steps at all must fail here, or the pin and
+            # sync checks would pass over steps nobody read.
+            _block(keys, "steps", f"{where} job `{job}`")
     return _Workflow(
         triggers=triggers,
         permissions=permissions,
@@ -567,6 +572,10 @@ _JOB = "jobs:\n  j:\n    steps:\n      - run: x\n"
         f"{_ON}permissions:\n  contents:\n    nested: read\n{_JOB}",
         _ON,
         f'"on":\n  push:\n{_JOB}',
+        f"{_ON}jobs:\n  j:\n    steps: [{{uses: evil/action@main}}]\n",
+        f"{_ON}jobs:\n  j:\n    steps: &s\n      - uses: evil/action@main\n",
+        f"{_ON}x-steps: &s\n  - uses: evil/action@main\njobs:\n  j:\n    steps: *s\n",
+        f"{_ON}jobs:\n  j:\n    runs-on: ubuntu-latest\n",
     ],
     ids=[
         "on-scalar",
@@ -575,6 +584,10 @@ _JOB = "jobs:\n  j:\n    steps:\n      - run: x\n"
         "permissions-nested",
         "no-jobs",
         "quoted-key",
+        "steps-flow-list",
+        "steps-anchor",
+        "steps-alias",
+        "job-without-steps-or-uses",
     ],
 )
 def test_a_shape_the_policy_reader_cannot_read_fails_loudly(workflow: str) -> None:
