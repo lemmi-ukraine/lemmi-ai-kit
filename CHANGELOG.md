@@ -2,7 +2,8 @@
 
 Notable changes to the kit, newest first. Entries are grouped under the date they landed,
 strictly reverse-chronological, and each one follows the structured format the
-`ai-changelog` skill defines:
+`ai-changelog` skill defines, plus one field this published file adds, `Adopter action`
+(entries from 2026-12-16 on):
 
 ```markdown
 ### {TYPE}: {short descriptive title}
@@ -10,6 +11,7 @@ strictly reverse-chronological, and each one follows the structured format the
 - **Why:** what problem it solves, with the measurement behind it where there is one
 - **Files:** what was created, modified or deleted
 - **Affected workflows:** which skills or workflows this reaches
+- **Adopter action:** `none`, or the one step an adopter takes, in one line
 ```
 
 Types are the `ai-changelog` vocabulary — `SKILL-ADDED`, `SKILL-MODIFIED`, `SKILL-REMOVED`,
@@ -34,6 +36,13 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-ADDED: A repository test requires an `Adopter action` line in every CHANGELOG entry from 2026-12-16 on
+- **What:** `tests/test_changelog_adopter_action.py` reads this file's `## YYYY-MM-DD` date headings and `### ` entry headings (text inside a code fence is ignored) and fails an entry dated on or after its `ADOPTED_ON` constant, 2026-12-16, that does not hold exactly one line `- **Adopter action:** <text>`. An empty value or a `{...}` placeholder fails too, and `none` passes. A failure names the entry's heading and line, and an entry dated earlier is not judged. The header's format block shows the field, and each entry already under 2026-12-16 carries it. A kit contributor writes the line in every new entry of this file; an adopter has nothing to do. The shipped `ai-changelog` format, its lint and an adopter's own log are unchanged: that log describes the adopter's AI setup, and a required field about the kit would fail every adopter's entries.
+- **Why:** an adopter updating the kit cannot tell which entries ask something of them. Before this change this file held 130 entries and 2 `**Upgrading:**` lines, and the break of `audit-skills --fail-on` exiting 2 when it finds no skill folder was announced only inside an entry's prose. This file is not in the Core payload and nothing installed reads the field, so its readers are the people who read this file.
+- **Files:** `tests/test_changelog_adopter_action.py` (new), `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`
+- **Affected workflows:** every change to `CHANGELOG.md`: a branch that adds an entry dated on or after 2026-12-16 needs the line in it, or the suite fails; no skill, no pack, no adopter
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: The session extractor counts a shell exit code only where it opens the result
 - **What:** session-retrospective's `classify_error` counts a shell result as a non-zero exit when the harness marked it `is_error`, as
   before, or when `Exit code N` (N not 0) opens it, after leading whitespace. The same words further in, as in a search of a test file
@@ -50,6 +59,7 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Affected workflows:** every session-retrospective and task-learnings extractor run: the shell error categories (`runtime-exit`,
   `test-failure`, `build-compile`) and what reads their sum (`agentsWithErrors`, the deep-dive ranks, the digest gate) count no
   result that only quotes an exit code
+- **Adopter action:** none; a retrospective that compares with a report made before this build says that its shell error counts read higher
 
 ### SKILL-MODIFIED: The close line never says no for the task's lessons
 - **What:** `post-task-review`'s `close_state.py` leaves a lessons path out of the task's paths before git is asked: the legacy buffer
@@ -64,18 +74,21 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `plugins/core/skills/post-task-review/SKILL.md`,
   `tests/test_close_state.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps
 - **Affected workflows:** `post-task-review`'s close line, and the `Safe to close:` line of every hand-off
+- **Adopter action:** none
 
 ### INFRA-MODIFIED: The usage counts leave out what a forked session copied from the session it was forked from
 - **What:** the session extractor's kit-usage pass skips each user and assistant record that carries Claude Code's `forkedFrom` marker, the copies a fork's transcript starts with. A fork's `kitUsage` (tokens, tool calls, skill loads and their spans, commands and load versions) now holds only what the fork did, and `usage append`, `usage sweep`, `usage table` and the table over a team's files count each copied response, call and load once, in the session it came from. A copy is skipped whether or not the source's transcript is still on disk, so a fork's figures never depend on which other transcripts are left. A copied skill listing still counts as the fork's exposure. The session's other figures, which the retrospective reads (`counts`, `toolsUsed`, `errorsByCategory`), still count the copies. The schema stays 11 and no key changes. Adopter action: none for new records; a fork recorded by an older build keeps its double count until the extractor and `usage append` run on it again under the same task while its transcript is left.
 - **Why:** each session is measured from its own file and the table adds sessions up, so every copied response was counted twice. Measured on 2026-12-15 over one maintainer machine's transcripts: 514 counted responses were copies, which put main-thread output 3.39% too high over all transcripts and 12.03% too high for that day alone, and skill loads 2.21% and tool calls 0.73% too high.
 - **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`, `references/extractor-output-schema.md`, `references/kit-usage.md`, `references/run-design.md`; `tests/test_usage_forked_sessions.py` (new); `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; Core's two `plugin.json` stamps
 - **Affected workflows:** every `session-retrospective` and `task-learnings` extractor run, `usage append` at each hand-off and close, `usage sweep`, and `usage table` with or without team files
+- **Adopter action:** none for new records; a fork recorded by an older build keeps its double count until the extractor and `usage append` run on it again under the same task while its transcript is left
 
 ### INFRA-ADDED: `tests/resolve_logs_by_date.py` resolves a conflict in a dated log by keeping both sides, or refuses
 - **What:** a maintainers' tool in `tests/`, beside `check_staged.py` and `upstream_sync.py`: it ships in no pack, it touches no `.gitattributes`, and a person runs it; it is not a git merge driver. While the merge or rebase is open, `uv run python -B tests/resolve_logs_by_date.py <file>` takes one conflicted `CHANGELOG.md`, `.ai/ai-changelog.md` or `.ai/improvement-hypotheses.md`. Both sides become one run of dated sections, newest first, with git's `ours` above `theirs` under a date both hold. It writes nothing unless the whole result agrees with the three versions in git's index: each date has one heading, and every other line that is not blank stands under its date and its entry (two entries with one title count as one) as often as in ours plus theirs less the base. Otherwise it refuses (exit 1, `REFUSE <code>` on stderr) and the file stays as it was: for an entry that a side edited, renamed, deleted or dated anew inside the conflict, a line both sides added that git kept once, more than one conflict in the file, a side that is not a run of dated sections, dates that repeat or ascend, a conflict that cuts a code fence or has a base part (diff3), text that is not UTF-8 or mixes line endings, and a file with no merge open on it. `.ai/git-stacked-pr-workflow.md` says when to run it. Adopter action: none.
 - **Why:** every branch adds entries at the top of these three logs, so merges of one branch into the next often conflict there. Each conflict was settled by hand or with a script written for its own shape, where nobody sees a line that is lost or lands under another date. Of the 130 two-parent merges this change is built on, rebuilt with `git merge`, 82 log files conflict, in 35 of the merges: the tool resolves 76, 70 of them exactly as recorded and 6 with the same lines in another order, and refuses 6.
 - **Files:** `tests/resolve_logs_by_date.py` (new), `tests/test_resolve_logs_by_date.py` (new), `.ai/git-stacked-pr-workflow.md`
 - **Affected workflows:** merges and restacks of this repository's own branches; no skill, no pack, no adopter
+- **Adopter action:** none
 
 ## 2026-12-15
 
