@@ -1760,6 +1760,20 @@ DIAGNOSIS_TEXTS: dict[scaffold.SeedDiagnosis, str] = {
     ),
 }
 
+# The scaffold report's block for a file the run would have written through a link or
+# outside the project (`scaffold.LinkReason`). ASCII only, and every path relative to the
+# project, like every line of this report after its first.
+SKIPPED_LINKS_HEADING = (
+    "skipped {count} file(s) the scaffold would have written through a link or outside "
+    "the project; nothing was written to them, so resolve each by hand:"
+)
+LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
+    "symbolic link": "is a symbolic link",
+    "hard link": "is a hard link",
+    "outside the project": "resolves outside the project",
+    "link loop": "is under a link that loops",
+}
+
 
 def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
     """The hand-off template, the one managed file `--force` keeps instead of overwriting.
@@ -1818,6 +1832,25 @@ def _print_kept_seeds_report(report: scaffold.Report, prefix: str) -> None:
             print(f"  - {rel}: {DIAGNOSIS_TEXTS[diagnosis]}")
 
 
+def _print_skipped_links_report(report: scaffold.Report, prefix: str) -> None:
+    """The files the run would have written through a link or outside the project.
+
+    Printed last and only when it lists a file, so every other block keeps its place and a
+    project with no such file gets the report it always got. The counts line counts none of
+    these files. Each path is the one the write would have gone to.
+    """
+    skipped: list[tuple[str, scaffold.LinkReason]] = [
+        (result.relative, result.link_reason)
+        for result in report.results
+        if result.link_reason is not None
+    ]
+    if not skipped:
+        return
+    print(f"\n{prefix}{SKIPPED_LINKS_HEADING.format(count=len(skipped))}")
+    for rel, reason in skipped:
+        print(f"  - {rel}: {LINK_REASON_TEXTS[reason]}")
+
+
 def _print_skills_index(args: argparse.Namespace) -> int:
     """`scaffold --print-skills-index`: the kit's skill index as one marked block, and nothing
     written to disk. The block goes out as UTF-8 bytes, not through `ascii_safe`, so a
@@ -1872,6 +1905,7 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             print(f"  - {rel}")
     _print_hand_off_template_report(report, prefix)
     _print_kept_seeds_report(report, prefix)
+    _print_skipped_links_report(report, prefix)
     return 0
 
 

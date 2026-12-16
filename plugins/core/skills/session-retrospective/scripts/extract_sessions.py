@@ -88,11 +88,15 @@ SCHEMA_VERSION = 11
 # (the comment above kit_shell_uses). It also adds the top-level `unmeasured`: the sessions a
 # task-mode run was given and could not read, those whose kit-usage pass failed, and those a window
 # walk drops for having no user message, each with a fixed reason (unmeasured_sessions).
-# v11 renames and removes no key and moves no count. Inside sessions[].kitUsage it adds the tokens
-# of each API response, counted once per response: kitUsage.tokens by thread and model key, each
-# skill's spanTokens beside its spans and each Workflow kind's tokens; kitUsage.loadVersions, the
-# plugin version each skill load names; and notCounted.unreadableUsage, the assistant records whose
-# usage could not be read. SCHEMA_KEYS gains no key (see the comment above KIT_API_QUANTITIES).
+# v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its counts without a new
+# version: a forked session's kitUsage no longer counts the records it copied, and a shell error
+# count no longer counts a successful command whose output only quotes an exit code (see
+# extractor-output-schema.md, where the paragraph on v11 says so). Inside sessions[].kitUsage v11
+# adds the tokens of each API response, counted once per response: kitUsage.tokens by thread and
+# model key, each skill's spanTokens beside its spans and each Workflow kind's tokens;
+# kitUsage.loadVersions, the plugin version each skill load names; and notCounted.unreadableUsage,
+# the assistant records whose usage could not be read. SCHEMA_KEYS gains no key (see the comment
+# above KIT_API_QUANTITIES).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",

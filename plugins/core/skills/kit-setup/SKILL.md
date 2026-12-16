@@ -83,7 +83,11 @@ Run it from the project root and read its report. It is safe to re-run; add
 `--dry-run` first if the project already has some of the files and you want to
 see what would happen. Do not hand-copy templates — the script also renders the
 CLAUDE.md skill catalog (pack-namespaced invocations) and stamps
-provenance.
+provenance. It never writes through a link or outside the project: a file it would write
+that is a symbolic link, a hard link (both names of the pair), under a link that loops, or
+resolves outside the project is left alone and listed, with that reason, in the report's
+last block, `skipped N file(s) the scaffold would have written through a link ...`. Report
+each to the user to resolve by hand; never retry with `--force` or `--reseed`.
 
 The `.ai/` scaffolding includes three local-only folders, `.ai/tmp/`,
 `.ai/handoffs/` and `.ai/retrospectives/`, each with one self-ignoring
