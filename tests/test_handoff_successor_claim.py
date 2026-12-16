@@ -374,11 +374,12 @@ def test_a_named_run_looks_for_the_other_notes_once(
 # --- the stub a receiver claims a hand-off with -------------------------------------------------
 
 # The template prints the stub as the body of one shell command, between these two lines; the
-# line a reclaim adds and the look for a recent change are commands of their own, in backticks.
+# command that adds a reclaim line is one of its own, in backticks.
 _STUB_FORM = re.compile(r"^(\([^\n]*<<'STUB'\n)(.*?\n)STUB\n", re.DOTALL | re.MULTILINE)
-_RECLAIM = re.compile(r"`(printf [^`]*reclaimed by [^`]*)`")
-_RECENT = re.compile(r"`(find [^`]*-mmin [^`]*)`")
+_RECLAIM = re.compile(r"`([^`]*printf '\\nreclaimed by [^`]*)`")
 _STUB_PATH = re.compile(r"Successor stub: `([^`]+)`")
+# What the claimed note's Scope names: a folder, and a file the task will create.
+_SCOPE = ("src", "docs/not-yet.md")
 _PLACEHOLDER = re.compile(r"<([A-Za-z][^<>\n]*)>")
 # How a `'` is written in a value that stands between `'` quotes in a command.
 _ESCAPED_QUOTE = "'\\''"
@@ -437,7 +438,7 @@ def _claim(
     folder: Path, name: str = _SESSION_NAME, receiver: str = _RECEIVER
 ) -> _Claim:
     """The claim of the session `name` (`receiver`) on the note `_FIRST` in `folder`, the
-    absolute path of the folder that holds that note."""
+    absolute path of the folder that holds that note, whose Scope names `_SCOPE`."""
     template = _template()
     body = checks.blank_html_comments(template)
     paths = _STUB_PATH.findall(body[body.index("\n## Continue\n") :])
@@ -467,6 +468,10 @@ def _claim(
         "local YYYY-MM-DD HH:MM": "2026-12-10 16:30",
         "UTC YYYY-MM-DD HH:MM": _STARTED,
         "path of the note you received": str(folder / Path(_FIRST).name),
+        "each Scope path": " ".join(
+            "'" + str(folder.parent.parent / part).replace("'", _ESCAPED_QUOTE) + "'"
+            for part in _SCOPE
+        ),
         "branch": "feature/thing",
         "commit": "abc1234",
     }
@@ -487,8 +492,15 @@ def _shell(name: str) -> str:
 
 
 def _run(shell: str, command: str, cwd: Path) -> subprocess.CompletedProcess[str]:
+    """`command` in `shell`, on a clock five hours east of UTC: on a runner whose clock is UTC,
+    a command that wrote local time where the template prints UTC would pass unseen."""
     return subprocess.run(
-        [shell, "-c", command], cwd=cwd, capture_output=True, text=True, check=False
+        [shell, "-c", command],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        check=False,
+        env={**os.environ, "TZ": "Etc/GMT-5"},
     )
 
 
@@ -507,21 +519,13 @@ def _entries(stub: str) -> list[tuple[str, datetime]]:
     return found
 
 
-def _look(root: Path, stub: Path) -> str:
-    """RECLAIM's look for a recent change, filled for the note `_FIRST` of `root` and its
-    `stub`, and a Scope that names the folder `src`."""
-    looks = _RECENT.findall(_template())
-    assert len(looks) == 1, f"the template holds {len(looks)} looks for a recent change"
-    scoped = str(root / "src").replace("'", _ESCAPED_QUOTE)
-    return _filled(
-        looks[0],
-        {
-            "stub path": str(stub),
-            "path of the note you received": str(root / _FIRST),
-            "each path its Scope names, quoted": f"'{scoped}'",
-        },
-        command=True,
-    )
+def _aged(paths: tuple[Path, ...], changed: Path | None = None, ago: int = 1) -> None:
+    """Each of `paths` last changed 40 minutes ago, but `changed` `ago` minutes ago: the reclaim
+    command adds its line only when no file of the task changed in the last 30 minutes."""
+    now = time.time()
+    for path in paths:
+        then = now - (ago if path == changed else 40) * 60
+        os.utime(path, (then, then))
 
 
 def test_the_templates_stub_passes_the_lint_and_records_who_claimed(
@@ -576,6 +580,7 @@ def test_the_templates_claim_command_writes_the_stub_once_and_a_reclaim_keeps_it
         "\n"
     )  # as an editor that drops the last newline leaves it
     stub.write_text(unended, encoding="utf-8")
+    _aged((stub, root / _FIRST))
     assert _run(shell, claim.reclaim, elsewhere).returncode == 0
     assert stub.read_text(encoding="utf-8").startswith(f"{unended}\nreclaimed by ")
     added = stub.read_text(encoding="utf-8").removeprefix(unended)
@@ -597,10 +602,12 @@ def test_a_reader_finds_every_holder_of_a_reclaimed_stub_in_order_with_its_time(
     root = _project(tmp_path)
     folder = root / _FOLDER
     claim = _claim(folder)
+    stub = folder / Path(claim.path).name
     assert _run(sh, claim.command, root).returncode == 0
     for name, session in (("second", _SECOND), ("third", _THIRD)):
+        _aged((stub, root / _FIRST))
         assert _run(sh, _claim(folder, name, session).reclaim, root).returncode == 0
-    text = (folder / Path(claim.path).name).read_text(encoding="utf-8")
+    text = stub.read_text(encoding="utf-8")
 
     entries = _entries(text)
 
@@ -622,8 +629,9 @@ def test_a_quotation_mark_in_the_path_or_the_name_is_written_as_the_stub_form_sa
 ) -> None:
     """Review row 7: a `'` in a value between `'` quotes ends the quote, and the command fails
     with a syntax error before it writes. Written as the stub form says, a path and a name
-    that hold both quotation marks and a `$` claim, refuse a second claim, look for a recent
-    change and reclaim, and the stub and its line carry them as they are."""
+    that hold both quotation marks and a `$` claim, refuse a second claim, make a reclaim print
+    the files changed a moment ago and add nothing, then reclaim once they are 40 minutes old,
+    and the stub and its line carry them as they are."""
     shell = _shell(shell_name)
     assert f"`{_ESCAPED_QUOTE}`" in _template(), (
         "the template does not say how to write a ' that stands between ' quotes"
@@ -645,40 +653,57 @@ def test_a_quotation_mark_in_the_path_or_the_name_is_written_as_the_stub_form_sa
     assert f"Running: {name} ({_RECEIVER})" in claim.stub and claim.path in claim.stub
     assert _run(shell, claim.command, root).returncode != 0
     assert stub.read_text(encoding="utf-8") == claim.stub
-    _write(root, "src/a.py", "x = 1\n")
-    look = _run(shell, _look(root, stub), root)
-    assert look.returncode == 0 and str(stub) in look.stdout.splitlines(), look
+    scoped = root / _SCOPE[0] / "a.py"
+    _write(root, f"{_SCOPE[0]}/a.py", "x = 1\n")
+    held = _run(shell, claim.reclaim, root)
+    assert held.returncode != 0 and str(stub) in held.stdout.splitlines(), held
+    assert str(scoped) in held.stdout.splitlines(), held
+    assert stub.read_text(encoding="utf-8") == claim.stub
+    _aged((stub, root / _FIRST, scoped))
     assert _run(shell, claim.reclaim, root).returncode == 0
     last = stub.read_text(encoding="utf-8").splitlines()[-1]
     assert last.startswith(f"reclaimed by {name} ({_RECEIVER}) at "), last
 
 
-def test_the_reclaims_look_for_a_change_sees_one_20_minutes_old_and_none_40(
-    tmp_path: Path,
+@pytest.mark.parametrize("shell_name", ["sh", "bash", "zsh"])
+def test_the_reclaim_adds_its_line_only_when_no_file_of_the_task_changed_in_30_minutes(
+    tmp_path: Path, shell_name: str
 ) -> None:
-    """handoff-successor-claim#AC-09's 30 minutes, and review row 5: the command RECLAIM
-    prints looks at the stub, the note received and each path its Scope names, and prints a
-    file changed 20 minutes ago, any one of them, but nothing when all changed 40 minutes ago."""
-    sh = _shell("sh")
+    """handoff-successor-claim#AC-09's 30 minutes, and review rows 5, 14 and 16: the command
+    RECLAIM prints looks at the stub, the note received and each path its Scope names, and in
+    the same run adds its line only when none of them changed in the last 30 minutes. A
+    session that lost a race, or waited at a prompt while another took the task, finds the
+    stub changed a minute ago: the command prints that file and adds nothing. A file changed
+    20 minutes ago stops it too. When all changed 40 minutes ago it adds the line and prints
+    nothing, though one path the Scope names is not there yet."""
+    shell = _shell(shell_name)
     root = _project(tmp_path)
     folder = root / _FOLDER
     claim = _claim(folder)
     stub = folder / Path(claim.path).name
     stub.write_text(claim.stub, encoding="utf-8")
-    scoped = root / "src" / "a.py"
-    _write(root, "src/a.py", "x = 1\n")
-    look = _look(root, stub)
+    scoped = root / _SCOPE[0] / "a.py"
+    _write(root, f"{_SCOPE[0]}/a.py", "x = 1\n")
+    assert not (root / _SCOPE[1]).exists()
     watched = (stub, root / _FIRST, scoped)
 
-    def printed(changed: Path | None) -> list[str]:
-        now = time.time()
+    for ago in (1, 20):
         for path in watched:
-            minutes = 20 if path == changed else 40
-            os.utime(path, (now - minutes * 60, now - minutes * 60))
-        done = _run(sh, look, root)
-        assert done.returncode == 0, done.stderr
-        return done.stdout.splitlines()
+            _aged(watched, path, ago)
+            done = _run(shell, claim.reclaim, root)
+            assert stub.read_text(encoding="utf-8") == claim.stub, (
+                f"the reclaim added its line though {path} changed {ago} minute(s) ago"
+            )
+            assert done.returncode != 0, done
+            assert done.stdout.splitlines() == [str(path)], done
+    # Its stop ends only the command, never the shell a person or a session pasted it into.
+    after = _run(shell, f"{claim.reclaim}; echo the shell goes on", root)
+    assert after.stdout.splitlines()[-1:] == ["the shell goes on"], after
 
-    assert printed(None) == []
-    for path in watched:
-        assert printed(path) == [str(path)], path
+    _aged(watched)
+    done = _run(shell, claim.reclaim, root)
+
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", ""), done
+    added = stub.read_text(encoding="utf-8").removeprefix(claim.stub)
+    assert added.startswith(f"\nreclaimed by {_SESSION_NAME} ({_RECEIVER}) at "), added
+    assert len(added.splitlines()) == 2, added
