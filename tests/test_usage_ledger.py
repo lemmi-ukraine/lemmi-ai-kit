@@ -302,6 +302,8 @@ def test_the_refusal_names_the_ignore_file_the_scaffold_places_and_the_line_for_
     assert check.verdict is IgnoreVerdict.TRACKABLE, check
     assert ".ai/usage/.gitignore" in check.detail  # the file the kit's scaffold places
     assert "--force" in check.detail  # the run that replaces a project's own copy
+    # --force also replaces the other edited managed files: the run that lists them first.
+    assert "--dry-run" in check.detail
     assert "'.ai/usage/'" in check.detail  # the line, for a project not scaffolded
     assert str(folder / ".gitignore") in check.detail  # and the file it goes in
 
