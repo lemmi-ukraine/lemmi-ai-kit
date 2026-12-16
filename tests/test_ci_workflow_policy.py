@@ -580,3 +580,11 @@ _JOB = "jobs:\n  j:\n    steps:\n      - run: x\n"
 def test_a_shape_the_policy_reader_cannot_read_fails_loudly(workflow: str) -> None:
     with pytest.raises(ValueError, match="cannot read"):
         _read_workflow(workflow, "planted")
+
+
+def test_a_job_that_calls_a_reusable_workflow_is_held_to_the_pin_shape() -> None:
+    """No live job calls one, so no plant reaches this branch of the pin check."""
+    call = "owner/repo/.github/workflows/shared.yml@v1"
+    workflow = f"{_ON}jobs:\n  call:\n    uses: {call}\n"
+    findings = _pin_findings("planted", workflow)
+    assert len(findings) == 1 and f"`{call}`" in findings[0], findings
