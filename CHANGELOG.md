@@ -34,6 +34,18 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-ADDED: Every version tag has its `RELEASE` entry, and a test fails on a tag without one
+- **What:** `RELEASE` entries for `1.0.0`, `1.1.0` and `1.2.0`, backfilled under their tags' dates (2026-09-14, and 2026-12-04 for
+  both others) at the place in that date's section where the tagged commit's changelog ended; each says what its release held, taken
+  from its GitHub release and from the changelog's own entries. A `RELEASE` entry sits under its tag's date, not the date it was
+  written. `tests/test_release_entries.py` (new) reads the version tags merged into HEAD
+  (`git tag --list --merged HEAD '[0-9]*' 'v[0-9]*'`) and fails on each one with no heading line that starts ``### RELEASE: `<tag>` ``;
+  without git, in a shallow clone or with no version tag it fails with "could not measure". Adopter action: none.
+- **Why:** this file says each release tag is named in its own `RELEASE` entry, and nothing checked it: 3 of the kit's 5 version tags
+  had none, so a reader could not find where those releases begin.
+- **Files:** `CHANGELOG.md`, `tests/test_release_entries.py` (new)
+- **Affected workflows:** tagging a release: CI now fails on a version tag whose `RELEASE` entry is missing.
+
 ### SKILL-MODIFIED: The session extractor counts a shell exit code only where it opens the result
 - **What:** session-retrospective's `classify_error` counts a shell result as a non-zero exit when the harness marked it `is_error`, as
   before, or when `Exit code N` (N not 0) opens it, after leading whitespace. The same words further in, as in a search of a test file
@@ -501,11 +513,40 @@ rewritten except inside `kit-setup`'s own marked blocks.
 - **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `plugins/core/src/lemmi_ai_kit/checks.py`, `tests/test_cli.py`, `docs/syncing-from-upstream.md`, `plugins/orchestration/README.md`, `plugins/skill-authoring/README.md`, `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`, `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `plugins/orchestration/.claude-plugin/plugin.json`, `plugins/orchestration/.codex-plugin/plugin.json`, `plugins/skill-authoring/.claude-plugin/plugin.json`, `plugins/skill-authoring/.codex-plugin/plugin.json`, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** any CI step that runs `audit-skills --fail-on`, and `skill-reviewer`'s quality audit when run with it; the kit's own gate scans the bundled fleet and is unchanged
 
+### RELEASE: `1.2.0`
+- **What:** backfilled on 2026-12-16. The release tag `1.2.0`, published on GitHub as "1.2.0: Citation checks, safer hand-offs and
+  lessons built into the skills" on 2026-12-04, after `1.1.0` the same day. It holds the entry below this one, "Drain the learnings
+  buffer into the skills that need each lesson (118 lessons)", and entries that sit under `## 2026-12-03` and `## 2026-12-02` because
+  each is dated by its own work, among them "cite-check resolves a document's line citations, checks that each pinned commit is held by
+  a ref that is no backup, and hands support to a reader as tasks", "Compute the close-state line from git (`close_state.py`)",
+  "Hand-off notes record their documents' digests, and the hand-off lint checks them", "`spec-check` and `brief-check` judge a run
+  against a file of accepted findings" and "The kit CLI exits 2 when a command stops on an unexpected error". The `SECURITY` and
+  `audit-skills --fail-on` entries above it on this date landed after the tag. `git diff 1.1.0 1.2.0 -- CHANGELOG.md` lists every entry
+  it added.
+- **Why:** the tag had no `RELEASE` entry, so a reader of this file could not find where the release begins.
+- **Files:** none beyond this entry.
+- **Affected workflows:** none now; the release reached adopters on 2026-12-04.
+
 ### CONSOLIDATION: Drain the learnings buffer into the skills that need each lesson (118 lessons)
 - **What:** 74 lessons recorded since 2026-11-28, with 14 more merged into them, now sit in the step that needs each one; of the other 30, 24 were already covered where they belong and 6 became planned work, and 8 more stay in the buffer for a later drain. `branch-switch` resolves an append-only log by inserting whole entries and judges the result by a check, never by an exit code; `post-task-review`'s fix rounds, fixture design, gate traps and claim boundaries gain the cases measured since; `plan-critic` makes the second run of a plan that carries approved wording a fresh reader, and its record quotes each fix and the diff's result; `spec-driven-dev` reads a bare "proceed" as no answer to an open question; `task-learnings`, the session extractor's schema and the hand-off templates take the session id from the transcript file's name, never from the scratchpad folder; `ai-improvement-tracker`'s signal rules take a new meta-synthesis; `orchestrate`'s brief template, limit recovery and dispatch gates, `agent-delegate`'s resume and salvage notes, `parallel-session-safety`'s shared-index protocol (a new subsection 12p, whose printed commands a test now runs) and landing queue, `initiative-planner`'s roadmap template and the three skill-authoring skills take the rest. This repository's own AGENTS.md gains five clauses.
 - **Why:** The buffer held 126 lessons dated 2026-11-28 to 2026-12-04, and the 2026-12-03 retrospective asked for the drain: a lesson kept in the buffer reaches no session, and each now sits where a session acting on it reads. Every promoted paragraph was read beside its source lesson by a fresh reader whose brief carried one planted false claim, 35 readers in all as paragraphs changed after a read went to new readers, and one cold read of the whole change carried another; all 36 plants were caught, and the cold read corrected a tool-behaviour claim that a probe showed false.
 - **Files:** `AGENTS.md`, `CONTRIBUTING.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `tests/test_shared_tree_recipes.py`, `tests/test_pack_isolation.py`, `.ai/templates/handoff.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `plugins/core/src/lemmi_ai_kit/assets/ai/git-stacked-pr-workflow.md`; skill files under `plugins/core/skills/` (ai-improvement-tracker, branch-switch, plan-critic, post-task-review, session-retrospective, spec-driven-dev, task-learnings), `plugins/orchestration/skills/` (agent-delegate, initiative-planner, orchestrate, parallel-session-safety) and `plugins/skill-authoring/skills/` (skill-content-reviewer, skill-creation-workflow, skill-creator); the learnings buffer, the hypothesis ledger and `.ai/ai-changelog.md` record the run.
 - **Affected workflows:** fix rounds and their readers, plan reviews, spec gates, append-log merges, delegated workers and their briefs, waves under usage limits, landing in a shared checkout, skill creation and review, and hypothesis tracking. Adopters get the skill changes on the next plugin update.
+
+### RELEASE: `1.1.0`
+- **What:** backfilled on 2026-12-16. The release tag `1.1.0`, published on GitHub as "1.1.0: QA workflows and multi-service specs" on
+  2026-12-04: QA skills in Core, specs that span several service repositories, and verification planning for a single ticket. It holds
+  entries dated from `## 2026-10-15` to `## 2026-12-03`, though not all of them, since those that `1.2.0` added sit under the same
+  dates, and none of this date's entries above it, which landed after the tag. Among them: "Add requirements-review, a review of
+  requirements others wrote, before design and test design", "Add test-case-review, a review of test cases others wrote, against the
+  requirements they were designed from", "Add release-readiness, an assessment of one release candidate against the project's own
+  written standard", "A spec can span several service repositories",
+  "`kit-setup` gains a workspace mode, and proposes a `Test command:` line on every project's next run", "Teach Testcontainers
+  integration testing in the Python pack" and "Two command hooks that stay off until a project switches them on".
+  `git diff 1.0.0 1.1.0 -- CHANGELOG.md` lists every entry it added.
+- **Why:** the tag had no `RELEASE` entry, so a reader of this file could not find where the release begins.
+- **Files:** none beyond this entry.
+- **Affected workflows:** none now; the release reached adopters on 2026-12-04.
 
 ## 2026-12-03
 
@@ -1489,6 +1530,18 @@ rewritten except inside `kit-setup`'s own marked blocks.
   rewrites only its marked blocks).
 
 ## 2026-09-14
+
+### RELEASE: `1.0.0`
+- **What:** backfilled on 2026-12-16. The release tag `1.0.0`, published on GitHub as "1.0.0 Initial version" on 2026-09-14, the first
+  release after the `v0.1.0-preview.1` preview: skills for day-to-day engineering work, from carrying out one task to leading an
+  initiative. It holds the entries from `## 2026-08-31` to this date's, every one of this date's included, among them "CI hardened for a
+  public repository that accepts contributions" and "Content-safety gate over shipped prose and scripts" (2026-08-31), "The kit's first
+  hook surface, gating learnings drains" (2026-09-13), and on this date "Distribute workflow families as optional native plugins",
+  "Bundle FFF with Core", "`metric-validity-check`" and "Share portable flow mapping through Core".
+  `git diff v0.1.0-preview.1 1.0.0 -- CHANGELOG.md` lists every entry it added.
+- **Why:** the tag had no `RELEASE` entry, so a reader of this file could not find where the release begins.
+- **Files:** none beyond this entry.
+- **Affected workflows:** none now; the release reached adopters on 2026-09-14.
 
 ### SKILL-ADDED: Share portable flow mapping through Core
 - **What:** Registered flow-mapping in Core with its schema, five reusable tools and synthetic self-certification project. Tool paths stay inside the plugin; consumer roots and code directories are explicit. Nested probes propagate the no-bytecode flag into every subprocess. Preserved authored projection columns and made missing corpus inputs fail visibly. Comment checking distinguishes docstrings from executable string expressions.
