@@ -172,7 +172,7 @@ After self-review passes, ask the user:
 > "Brief is in `tasks/FEATURE-{slug}.md`. Anything to adjust before this goes to the team?
 > When you're ready to implement, run `/lemmi-ai-kit-core:spec-driven-dev` on this task."
 
-**If the work spans several sessions and Orchestration is enabled, route to
+**If the work spans several slices and Orchestration is enabled, route to
 `/lemmi-ai-kit-orchestration:initiative-planner`.** Without that plugin, the brief is
 still complete: plan one bounded slice with Core's `spec-driven-dev`. If the user
 wants the initiative workflow, report `lemmi-ai-kit-orchestration@lemmi` as its

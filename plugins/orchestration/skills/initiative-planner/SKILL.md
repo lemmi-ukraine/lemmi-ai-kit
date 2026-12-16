@@ -4,18 +4,18 @@ user-invocable: true
 argument-hint: "[initiative name, or the problem it is meant to solve]"
 when_to_use: >
   "plan this initiative", "plan this epic", "how many sessions will this take", "can any of these
-  run in parallel", "how do we split this across sessions", "who has to unblock this", "what is
-  the plan for the whole thing", or any body of work with more than one deliverable that will
-  outlive the session currently planning it.
+  run in parallel", "how do we split this up", "who has to unblock this", "what is the plan for
+  the whole thing", or any body of work with more than one deliverable that will outlive the
+  session currently planning it.
 metadata:
   type: task
 description: >
-  Plan a multi-session initiative BEFORE any work starts. Establishes the level-1 charter — a PDR
-  for product-shaped work, an ADR for technical — then decomposes the initiative into typed
-  sessions, DERIVES how many may run concurrently instead of asserting a number, routes each
-  session to a capability tier, and names the external blockers only the operator can clear. Emits
-  durable artifacts under .specs/{initiative}/ that outlive every session reading them. Scope is
-  the whole initiative; for one session's task use orchestrate instead.
+  Plan an initiative of several slices BEFORE any work starts. Establishes the level-1 charter — a
+  PDR for product-shaped work, an ADR for technical — then decomposes it into typed slices that one
+  coordinator session runs as sub-agents, DERIVES how many may run concurrently instead of asserting
+  a number, routes each slice to a capability tier, and names the external blockers only the
+  operator can clear. Emits durable artifacts under .specs/{initiative}/ that outlive every session
+  reading them. Scope is the whole initiative; for one task use orchestrate instead.
 ---
 
 # Initiative Planner — decide the shape of the whole initiative before any of it runs — [pack prerequisites](../../README.md)
@@ -24,7 +24,7 @@ description: >
 
 - Work spans **more than one deliverable** and will **outlive the session planning it**
 - The operator asks how many sessions, what runs in parallel, who unblocks what
-- `orchestrate` reaches a task it cannot finish in one session
+- `orchestrate` finds its task is an initiative (several deliverables, an operator gate)
 - A charter exists (`tasks/TECH-*.md`, `tasks/FEATURE-*.md`) and nobody has decided how it gets built
 
 **Do not** activate for a single task inside one session (`orchestrate`), for one slice's
@@ -37,9 +37,9 @@ requirements/design (`spec-driven-dev`), or for the branch table alone (`stacked
 | Runs | **once, before any work** | **inside one session**, every time |
 | Horizon | the whole initiative | this session's task |
 | Output | **durable artifacts that outlive the session** | briefs, verifications, a synthesis |
-| Owns | charter → sessions → concurrency → gates → operator critical path | decompose · route to workers · verify · merge |
+| Owns | charter → slices → concurrency → gates → operator critical path | decompose · route to workers · verify · merge |
 
-The distinction is **not scale**. `orchestrate` already dispatches across sessions. The test is
+The distinction is **not scale**. `orchestrate` already dispatches across slices. The test is
 whether the artifact survives the session that wrote it.
 
 ## Why this exists — measured, do not soften
@@ -54,7 +54,7 @@ layer on the spot.
 The same defect one stage later is already recorded in `orchestrate` §1b: an inline-by-default epic
 had **≥20 workers killed mid-wave by the usage limit across 3 sessions**, and in **2 of 3** observed
 cases the *operator* initiated the move to a fresh session. Session boundaries decided reactively,
-at the wall, instead of at plan time.
+at the wall, instead of at plan time. Step 3 now keeps the slices in one coordinator, as sub-agents.
 
 ## What this skill emits — and the three levels it must not confuse
 
@@ -196,18 +196,18 @@ Run it. **Do not restate risk classes, review lanes, the layer table, or the rul
 goes alone at the bottom** — that skill owns all of it, and duplicating it here creates two tables
 that will disagree. Come back with `topology.md` written.
 
-Two of its outputs are inputs here: the **deliverable list** (step 3 partitions it into sessions)
+Two of its outputs are inputs here: the **deliverable list** (step 3 partitions it into typed slices)
 and the **layer table** (step 4 reads its file sets for overlap).
 
-## Step 3 — Decompose into sessions
+## Step 3 — Decompose into typed slices
 
 > **Layers are not sessions.** A layer is a *review surface* — one branch, one PR. A session is a
-> unit of *context and approval*. One session may produce two consecutive layers; **one layer never
-> spans two sessions.**
+> unit of *approval*; context belongs to sub-agents. One session may produce two consecutive layers;
+> **one layer never spans two sessions.**
 
 Six default types. A name alone is useless, so each carries what it consumes and emits, the shape
 of its done, and whether it writes to the tree — the last of which decides whether it can run
-concurrently at all. For a few slices, a measured alternative keeps them in one coordinator ([fan-out-budget.md](../orchestrate/references/fan-out-budget.md) §4).
+concurrently at all. By default one coordinator session runs every slice, each as a sub-agent of a type below with its own context; a slice gets a session of its own only for its own approval loop (an approval a rule ties to that session), another host, or the operator's request, and its row says which ([fan-out-budget.md](../orchestrate/references/fan-out-budget.md) §4: in two initiatives run this way neither coordinator compacted).
 
 | Type | Consumes → emits | Done when | Writes tree? | Skill |
 |---|---|---|---|---|

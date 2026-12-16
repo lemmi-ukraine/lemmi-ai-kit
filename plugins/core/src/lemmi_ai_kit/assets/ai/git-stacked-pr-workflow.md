@@ -68,7 +68,7 @@ hand, so it stops being a workflow step and becomes a guardrail.
   open as drafts at the session-end boundary. See `parallel-session-safety` §10; topology
   planning (stacked spine vs sibling leaves, risk class, review lane) is the **`stacked-pr-planner`**
   skill, invoked by `orchestrate`'s plan step for a single session's work and by
-  **`initiative-planner`** step 2 for anything spanning several sessions. Review and comment
+  **`initiative-planner`** step 2 for anything spanning several slices. Review and comment
   resolution on the resulting
   PRs: `pr-review-concise` and `pr-comment-resolver` — the latter owns the rule that a fix goes in
   the branch that owns the code, never in a new top-of-stack PR.
