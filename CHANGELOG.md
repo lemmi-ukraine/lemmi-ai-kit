@@ -34,6 +34,21 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-MODIFIED: The FAQ says how to remove the kit from a project, and the adoption guide where a project's own skills go
+- **What:** `docs/faq.md` has a new entry, "How do I remove the kit from a project?": one uninstall line per pack with Core last, the
+  scope each command reads and which of them edits the `.claude/settings.json` a team shares, what to keep of `CLAUDE.md`, `AGENTS.md`
+  and `.ai/` (the restart command to move out first, and the hidden files that `git rm -r .ai` would leave for the next `git add -A`),
+  and `git revert` of the setup commit as the undo, in place of a revert command. `docs/adoption-guide.md` has a new section 8, "Your
+  project's own skills, on both hosts": committed links, pointer files or a plugin of your own, each with what it costs; its gap row on
+  private packs now names only what is untested, a pack served from a private repository. Every Codex step is marked unverified.
+  Adopter action: none.
+- **Why:** the only uninstall text was in the migration note for the retired plugin, and it declined to name a command; no adopter
+  document said how a project ships skills of its own to both hosts, which read different folders. On 2026-12-16 the text was replayed
+  with Claude Code 2.1.341 in clean configurations: the 27 Claude Code and git commands the two sections print ran as the text says,
+  and the replay failed on each of 12 planted old or broken texts. The 4 Codex commands were not run.
+- **Files:** `docs/faq.md`, `docs/adoption-guide.md`, `CHANGELOG.md`
+- **Affected workflows:** no skill or pack; an adopter who leaves the kit, or ships skills of their own, reads the two documents
+
 ### SKILL-MODIFIED: The session extractor counts a shell exit code only where it opens the result
 - **What:** session-retrospective's `classify_error` counts a shell result as a non-zero exit when the harness marked it `is_error`, as
   before, or when `Exit code N` (N not 0) opens it, after leading whitespace. The same words further in, as in a search of a test file

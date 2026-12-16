@@ -99,6 +99,7 @@ take precedence — with nothing to register and no schema to satisfy.
 The [seam section](adoption-guide.md#5-the-seam--where-your-conventions-attach) of
 the adoption guide covers it, including what to do when you already have conventions
 written down somewhere else.
+Skills of your own have a place too: see [your project's own skills](adoption-guide.md#8-your-projects-own-skills-on-both-hosts).
 
 ## What does it actually put in my repository?
 
@@ -130,6 +131,90 @@ No. There is nothing to `pip install`, no entry in your lockfile, and no change 
 how you build, test, or deploy. The Python package in this repository is not an
 installer — it is the helper `kit-setup` shells out to for the deterministic part of
 scaffolding, and it runs from the plugin's own cache.
+
+## How do I remove the kit from a project?
+
+Uninstall the packs from your client, then decide which of the files the kit wrote you
+want to keep. Uninstalling leaves all of those files where they are.
+
+**1. Uninstall the packs.** On Claude Code, list what you have, then run one line for
+each pack in the list, Core last because other packs need it:
+
+```sh
+claude plugin list
+claude plugin uninstall lemmi-ai-kit-orchestration@lemmi
+claude plugin uninstall lemmi-ai-kit-core@lemmi
+```
+
+Without `--scope`, uninstall looks only at your user scope. For a pack the list shows
+with another scope, name that scope and run the line inside the project:
+
+```sh
+claude plugin uninstall lemmi-ai-kit-core@lemmi --scope project
+```
+
+At project scope this also takes the pack out of the `.claude/settings.json` your team
+shares, so commit the change. To switch the packs off for yourself only, run these lines
+instead, one for each pack, Core last:
+
+```sh
+claude plugin disable lemmi-ai-kit-orchestration@lemmi --scope local
+claude plugin disable lemmi-ai-kit-core@lemmi --scope local
+```
+
+Keep `--scope local` on every line, even where Claude Code suggests a command without it:
+without it, the change can go into the file your team shares.
+
+One command leaves the kit everywhere: it uninstalls every pack, in all your projects.
+
+```sh
+claude plugin marketplace remove lemmi
+```
+
+It edits a shared `.claude/settings.json` only in the project you run it in; in any other
+project that turns a pack on, the entry stays until you delete it.
+
+Core's hooks and file-search server go too, so nothing stops an agent from removing entries
+from your lesson files any more. Then start a new session: by Claude Code's documentation
+(not run here), an open one keeps the packs it loaded.
+
+On Codex, `codex plugin remove lemmi-ai-kit-core@lemmi` removes one pack and
+`codex plugin marketplace remove lemmi` removes the marketplace. Both lines come from
+Codex's documentation and are unverified: nobody has run them here.
+
+**2. Decide what to keep.** The adoption guide lists
+[every file setup writes](adoption-guide.md#what-it-writes-and-who-owns-it).
+
+- **`CLAUDE.md`**: delete the `## Skills` section, or the marked block with the skill
+  index if the file was yours before the kit. It lists skills that no longer load. Keep
+  the lines for skills of your own, if you added any.
+- **`AGENTS.md`**: the `## AI Development Workflows` section sends work to the kit's
+  skills, so delete it, but first move out what is yours: the rebuild or restart command
+  that setup wrote in item 4 of its task completion checklist, and any rule you added
+  there. Then search the rest of the file for `lemmi-ai-kit`, for skill names such as
+  `ai-docs-lookup`, and for `.ai/` if you delete that folder. Your commands, conventions
+  and `### Project rules` work without the kit.
+- **`.ai/`**: your lessons, logs and templates are plain markdown, so keep them or delete
+  them. The same goes for specs and task files you wrote with the kit's skills. **Before
+  you delete the folder, look inside it.** Some folders, such as `.ai/handoffs/`,
+  `.ai/retrospectives/` and `.ai/tmp/`, hide their files from git with a `.gitignore` of
+  their own, so git holds no copy of those files. `git rm -r .ai` deletes that
+  `.gitignore` and leaves the hidden files on your disk, where the next `git add -A` would
+  commit them. Move or delete those files first.
+
+**There is no revert command, because git already is one.** Setup only writes files in
+your repository, and git restores those better than backup copies would. If you committed
+before setup, [as the adoption guide recommends](adoption-guide.md#the-recommended-order-for-this-case),
+git can undo it:
+
+1. Find the commit that setup went in with: `git log --oneline -- CLAUDE.md`.
+2. Read what else is in it: `git show --stat <commit>`. The revert undoes the whole
+   commit, other work included.
+3. Move or delete the hidden files, as for `.ai/` above. The revert deletes the same
+   `.gitignore` files, so the next `git add -A` would commit them.
+4. Run `git revert <commit>`. If someone has edited the same files since, git stops with a
+   conflict: run `git revert --abort` and remove the kit's parts by hand, as above, so that
+   the rules you added later stay.
 
 ## How many skills are there?
 
