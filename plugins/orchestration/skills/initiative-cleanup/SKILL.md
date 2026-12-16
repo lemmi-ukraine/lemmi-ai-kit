@@ -72,7 +72,9 @@ git diff HEAD --stat
 ```
 
 **Re-verify every target named in the initiative's own docs against the tree before planning
-anything.** A task doc is a claim, and claims age.
+anything.** A task doc is a claim, and claims age. The close records and hand-offs of the
+initiative's earlier coordinators list the scratch paths and worktrees each left: those listed for
+you join the scratch sweep, removed after Step 6 under [scratch-cleanup](../orchestrate/references/scratch-cleanup.md) section 7.
 
 **Then run the census before dispositioning anything** — deriving the population from whatever the
 initiative's own docs happen to mention is circular:
