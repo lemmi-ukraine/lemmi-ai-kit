@@ -317,14 +317,15 @@ def test_a_scaffolded_repository_with_no_root_ignore_file_ignores_the_ledger_and
     scaffold.scaffold(folder, load_manifest())
     check = check_ignore(folder)
 
-    assert not (folder / ".gitignore").exists()  # the scaffold wrote no root ignore file
+    # The scaffold wrote no root ignore file.
+    assert not (folder / ".gitignore").exists()
     assert check.verdict is IgnoreVerdict.IGNORED, check
     for relative in (LEDGER_RELATIVE_PATH, usage_ledger.LOCK_RELATIVE_PATH):
         ignored = _git(folder, "check-ignore", "-q", "--", relative)
         assert ignored.returncode == 0, (relative, ignored.stderr)
     assert append_records(folder, _returning(_session())[1]).written == 1
     # The ledger and its lock now exist, and git sees only the folder's own rule there.
-    status = _git(folder, "status", "--porcelain", "--untracked-files=all", "--", ".ai/usage")
+    status = _git(folder, "status", "--porcelain", "-uall", "--", ".ai/usage")
     assert status.stdout.splitlines() == ["?? .ai/usage/.gitignore"], status.stdout
 
 
@@ -468,7 +469,8 @@ def test_a_path_git_already_tracks_is_told_to_untrack_not_to_add_the_line_it_has
     assert check.verdict is IgnoreVerdict.TRACKABLE, check
     assert f"git rm --cached {LEDGER_RELATIVE_PATH}" in check.detail
     assert "add the line" not in check.detail
-    assert ".ai/usage/.gitignore" not in check.detail  # a scaffold run cannot untrack it
+    # Nor the scaffold's file: a scaffold run cannot untrack it either.
+    assert ".ai/usage/.gitignore" not in check.detail
     assert outcome.status is AppendStatus.REFUSED_TRACKABLE, outcome
     assert "git rm --cached" in outcome.reason
     assert seen == []
