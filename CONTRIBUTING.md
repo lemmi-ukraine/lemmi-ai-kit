@@ -219,20 +219,23 @@ publish. One opt-in turns it on with `pre-commit`, so a clone that opted in for
 `pre-commit` gets the gate when it updates, and **its first push is refused until the
 deny list below exists**.
 
-- **What it reads.** The commits the push adds to that remote: what each pushed ref
-  reaches, less what the remote sha reaches and what this clone's tracking refs of the
-  remote (`refs/remotes/<remote>/`) hold. Those refs count only for a remote that fetches
-  from and pushes to the address pushed to and no other, because another remote can be
-  private and a push to a second address moves the refs too; the https and the ssh address
-  of one repository are one address. They do not count either when the remote says that a
-  pushed branch is not where its tracking ref is. With none that count, a new branch is
-  judged with its whole history, and the gate says why and what to run. So fetch a remote
-  before the first push to it, and run `git fetch --prune <remote>` when a branch was deleted
-  there and after `git remote set-url`: git keeps the refs of the old address and does not
-  record where they came from, so when you push only a branch that is new to the remote, the
-  gate cannot see that they are old. Each commit is read on its own, its message and the
-  lines it adds with adjacent ones joined, so a text that a later commit of the same push
-  removes is still refused.
+- **What it reads.** The commits the push adds to that remote: what each pushed ref reaches,
+  less what the remote says it holds. The gate asks it, with `git ls-remote` at the address
+  pushed to, and counts each branch, tag or other ref it names whose commit this clone has,
+  and the remote's commit of each pushed ref. What this clone remembers of a remote
+  (`refs/remotes/`) never counts, because git keeps it when the address changes. Each commit is
+  read on its own, its message and the lines it adds with adjacent ones joined, so a text that a
+  later commit of the same push removes is still refused.
+- **When it reads too much.** In two cases history that is public already can be judged again,
+  for a new branch from its first commit on. The gate then says so in the line before its last,
+  and why: end the cause, as below, and push again before you change a commit it names.
+  - A branch of the remote ends in a commit this clone does not have, as when somebody pushed
+    since your last fetch. The line counts such branches and gives the `git fetch` for them.
+  - The remote could not be asked: no network, no answer in 30 seconds, or an `insteadOf` rule
+    that sends the question to another address. On Linux and macOS a login is never asked for at
+    the terminal, so one that the remote wants must come from a credential helper, an ssh agent
+    or an askpass program. Then only the remote's commit of each pushed ref counts, until
+    `git ls-remote` with the address pushed to answers.
 - **What it refuses.** In messages and in added lines: a name or a session id from your deny
   list, and a credential shape. In added lines: a home-folder or drive path and, inside the
   plugin payload, a session id or another internal reference; elsewhere a session id is only
@@ -254,15 +257,20 @@ deny list below exists**.
   and digits are compared, whatever their case, so `two-words`, `TwoWords`, `twowords` and a
   name broken over two added lines are one name. The text is searched as it stands and again
   with its percent, backslash (`\n`, `\x41`, `\u0041`) and HTML escapes read, so
-  `two%20words`, `two\nwords` and `two&nbsp;words` are that name too. An entry of 6 or more
-  letters and digits is found inside a longer word too, but over a gap it does not have
-  itself only from the start of a word to the end of one (`sentry` is not in
+  `two%20words`, `two\nwords` and `two&nbsp;words` are that name too. A form escaped twice
+  (`two%2520words`), another escape (`\040`, `\u{20}`), and a name with an HTML tag or the
+  prefix of a second string inside it (`two <b>words</b>`, `"two " f"words"`) are not read. An
+  entry of 6 or more letters and digits is found inside a longer word too, but over a gap it
+  does not have itself only from the start of a word to the end of one (`sentry` is not in
   `reports entry`). A shorter one is found only as a word of its own, with no separator but
   the one it has: `abc` in `ABC-1`, `abc01` and `myAbcClient`, not in `abcd`, `ab c` or
-  `ABCClient`, and `x&y` in `X & Y` and `XY`, not in `%X:%Y`. A name that is also an ordinary
-  word (`linear`, `io`) is refused wherever that word stands; with a longer form of it in the
-  list instead, the bare word passes. An entry that is a UUID is a
-  session id, found in fragments too.
+  `ABCClient`, and `x&y` in `X & Y` and `XY`, not in `%X:%Y`; a curly apostrophe is a straight
+  one, and the `#`, `//`, `*` or `>` that begins a line is no separator. A name that is also an
+  ordinary word (`linear`, `io`) is refused wherever that word stands; with a longer form of it
+  in the list instead, the bare word passes. An entry that is a UUID is a session id. It is
+  found whole, and in fragments when no other hexadecimal digit stands between them; with one
+  between, only when each piece has 4 digits or more and no other word made of 4 or more such
+  digits (`2026`, `added`) stands between them.
   **An absent list refuses the push and names the path. An empty file states that there
   are no names**: the push then goes, and the gate says that no consumer names were given.
   Create it once per clone, from any worktree of it:
@@ -274,14 +282,16 @@ deny list below exists**.
 
 - **If it cannot run, it refuses.** No deny list or one it cannot read as UTF-8, a ref line
   it cannot parse, a pushed object that is not a commit, no `uv` or no `.venv`, a hygiene
-  test module it cannot import, or a remote commit this clone does not have (run
-  `git fetch --prune`) exits 2 and names what it could not read; so does an output it cannot
-  write to, which can then say nothing. Exit 1 is a finding. Either way git stops the push;
-  `git push --no-verify` skips the gate, as it skips any hook, and is for a refusal you have
-  judged to be wrong.
+  test module it cannot import, or a pushed branch whose remote commit this clone does not have
+  (it prints the `git fetch` that brings it) exits 2 and names what it could not read; so does
+  an output it cannot write to, which can then say nothing. Exit 1 is a finding. Either way git
+  stops the push; `git push --no-verify` skips the gate, as it skips any hook, and is for a
+  refusal you have judged to be wrong.
 - **A branch without the hook pushes unscanned.** Git runs the hook as the checked-out
   branch has it: a checkout whose branch has no `.githooks/pre-push` pushes without a
-  scan, and git says nothing. Push only from a branch that holds the hook.
+  scan, and git says nothing. Push only from a branch that holds the hook. The path
+  `.githooks` above is relative, so a push from inside `.git`, or from another folder with
+  `--git-dir` or `GIT_DIR`, finds no hook and is not scanned either; `git -C <clone> push` is.
 
 ## The hygiene contract — why a prose-only PR can fail CI
 

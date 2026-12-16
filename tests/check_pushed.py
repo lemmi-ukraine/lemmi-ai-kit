@@ -7,10 +7,10 @@ basedpyright skips dot-folders. It needs the dev environment for the hygiene tes
 the kit's package it imports.
 
 **What it reads.** For each ref line, the commits the push adds to that remote: all that the
-local sha reaches, less what the remote sha reaches and what `published_commits` finds that
-remote to hold already. Each commit is read on its own, never as one diff of the range's two
-ends, because a text that a later commit removes stays readable in the earlier one: the lines
-it adds (for a merge, those no parent has), with adjacent ones joined, and its whole message.
+local sha reaches, less what the remote holds by its own word (`published_commits`). Each
+commit is read on its own, never as one diff of the range's two ends, because a text that a
+later commit removes stays readable in the earlier one: the lines it adds (for a merge, those
+no parent has), with adjacent ones joined, and its whole message.
 
 **What it judges.** Every class with a table in the hygiene tests uses that table, scope and
 allowlist included, imported and never copied:
@@ -27,31 +27,32 @@ allowlist included, imported and never copied:
 
 **What it does not read.** Path, branch and tag names, annotated-tag messages, author names and
 e-mail addresses, files git calls binary (it prints their paths), and the letters outside ASCII
-of a file that is not UTF-8. Home paths in messages are left out, as the message test
-leaves them out. So are paths and `_INTERNAL_IDS` in a file kind their tests do not scan
-(`.sh`, `.html`, no suffix), and the other shapes of `_FORBIDDEN`, which those tests check in
-CI.
+of a file that is not UTF-8. Home paths in messages are left out, as the message test leaves
+them out. So are paths and `_INTERNAL_IDS` in a file kind their tests do not scan (`.sh`,
+`.html`, no suffix), and the other shapes of `_FORBIDDEN`, which those tests check in CI.
 
 **The deny list** is `info/push-deny-list` in the clone's git folder, never in the tree: one
 UTF-8 entry per line, `#` starting a comment line. An absent list refuses; an empty one states
 that there are no names. `Stream.holds_at` says when a name is found, `decoded` in which
 written forms, and `listed_id_hits` how a listed session id is.
 
-**Exit status.** 0 when nothing is refused; 1 when a class not in `REPORT_ONLY` found
-something (git then refuses the push); 2 when the check could not run, whatever stopped it,
-because a check that cannot see its subject is not a pass.
+**Exit status.** 0 when nothing is refused; 1 when a class not in `REPORT_ONLY` found something;
+2 when the check could not run, because a check that cannot see its subject is not a pass. git
+refuses the push on both.
 """
 
 import importlib
 import importlib.util
 import os
 import re
+import signal
 import subprocess
 import sys
 import traceback
 import unicodedata
 import uuid
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from html import unescape
 from itertools import groupby
@@ -67,7 +68,6 @@ BANNER = (
 OPT_OUT = "git config --unset core.hooksPath"
 BYPASS = "git push --no-verify"
 CLEAN = "clean: nothing forbidden in the pushed range"
-EMPTY_LIST_STATEMENT = "an empty file states that there are no names"
 
 CLASS_NAME = "consumer name from the deny list"
 CLASS_LISTED_ID = "listed session id"
@@ -93,18 +93,14 @@ _ATTRIBUTION = re.compile(
 )
 
 # Keys into `_FORBIDDEN` for the home and drive paths, and into `_INTERNAL_IDS` for the id that
-# names a recorded session. They are looked up in the imported tables, and a key that is
-# gone is a table that cannot be read, never an empty scan.
-_PATH_REASONS = (
+# names a recorded session: a table without its key cannot be read, and is no empty scan.
+_PATH_REASONS = {
     "absolute macOS home path",
     "absolute Linux home path",
     "Windows drive-letter path",
-)
+}
 _SESSION_ID_REASON = "a host session id"
-
-_EXTRACTOR = Path(
-    "plugins/core/skills/session-retrospective/scripts/extract_sessions.py"
-)
+_EXTRACTOR = "plugins/core/skills/session-retrospective/scripts/extract_sessions.py"
 _HEX = frozenset("0123456789abcdefABCDEF")
 # Starting values, uncalibrated: the letters and digits an entry needs to be searched for
 # inside a longer word, and those a word needs to be read as a fragment of a session id.
@@ -112,27 +108,22 @@ _LONG_NAME = 6
 _ID_FRAGMENT = 4
 # No replacement object stands in for a commit, and no setting hides a first commit or quotes
 # a path.
-_GIT_OPTIONS = (
-    "--no-replace-objects",
-    *("-c", "log.showRoot=true"),
-    *("-c", "core.quotePath=false"),
-)
-# An attribute (`-diff`) or `core.bigFileThreshold` can still make git call a text file binary.
-# Like every file not read, its path is printed, up to this many of them.
-_UNREAD_NAMED = 10
-_ASSETS_SUFFIX = "/assets/"
-_SKILLS_KEY = "skills/"
-_DEFAULT_PORTS = {"https": ":443", "http": ":80", "ssh": ":22", "git": ":9418"}
-# Backslash escapes: the number of hexadecimal digits after the letter, and the letters that
-# stand for a line break, a tab or another control character.
-_ESCAPE_DIGITS = {"x": 2, "u": 4, "U": 8}
-_BLANK_ESCAPES = frozenset("abfnrtv")
+_SETTINGS = ("-c", "log.showRoot=true", "-c", "core.quotePath=false")
+_GIT_OPTIONS = ("--no-replace-objects", *_SETTINGS)
+_UNREAD_NAMED = 10  # how many paths of files not read are printed
+_ASK_SECONDS = 30  # for the remote to say what it holds: a starting value, uncalibrated
+_ADDRESS = "<the address pushed to>"  # printed for it, because it can hold a password
+_ESCAPE_DIGITS = {"x": 2, "u": 4, "U": 8}  # how many follow the letter of an escape
+_BLANK_ESCAPES = "abfnrtv"  # a line break, a tab and the other control characters
+_CLOSING_MARKS = '`*_)]"'  # between a word and the apostrophe of its possessive
+_LINE_MARKS = " \t#>*/"  # before the text in a line of a comment or a quotation
 
 Patterns = Sequence[re.Pattern[str]]
 Rules = Sequence[tuple[re.Pattern[str], str]]  # a pattern and why it is refused
 Allowlist = Mapping[str, tuple[str, ...]]  # the reasons a file or a subject is let off
 Hit = tuple[int, str]  # a line number and a class
 Run = tuple[int, str]  # adjacent lines as one text, and the number of the first
+Finding = tuple[str, str]  # a class, and where it was found
 
 
 class CannotRun(Exception):
@@ -141,14 +132,12 @@ class CannotRun(Exception):
 
 @dataclass(frozen=True)
 class RefLine:
+    """One of git's; a sha of zeros, which stands for no object, is kept as no text."""
+
     local_ref: str
     local_sha: str
     remote_ref: str
     remote_sha: str
-
-    def tracking_ref(self, remote: str) -> str:
-        """Where this clone keeps what it last saw of the pushed branch on the remote."""
-        return self.remote_ref.replace("refs/heads/", f"refs/remotes/{remote}/", 1)
 
 
 @dataclass
@@ -159,13 +148,9 @@ class AddedFile:
     lines: list[tuple[int, str]] = field(default_factory=list[tuple[int, str]])
 
     def runs(self) -> list[Run]:
-        joined: list[tuple[int, list[str]]] = []
-        for number, line in self.lines:
-            if joined and number == joined[-1][0] + len(joined[-1][1]):
-                joined[-1][1].append(line)
-            else:
-                joined.append((number, [line]))
-        return [(first, "\n".join(lines)) for first, lines in joined]
+        adjacent = groupby(enumerate(self.lines), lambda at: at[1][0] - at[0])
+        runs = [[line for _, line in group] for _, group in adjacent]
+        return [(run[0][0], "\n".join(text for _, text in run)) for run in runs]
 
 
 @dataclass
@@ -173,17 +158,6 @@ class CommitAdds:
     sha: str
     files: list[AddedFile] = field(default_factory=list[AddedFile])
     unread: list[str] = field(default_factory=list[str])  # the files git calls binary
-
-
-@dataclass(frozen=True)
-class Finding:
-    sha: str
-    path: str
-    line: int
-    klass: str
-
-    def __str__(self) -> str:
-        return f"{self.sha[:8]} {self.path}:{self.line}: {self.klass}"
 
 
 @dataclass(frozen=True)
@@ -195,20 +169,18 @@ class Stream:
     text: str
     lines: list[int]  # the line each character is on
     gaps: dict[int, str]  # where a separator stood: it, less its blanks, `-` and `_`
-    starts: set[int]  # where a word starts, but for the `s` of `file's`
+    starts: set[int]  # where a word starts, but for the `s` of a possessive
     ends: set[int]
 
     def holds_at(self, start: int, name: "Stream") -> bool:
         """Whether `name`, found at `start`, counts.
 
         A long entry counts anywhere inside a word. Over a gap it does not have itself, its
-        letters can be those of two ordinary words (`sentry` in `reports entry`), so there
-        it counts only from the start of a word to the end of one.
-
-        A short entry is part of too many words, so it counts only from the start of a word
-        to the end of one, over no gap but its own and with the same separator there: `ata`
-        is in `myAtaClient` and `ata01`, not in `data` or `at a`, and `x&y` is in `X & Y`,
-        not in `%X:%Y`."""
+        letters can be those of two words (`sentry` in `reports entry`), so there it counts
+        only from the start of a word to the end of one. A short entry is part of too many
+        words: it always counts only so, over no gap but its own and with the same separator
+        there. `ata` is in `myAtaClient` and `ata01`, not in `data` or `at a`, and `x&y` is in
+        `X & Y`, not in `%X:%Y`."""
         size = len(name.text)
         whole = start in self.starts and start + size in self.ends
         inside = {
@@ -228,27 +200,6 @@ class DenyList:
     session_ids: tuple[str, ...]  # the 32 digits of each entry that is a UUID
 
 
-@dataclass(frozen=True)
-class Tables:
-    """The imported tables, with the scope and the allowlist each test keeps for its own."""
-
-    publication_rules: Rules
-    publication_allowlist: Allowlist
-    publication_reads: Callable[[str], bool]
-    covered_prefixes: tuple[str, ...]
-    asset_rules: Rules
-    asset_allowlist: Allowlist
-    asset_suffixes: frozenset[str]
-    session_ids: Patterns
-    internal_references: Patterns
-    payload: tuple[str, ...]
-    id_suffixes: tuple[str, ...]
-    confidentiality: frozenset[str]
-    allowed_subjects: Allowlist
-    leak_patterns: Patterns
-    doc_examples: frozenset[str]
-
-
 @dataclass
 class Reading:
     messages: int = 0
@@ -258,7 +209,7 @@ class Reading:
     reported: list[Finding] = field(default_factory=list[Finding])
 
 
-def say(message: str = "") -> None:
+def say(message: str) -> None:
     """Write one line as UTF-8 whatever code page the console uses, so that a character
     it cannot show is replaced and never fails the hook."""
     sys.stdout.buffer.write(f"{message}\n".encode("utf-8", errors="replace"))
@@ -292,69 +243,43 @@ def table(module: ModuleType, name: str) -> object:
         return getattr(module, name)
     except AttributeError as error:
         raise CannotRun(
-            f"`{module.__name__}.{name}` is gone, so the pattern table it names cannot "
-            "be read: this checker must change with the tests it imports from"
+            f"`{module.__name__}.{name}` is gone: this checker changes with its tables"
         ) from error
 
 
-def has_reason(rules: Rules, reason: str, owner: str) -> None:
-    if reason not in {why for _, why in rules}:
-        raise CannotRun(
-            f"`{owner}` no longer holds the rule `{reason}` this checker keys on"
-        )
+class Tables:
+    """The imported tables, with the scope and the allowlist each test keeps for its own."""
 
-
-def load_tables() -> Tables:
-    sys.dont_write_bytecode = True
-    publication = load_module("test_publication_hygiene")
-    assets = load_module("test_assets")
-    safety = load_module("test_content_safety")
-    messages = load_module("test_commit_message_hygiene")
-    extractor = load_module(
-        "extract_sessions_pushed", Path(__file__).resolve().parents[1] / _EXTRACTOR
-    )
-    internal_ids = cast("Rules", table(safety, "_INTERNAL_IDS"))
-    has_reason(internal_ids, _SESSION_ID_REASON, "test_content_safety._INTERNAL_IDS")
-    tables = Tables(
-        publication_rules=cast("Rules", table(publication, "_FORBIDDEN")),
-        publication_allowlist=cast("Allowlist", table(publication, "_ALLOWLIST")),
-        publication_reads=cast("Callable[[str], bool]", table(publication, "_is_read")),
-        covered_prefixes=cast(
-            "tuple[str, ...]", table(publication, "_ALREADY_COVERED")
-        ),
-        asset_rules=cast("Rules", table(assets, "_FORBIDDEN")),
-        asset_allowlist=cast("Allowlist", table(assets, "_ALLOWLIST")),
-        asset_suffixes=cast("frozenset[str]", table(assets, "_SCANNED_SUFFIXES")),
-        session_ids=[p for p, why in internal_ids if why == _SESSION_ID_REASON],
-        internal_references=[p for p, why in internal_ids if why != _SESSION_ID_REASON],
-        payload=cast("tuple[str, ...]", table(safety, "_PAYLOAD")),
-        id_suffixes=cast("tuple[str, ...]", table(safety, "_ID_SUFFIXES")),
-        confidentiality=cast("frozenset[str]", table(messages, "_CONFIDENTIALITY")),
-        allowed_subjects=cast("Allowlist", table(messages, "_ALLOWED_SUBJECTS")),
-        leak_patterns=cast("Patterns", table(extractor, "LEAK_PATTERNS")),
-        doc_examples=cast("frozenset[str]", table(extractor, "DOC_EXAMPLE_ALLOWLIST")),
-    )
-    for reason in _PATH_REASONS:
-        has_reason(
-            tables.publication_rules, reason, "test_publication_hygiene._FORBIDDEN"
-        )
-        has_reason(tables.asset_rules, reason, "test_assets._FORBIDDEN")
-    if not tables.covered_prefixes or not tables.covered_prefixes[0].endswith(
-        _ASSETS_SUFFIX
-    ):
-        raise CannotRun(
-            "`test_publication_hygiene._ALREADY_COVERED` no longer starts with the "
-            "assets folder, so a file's allowlist key cannot be worked out"
-        )
-    return tables
-
-
-def is_sha(text: str) -> bool:
-    return len(text) in (40, 64) and _HEX.issuperset(text)
-
-
-def is_zero(sha: str) -> bool:
-    return set(sha) == {"0"}
+    def __init__(self) -> None:
+        sys.dont_write_bytecode = True
+        tests = load_module("test_publication_hygiene")
+        self.publication_rules = cast("Rules", table(tests, "_FORBIDDEN"))
+        self.publication_allowlist = cast("Allowlist", table(tests, "_ALLOWLIST"))
+        self.publication_reads = cast("Callable[[str], bool]", table(tests, "_is_read"))
+        self.covered = cast("tuple[str, ...]", table(tests, "_ALREADY_COVERED"))
+        tests = load_module("test_assets")
+        self.asset_rules = cast("Rules", table(tests, "_FORBIDDEN"))
+        self.asset_allowlist = cast("Allowlist", table(tests, "_ALLOWLIST"))
+        self.asset_suffixes = cast("frozenset[str]", table(tests, "_SCANNED_SUFFIXES"))
+        tests = load_module("test_content_safety")
+        ids = cast("Rules", table(tests, "_INTERNAL_IDS"))
+        self.session_ids = [p for p, why in ids if why == _SESSION_ID_REASON]
+        self.internal_references = [p for p, why in ids if why != _SESSION_ID_REASON]
+        self.payload = cast("tuple[str, ...]", table(tests, "_PAYLOAD"))
+        self.id_suffixes = cast("tuple[str, ...]", table(tests, "_ID_SUFFIXES"))
+        tests = load_module("test_commit_message_hygiene")
+        self.confidentiality = cast("frozenset[str]", table(tests, "_CONFIDENTIALITY"))
+        self.allowed_subjects = cast("Allowlist", table(tests, "_ALLOWED_SUBJECTS"))
+        script = Path(__file__).resolve().parents[1] / _EXTRACTOR
+        tests = load_module("extract_sessions_pushed", script)
+        self.leak_patterns = cast("Patterns", table(tests, "LEAK_PATTERNS"))
+        examples = table(tests, "DOC_EXAMPLE_ALLOWLIST")
+        self.doc_examples = cast("frozenset[str]", examples)
+        gone = {_SESSION_ID_REASON} - {why for _, why in ids}
+        for rules in (self.publication_rules, self.asset_rules):
+            gone |= _PATH_REASONS - {why for _, why in rules}
+        if gone:
+            raise CannotRun(f"a table lacks a rule this checker uses: {sorted(gone)}")
 
 
 def parse_ref_lines(text: str) -> list[RefLine]:
@@ -364,12 +289,14 @@ def parse_ref_lines(text: str) -> list[RefLine]:
         if not line.strip():
             continue
         parts = line.rsplit(" ", 3)  # the local ref can hold blanks: `HEAD@{1 day ago}`
-        if len(parts) != 4 or not is_sha(parts[1]) or not is_sha(parts[3]):
+        shas = [x for x in parts[1::2] if len(x) in (40, 64) and _HEX.issuperset(x)]
+        if len(parts) != 4 or len(shas) != 2:
             raise CannotRun(
                 f"a ref line from git cannot be parsed: {line!r} (expected "
                 "`<local ref> <local sha> <remote ref> <remote sha>`)"
             )
-        lines.append(RefLine(*parts))
+        local, remote = (sha if sha.strip("0") else "" for sha in shas)
+        lines.append(RefLine(parts[0], local, parts[2], remote))
     return lines
 
 
@@ -389,19 +316,20 @@ def stream_of(text: str, first: int = 1) -> Stream:
     gaps: dict[int, str] = {}
     starts: set[int] = set()
     ends: set[int] = set()
-    number, gap = first, ""
-    for is_word, run in groupby(unicodedata.normalize("NFC", text), str.isalnum):
+    number, gap, last = first, "", ""
+    plain = unicodedata.normalize("NFC", text).replace("\u2019", "'")
+    for is_word, run in groupby(plain, str.isalnum):
         piece = "".join(run)
         if not is_word:
             gap = piece
-            gaps[len(kept)] = "".join(
-                char for char in gap if not (char.isspace() or char in "-_")
-            )
+            gaps[len(kept)] = separator(gap)
             number += gap.count("\n")
             continue
-        glued = gap.endswith(("'", "\u2019")) and not gap[0].isspace()
-        if not (glued and piece in ("s", "S")):
+        # `file's` and `FILE'S`, not the `S` of `f'S-Name'`.
+        follows = last and gap.strip(_CLOSING_MARKS) == "'"
+        if not (follows and (piece == "s" or (piece == "S" and last.isupper()))):
             starts.add(len(kept))
+        last = piece[-1]
         for before, char in zip(f" {piece}", piece, strict=False):
             if (before.islower() and char.isupper()) or (
                 before != " " and before.isalpha() != char.isalpha()
@@ -414,10 +342,20 @@ def stream_of(text: str, first: int = 1) -> Stream:
     return Stream("".join(kept), lines, gaps, starts, ends)
 
 
-def decoded(text: str) -> str:
+def separator(gap: str) -> str:
+    """What stands between two words, less its blanks, `-` and `_`, and less the marks that
+    begin a line of a comment or a quotation."""
+    head, *rest = gap.split("\n")
+    marks = head + "".join(line.lstrip(_LINE_MARKS) for line in rest)
+    return "".join(char for char in marks if not (char.isspace() or char in "-_"))
+
+
+def decoded(text: str, blanks: str) -> str:
     """The text with its percent, backslash and HTML escapes read as what they stand for, so
-    that `two%20words`, `two\\nwords` and `two&nbsp;words` are two words. Each line is decoded
-    on its own and a line break in it becomes a blank, so a line keeps its number."""
+    that `two%20words`, `two\\nwords` and `two&nbsp;words` are two words. `blanks` are the
+    letters that make a blank after a backslash: with none, the `n` of `docs\\name%20x` is a
+    letter. Each line is decoded on its own and a line break in it becomes a blank, so a line
+    keeps its number."""
     lines: list[str] = []
     for line in text.split("\n"):
         head, *tails = unquote(line).split("\\")
@@ -426,29 +364,12 @@ def decoded(text: str) -> str:
             digits = tail[1 : 1 + _ESCAPE_DIGITS.get(tail[:1], 0)]
             if digits and _HEX.issuperset(digits):
                 parts.append(f"&#x{digits};{tail[1 + len(digits) :]}")
-            elif tail[:1] in _BLANK_ESCAPES:
+            elif tail and tail[0] in blanks:
                 parts.append(f" {tail[1:]}")
             else:
                 parts.append(f"\\{tail}")
         lines.append(unescape("".join(parts)).replace("\n", " "))
     return "\n".join(lines)
-
-
-def normal_form(address: str) -> tuple[str, str]:
-    """The host and the path of the repository an address names, the same for every form of
-    it: the scheme, the user, the scheme's own port, the case of the host, a slash at the end
-    and `.git` do not matter, and `git@host:path` is `https://host/path`. A folder has no
-    host and its resolved path; an address of another scheme equals none of these."""
-    scheme, is_url, rest = address.partition("://")
-    host, colon, path = address.partition(":")
-    if is_url and scheme in _DEFAULT_PORTS:
-        host, _, path = rest.partition("/")
-    elif is_url and scheme == "file":
-        return "", str(Path(rest).resolve())
-    elif not colon or "/" in host or Path(address).drive:
-        return "", str(Path(address).resolve())
-    host = host.rpartition("@")[2].lower().removesuffix(_DEFAULT_PORTS.get(scheme, ""))
-    return host, path.strip("/").removesuffix(".git")
 
 
 def places(text: str, wanted: str) -> Iterator[int]:
@@ -458,15 +379,18 @@ def places(text: str, wanted: str) -> Iterator[int]:
         start = text.find(wanted, start + 1)
 
 
+@dataclass(frozen=True)
 class Git:
-    def __init__(self, program: str) -> None:
-        self.program = program
+    program: str
 
-    def run(self, *argv: str, stdin: bytes = b"") -> subprocess.CompletedProcess[bytes]:
+    def run(
+        self, *argv: str, stdin: bytes = b"", **settings: str
+    ) -> subprocess.CompletedProcess[bytes]:
         command = [self.program, *_GIT_OPTIONS, *argv]
+        env = {**os.environ, **settings}
         try:
             return subprocess.run(
-                command, input=stdin, capture_output=True, check=False
+                command, input=stdin, capture_output=True, check=False, env=env
             )
         except OSError as error:
             raise CannotRun(f"`git {argv[0]}` could not start: {error}") from error
@@ -486,55 +410,58 @@ class Git:
         common = os.fsdecode(self.ok("rev-parse", "--git-common-dir").strip())
         return Path.cwd() / common / "info" / "push-deny-list"
 
-    def remotes_at(self, address: str) -> list[str]:
-        """The remotes of this clone that fetch from and push to this address and no other, in
-        whatever form each writes it. git moves a remote's tracking refs at a push to any of
-        its addresses, so those of a remote with two say nothing sure about either."""
-        return [
-            remote
-            for remote in os.fsdecode(self.ok("remote")).splitlines()
-            if {*self.addresses(remote), *self.addresses(remote, "--push")}
-            == {normal_form(address)}
-        ]
+    def address_of(self, place: str, *options: str) -> str:
+        """The address git asks when it is given this one, or the name of a remote."""
+        done = self.run(*options, "ls-remote", "--get-url", "--", place)
+        return os.fsdecode(done.stdout).removesuffix("\n")
 
-    def addresses(self, remote: str, *side: str) -> Iterator[tuple[str, str]]:
-        listed = self.run("remote", "get-url", "--all", *side, remote).stdout
-        return map(normal_form, os.fsdecode(listed).splitlines())
+    def tips_at(self, address: str) -> dict[str, str] | None:
+        """Each ref the remote at this address names, with the sha it holds; None when it
+        cannot be asked.
 
-    def tracked(self, remotes: Sequence[str]) -> dict[str, str]:
-        """The tracking refs of these remotes, each with the sha it holds. The names are
-        compared as text: git would read one as a pattern."""
-        listed = self.ok(
-            "for-each-ref", "--format=%(refname) %(objectname)", "refs/remotes/"
-        )
-        rows = [line.partition(" ") for line in os.fsdecode(listed).splitlines()]
-        owned = tuple(f"refs/remotes/{remote}/" for remote in remotes)
-        return {ref: sha for ref, _, sha in rows if ref.startswith(owned)}
+        The address has been through the clone's `insteadOf` rules. git would put it through
+        them again and ask another repository, so a rule for the whole of it, the longest there
+        can be, maps it to itself, and what git then makes of it is compared. git has no
+        terminal here (but on Windows), so a login that no helper or askpass program gives
+        fails at once, and what it says is dropped, because it can name the address."""
+        options: tuple[str, ...] = ()
+        if self.address_of(address) != address:
+            options = ("-c", f"url.{address}.insteadOf={address}")
+            if self.address_of(address, *options) != address:
+                return None
+        with subprocess.Popen(
+            [self.program, *options, "ls-remote", "--", address],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        ) as asked:
+            try:
+                answer = asked.communicate(timeout=_ASK_SECONDS)[0]
+            except subprocess.TimeoutExpired:
+                with suppress(AttributeError, OSError):  # Windows has no `killpg`
+                    os.killpg(asked.pid, signal.SIGKILL)  # with what git started
+                asked.kill()
+                return None
+        rows = [line.partition("\t") for line in os.fsdecode(answer).splitlines()]
+        return None if asked.returncode else {ref: sha for sha, _, ref in rows}
 
-    def is_commit(self, sha: str) -> bool:
-        return self.run("cat-file", "-e", f"{sha}^{{commit}}").returncode == 0
+    def fetch_command(self, name: str, address: str) -> str:
+        """What brings every branch of the remote pushed to, in a clone of one branch too. It
+        names the remote if git was given a name and fetches from the same address by it."""
+        source, folder = _ADDRESS, "pushed-to"
+        if name != address and ":" not in name and self.address_of(name) == address:
+            source = folder = name
+        return f"git fetch {source} '+refs/heads/*:refs/remotes/{folder}/*'"
 
-    def range_of(self, ref: RefLine, published: Sequence[str]) -> list[str]:
-        """The commits of one ref line that is not a deletion, oldest first."""
-        if not self.is_commit(ref.local_sha):
-            raise CannotRun(
-                f"{ref.local_ref} is not a commit ({ref.local_sha}), so no added line shows "
-                "what the push would publish"
-            )
-        without = list(published)
-        if not is_zero(ref.remote_sha):
-            if not self.is_commit(ref.remote_sha):
-                raise CannotRun(
-                    f"the remote's commit {ref.remote_sha} for {ref.remote_ref} is not in "
-                    "this clone, so the pushed range cannot be worked out: run "
-                    "`git fetch --prune` and push again"
-                )
-            without.append(ref.remote_sha)
-        wanted = "\n".join([ref.local_sha, *(f"^{sha}" for sha in without)])
-        listed = self.ok(
-            "rev-list", "--reverse", "--stdin", stdin=wanted.encode("ascii")
-        )
-        return listed.decode("ascii").split()
+    def commits_among(self, shas: Iterable[str]) -> set[str]:
+        """Those of these objects that are in this clone and are a commit, or a tag of one. A
+        partial clone asks nobody for the others."""
+        asked = list(shas)
+        wanted = "".join(f"{sha}^{{commit}}\n" for sha in asked).encode("ascii")
+        check = ("cat-file", "--batch-check")
+        told = self.run(*check, stdin=wanted, GIT_NO_LAZY_FETCH="1").stdout.splitlines()
+        return {s for s, line in zip(asked, told, strict=True) if b" commit " in line}
 
     def log(self, shas: Sequence[str], *options: str) -> str:
         """`git log` of these commits alone, in the order given."""
@@ -585,8 +512,7 @@ def parse_log(output: str) -> list[CommitAdds]:
     A diff header and a hunk line cannot be told apart by their first characters alone (an
     added line `++ x` prints as `+++ x`, like a header), so the place decides: a `diff --`
     line starts a header, the first `@@` line ends it, and in a hunk every line has the prefix
-    column(s). A merge's own lines are those with a plus sign for every parent.
-    """
+    column(s). A merge's own lines are those with a plus sign for every parent."""
     commits: list[CommitAdds] = []
     in_hunk, width, number = False, 1, 0
     header, deleted = "", False
@@ -634,7 +560,7 @@ def pattern_hits(
 def name_hits(runs: Sequence[Run], deny: DenyList) -> list[Hit]:
     hits: list[Hit] = []
     for first, text in runs if deny.names else ():
-        for form in {text, decoded(text)}:
+        for form in {text, decoded(text, _BLANK_ESCAPES), decoded(text, "")}:
             stream = stream_of(form, first)
             hits.extend(
                 (stream.lines[start], CLASS_NAME)
@@ -671,19 +597,15 @@ def listed_id_hits(runs: Sequence[Run], deny: DenyList) -> list[Hit]:
 
 def hits_anywhere(runs: Sequence[Run], tables: Tables, deny: DenyList) -> list[Hit]:
     """The classes no file and no message may hold."""
-    return [
-        *name_hits(runs, deny),
-        *listed_id_hits(runs, deny),
-        *pattern_hits(
-            runs, tables.leak_patterns, CLASS_CREDENTIAL, tables.doc_examples
-        ),
-    ]
+    shapes, examples = tables.leak_patterns, tables.doc_examples
+    leaks = pattern_hits(runs, shapes, CLASS_CREDENTIAL, examples)
+    return [*name_hits(runs, deny), *listed_id_hits(runs, deny), *leaks]
 
 
 def path_patterns(path: str, tables: Tables) -> list[re.Pattern[str]]:
     """The home and drive path shapes refused in this file: none when the test that owns its
     tree does not scan it, and none that this test's allowlist grants it."""
-    tree = next((p for p in tables.covered_prefixes if path.startswith(p)), None)
+    tree = next((p for p in tables.covered if path.startswith(p)), None)
     if tree is None:
         scanned = tables.publication_reads(path)
         rules = tables.publication_rules
@@ -691,9 +613,8 @@ def path_patterns(path: str, tables: Tables) -> list[re.Pattern[str]]:
     else:
         scanned = Path(path).suffix in tables.asset_suffixes
         rules = tables.asset_rules
-        key = path.removeprefix(tree)
-        if not tree.endswith(_ASSETS_SUFFIX):
-            key = f"{_SKILLS_KEY}{key}"
+        folder = "" if tree.endswith("/assets/") else "skills/"
+        key = f"{folder}{path.removeprefix(tree)}"
         allowed = tables.asset_allowlist.get(key, ())
     return [
         pattern
@@ -743,14 +664,13 @@ def read_deny_list(path: Path) -> DenyList:
         raise CannotRun(
             f"there is no deny list at {path}, so no consumer name can be checked. Create "
             "it, one name per line, outside the working tree (it is in the clone's git "
-            f"folder); {EMPTY_LIST_STATEMENT}. See CONTRIBUTING.md, 'The commit hook'."
+            "folder); an empty file states that there are no names. See CONTRIBUTING.md, "
+            "'The commit hook'."
         )
     try:
         text = path.read_bytes().decode("utf-8-sig")
     except OSError as error:
-        raise CannotRun(
-            f"the deny list at {path} could not be read: {error}"
-        ) from error
+        raise CannotRun(f"the deny list {path} cannot be read: {error}") from error
     except UnicodeDecodeError as error:
         number = error.object.count(b"\n", 0, error.start) + 1
         raise CannotRun(
@@ -776,60 +696,70 @@ def read_deny_list(path: Path) -> DenyList:
 
 
 def published_commits(
-    argv: Sequence[str], refs: Sequence[RefLine], git: Git
-) -> list[str]:
-    """What the remote pushed to is known to hold beside the remote sha of each ref line: what
-    its tracking refs (`refs/remotes/<remote>/`) hold. They are this clone's memory of it, so
-    they count only for a remote at the address git gives the hook, and not once the remote
-    sha of a pushed branch differs from its tracking ref: they are then out of date, or of
-    the address the remote had before, which a push of new branches alone cannot show. It
-    prints what counts, or why nothing does, but never the address: it can hold a password."""
-    remotes = git.remotes_at(argv[-1]) if argv else []
-    tracked = git.tracked(remotes)
-    stale = [
-        remote
-        for remote in remotes
-        for ref in refs
-        if tracked.get(ref.tracking_ref(remote), ref.remote_sha) != ref.remote_sha
-    ]
-    if not argv:
-        why = "no remote was named"
-    elif not remotes:
-        why = (
-            "no remote of this clone fetches from and pushes to that address alone "
-            "(`git remote add` makes one and `git fetch --prune` fills it)"
+    name: str, address: str, refs: Sequence[RefLine], git: Git
+) -> tuple[set[str], str]:
+    """The commits of this clone that the remote pushed to holds by its own word, and why it
+    may hold more of them, or nothing.
+
+    Its word is the remote commit of each ref line and its answer to `git ls-remote` at the
+    address git gives the hook. `refs/remotes/` is this clone's memory and no word of it: git
+    keeps those refs when a remote's address changes, and moves them at a push elsewhere."""
+    tips = git.tips_at(address) if address else None
+    own = {ref.remote_sha for ref in refs if ref.remote_sha}
+    here = git.commits_among({*own, *(tips or {}).values()})
+    for ref in refs:
+        if ref.local_sha and ref.remote_sha in own - here:
+            raise CannotRun(
+                f"the remote's commit {ref.remote_sha} for {ref.remote_ref} is not in "
+                "this clone, so the pushed range cannot be worked out: run "
+                f"`{git.fetch_command(name, address)}` and push again"
+            )
+    if tips is None:
+        say("published already: only the remote commit of each ref line")
+        return here, (
+            f"the remote could not be asked what it holds: `git ls-remote {_ADDRESS}` must "
+            f"answer in {_ASK_SECONDS} seconds, without a login prompt and from that very "
+            "address (with `--get-url` it shows the one it asks)"
         )
-    elif stale:
-        why = (
-            f"the remote does not hold what the tracking refs of {stale[0]} say "
-            f"(`git fetch --prune {stale[0]}` puts them right)"
-        )
-    else:
-        say(
-            f"published already: what the {len(tracked)} tracking refs of "
-            f"{', '.join(remotes)} hold (`git fetch --prune` updates them)"
-        )
-        return list(tracked.values())
-    say(f"{why}, so only the remote commit of each ref line counts as published")
-    return []
+    held = {ref for ref, sha in tips.items() if sha in here}
+    say(
+        f"published already: what the remote says it holds ({len(held)} of the {len(tips)} "
+        "tips it names are commits of this clone)"
+    )
+    missing = sum(ref.startswith("refs/heads/") for ref in tips.keys() - held)
+    if not missing:
+        return here, ""
+    return here, (
+        f"{missing} branch(es) of the remote end in a commit this clone does not have: run "
+        f"`{git.fetch_command(name, address)}`"
+    )
 
 
 def read_range(
-    refs: Sequence[RefLine], published: Sequence[str], git: Git
+    refs: Sequence[RefLine], published: Iterable[str], git: Git
 ) -> list[str]:
     """The commits of every ref line, each once, oldest first; one range line per ref."""
     commits: dict[str, None] = {}
     for ref in refs:
-        if is_zero(ref.local_sha):
+        if not ref.local_sha:
             say(f"range {ref.remote_ref}: deleted, nothing to read")
             continue
-        found = git.range_of(ref, published)
-        before = "new" if is_zero(ref.remote_sha) else ref.remote_sha[:8]
-        say(
-            f"range {ref.local_ref}: {before}..{ref.local_sha[:8]} ({len(found)} commit(s))"
-        )
+        if not git.commits_among([ref.local_sha]):
+            raise CannotRun(
+                f"{ref.local_ref} is not a commit ({ref.local_sha}), so no added line shows "
+                "what the push would publish"
+            )
+        wanted = "\n".join([ref.local_sha, *(f"^{sha}" for sha in published)]).encode()
+        listed = git.ok("rev-list", "--reverse", "--stdin", stdin=wanted)
+        found = listed.decode().split()
+        ends = f"{ref.remote_sha[:8] or 'new'}..{ref.local_sha[:8]}"
+        say(f"range {ref.local_ref}: {ends} ({len(found)} commit(s))")
         commits.update(dict.fromkeys(found))
     return list(commits)
+
+
+def findings(sha: str, path: str, hits: Sequence[Hit]) -> list[Finding]:
+    return [(klass, f"{sha[:8]} {path}:{line}: {klass}") for line, klass in hits]
 
 
 def judge_range(
@@ -846,26 +776,22 @@ def judge_range(
         reading.unread.extend(f"{adds.sha[:8]} {path}" for path in adds.unread)
         for file in adds.files:
             refused, reported = judge_file(file, tables, deny)
-            place = (adds.sha, file.path)
-            reading.findings += [Finding(*place, *hit) for hit in refused]
-            reading.reported += [Finding(*place, *hit) for hit in reported]
+            reading.findings += findings(adds.sha, file.path, refused)
+            reading.reported += findings(adds.sha, file.path, reported)
     for sha, subject, body in messages:
         reading.messages += 1
         hits = judge_message(subject, body, tables, deny)
-        reading.findings += [Finding(sha, "message", *hit) for hit in hits]
+        reading.findings += findings(sha, "message", hits)
     return reading
 
 
 def run_checks(argv: Sequence[str]) -> int:
     if sys.stdin.isatty():
-        raise CannotRun(
-            "standard input is a terminal: git runs this hook with one ref line per "
-            "pushed ref on standard input"
-        )
+        raise CannotRun("standard input is a terminal: git gives its ref lines there")
     refs = parse_ref_lines(sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     git = Git(git_program())
     deny = read_deny_list(git.deny_list_path())
-    tables = load_tables()
+    tables = Tables()
     say(
         f"deny list: {len(deny.names)} name(s), {len(deny.session_ids)} session id(s) from "
         f"{deny.path}"
@@ -873,14 +799,15 @@ def run_checks(argv: Sequence[str]) -> int:
     if not deny.names:
         say("no consumer names were given: the deny list holds none")
     say(f"report-only classes: {', '.join(sorted(REPORT_ONLY)) or 'none'}")
-    commits = read_range(refs, published_commits(argv, refs, git), git)
+    name, address = argv if len(argv) == 2 else ("", "")
+    published, doubt = published_commits(name, address, refs, git)
+    commits = read_range(refs, published, git)
     reading = judge_range(commits, git, tables, deny)
-    for finding in reading.reported:
-        say(f"reported: {finding} (outside the plugin payload, so not refused)")
-    refused = [f for f in reading.findings if f.klass not in REPORT_ONLY]
-    for finding in reading.findings:
-        label = "report-only" if finding.klass in REPORT_ONLY else "refused"
-        say(f"{label}: {finding}")
+    for _, place in reading.reported:
+        say(f"reported: {place} (outside the plugin payload, so not refused)")
+    refused = [klass for klass, _ in reading.findings if klass not in REPORT_ONLY]
+    for klass, place in reading.findings:
+        say(f"{'report-only' if klass in REPORT_ONLY else 'refused'}: {place}")
     say(
         f"read: messages {reading.messages}, added lines {reading.added_lines}, "
         f"binary files not read {len(reading.unread)}"
@@ -893,11 +820,12 @@ def run_checks(argv: Sequence[str]) -> int:
         say(
             f"the push is refused: {len(refused)} finding(s) in {len(commits)} commit(s). "
             "This hook changed nothing: take the text out of the commits it names (a "
-            f"later commit is not enough) and push again. `{BYPASS}` skips every check."
+            "later commit is not enough) and push again."
         )
-        return 1
-    say(CLEAN)
-    return 0
+    if doubt and commits:
+        say(f"history that may be public already was judged too, because {doubt}")
+    say(f"`{BYPASS}` skips every check." if refused else CLEAN)
+    return 1 if refused else 0
 
 
 def main(argv: Sequence[str]) -> int:

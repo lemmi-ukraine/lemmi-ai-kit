@@ -35,15 +35,18 @@ own environment, so the hook builds none.
 import ast
 import dataclasses
 import os
+import pty
 import secrets
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import unicodedata
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import check_pushed
@@ -78,13 +81,16 @@ _CLASS_SOURCE_PROJECT = "source-project reference"
 _CLASS_ATTRIBUTION = "attribution trailer"
 _OPT_OUT = "git config --unset core.hooksPath"
 _LIST_NAME = "push-deny-list"
-_UNKNOWN_REMOTE = "only the remote commit of each ref line counts as published"
+_BYPASS = "git push --no-verify"
+_NOT_ASKED = "the remote could not be asked what it holds"
+_MAY_BE_PUBLIC = "history that may be public already was judged too, because"
 
 _ZEROS = "0" * 40
 _TIMEOUT_SECONDS = 300
 
 _NOT_IMPORTED = "the module `test_content_safety` could not be imported"
 _UNEXPECTED = "unexpected failure in the checker"
+_RULE_GONE = "a table lacks a rule this checker uses"
 
 _CHECKER_AND_ITS_TABLES = (
     "tests/check_pushed.py",
@@ -138,7 +144,7 @@ def _isolated_env(folder: Path) -> dict[str, str]:
     env = {
         name: value
         for name, value in os.environ.items()
-        if not name.startswith("GIT_") and name != "VIRTUAL_ENV"
+        if not name.startswith("GIT_") and name not in ("VIRTUAL_ENV", "SSH_ASKPASS")
     }
     env.update(
         GIT_CONFIG_GLOBAL=str(empty),
@@ -181,28 +187,57 @@ def _git_ok(lab: _Lab, *argv: str, stdin: str = "") -> str:
     return outcome.output
 
 
-def _make_lab(folder: Path, *, deny: str | None, hooks: bool = True) -> _Lab:
+def _make_lab(
+    folder: Path, *, deny: str | None, hooks: bool = True, ids: str = "sha1"
+) -> _Lab:
     """A clone with one pushed commit and a bare remote; the hook is switched on last, so
-    the setup is never judged by it. `deny` is the deny list's text, or None for none."""
+    the setup is never judged by it. `deny` is the deny list's text, or None for none, and
+    `ids` the hash git names the objects with."""
     env = _isolated_env(folder)
     remote = folder / "remote.git"
     clone = folder / "clone"
     remote.mkdir()
     clone.mkdir()
     lab = _Lab(folder, remote, clone, env)
-    _run([_GIT, "init", "-q", "--bare", "--initial-branch=main"], cwd=remote, env=env)
-    _git_ok(lab, "init", "-q", "--initial-branch=main")
-    _git_ok(lab, "config", "user.name", "hook test")
-    _git_ok(lab, "config", "user.email", "hook-test@example.invalid")
+    init = ("init", "-q", "--initial-branch=main", f"--object-format={ids}")
+    _run([_GIT, *init, "--bare"], cwd=remote, env=env)
+    _git_ok(lab, *init)
+    _name_the_author(lab)
     _git_ok(lab, "remote", "add", "origin", str(remote))
     _write_commit(lab, {"README.md": "# readme\n"}, "init")
     _git_ok(lab, "push", "-q", "-u", "origin", "main")
+    _opt_in(lab, deny=deny, hooks=hooks)
+    return lab
+
+
+def _clone_of(
+    lab: _Lab,
+    address: str,
+    *options: str,
+    deny: str | None,
+    folder: str = "second",
+    hooks: bool = True,
+) -> _Lab:
+    """A clone git makes of `address`, beside the lab's own and with the same remote."""
+    clone = lab.folder / folder
+    _git_ok(lab, "clone", "-q", "--no-local", *options, address, str(clone))
+    cloned = dataclasses.replace(lab, clone=clone)
+    _name_the_author(cloned)
+    _opt_in(cloned, deny=deny, hooks=hooks)
+    return cloned
+
+
+def _name_the_author(lab: _Lab) -> None:
+    _git_ok(lab, "config", "user.name", "hook test")
+    _git_ok(lab, "config", "user.email", "hook-test@example.invalid")
+
+
+def _opt_in(lab: _Lab, *, deny: str | None, hooks: bool) -> None:
     if deny is not None:
         lab.deny_list.parent.mkdir(parents=True, exist_ok=True)
         lab.deny_list.write_text(deny, encoding="utf-8")
     if hooks:
         _git_ok(lab, "config", "core.hooksPath", _HOOKS_DIR.as_posix())
-    return lab
 
 
 def _write_commit(
@@ -315,6 +350,21 @@ def _refusal(sha: str, where: str, klass: str) -> str:
 def _refusals(outcome: _Outcome) -> set[str]:
     """Every finding the gate refused, so a case can state all of them and no other."""
     return {x for x in outcome.output.splitlines() if x.startswith("refused: ")}
+
+
+def _closing(outcome: _Outcome) -> list[str]:
+    """The last lines of a refusal, less the one git adds about the failed push."""
+    lines = outcome.output.splitlines()
+    first = next(n for n, x in enumerate(lines) if x.startswith("the push is refused"))
+    return [line for line in lines[first:] if not line.startswith("error: failed to")]
+
+
+def _is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
 
 
 def _unread(outcome: _Outcome) -> set[str]:
@@ -508,9 +558,10 @@ def test_an_escape_that_names_no_character_is_text(tmp_path: Path) -> None:
 
 
 def test_only_the_changed_lines_of_a_renamed_file_are_read(tmp_path: Path) -> None:
-    """(push-hygiene-gate#TC-01i)"""
+    """Whatever the clone's own setting for renames. (push-hygiene-gate#TC-01i)"""
     name = _a_name()
     lab = _make_lab(tmp_path, deny=_lines(name))
+    _git_ok(lab, "config", "diff.renames", "false")
     old = [f"line {number}" for number in range(9)]
     _write_commit(lab, {"docs/old.md": _lines(*old, f"uses {name}")})
     assert _push(lab, "main", verify=False).returncode == 0
@@ -537,6 +588,18 @@ def test_a_ref_name_with_blanks_is_parsed(tmp_path: Path) -> None:
     assert _remote_branch(lab, "topic") == tip
 
 
+def test_a_pushed_annotated_tag_is_read_as_its_commit(tmp_path: Path) -> None:
+    """(push-hygiene-gate#TC-01o)"""
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    _write_commit(lab, {"docs/ok.md": _lines("# ok")})
+    _git_ok(lab, "tag", "-a", "-m", "a tag", "v1")
+
+    outcome = _push(lab, "v1")
+
+    assert outcome.returncode == 0, outcome.output
+    assert _read_line(messages=1, added=1) in outcome.output, outcome.output
+
+
 def test_the_files_not_read_are_named(tmp_path: Path) -> None:
     """A text file that an attribute or its size makes git call binary is not read either,
     so its path is printed; a binary file that a commit only deletes publishes nothing. The
@@ -555,14 +618,17 @@ def test_the_files_not_read_are_named(tmp_path: Path) -> None:
     _git_ok(lab, "config", "core.bigFileThreshold", "2000")
     added = _push(lab, "main")
     _git_ok(lab, "switch", "-q", "-c", "side")
-    side = _write_commit(lab, {"docs/x and y.bin": "\0side"})
+    quoted = 'docs/q"uo.bin'
+    side = _write_commit(lab, {"docs/x and y.bin": "\0side", quoted: "\0side"})
     _git_ok(lab, "switch", "-q", "main")
     _git_ok(lab, "rm", "-q", "docs/gone.bin")
     _git_ok(lab, "mv", "docs/old.bin", "docs/new.bin")
     moved = first["docs/old.bin"] + "more"
-    main = _write_commit(lab, {"docs/x and y.bin": "\0main", "docs/new.bin": moved})
+    ours = {"docs/x and y.bin": "\0main", quoted: "\0main", "docs/new.bin": moved}
+    main = _write_commit(lab, ours)
     assert _git(lab, "merge", "side").returncode != 0, "the merge did not conflict"
-    merge = _write_commit(lab, {"docs/x and y.bin": "\0both"}, "merge side")
+    both = {"docs/x and y.bin": "\0both", quoted: "\0both"}
+    merge = _write_commit(lab, both, "merge side")
 
     changed = _push(lab, "main")
 
@@ -575,12 +641,14 @@ def test_the_files_not_read_are_named(tmp_path: Path) -> None:
     assert _read_line(messages=1, added=0, binary=6) in added.output, added.output
     assert changed.returncode == 0, changed.output
     assert _unread(changed) == {
-        f"{_short(side)} docs/x and y.bin",
-        f"{_short(main)} docs/x and y.bin",
         f"{_short(main)} docs/new.bin",
-        f"{_short(merge)} docs/x and y.bin",
+        *(
+            f"{_short(sha)} {path}"
+            for sha in (side, main, merge)
+            for path in ("docs/x and y.bin", 'docs/q\\"uo.bin')
+        ),
     }
-    assert _read_line(messages=3, added=0, binary=4) in changed.output, changed.output
+    assert _read_line(messages=3, added=0, binary=7) in changed.output, changed.output
 
 
 def test_at_most_ten_files_not_read_are_named(tmp_path: Path) -> None:
@@ -599,7 +667,7 @@ def test_at_most_ten_files_not_read_are_named(tmp_path: Path) -> None:
 def test_many_hits_in_one_file_take_one_pass() -> None:
     """50,000 lines that each hold a session id took 13 seconds when every hit counted its
     line from the top, and take well under one now. (push-hygiene-gate#TC-01m)"""
-    patterns = check_pushed.load_tables().session_ids
+    patterns = check_pushed.Tables().session_ids
     text = "\n".join([_a_session_id()] * 50_000)
 
     start = time.process_time()
@@ -608,6 +676,25 @@ def test_many_hits_in_one_file_take_one_pass() -> None:
 
     assert [number for number, _ in hits] == list(range(3, 50_003))
     assert spent < 4, f"{spent:.1f} s"
+
+
+def test_a_clone_with_longer_object_names_is_read(tmp_path: Path) -> None:
+    """A repository git names by SHA-256 gives ref lines of 64 digits.
+    (push-hygiene-gate#TC-01n)"""
+    name = _a_name()
+    lab = _make_lab(tmp_path, deny=_lines(name), ids="sha256")
+    before = _remote_branch(lab, "main")
+    _write_commit(lab, {"docs/ok.md": _lines("# ok")})
+    clean = _push(lab, "main")
+    after = _remote_branch(lab, "main")
+    sha = _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
+
+    outcome = _push(lab, "main")
+
+    assert len(sha) == 64
+    _assert_pushed(lab, before, clean)
+    _assert_refused(lab, after, outcome)
+    assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
 
 
 # --- AC-02: a forbidden class in the pushed range ----------------------------------------
@@ -634,6 +721,8 @@ def test_a_deny_list_name_in_an_added_line_refuses_the_push(tmp_path: Path) -> N
     )
     assert direct.returncode == 1, direct.output
     assert f"refused: {_short(sha)} docs/notes.md:3: {_CLASS_NAME}" in direct.output
+    refused, way_past = _closing(direct)
+    assert _BYPASS in way_past and _BYPASS not in refused, direct.output
 
 
 def test_a_name_split_over_two_added_lines_refuses_the_push(tmp_path: Path) -> None:
@@ -952,7 +1041,7 @@ def test_every_credential_shape_refuses_in_a_file_and_in_a_message(
         "-----BEGIN " + "RSA PRIVATE KEY-----",
         '"private' + '_key": "' + body + '"',
     )
-    patterns = check_pushed.load_tables().leak_patterns
+    patterns = check_pushed.Tables().leak_patterns
     assert [
         [bool(p.search(plant)) for plant in plants].count(True) for p in patterns
     ] == ([1] * len(plants)), "a credential pattern has no plant of its own"
@@ -1299,16 +1388,69 @@ def test_a_blank_inside_a_short_entry_is_a_hyphen_or_an_underscore(
     tmp_path: Path,
 ) -> None:
     """They are one separator, and no other is. (push-hygiene-gate#TC-02ai)"""
-    lab = _make_lab(tmp_path, deny=_lines("q-z", "j k"))
+    lab = _make_lab(tmp_path, deny=_lines("q-z", "j k", "v&w-x"))
     before = _remote_branch(lab, "main")
-    lines = ("Q Z", "q_z", "q - z", "QZ", "J-K", "j_k", "q/z", "q.z", "q, z", "j&k")
+    names = ("Q Z", "q_z", "q - z", "QZ", "J-K", "j_k", "V&WX", "V & W_X")
+    lines = (*names, "q/z", "q.z", "q, z", "j&k", "v&w/x")
     sha = _write_commit(lab, {"docs/a.md": _lines(*lines)})
 
     outcome = _push(lab, "main")
 
     _assert_refused(lab, before, outcome)
     assert _refusals(outcome) == {
-        _refusal(sha, f"docs/a.md:{number}", _CLASS_NAME) for number in range(1, 7)
+        _refusal(sha, f"docs/a.md:{number}", _CLASS_NAME)
+        for number in range(1, len(names) + 1)
+    }
+
+
+def test_marks_around_a_name_are_no_part_of_it(tmp_path: Path) -> None:
+    """A curly apostrophe is a straight one; the comment or quotation mark that begins the
+    second line of a name is part of the line break; and an `S` after an opening quote begins
+    a name, where the `s` of a possessive does not. (push-hygiene-gate#TC-02aj)"""
+    lab = _make_lab(tmp_path, deny=_lines("D'Qz", "O\u2019Zq", "k jq", "S-Vq", "S&J"))
+    before = _remote_branch(lab, "main")
+    names = (
+        "by D\u2019Qz today",
+        "by O'Zq today",
+        *("# for k\n# jq only", "  // for k\n  // jq", " * k\n * jq", "> k\n>\n> jq"),
+        *("\t# k\n\t# jq", "'s&j'"),
+        *("call(['S-Vq'])", "{'k':'S&J'}", "f'S-Vq'", "('S-Vq')", "'S-Vq'"),
+    )
+    others = (
+        *("# for k # jq", "k &\njq", "K\u2019S-VQ", "k's-vq", "`k`'s-vq", "(k)'s&j"),
+        *("**k**'s-vq", "_k_'s-vq", "[k]'s&j", '"k"\'s-vq'),
+    )
+    files = {f"a/{n}.md": _lines(text) for n, text in enumerate((*names, *others))}
+    sha = _write_commit(lab, files)
+
+    outcome = _push(lab, "main")
+
+    _assert_refused(lab, before, outcome)
+    assert _refusals(outcome) == {
+        _refusal(sha, f"a/{n}.md:1", _CLASS_NAME) for n in range(len(names))
+    }
+
+
+def test_a_name_that_begins_like_an_escape_refuses_the_push(tmp_path: Path) -> None:
+    """After a folder's backslash its first letter is not an escape, though the rest of the
+    name is escaped; between two words the same two characters are one.
+    (push-hygiene-gate#TC-02ak)"""
+    heads = [f"{letter}q{secrets.token_hex(3)}" for letter in "abfnrtv"]
+    lab = _make_lab(tmp_path, deny=_lines(*(f"{head} works" for head in heads)))
+    before = _remote_branch(lab, "main")
+    lines = [
+        line
+        for head in heads
+        for line in (rf"docs\{head}%20works", rf'"see {head}\{head[0]}works"')
+    ]
+    sha = _write_commit(lab, {"docs/a.md": _lines(*lines)})
+
+    outcome = _push(lab, "main")
+
+    _assert_refused(lab, before, outcome)
+    assert _refusals(outcome) == {
+        _refusal(sha, f"docs/a.md:{number}", _CLASS_NAME)
+        for number in range(1, len(lines) + 1)
     }
 
 
@@ -1366,7 +1508,11 @@ def test_a_credit_is_a_trailer_or_names_the_tool_at_once(tmp_path: Path) -> None
     lab = _make_lab(tmp_path, deny=_lines(_a_name()))
     before = _remote_branch(lab, "main")
     generated = "generated" + " by"
-    prose = (f"{generated} the old cursor loop", f"{generated} a script, not by Codex")
+    prose = (
+        f"{generated} the old cursor loop",
+        f"{generated} a script, not by Codex",
+        f"{generated} cursors of the old editor",
+    )
     credits = (
         "Made" + "-with: an editor",
         "assisted" + "-by : someone",
@@ -1384,7 +1530,7 @@ def test_a_credit_is_a_trailer_or_names_the_tool_at_once(tmp_path: Path) -> None
     _assert_refused(lab, before, outcome)
     assert _refusals(outcome) == {
         _refusal(sha, f"message:{number}", _CLASS_ATTRIBUTION)
-        for number in range(5, 5 + len(credits))
+        for number in range(6, 6 + len(credits))
     }
 
 
@@ -1419,6 +1565,38 @@ def test_a_report_only_class_reports_and_does_not_refuse(tmp_path: Path) -> None
         assert said in outcome.output, outcome.output
     assert refused.returncode == 1, refused.output
     assert _refusals(refused) == {_refusal(second, "docs/b.md:1", _CLASS_CREDENTIAL)}
+
+
+def test_a_subject_the_message_test_lets_off_keeps_its_allowance(
+    tmp_path: Path,
+) -> None:
+    """A copy of the checker and of that test, whose table lets one subject off one reason:
+    the other reason still refuses, and so does the same text under another subject.
+    (push-hygiene-gate#TC-02al, also NFR-01)"""
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    before = _remote_branch(lab, "main")
+    checker = _copy_of_the_checker(tmp_path / "kit")
+    module = checker.with_name("test_commit_message_hygiene.py")
+    with module.open("a", encoding="utf-8") as stream:
+        stream.write('_ALLOWED_SUBJECTS["let off"] = ("source-project reference",)\n')
+    texts = ("source" + "-project-name", ".ai" + "/backups/x")
+    allowed = _write_commit(
+        lab, {"docs/a.md": _lines("a")}, _lines("let off", "", *texts)
+    )
+    other = _write_commit(lab, {"docs/a.md": _lines("b")}, _lines("no", "", texts[0]))
+
+    outcome = _run(
+        [sys.executable, "-B", str(checker), "origin", str(lab.remote)],
+        cwd=lab.clone,
+        env=lab.env,
+        stdin=_ref_line("refs/heads/main", other, before),
+    )
+
+    assert outcome.returncode == 1, outcome.output
+    assert _refusals(outcome) == {
+        _refusal(allowed, "message:4", _CLASS_SOURCE_PROJECT),
+        _refusal(other, "message:3", _CLASS_SOURCE_PROJECT),
+    }
 
 
 def test_a_signature_git_shows_is_not_read_as_a_commit(tmp_path: Path) -> None:
@@ -1471,8 +1649,8 @@ def test_a_text_already_on_the_remote_is_not_judged_again(tmp_path: Path) -> Non
 def test_a_branch_stacked_on_a_pushed_branch_is_judged_on_its_own_commits(
     tmp_path: Path,
 ) -> None:
-    """A new branch has an all-zero remote sha; a commit that a tracking ref of the pushed
-    remote holds is not judged. (push-hygiene-gate#TC-03b)"""
+    """A new branch has an all-zero remote sha; a commit that another branch of the remote
+    holds is not judged. (push-hygiene-gate#TC-03b)"""
     name = _a_name()
     lab = _make_lab(tmp_path, deny=_lines(name))
     _git_ok(lab, "switch", "-q", "-c", "topic-a")
@@ -1507,87 +1685,235 @@ def test_a_commit_only_another_remote_holds_is_judged(tmp_path: Path) -> None:
     assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
 
 
-def test_a_push_by_a_configured_address_counts_that_remotes_refs(
-    tmp_path: Path,
+@pytest.mark.parametrize("refspecs", [("row",), ("main", "row")], ids=["row", "both"])
+def test_refs_left_from_an_old_address_publish_nothing(
+    tmp_path: Path, refspecs: tuple[str, ...]
 ) -> None:
-    """The address is the one the remote both fetches from and pushes to. Once a `pushurl` or
-    a second `url` sends its pushes elsewhere too, its refs count at neither address.
-    (push-hygiene-gate#TC-03d)"""
+    """A clone of a local checkout, `git remote set-url` and a plain `git fetch`: the branches
+    only the checkout has stay under `refs/remotes/origin/`. A new branch made from one is
+    judged, pushed alone or with a branch that both addresses hold at the same commit.
+    (push-hygiene-gate#TC-03m)"""
+    name = _a_name()
+    checkout = _make_lab(tmp_path, deny=None, hooks=False)
+    _git_ok(checkout, "switch", "-q", "-c", "private-row")
+    sha = _write_commit(checkout, {"docs/a.md": _lines(f"uses {name}")})
+    _git_ok(checkout, "switch", "-q", "main")
+    lab = _clone_of(checkout, str(checkout.clone), deny=_lines(name))
+    _git_ok(lab, "remote", "set-url", "origin", str(lab.remote))
+    _git_ok(lab, "fetch", "-q", "origin")
+    _write_commit(lab, {"docs/main.md": _lines("clean")})
+    _git_ok(lab, "switch", "-q", "-c", "row", "origin/private-row")
+    _write_commit(lab, {"docs/b.md": _lines("clean")})
+
+    outcome = _push(lab, *refspecs)
+
+    _assert_refused(lab, "", outcome, branch="row")
+    assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
+
+
+def test_a_push_by_address_leaves_out_what_that_address_holds(tmp_path: Path) -> None:
+    """In each form of the address, from a clone that has no remote there: a release is pushed
+    this way. (push-hygiene-gate#TC-03d)"""
     name = _a_name()
     lab = _make_lab(tmp_path, deny=_lines(name))
     _git_ok(lab, "switch", "-q", "-c", "topic-a")
-    sha = _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
+    _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
     assert _push(lab, "topic-a", verify=False).returncode == 0
+    _git_ok(lab, "remote", "remove", "origin")
     _git_ok(lab, "switch", "-q", "-c", "topic-b")
-    _write_commit(lab, {"docs/b.md": _lines("# b", "clean")})
-    refs = _ref_line("refs/heads/topic-b", _head(lab), _ZEROS)
-    address = str(lab.remote)
-    elsewhere = str(tmp_path / "elsewhere.git")
+    tip = _write_commit(lab, {"docs/b.md": _lines("# b", "clean")})
+    refs = _ref_line("refs/heads/topic-b", tip, _ZEROS)
+    forms = (str(lab.remote), f"../{lab.remote.name}", lab.remote.as_uri())
 
-    by_fetch = _run_hook(lab, refs, arguments=(address, address))
-    _git_ok(lab, "remote", "set-url", "--push", "origin", elsewhere)
-    by_old_fetch = _run_hook(lab, refs, arguments=(address, address))
-    by_push = _run_hook(lab, refs, arguments=(elsewhere, elsewhere))
-    _git_ok(lab, "config", "--unset", "remote.origin.pushurl")
-    _git_ok(lab, "remote", "set-url", "--add", "origin", elsewhere)
-    by_first = _run_hook(lab, refs, arguments=(address, address))
-    _git_ok(lab, "remote", "set-url", "--delete", "origin", elsewhere)
-    pushed = _git(lab, "push", address, "topic-b")
+    direct = [_run_hook(lab, refs, arguments=(form, form)) for form in forms]
+    pushed = _git(lab, "push", str(lab.remote), "topic-b")
 
-    for outcome in (by_old_fetch, by_push, by_first):
-        assert outcome.returncode == 1, outcome.output
-        assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
-        assert _UNKNOWN_REMOTE in outcome.output, outcome.output
-    for outcome in (by_fetch, pushed):
+    for outcome in (*direct, pushed):
         assert outcome.returncode == 0, outcome.output
         assert _read_line(messages=1, added=2) in outcome.output, outcome.output
-        assert "tracking refs of origin" in outcome.output, outcome.output
+        assert _MAY_BE_PUBLIC not in outcome.output, outcome.output
 
 
-def test_an_unknown_remote_counts_only_its_own_commit(tmp_path: Path) -> None:
-    """A push to an address no remote of this clone has, and the hook run by hand with no
-    arguments: what `origin` holds is judged, the remote sha is not, and the address, which
-    can hold a password, is not printed. (push-hygiene-gate#TC-03e)"""
-    name = _a_name()
+@pytest.mark.parametrize("address", ["refused", "missing", "none"])
+def test_a_remote_that_cannot_be_asked_counts_only_the_ref_lines(
+    tmp_path: Path, address: str
+) -> None:
+    """A port nobody listens on, a folder that is not there, and the hook run by hand with no
+    arguments. A new branch is judged with its whole history, and the last lines say that it may
+    be public already before they offer the way past the gate; a known branch is judged from its
+    remote commit. The address, which can hold a password, is not printed, and neither is what
+    git says of it. (push-hygiene-gate#TC-03e)"""
+    name, password = _a_name(), secrets.token_hex(6)
     lab = _make_lab(tmp_path, deny=_lines(name))
     sha = _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
     assert _push(lab, "main", verify=False).returncode == 0
     tip = _write_commit(lab, {"docs/b.md": _lines("# b", "clean")})
-    other = _bare_repository(lab, "other.git")
-    address = f"https://user:{secrets.token_hex(6)}@example.invalid/x.git"
+    arguments = {
+        "refused": ("origin", f"https://user:{password}@127.0.0.1:1/x.git"),
+        "missing": (f"{tmp_path}/{password}", f"{tmp_path}/{password}"),
+        "none": (),
+    }[address]
 
-    pushed = _git(lab, "push", str(other), "main")
-    new = _ref_line("refs/heads/main", tip, _ZEROS)
-    by_address = _run_hook(lab, new, arguments=(address, address))
-    by_hand = _run_hook(lab, new, arguments=())
-    after_sha = _run_hook(
-        lab, _ref_line("refs/heads/main", tip, sha), arguments=(address, address)
+    def run(remote_sha: str) -> _Outcome:
+        refs = _ref_line("refs/heads/main", tip, remote_sha)
+        return _run_hook(lab, refs, arguments=arguments)
+
+    new, known = run(_ZEROS), run(sha)
+    gone = _ref_line("refs/heads/main", _ZEROS, sha)
+    deleted = _run_hook(lab, gone, arguments=arguments)
+
+    assert new.returncode == 1, new.output
+    assert _refusals(new) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
+    refused, why, way_past = _closing(new)
+    assert why.startswith(f"{_MAY_BE_PUBLIC} {_NOT_ASKED}"), why
+    assert "`git ls-remote <the address pushed to>`" in why, why
+    assert _BYPASS in way_past and _BYPASS not in refused + why, new.output
+    assert known.returncode == deleted.returncode == 0, known.output + deleted.output
+    assert _MAY_BE_PUBLIC not in deleted.output, deleted.output
+    assert _read_line(messages=1, added=2) in known.output, known.output
+    for outcome in (new, known):
+        assert _NOT_ASKED in outcome.output, outcome.output
+        assert password not in outcome.output, outcome.output
+        assert "fatal:" not in outcome.output, outcome.output
+
+
+def test_the_remote_commit_of_every_ref_line_is_left_out(tmp_path: Path) -> None:
+    """Of every range, not of its own alone, in either order and when the remote cannot be
+    asked: a second branch on top of the first is judged on what neither has published.
+    (push-hygiene-gate#TC-03n)"""
+    name = _a_name()
+    lab = _make_lab(tmp_path, deny=_lines(name))
+    held = _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
+    first = _write_commit(lab, {"docs/b.md": _lines("clean")})
+    second = _write_commit(lab, {"docs/c.md": _lines("clean")})
+    refs = (
+        _ref_line("refs/heads/one", first, held),
+        _ref_line("refs/heads/two", second, _ZEROS),
     )
 
-    for outcome in (pushed, by_address, by_hand):
-        assert outcome.returncode == 1, outcome.output
-        assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
-        assert _UNKNOWN_REMOTE in outcome.output, outcome.output
-    assert "no remote was named" in by_hand.output, by_hand.output
-    assert address not in by_address.output, by_address.output
-    assert after_sha.returncode == 0, after_sha.output
-    assert _read_line(messages=1, added=2) in after_sha.output, after_sha.output
+    for lines in (refs, refs[::-1]):
+        outcome = _run_hook(lab, "".join(lines), arguments=())
+        assert outcome.returncode == 0, outcome.output
+        assert _read_line(messages=2, added=2) in outcome.output, outcome.output
 
 
-def test_a_remote_name_is_not_read_as_a_pattern(tmp_path: Path) -> None:
-    """A remote configured by hand as `o*` does not stand for `origin`.
-    (push-hygiene-gate#TC-03f)"""
+@pytest.mark.parametrize("by", ["name", "address", "short address", "pushurl"])
+def test_a_remote_that_moved_since_the_last_fetch_says_what_to_run(
+    tmp_path: Path, by: str
+) -> None:
+    """Somebody else pushed, so no commit that the remote names and this clone has holds the
+    history of a new branch: it is judged again, the last lines say so, and the command they
+    give, run as printed, ends it. It names the remote only when that was pushed to by its name
+    and is fetched from the same address; else the reader puts the address in.
+    (push-hygiene-gate#TC-03o)"""
     name = _a_name()
     lab = _make_lab(tmp_path, deny=_lines(name))
     sha = _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
     assert _push(lab, "main", verify=False).returncode == 0
-    other = _bare_repository(lab, "other.git")
-    _git_ok(lab, "config", "remote.o*.url", str(other))
+    peer = _clone_of(lab, str(lab.remote), deny=None, folder="peer", hooks=False)
+    _write_commit(peer, {"docs/peer.md": _lines("theirs")})
+    assert _push(peer, "main").returncode == 0
+    _git_ok(lab, "switch", "-q", "-c", "topic")
+    _write_commit(lab, {"docs/b.md": _lines("# b", "clean")})
+    address = str(lab.remote)
+    where = {"address": address, "short address": "lab:remote.git"}.get(by, "origin")
+    if by == "short address":
+        _git_ok(lab, "config", f"url.{tmp_path}/.insteadOf", "lab:")
+    elif by == "pushurl":
+        (tmp_path / "link.git").symlink_to(lab.remote)
+        _git_ok(lab, "remote", "set-url", "origin", str(tmp_path / "link.git"))
+        _git_ok(lab, "config", "remote.origin.pushurl", address)
 
-    outcome = _git(lab, "push", "o*", "main")
+    behind = _git(lab, "push", where, "topic")
+    assert behind.returncode != 0, behind.output
+    _, why, way_past = _closing(behind)
+    command = why.split("`")[1]
+    shown = command.replace("<the address pushed to>", address)
+    fetched = _run(["sh", "-c", shown], cwd=lab.clone, env=lab.env)
+    after = _git(lab, "push", where, "topic")
 
-    assert outcome.returncode == 1, outcome.output
+    assert _refusals(behind) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
+    assert why.startswith(f"{_MAY_BE_PUBLIC} 1 branch(es) of the remote"), why
+    assert command.startswith("git fetch "), command
+    assert ("<the address pushed to>" in command) is (by != "name"), command
+    assert where == "origin" or where not in command, command
+    assert _BYPASS in way_past, behind.output
+    assert fetched.returncode == 0, fetched.output
+    assert after.returncode == 0, after.output
+    assert _read_line(messages=1, added=2) in after.output, after.output
+    assert _MAY_BE_PUBLIC not in after.output, after.output
+
+
+def test_what_only_a_tag_of_the_remote_holds_is_published(tmp_path: Path) -> None:
+    """An annotated tag whose own object this clone never had, so only the commit it stands
+    for shows it. A tag on a file's content publishes no commit and stops nothing.
+    (push-hygiene-gate#TC-03p)"""
+    name = _a_name()
+    lab = _make_lab(tmp_path, deny=_lines(name))
+    sha = _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
+    _git_ok(lab, "push", "-q", "--no-verify", "origin", f"{sha}:refs/heads/gone")
+    there = dataclasses.replace(lab, clone=lab.remote)
+    identity = ("-c", "user.name=x", "-c", "user.email=x@example.invalid")
+    _git_ok(there, *identity, "tag", "-a", "-m", "a tag", "v1", sha)
+    _git_ok(there, "update-ref", "-d", "refs/heads/gone")
+    _git_ok(lab, "fetch", "-q", "--prune", "--no-tags", "origin")
+    blob = _git_ok(lab, "hash-object", "-w", "--stdin", stdin="text\n").strip()
+    _git_ok(lab, "push", "-q", "--no-verify", "origin", f"{blob}:refs/tags/a-blob")
+    _write_commit(lab, {"docs/b.md": _lines("# b", "clean")})
+
+    outcome = _push(lab, "main:topic")
+
+    assert outcome.returncode == 0, outcome.output
+    assert _read_line(messages=1, added=2) in outcome.output, outcome.output
+
+
+def test_the_first_push_to_an_empty_remote_reads_everything(tmp_path: Path) -> None:
+    """Nothing of it is public, so nothing says that it may be. (push-hygiene-gate#TC-03q)"""
+    name = _a_name()
+    lab = _make_lab(tmp_path, deny=_lines(name))
+    one, two = (str(_bare_repository(lab, f"{n}.git")) for n in ("one", "two"))
+    clean = _git(lab, "push", one, "main")
+    sha = _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
+    assert _push(lab, "main", verify=False).returncode == 0
+
+    outcome = _git(lab, "push", two, "main")
+
+    assert clean.returncode == 0, clean.output
+    assert _read_line(messages=1, added=1) in clean.output, clean.output
+    assert outcome.returncode != 0, outcome.output
     assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
+    assert _read_line(messages=2, added=2) in outcome.output, outcome.output
+    refused, way_past = _closing(outcome)
+    assert _BYPASS in way_past and _BYPASS not in refused, outcome.output
+
+
+def test_an_answer_of_many_refs_takes_few_git_processes(tmp_path: Path) -> None:
+    """300 refs of the kind a host keeps for pull requests, in a partial clone, which would
+    otherwise fetch each commit it lacks. No fetch of the branches brings them, so nothing asks
+    for one. (push-hygiene-gate#TC-03r)"""
+    origin = _make_lab(tmp_path, deny=None, hooks=False)
+    there = dataclasses.replace(origin, clone=origin.remote)
+    commits = [
+        f"commit refs/pull/{number}/head\n"
+        f"committer x <x@example.invalid> {number} +0000\ndata 1\nx\n"
+        for number in range(1, 301)
+    ]
+    _git_ok(there, "fast-import", "--quiet", stdin="\n".join(commits))
+    _git_ok(there, "config", "uploadpack.allowFilter", "true")
+    address = origin.remote.as_uri()
+    lab = _clone_of(origin, address, "--filter=blob:none", deny=_lines(_a_name()))
+    _write_commit(lab, {"docs/b.md": _lines("# b", "clean")})
+    trace = tmp_path / "trace"
+    traced = dataclasses.replace(lab, env={**lab.env, "GIT_TRACE2_EVENT": str(trace)})
+
+    outcome = _push(traced, "main:topic")
+
+    assert outcome.returncode == 0, outcome.output
+    assert "2 of the 302 tips" in outcome.output, outcome.output
+    assert _read_line(messages=1, added=2) in outcome.output, outcome.output
+    assert _MAY_BE_PUBLIC not in outcome.output, outcome.output
+    started = trace.read_text(encoding="utf-8").count('"event":"start"')
+    assert 5 < started < 60, f"{started} git processes"
 
 
 @pytest.mark.parametrize("second", ["pushurl", "pushInsteadOf", "url"])
@@ -1613,8 +1939,6 @@ def test_a_remote_that_pushes_elsewhere_publishes_nothing(
 
     assert outcome.returncode != 0, outcome.output
     assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
-    assert _UNKNOWN_REMOTE in outcome.output, outcome.output
-    assert "git fetch --prune" in outcome.output, outcome.output
     assert _git_ok(lab, "ls-remote", str(other)) == "", "the refused push went"
 
 
@@ -1622,7 +1946,7 @@ def test_what_a_push_address_took_in_is_judged_at_the_fetch_address(
     tmp_path: Path,
 ) -> None:
     """git moves a remote's tracking refs at a push to its `pushurl` too, so they say nothing
-    sure about the address it fetches from. (push-hygiene-gate#TC-03h)"""
+    of the address it fetches from. (push-hygiene-gate#TC-03h)"""
     name = _a_name()
     lab = _make_lab(tmp_path, deny=_lines(name))
     private = _bare_repository(lab, "private.git")
@@ -1638,103 +1962,9 @@ def test_what_a_push_address_took_in_is_judged_at_the_fetch_address(
     assert _refusals(outcome) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
 
 
-def test_a_remote_given_a_new_address_publishes_nothing_until_fetched(
-    tmp_path: Path,
-) -> None:
-    """Its tracking refs are the old address's. The remote's own answer for the pushed branch
-    shows it, and `git fetch --prune` puts it right. (push-hygiene-gate#TC-03i)"""
-    name = _a_name()
-    lab = _make_lab(tmp_path, deny=_lines(name))
-    sha = _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
-    assert _push(lab, "main", verify=False).returncode == 0
-    other = _bare_repository(lab, "other.git")
-    _git_ok(lab, "remote", "set-url", "origin", str(other))
-
-    first = _push(lab, "main:a-new-one", "main")
-    _git_ok(lab, "push", "-q", "--no-verify", str(other), f"{sha}:refs/heads/kept")
-    _git_ok(lab, "fetch", "-q", "--prune", "origin")
-    _write_commit(lab, {"docs/b.md": _lines("# b", "clean")})
-    fetched = _push(lab, "main")
-
-    assert first.returncode != 0, first.output
-    assert _refusals(first) == {_refusal(sha, "docs/a.md:1", _CLASS_NAME)}
-    assert _UNKNOWN_REMOTE in first.output, first.output
-    assert "git fetch --prune origin" in first.output, first.output
-    assert fetched.returncode == 0, fetched.output
-    assert _read_line(messages=1, added=2) in fetched.output, fetched.output
-
-
-def test_two_forms_of_one_address_keep_the_remotes_refs(tmp_path: Path) -> None:
-    """Fetched over https and pushed over ssh, as many clones are: the common push stays
-    quiet. The hook contacts neither. (push-hygiene-gate#TC-03j)"""
-    name = _a_name()
-    lab = _make_lab(tmp_path, deny=_lines(name))
-    _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
-    assert _push(lab, "main", verify=False).returncode == 0
-    tip = _write_commit(lab, {"docs/b.md": _lines("# b", "clean")})
-    by_ssh = "git@example.invalid:Org/Repo.git"
-    _git_ok(lab, "remote", "set-url", "origin", "https://example.invalid/Org/Repo")
-    _git_ok(lab, "remote", "set-url", "--push", "origin", by_ssh)
-
-    outcome = _run_hook(
-        lab, _ref_line("refs/heads/topic", tip, _ZEROS), arguments=("origin", by_ssh)
-    )
-
-    assert outcome.returncode == 0, outcome.output
-    assert "tracking refs of origin" in outcome.output, outcome.output
-    assert _read_line(messages=1, added=2) in outcome.output, outcome.output
-    assert "example.invalid" not in outcome.output, "the address was printed"
-
-
-def test_the_forms_of_one_address_are_one_place(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """And addresses that can be two repositories are two. The folder is the process's own,
-    for the relative form. (push-hygiene-gate#TC-03k)"""
-    one = (
-        "https://example.invalid/Org/Repo",
-        "https://user:word@Example.Invalid:443/Org/Repo.git/",
-        "http://example.invalid:80/Org/Repo.git",
-        "ssh://git@example.invalid:22/Org/Repo.git",
-        "git://example.invalid:9418/Org/Repo/",
-        "git@example.invalid:Org/Repo.git",
-        "example.invalid:/Org/Repo",
-    )
-    others = (
-        "https://example.invalid:8443/Org/Repo",
-        "ssh://git@example.invalid:443/Org/Repo",
-        "https://example.invalid/org/repo",
-        "https://example.invalid/Org/Repo2",
-        "https://other.invalid/Org/Repo",
-        "git@example.invalid:Repo",
-        "helper::https://example.invalid/Org/Repo",
-        "ftp://example.invalid/Org/Repo",
-        "example.invalid/Org/Repo",
-        "/example.invalid/Org/Repo",
-        "/example.invalid/Org/Repo.git",
-    )
-    (tmp_path / "real.git").mkdir()
-    (tmp_path / "link").symlink_to(tmp_path / "real.git")
-    monkeypatch.chdir(tmp_path)
-    folder = (
-        "real.git",
-        "./real.git/",
-        "link",
-        str(tmp_path / "real.git"),
-        (tmp_path / "real.git").as_uri(),
-    )
-
-    assert len({check_pushed.normal_form(address) for address in one}) == 1
-    assert len({check_pushed.normal_form(address) for address in folder}) == 1
-    distinct = {check_pushed.normal_form(address) for address in (one[0], *others)}
-    assert len(distinct) == 1 + len(others)
-
-
-def test_a_push_by_a_shortened_address_counts_that_remotes_refs(
-    tmp_path: Path,
-) -> None:
-    """git gives the hook the address as typed, which no remote has, and then the one
-    `insteadOf` makes of it. (push-hygiene-gate#TC-03l)"""
+def test_a_push_by_a_shortened_address_asks_the_whole_one(tmp_path: Path) -> None:
+    """git gives the hook the address as typed, and then the one `insteadOf` makes of it.
+    (push-hygiene-gate#TC-03l)"""
     name = _a_name()
     lab = _make_lab(tmp_path, deny=_lines(name))
     _write_commit(lab, {"docs/a.md": _lines(f"uses {name}")})
@@ -1745,8 +1975,148 @@ def test_a_push_by_a_shortened_address_counts_that_remotes_refs(
     outcome = _git(lab, "push", "lab:remote.git", "main:topic")
 
     assert outcome.returncode == 0, outcome.output
-    assert "tracking refs of origin" in outcome.output, outcome.output
     assert _read_line(messages=1, added=2) in outcome.output, outcome.output
+
+
+@pytest.mark.parametrize("by", ["a part", "the whole", "a name"])
+def test_the_address_asked_is_the_one_pushed_to(tmp_path: Path, by: str) -> None:
+    """The address git gives the hook has been through the clone's `insteadOf` rules, and asked
+    as it stands it would go through them again, or be read as the name of a remote: here to a
+    private repository that holds the new commit. A rule for a part of the address is
+    overruled; with one for the whole of it, or a name, nothing is asked.
+    (push-hygiene-gate#TC-03s)"""
+    old, new = _a_name(), _a_name()
+    lab = _make_lab(tmp_path, deny=_lines(old, new))
+    public = _write_commit(lab, {"docs/a.md": _lines(f"uses {old}")})
+    assert _push(lab, "main", verify=False).returncode == 0
+    private = _bare_repository(lab, "private.git")
+    sha = _write_commit(lab, {"docs/b.md": _lines(f"uses {new}")})
+    _git_ok(lab, "push", "-q", "--no-verify", str(private), "main")
+    rules = {
+        "a part": (f"url.{tmp_path}/private.insteadOf", f"{tmp_path}/remote"),
+        "the whole": (f"url.{private}.insteadOf", str(lab.remote)),
+        "a name": ("remote.remote.git.url", str(private)),
+    }
+    _git_ok(lab, "config", *rules[by])
+    if by == "a name":
+        (lab.clone / "remote.git").symlink_to(lab.remote)
+        _git_ok(lab, "config", "remote.origin.url", "remote.git")
+    else:
+        _git_ok(lab, "config", "remote.origin.url", "hub:x")
+        _git_ok(lab, "config", f"url.{lab.remote}.pushInsteadOf", "hub:x")
+
+    outcome = _push(lab, "main:topic")
+
+    assert outcome.returncode != 0, outcome.output
+    found = {_refusal(sha, "docs/b.md:1", _CLASS_NAME)}
+    if by != "a part":
+        found.add(_refusal(public, "docs/a.md:1", _CLASS_NAME))
+        assert f"{_MAY_BE_PUBLIC} {_NOT_ASKED}" in outcome.output, outcome.output
+        assert "with `--get-url` it shows" in outcome.output, outcome.output
+    assert _refusals(outcome) == found
+    assert _remote_branch(lab, "topic") == "", "the refused push went"
+
+
+class _AsksForALogin(BaseHTTPRequestHandler):
+    """A host that answers every request by asking who is there."""
+
+    def do_GET(self) -> None:
+        self.send_response(401)
+        self.send_header("WWW-Authenticate", 'Basic realm="a test"')
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def log_message(self, format: str, *args: object) -> None:
+        """Nothing: the base class writes each request to standard error."""
+
+
+def test_no_login_is_asked_for_at_the_terminal(tmp_path: Path) -> None:
+    """The hook runs under a terminal, as a person's push does, and the remote wants a login:
+    over ssh, where a stand-in for the ssh program tries to open the terminal (fired first
+    outside the hook, where it can), and over http, with a token for the user name. Neither
+    waits for an answer, and the token is not printed. (push-hygiene-gate#TC-03t)"""
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    tip = _write_commit(lab, {"docs/ok.md": _lines("# ok")})
+    program = tmp_path / "ssh"
+    program.write_text(
+        '#!/bin/sh\necho ran >> "$0.ran"\n'
+        '(: < /dev/tty) 2> /dev/null && echo opened >> "$0.opened"\nexit 1\n',
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    ran, opened = tmp_path / "ssh.ran", tmp_path / "ssh.opened"
+    env = {**lab.env, "GIT_SSH_COMMAND": str(program)}
+    refs = _ref_line("refs/heads/topic", tip, _ZEROS)
+    script = 'printf %s "$1" | "$2" origin "$3"'
+
+    def on_a_terminal(*argv: str) -> _Outcome:
+        spawn = "import os, pty, sys; s = pty.spawn(sys.argv[1:])"
+        leave = "sys.exit(os.waitstatus_to_exitcode(s))"
+        return _run(
+            [sys.executable, "-c", f"{spawn}; {leave}", *argv], cwd=lab.clone, env=env
+        )
+
+    on_a_terminal(str(program))
+    assert opened.exists(), "the stand-in cannot see a terminal at all"
+    for file in (ran, opened):
+        file.unlink()
+    token = secrets.token_hex(6)
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _AsksForALogin)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    by_http = f"http://{token}@127.0.0.1:{server.server_port}/x.git"
+
+    outcomes = [
+        on_a_terminal("sh", "-c", script, "sh", refs, str(_HOOK), address)
+        for address in ("git@example.invalid:x.git", by_http)
+    ]
+    server.shutdown()
+    server.server_close()
+
+    assert ran.exists(), "git did not start the stand-in"
+    assert not opened.exists(), "the program git asks through had the terminal"
+    for outcome in outcomes:
+        assert outcome.returncode == 0, outcome.output
+        assert _NOT_ASKED in outcome.output, outcome.output
+        assert "assword" not in outcome.output, outcome.output
+        assert token not in outcome.output, outcome.output
+
+
+def test_a_remote_that_does_not_answer_is_left_after_a_time(tmp_path: Path) -> None:
+    """A copy of the checker that waits one second, and a stand-in for the ssh program that
+    waits longer: the gate goes on, says so, and leaves nothing running.
+    (push-hygiene-gate#TC-03u)"""
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    tip = _write_commit(lab, {"docs/ok.md": _lines("# ok")})
+    checker = _copy_of_the_checker(tmp_path / "kit")
+    source = checker.read_text(encoding="utf-8")
+    assert source.count("_ASK_SECONDS = 30 ") == 1
+    checker.write_text(
+        source.replace("_ASK_SECONDS = 30 ", "_ASK_SECONDS = 1 "), encoding="utf-8"
+    )
+    program, started = tmp_path / "ssh", tmp_path / "started"
+    program.write_text(f"#!/bin/sh\necho $$ >> '{started}'\nexec sleep 100\n")
+    program.chmod(0o755)
+
+    start = time.monotonic()
+    outcome = _run(
+        [sys.executable, "-B", str(checker), "origin", "git@example.invalid:x.git"],
+        cwd=lab.clone,
+        env={**lab.env, "GIT_SSH_COMMAND": str(program)},
+        stdin=_ref_line("refs/heads/topic", tip, _ZEROS),
+    )
+    spent = time.monotonic() - start
+
+    assert outcome.returncode == 0, outcome.output
+    assert _NOT_ASKED in outcome.output, outcome.output
+    assert spent < 50, f"{spent:.0f} s"
+    left = [int(pid) for pid in started.read_text(encoding="utf-8").split()]
+    assert left, "git did not start the stand-in"
+    until = time.monotonic() + 20
+    while (left := [pid for pid in left if _is_running(pid)]) and (
+        time.monotonic() < until
+    ):
+        time.sleep(0.1)
+    assert left == [], "what git started is still running"
 
 
 # --- AC-04: the gate cannot see its subject ----------------------------------------------
@@ -1854,17 +2224,91 @@ def test_a_hygiene_module_that_cannot_be_imported_is_exit_two(tmp_path: Path) ->
 
 
 def test_a_remote_commit_this_clone_lacks_is_exit_two(tmp_path: Path) -> None:
-    """(push-hygiene-gate#TC-04f)"""
+    """Unless the push deletes the branch, which publishes nothing.
+    (push-hygiene-gate#TC-04f)"""
     lab = _make_lab(tmp_path, deny=_lines(_a_name()))
     missing = "1" * 40
     sha = _write_commit(lab, {"docs/ok.md": _lines("# ok")})
 
     outcome = _run_hook(lab, _ref_line("refs/heads/main", sha, missing))
+    deleted = _run_hook(lab, _ref_line("refs/heads/main", _ZEROS, missing))
 
+    assert deleted.returncode == 0, deleted.output
     assert outcome.returncode == 2, outcome.output
     said = f"the remote's commit {missing} for refs/heads/main is not in this clone"
     assert said in outcome.output, outcome.output
-    assert "run `git fetch --prune`" in outcome.output, outcome.output
+    remedy = "run `git fetch origin '+refs/heads/*:refs/remotes/origin/*'` and push"
+    assert remedy in outcome.output, outcome.output
+    assert "Traceback" not in outcome.output, outcome.output
+
+
+def test_a_terminal_for_standard_input_is_exit_two(tmp_path: Path) -> None:
+    """The checker started by hand: it says what git would give it, and waits for nothing.
+    (push-hygiene-gate#TC-04o)"""
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    ours, its = pty.openpty()
+
+    done = subprocess.run(
+        [sys.executable, "-B", str(_CHECKER), "origin", str(lab.remote)],
+        cwd=lab.clone,
+        env=dict(lab.env),
+        stdin=its,
+        capture_output=True,
+        check=False,
+        timeout=60,
+    )
+    os.close(its)
+    os.close(ours)
+
+    assert done.returncode == 2, done.stdout
+    assert b"standard input is a terminal" in done.stdout, done.stdout
+
+
+@pytest.mark.parametrize(
+    "hidden", ["%x01%H", "%H%x00%s%x00%B"], ids=["adds", "message"]
+)
+def test_a_commit_git_does_not_show_is_exit_two(tmp_path: Path, hidden: str) -> None:
+    """A stand-in for git, first on PATH, that leaves the last commit out of one of the two
+    logs the gate reads: nothing else shows that it was not read.
+    (push-hygiene-gate#TC-04p)"""
+    lab = _make_lab(tmp_path, deny=_lines(_a_name()))
+    before = _remote_branch(lab, "main")
+    _write_commit(lab, {"docs/a.md": _lines("a")})
+    sha = _write_commit(lab, {"docs/b.md": _lines("b")})
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    program = tools / "git"
+    program.write_text(
+        f"""#!/bin/sh
+case "$*" in
+*"--format={hidden}") sed '$d' | '{_GIT}' "$@" ;;
+*) exec '{_GIT}' "$@" ;;
+esac
+""",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    env = {**lab.env, "PATH": f"{tools}{os.pathsep}{lab.env['PATH']}"}
+    refs = _ref_line("refs/heads/main", sha, before)
+
+    control, outcome = _run_hook(lab, refs), _run_hook(lab, refs, env=env)
+
+    assert control.returncode == 0, control.output
+    assert outcome.returncode == 2, outcome.output
+    assert "git did not show the lines and the message" in outcome.output, (
+        outcome.output
+    )
+
+
+def test_a_folder_in_place_of_the_list_is_exit_two(tmp_path: Path) -> None:
+    """(push-hygiene-gate#TC-04q)"""
+    lab = _make_lab(tmp_path, deny=None)
+    lab.deny_list.mkdir(parents=True)
+
+    outcome = _run_hook(lab, _ref_line("refs/heads/main", _head(lab), _ZEROS))
+
+    assert outcome.returncode == 2, outcome.output
+    assert str(lab.deny_list.resolve()) in outcome.output, outcome.output
     assert "Traceback" not in outcome.output, outcome.output
 
 
@@ -1927,6 +2371,16 @@ def test_an_entry_of_punctuation_only_is_exit_two(tmp_path: Path) -> None:
             id="TC-04j-skip",
         ),
         pytest.param(
+            "test_content_safety", "del _PAYLOAD", "_PAYLOAD` is gone", id="TC-04r-name"
+        ),
+        pytest.param(
+            "test_content_safety", "_INTERNAL_IDS = ()", _RULE_GONE, id="TC-04r-id"
+        ),
+        pytest.param(
+            "test_publication_hygiene", "_FORBIDDEN = ()", _RULE_GONE, id="TC-04r-path"
+        ),
+        pytest.param("test_assets", "_FORBIDDEN = ()", _RULE_GONE, id="TC-04r-asset"),
+        pytest.param(
             "test_content_safety", "_ID_SUFFIXES = 5", _UNEXPECTED, id="TC-04k-type"
         ),
         pytest.param(
@@ -1941,8 +2395,9 @@ def test_a_module_that_stops_or_breaks_the_checker_is_exit_two(
     tmp_path: Path, name: str, plant: str, said: str
 ) -> None:
     """A copy of the checker and the modules it imports, one of which exits or skips when it
-    is imported (push-hygiene-gate#TC-04j), or breaks or exits when it is used, which nothing
-    foresaw (push-hygiene-gate#TC-04k). The copy passes before the plant."""
+    is imported (push-hygiene-gate#TC-04j), has lost a name or a rule the checker looks up
+    (push-hygiene-gate#TC-04r), or breaks or exits when it is used, which nothing foresaw
+    (push-hygiene-gate#TC-04k). The copy passes before the plant."""
     lab = _make_lab(tmp_path, deny=_lines(_a_name()))
     sha = _write_commit(lab, {"docs/ok.md": _lines("# ok")})
     checker = _copy_of_the_checker(tmp_path / "kit")
@@ -1992,14 +2447,16 @@ def test_an_output_nobody_can_read_is_exit_two(tmp_path: Path, closed: str) -> N
     assert done.returncode == 2, done.stderr.decode("utf-8", errors="replace")
 
 
-def test_an_interrupt_stays_an_interrupt(tmp_path: Path) -> None:
-    """Ctrl-C is no verdict: not 0, 1 or 2. (push-hygiene-gate#TC-04m)"""
+@pytest.mark.parametrize("when", ["def _is_read(_): ", ""], ids=["used", "imported"])
+def test_an_interrupt_stays_an_interrupt(tmp_path: Path, when: str) -> None:
+    """Ctrl-C is no verdict: not 0, 1 or 2, while a file is judged or a module is imported.
+    (push-hygiene-gate#TC-04m)"""
     lab = _make_lab(tmp_path, deny=_lines(_a_name()))
     sha = _write_commit(lab, {"docs/ok.md": _lines("# ok")})
     checker = _copy_of_the_checker(tmp_path / "kit")
     module = checker.with_name("test_publication_hygiene.py")
     with module.open("a", encoding="utf-8") as stream:
-        stream.write("\ndef _is_read(_): raise KeyboardInterrupt\n")
+        stream.write(f"\n{when}raise KeyboardInterrupt\n")
 
     outcome = _run(
         [sys.executable, "-B", str(checker), "origin", str(lab.remote)],
