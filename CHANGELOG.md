@@ -41,7 +41,9 @@ rewritten except inside `kit-setup`'s own marked blocks.
   of the contributor documents, and a job flag it cannot judge raises. `tests/test_ci_workflow_policy.py` now fails when a job whose
   matrix names a `python` runs a `uv` command that is not `uv sync` or `uv run` with `--python ${{ matrix.python }}` before the
   program, when a `UV_PYTHON` or `python-version` key appears in the workflow, and when it finds no such job, or no `uv run` in one.
-  How to read a cell, and when one becomes a gate or goes away: `docs/working-on-the-kit.md`, "The portability report".
+  It also fails when one `include` cell of such a job lacks the `python` key another has, when the job `portability` does not carry
+  `continue-on-error: true` itself or a step of it carries the flag, and when a cell of that job changes both its system and its
+  Python from `checks` (the Python `.python-version` pins), or neither. How to read a cell, and when one becomes a gate or goes away: `docs/working-on-the-kit.md`, "The portability report".
 - **Why:** the gates run on Linux only, while the kit's hooks and scripts run on every adopter's machine, Windows included, and no CI
   job ran the suite's Windows branches. A cell that runs a bare `uv run` would test the Python `.python-version` pins under another
   name, and `UV_PYTHON` reaches the suite's own nested `uv run` calls.

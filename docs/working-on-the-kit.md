@@ -498,7 +498,10 @@ request and every push to `main`. No cell runs the newest Python yet. The job ca
 `continue-on-error`, so nothing it finds fails a run, though GitHub can still show a red mark beside
 a cell. Each uv command in the job names the cell's Python with `--python`, never with `UV_PYTHON`:
 a bare `uv run` goes back to the pinned Python, and `UV_PYTHON` reaches the suite's own nested
-`uv run` calls. `tests/test_ci_workflow_policy.py` fails on either slip.
+`uv run` calls. `tests/test_ci_workflow_policy.py` fails on either slip. It also fails when the
+flag moves from the job to a step, where the cell would show green while its suite fails, and when a
+cell changes both its system and its Python from `checks`, or neither: a cell that changes one of the
+two names its cause when it turns red.
 
 Read a run in two steps, with the run's id from `gh run list --workflow ci.yaml`:
 
