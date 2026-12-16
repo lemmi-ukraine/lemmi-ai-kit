@@ -618,7 +618,9 @@ in a fork shows the skills loaded before the fork only through the source sessio
 attachment is still read, so a copied skill listing still gives the fork its `exposure`, and each
 record's `version` still counts in `ccVersions`. A copy that lacks the marker is counted again. The
 rule came on 2026-12-16 within schema 11, so an aggregate written earlier counts a fork's copies
-in the fork as well.
+in the fork as well. The rule is this pass's alone: the session's other keys (`counts`,
+`toolsUsed`, `errorsByCategory`, `skillInvocations` and the rest) still read the copies, so a sum
+of them over sessions counts what a fork copied twice.
 
 **Tokens.** Claude Code writes one API response as several assistant records (a thinking, a text
 and a tool-call record, say) that share its `message.id` and repeat its `message.usage`, so a sum

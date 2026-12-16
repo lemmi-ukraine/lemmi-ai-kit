@@ -11175,11 +11175,16 @@ def _fork_call(message_id, bit, clock, uuid, call_id, name, tool_input):
 
 
 def _fork_source_rows():
-    """A's records up to the fork, then its own: a skill listing, a prompt, response a1 as a text
-    record and a record with a Skill call, response a2 with a Bash call, both results; then a
-    prompt and response a3."""
+    """A's records up to the fork, then its own: a skill listing, the operator's /plan-critic, a
+    prompt, response a1 as a text record and a record with a Skill call, response a2 with a Bash
+    call, both results; then a prompt and response a3."""
     shared = [
         {**_kit_listing("09:59:59", _FORK_SKILL), "uuid": "s0"},
+        {
+            **_command("/plan-critic"),
+            "timestamp": _kit_clock("09:59:59"),
+            "uuid": "s0c",
+        },
         {**_kit_prompt("10:00:00"), "uuid": "s1"},
         _kt_response("msg_a1", _fork_usage(1), clock="10:00:05", uuid="s2"),
         _fork_call(
@@ -11198,7 +11203,7 @@ def _fork_source_rows():
 
 def _fork_rows(shared, marked=True):
     """B's records: `shared` as the fork copies them (marked with forkedFrom, or not when
-    `marked` is False), then its own prompt and response b1."""
+    `marked` is False), then its own prompt and response b1, whose forkedFrom is null."""
     copies = []
     for row in shared:
         copy = {**row, "uuid": f"f-{row['uuid']}", "sessionId": _FORK}
@@ -11207,20 +11212,23 @@ def _fork_rows(shared, marked=True):
         copies.append(copy)
     own = [
         {**_kit_prompt("11:00:00", "try another way"), "uuid": "b1"},
-        _kt_response("msg_b1", _fork_usage(8), clock="11:00:05", uuid="b2"),
+        {
+            **_kt_response("msg_b1", _fork_usage(8), clock="11:00:05", uuid="b2"),
+            "forkedFrom": None,
+        },
     ]
     return [*copies, *own]
 
 
 def test_kit_usage_counts_what_a_fork_copied_only_in_the_session_it_came_from(tmp_path):
-    """A holds responses a1, a2 and a3, a Skill load of plan-critic and a Bash call; its fork B
-    starts with marked copies of A's records up to a2, then makes b1. A counts 3 responses (input
-    7, cache write 70, cache read 700, output 7,000), the load and the call; B counts b1 alone (1
-    response, output 8,000), no load and no call, so A and B add up to 4 responses and output
-    15,000, each response once. B's copied skill listing still gives its exposure, the only
-    listing B holds. Guard: B's file holds the 7 marked copies, and the same copies without the
-    marker count as B's (3 responses, the load and the call), so the marker alone leaves them
-    out."""
+    """A holds responses a1, a2 and a3, two loads of plan-critic (the operator's command and a
+    Skill call) and a Bash call; its fork B starts with marked copies of A's records up to a2, then
+    makes b1. A counts 3 responses (input 7, cache write 70, cache read 700, output 7,000), the
+    loads and the call; B counts b1 alone (1 response, output 8,000; a null forkedFrom marks no
+    copy), no load and no call, so A and B add up to 4 responses and output 15,000, each response
+    once. B's copied skill listing still gives its exposure, the only listing B holds. Guard: B's
+    file holds the 8 marked copies, and the same copies without the marker count as B's (3
+    responses, the loads and the call), so the marker alone leaves them out."""
     shared, own = _fork_source_rows()
     store = tmp_path / "store"
     _write_rows_deep(store / f"{_FORK_SOURCE}.jsonl", [*shared, *own])
@@ -11235,7 +11243,7 @@ def test_kit_usage_counts_what_a_fork_copied_only_in_the_session_it_came_from(tm
     unmarked = ex.kit_usage_for_session(unmarked_store / f"{_FORK}.jsonl")
 
     written = (store / f"{_FORK}.jsonl").read_text(encoding="utf-8").splitlines()
-    assert sum("forkedFrom" in json.loads(line) for line in written) == 7
+    assert sum(json.loads(line).get("forkedFrom") is not None for line in written) == 8
     assert source["tokens"] == {
         "main": {_KT_MODEL: _kt_leaf(3, fresh=7, write=70, read=700, out=7000)}
     }
@@ -11249,7 +11257,7 @@ def test_kit_usage_counts_what_a_fork_copied_only_in_the_session_it_came_from(tm
     ]
     assert (both[0] + both[2], both[1] + both[3]) == (4, 15000)
     assert source["tools"]["main"] == {"Bash": 1, "Skill": 1}
-    assert source["skills"][_PLAN_CRITIC_ID]["loads"] == {"model": 1}
+    assert source["skills"][_PLAN_CRITIC_ID]["loads"] == {"model": 1, "operator": 1}
     assert list(source["programs"]) == ["ls"]
     assert fork["tools"]["main"] == {}
     assert fork["skills"] == {}
@@ -11258,7 +11266,7 @@ def test_kit_usage_counts_what_a_fork_copied_only_in_the_session_it_came_from(tm
     assert fork["notCounted"] == {}
     assert unmarked["tokens"]["main"][_KT_MODEL]["responses"] == 3
     assert unmarked["tools"]["main"] == {"Bash": 1, "Skill": 1}
-    assert unmarked["skills"][_PLAN_CRITIC_ID]["loads"] == {"model": 1}
+    assert unmarked["skills"][_PLAN_CRITIC_ID]["loads"] == {"model": 1, "operator": 1}
 
 
 def test_a_fork_whose_source_transcript_is_gone_counts_only_its_own_records(
