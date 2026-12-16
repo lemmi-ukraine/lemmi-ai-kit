@@ -961,7 +961,8 @@ point of this section.
 
 For the two Codex files, copy the shape of this kit's own
 [catalog](../.agents/plugins/marketplace.json) and
-[manifest](../plugins/python/.codex-plugin/plugin.json). Codex's documentation still
+[manifest](../plugins/python/.codex-plugin/plugin.json), and leave out the manifest's
+`version`. Codex's documentation still
 supports this manifest, recommends a `plugin.json` at the plugin's root for new plugins, and
 says that the Claude Code form is accepted too (all unverified). Then, from the repository
 root:

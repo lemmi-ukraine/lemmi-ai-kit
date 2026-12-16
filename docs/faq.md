@@ -146,16 +146,20 @@ claude plugin uninstall lemmi-ai-kit-orchestration@lemmi
 claude plugin uninstall lemmi-ai-kit-core@lemmi
 ```
 
-Without `--scope`, uninstall looks only at your user scope. For a pack the list shows
-with another scope, name that scope and run the line inside the project:
+Without `--scope`, uninstall looks only at your user scope, where an install without
+`--scope` puts a pack, and it takes the pack out of every project; to switch a pack off in
+one project only, use the `--scope local` lines below. For a pack the list shows with
+another scope, name that scope and run the line inside the project:
 
 ```sh
 claude plugin uninstall lemmi-ai-kit-core@lemmi --scope project
 ```
 
 At project scope this also takes the pack out of the `.claude/settings.json` your team
-shares, so commit the change. To switch the packs off for yourself only, run these lines
-instead, one for each pack, Core last:
+shares, so commit the change. If that file also declares the marketplace, under
+`extraKnownMarketplaces`, the uninstall leaves that entry: delete it in the same commit.
+To switch the packs off in this project for yourself only, run these lines instead, one
+for each pack, Core last:
 
 ```sh
 claude plugin disable lemmi-ai-kit-orchestration@lemmi --scope local
@@ -207,7 +211,9 @@ your repository, and git restores those better than backup copies would. If you 
 before setup, [as the adoption guide recommends](adoption-guide.md#the-recommended-order-for-this-case),
 git can undo it:
 
-1. Find the commit that setup went in with: `git log --oneline -- CLAUDE.md`.
+1. Find the commit that setup went in with:
+   `git log --oneline --diff-filter=A -- .ai/ai-changelog.md`. Setup writes that file in
+   every project, and the command lists the commit that added it.
 2. Read what else is in it: `git show --stat <commit>`. The revert undoes the whole
    commit, other work included.
 3. Move or delete the hidden files, as for `.ai/` above. The revert deletes the same
