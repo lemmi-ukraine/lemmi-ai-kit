@@ -32,10 +32,12 @@ which partitions every target into tracked, untracked and ignored files first (i
 ## 2. When
 
 a. **After each worker returns** and its result is verified: its throwaway copies, such as scratch
-   clones, review copies, `git archive` exports, and the test-run trees of green runs. A failing
-   run's tree stays until someone has read it, then goes. A patch, a log the verification cites, a
-   checkpoint, and a capture or export a result was computed from that cannot be fetched again
-   (`initiative-cleanup` § 4c) are results, not scratch: they stay where the brief put them.
+   clones, review copies, `git archive` exports, and the test-run trees of green runs. A scratch
+   clone is deleted only when `git status --porcelain` in it prints nothing and every commit in it
+   is on the remote or saved as a patch in a kept place; otherwise it is kept and reported. A
+   failing run's tree stays until someone has read it, then goes. A patch, a log the verification
+   cites, a checkpoint, and a capture or export a result was computed from that cannot be fetched
+   again (`initiative-cleanup` § 4c) are results, not scratch: they stay where the brief put them.
 b. **When a branch is handed over and its tip is on the remote:** remove its worktree with
    `git worktree remove <worktree>`, never with `--force`; the branch is never deleted. First check:
    - `git ls-remote origin refs/heads/<branch>` prints the commit that
@@ -45,17 +47,21 @@ b. **When a branch is handed over and its tip is on the remote:** remove its wor
    - `git -C <worktree> status --porcelain --ignored` lists the ignored files as `!!` lines, and the
      remove deletes them with no warning: copy what is still needed, such as a usage ledger folder, a
      local settings file or a spec or task file the project keeps out of git, to a kept place first.
-c. **At the task's close:** a last sweep of your scratch area. The close record gives its size before
-   and after (`du -sk <scratch area>`) and each path kept, with its reason.
+c. **At the task's close:** a last sweep of your scratch area. Results that the operator or the
+   records still need (2a) stay, and the scratch area itself goes only when it holds none of them.
+   The close record gives its size before and after (`du -sk <scratch area>`) and each path kept,
+   with its reason.
 
 ## 3. Prevention
 
 - A brief that runs the test suite points the runner's temporary folder (pytest's `--basetemp`) at
-  one folder of its own inside the worker's scratch folder, never the scratch folder itself, reused
-  by every run, and clears it in the same command as a green run:
-  `<test command> --basetemp <folder> && rm -rf <folder>`, both paths written out. pytest deletes
-  that folder's contents when a run starts, so it holds nothing else and reuse mixes no two runs;
-  read a failing run's tree, which the `&&` keeps, before the next run.
+  one folder of its own inside the worker's scratch folder, never the scratch folder itself, and
+  clears it in the same command as a green run:
+  `<test command> --basetemp <folder> && rm -rf <folder>`, both paths written out. Overlapping test
+  runs each take their own `--basetemp` folder; two runs never share one. pytest deletes that
+  folder's contents when a run starts, so it holds nothing else and a run that follows another in
+  the same folder mixes nothing with it; read a failing run's tree, which the `&&` keeps, before the
+  next run.
 - No new clone or virtualenv per run where an existing one will do. Reuse the worker's clone and its
   environment between runs; make another only when a check needs a pristine tree, and remove it when
   that check has its verdict.
