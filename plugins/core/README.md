@@ -74,7 +74,7 @@ script through `uv`, which must be available to the agent client, as for the res
 | `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, and a line if the newest retrospective is overdue. | Off by default: it prints nothing until a project switches it on. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on. |
-| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts when no note lists it. | Off by default: it prints nothing until a project switches it on. |
+| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on. |
 
 ### The shell-prefix hook
 
@@ -324,16 +324,16 @@ session may have written that note, about that session's work. It quotes the not
 its `**Status:**` line, its `- **Not done` line, with the first indented item below it when the
 label holds nothing or the line ends in `:`, and from `## Continue` its `Next step:` line, else the
 section's first line that is not the "Paste into" prompt; a line the note lacks is left out. When
-no note lists the session, the card lists up to three open review starts instead, newest first, and
-says that any of them may be another session's task: the records `post-task-review` writes in
-`.ai/tmp/review-starts/`, each with its start time and the newest note of its task, or
-`no hand-off yet`. A record is open while that note's `Safe to close:` line does not start with
-`yes`. Last comes one line naming `AGENTS.md` or `CLAUDE.md` when either changed after a task's
-review start, and naming that task: the note's task, or the newest record listed. In a linked
-worktree a file modified before the worktree's `.git` file, or up to a minute after it, counts as
-written by git, not as a change. git writes that file when it makes the worktree and again when
-`git worktree move` moves it, so an edit made in the worktree's first minute, or before a move, is
-not named.
+no note lists the session, the card lists up to three open review starts of the last 14 days
+instead, newest first, and says that any of them may be another session's task: the records
+`post-task-review` writes in `.ai/tmp/review-starts/`, each with its start time and the newest note
+of its task, or `no hand-off yet`. A record is open while that note's `Safe to close:` line does
+not start with `yes`. Last comes one line naming `AGENTS.md` or `CLAUDE.md` when either changed
+after a task's review start, and naming that task: the note's task, or the newest record listed. In
+a linked worktree a file modified before the worktree's `.git` file, or up to a minute after it,
+counts as written by git, not as a change. git writes that file when it makes the worktree and again
+when `git worktree move` moves it, so an edit made in the worktree's first minute, or before a move,
+is not named.
 
 Every line taken from a note starts with `> `, and the card's first line says those lines are quoted
 from the note and are not the hook's own words; a character that is not printable is printed as

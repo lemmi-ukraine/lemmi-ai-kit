@@ -1,5 +1,6 @@
 """The compaction card: after a compaction, the hand-off note this session wrote in at most 2,000
-characters, else the newest that lists it, else the open review starts, and otherwise nothing.
+characters, else the newest that lists it, else the open review starts of the last 14 days, and
+otherwise nothing.
 
 `plugins/core/hooks/reorient_after_compact.py` runs at SessionStart with the source `compact`, in
 Claude Code alone. It is off until a project holds `.ai/compaction-card.json` with
@@ -48,8 +49,11 @@ _PASTE = "Paste into a NEW session opened in the project: read this note."
 _SESSION = "a1a1a1a1-0000-4000-8000-000000000001"
 _OTHER = "c2c2c2c2-0000-4000-8000-000000000002"
 _EXAMPLE_ID = "example-session-id"  # the id the shipped template and stub carry
-# A fixed time, in seconds: each note's modification time and each record's start are set from it.
-_BASE = 1_765_000_000
+_DAY = 24 * 60 * 60
+# A time a day before the run, in seconds: each note's modification time and each record's start
+# are set from it. Not a fixed past time: the card lists only the records of the last 14 days of
+# the hook's own clock, so a fixed one would age out of every test that lists a record.
+_BASE = int(time.time()) - _DAY
 
 _STATUS = "**Status:** in-progress - the hook is half built, привіт"
 _NOT_DONE = "- **Not done:** the README rows, owner the next session"
@@ -409,11 +413,12 @@ def test_a_written_line_that_names_another_listed_session_is_not_this_sessions_n
 def test_tc02_with_no_note_for_the_session_the_newest_three_open_records(
     tmp_path: Path,
 ) -> None:
-    """AC-02: no note names the session, so the newest three open review starts, newest first,
-    each with its start time and its newest note, or `no hand-off yet`. A record is closed when
-    its newest note's `Safe to close:` starts with `yes`; a note of a longer slug that ends in the
-    same words is not its note. A record whose start is not a usable time (NaN, a boolean, out of
-    range, text), or that is larger than 4 MiB, is passed over, though it is the newest."""
+    """AC-02: no note names the session, so the newest three open review starts of the last 14
+    days, newest first, each with its start time and its newest note, or `no hand-off yet`. A
+    record is closed when its newest note's `Safe to close:` starts with `yes`; a note of a longer
+    slug that ends in the same words is not its note. A record whose start is not a usable time
+    (NaN, a boolean, out of range, text), or that is larger than 4 MiB, is passed over, though it
+    is the newest."""
     project = _project(tmp_path)
     _note(
         project,
@@ -527,6 +532,82 @@ def test_a_record_is_closed_only_by_a_safe_to_close_line_that_starts_with_yes(
         project, "2026-01-02-card-task.md", sessions=(_OTHER,), safe="yes - committed"
     )
     _silent(_run(project))
+
+
+def test_a_record_started_more_than_14_days_ago_is_not_listed(tmp_path: Path) -> None:
+    """AC-02, CH-07: the fallback card lists only the review starts of the last 14 days of the
+    hook's own clock. Records 1 and 13 days old are listed, newest first; one 15 days old and one
+    40 days old are not, though each is open (its newest note says `no`) and the card has room for
+    a third, and the card says nothing about either."""
+    project = _project(tmp_path)
+    now = time.time()
+    ages = {"day-one": 1, "day-thirteen": 13, "day-fifteen": 15, "day-forty": 40}
+    for slug, days in ages.items():
+        _record(project, slug, now - days * _DAY)
+    for slug in ("day-fifteen", "day-forty"):
+        _note(project, f"2026-01-02-{slug}.md", task=slug, sessions=(_OTHER,))
+    lines = _card(_run(project))
+    assert [row.split(",")[0] for row in lines[1:]] == ["- day-one", "- day-thirteen"]
+    assert _when(now - 13 * _DAY) in lines[2], lines
+    text = "\n".join(lines)
+    for absent in ("day-fifteen", "day-forty", _when(now - 15 * _DAY)):
+        assert absent not in text, absent
+
+
+# Run as `python -c <this> <epoch> <script>`: sets the clock of `time.time()`, the one clock the
+# hook reads, to `epoch`, then runs the script as the host does. The clock is an input the hook
+# reads, and a fixed one makes the edge of a 14-day window exact.
+_CLOCK = """\
+import runpy, sys, time
+now = float(sys.argv[1])
+time.time = lambda: now
+runpy.run_path(sys.argv[2], run_name="__main__")
+"""
+
+
+def test_a_record_exactly_14_days_old_is_listed_and_one_second_older_is_not(
+    tmp_path: Path,
+) -> None:
+    """AC-02, CH-07, on a clock fixed at one instant: a record started exactly 14 days before it,
+    or a second after that, is listed; one started a second before is not, and with no other
+    record nothing is printed."""
+    clock = 1_800_000_000
+    for offset, listed in ((1, True), (0, True), (-1, False)):
+        project = _project(tmp_path, f"offset {offset}")
+        _record(project, "card-task", clock - 14 * _DAY + offset)
+        done = _run(
+            project, argv=[sys.executable, "-B", "-c", _CLOCK, str(clock), str(_HOOK)]
+        )
+        if listed:
+            assert _card(done)[1].startswith("- card-task, started "), offset
+        else:
+            _silent(done)
+
+
+def test_a_record_dated_in_the_future_counts_as_started_now(tmp_path: Path) -> None:
+    """CH-07: a record whose start is after the hook's clock, here 30 days after it, is as new as
+    can be: it is listed, and first, with the start time it holds."""
+    project = _project(tmp_path)
+    now = time.time()
+    _record(project, "ahead-task", now + 30 * _DAY)
+    _record(project, "recent-task", now - _DAY)
+    rows = _card(_run(project))[1:]
+    assert rows[0].startswith(f"- ahead-task, started {_when(now + 30 * _DAY)},"), rows
+    assert rows[1].startswith("- recent-task, "), rows
+
+
+def test_a_folder_whose_only_records_are_old_gives_no_card(tmp_path: Path) -> None:
+    """CH-07: with no note for the session and no record of the last 14 days, the card is not
+    printed, as with no record at all. The control: the same folder prints a card once it holds a
+    record of the last 14 days."""
+    project = _project(tmp_path)
+    now = time.time()
+    for slug, days in (("old-one", 15), ("old-two", 400)):
+        _record(project, slug, now - days * _DAY)
+    _silent(_run(project))
+    _record(project, "new-one", now - _DAY)
+    lines = _card(_run(project))
+    assert len(lines) == 2 and lines[1].startswith("- new-one, "), lines
 
 
 def test_tc03_an_instruction_file_changed_since_the_task_started_ends_the_card(

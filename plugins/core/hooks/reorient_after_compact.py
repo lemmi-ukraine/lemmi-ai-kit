@@ -12,6 +12,9 @@ maintainer of this file.
   so a named pipe or a large file cannot hold the hook past the registration's timeout.
 - Every line taken from a note starts with `> ` and passes through `clean`, so a note can neither
   pass for this hook's own words nor start a line of its own.
+- The fallback card lists the review starts of the last 14 days (`RECORD_DAYS`) of the hook's own
+  clock, `time.time()`, which `decide` reads once and only for that card: a record is never
+  removed, so an older one would stay on the card for good.
 - It exits 0 on every path and prints the card, one `systemMessage` about a switch file it
   cannot use, or nothing; its registered command ends in `exit 0` too. Like every hook, it is one
   file that imports only the standard library.
@@ -41,6 +44,7 @@ RECORD_BYTES = 4 * 1024 * 1024  # a record lists every branch and tag of each re
 # 2026-12-16), so a file modified this soon after that file counts as written by the checkout.
 CHECKOUT_SECONDS = 60
 OPEN_RECORDS = 3
+RECORD_DAYS = 14
 
 # A slug as `review_weight.py` accepts one, and a note's file name: its day, its slug and an
 # optional `--<part>`. The slug is matched whole, so `other-task.md` is no note of `task`.
@@ -270,10 +274,11 @@ def task_start(folders: list[str], slug: str) -> float | None:
     return next((start for start in starts if start is not None), None)
 
 
-def open_records(folder: str) -> list[tuple[float, str, str | None]]:
-    """Up to OPEN_RECORDS open review starts of the folder, newest first: (start, slug, the
-    newest note of the task or None). Open: that note's `Safe to close:` does not start with
-    `yes`, or there is no such note."""
+def open_records(folder: str, now: float) -> list[tuple[float, str, str | None]]:
+    """Up to OPEN_RECORDS open review starts of the folder from the last RECORD_DAYS days before
+    `now`, newest first: (start, slug, the newest note of the task or None). An older record is
+    passed over as if absent, and one that starts after `now` counts as started now. Open: that
+    note's `Safe to close:` does not start with `yes`, or there is no such note."""
     try:
         with os.scandir(os.path.join(folder, *RECORD_PARTS)) as entries:
             slugs = [
@@ -289,7 +294,7 @@ def open_records(folder: str) -> list[tuple[float, str, str | None]]:
     found: list[tuple[float, str, str | None]] = []
     for slug in slugs:
         start = record_start(folder, slug) if SLUG.fullmatch(slug) else None
-        if start is None:
+        if start is None or now - start > RECORD_DAYS * 24 * 60 * 60:
             continue
         note = newest.get(slug)
         lines = read_note(note) if note is not None else None
@@ -344,10 +349,10 @@ def _note_parts(
 
 
 def _records_card(
-    folders: list[str],
+    folders: list[str], now: float
 ) -> tuple[list[str], list[str], str, float] | None:
     for folder in folders:
-        rows = open_records(folder)
+        rows = open_records(folder, now)
         if rows:
             body = [
                 f"- {slug}, started {when(start)}, hand-off: "
@@ -424,7 +429,7 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
         head, body, slug = card
         start = task_start(folders, slug)
     else:
-        records = _records_card(folders)
+        records = _records_card(folders, time.time())
         if records is None:
             return ""
         head, body, slug, start = records
