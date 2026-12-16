@@ -34,6 +34,24 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-ADDED: CI reports on Windows and macOS
+- **What:** a second CI job, `portability`, runs the suite on Windows and macOS with Python 3.11, on every pull request and every
+  push to `main`. It reports and never fails a run: the job carries `continue-on-error`, and its matrix sets `fail-fast: false`.
+  `tests/test_ci_gates_documented.py` now reads that flag on a job as well as on a step, so a reporting job's command is never asked
+  of the contributor documents, and a job flag it cannot judge raises. `tests/test_ci_workflow_policy.py` now fails when a job whose
+  matrix names a `python` runs a `uv` command that is not `uv sync` or `uv run` with `--python ${{ matrix.python }}` before the
+  program, when a `UV_PYTHON` or `python-version` key appears in the workflow, and when it finds no such job, or no `uv run` in one.
+  It also fails when one `include` cell of such a job lacks the `python` key another has, when the job `portability` does not carry
+  `continue-on-error: true` itself or a step of it carries the flag, and when a cell of that job changes both its system and its
+  Python from `checks` (the Python `.python-version` pins), or neither. How to read a cell, and when one becomes a gate or goes away: `docs/working-on-the-kit.md`, "The portability report".
+- **Why:** the gates run on Linux only, while the kit's hooks and scripts run on every adopter's machine, Windows included, and no CI
+  job ran the suite's Windows branches. A cell that runs a bare `uv run` would test the Python `.python-version` pins under another
+  name, and `UV_PYTHON` reaches the suite's own nested `uv run` calls.
+- **Files:** `.github/workflows/ci.yaml`, `tests/test_ci_gates_documented.py`, `tests/test_ci_workflow_policy.py`, `CONTRIBUTING.md`,
+  `docs/working-on-the-kit.md`, `CHANGELOG.md`
+- **Affected workflows:** every CI run, whose checks now show the report's cells beside `checks`; nothing an adopter installs
+- **Adopter action:** none
+
 ### CONV-ADDED: The kit has a written release standard: what a commit must meet before a version tag names it, and who decides
 - **What:** `docs/working-on-the-kit.md` gains two sections at the end of "Versioning and releasing". "Release standard" lists what
   a release candidate, one commit of `main` named by its full id, must meet before it is tagged: the CI push run on `main` for that
