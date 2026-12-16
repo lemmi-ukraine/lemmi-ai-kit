@@ -46,12 +46,12 @@ rewritten except inside `kit-setup`'s own marked blocks.
   the test's own where no live line reaches the branch (a job that calls a reusable workflow, an unreadable shape, the allowlist).
   CI's sync step is now `uv sync --dev --locked`, so a `uv.lock` that no longer matches `pyproject.toml` fails
   CI instead of being rewritten inside the runner; a local `uv sync --dev` still updates the lock for the contributor to commit.
-  Adopter action: none.
 - **Why:** these rules held by comment only. On 2026-12-15, `pull_request_target`, `actions/checkout@v7` and `permissions: write-all`
   planted in ci.yaml together passed all 17 cases of `tests/test_ci_gates_documented.py`, the only test that read the workflow, and
   on a stale lock CI's `uv sync --dev` exited 0 and rewrote it, where `--locked` exits 1.
 - **Files:** `.github/workflows/ci.yaml`, `tests/test_ci_workflow_policy.py` (new), `tests/test_ci_gates_documented.py`, `CHANGELOG.md`
 - **Affected workflows:** every CI run, and any change to a workflow, to `.github/dependabot.yml` or to the docs' sample workflow
+- **Adopter action:** none
 
 ### SKILL-MODIFIED: The session extractor counts a shell exit code only where it opens the result
 - **What:** session-retrospective's `classify_error` counts a shell result as a non-zero exit when the harness marked it `is_error`, as
