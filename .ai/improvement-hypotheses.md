@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-16
+
+### [INFRA-ADDED] `tests/resolve_logs_by_date.py` resolves a conflict in a dated log by keeping both sides, or refuses
+- **Category:** Quality
+- **Hypothesis:** By giving a merge or a restack one tool that keeps both sides of a conflicted dated log or refuses, we expect no line of these logs to be lost, doubled or moved to another date or entry, and no such conflict to be settled by hand without a recorded refusal, because nearly all of them are of one kind and the tool proves each result against git's index before it writes.
+- **Signal:** The merges and rebases that stop at a conflict in `CHANGELOG.md`, `.ai/ai-changelog.md` or `.ai/improvement-hypotheses.md` from the day this change is on `main` to 2027-02-10, or until 10 such files were met, whichever comes first (starting values). Let n be the conflicted files, h those settled with no run of the tool and no recorded refusal, and l the lines lost, doubled or moved in the files the tool resolved, counted by date and entry against both parents and the base. Read in this order: n = 0 is DORMANT; l of 1 or more is REFUTED; h of 1 or more is REFUTED; n of 1 or 2 is INCONCLUSIVE; n of 3 or more is CONFIRMED. Report beside the verdict how many of the n the tool refused.
+- **Risk:** A conflict settled in silence shows only as a low n. The tool proves where each line stands, not that the order of the entries inside a date is the one the person meant, and in a rebase the layer below comes first. A tool that refuses most conflicts would still confirm this entry while helping little, so the refusals are reported too.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-16 — `tests/resolve_logs_by_date.py` resolves a conflict in a dated log by keeping both sides, or refuses
+
 ## 2026-12-15
 
 ### [SKILL-MODIFIED] The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
