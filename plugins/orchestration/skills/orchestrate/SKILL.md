@@ -11,8 +11,8 @@ description: >
   the user says "orchestrate", "orchestrator mode", "act as tech lead", "delegate this",
   "fan out to codex/cursor/grok", or hands over a large multi-part task; and yourself, outside another workflow skill, before you
   launch a Workflow or several sub-agents, so its wave sizing and limit recovery apply. Scope is ONE session's
-  task — for work spanning several sessions, run initiative-planner first and orchestrate its
-  sessions one at a time. Do NOT use for tasks where the judgment IS the work (one hard design
+  task — for an initiative, run initiative-planner first, then coordinate all of its slices from
+  one session. Do NOT use for tasks where the judgment IS the work (one hard design
   call, one gnarly bug needing a single coherent thread) — keep those in one agent.
 ---
 
@@ -287,17 +287,17 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
   compacted ([fan-out-budget.md](references/fan-out-budget.md) §4; `initiative-planner` step 3 records which slices need a session).
   Your thread keeps plan, briefs, verification and synthesis: **editing production files across waves is a dispatch trigger, not
   diligence.**
-- **A writing sub-agent commits in its own worktree; you check it by bounded commands.** In a worktree no other writer uses, it may
-  commit and run the gates with their output in log files (else it delivers a patch). Check its tip, `git status`, the changed files
-  against the declared set, the gates' exit codes and a scan of each log, never the whole patch or log; a fresh reviewer reads the
-  diff. Pushes, pull requests and merges stay where the project's rules put them.
+- **A writing sub-agent may commit in its own worktree; you check it by bounded commands.** Where the project's isolation rule
+  chooses worktrees (`parallel-session-safety` §11), it may commit in one no other writer uses and run the gates with their output
+  in log files; else it delivers a patch. Check its tip, `git status`, the changed files against the declared set, the gates' exit
+  codes and a scan of each log, never the whole patch or log; a fresh reviewer reads the diff. Pushes, pull requests and merges stay where the project's rules put them.
 - **No unbounded gate, test or diff output in your thread.** One you run writes to a log file and prints its own exit code and at
   most its last 20 lines; read a failure by a bounded grep or through a sub-agent (in the heavy coordinators measured, calls that
   printed over 5K characters made 76 to 81% of their shell output).
 - **Keep your own growth small, and stay.** At each wave boundary, divide the context growth by the items returned
   ([limit-recovery](references/limit-recovery.md)); when the next wave will not fit, move what grew it (gates, diffs, whole-file
   reads) to sub-agents first. A compaction is not a hand-off: re-read the checkpoint and re-derive state from git before the next
-  action (two coordinators that compacted once carried on so to a finished build or close). Keep the continuation note current, for
+  action (two coordinators that compacted once carried on so to a finished build or close). Write the continuation note at the first wave boundary and keep it current, for
   a crash, not as a plan to leave. Hand over to a successor only as the last resort, when you cannot shrink your own growth any more
   or the operator asks, and end every wave with the decision: "continuing, N waves left" or "handing over: <reason>". A mechanism
   invented mid-initiative goes into §2a before any hand-over: one orchestrator used headless dispatch 7×, its successor 0×.

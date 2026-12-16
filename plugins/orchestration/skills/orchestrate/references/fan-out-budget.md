@@ -89,11 +89,12 @@ coordinator, with a checkpoint per slice and one batched questions file for the 
 were resumed in place from their checkpoints, and another session was opened only where a rule
 requires one (a push's yes is typed in the pushing session).
 
-Two later initiatives confirmed it, and it is now the default (`SKILL.md` § 1b). In both, the
-coordinator ran 7 test runs and at most one commit while its sub-agents ran 118 and 224 test runs
-and made the commits in worktrees no other writer used, and neither session compacted, over 12 and
-36 hours. The coordinator's context grew by about 10K tokens for each sub-agent it started where
-every return had a length cap, and about 30K where none had. What filled a coordinator was what its own
+Two later initiatives on one maintainer's machine confirmed it, and it is now the default (`SKILL.md`
+§ 1b). In both, the coordinator ran 7 test runs and at most one commit while its sub-agents ran 118
+and 224 test runs and made the commits in worktrees no other writer used, and neither session
+compacted, over 12 and 36 hours. The coordinator's context grew by about 10K tokens for each
+sub-agent it started in one and about 30K in the other, which put over three times as much shell
+output into its own thread and set no length cap on returns. What filled a coordinator was what its own
 thread did: one that applied patches and ran the gates itself compacted once and carried on from its
 checkpoint, and sessions that did the work in their own thread filled their context in under three
 active hours and were handed over on the operator's word. Delegation moves the cost to the
