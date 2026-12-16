@@ -27,7 +27,7 @@
 ### [2026-12-16] A race between a listing and a stat can be tested without threads, sleeps or mocks
 - **Context**: worker-stall-watcher, the case "a file vanishes after the folder was listed and before its time is read".
 - **Finding**: A driver run as `python -c` installs `sys.addaudithook`, which sees each `os.scandir` with its path, and `sys.setprofile`, which sees each call of `DirEntry.stat` with its entry. It moves the file away at that moment and then runs the unchanged script with `runpy`. The test also asserts that the file did move, so a hook that stops firing turns the test red instead of letting it pass. It ran on Python 3.11, 3.12 and 3.13.
-- **Impact**: Use an audit hook or a profile hook in a driver process to act at one exact moment of a script under test, and assert that the hook fired. Keep it for a window a real run hits too rarely: here 2 of 60 runs under heavy churn.
+- **Impact**: Use an audit hook or a profile hook in a driver process to act at one exact moment of a script under test, and assert that the hook fired. Keep it for a window that a real run hits too rarely to test by repetition.
 - **Category**: pattern
 - **Entity**: LAK-S028
 - **Home**: none
