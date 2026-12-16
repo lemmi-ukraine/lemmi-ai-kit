@@ -366,10 +366,10 @@ def test_one_file_under_two_names_is_read_once(
 def test_a_second_name_the_system_cannot_compare_is_not_checked(
     tmp_path: Path,
 ) -> None:
-    """kit-block-lint#TC-13, CH-04: when the system cannot say whether CLAUDE.md is a second name
-    of the file read before it, CLAUDE.md is not checked, the reason names the file that could
-    not be compared, and no absolute path is printed. Called directly, because through the CLI
-    the file read first would have to vanish between two system calls."""
+    """kit-block-lint#TC-13, kit-block-lint#CH-04: when the system cannot say whether CLAUDE.md
+    is a second name of the file read before it, CLAUDE.md is not checked, the reason names the
+    file that could not be compared, and no absolute path is printed. Called directly, because
+    through the CLI the file read first would have to vanish between two system calls."""
     there, gone = tmp_path / "CLAUDE.md", tmp_path / "AGENTS.md"
     there.write_text("# CLAUDE.md\n", encoding="utf-8")
     for path, standing, named, unnamed in (
