@@ -34,6 +34,13 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-MODIFIED: The development dependency on pytest asks for 8.3 or later
+- **What:** `pyproject.toml`'s dev dependency reads `pytest>=8.3`, where it read `pytest>=8`, and `uv.lock` records the same requirement; the locked pytest (9.1.1) is unchanged, and the lock keeps its format revision.
+- **Why:** the suite's configuration passes `--no-fold-skipped`, which names every skipped test in the CI log (`ci-skip-visibility`); pytest before 8.3.0 does not know the option and refuses the configuration, so the old floor admitted versions that cannot run the suite. The review of `ci-skip-visibility` (its finding F1) proposed the floor, and the owner asked for it on 2026-12-16.
+- **Files:** `pyproject.toml`, `uv.lock`, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** a contributor's `uv sync --dev` in this repository; nothing an adopter installs
+- **Adopter action:** none; the plugin does not carry the dev dependency
+
 ### INFRA-ADDED: CI reports on Windows and macOS
 - **What:** a second CI job, `portability`, runs the suite on Windows and macOS with Python 3.11, on every pull request and every
   push to `main`. It reports and never fails a run: the job carries `continue-on-error`, and its matrix sets `fail-fast: false`.
