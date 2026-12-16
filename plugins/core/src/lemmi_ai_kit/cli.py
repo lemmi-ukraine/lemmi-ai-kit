@@ -735,10 +735,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "else (but the extractor output of 'usage sweep', under .ai/tmp/usage-sweep/, and, "
             "when a team opts in, the share: one new team file under .ai/team-usage/ in each "
             "team repository a run shares with), and nothing to the ledger when git would "
-            "track it (they print the line to add to .gitignore). 'usage table' only reads and "
-            "exits 0 too. 'usage check', the team's gate, only reads git: it exits 0 with no "
-            "finding, 1 with a finding, and 2 when it could not measure or on a usage error. "
-            "Every path is absolute."
+            "track it (they print the two ways to make git ignore it: the kit's scaffold, which "
+            "places .ai/usage/.gitignore, or the line to add to .gitignore). 'usage table' only "
+            "reads and exits 0 too. 'usage check', the team's gate, only reads git: it exits 0 "
+            "with no finding, 1 with a finding, and 2 when it could not measure or on a usage "
+            "error. Every path is absolute."
         ),
     )
     usage_sub = usage_p.add_subparsers(dest="usage_command", required=True)

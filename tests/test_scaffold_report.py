@@ -30,7 +30,7 @@ from pathlib import Path
 
 import pytest
 
-from lemmi_ai_kit import __version__, cli, scaffold
+from lemmi_ai_kit import __version__, cli, scaffold, usage_ledger
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import load_manifest
 
@@ -537,3 +537,26 @@ def test_two_diffs_each_whole_in_plan_order_and_in_time(
     ours = Counter(kit.decode("utf-8").split("\n")[:-1])
     assert not removed - theirs
     assert theirs - removed + added == ours
+
+
+# --- the usage command's help names the scaffold's file (CH-01) -------------------------------
+
+
+def test_the_usage_help_names_the_self_ignoring_file_the_scaffold_plans(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """scaffold-report-names-files#CH-01. The ledger's refusal names the scaffold's file for
+    `.ai/usage/`, while the help named only the line to add to .gitignore; it names that
+    file now too. The path is the plan's, so a help that names another file, or none, fails."""
+    planned = [
+        relative
+        for relative in _planned()
+        if relative == f"{usage_ledger.IGNORE_LINE}.gitignore"
+    ]
+    assert len(planned) == 1, list(_planned())
+
+    with pytest.raises(SystemExit) as exited:
+        main(["usage", "--help"])
+
+    assert exited.value.code == 0
+    assert planned[0] in capsys.readouterr().out
