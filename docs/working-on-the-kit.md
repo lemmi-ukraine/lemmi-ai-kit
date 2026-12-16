@@ -733,8 +733,9 @@ with no threshold, not waivable, resting on evidence recorded for that commit (b
 | RS-3: the RELEASE entry comes first | `CHANGELOG.md` at the candidate holds a heading that starts ``### RELEASE: `<tag>` ``, under the date the tag will be made, so the entry is written before the tag exists; when its pull request's merge slips to a later day, move the entry under that day before the merge | none | `CHANGELOG.md` at the candidate |
 | RS-4: the drawn flows still match | the pull request that brought the RELEASE entry names each skill whose commits the `git log` command of [Versioning and releasing](#versioning-and-releasing) prints, as that command stands at the candidate and with the candidate checked out, and says its flow was re-read and holds, or says the command printed nothing | none | that pull request's description |
 
-Before you tag, check the first three, RS-3's date by eye. The chain stops at the first that does not hold, and it
-passes only when its last line reads `success 1` (the conclusion, then the attempt):
+Before you tag, check the first three, RS-3's date by eye. The chain stops at the first that
+does not hold, and it passes only when its last line reads `success 1` (the conclusion, then the
+attempt):
 
 ```bash
 tag="<the new version, such as 1.4.0>"
