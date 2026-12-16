@@ -5,8 +5,8 @@ metadata:
   type: review
 description: >
   Knowledge-Promotion Critic. Adversarial self-review of a batch of promotions you just wrote
-  into shared AI infrastructure — AGENTS.md rules, skills, module/feature READMEs, cursor/kiro
-  thin references, code comments. Verifies every promoted claim against the CURRENT branch,
+  into shared AI infrastructure — AGENTS.md rules, skills, module/feature READMEs, code
+  comments. Verifies every promoted claim against the CURRENT branch,
   audits that no drained entry was deleted without a home, challenges each promotion's altitude
   and token cost, and sweeps for duplication, self-contradiction, and overstated confidence.
   Use as the final step of the learning-consolidator pipeline, or after any batch promotion of
