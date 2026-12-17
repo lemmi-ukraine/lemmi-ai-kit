@@ -18,22 +18,23 @@ tasks`. Three rules hold, because a board that guesses is worse than none:
 
 1. **A file it cannot read gives no figure.** Whatever could hide a task or a dependency is
    refused: a task with no Status or Depends on bullet, two of one, or one indented, quoted or
-   marked other than `- `;
-   a Status that begins with neither box, or a closed one that holds two different times; an
-   empty Depends on, or a part of one that starts as a task reference (`Task`, `Tasks`,
-   `T<digit>`, a digit) and does not read as one, stops at `and` or `to`, or is a bare number
-   with words after it; a note or words
-   that name a task the field's own references do not name; a number in a note that is neither
-   a task's nor known to be another thing's (`wave 2`, `PR 12`, a date, `2 hours`); a list, a
-   code block or a second
-   paragraph inside the Depends on bullet; a line at the margin that Markdown joins to either
-   bullet (a table row and HTML other than a comment too); a task heading that is not a level-3
-   heading at the margin under `## Task List`: under another heading, indented, quoted, inside
-   a list item, or a setext heading (a paragraph over `===` or `---`); a code fence whose block
-   Markdown may end elsewhere or not read at all (`_unplaced_fences`); a heading or a field
-   bullet inside an HTML comment. Where such a shape cannot be told from a harmless one, it is
-   refused. Each line names the file, the line and how to fix it, no `Progress:` line is
-   printed, exit 2.
+   marked other than `- `; a Status that begins with neither box, or a closed one that holds two
+   different times; an empty Depends on, or a part of one that starts as a task reference (`Task`,
+   `Tasks`, `T<digit>`, a digit) and does not read as one, stops at `and` or `to`, or is a bare
+   number with words after it; a note or words that name a task the field's own references do not
+   name; a number that may be a task in a note that names one or starts with a join (`Tasks 1
+   through 3`, `and 3`); a list, a code block or a second paragraph inside the Depends on bullet;
+   a line at the margin that Markdown joins to either bullet (a table row and HTML other than a
+   comment too); a Status with a box, or a Depends on, under no task heading; a task id no
+   reference can name (`Task A`); a task heading that is not a level-3 heading at the margin under
+   `## Task List`: under another heading, indented, quoted, inside a list item, or a setext
+   heading (a paragraph over `===` or `---`); a code fence whose block Markdown may end elsewhere
+   or not read at all (`_unplaced_fences`); a heading or a field bullet inside an HTML comment.
+   Where such a shape cannot be told from a harmless one, it is refused. Each line names the file,
+   the line and how to fix it, no `Progress:` line is printed, exit 2.
+   Not seen: a task straight under an HTML tag (`<pre>`, `<div>`, `<details>`) is counted, though
+   Markdown shows none; a setext heading in bold or code is no task; a dependency that a note names
+   in words (`after task two`), or as a number with no task beside it (`needs 3`), is dropped.
 2. **Ready means every dependency is closed.** A dependency that is open or names no task of the
    plan keeps a task blocked, and so does every outside wait ("the owner's word", the words of
    `Task 7 landed`), printed as written. A dependency that names no task, or a cycle, is a
@@ -98,20 +99,20 @@ NOTE_TASKS_RE = re.compile(
 # One id of a run, found in turn, so `T-2` stays one id where a dash also joins two.
 NOTE_ONE_ID_RE = re.compile(rf"{_NOTE_ID_PREFIX}(?P<id>[0-9]+(?:\.[0-9]+)*[a-z]?)")
 RANGE_JOINS = ("to", "-", "\u2013", "\u2014")
-# What else a number in a note may be: an id of another kind (`W5a`, `B-07`), a version, a date
-# or a time, or the number of one of these things. The output drops a note, so any other number
-# the runs above do not read is refused: it may be a task joined in a form unknown here.
-_THING = r"\b(?:wave|PR|phase|round|step|row|line|commit|issue)"
-NOT_A_TASK_RE = re.compile(
-    r"\b(?!T(?:ASKS?)?-?[0-9])[A-Z]+-?[0-9]\w*|\bv[0-9]+(?:\.[0-9]+)*\b"
-    r"|\b[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9:]+Z)?\b|\b[0-9]{2}:[0-9]{2}\b"
-    rf"|(?i:{_THING}\s+#?\w+|{_THING}s\s+#?[0-9]+(?:{_NOTE_JOIN}#?[0-9]+)*\b)"
+# A note that speaks of tasks: it names one, or starts by joining a number to the reference
+# before it (`and 3`). The output drops a note, so in such a note each number the runs above do
+# not read is refused, as a task joined in a form unknown here (`Tasks 1 through 3`), unless it
+# is a date, an id of another kind, the number of one of a few things, or an amount of time that
+# does not come right after a run (its bar, see `_unread_number`).
+SPEAKS_OF_TASKS_RE = re.compile(
+    r"(?i:task)|(?<!\w)[Tt][ \t-]?[0-9]"
+    r"|^\W*(?i:(?:and|or|also|plus|with|to|after|before|until|once)\b|[&+])\s*#?[0-9]"
 )
-# An amount (`2 hours`, `40%`, `200 lines`) is no task either, except in the words right after a
-# run (its bar, see `_unread_number`), which may join the number to it (`Tasks 1 through 3 days`).
-AMOUNT_RE = re.compile(
-    r"(\|[^,;:.()]*)|(?<![^\s(])[0-9]+(?:\.[0-9]+)?\s?(?:%|(?:h|hours?|min|minutes?|s|seconds?"
-    r"|days?|weeks?|months?|lines?|files?|[KMG]B)\b)"
+_TIME = r"[0-9]+(?:\.[0-9]+)?\s?(?:h|min|(?:hour|minute|day|week|month)s?)\b"
+NOT_A_TASK_RE = re.compile(
+    rf"(\|[^|,;:.()0-9]*{_TIME})|(?<![^\s(]){_TIME}"
+    r"|\b(?!T(?:ASKS?)?-?[0-9])[A-Z]+-?[0-9]\w*|\b[0-9]{4}-[0-9]{2}-[0-9]{2}(?:T[0-9:]+Z)?\b"
+    r"|\b(?i:wave|PR|phase|step|commit)\s+#?\w+"
 )
 # After a part's reference, `and` or `to` with nothing after it, or with the start of another
 # reference, is a list or a range cut short: unreadable, never a wait.
@@ -144,10 +145,9 @@ SETEXT_TASK_RE = re.compile(
 SETEXT_UNDERLINE_RE = re.compile(r"[ \t>]*(?:=+|-+)[ \t]*")
 # A code fence, and the two things beside one that the shared fence reader does not see: a fence
 # on a list marker's own line, and an HTML tag's line, whose block runs on to a blank line.
-FENCE_RE = re.compile(r"[ \t]*(?:`{3,}[^`]*|~{3,}.*)")
-MARKED_FENCE_RE = re.compile(
-    rf"[ \t]*(?:(?:[-*+]|[0-9]{{1,9}}[.)])[ \t]+)+{FENCE_RE.pattern}"
-)
+_FENCE = r"(?:`{3,}[^`]*|~{3,}.*)"
+FENCE_RE = re.compile(rf"[ \t]*{_FENCE}")
+MARKED_FENCE_RE = re.compile(rf"[ \t]*(?:(?:[-*+]|[0-9]{{1,9}}[.)])[ \t]+)+{_FENCE}")
 HTML_TAG_RE = re.compile(rf"{_CONTAINER}</?[A-Za-z][A-Za-z0-9-]*(?:[ \t/>]|$)")
 # A bullet of any kind; asked only of a line that is not `- ` and a field at the margin.
 OTHER_BULLET_RE = re.compile(r"[ \t>]*(?:[-*+]|[0-9]{1,9}[.)])[ \t]+")
@@ -258,10 +258,11 @@ def _noted(note: str) -> set[str]:
 
 
 def _unread_number(note: str) -> str | None:
-    """The first number in a note that is neither in a run of task ids nor known to be something
-    else. A run leaves a bar behind, so no word before it is joined to a number after it."""
-    rest = AMOUNT_RE.sub(r"\1|", NOTE_TASKS_RE.sub("|", note))
-    rest = NOT_A_TASK_RE.sub("", rest)
+    """The first number, in a note that speaks of tasks, that is neither in a run of task ids nor
+    known to be something else. A run leaves a bar behind, which marks what comes after it."""
+    if SPEAKS_OF_TASKS_RE.search(note) is None:
+        return None
+    rest = NOT_A_TASK_RE.sub(r"\1", NOTE_TASKS_RE.sub("|", note))
     number = re.search(r"\d+", rest)
     return None if number is None else number[0]
 
@@ -360,11 +361,9 @@ def _depends(value: str) -> tuple[tuple[str, ...], tuple[str, ...]] | str:
         # Words are printed as an outside wait, so nothing in them is lost.
         if where != "in its words" and (unread := _unread_number(text)) is not None:
             return (
-                f"part {number} has the number {unread} {where}, which may be a task the board "
-                f"would miss; to fix, if it is a task, name every task the note means outside the "
-                f"note, each as a part of its own (such as Task {unread}), and take them out "
-                f"of the note; if it is not, say what it is (as in {unread} hours, wave {unread} "
-                f"or PR {unread}) or take it out"
+                f"part {number} has the number {unread} {where}, which may be a task; to fix, if "
+                f"it is one, move it out of the note as Task {unread}; if not, write it in words "
+                "or remove it"
             )
     return tuple(dict.fromkeys(ids)), tuple(waits)
 
@@ -419,6 +418,14 @@ def _below(line: SourceLine, blank: bool) -> str:
     return "continues"
 
 
+def _other_field(line: SourceLine) -> re.Match[str] | None:
+    """The field of a bullet that is not `- ` at the margin, or None."""
+    other = None if line.fenced else OTHER_BULLET_RE.match(line.text)
+    if other is None:
+        return None
+    return spec_tables.TASK_FIELD_RE.fullmatch(f"- {line.text[other.end() :]}")
+
+
 def _fields(
     path: Path, section: spec_tables.Section, owner: str, commented: set[int]
 ) -> tuple[dict[str, tuple[int, str]], list[CouldNotMeasure]]:
@@ -438,14 +445,7 @@ def _fields(
         if match is None and line.number in commented:
             current = None
             continue
-        inner = None
-        other = (
-            None
-            if match is not None or line.fenced
-            else OTHER_BULLET_RE.match(line.text)
-        )
-        if other is not None:
-            inner = spec_tables.TASK_FIELD_RE.fullmatch(f"- {line.text[other.end() :]}")
+        inner = None if match is not None else _other_field(line)
         if inner is not None and inner["name"].strip() in FIELDS:
             problems.append(
                 _problem(
@@ -457,6 +457,7 @@ def _fields(
                     "dash and one space)",
                 )
             )
+            found.setdefault(inner["name"].strip(), (line.number, ""))  # it is there
             current = None
             continue
         if match is not None:
@@ -516,8 +517,9 @@ def _task(
     owner = f"task {task_id}"
     found, problems = _fields(path, section, owner, commented)
     fixes = {
-        STATUS: "add `- **Status**: [ ] Not started`, or `[x] Done` when it is closed",
-        DEPENDS: "add `- **Depends on**: None`, or the tasks it waits for",
+        STATUS: "add `- **Status**: [ ] Not started`, or `[x] Done` when it is closed, with "
+        "the name in bold",
+        DEPENDS: "add `- **Depends on**: None`, or the tasks it waits for, with the name in bold",
     }
     problems += [
         _problem(
@@ -643,6 +645,30 @@ def _outside_the_list(
     return problems
 
 
+def _fields_of_no_task(
+    path: Path, document: spec_tables.Document, owned: set[int]
+) -> list[CouldNotMeasure]:
+    """A problem for each Status that holds a box, and each Depends on, outside every task block
+    (`owned`): its task has no heading the board reads, and would be left out of the count."""
+    return [
+        _problem(
+            path,
+            line.number,
+            f"a {name} bullet under no task heading, so its task is not counted",
+            "put `### Task <id>: <title>` above it, under ## Task List, or remove it",
+        )
+        for line in document.lines
+        if not line.fenced
+        and line.number not in owned
+        and (
+            field := spec_tables.TASK_FIELD_RE.fullmatch(line.text)
+            or _other_field(line)
+        )
+        and (name := field["name"].strip()) in FIELDS
+        and (name == DEPENDS or field["value"].startswith("["))
+    ]
+
+
 def _indent(text: str) -> int:
     """The columns of space before a line's text, a tab counted as four."""
     expanded = text.expandtabs(4)
@@ -726,7 +752,8 @@ def read_plan(path: Path) -> Plan | list[CouldNotMeasure]:
                 path,
                 None,
                 "no `## Task List` section",
-                "put the tasks under a `## Task List` heading",
+                "put the tasks under a `## Task List` heading, each as `### Task <id>: <title>` "
+                "with a `- **Status**: [ ]` and a `- **Depends on**: None` bullet",
             )
         ]
     tasks: list[Task] = []
@@ -748,6 +775,15 @@ def read_plan(path: Path) -> Plan | list[CouldNotMeasure]:
                     "name it `### Task <id>: <title>`, or move it out of the Task List",
                 )
             )
+        elif re.fullmatch(_ID, task_id) is None:
+            problems.append(
+                _problem(
+                    path,
+                    heading.line,
+                    f"task {task_id} has an id that no Depends on can name",
+                    "use a number, as in Task 3, Task 3b or Task 3.1",
+                )
+            )
         elif task_id in seen:
             problems.append(
                 _problem(
@@ -767,6 +803,8 @@ def read_plan(path: Path) -> Plan | list[CouldNotMeasure]:
     counted = {task_section.heading.line for task_section in task_sections}
     problems += _outside_the_list(path, document, counted, commented)
     problems += _unplaced_fences(path, document, inside)
+    owned = {line.number for section in task_sections for line in section.lines}
+    problems = problems or _fields_of_no_task(path, document, owned)
     if not seen and not problems:
         problems.append(
             _problem(
