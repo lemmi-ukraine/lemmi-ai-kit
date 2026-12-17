@@ -21,6 +21,17 @@
 - **Enforce-via**: prose
 - **Scope**: durable
 
+### [2026-12-17] A way back that reverts one layer's merge goes stale once a later layer imports from it, and a review's proposed rollback failed the gates
+- **Context**: kit-version-source (layer V1), fix after acceptance (cold read of wave 3, Minor 2): the maintainers' guide's "The way back from a bump" said to revert the bump's merge, and layer V2 imports `core_manifest` from V1's `__init__.py`
+- **Finding**: Simulated on the stack's combined top, a revert of V1's merge alone conflicts in five files, `__init__.py` among them; V2's and V1's merges reverted together conflict only in CHANGELOG and Core's two manifests, and 439 version, changelog, publish, scaffold and hook tests then pass. The review's other proposed way, reverting the number alone, fails the tag test: the old release `0.2.0` is behind the tag `1.3.0`. Neither had been run before it was proposed
+- **Impact**: Run a rollback before writing or accepting it, on the stack's top and without touching a checkout: `git merge-tree --write-tree --name-only --merge-base=<the merge's tree> <top> <the merge's first parent>` is the revert of that merge (for an unmerged pull request, its head and its base), then `git read-tree -u --reset <tree>` in a scratch clone and run the tests that read the reverted code. Write the order (each later merge built on the code, then this one), never "revert the merge" alone. Cost here: one review Minor, whose proposed fix would have documented a way back that fails CI
+- **Category**: pitfall
+- **Entity**: none
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: prose
+- **Verify-at**: docs/working-on-the-kit.md
+- **Scope**: durable
+
 ### [2026-12-17] A sentence of an approved rule with no test input of its own: the reviewer's mutant that negates it survives
 - **Context**: kit-version-source (layer V2), close step: review 1 fired its own mutants at the built tip; two survived the 114 tests of the files it ran, M1 (the footer rule's "white space after the footer is ignored", Technical Approach 8) and M3 (an `AGENTS.md` whose footer was deleted). In layer V1, review 1's M2 had found the same shape: TC-04's 64-character limit had no input that failed it alone
 - **Finding**: The builder's 15 mutants were re-aimed at the code as built and all were caught, yet each of the three gaps was a sentence the approved text states or implies that the code happened to satisfy, so no mutant derived from the code negated it. A suite and a mutant list grown from the implementation inherit its blind sentences
