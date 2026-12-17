@@ -10,3 +10,15 @@
 - **Enforce-via**: script
 - **Verify-at**: plugins/orchestration/skills/pr-comment-resolver/SKILL.md
 - **Scope**: durable
+
+### [2026-12-17] A sweep for a corrected claim by its phrases, then in other words, missed the same claim in a third shape; a search by its subject finds it
+- **Context**: cold-read-wave-1-fixes, the row 40 fix. CH-03 corrected "a hook that is off does nothing" in both READMEs. Its repeats search (`git grep` for 5 phrases such as "does nothing until" and "prints nothing", 76 lines, each classified) and a second sweep for 4 more wordings ("off by default", "silent", "says nothing", "switched off") passed the close review. The reader of the branch then found `plugins/core/README.md:136`, the shell-prefix switch's `enabled` row: "`false`, or no file, and it does nothing", in the same file CH-03 edited.
+- **Finding**: No phrase list could match it: the sentence states the claim as the result of a key's value, not as "does nothing until". A search by the claim's subject finds it: `` git grep -n -F '`enabled`' 84bdda5b -- plugins/core/README.md `` prints 4 lines, this one first, and each switch file's name leads to its section. It is the residue lesson's mechanism on a behavioural claim: a pattern of the wordings found so far certifies those, never the unknown ones. Cost: one more fix commit, a second Core restamp, a review and a gate run.
+- **Impact**: When a change corrects a behavioural claim, sweep by the claim's subject as well as by its phrases: the identifiers every statement of it must name (a config key, a switch file, a flag, a hook's name), reading the sentence around each hit and classifying it like the phrase hits.
+- **Category**: pitfall
+- **Entity**: LAK-S006
+- **Repeats**: .ai/learnings/orchestration-skill-residue.md: A residue sweep built from the words already found left more in the same files, and three readers in a row each found some
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/post-task-review/SKILL.md (Step 4, item (f): "grep the SAME claim across ALL docs")
+- **Scope**: durable
