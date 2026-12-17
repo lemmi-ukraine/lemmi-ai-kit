@@ -22,3 +22,14 @@
 - **Enforce-via**: prose
 - **Verify-at**: plugins/core/skills/post-task-review/SKILL.md (Step 4, item (f): "grep the SAME claim across ALL docs")
 - **Scope**: durable
+
+### [2026-12-17] A list of new search hits made with `grep -v -F -f <old hits>` drops a new line that holds an old line's text
+- **Context**: cold-read-wave-1-fixes, the merge of row 40 into row 41. To see whether the merge brought in a new sentence that repeats the corrected claim, the claim's searches ran at the old and the new tip, and the new tip's hits were filtered with `grep -v -F -f` against the old tip's lines.
+- **Finding**: `-F -f` matches each old line as a substring, so a hit is dropped when it contains any old line, not only when it equals one. Row 40 rewrapped a docstring, and its new line "the update line is the `systemMessage` of the same JSON object. No arm due prints nothing at all." holds the old line "due prints nothing at all.": the filter listed 8 of 9 new lines and reported a count that was 1 short. A rewrapped or extended line is the most likely shape of a merge's new text, so the filter fails exactly where it is used. An exact compare of (path, text) pairs, line numbers dropped, listed all 9.
+- **Impact**: To list the hits that are new at a tip, compare whole lines: `grep -v -x -F -f`, `comm -13` on sorted lines, or a multiset difference of (path, text); and fire it at a planted new line that contains an old one before trusting its count.
+- **Category**: pitfall
+- **Entity**: cc:Bash, LAK-S006
+- **Home**: skill:agent-delegate
+- **Enforce-via**: prose
+- **Verify-at**: plugins/orchestration/skills/agent-delegate/assets/worker-preamble.md ("Five outputs look clean and are wrong")
+- **Scope**: durable
