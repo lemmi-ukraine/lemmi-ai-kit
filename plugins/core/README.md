@@ -73,11 +73,11 @@ script through `uv`, which must be available to the agent client, as for the res
 | Hook | What it blocks | Default |
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
-| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`. | Off by default: it does nothing until a project switches it on. |
-| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project switches it on. |
-| `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on. |
-| `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on. |
-| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on. |
+| `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
+| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 
 ### Hooks per host
 
@@ -133,7 +133,7 @@ optional:
 
 | Key | Meaning | Default |
 |---|---|---|
-| `enabled` | `true` switches the hook on; `false`, or no file, and it does nothing. Any other value makes the file unusable: the call is allowed and one warning per call says so. | `false` |
+| `enabled` | `true` switches the hook on; `false`, or no file, and it does nothing, except one message per session if its script is missing (see [Registration](#registration)). Any other value makes the file unusable: the call is allowed and one warning per call says so. | `false` |
 | `deny_relative_cd` | Also refuse a relative target for `cd`, `pushd` and `chdir`. `cd .` stays allowed. | `false` |
 | `deny_set_location` | Also refuse a relative target for `Set-Location`, `sl` and `Push-Location`. | `false` |
 | `deny_powershell_assignment` | Also refuse a leading `$name = value` in the PowerShell tool. | `false` |
@@ -193,7 +193,8 @@ that ends without running them never shows it; this hook says it when the sessio
 retrospective arm has no such counterpart: the cadence guard of `session-retrospective` only stops a
 run that comes too soon after the newest report, and no skill says that a retrospective is overdue.
 
-It is off by default. It prints nothing until the project holds `.ai/drain-nudge-hook.json` with
+It is off by default. Except for the missing-script message (see [Registration](#registration)),
+it prints nothing until the project holds `.ai/drain-nudge-hook.json` with
 `{"enabled": true}`; the file is read at every session start, so a change takes effect at the next
 session start and needs no change to the plugin. A file the hook cannot use (not UTF-8 JSON, not an
 object, an unknown key, a value that is not a boolean) never blocks and never passes in silence: one
@@ -294,7 +295,8 @@ of `memory`, a sub-agent's memory folder, a memory folder the host keeps elsewhe
 `autoMemoryDirectory` setting), and a note written by a shell command or outside the host, for
 which the host runs no file-tool hook.
 
-It is off by default. It prints nothing until the project holds `.ai/memory-lesson-hook.json` with
+It is off by default. Except for the missing-script message (see [Registration](#registration)),
+it prints nothing until the project holds `.ai/memory-lesson-hook.json` with
 `{"enabled": true}`. The file is read at every memory-note write and at no other write, so a
 change takes effect at the next note and deleting the file switches the hook off. A file the hook
 cannot use (not UTF-8 JSON, not an object, a key other than `enabled`, a value that is not a
@@ -360,7 +362,8 @@ track does not count, and the name is matched as written. When git is not instal
 longer than 5 seconds, or the project is no git work tree, the hook adds nothing; so it does when no
 README is tracked below the root outside `.ai/`.
 
-It is off by default. It prints nothing until the project holds `.ai/readme-reminder-hook.json` with
+It is off by default. Except for the missing-script message (see [Registration](#registration)),
+it prints nothing until the project holds `.ai/readme-reminder-hook.json` with
 `{"enabled": true}`. The file is read at every prompt, so a change takes effect at the next prompt
 and deleting the file switches the hook off; switched off, the hook starts no git. A file the hook
 cannot use (not UTF-8 JSON, not an object, a key other than `enabled`, a value that is not a
@@ -433,7 +436,8 @@ it cannot use (not UTF-8, larger than 256 KiB, not a regular file) is passed ove
 a file in the hand-off folder's place holds no note, and a hand-off folder it cannot list prints
 nothing.
 
-It is off by default. It prints nothing until the project holds `.ai/compaction-card.json` with
+It is off by default. Except for the missing-script message (see [Registration](#registration)),
+it prints nothing until the project holds `.ai/compaction-card.json` with
 `{"enabled": true}`, in the project folder or, for a linked worktree, in the main worktree. Switched
 off it starts no process and reads that file alone, and in a linked worktree also its `.git` file,
 the `commondir` file and the main worktree's switch file. The file is read at every compaction, so a
