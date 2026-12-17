@@ -18,7 +18,7 @@ lemmi-ai-kit = "lemmi_ai_kit.cli:main"
 [dependency-groups]
 dev = [
   "basedpyright>=1.29",
-  "pytest>=8",
+  "pytest>=8.3",
   "ruff==0.16.7",
 ]
 

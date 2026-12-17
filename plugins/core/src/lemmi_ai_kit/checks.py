@@ -4019,14 +4019,13 @@ def check_handoff_digests(
     return tuple(results)
 
 
-# --- the other notes of a note's task (`lint handoffs FILE --check-digests`) ---------------
+# --- the other notes of a note's task (`lint handoffs FILE`) -------------------------------
 #
-# A changed digest says the note was written against a document that has since moved, and the
-# usual reason is that the task moved on and a later note says where. On 2026-12-10 a session
-# followed a note whose check failed on two changed digests while three later notes of its task
-# existed, and nothing in the failure named them. So a run that finds a changed digest also
-# names the note's task's other notes: the slug comes from the note's `Task:` line, and a note
-# of the task is a file in `.ai/handoffs/` named `<YYYY-MM-DD>-<slug>.md` or
+# On 2026-12-10 a session followed a note whose check failed on two changed digests while three
+# later notes of its task existed, and nothing in the failure named them. A note can be replaced
+# with no digest changed too. So every run on one named note also names the note's task's other
+# notes: the slug comes from the note's `Task:` line, and a note of the task is a file in
+# `.ai/handoffs/` named `<YYYY-MM-DD>-<slug>.md` or
 # `<YYYY-MM-DD>-<slug>--<part>.md`, the name the lint already requires of a v3 note. Names are
 # compared and no other note is opened. A name's date orders days, never two notes of one day
 # (one task has held nine): notes that share a later date are listed by name, which is not the

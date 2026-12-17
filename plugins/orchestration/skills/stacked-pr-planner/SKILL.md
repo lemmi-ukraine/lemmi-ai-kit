@@ -102,8 +102,8 @@ feel too small to matter; those are the ones that historically land by accident.
 | `TOOLING` | Scripts, CI, dev-only utilities |
 | `DOCS` | Prose — split by lane below |
 
-**Lane** — the review ceremony a deliverable earns. This is the F11 decision; the reasoning and its
-sources are in `.specs/stacked-pr-skills/research-brief.md` §2.
+**Lane** — the review ceremony a deliverable earns. This is a recorded decision; the reasoning and its
+sources are in the initiative's `research-brief.md` §2.
 
 | Lane | Contents | Ceremony |
 |---|---|---|
@@ -436,8 +436,8 @@ OID). It is the only record of the planner producing a table in anger.
 
 | Layer | Branch | Deliverable | Risk | Lane | Base | Audience |
 |---|---|---|---|---|---|---|
-| L1 | `feat/ai-stacked-pr-skills` | 4 × `SKILL.md` + the `CLAUDE.md` registration block | DOCS | **R** | dev | AI-infra owner |
-| S1 | `docs/stacked-pr-skills-record` | `research-brief.md` (F11 decision record) + the topology | DOCS | **J** | dev (sibling) | none — no review |
+| L1 | `feat/<initiative>-skills` | 4 × `SKILL.md` + the `CLAUDE.md` registration block | DOCS | **R** | dev | AI-infra owner |
+| S1 | `docs/<initiative>-record` | `research-brief.md` (the lane decision record) + the topology | DOCS | **J** | dev (sibling) | none — no review |
 | — | (not a deliverable) | `.ai/tmp/*.txt` gate captures | — | — | — | ephemeral, never committed |
 
 **The re-plan trigger fired, and that is the point.** *"A new deliverable appeared"* — the brief
@@ -467,4 +467,4 @@ grep -Ei 'alembic|migrations'` empty, `grep '^backend/'` empty, branch age same-
 - `initiative-planner` — calls this skill at its step 2; owns the charter, the session
   decomposition and the concurrency derivation that sit above this table
 - `pr-review-concise` — lane drives review depth; `pr-comment-resolver` — fixes go in the owning layer
-- `.specs/stacked-pr-skills/research-brief.md` — the F11 decision record and its sources
+- the initiative's `research-brief.md` — the lane decision record and its sources
