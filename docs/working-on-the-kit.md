@@ -660,7 +660,8 @@ build stamp moves. A release-version bump touches these files, all in one commit
 
 - `pyproject.toml` — `project.version`, the release the others are checked against
 - `uv.lock` — `version` in the kit's own package entry (`name = "lemmi-ai-kit"`), the one line of
-  the lock that changes; `uv sync --dev --locked`, CI's first step, fails while it is left behind
+  the lock that changes; CI's `uv sync --dev --locked`, run before every gate, fails while it is
+  left behind
 - `plugins/<pack>/.claude-plugin/plugin.json`
 - `plugins/<pack>/.codex-plugin/plugin.json`
 
