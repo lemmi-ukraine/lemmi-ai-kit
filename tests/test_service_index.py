@@ -4010,8 +4010,10 @@ def test_a_manifest_nested_past_the_parsers_limits_is_named_and_the_run_goes_on(
     document nested past the interpreter's limit. Left uncaught it ends the run with a
     traceback, and no exit code may follow from these files (declared-event-library-sources#NFR-03): each is one `not read`
     line. The same repository without them gives the same exit code (the control)."""
-    depth = 20_000
+    depth = 1_000_000
     nested = "[" * depth + "]" * depth
+    with pytest.raises(RecursionError):  # the premise, on the Python that runs the test
+        json.loads(nested)
     files = {
         "pyproject.toml": f"[project]\nname = 'repo'\ndependencies = {nested}\n",
         "sub/package.json": '{"dependencies": {"a": ' + nested + "}}\n",

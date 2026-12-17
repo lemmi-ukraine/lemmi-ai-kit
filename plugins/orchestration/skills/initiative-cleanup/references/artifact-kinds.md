@@ -25,12 +25,12 @@ them."* Applied to that initiative it would have moved **26 instruments, every o
 
 | Instrument | Why it is not spent | Evidence |
 |---|---|---|
-| `enumerate.py`, `contested.py` | Invoked by repo-root-relative path from a brief headed *"DO NOT RUN THIS YET … scheduled ~2 weeks after the prompt upload"* | the brief's own header |
-| `dg1_classification_baseline.py` | Named `Instrument`, invoked under *"How to re-read this after deploy"*. The deploy has not happened | the measurement doc's "how to re-read" section |
-| 8 × `measurement/*.py` | A blanket *"every script behind the numbers above, rerunnable from the repo root"* — a promise that is **repo-root-relative**, and an off-repo move falsifies it | a findings doc's blanket rerunnability promise |
-| `apply_fixes.py`, `apply_edits.py` | An **open, unresolved** sequencing question: *"The §5 edit must be sequenced against those"* | an open spec's sequencing note |
-| `apply_p4_final.py` | *"Replay of the shipped state"* — for an upload that has not shipped | the post-upload verification doc |
-| `apply_unblock_fixes.py` | Kept explicitly as a **rollback point** | the change log |
+| two measurement scripts | Invoked by repo-root-relative path from a brief headed *"DO NOT RUN THIS YET … scheduled ~2 weeks after the prompt upload"* | the brief's own header |
+| a baseline-classification script | Named `Instrument`, invoked under *"How to re-read this after deploy"*. The deploy has not happened | the measurement doc's "how to re-read" section |
+| 8 × scripts in one measurement folder | A blanket *"every script behind the numbers above, rerunnable from the repo root"* — a promise that is **repo-root-relative**, and an off-repo move falsifies it | a findings doc's blanket rerunnability promise |
+| two edit-applying scripts | An **open, unresolved** sequencing question: *"The §5 edit must be sequenced against those"* | an open spec's sequencing note |
+| a replay script | *"Replay of the shipped state"* — for an upload that has not shipped | the post-upload verification doc |
+| a fix-applying script | Kept explicitly as a **rollback point** | the change log |
 
 Their kind said *measurement*. Their condition said *pending*. **Pending wins**, and a taxonomy that
 cannot express that is a licence to delete.
@@ -79,7 +79,7 @@ reference in prose. The two fail differently and only one is repairable after th
 | **Citation** in a doc | silently — nothing fails a build | an edit, any time |
 | **Functional dependency** in an executable | the program *breaks* | nothing; re-annotation does not help |
 
-Live instance: `regenerate-prompt-packet.sh` holds **9** capture paths in a `FILES=()` array. A sweep
+Live instance: a regeneration script holds **9** capture paths in a `FILES=()` array. A sweep
 that treats those like citations has silently become a code change. If `fundep` flags a path, either
 repoint the executable **in the same commit** or do not move the file.
 
@@ -93,7 +93,7 @@ declares its own kinds in a committed manifest:
 
 ```
 # .specs/{initiative}/cleanup-kinds.txt      lines are `kind: glob`, # comments ignored
-decision-record: post-upload-verification-*.md
+decision-record: verification-*.md
 scaffolding:     share/*
 rollback-anchor: <capture-dir>/prompts/**
 ```
@@ -103,5 +103,5 @@ Valid kinds: `decision-record` · `slice-spec` · `scaffolding` · `rollback-anc
 to is a decision, and a decision that lives only in a session's head is what this gate exists to stop.
 
 **Doc-shaped rules are pinned to doc extensions on purpose.** While building this gate an unpinned
-`*changelog*` claimed `pending-edits/apply_changelog_ub_row.py` as a decision-record, hiding a script
+`*changelog*` claimed an edit-applying script in a pending-edits folder as a decision-record, hiding a script
 from the instrument checks. A name pattern must never outrank what the file actually is.

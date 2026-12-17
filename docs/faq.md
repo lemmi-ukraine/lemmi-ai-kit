@@ -120,8 +120,9 @@ a diff, and fold in rather than delete.
 
 **One honest caveat, worth knowing before you rely on it.** The generated blocks are
 delimited by HTML-comment markers, but the mechanism that respects them is
-*instructions to an agent, not a deterministic transform* — no code parses the
-markers and mechanically splices content. In practice that means: keep `AGENTS.md`
+*instructions to an agent, not a deterministic transform*. Before a refresh, code checks
+that every marker has its pair (`lint blocks`), but no code splices content between
+them. In practice that means: keep `AGENTS.md`
 in version control, and read the diff `kit-setup` shows you before approving it.
 Then a bad refresh is one `git diff` away from being spotted.
 
@@ -260,12 +261,17 @@ Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, and your `.ai/` in
 and logs, are yours and are never updated behind you. The rest of what the helper
 places under `.ai/` is kit-managed: a plain run skips a file that differs from the
 kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
-overwrites it, and `--dry-run` shows the plan first. The one exception is the
+overwrites it, and `--dry-run` shows the plan first, naming each file under what would
+happen to it; add `--force --diff` or `--reseed --diff` to that dry run to see, for each
+file it would overwrite, the lines your copy would lose. The one exception is the
 hand-off template: once your copy differs from the kit's (edited, or an older kit
 version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
 beside it as `handoff.md.kit-new`. There is no separate release
 channel either — the marketplaces serve this repository directly, so the published
 state of `main` is the release.
+On Claude Code you can [install a numbered release](adoption-guide.md#stay-on-a-numbered-release) instead.
+`claude plugin update` keeps such an install on its release and reports it as already at the latest
+version; to move to another release, change the pin.
 
 ## My `/lemmi-ai-kit:...` commands stopped working. What happened?
 

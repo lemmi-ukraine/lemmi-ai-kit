@@ -668,6 +668,9 @@ claude plugin install lemmi-ai-kit-skill-authoring@lemmi
 claude plugin install lemmi-ai-kit-python@lemmi
 ```
 
+These commands follow `main`. To install one numbered release instead, see
+[Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release).
+
 Each install line is optional according to the dependency rules above. For
 example, you can install Research alone, or Core with Orchestration. Use your
 host's native plugin controls to enable, disable, or update a pack.
@@ -850,12 +853,13 @@ permissions. There is no sandbox between a skill and your working tree. That is 
 premise of the tool rather than a defect in it, but it should be a decision you made
 on purpose.
 
-Core also registers five command hooks, one of them in Claude Code only. One stops entries
+Core also registers six command hooks, two of them in Claude Code only. One stops entries
 being removed from the learnings store unless a consolidation plan was approved that day; the
-other four do nothing until a project switches them on. Each starts through `uv`: a `uv` that
+other five do nothing until a project switches them on. Each starts through `uv`: a `uv` that
 starts but cannot run blocks edits and shell calls through the hooks that run before them,
-switched on or not, and never a prompt, since the Claude Code one's command exits 0 whatever `uv`
-does. [What each hook does](plugins/core/README.md#hooks).
+switched on or not, but never a prompt, and costs a compaction only its card, since the commands
+of the two Claude Code ones exit 0 whatever `uv` does.
+[What each hook does](plugins/core/README.md#hooks).
 
 ## License
 
