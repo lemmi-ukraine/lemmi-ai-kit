@@ -287,7 +287,8 @@ kit's release, the same number as its tag on the
 [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases), and the
 stamp is the UTC time of the build, which tells two builds of one release apart
 (the packs follow `main`, so most builds come between two releases). Packs from
-before release `1.4.0` show `0.2.0` before the `+`. `claude plugin list` prints
+`0.2.0` until release `1.4.0` show `0.2.0`, most of them with a stamp after it,
+and older packs `0.1.0`. `claude plugin list` prints
 the version of each installed pack. Check the plugin name, then the release,
 when deciding which migration applies.
 

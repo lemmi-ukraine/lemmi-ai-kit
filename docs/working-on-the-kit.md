@@ -683,8 +683,9 @@ Core's Claude Code manifest, `plugins/core/.claude-plugin/plugin.json`, the one 
 number that every installed copy holds, and reports `0.0.0+unknown` when it cannot read it.
 
 **A dependency range names the oldest Core a pack works with, never the current number.** A
-release bump leaves the ranges of Orchestration and Skill Authoring alone: a raised range leaves
-the dependency of an adopter whose Core is older unresolved until that adopter updates Core. Raise
+release bump leaves the ranges of Orchestration and Skill Authoring alone: for an adopter whose
+Core is older, a raised range stops the pack loading until that adopter updates Core (Claude Code
+lists it as failed to load, with the range it needs). Raise
 one only in the change that makes the pack need what a newer Core brings, to the first release
 that has it. `tests/test_plugin.py` checks that Core's own version satisfies each range.
 

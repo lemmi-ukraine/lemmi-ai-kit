@@ -17,8 +17,9 @@ and Python packs declared version `0.1.0`. That historical equality made the
 plugin name the only reliable discriminator. A pack's version now reads
 `<release>+codex.<stamp>`: the part before `+` is the kit's release, the same
 number as its tag on GitHub, and the stamp is the UTC time of the build. Packs
-from before release `1.4.0` show `0.2.0` before the `+`. Check the name, then
-the release, now: `claude plugin list` prints both.
+from `0.2.0` until release `1.4.0` show `0.2.0`, most of them with a stamp after
+it, and older packs `0.1.x`. Check the name, then the release, now:
+`claude plugin list` prints both.
 
 `lemmi-ai-kit` means you still have the retired single plugin. A Core pack at
 0.1.x has completed only the first split; use the 0.2.0 note next.

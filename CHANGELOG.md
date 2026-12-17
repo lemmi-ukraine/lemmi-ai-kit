@@ -39,14 +39,16 @@ blocks.
 
 ### RELEASE: `1.4.0`
 - **What:** the release tag `1.4.0` on the merge commit of the entry below, the first release whose number is also the
-  kit's version: the packs, the package and the tag all say `1.4.0`. It holds the entries between this one and
-  `RELEASE: 1.3.0`. The release owner tags that commit the same day, once CI's push run on it has passed at its first
-  attempt and no tag `1.4.0` exists yet ([the release standard](docs/working-on-the-kit.md#release-standard)); if the
-  merge lands on a later day, this entry moves under that day first.
+  kit's version: the packs, the package and the tag all say `1.4.0`. It holds the changes since the tag `1.3.0`:
+  `git log 1.3.0..1.4.0` lists their commits and `git diff 1.3.0 1.4.0 -- CHANGELOG.md` the entries they added. An
+  entry's place in this file does not tell, because some entries dated 2026-12-14 landed after that tag and one above
+  `RELEASE: 1.3.0` shipped in it. The release owner tags that commit the same day, once CI's push run on it has passed
+  at its first attempt and no tag `1.4.0` exists yet ([the release standard](docs/working-on-the-kit.md#release-standard));
+  if the merge lands on a later day, this entry moves under that day first.
 - **Why:** an adopter installs a release, and the installed packs said `0.2.0`, a number no release on GitHub carries.
 - **Files:** none beyond this entry; the release notes link this file and the commits since `1.3.0`.
 - **Affected workflows:** all, on the next plugin update.
-- **Adopter action:** none; a pinned install moves to it by changing the pin to `1.4.0`
+- **Adopter action:** none; to move a pinned install to it, follow [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release), whose first step erases each pack's saved options and data
 
 ### INFRA-MODIFIED: The installed kit reports its own version, and the kit's number becomes its release number, `1.4.0`
 - **What:**

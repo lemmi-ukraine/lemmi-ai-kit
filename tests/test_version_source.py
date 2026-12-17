@@ -147,7 +147,8 @@ def test_tc_04_cores_version_has_the_form_readers_compare() -> None:
         "1.4.0-codex.20261216101500",
         "1.4.0+codex.2026121610",
         "1.4.0+codex.20261316101500",
-        f"1.4.0+codex.20261216101500{'0' * 40}",
+        # Rule 1's form with a real stamp, 70 characters: only the 64-character limit refuses it.
+        f"{'1' * 45}.4.0+codex.20261216101500",
         _UNKNOWN,
     ],
     ids=["no-stamp", "dash", "short-stamp", "month-13", "too-long", "unknown"],
