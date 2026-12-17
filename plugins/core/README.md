@@ -186,8 +186,9 @@ When both are due, the reply holds both lines, the drain line first. [The update
 speaks to the person and not to the session: in the terminal its line is shown on the screen. In the
 VS Code panel it was not tried. The panel runs its own copy of Claude Code, and where Claude Code
 runs under the Agent SDK a hook's `systemMessage` can arrive as an informational message, which the
-program around it may drop, show briefly or wrap. The hook never blocks and exits 0 on every path. `task-learnings` (its buffer-pressure check) and `learning-consolidator` (its
-cadence guard) say what the drain arm says, but each speaks only when its skill runs, so a session
+program around it may drop, show briefly or wrap. The hook never blocks and exits 0 on every path.
+`task-learnings` (its buffer-pressure check) and `learning-consolidator` (its cadence guard) say
+what the drain arm says, but each speaks only when its skill runs, so a session
 that ends without running them never shows it; this hook says it when the session starts. The
 retrospective arm has no such counterpart: the cadence guard of `session-retrospective` only stops a
 run that comes too soon after the newest report, and no skill says that a retrospective is overdue.
