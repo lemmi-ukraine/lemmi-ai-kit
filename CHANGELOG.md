@@ -48,13 +48,14 @@ blocks.
   - To read a stamp, take the text from `(version ` up to the next `,` or `)`. The part before `+` is the kit's release;
     the 14 digits after `codex.` are the build's time in UTC, `YYYYMMDDHHMMSS`. `0.0.0+unknown` means the copy that
     wrote it could not read its own version.
-  - A file without a stamp was seeded by a Core build older than `1.4.0+codex.20261217041157`, the first that stamps.
-    The release `1.4.0` is one of those builds when its tag is on the merge commit of the entry below the `RELEASE`
+  - A file without a stamp was seeded by a Core build older than the first build that carries this entry. The release `1.4.0` is one of those builds when its tag is on the merge commit of the entry below the `RELEASE`
     entry, as that entry plans, so a file without a stamp may come from `1.4.0` itself: read where the tag points
     (`git log -1 --oneline 1.4.0` in a clone of the kit) before you call such a file older than `1.4.0`.
   - A later build leaves the footer line out when it compares an existing `AGENTS.md` with the kit's text, so a file
-    nobody edited still reads as unchanged and is not rewritten, with `--reseed` either: it keeps the stamp of the build
-    that wrote it. Text above the footer, below it or on its line is the project's, as before. `kit-setup refresh`
+    that differs from it in the footer alone reads as unchanged and is not rewritten, with `--reseed` either: it keeps
+    the stamp of the build that wrote it. A file whose footer was deleted with the blank line above it reads as
+    unchanged too, and no build puts the footer back. Any other difference keeps the file as the project's, as before:
+    text above the footer, below it or on its line, and line endings converted to CRLF. `kit-setup refresh`
     compares the text between a `skills-index` block's markers, so a begin marker that differs only in its version, or
     has none, is no change; when that text changed, the printed begin marker is written with it.
 - **Why:** seeded text had no date of birth: nobody could tell which build wrote an `AGENTS.md` or a skills index, or
