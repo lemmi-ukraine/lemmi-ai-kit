@@ -33,8 +33,8 @@ _UNKNOWN = "0.0.0+unknown"
 # Rule 1 of the version contract (.specs/kit-version-source/spec.md): release, then a UTC stamp.
 _FORM = re.compile(r"(\d+)\.(\d+)\.(\d+)\+codex\.(\d{14})")
 _RELEASE_TAG = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-# Nested past the JSON parser's limit on every Python measured: from 3.14 that limit is the
-# stack, and a text 100,000 levels deep reaches its end and fails with JSONDecodeError.
+# Nested past the JSON parser's limit on every Python measured: on some Pythons (3.14 and 3.15)
+# that limit is the stack, and a text 100,000 levels deep reaches its end and fails with JSONDecodeError.
 _TOO_DEEP = b"[" * 1_000_000
 
 
