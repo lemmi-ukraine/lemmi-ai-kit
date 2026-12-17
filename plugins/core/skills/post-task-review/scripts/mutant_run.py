@@ -26,7 +26,8 @@ changed needs a new folder. Without it the runner makes a temporary folder and r
 `--keep`. `--timeout` limits each pytest run, 600 seconds by default. `--json` writes the report
 lines, the exit code and the `error:` line (null when there is none) as JSON, at a path outside the
 project that is not the definitions file: an earlier file at that path is removed first, and the
-file is written on every exit, a refusal of an argument included. An option the runner does not
+file is written on every exit but `--help`'s, a refusal of an argument included (a `--json` path
+that is itself refused is left as it was). An option the runner does not
 know, or a value it cannot read, is such a refusal: one `error:` line, exit 2. `--help` prints this
 text and exits 0.
 
@@ -78,7 +79,8 @@ THE REPORT
 ----------
 Stdout carries every line but `error:`, which goes to stderr.
 
-    restored: <path>                           a file put back from the snapshot (a stopped run's)
+    restored: <path>                           a file put back from the snapshot (a stopped run's, or
+                                               one that a run or the interpreter's set-up rewrote)
     removed: <path>                            a file a run left in the copy, removed before the next run
     provenance: <module> imported from <path>  ends ", outside the copy" when it is, and no run follows
     run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>     exit 124: stopped at the limit
@@ -87,7 +89,8 @@ Stdout carries every line but `error:`, which goes to stderr.
     mutant <id>: killed by <node id>[, ...] | survived | killed, not for its reason (failed: <node id>[, ...])
     mutant <id>: unusable: <reason>            collection error | errors, not failures |
                                                old text found <found> times, expected <declared> |
-                                               timed out after <limit> s | run stopped early (<n> of <m> tests)
+                                               timed out after <limit> s | run stopped early (<n> of <m> tests) |
+                                               only tests failed that were not green in the baseline: <node id>[, ...]
     plant P: unusable: run stopped early (1 of 2 tests)   the plant's own run stopped at a first failure
     new tests no mutant failed: <node id>[, ...]          new_tests that no mutant but the plant failed
     summary: <k> killed, <s> survived, <u> unusable, exit <code>
@@ -161,6 +164,7 @@ UNUSABLE = "unusable"
 WEAK = "killed, not for its reason"
 PLANT_KIND = "plant"
 COLLECTION_FAILURE = "collection failure"
+NOT_GREEN = "only tests failed that were not green in the baseline"
 GIT = "git"
 UV = "uv"
 UV_ENVIRONMENT = "UV_PROJECT_ENVIRONMENT"
@@ -617,8 +621,12 @@ def selected(entries: Sequence[str], nodes: Sequence[str]) -> list[str]:
     return [node for node in nodes if any(selects(entry, node) for entry in entries)]
 
 
-def judge(run: Run, baseline_tests: int, limit: float) -> Verdict:
-    """Classify one run by the spec's table; the exit code alone never decides."""
+def judge(
+    run: Run, baseline_tests: int, passed: frozenset[str], limit: float
+) -> Verdict:
+    """Classify one run by the spec's table; the exit code alone never decides. Only a test that
+    `passed` in the baseline can kill: one that was skipped there, or was not there, may fail for
+    a reason of its own once the mutant turns it on."""
     if run.code is None:
         return Verdict(UNUSABLE, f"timed out after {limit:g} s")
     junit = run.junit
@@ -640,7 +648,10 @@ def judge(run: Run, baseline_tests: int, limit: float) -> Verdict:
     if run.code == 0:
         return Verdict(SURVIVED, SURVIVED)
     if run.code == 1 and failed:
-        return Verdict(KILLED, f"killed by {', '.join(failed)}", failed)
+        killers = tuple(node for node in failed if node in passed)
+        if not killers:
+            return Verdict(UNUSABLE, f"{NOT_GREEN}: {', '.join(failed)}")
+        return Verdict(KILLED, f"killed by {', '.join(killers)}", killers)
     if run.code == 1:
         return Verdict(UNUSABLE, "errors, not failures")
     return Verdict(UNUSABLE, f"pytest exit code {run.code}: {run.last_line}")
@@ -653,8 +664,14 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def same_place(path: Path, other: Path) -> bool:
+    """Whether two paths name one file or folder, as written or by the disk's own identity: a disk
+    that ignores letter case opens `PROJECT` as `project`."""
+    return path == other or (path.exists() and other.exists() and path.samefile(other))
+
+
 def inside(path: Path, folder: Path) -> bool:
-    return path == folder or folder in path.parents
+    return any(same_place(item, folder) for item in (path, *path.parents))
 
 
 def walk_files(project: Path) -> list[str]:
@@ -947,7 +964,10 @@ class Runner:
         return run
 
     def baseline(self) -> bool:
-        """Step 5: the named tests, unchanged, must all pass and be at least one."""
+        """Step 5: the named tests, unchanged, must all pass and be at least one. The interpreter's
+        set-up may have rewritten a file of the copy, and every later run starts from the snapshot's
+        files, so this one does too (here, not in `execute`, which runs with the mutant in place)."""
+        self.restore()
         run = self.execute(BASELINE, self.defs.tests)
         junit = run.junit
         if run.code is None:
@@ -1010,7 +1030,8 @@ class Runner:
                 raise RuntimeError(
                     f"{mutant.file} could not be restored after mutant {mutant.id}"
                 )
-        verdict = judge(run, len(self.baseline_ids), self.limit)
+        passed = frozenset(self.baseline_ids) - self.skipped_ids
+        verdict = judge(run, len(self.baseline_ids), passed, self.limit)
         if verdict.kind == UNUSABLE:
             verdict = Verdict(UNUSABLE, f"unusable: {verdict.text}")
         return verdict, run
@@ -1044,7 +1065,8 @@ class Runner:
             reasoned = [
                 case
                 for case in run.junit.cases
-                if case.failed and (not expected or case.node in expected)
+                if case.node in verdict.failed
+                and (not expected or case.node in expected)
             ]
             for_reason = all(node in verdict.failed for node in expected) and (
                 mutant.expect_message is None
@@ -1100,7 +1122,7 @@ def accept_json(given: str | None, project: str, defs: str | None) -> Path | Non
     path = Path(given).resolve()
     if inside(path, Path(project).resolve()):
         raise Refusal(f"--json {path} lies inside the project")
-    if defs is not None and path == Path(defs).resolve():
+    if defs is not None and same_place(path, Path(defs).resolve()):
         raise Refusal(f"--json {path} is the definitions file")
     path.unlink(missing_ok=True)
     return path
@@ -1149,11 +1171,12 @@ class Parser(argparse.ArgumentParser):
 
 def early_options(given: Sequence[str]) -> argparse.Namespace:
     """The options that decide where `--json` may go, read before the rest so that a refusal of
-    any other argument can still be written to that file."""
+    any other argument can still be written to that file. An option with no value is left to the
+    full parser, which refuses it; here `--project` then reads as its default."""
     early = Parser(add_help=False, allow_abbrev=False)
-    early.add_argument("--defs")
-    early.add_argument("--project", default=".")
-    early.add_argument("--json")
+    early.add_argument("--defs", nargs="?")
+    early.add_argument("--project", nargs="?", default=".", const=".")
+    early.add_argument("--json", nargs="?")
     return early.parse_known_args(list(given))[0]
 
 
@@ -1205,7 +1228,8 @@ def main(argv: list[str] | None = None) -> int:
         error = f"error: {exc}"
     except (KeyboardInterrupt, SystemExit) as exc:
         if isinstance(exc, SystemExit) and exc.code in (0, None):
-            code = EXIT_MEASURED_OK  # `--help`: argparse printed the help and exits
+            # `--help`: argparse printed the help and exits. Nothing was measured, so no file says 0.
+            code, json_path = EXIT_MEASURED_OK, None
         else:
             error = "error: interrupted"
     except Exception:

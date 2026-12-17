@@ -21,7 +21,8 @@ These are the report lines the tests pin, as substring or line-prefix matches. S
 every line but `error:`.
 
 ```
-restored: <relative path>                       one line per file restored at start from the pristine snapshot
+restored: <relative path>                       one line per file put back from the pristine snapshot, at start or before
+                                                a pytest run, the baseline included
 removed: <relative path>                        one line per file a run left in the copy that no manifest lists, removed
                                                 before the next pytest run (the copy's top-level `.venv` and what the
                                                 test interpreter's own set-up made are kept, a reused work folder too)
@@ -38,7 +39,8 @@ mutant <id>: survived
 mutant <id>: killed, not for its reason (failed: <node id>[, ...])
 mutant <id>: unusable: <reason>                 reasons as the spec words them: collection error | errors, not failures |
                                                 old text found <found> times, expected <declared> | timed out after <limit> s |
-                                                run stopped early (<n> of <m> tests)
+                                                run stopped early (<n> of <m> tests) |
+                                                only tests failed that were not green in the baseline: <node id>[, ...]
 new tests no mutant failed: <node id>[, ...]    only when new_tests is set and some new test failed under no non-plant mutant
 summary: <k> killed, <s> survived, <u> unusable, exit <code>
 error: <message>                                one line on stderr for a refused definitions file, a refused --work, a
@@ -54,6 +56,7 @@ A refusal is read from stdout and stderr together. The plant is not counted in t
 import ast
 import contextlib
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -243,11 +246,12 @@ def run_runner(
     python: bool = True,
     env: Mapping[str, str] | None = None,
     timeout: float = 120,
+    cwd: Path | None = None,
 ) -> Report:
     """Run the real script; `work=False` leaves `--work` off so the runner makes its own folder."""
     done = subprocess.run(
         runner_command(fx, *flags, work=work, python=python),
-        cwd=fx.root,
+        cwd=cwd or fx.root,
         env=runner_env(env),
         capture_output=True,
         text=True,
@@ -1092,6 +1096,8 @@ else:
     if not built:
         generated = interpreter.parents[2] / "generated.txt"
         generated.write_text("made by uv\\n", encoding="utf-8")
+        if rewrites := os.environ.get("STAND_IN_REWRITES"):
+            (interpreter.parents[2] / rewrites).write_text("READY = True\\n", encoding="utf-8")
     print(interpreter)
 """
 
@@ -1103,7 +1109,8 @@ class StandInUv:
     a link to a virtual environment's python would not see that environment's packages), after it
     made a file in the copy outside `.venv` as an environment's set-up can (only the first time:
     a built environment is not built again), or the test's own
-    interpreter, which lies outside the copy."""
+    interpreter, which lies outside the copy. With STAND_IN_REWRITES that first set-up also
+    rewrites the named file of the copy."""
 
     record: Path
     env: dict[str, str]
@@ -1722,3 +1729,207 @@ def test_a_pytest_config_and_conftest_above_the_work_folder_are_not_used(
     assert report.returncode == 0, report.stdout + report.stderr
     assert line_with(report, "baseline:") == "baseline: green (2 tests)"
     assert killers(verdict_of(report, "M1")) == set(BOTH_TESTS)
+
+
+# ------------------------------------------------------------- shapes the third review found
+
+
+def in_capitals(path: Path) -> Path:
+    """The path with its last part in capitals; skips the test on a disk that tells the two apart."""
+    capitals = path.with_name(path.name.upper())
+    if not capitals.exists():
+        pytest.skip("this disk tells two letter cases of one name apart")
+    return capitals
+
+
+@pytest.mark.parametrize("shape", ["json", "work", "definitions"])
+def test_a_path_written_in_another_letter_case_is_refused_like_the_path_itself(
+    tmp_path: Path, shape: str
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    project = in_capitals(fx.project)
+    flags = {
+        "json": ("--json", str(project / "out.json")),
+        "work": ("--work", str(project / "w")),
+        "definitions": ("--json", str(in_capitals(fx.defs))),
+    }[shape]
+    before = snapshot(fx.project)
+    definitions = fx.defs.read_bytes()
+    report = run_runner(fx, *flags, work=shape != "work")
+    assert snapshot(fx.project) == before
+    assert fx.defs.read_bytes() == definitions
+    assert report.returncode == 2, report.stdout + report.stderr
+    reason = (
+        "is the definitions file"
+        if shape == "definitions"
+        else "lies inside the project"
+    )
+    assert_names(error_line(report), flags[0], reason)
+    assert_nothing_ran(report, fx)
+
+
+@POSIX_ONLY
+def test_a_path_lies_inside_a_folder_by_the_disks_identity_not_by_its_spelling(
+    tmp_path: Path,
+) -> None:
+    # A link gives the project a second name on every disk, as another letter case does on a disk
+    # that ignores case; the runner's options resolve links first, so the function is asked directly.
+    spec = importlib.util.spec_from_file_location("mutant_run_under_test", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+        project = tmp_path / "project"
+        project.mkdir()
+        other_name = tmp_path / "other-name"
+        other_name.symlink_to(project, target_is_directory=True)
+        assert module.inside(other_name / "new" / "out.json", project)
+        assert module.inside(project / "new" / "out.json", project)
+        assert not module.inside(tmp_path / "project-2" / "out.json", project)
+        assert not module.inside(tmp_path, project)
+    finally:
+        del sys.modules[spec.name]
+
+
+READY_TEST = "\n\ndef test_ready():\n    assert flag.READY\n    assert add(1, 2) == 3\n"
+TEST_READY = "test_mod.py::test_ready"
+
+
+@POSIX_ONLY
+def test_the_baseline_runs_on_the_projects_own_files_not_on_what_the_set_up_rewrote(
+    tmp_path: Path,
+) -> None:
+    # The set-up turns `READY` to True in the copy. A baseline on that file is green while every
+    # later run has the project's own file, so a mutant that changes nothing would read "killed".
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return b + a")],
+        tests=[*BOTH_TESTS, TEST_READY],
+        files={
+            **DEFAULT_FILES,
+            "uv.lock": "version = 1\n",
+            "flag.py": "READY = False\n",
+            "test_mod.py": "import flag\n" + TEST_SOURCE + READY_TEST,
+        },
+    )
+    stand_in = stand_in_uv(tmp_path, "inside")
+    env = {**stand_in.env, "STAND_IN_REWRITES": "flag.py"}
+    report = run_runner(fx, python=False, env=env)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert line_with(report, "baseline:") == f"baseline: red: {TEST_READY}"
+    assert_no_measured_line(report)
+    lines = report.out_lines
+    baseline_run = next(line for line in lines if line.startswith("run baseline:"))
+    assert lines.index("restored: flag.py") < lines.index(baseline_run)
+
+
+FAST_MOD = f"FAST = False\n\n\n{MOD_SOURCE}"
+TEST_FAST = "test_mod.py::test_fast_path"
+FAST_IS_SKIPPED = (
+    "\n\n@pytest.mark.skipif(not mod.FAST, reason='no fast path')\n"
+    "def test_fast_path():\n"
+    "    raise RuntimeError('the fast path has no set-up here')\n"
+)
+FAST_IS_ABSENT = (
+    "\n\nif mod.FAST:\n\n"
+    "    def test_fast_path():\n"
+    "        raise RuntimeError('the fast path has no set-up here')\n"
+)
+
+
+@pytest.mark.parametrize(
+    "fast_test",
+    [
+        pytest.param(FAST_IS_SKIPPED, id="skipped-in-the-baseline"),
+        pytest.param(FAST_IS_ABSENT, id="absent-from-the-baseline"),
+    ],
+)
+def test_a_failure_of_a_test_that_never_passed_in_the_baseline_is_not_a_kill(
+    tmp_path: Path, fast_test: str
+) -> None:
+    # The mutant turns the test on, and the test fails for a reason of its own: no test that was
+    # green saw the mutant.
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", "FAST = False", "FAST = True")],
+        tests=["test_mod.py"],
+        new_tests=["test_mod.py::test_add"],
+        files={
+            "mod.py": FAST_MOD,
+            "test_mod.py": "import mod\nimport pytest\n" + TEST_SOURCE + fast_test,
+        },
+    )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert killers(verdict_of(report, "P", "plant")) == set(BOTH_TESTS)
+    verdict = verdict_of(report, "M1")
+    assert verdict.startswith("unusable: "), verdict
+    assert verdict.endswith(f"not green in the baseline: {TEST_FAST}"), verdict
+    summary = summary_of(report)
+    assert (summary["killed"], summary["survived"], summary["unusable"]) == (
+        "0",
+        "0",
+        "1",
+    )
+
+
+def test_an_expected_message_of_a_test_that_never_passed_in_the_baseline_is_not_a_reason(
+    tmp_path: Path,
+) -> None:
+    both = "FAST = False\n\n\ndef add(a, b):\n    return a + b"
+    fx = build(
+        tmp_path,
+        [
+            plant(),
+            mutant(
+                "M1",
+                both,
+                both.replace("False", "True") + " + 1",
+                expect_message="the fast path has no set-up here",
+            ),
+        ],
+        tests=["test_mod.py"],
+        files={
+            "mod.py": FAST_MOD,
+            "test_mod.py": "import mod\nimport pytest\n"
+            + TEST_SOURCE
+            + FAST_IS_SKIPPED,
+        },
+    )
+    report = run_runner(fx)
+    assert report.returncode == 1, report.stdout + report.stderr
+    verdict = verdict_of(report, "M1")
+    prefix = "killed, not for its reason (failed: "
+    assert verdict.startswith(prefix), verdict
+    assert node_ids(verdict[len(prefix) :].removesuffix(")")) == set(BOTH_TESTS)
+
+
+@pytest.mark.parametrize("flag", ["--project", "--defs"])
+def test_an_option_with_no_value_never_leaves_the_json_file_of_an_earlier_run(
+    tmp_path: Path, flag: str
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    saved = tmp_path / "saved.json"
+    first = run_runner(fx, "--json", str(saved))
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert json.loads(saved.read_text(encoding="utf-8"))["exit"] == 0
+    second = run_runner(fx, flag, "--json", str(saved), cwd=fx.project)
+    assert second.returncode == 2, second.stdout + second.stderr
+    line = error_line(second)
+    assert_names(line, re.escape(flag), "expected one argument")
+    refused = json.loads(saved.read_text(encoding="utf-8"))
+    assert (refused["exit"], refused["error"]) == (2, line)
+
+
+def test_help_writes_no_json_file_and_leaves_none_of_an_earlier_run(
+    tmp_path: Path,
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    saved = tmp_path / "saved.json"
+    first = run_runner(fx, "--json", str(saved))
+    assert first.returncode == 0, first.stdout + first.stderr
+    assert json.loads(saved.read_text(encoding="utf-8"))["exit"] == 0
+    report = run_runner(fx, "--help", "--json", str(saved))
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert not saved.exists(), saved.read_text(encoding="utf-8")
