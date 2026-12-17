@@ -133,7 +133,7 @@ optional:
 
 | Key | Meaning | Default |
 |---|---|---|
-| `enabled` | `true` switches the hook on; `false`, or no file, and it does nothing. Any other value makes the file unusable: the call is allowed and one warning per call says so. | `false` |
+| `enabled` | `true` switches the hook on; `false`, or no file, and it does nothing, except one message per session if its script is missing (see [Registration](#registration)). Any other value makes the file unusable: the call is allowed and one warning per call says so. | `false` |
 | `deny_relative_cd` | Also refuse a relative target for `cd`, `pushd` and `chdir`. `cd .` stays allowed. | `false` |
 | `deny_set_location` | Also refuse a relative target for `Set-Location`, `sl` and `Push-Location`. | `false` |
 | `deny_powershell_assignment` | Also refuse a leading `$name = value` in the PowerShell tool. | `false` |
