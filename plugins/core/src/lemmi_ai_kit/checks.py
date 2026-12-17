@@ -3254,11 +3254,11 @@ def lint_handoff(
 
 # --- instructions: the bytes Codex loads at the root, against its budget -------------------
 #
-# Report-only (the spec's UC-06): a file over the budget is a NOTE, never a failure, and only a
+# Report-only: a file over the budget is a NOTE, never a failure, and only a
 # file the check cannot read, the root's instruction file or the config, changes the exit, to the
 # NOT CHECKED 2. Only the project's file spends the budget: Codex loads the global file whole,
 # outside `project_doc_max_bytes`, so its bytes are reported on a line of their own, and a global
-# file that cannot be read is a NOTE, since the verdict does not depend on it (CH-55). The default
+# file that cannot be read is a NOTE, since the verdict does not depend on it. The default
 # budget is the caller's to pass: it is `service_index.SIZE_LIMIT`, and `service_index` imports
 # this module, so importing it here would be circular.
 
@@ -3412,9 +3412,9 @@ def codex_budget(root: Path, default: int) -> InstructionsBudget:
     """The budget: `project_doc_max_bytes` from `.codex/config.toml` when that file is present,
     tracked or not, else `default`. A config that is present but cannot be read (an `OSError`, a
     folder, a link that names nothing) is `unreadable`: its budget is unknown and may be smaller
-    than the default, so no verdict may be given against it (design 2a). A value of 0 is a budget
+    than the default, so no verdict may be given against it. A value of 0 is a budget
     of 0, as Codex reads it: its loader returns no project instructions at 0
-    (`codex-rs/core/src/agents_md.rs`), so the whole file is past the cut (CH-54). A config that
+    (`codex-rs/core/src/agents_md.rs`), so the whole file is past the cut. A config that
     is read but does not parse, or whose value is not an integer of 0 or more (a boolean is none,
     though Python counts it an `int`), leaves the default and says why. Codex loads a project's
     config only for a trusted project, which no file here can show, so the report says so beside a

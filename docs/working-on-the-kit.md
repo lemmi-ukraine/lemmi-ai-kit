@@ -179,12 +179,15 @@ environment also exposes the package to `uv run python -m lemmi_ai_kit`.
 A targeted test run that picks the files naming the paths an edit touched leaves out the
 tests that read every shipped file by surface, not by name. New skill, reference, doc or
 ledger text can fail one of them whatever the edit is about, and a sentence that no test
-pins can still be read by one. Those test modules carry the pytest marker `whole_surface`
-on every test they hold: each holds a scan of a whole surface of the repository (every
-published or shipped text file, or every contributor document) that fails on what any one
-file holds. A new scanner joins the set by putting the line
-`pytestmark = pytest.mark.whole_surface` after its imports, so the command below picks it
-up and no list here needs a new line.
+pins can still be read by one. Those tests carry the pytest marker `whole_surface`: each
+belongs to a scan of a whole surface of the repository (every published or shipped text file,
+every contributor document, or every support-CLI module, hook and skill script) that fails on
+what any one file holds. A module built around such a scan carries the marker on every test it
+holds. Where the scan is one test of a larger module, that test alone carries it, as the guard
+in `tests/test_spec_check.py` that fails on a plan's id in that shipped Python. A new
+scanner joins the set by putting the line `pytestmark = pytest.mark.whole_surface` after its
+imports, or `@pytest.mark.whole_surface` above its one test, so the command below picks it up
+and no list here needs a new line.
 
 One of them, `tests/test_legacy_buffer_instructions.py`, reads every file git tracks under
 `plugins/`, and AGENTS.md, and fails on any line that names the legacy learnings buffer's
@@ -192,8 +195,9 @@ path beside a word of the `append` family (the detector `lint learnings` uses fo
 on a project's AGENTS.md), because lessons now go to the store, one file per task under
 `.ai/learnings/`.
 
-After any Markdown change, and after writing skill, reference, doc or ledger text, run
-the marked tests together before the text is approved or committed. A run of just the six
+After any Markdown change, and after writing skill, reference, doc or ledger text or a line
+of shipped Python, run the marked tests together before it is approved or committed.
+A run of just the six
 files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes
 on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds and the full
 suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run

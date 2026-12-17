@@ -266,7 +266,7 @@ def task_files(root: Path, slug: str) -> list[str]:
     A slug never holds `--`, so no other task's file opens with `<slug>--`. No folder holds no
     file; a file at `.ai/learnings`, where the folder should be, a symbolic link there that names
     nothing, a folder that cannot be listed, or a file at `.ai`, under which the folder's path
-    raises `NotADirectoryError`, is a store that cannot be read, never "no store" (G-3, CH-35)."""
+    raises `NotADirectoryError`, is a store that cannot be read, never "no store"."""
     folder = root / STORE
     try:
         names = os.listdir(folder) if stat.S_ISDIR(os.stat(folder).st_mode) else None
