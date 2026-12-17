@@ -201,8 +201,9 @@ Codex's documentation and are unverified: nobody has run them here.
 - **`.ai/`**: your lessons, logs and templates are plain markdown, so keep them or delete
   them. The same goes for specs and task files you wrote with the kit's skills. **Before
   you delete the folder, look inside it.** Some folders, such as `.ai/handoffs/`,
-  `.ai/retrospectives/` and `.ai/tmp/`, hide their files from git with a `.gitignore` of
-  their own, so git holds no copy of those files. `git rm -r .ai` deletes that
+  `.ai/retrospectives/`, `.ai/tmp/` and `.ai/usage/` (it holds the usage ledger, with
+  session ids and task slugs), hide their files from git with a `.gitignore` of their
+  own, so git holds no copy of those files. `git rm -r .ai` deletes that
   `.gitignore` and leaves the hidden files on your disk, where the next `git add -A` would
   commit them. Move or delete those files first.
 
