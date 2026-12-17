@@ -35,7 +35,6 @@ own environment, so the hook builds none.
 import ast
 import dataclasses
 import os
-import pty
 import secrets
 import shutil
 import signal
@@ -2037,6 +2036,7 @@ def test_no_login_is_asked_for_at_the_terminal(tmp_path: Path) -> None:
     over ssh, where a stand-in for the ssh program tries to open the terminal (fired first
     outside the hook, where it can), and over http, with a token for the user name. Neither
     waits for an answer, and the token is not printed. (push-hygiene-gate#TC-03t)"""
+    pytest.importorskip("pty")  # it needs termios, which Windows does not have
     lab = _make_lab(tmp_path, deny=_lines(_a_name()))
     tip = _write_commit(lab, {"docs/ok.md": _lines("# ok")})
     program = tmp_path / "ssh"
@@ -2406,6 +2406,7 @@ def test_a_hook_run_outside_a_repository_says_where_to_run_it(tmp_path: Path) ->
 def test_a_terminal_for_standard_input_is_exit_two(tmp_path: Path) -> None:
     """The checker started by hand: it says what git would give it, and waits for nothing.
     (push-hygiene-gate#TC-04o)"""
+    pty = pytest.importorskip("pty")  # it needs termios, which Windows does not have
     lab = _make_lab(tmp_path, deny=_lines(_a_name()))
     ours, its = pty.openpty()
 
