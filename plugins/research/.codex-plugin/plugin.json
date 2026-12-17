@@ -1,6 +1,6 @@
 {
   "name": "lemmi-ai-kit-research",
-  "version": "0.2.0+codex.20261213232057",
+  "version": "1.4.0+codex.20261217012546",
   "description": "Parallel deep research: plan the sources, give each source exactly one owner, and write a cited report. Works without the other packs.",
   "author": {
     "name": "lemmi-ukraine",
