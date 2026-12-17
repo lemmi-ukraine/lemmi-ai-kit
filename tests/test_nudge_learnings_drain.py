@@ -1836,6 +1836,54 @@ def test_a_read_only_seed_is_silent_and_the_same_folder_unnamed_is_not(
     assert _update_reply(hook, project) != {}
 
 
+@pytest.mark.parametrize("named", ["through a link", "with a trailing separator"])
+def test_a_seed_named_another_way_is_the_same_read_only_seed(
+    named: str, tmp_path: Path
+) -> None:
+    """The variable may name the root through a symbolic link or with a trailing separator: it is
+    still read-only, and a line it asks for would return at every start."""
+    hook = _plugins_root(tmp_path, checked_days=60)
+    project = _quiet(tmp_path)
+    assert _update_reply(hook, project) != {}  # the control: this root speaks
+    seed = f"{tmp_path / 'plugins'}{os.sep}"
+    if named == "through a link":
+        link = tmp_path / "seed"
+        try:
+            link.symlink_to(tmp_path / "plugins", target_is_directory=True)
+        except OSError:
+            pytest.skip("the platform cannot make a symbolic link here")
+        seed = str(link)
+
+    assert (
+        _update_reply(hook, project, environ={"CLAUDE_CODE_PLUGIN_SEED_DIR": seed})
+        == {}
+    )
+
+
+@pytest.mark.skipif(
+    not hasattr(time, "tzset"), reason="the platform cannot change its time zone"
+)
+def test_the_last_fetch_is_dated_in_the_persons_time_zone_as_today_is(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`lastUpdated` is UTC and today is the local day, so the fetch is dated in the local zone too:
+    03:00 UTC on day 13 is 22:00 on day 14 five hours west of it, and a UTC date gives 13."""
+    hook = _plugins_root(tmp_path, lastUpdated=f"{_ago(13)}T03:00:00.000Z")
+    project = _quiet(tmp_path)
+    replies: dict[str, dict[str, Any]] = {}
+    try:
+        for zone in ("UTC0", "EST5"):  # POSIX zones: no time zone database needed
+            monkeypatch.setenv("TZ", zone)
+            time.tzset()
+            replies[zone] = _update_reply(hook, project)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+    assert replies["UTC0"] == {}  # the control: in UTC the fetch is 13 days old
+    assert "in 14 days" in replies["EST5"]["systemMessage"]
+
+
 def _break(hook: Path, how: str) -> Path:
     root = hook.parents[5]
     clone = (
@@ -1883,6 +1931,13 @@ def _break(hook: Path, how: str) -> Path:
         "a bare fetched release": lambda: clone.write_text(
             '{"version": "1.4.0"}', encoding="utf-8"
         ),
+        "a fetched build with a suffix": lambda: clone.write_text(
+            json.dumps({"version": f"{_NEW}.1"}), encoding="utf-8"
+        ),
+        "a fetched release of seven digits": lambda: clone.write_text(
+            json.dumps({"version": f"1.4.{'0' * 7}+codex.20260320101500"}),
+            encoding="utf-8",
+        ),
         "no own manifest": lambda: own.unlink(),
         "an own version that is a number": lambda: own.write_text(
             '{"version": 1}', encoding="utf-8"
@@ -1920,6 +1975,8 @@ def _break(hook: Path, how: str) -> Path:
         "a clone's manifest that is not JSON",
         "an unknown fetched build",
         "a bare fetched release",
+        "a fetched build with a suffix",
+        "a fetched release of seven digits",
         "no own manifest",
         "an own version that is a number",
         "no record file",

@@ -92,15 +92,16 @@ nothing else: the running copy's `.claude-plugin/plugin.json`; the marketplace c
 the marketplace's `source`, `lastUpdated` and `autoUpdate`; and `installed_plugins.json`, for the
 scope alone, of the first row under `<plugin>@<marketplace>` that is for every project or for this
 one and names the running copy, the row Claude Code loads. A build counts only in the form
-`<release>+codex.<14 digits>` and a scope only as `user`, `project`, `local` or `managed`, so no other
-text of these files reaches the screen. Two builds are compared for difference, never for order: a
-fetched build below the running one, an undo, waits too. The second line is not printed for a
-marketplace pinned to a `ref` or whose record says `autoUpdate: true`. Neither line is printed for a
-copy with no install row of its own (loaded from a checkout or from the clone, or updated already
-and waiting to be loaded), for a plugins root that `CLAUDE_CODE_PLUGIN_SEED_DIR` names (read-only),
-or when any of the four files is missing, cannot be read, has another shape or is no regular file (a
-pipe would hold the session start until the hook's timeout). That is a failure of this arm alone, and
-its silence does not mean "up to date".
+`<release>+codex.<14 digits>`, each of the release's three numbers at most six digits, and a scope
+only as `user`, `project`, `local` or `managed`, so no other text of these files reaches the screen.
+Two builds are compared for difference, never for order: a fetched build below the running one, an
+undo, waits too. The second line is not printed for a marketplace pinned to a `ref` or whose record
+says `autoUpdate: true`. Neither line is printed for a copy with no install row of its own (loaded
+from a checkout or from the clone, or updated already and waiting to be loaded), for a plugins root
+that `CLAUDE_CODE_PLUGIN_SEED_DIR` names, through a link too (read-only), or when any of the four
+files is missing, cannot be read, has another shape or is no regular file (a pipe would hold the
+session start until the hook's timeout). That is a failure of this arm alone, and its silence does
+not mean "up to date".
 
 THE FOUR NUMBERS, 25 and 7 for the drain arm, 14 for the retrospective arm and 14 for the update arm.
 The first two are the ones `task-learnings` (the buffer-pressure check) and `learning-consolidator`
@@ -412,8 +413,9 @@ def newest_report(project_dir: str) -> date | None:
 
 # -------------------------------------------------------------------------------- the kit's build
 
-# A build as the kit writes it. Any other string cannot be compared, so it is never reported.
-BUILD_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\+codex\.[0-9]{14}")
+# A build as the kit writes it. Any other string cannot be compared, so it is never reported. Six
+# digits a part keep a build at most 41 characters, inside the 64 the usage ledger's `kit` takes.
+BUILD_RE = re.compile(r"[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\+codex\.[0-9]{14}")
 MANIFEST_PARTS = (".claude-plugin", "plugin.json")
 SCOPES = ("user", "project", "local", "managed")
 
@@ -464,7 +466,7 @@ def update_line(
     marketplace, plugin = folders[-5], folders[-4]
     root = os.sep.join(folders[:-6])
     seeds = environ.get("CLAUDE_CODE_PLUGIN_SEED_DIR", "").split(os.pathsep)
-    if root in [os.path.abspath(seed) for seed in seeds if seed]:
+    if any(_same_path(root, seed) for seed in seeds if seed):
         return None  # read-only: the person cannot update it
     copy = os.sep.join(folders[:-2])
     loaded = _build(copy)
