@@ -112,9 +112,10 @@ the README and fails when any of them disagrees: change a number in all of them 
 WHAT IT DELIBERATELY DOES NOT DO. It reads no stash, branch or backup, and a project cannot move any
 of the four numbers. It runs nothing: a line only names the command. The update arm opens no
 connection and keeps no state: it knows what the last fetch brought, not what the marketplace holds
-now, and it names Core alone, because it reads no other pack's build. It prints no changelog. The registration covers the
-`startup`, `resume` and `clear` sources of a session start and leaves out `compact`, because a
-compaction continues the conversation that already saw the line (reasoned, not tried).
+now, and it names Core alone, because it reads no other pack's build. It prints no changelog. The
+registration covers the `startup`, `resume` and `clear` sources of a session start and leaves out
+`compact`, because a compaction continues the conversation that already saw the line (reasoned, not
+tried).
 
 NOT ESTABLISHED. The hooks reference says that a SessionStart hook's plain stdout and its
 `additionalContext` are added to Claude's context. In the part read, it does not say whether the
