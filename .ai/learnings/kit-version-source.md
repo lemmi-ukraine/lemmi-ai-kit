@@ -21,6 +21,30 @@
 - **Enforce-via**: prose
 - **Scope**: durable
 
+### [2026-12-17] A sentence of an approved rule with no test input of its own: the reviewer's mutant that negates it survives
+- **Context**: kit-version-source (layer V2), close step: review 1 fired its own mutants at the built tip; two survived the 114 tests of the files it ran, M1 (the footer rule's "white space after the footer is ignored", Technical Approach 8) and M3 (an `AGENTS.md` whose footer was deleted). In layer V1, review 1's M2 had found the same shape: TC-04's 64-character limit had no input that failed it alone
+- **Finding**: The builder's 15 mutants were re-aimed at the code as built and all were caught, yet each of the three gaps was a sentence the approved text states or implies that the code happened to satisfy, so no mutant derived from the code negated it. A suite and a mutant list grown from the implementation inherit its blind sentences
+- **Impact**: Before building, split each approved rule into its sentences and give each its own input and a mutant that negates that sentence alone (here `\s*\Z` to `\n?\Z`, and "compare only when a footer is present"); a sentence that gets neither is named as not covered. Cost in this task: three review findings, two change rows (CH-03, CH-07) and a fix commit in each of two close steps
+- **Category**: pitfall
+- **Entity**: LAK-S005, LAK-C001
+- **Home**: skill:test-planner
+- **Enforce-via**: template
+- **Verify-at**: tests/test_scaffold.py::test_a_later_build_calls_an_unedited_project_unchanged
+- **Scope**: durable
+
+## Convention Clarifications
+
+### [2026-12-17] A changelog entry or pull request text in a stacked branch never names that branch's own build stamp
+- **Context**: kit-version-source (layer V2): the changelog entry named the branch's stamp `1.4.0+codex.<14 digits>` as "the first build that stamps"; review 1 (M2) found that the stack session restamps Core at acceptance, so the build that reaches main carries another stamp, and an unstamped branch landing later with a later restamp would be newer than the one named
+- **Finding**: A build stamp is the one value of a branch that its landing is certain to change: every stacked row is restamped when it is accepted. Text that names it is false from the merge on, and no gate sees it, because the stamp named is well formed. `git grep -n -E '\+codex\.[0-9]{14}' -- CHANGELOG.md` prints nothing at 40e5940e, so no entry relies on one
+- **Impact**: Name a build by a relation that the restamp keeps true ("the first build that carries this entry", "the build of the merge commit"), or by the release part alone; a stamp belongs only in the manifests and in evidence logs dated to a commit. A test that fails on `+codex.<14 digits>` in `CHANGELOG.md` would make this mechanical. Cost here: one review finding, one change row
+- **Category**: convention
+- **Entity**: LAK-C005
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: test
+- **Verify-at**: CHANGELOG.md
+- **Scope**: durable
+
 ## External Service Quirks
 
 ### [2026-12-17] Claude Code 2.1.341 listed a pack with an unmet Core range as enabled in one run and as "failed to load" in another
