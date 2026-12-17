@@ -788,8 +788,10 @@ What `release-readiness` reads from a project's profile, kept here so nobody ret
 - **Items, defects and waivers:** none is kept in a tracker; the merged pull requests are the
   changes
 - **Roles:** the release owner decides
-- **Safety net:** no element applies: a merge reaches adopters at their next update, and the way
-  back is a revert on `main`
+- **Safety net:** no element applies: a merge reaches adopters who follow `main` at their next
+  update, and so does the way back, a revert on `main`. An adopter who pinned a release gets
+  neither: a published version tag never moves, so a wrong release is put right with a new version
+  number, which reaches them when they change the pin
 - **None of these is kept, so the skill need not ask:** a link convention, an area map (areas are
   read by path), an interface inventory, an internal summary, signal thresholds, verification
   traces, no-test labels
