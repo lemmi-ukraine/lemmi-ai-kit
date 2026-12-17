@@ -710,10 +710,10 @@ command must report.
 ### Release standard
 
 A numbered release is a version tag on a commit of `main`, with a GitHub release published for that
-tag. The tag holds nothing back: an adopter who follows `main` gets a change once it merges. Only
-an adopter who [pinned a release](adoption-guide.md#stay-on-a-numbered-release) gets what the tag
-names. So this standard decides which commit may carry a release number, and what a pinned install
-holds.
+tag. The tag holds nothing back: an adopter who follows `main` gets a change at their next update
+after it merges. Only an adopter who
+[pinned a release](adoption-guide.md#stay-on-a-numbered-release) gets what the tag names. So this
+standard decides which commit may carry a release number, and what a pinned install holds.
 
 - **Version marker:** the blob id of this file at the commit read,
   `git rev-parse "<commit>:docs/working-on-the-kit.md"`
