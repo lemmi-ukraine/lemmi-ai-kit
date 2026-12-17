@@ -362,7 +362,7 @@ def _depends(value: str) -> tuple[tuple[str, ...], tuple[str, ...]] | str:
             return (
                 f"part {number} has the number {unread} {where}, which may be a task the board "
                 f"would miss; to fix, if it is a task, name every task the note means outside the "
-                f"note, each as a part of its own (as in Task 2, Task {unread}), and take them out "
+                f"note, each as a part of its own (such as Task {unread}), and take them out "
                 f"of the note; if it is not, say what it is (as in {unread} hours, wave {unread} "
                 f"or PR {unread}) or take it out"
             )
