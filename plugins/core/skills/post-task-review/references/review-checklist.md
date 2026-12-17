@@ -13,7 +13,7 @@ invisible to anyone working from it.
 - [ ] Every sweep for readers of a symbol, a claim or an old name counted untracked files (`git grep -n --untracked`, with `git ls-files --others --exclude-standard` for new files) and says which form ran next to its count
 - [ ] A removed or corrected claim was searched by its wording family, case-insensitively, over every tracked text file with whitespace collapsed across lines, the search fired first at a wrapped sentence known to be present: a line-based search cannot see a phrase a line wrap splits
 - [ ] A reader census ran twice, by the file's path and by the words files use for the thing (a skill that reads the buffer may call it the snapshot or the intake), every concept-only hit opened, both commands written beside the count
-- [ ] `review_core.py` was given every changed constant and body-only changed function with `--symbol`, and run with `--tests` globs that match only the project's test files, in every place it keeps them (the default reads every file under `tests/` as a test); the folders the project's git ignores (often `.specs/`, `tasks/` or `.ai/handoffs/`) were searched by hand with a control, since the script's zero covers none of them
+- [ ] `review_core.py` was given with `--symbol` every changed constant or function its list does not name (it reads names in code files only), and run with `--tests` globs that match only the project's test files, in every place it keeps them (the default reads every file under `tests/` as a test); the folders the project's git ignores (often `.specs/`, `tasks/` or `.ai/handoffs/`) were searched by hand with a control when its `not searched` line counts any file, since the script's zero covers none of them
 
 ## Steps 1–6: Code Review
 

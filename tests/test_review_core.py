@@ -863,3 +863,166 @@ def test_a_body_call_and_a_whole_new_or_removed_function_change_no_signature(
     assert any(line.startswith("fresh (added): ") for line in lines), lines
     assert any(line.startswith("gone (removed): ") for line in lines), lines
     assert not any(line.startswith("outer ") for line in lines), lines
+
+
+# Names that no changed definition line holds. The docstring's left edge reads like a definition, one
+# value holds an invalid escape and a stray triple quote, and `plain`'s body has a left-edge string line
+# and comment. Changed too, and never named: an item, a local value, and under `last` a blank line and
+# the last statement.
+_INSIDE = (
+    '"""Says when a\nclass can fire.\n"""\n\n'
+    "LIMIT = 5\nOLD_NAME = 1\nFIRST, SECOND = 1, 2\nLEFT = RIGHT = 3\n"
+    "TABLE = {\n    'a': 1,\n}\nQUOTE = '\\d\"\"\"'\nHELD['k'] = 1\nLATE: int = 7\n\n\n"
+    "class Shape:\n    def __init__(self):\n        self.side = 1\n\n"
+    "    def area(self, w):\n        return w * 2\n\n\n"
+    "@wrap(1)\ndef wrapped():\n    return 0.5\n\n\n"
+    'def plain(a):\n    text = """\nleft edge\n"""\n# a note\n    return text + a\n\n\n'
+    "def hush():\n    value = 8\n    return value\n\n\ndef last():\n    return 0\n\n\nprint(last(), 1)\n"
+)
+_INSIDE_EDITS = (
+    ("LIMIT = 5", "LIMIT = 6"),
+    ("OLD_NAME = 1\n", ""),
+    ("= 1, 2", "= 1, 3"),
+    ("= 3\nTABLE", "= 4\nTABLE"),
+    ("'a': 1", "'a': 2"),
+    ("int = 7", "int = 8"),
+    ("self.side = 1", "self.side = 2"),
+    ("w * 2", "w * 3"),
+    ("wrap(1)", "wrap(2)"),
+    ("text + a", "a + text"),
+    ("value = 8", "value = 9"),
+    ("HELD['k'] = 1", "HELD['k'] = 2"),
+    ("return 0\n", "return 0\n\n"),
+    ("last(), 1", "last(), 2"),
+)
+_INSIDE_NAMES = sorted(
+    ("LIMIT", "OLD_NAME", "FIRST", "SECOND", "LEFT", "RIGHT", "TABLE", "LATE")
+    + ("Shape", "area", "wrapped", "plain")
+)
+_LABEL = " (body or value changed): "
+
+
+def _edited(text: str, edits: tuple[tuple[str, str], ...]) -> str:
+    for before, after in edits:
+        assert text.count(before) == 1, before
+        text = text.replace(before, after)
+    return text
+
+
+def _inside_repo(repo: Path, readers: int = 1) -> Path:
+    """The edits above made to a committed module; `readers` files read every name but `hush`."""
+    _base_repo(repo)
+    _write(repo / "src" / "inside.py", _INSIDE)
+    for n in range(readers):
+        _write(repo / "lib" / f"reader_{n}.py", "\n".join(_INSIDE_NAMES))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "a module and its readers")
+    _write(
+        repo / "src" / "inside.py",
+        _edited(_INSIDE, _INSIDE_EDITS) + "\n\nNEW_NAME = 1\n",
+    )
+    return repo
+
+
+def test_changed_values_and_bodies_are_named_with_their_readers(tmp_path: Path) -> None:
+    repo = _inside_repo(tmp_path / "repo")
+    changed = [x for x in _git(repo, "diff", "-U0").splitlines() if x[:1] in "+-"]
+    assert not any(x[1:].lstrip().startswith(("def ", "class ")) for x in changed), (
+        "control: no definition line changed, or this proves nothing"
+    )
+    run = _run(repo)
+    lines = _section(run, 3)
+    assert [x.split(" ")[0] for x in lines if _LABEL in x] == _INSIDE_NAMES, lines
+    readers = lines.count("  UNKNOWN\tlib/reader_0.py\t1 hit(s)")
+    assert readers == len(_INSIDE_NAMES), lines
+    also = next(x for x in lines if x.startswith("also changed: "))
+    assert also.startswith(f"also changed: {len(_INSIDE_NAMES) + 1} name(s) "), also
+    assert also.endswith("no reader outside the changed set: 1 (hush)"), (
+        "a name with no reader outside the change takes no line of its own"
+    )
+    assert not any("does not parse" in x for x in lines), lines
+    assert (run.result.returncode, run.result.stderr) == (0, "")
+
+
+# Read by indentation: two languages, and Python that the running version does not parse. Below `still`
+# the script file gains a blank line and changes a statement, and neither is in `still`.
+_OTHER_BASE = {
+    "web/load.ts": "export const MAX: number = 5;\nexport function load() {\n  return 1;\n}\n"
+    "function still() {\n  return 9;\n}\ndescribe(() => {\n  run(1);\n});\n",
+    "pkg/srv.go": "package srv\n\nvar First, Second = 1, 2\n\n"
+    "func (s *Server) Handle(\n\tctx string,\n) error {\n\treturn nil\n}\n",
+    "src/shout.py": "def shout(\n    words,\n):\n    print words\n",
+}
+_OTHER_EDITS = {
+    "web/load.ts": (
+        ("= 5", "= 6"),
+        ("return 1", "return 2"),
+        ("9;\n}\n", "9;\n}\n\n"),
+        ("run(1)", "run(2)"),
+    ),
+    "pkg/srv.go": (("= 1, 2", "= 1, 3"), ("nil", "err")),
+    "src/shout.py": (("print words", "print words, 1"),),
+}
+
+
+def test_other_languages_and_unparsed_python_are_read_by_indentation(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    names = ["First", "Handle", "MAX", "Second", "load", "shout"]
+    for path, text in _OTHER_BASE.items():
+        _write(repo / path, text)
+    _write(repo / "lib" / "reader.rb", "\n".join([*names, "still"]))
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "other languages")
+    for path, edits in _OTHER_EDITS.items():
+        _write(repo / path, _edited(_OTHER_BASE[path], edits))
+    lines = _section(_run(repo), 3)
+    assert [x.split(" ")[0] for x in lines if _LABEL in x] == names, lines
+    assert [x for x in lines if "does not parse" in x] == [
+        f"NOTE: src/shout.py ({version} version) does not parse, so it is read by indentation"
+        for version in ("base", "changed")
+    ], "the reader is named only for a Python file that did not parse"
+
+
+def test_a_changed_body_lists_readers_under_a_name_that_another_file_adds(
+    tmp_path: Path,
+) -> None:
+    repo = _inside_repo(tmp_path / "repo")
+    _write(repo / "src" / "twin.py", "def plain():\n    return 1\n")
+    lines = _section(_run(repo), 3)
+    at = next(i for i, x in enumerate(lines) if x.startswith("plain (added): "))
+    assert lines[at + 1] == "  UNKNOWN\tlib/reader_0.py\t1 hit(s)", lines
+
+
+def test_the_names_of_changed_bodies_never_change_the_exit_code(tmp_path: Path) -> None:
+    """`alpha` fills --max-symbols, and passing either cap exits 2 for such a name."""
+    repo = _inside_repo(tmp_path / "repo", readers=2)
+    app = (repo / "src" / "app.py").read_text(encoding="utf-8")
+    _write(repo / "src" / "app.py", app.replace("alpha(x)", "alpha(x, y)"))
+    _write(repo / "src" / "twin.py", "def test_twin():\n    return 1\n")
+    run = _run(repo, "--max-symbols", "1", "--max-files", "1")
+    lines = _section(run, 3)
+    assert run.result.returncode == 0, lines
+    assert any(x.startswith("alpha (signature changed): ") for x in lines), lines
+    for name in _INSIDE_NAMES:
+        cut = f"dependents: {name}: 1 more outside file(s) not listed (--max-files 1)"
+        assert cut in lines, (name, lines)
+    given = _run(repo, "--symbol", "LIMIT", "--max-files", "1")
+    assert given.result.returncode == 2, "control: a name that was asked for fails"
+
+
+def test_the_git_ignored_files_the_search_skips_are_counted(
+    tasked: _Run, tmp_path: Path
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / ".gitignore", "private/\n")
+    for n in range(3):
+        _write(repo / "private" / f"note_{n}.py", "alpha\n")
+    for count, run in (
+        (3, _run(repo)),
+        (0, _run(repo, "--roots", "src")),
+        (1, tasked),
+    ):
+        want = f"not searched: {count} git-ignored file(s) under the roots"
+        assert any(x.startswith(want) for x in _section(run, 3)), (want, run.lines)
