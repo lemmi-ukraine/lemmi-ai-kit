@@ -33,6 +33,9 @@ _UNKNOWN = "0.0.0+unknown"
 # Rule 1 of the version contract (.specs/kit-version-source/spec.md): release, then a UTC stamp.
 _FORM = re.compile(r"(\d+)\.(\d+)\.(\d+)\+codex\.(\d{14})")
 _RELEASE_TAG = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+# Nested past the JSON parser's limit on every Python measured: from 3.14 that limit is the
+# stack, and a text 100,000 levels deep reaches its end and fails with JSONDecodeError.
+_TOO_DEEP = b"[" * 1_000_000
 
 
 def _manifest_version(core: Path) -> str:
@@ -93,7 +96,7 @@ def test_tc_02_a_checkout_reports_the_same_version() -> None:
         b"{}",
         b'{"version": 14}',
         b'{"version": ""}',
-        b"[" * 100_000,
+        _TOO_DEEP,
     ],
     ids=[
         "missing",
@@ -114,6 +117,11 @@ def test_tc_03_a_source_it_cannot_read_gives_unknown(
     manifest.unlink()
     if content is not None:
         manifest.write_bytes(content)
+        if content == _TOO_DEEP:
+            # The case guards the read's RecursionError handler only while this Python's
+            # parser refuses the text with that error.
+            with pytest.raises(RecursionError):
+                json.loads(content)
     done = _version_command(core)
     assert (done.returncode, done.stdout.split()[-1:]) == (0, [_UNKNOWN]), done
 
