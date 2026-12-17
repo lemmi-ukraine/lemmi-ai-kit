@@ -37,6 +37,31 @@ blocks.
 
 ## 2026-12-17
 
+### INFRA-MODIFIED: The session-start nudge tells the person when the installed kit has an update waiting
+- **What:**
+  - `nudge_learnings_drain`, the session-start hook a project switches on with `.ai/drain-nudge-hook.json`, gains a
+    third arm. Run from an installed Core, it compares the build that runs with the one the marketplace's last fetch
+    brought, and prints one line to the person, as a `systemMessage` and not into the session's context:
+    `kit update waiting: Core A is loaded, B is fetched -> run claude plugin update lemmi-ai-kit-core@lemmi --scope S, then /reload-plugins or restart Claude Code`
+    when the two differ, or, when they are the same and the marketplace was last fetched 14 or more days ago,
+    `kit not checked for updates in D days -> run claude plugin marketplace update lemmi, then claude plugin update lemmi-ai-kit-core@lemmi --scope S, then /reload-plugins or restart Claude Code`.
+    `S` is the scope of the install that runs, so the command updates the copy that runs.
+  - It reads four files under Claude Code's plugins folder and nothing else: no network, no stored state, no new hook.
+    The second line is not printed for a marketplace pinned to a branch or a tag or with auto-update on; neither line for
+    a copy loaded from a folder or a read-only seed, or when a file is missing or cannot be read, so silence is not "up
+    to date". The drain and retrospective lines are unchanged. The Core README ("The update arm") and the hook's
+    docstring describe it.
+  - The FAQ says that Claude Code does not update the kit until auto-update is on for its marketplace, and where to turn
+    it on.
+- **Why:** Claude Code leaves auto-update off for a third-party marketplace by default, and nothing said that a kit was
+  old: in one retrospective of the maintainer's own sessions (2026-11-09 to 2026-12-03), 26 of 33 ran a four-week-old
+  build, and a fix merged on 2026-11-10 was installed on 2026-12-02.
+- **Files:** `plugins/core/hooks/nudge_learnings_drain.py`, `tests/test_nudge_learnings_drain.py`, `plugins/core/README.md`,
+  `docs/faq.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** every session start in Claude Code in a project that switched the drain nudge on; nothing for
+  other projects, and on Codex the arm is expected to find none of Claude Code's files and say nothing (not run)
+- **Adopter action:** none; with the drain nudge switched on, a session start may now show `kit update waiting` or `kit not checked for updates`, a line that names the commands that update Core
+
 ### INFRA-MODIFIED: A seeded `AGENTS.md` and the skills index name the Core build that wrote them
 - **What:**
   - The last line of an `AGENTS.md` the scaffold seeds links the kit's repository, read from Core's manifest, and ends
