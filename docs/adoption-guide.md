@@ -575,8 +575,9 @@ the overview and the provenance block.
 Worth knowing before you rely on it: **the marker mechanism is instructions to
 the agent, not a deterministic transform.** `kit-setup` is a skill — a document
 telling the agent to write marked blocks, to show a diff before applying, to fold
-in rather than delete, and to touch nothing outside markers on a refresh. There
-is no code that parses markers and mechanically splices content.
+in rather than delete, and to touch nothing outside markers on a refresh. Before a
+refresh it runs `lint blocks`, which reads the markers and reports a broken or repeated
+block with its line; no code splices content between them.
 
 In practice this means the seam is as reliable as the agent following the skill,
 which is good but is not the same as a guarantee. Two things follow:
