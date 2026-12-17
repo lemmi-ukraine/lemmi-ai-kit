@@ -498,14 +498,17 @@ Windows. The suite still carries Windows branches.
 
 CI's gates run on Linux with the Python that `.python-version` pins. The `portability` job in
 `.github/workflows/ci.yaml` runs the same suite on Windows and macOS with that Python, on every pull
-request and every push to `main`. No cell runs the newest Python yet. The job carries
-`continue-on-error`, so nothing it finds fails a run, though GitHub can still show a red mark beside
-a cell. Each uv command in the job names the cell's Python with `--python`, never with `UV_PYTHON`:
-a bare `uv run` goes back to the pinned Python, and `UV_PYTHON` reaches the suite's own nested
-`uv run` calls. `tests/test_ci_workflow_policy.py` fails on either slip. It also fails when the
-flag moves from the job to a step, where the cell would show green while its suite fails, and when a
-cell changes both its system and its Python from `checks`, or neither: a cell that changes one of the
-two names its cause when it turns red.
+request and every push to `main`. A third cell runs it on Linux with the newest Python, `3.15`, a
+literal raised by hand: it changes only its Python from `checks`. That cell starts in the second row
+of the table below: the eight tests that failed on 3.15 count as its own failures, fixed by the
+change that added it, so after 10 counted runs in a row with no failure a pull request may make it a
+gate. The job carries `continue-on-error`, so nothing it finds fails a run, though GitHub can still
+show a red mark beside a cell. Each uv command in the job names the cell's Python with `--python`,
+never with `UV_PYTHON`: a bare `uv run` goes back to the pinned Python, and `UV_PYTHON` reaches the
+suite's own nested `uv run` calls. `tests/test_ci_workflow_policy.py` fails on either slip. It also
+fails when the flag moves from the job to a step, where the cell would show green while its suite
+fails, and when a cell changes both its system and its Python from `checks`, or neither: a cell that
+changes one of the two names its cause when it turns red.
 
 Read a run in two steps, with the run's id from `gh run list --workflow ci.yaml`:
 
@@ -536,8 +539,8 @@ that failed has been seen to carry another conclusion than `success` in this lis
 
 A run counts for a cell when it is a push to `main`, its `checks` job passed and the cell was
 measured. A test that fails in such a run is the cell's own failure, because the same commit passed
-on Linux. Two kinds are named and left out: one that only the hosted image causes, and one that is
-gone in the next counted run with no change between them that touches it. Never run a cell again
+in `checks`. Two kinds are named and left out: one that only the hosted image causes, and one that
+is gone in the next counted run with no change between them that touches it. Never run a cell again
 on a commit of `main`: a re-run, even of one job, makes the whole run a second attempt, and the run
 then no longer shows that the gates passed at the first. A pull request's run may be run again.
 Each cell is judged alone:
@@ -545,7 +548,7 @@ Each cell is judged alone:
 | What the cell shows | What happens to it |
 |---|---|
 | No failure of its own in its first 10 counted runs, spread over at least 14 days | It never becomes a gate. The maintainer removes it, or keeps it as a report and writes why beside it |
-| A failure of its own in those runs | The failure is fixed in a change of its own. After 10 counted runs in a row with no failure, a pull request makes the cell a gate |
+| A failure of its own in those runs | The failure is fixed in a change of its own. After 10 counted runs in a row with no failure, a pull request may make the cell a gate |
 | A failure of its own later, in a cell that was kept | The failure is fixed, and the cell stays a report |
 | Still failing 90 days after the job landed | The maintainer decides between the fix and the removal: nobody reads a report that is always red |
 

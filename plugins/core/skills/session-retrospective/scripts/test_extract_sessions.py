@@ -10948,8 +10948,9 @@ def test_kit_usage_a_lint_option_written_as_a_unique_prefix_takes_its_value():
 _WALK_CLEAN = "walk0001-0000-0000-0000-000000000000"
 _WALK_SURROGATE = "walk0002-0000-0000-0000-000000000000"
 _WALK_DEEP = "walk0003-0000-0000-0000-000000000000"
-# A JSON line nested deeper than the parser's recursion limit (1000 by default).
-_DEEP_LINE = "[" * 5000 + "]" * 5000
+# A JSON line nested deeper than the parser reads on any Python from 3.11: from 3.12 the
+# limit is no longer the recursion limit, and from 3.14 it is the stack the parser has used.
+_DEEP_LINE = "[" * 1_000_000 + "]" * 1_000_000
 
 
 def _walk_rows(text="please do the task"):
@@ -11014,7 +11015,7 @@ def test_a_window_walk_lists_a_session_whose_processing_raises_as_unmeasured(
 def test_a_line_nested_deeper_than_the_parser_reads_is_one_unreadable_line(
     tmp_path, monkeypatch
 ):
-    """A line nested 5000 deep makes the parser raise RecursionError, which is no ValueError:
+    """A line nested a million deep makes the parser raise RecursionError, which is no ValueError:
     iter_jsonl counts it as an unreadable line and goes on, so a window walk measures its
     session from its other lines (one unreadable line not counted), in no `unmeasured` item, and
     the clean session beside it reads as it does alone. Guard: the parser raises on the line."""

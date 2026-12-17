@@ -130,15 +130,15 @@ because the sessions touching it ran only the tests.
 have drifted from the project they were extracted from. **A red X there does not mean
 your change broke something**, and there is nothing for you to fix.
 
-**The gates run on Linux only; a second job reports on Windows and macOS.** *Portability
-report* runs the suite there with the same Python. It cannot fail your pull request, and a
-cell of it can be red before your change: what is yours to look at is a test that fails
-there, passes in the `checks` job and touches what you changed. The review criteria below
-lead with whether a change works in a fresh repo on another OS, so read those cells, and if
-you ran the suite on Windows or macOS yourself, say so in the pull request: your machine is
-not the hosted one. How to read a cell, and when one becomes a gate or goes away, is in
-`docs/working-on-the-kit.md`, "The portability report". In a container, run the suite as an
-ordinary user, not as root, for
+**The gates run on Linux only; a second job reports on Windows, macOS and the newest Python.**
+*Portability report* runs the suite on Windows and macOS with the same Python, and on Linux
+with Python 3.15. It cannot fail your pull request, and a cell of it can be red before your
+change: what is yours to look at is a test that fails there, passes in the `checks` job and
+touches what you changed. The review criteria below lead with whether a change works in a
+fresh repo on another OS, so read those cells, and if you ran the suite on Windows or macOS
+yourself, say so in the pull request: your machine is not the hosted one. How to read a
+cell, and when one becomes a gate or goes away, is in `docs/working-on-the-kit.md`, "The
+portability report". In a container, run the suite as an ordinary user, not as root, for
 instance with `runuser` after any root-only setup: root reads a mode-000 file and
 searches a mode-000 folder, so the mode-000 cases in `tests/test_spec_check.py` skip
 there, while CI's runner is an ordinary user. Compare the skip list with CI's before

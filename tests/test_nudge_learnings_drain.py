@@ -345,7 +345,7 @@ _UNUSABLE: list[tuple[str, str | bytes, str]] = [
         '{"enabled": true, "' + _NOT_ASCII + '": 1}',
         "unknown key(s)",
     ),
-    ("nested too deeply", "[" * 100000, "nested too deeply"),
+    ("nested too deeply", "[" * 1_000_000, "nested too deeply"),
 ]
 
 
@@ -370,6 +370,15 @@ def test_an_unusable_switch_gives_one_warning_and_no_context(
     # The control: the project is due, so a usable switch makes it say so.
     (project / ".ai" / _SWITCH_NAME).write_text(_ON, encoding="utf-8")
     assert _line(_decide(project)) == _expected(100, 30)
+
+
+def test_the_deep_cases_are_nested_past_the_running_parsers_limit() -> None:
+    """Both cases named `nested too deeply` hold only while this Python's `json.loads` refuses
+    them."""
+    deep = [content for name, content, _ in _UNUSABLE if name == "nested too deeply"]
+    for text in [*deep, _UNREADABLE_INPUT["nested too deeply"]]:
+        with pytest.raises(RecursionError):
+            json.loads(text)
 
 
 def test_a_switch_path_that_is_a_folder_is_unusable_and_not_off(tmp_path: Path) -> None:
@@ -1492,7 +1501,7 @@ _UNREADABLE_INPUT: dict[str, bytes] = {
     "a list": b"[]",
     "a string": b'"text"',
     "null": b"null",
-    "nested too deeply": b"[" * 100000,
+    "nested too deeply": b"[" * 1_000_000,
 }
 
 
