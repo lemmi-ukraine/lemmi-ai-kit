@@ -40,6 +40,26 @@
 - **Enforce-via**: script
 - **Scope**: durable
 
+### [2026-12-17] A sentence on when a change reaches adopters made a claim about the host's updates with no command in it, so no run backed it
+- **Context**: release-pinned-install-docs, the fix after acceptance for the wave 3 cold read's Minor 1. The layer's build wrote into the first paragraph of "Release standard" (`docs/working-on-the-kit.md`) that "an adopter who follows `main` gets a change once it merges".
+- **Finding**: The layer ran every command it printed (the replay, 100 rows) and listed what it did not run, but this sentence holds no command, so neither the replay nor the rule to run every command reached it, and it was not on the Not run list. The plan's own sources already said that auto-update is off for third-party marketplaces (Claude Code's loading.md, under "Facts this rests on"). The V2-m1 sweep's patterns (`reaches adopters`, `at their next update`, `a merge reaches`) did not match its words. A later layer documented the same fact in the FAQ, and only the wave 3 cold read, reading both, found the contradiction. The sentence now says "at their next update after it merges".
+- **Impact**: Treat a sentence that says when or how the host delivers something (once it merges, at once, automatically, at the next start) as a claim about the host: back it with a run or the host's documentation, or mark it not run. Check it against the plan's facts list as well as against the commands. When a later layer documents how the host behaves, search the lower layers' text for timing words (`once`, `at once`, `immediately`, `automatically`, `next update`).
+- **Category**: pitfall
+- **Entity**: none
+- **Repeats**: .ai/learnings/release-pinned-install-docs.md: A replay of a document's steps runs only the commands its patterns read: a command added later passes unrun
+- **Enforce-via**: prose
+- **Verify-at**: docs/working-on-the-kit.md "Release standard", its first paragraph
+- **Scope**: durable
+
+### [2026-12-17] A fix commit's message credited "the FAQ" with a fact that only a later layer's FAQ holds: the finding was read on the combined top
+- **Context**: release-pinned-install-docs, fix after acceptance 24b255c2 for the wave 3 cold read's Minor 1. The cold read read the stack's combined top (pull request #120), where a later layer's FAQ says Claude Code does not update the kit until auto-update is on.
+- **Finding**: The commit message says the new wording matches what "the FAQ and the profile's Safety net already say". This branch's FAQ ("How do skills get updated?") says only that the adopter updates each pack; the auto-update sentence comes from a later layer. The message was written from the finding and not checked against the branch's own tree. The stack takes new commits only, with no amend, so the wrong attribution stays in the history.
+- **Impact**: Before committing a fix to a lower layer of a stack, `git grep` that branch for each document the message or the changed text cites. When the fact lives only in a later layer, name that layer or its pull request instead of "the FAQ".
+- **Category**: pitfall
+- **Entity**: none
+- **Enforce-via**: prose
+- **Scope**: durable
+
 ## Pattern Discoveries
 
 ### [2026-12-16] Text shipped from a drafts script stays the record only if every later hand edit goes back into the script
