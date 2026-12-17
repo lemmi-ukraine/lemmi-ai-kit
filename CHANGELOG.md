@@ -48,6 +48,41 @@ blocks.
 - **Affected workflows:** `kit-setup refresh`; `lint blocks`, a new target; `lint` and `lint all` are unchanged
 - **Adopter action:** none
 
+### INFRA-MODIFIED: CI's portability report also runs the suite on Linux with Python 3.15
+- **What:** the `portability` job gains a third cell, `ubuntu-latest` with Python `3.15`, shown as `Portability report
+  (ubuntu-latest, Python 3.15)`. It changes only its Python from `checks`, and takes the job's `--python` on both uv commands,
+  its `continue-on-error` flag and its step timeout: it reports as the other cells do, and nothing it finds fails a run. The
+  newest Python is the literal `3.15`, raised by hand. `docs/working-on-the-kit.md` ("The portability report") names the cell
+  and its standing: it is judged as a cell whose own failures were fixed, so after 10 counted runs in a row with no failure a
+  pull request may make it a gate. `CONTRIBUTING.md` names the third cell.
+- **Why:** the kit's hooks run under any Python from 3.11 up that uv finds, and no CI job ran a Python newer than 3.11, so a
+  change that broke only there landed unseen. The eight tests that failed on 3.15 (the entry below) were found by the run this
+  cell makes, and kept it out of the report until they were fixed.
+- **Files:** `.github/workflows/ci.yaml`, `docs/working-on-the-kit.md`, `CONTRIBUTING.md`, `CHANGELOG.md`
+- **Affected workflows:** every CI run, whose checks show one more report cell; nothing an adopter installs
+- **Adopter action:** none
+
+### INFRA-MODIFIED: The suite's deep-nesting guards and one spec-check case hold on every Python from 3.11
+- **What:** eight tests that failed on CPython 3.15 (all eight on 3.14 too, one since 3.12) pass on every Python from 3.11 to
+  3.15, with no assertion removed and no shipped code changed. The seven deep-nesting guards, of `cite-check`, the shell-prefix
+  and drain-nudge hooks, `service-index`, the usage ledger's parser and the session extractor, build their JSON a million levels
+  deep, not 5,000 to 100,000, and each changed guard checks on the Python that runs it that `json.loads` refuses its text with
+  `RecursionError`: a Python that reads the text fails at that premise, not with a reader's message. Two more cases that passed
+  for another reason take the same depth: the third session of the usage sweep's case, whose 5,000-deep line the extractor read
+  on 3.12 and later, and the drain-nudge hook's stdin case of the same name. The spec-check tests' helper that makes a folder
+  refuse a stat now makes it refuse a listing too, as a real folder without search permission does.
+- **Why:** the kit's hooks run under any Python from 3.11 up that uv finds, while CI ran the suite on 3.11 only. The JSON
+  parser's limit moved: about 1,000 levels on 3.11, 10,000 on 3.12 and 3.13, and from 3.14 the stack it has used (measured on
+  3.15.2 in macOS's 16 MB main thread: it refuses from about 130,750 levels), so on newer Pythons the guards' texts parsed and the
+  readers' handlers for the refusal went unguarded. From 3.14 `Path.is_symlink` answers False where the stat is refused, so
+  the helper's refusal never reached the walk and the folder read as unchanged.
+- **Files:** `tests/test_cite_check.py`, `tests/test_gate_shell_prefix.py`, `tests/test_nudge_learnings_drain.py`,
+  `tests/test_service_index.py`, `tests/test_usage_ledger.py`, `tests/test_spec_check.py`,
+  `plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py`, `docs/upstream-sync.toml`,
+  `plugins/core/.claude-plugin/plugin.json`, `plugins/core/.codex-plugin/plugin.json`, `CHANGELOG.md`
+- **Affected workflows:** running the kit's own suite on a Python newer than 3.11; nothing an adopter installs behaves differently
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: `lint body` reads an inline code span as code, and finds names and role words in more forms
 - **What:** `lint body FILE`, the report-only check of a pull request's text, reads a backslash-n inside a closed inline code span (a run of backticks and the next run of the same length on the same line) as code, as it reads fenced and indented code, and its `read:` line counts the spans it skipped; a run left unclosed is text. A role or relationship word and a feedback verb now pair across an abbreviation's dot (a dot after a single letter, as in an initial or `i.e.`, or after a word of a starting list such as `Mr`, `Dr`, `etc`), and a list mark (`-`, `*`, `+`, `1.`, `1)`) that opens a line of a paragraph starts a new sentence, so two bullets no longer pair. A short deny-list entry with a gap of its own is found where the text writes the gap as `.`, `/` or `@`; a short entry in capitals glued to a capitalized word is found, a run of capitals ending at its last capital (`XYZClient` reads `XYZ` and `Client`); each paragraph is also read with its HTML tags blanked, so a tag between an entry's words no longer hides it. The co-author trailer is also matched with no hyphen after its first word and with a blank in place of either hyphen. Corrected from the entry that added the check: a body file or a list it cannot read, or a git that cannot say where the clone's folder is, exits 2 unless `--strict` and a finding make it 1, and the `names: NOT CHECKED` line is printed either way. Three of these rules (the gap's marks, the capitals edge, the tag-blanked form) depart from the push gate's matcher, which the module docstring names
 - **Why:** the check's last review round and a run over this repository's own pull requests left nine small gaps open, none a Major. Measured over the 104 non-empty bodies of pull requests #1 to #111, fetched 2026-12-16: the base build reports one literal-newline finding, in #62, inside a code span, a false one, and the new build none; role-word findings 0 at both; attribution findings 13 at both, in the same pull requests; with a deny list of three common short tokens, 251 name findings at both, finding for finding. The other rules come from reviewers' planted bodies, and their rate on real text is not measured. The code-span rule also fired twice on the text of the check's own pull request
