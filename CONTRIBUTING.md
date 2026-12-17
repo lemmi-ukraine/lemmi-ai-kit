@@ -56,6 +56,9 @@ uv run basedpyright            # types, strict mode
 uv run pytest                  # tests
 uv run python -B -m lemmi_ai_kit audit-skills --fail-on major   # skill audit
 uv run python -B -m lemmi_ai_kit publish-check                  # payload matches the git tree
+uv run python -B -m lemmi_ai_kit lint changelog                 # .ai/ai-changelog.md
+uv run python -B -m lemmi_ai_kit lint hypotheses                # .ai/improvement-hypotheses.md
+uv run python -B -m lemmi_ai_kit lint learnings                 # .ai/learnings.md and .ai/learnings/
 ```
 
 **A pull request that changes a pack's files restamps that pack.** `publish-check` blocks any
@@ -63,6 +66,11 @@ pack whose payload changed since the commit that set its version, so write one n
 `<release>+codex.<UTC timestamp>`, into both `plugins/<pack>/.claude-plugin/plugin.json` and
 `plugins/<pack>/.codex-plugin/plugin.json` of every pack you touched (see
 `docs/working-on-the-kit.md`, "Versioning and releasing").
+
+**The `lint` commands check the entries of this repository's own ledgers.** Each `ERROR`
+line names the file, the line and what is wrong. If the base branch shows the same `ERROR`
+without your change, say so in the pull request and leave the entry alone. An `ERROR` about a
+date heading can name an older heading when the new one above it is at fault.
 
 `ruff format .` (without `--check`) fixes formatting in place. `basedpyright`
 runs in strict mode over the folders its `include` list in `pyproject.toml` names,
@@ -183,7 +191,7 @@ The first notes below describe `pre-commit`; the last two cover both hooks.
   nor committed, and a staged deletion is not checked.
 - **What it never does.** It never rewrites a file and never stages one: no `--fix`, no
   `ruff format` without `--check`, no `git add`. It does not run `pytest`,
-  `audit-skills` or `publish-check`, so it replaces none of the gates above.
+  `audit-skills`, `publish-check` or the ledger lint, so it replaces none of the gates above.
 - **The type check only reports.** For a staged file under basedpyright's `include`
   roots it prints one basedpyright run under a label that calls the verdict
   *contended*: basedpyright reads the working tree, where another session's
