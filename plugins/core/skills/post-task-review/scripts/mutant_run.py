@@ -65,7 +65,8 @@ ids relative to the copy (pytest still reads an ini file above the work folder w
 none, so keep the work folder outside such a tree). Before each run (the baseline included) the files of the copy that the
 manifest does not list are removed, so no run starts from what an earlier run left; the copy's
 top-level `.venv` and what the test interpreter's own set-up made are kept (the manifest records
-them, so a reused work folder keeps them too). Verdicts come from the JUnit report, never from the exit code alone: pytest
+them, so a reused work folder keeps them too). A path that still differs from the copy the baseline
+started from (its bytes, its mode, a link) makes the mutant unusable: it is not run. Verdicts come from the JUnit report, never from the exit code alone: pytest
 9.1.1 exits 1 for a fixture error as for a failure, and exits 4, not 2, for a node id whose module
 fails to import. `expect_message` is matched against the JUnit `message` attribute and the lines of
 the failure text that start with "E " (pytest's error lines), never against the test's own quoted
@@ -90,7 +91,8 @@ Stdout carries every line but `error:`, which goes to stderr.
     mutant <id>: unusable: <reason>            collection error | errors, not failures |
                                                old text found <found> times, expected <declared> |
                                                timed out after <limit> s | run stopped early (<n> of <m> tests) |
-                                               only tests failed that were not green in the baseline: <node id>[, ...]
+                                               only tests failed that were not green in the baseline: <node id>[, ...] |
+                                               the copy changed: <path>[, ...]
     plant P: unusable: run stopped early (1 of 2 tests)   the plant's own run stopped at a first failure
     new tests no mutant failed: <node id>[, ...]          new_tests that no mutant but the plant failed
     summary: <k> killed, <s> survived, <u> unusable, exit <code>
@@ -123,6 +125,7 @@ import re
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -664,6 +667,20 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def tree(root: Path) -> dict[str, str]:
+    """Every path under a folder with its mode and what it holds: a file's digest, a link's target."""
+    found: dict[str, str] = {}
+    for folder, names, files in os.walk(root):
+        for path in (Path(folder, name) for name in (*names, *files)):
+            mode, held = path.lstat().st_mode, ""
+            if stat.S_ISLNK(mode):
+                held = os.readlink(path)
+            elif stat.S_ISREG(mode):
+                held = digest(path)
+            found[path.relative_to(root).as_posix()] = f"{mode:o} {held}"
+    return found
+
+
 def same_place(path: Path, other: Path) -> bool:
     """Whether two paths name one file or folder, as written or by the disk's own identity: a disk
     that ignores letter case opens `PROJECT` as `project`."""
@@ -754,6 +771,7 @@ class Runner:
         self.counts = {KILLED: 0, SURVIVED: 0, UNUSABLE: 0}
         self.fired: set[str] = set()
         self.kept: frozenset[str] = frozenset()
+        self.state: dict[str, str] = {}
         self.lines = lines
 
     def say(self, line: str) -> None:
@@ -828,23 +846,20 @@ class Runner:
             )
 
     def strays(self) -> list[str]:
-        """The files of the copy that the manifest does not list, outside its top-level `.venv`."""
+        """The files of the copy that the manifest does not list."""
         found: list[str] = []
         for folder, names, files in os.walk(self.copy):
             here = Path(folder)
-            if here == self.copy:
-                names[:] = [name for name in names if name != VENV]
             linked = [name for name in names if (here / name).is_symlink()]
             for name in [*files, *linked]:
                 relative = (here / name).relative_to(self.copy).as_posix()
-                if relative != VENV and relative not in self.manifest:
+                if relative not in self.manifest:
                     found.append(relative)
         return sorted(found)
 
     def clean(self) -> None:
         """Remove the files that an earlier run left in the copy, and the folders that leaves empty.
-        The manifest's files, the top-level `.venv` and what the interpreter's set-up made (`kept`)
-        stay."""
+        The manifest's files and what the interpreter's set-up made (`kept`, its `.venv` too) stay."""
         for relative in self.strays():
             if relative not in self.kept:
                 (self.copy / relative).unlink()
@@ -852,8 +867,6 @@ class Runner:
         folders: list[Path] = []
         for folder, names, _ in os.walk(self.copy):
             here = Path(folder)
-            if here == self.copy:
-                names[:] = [name for name in names if name != VENV]
             folders += [here / name for name in names if not (here / name).is_symlink()]
         for folder in sorted(folders, key=lambda item: len(item.parts), reverse=True):
             if not any(folder.iterdir()):
@@ -869,8 +882,19 @@ class Runner:
             if digest(source) != expected:
                 raise RuntimeError(f"the snapshot of {name} differs from {MANIFEST}")
             target.parent.mkdir(parents=True, exist_ok=True)
+            target.unlink(missing_ok=True)  # never write through a link a test put here
             shutil.copy2(source, target)
             self.say(f"restored: {name}")
+
+    def settle(self) -> str:
+        """Before each run: put the copy back, then name what still differs from `state`, the whole
+        copy as the first call, before the baseline, found it. No run follows a name."""
+        self.clean()
+        self.restore()
+        now = tree(self.copy)
+        self.state = self.state or now
+        changed = sorted({name for name, _ in now.items() ^ self.state.items()})
+        return ", ".join(changed[:NAMED_PATHS])
 
     def choose_interpreter(self, given: str | None) -> None:
         """Step 3: `--python`, else the copy's own environment from uv, else a refusal."""
@@ -933,9 +957,7 @@ class Runner:
         return is_inside
 
     def execute(self, label: str, tests: Sequence[str]) -> Run:
-        """One pytest run in the copy, with a line of the report. A stale JUnit file is removed first,
-        and so is what an earlier run left in the copy."""
-        self.clean()
+        """One pytest run in the copy, with a line of the report. A stale JUnit file is removed first."""
         junit_file = self.work / "junit" / f"{label}.xml"
         junit_file.parent.mkdir(parents=True, exist_ok=True)
         junit_file.unlink(missing_ok=True)
@@ -964,10 +986,8 @@ class Runner:
         return run
 
     def baseline(self) -> bool:
-        """Step 5: the named tests, unchanged, must all pass and be at least one. The interpreter's
-        set-up may have rewritten a file of the copy, and every later run starts from the snapshot's
-        files, so this one does too (here, not in `execute`, which runs with the mutant in place)."""
-        self.restore()
+        """Step 5: the named tests, unchanged, must all pass and be at least one."""
+        self.settle()
         run = self.execute(BASELINE, self.defs.tests)
         junit = run.junit
         if run.code is None:
@@ -1012,7 +1032,8 @@ class Runner:
     def play(self, mutant: Mutant) -> tuple[Verdict, Run | None]:
         """Step 6 and 7 for one mutant: its old text must occur as declared, then it is applied,
         the named tests run, and the file is put back from the snapshot and checked."""
-        self.restore()
+        if changed := self.settle():
+            return Verdict(UNUSABLE, f"unusable: the copy changed: {changed}"), None
         path = self.copy / mutant.file
         text = path.read_bytes().decode("utf-8")
         found = text.count(mutant.old)
@@ -1025,6 +1046,7 @@ class Runner:
         try:
             run = self.execute(mutant.id, self.defs.tests)
         finally:
+            path.unlink(missing_ok=True)
             shutil.copy2(self.pristine / mutant.file, path)
             if digest(path) != self.manifest[mutant.file]:
                 raise RuntimeError(

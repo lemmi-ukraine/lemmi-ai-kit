@@ -24,8 +24,8 @@ every line but `error:`.
 restored: <relative path>                       one line per file put back from the pristine snapshot, at start or before
                                                 a pytest run, the baseline included
 removed: <relative path>                        one line per file a run left in the copy that no manifest lists, removed
-                                                before the next pytest run (the copy's top-level `.venv` and what the
-                                                test interpreter's own set-up made are kept, a reused work folder too)
+                                                before the next pytest run (what the test interpreter's own set-up
+                                                made, its `.venv` too, is kept, a reused work folder too)
 provenance: <module> imported from <path>       printed when probe_module is set; on a path outside the copy the
                                                 line ends ", outside the copy" and no run follows
 run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>      one per pytest run; label is baseline, the plant id or a mutant id
@@ -40,7 +40,8 @@ mutant <id>: killed, not for its reason (failed: <node id>[, ...])
 mutant <id>: unusable: <reason>                 reasons as the spec words them: collection error | errors, not failures |
                                                 old text found <found> times, expected <declared> | timed out after <limit> s |
                                                 run stopped early (<n> of <m> tests) |
-                                                only tests failed that were not green in the baseline: <node id>[, ...]
+                                                only tests failed that were not green in the baseline: <node id>[, ...] |
+                                                the copy changed: <path>[, ...]
 new tests no mutant failed: <node id>[, ...]    only when new_tests is set and some new test failed under no non-plant mutant
 summary: <k> killed, <s> survived, <u> unusable, exit <code>
 error: <message>                                one line on stderr for a refused definitions file, a refused --work, a
@@ -1933,3 +1934,109 @@ def test_help_writes_no_json_file_and_leaves_none_of_an_earlier_run(
     report = run_runner(fx, "--help", "--json", str(saved))
     assert report.returncode == 0, report.stdout + report.stderr
     assert not saved.exists(), saved.read_text(encoding="utf-8")
+
+
+@dataclass(frozen=True)
+class Leftover:
+    """What a named test finds in the copy, and how it then leaves it changed for the next run."""
+
+    finds: str
+    expected: str
+    leaves: str
+    named: str = ""
+    """The path the runner names when it cannot put the copy back."""
+
+
+LEFTOVERS = {
+    "a-file-the-set-up-made": Leftover(
+        "Path('generated.txt').read_text()",
+        "'made by uv\\n'",
+        "Path('generated.txt').write_text('changed')",
+        named="generated.txt",
+    ),
+    "a-new-ignored-file": Leftover(
+        "Path('cache.txt').exists()", "False", "Path('cache.txt').write_text('x')"
+    ),
+    "a-new-file-in-the-environment": Leftover(
+        "Path('.venv/new/cache.txt').exists()",
+        "False",
+        "Path('.venv/new').mkdir(); Path('.venv/new/cache.txt').write_text('x')",
+    ),
+    "a-files-mode": Leftover(
+        "os.access('data.txt', os.X_OK)",
+        "False",
+        "Path('data.txt').chmod(0o755)",
+        named="data.txt",
+    ),
+    "a-file-replaced-by-a-link": Leftover(
+        "Path('data.txt').is_symlink()",
+        "False",
+        "Path('data.txt').unlink(); Path('data.txt').symlink_to('same.txt')",
+        named="data.txt",
+    ),
+    "a-folder-replaced-by-a-link": Leftover(
+        "Path('data').is_symlink()",
+        "False",
+        "Path('data').rename('moved'); Path('data').symlink_to('moved')",
+    ),
+    "the-mutated-file-replaced-by-a-link-out-of-the-copy": Leftover(
+        "Path('mod.py').is_symlink()",
+        "False",
+        "Path('mod.py').unlink(); Path('mod.py').symlink_to('../../outside.txt')",
+    ),
+}
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("name", LEFTOVERS)
+def test_no_run_starts_from_what_an_earlier_run_left_whatever_made_the_file(
+    tmp_path: Path, name: str
+) -> None:
+    # M1 and M2 change nothing, so a "killed" is the named test failing on its own leftover; two,
+    # because a leftover that is half put back spoils only every second run.
+    left = LEFTOVERS[name]
+    leaving = (
+        "\n\ndef test_leaves():\n"
+        f"    found = {left.finds}\n"
+        f"    {left.leaves}\n"
+        f"    assert found == {left.expected}\n"
+        "    assert add(1, 2) == 3\n"
+    )
+    fx = build(
+        tmp_path,
+        [
+            plant(),
+            mutant("M1", ADD_BODY, "return b + a"),
+            mutant("M2", ADD_BODY, "return a + b + 0"),
+        ],
+        tests=["test_mod.py"],
+        files={
+            **DEFAULT_FILES,
+            "uv.lock": "version = 1\n",
+            ".gitignore": "cache.txt\n.venv/\n",
+            "data.txt": "same\n",
+            "same.txt": "same\n",
+            "data/held.txt": "held\n",
+            "test_mod.py": "import os\nfrom pathlib import Path\n"
+            + TEST_SOURCE
+            + leaving,
+        },
+    )
+    subprocess.run(["git", "init", "-q", str(fx.project)], check=True)
+    before = snapshot(fx.project)
+    outside = tmp_path / "outside.txt"
+    outside.write_text("outside\n", encoding="utf-8")
+    stand_in = stand_in_uv(tmp_path, "inside")
+    report = run_runner(fx, python=False, env=stand_in.env)
+    assert line_with(report, "baseline:") == "baseline: green (3 tests)"
+    assert snapshot(fx.project) == before
+    assert outside.read_text(encoding="utf-8") == "outside\n"
+    if not left.named:
+        verdicts = [verdict_of(report, label) for label in ("M1", "M2")]
+        assert verdicts == ["survived", "survived"], report.stdout
+        assert report.returncode == 1, report.stdout + report.stderr
+    else:
+        changed = f"unusable: the copy changed: {left.named}"
+        assert verdict_of(report, "P", "plant") == changed
+        assert report.returncode == 2, report.stdout + report.stderr
+        assert not [line for line in report.out_lines if line.startswith("mutant ")]
