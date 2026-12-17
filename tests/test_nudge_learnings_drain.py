@@ -1,14 +1,18 @@
-"""The nudge prints a line per arm that is due, the learnings store's and the retrospective's, and
-otherwise nothing.
+"""The nudge prints a line per arm that is due, the learnings store's, the retrospective's and the
+installed kit's, and otherwise nothing.
 
 `plugins/core/hooks/nudge_learnings_drain.py` runs when a session opens. It is off until a project
-holds `.ai/drain-nudge-hook.json` with `{"enabled": true}`. Switched on, it has two arms. The drain
+holds `.ai/drain-nudge-hook.json` with `{"enabled": true}`. Switched on, it has three arms. The drain
 arm counts the entries of the store, the legacy buffer `.ai/learnings.md` and the files
 `.ai/learnings/*.md` together, dates the last drain from `.ai/ai-changelog.md`, and prints one line
 when the store holds more than 25 entries, or holds any and the last drain is 7 or more days old. A
 part of the store it cannot read gives one line that says the store was not counted. The
 retrospective arm dates the newest report in `.ai/retrospectives/` by the date its
 `YYYY-MM-DD-retrospective.md` name holds, and prints one line when that is 14 days or more ago, or there is none.
+The update arm runs only from an installed copy: it compares the Core build that runs with the one
+the marketplace's last fetch brought, and prints one line to the person when they differ, or when
+that fetch is 14 or more days old. These tests build Claude Code's plugins folder in a temporary
+directory and run a copy of the hook from it.
 
 The hook is registered for every adopter of Core, so what these tests pin is mostly silence: no
 switch file, a switch that says false, input it cannot read, no store at all, a changelog that
@@ -19,7 +23,7 @@ that does not ask for it.
 
 Two instruments agree wherever the hook reuses a measure the kit already has: the entry count
 against what `lint learnings --list-entries` prints, and the last drain against the lint's own
-changelog parser. The three numbers the hook acts on are read from the skills and the README that
+changelog parser. The four numbers the hook acts on are read from the skills and the README that
 state them, and the readers that read them are fired at planted copies that state other numbers.
 """
 
@@ -277,9 +281,10 @@ _NOT_ROOT = pytest.mark.skipif(
 
 
 def _run_as_script(
-    stdin: bytes, project: Path | None
+    stdin: bytes, project: Path | None, script: Path = _HOOK
 ) -> "subprocess.CompletedProcess[bytes]":
-    """The real contract, as the harness runs it: a process that reads stdin and prints JSON."""
+    """The real contract, as the harness runs it: a process that reads stdin and prints JSON.
+    `script` is the hook's file, or a copy of it in an installed layout."""
     env = {
         key: value for key, value in os.environ.items() if key != "CLAUDE_PROJECT_DIR"
     }
@@ -287,7 +292,7 @@ def _run_as_script(
     if project is not None:
         env["CLAUDE_PROJECT_DIR"] = str(project)
     return subprocess.run(
-        [sys.executable, "-B", str(_HOOK)],
+        [sys.executable, "-B", str(script)],
         input=stdin,
         capture_output=True,
         env=env,
@@ -1227,6 +1232,7 @@ def _readme_thresholds(readme: str) -> dict[str, list[int]]:
         "entries": _stated(section, r"more than (\d+) entries", where),
         "days": _stated(section, r"(\d+) or more days old", where),
         "report days": _stated(section, r"(\d+) days old or more", where),
+        "update days": _stated(section, r"last fetched (\d+) or more days ago", where),
     }
 
 
@@ -1254,6 +1260,7 @@ def test_the_thresholds_equal_the_numbers_the_skills_and_the_readme_state() -> N
         "entries": [cast(int, hook.PRESSURE_ABOVE)],
         "days": [cast(int, hook.DUE_AFTER_DAYS)],
         "report days": [cast(int, hook.RETROSPECTIVE_AFTER_DAYS)],
+        "update days": [cast(int, hook.UPDATE_CHECK_AFTER_DAYS)],
     }
     assert window == [cast(int, hook.RETROSPECTIVE_AFTER_DAYS)]
     # The surface, in numbers: the days are stated in both skills, the entry count at least once.
@@ -1278,7 +1285,7 @@ _PLANTED_README = """\
 
 It prints when the buffer holds more than 30 entries, or holds any and the last drain
 is 14 or more days old. The retrospective arm prints when the newest report is 21 days old
-or more.
+or more. The update arm prints when the marketplace was last fetched 30 or more days ago.
 
 ### Registration
 """
@@ -1300,6 +1307,7 @@ def test_the_threshold_reader_sees_a_planted_copy_that_states_other_numbers() ->
         "entries": [30],
         "days": [14],
         "report days": [21],
+        "update days": [30],
     }
     assert _retrospective_window(_PLANTED_SKILL) == [30]
     # A hook still holding 25 and 7 would disagree with this copy: the guard has something to flag.
@@ -1457,7 +1465,7 @@ _COPIED_FROM_THE_LINT = (
     "FIELD_RE",
     "DRAINED_COUNT_RE",
 )
-_THE_HOOKS_OWN = ("ENTRY_RE", "REPORT_DAY_RE")
+_THE_HOOKS_OWN = ("ENTRY_RE", "REPORT_DAY_RE", "BUILD_RE")
 
 
 def _drifted(hook: object, lint: object, names: tuple[str, ...]) -> list[str]:
@@ -1688,3 +1696,377 @@ def test_the_exit_scan_flags_planted_exits_and_spares_near_misses() -> None:
 
     assert len(_exit_requests(planted)) == 5
     assert _exit_requests(near_miss) == []
+
+
+# ----------------------------------------------------------------------- the update arm (installed kit)
+
+_OLD = "1.4.0+codex.20260301101500"
+_NEW = "1.4.0+codex.20260320101500"
+_UPDATE = (
+    "claude plugin update lemmi-ai-kit-core@lemmi --scope user, then /reload-plugins"
+)
+_CHECK = "claude plugin marketplace update lemmi"
+
+
+def _plugins_root(
+    base: Path,
+    *,
+    loaded: str = _OLD,
+    fetched: str | None = _OLD,
+    checked_days: int = 0,
+    today: date = _TODAY,
+    rows: list[dict[str, Any]] | None = None,
+    **record: Any,
+) -> Path:
+    """A plugins root as the host lays it out, with this hook in the installed copy. Returns the
+    installed hook. `record` overrides keys of the marketplace's record; None removes one. `rows`
+    are Core's install rows, one at user scope when not given; a row names the running copy unless
+    it says otherwise."""
+    root = base / "plugins"
+    version = root / "cache" / "lemmi" / "lemmi-ai-kit-core" / loaded.replace("+", "-")
+    clone = root / "marketplaces" / "lemmi" / "plugins" / "core"
+    for folder, build in ((version, loaded), (clone, fetched)):
+        (folder / ".claude-plugin").mkdir(parents=True)
+        if build is not None:
+            (folder / ".claude-plugin" / "plugin.json").write_text(
+                json.dumps({"name": "lemmi-ai-kit-core", "version": build}),
+                encoding="utf-8",
+            )
+    entry: dict[str, Any] = {
+        "source": {"source": "github", "repo": "lemmi-ukraine/lemmi-ai-kit"},
+        "installLocation": str(root / "marketplaces" / "lemmi"),
+        "lastUpdated": f"{_ago(checked_days, today)}T12:00:00.000Z",
+    } | record
+    entry = {key: value for key, value in entry.items() if value is not None}
+    (root / "known_marketplaces.json").write_text(
+        json.dumps({"lemmi": entry}), encoding="utf-8"
+    )
+    installs = [
+        {"installPath": str(version)} | row for row in rows or [{"scope": "user"}]
+    ]
+    (root / "installed_plugins.json").write_text(
+        json.dumps({"version": 2, "plugins": {"lemmi-ai-kit-core@lemmi": installs}}),
+        encoding="utf-8",
+    )
+    hook = version / "hooks" / _HOOK.name
+    hook.parent.mkdir()
+    hook.write_bytes(_HOOK.read_bytes())
+    return hook
+
+
+def _update_reply(
+    hook: Path,
+    project: Path,
+    *,
+    environ: dict[str, str] | None = None,
+    today: date = _TODAY,
+) -> dict[str, Any]:
+    """The reply of the installed copy at `hook`, {} for silence."""
+    spec = importlib.util.spec_from_file_location("installed_nudge", hook)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    env = {"CLAUDE_PROJECT_DIR": str(project)} | (environ or {})
+    out = cast(str, module.decide(_payload(project), env, today=today))
+    return _reply(out) if out else {}
+
+
+def _quiet(root: Path) -> Path:
+    """A project with the switch on whose other two arms are not due."""
+    return _project(root / "project", entries=1, ledger=_drained(1))
+
+
+@pytest.mark.parametrize(
+    "fetched", [_NEW, "0.2.0+codex.20260320101500"], ids=["a later build", "the undo"]
+)
+def test_a_fetched_build_that_is_not_loaded_is_a_waiting_update(
+    fetched: str, tmp_path: Path
+) -> None:
+    reply = _update_reply(_plugins_root(tmp_path, fetched=fetched), _quiet(tmp_path))
+
+    assert set(reply) == {"systemMessage"}
+    line = reply["systemMessage"]
+    assert _OLD in line and fetched in line and _UPDATE in line and "\n" not in line
+    assert _CHECK not in line
+
+
+@pytest.mark.parametrize(
+    ("days", "speaks"), [(13, False), (14, True), (28, True), (-3, False)]
+)
+def test_a_marketplace_not_fetched_for_14_days_speaks_once_per_start(
+    days: int, speaks: bool, tmp_path: Path
+) -> None:
+    reply = _update_reply(_plugins_root(tmp_path, checked_days=days), _quiet(tmp_path))
+
+    assert bool(reply) is speaks
+    if speaks:
+        line = reply["systemMessage"]
+        assert f"{days} days" in line and line.index(_CHECK) < line.index(_UPDATE)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"source": {"source": "github", "repo": "o/r", "ref": "1.4.0"}},
+        {"autoUpdate": True},
+    ],
+    ids=["pinned", "auto-update on"],
+)
+def test_a_pin_or_auto_update_silences_the_age_and_not_a_waiting_update(
+    record: dict[str, Any], tmp_path: Path
+) -> None:
+    aged = _plugins_root(tmp_path / "a", checked_days=60, **record)
+    waiting = _plugins_root(tmp_path / "w", fetched=_NEW, **record)
+
+    assert _update_reply(aged, _quiet(tmp_path)) == {}
+    assert _UPDATE in _update_reply(waiting, _quiet(tmp_path))["systemMessage"]
+
+
+def test_a_read_only_seed_is_silent_and_the_same_folder_unnamed_is_not(
+    tmp_path: Path,
+) -> None:
+    hook = _plugins_root(tmp_path, fetched=_NEW)
+    seeds = os.pathsep.join([str(tmp_path / "other"), str(tmp_path / "plugins")])
+    project = _quiet(tmp_path)
+
+    assert (
+        _update_reply(hook, project, environ={"CLAUDE_CODE_PLUGIN_SEED_DIR": seeds})
+        == {}
+    )
+    assert _update_reply(hook, project) != {}
+
+
+def _break(hook: Path, how: str) -> Path:
+    root = hook.parents[5]
+    clone = (
+        root
+        / "marketplaces"
+        / "lemmi"
+        / "plugins"
+        / "core"
+        / ".claude-plugin"
+        / "plugin.json"
+    )
+    own = hook.parents[1] / ".claude-plugin" / "plugin.json"
+    record = root / "known_marketplaces.json"
+    installs = root / "installed_plugins.json"
+
+    def install(**row: str) -> None:
+        installs.write_text(
+            json.dumps(
+                {
+                    "plugins": {
+                        "lemmi-ai-kit-core@lemmi": [
+                            {"installPath": str(hook.parents[1])} | row
+                        ]
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    if how == "a plugin loaded in place":
+        place = (
+            clone.parents[1] / "hooks" / hook.name
+        )  # the marketplace's own copy of Core
+        place.parent.mkdir()
+        place.write_bytes(hook.read_bytes())
+        return place
+    {
+        "no clone": lambda: clone.unlink(),
+        "a clone's manifest that is not JSON": lambda: clone.write_text(
+            "{", encoding="utf-8"
+        ),
+        "an unknown fetched build": lambda: clone.write_text(
+            '{"version": "0.0.0+unknown"}', encoding="utf-8"
+        ),
+        "a bare fetched release": lambda: clone.write_text(
+            '{"version": "1.4.0"}', encoding="utf-8"
+        ),
+        "no own manifest": lambda: own.unlink(),
+        "an own version that is a number": lambda: own.write_text(
+            '{"version": 1}', encoding="utf-8"
+        ),
+        "no record file": lambda: record.unlink(),
+        "a record file that is a list": lambda: record.write_text(
+            "[]", encoding="utf-8"
+        ),
+        "another marketplace only": lambda: record.write_text(
+            '{"x": {}}', encoding="utf-8"
+        ),
+        "no fetch time": lambda: record.write_text(
+            '{"lemmi": {"source": {}}}', encoding="utf-8"
+        ),
+        "no install record": lambda: installs.unlink(),
+        "an install row of another project only": lambda: install(
+            scope="project", projectPath=str(root)
+        ),
+        "an update that is installed and not loaded": lambda: install(
+            scope="user", installPath=str(root)
+        ),
+        "an install row of an unknown scope": lambda: install(scope="session"),
+        "a fetch time that is no time": lambda: record.write_text(
+            '{"lemmi": {"source": {}, "lastUpdated": "soon"}}', encoding="utf-8"
+        ),
+    }[how]()
+    return hook
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        "a plugin loaded in place",
+        "no clone",
+        "a clone's manifest that is not JSON",
+        "an unknown fetched build",
+        "a bare fetched release",
+        "no own manifest",
+        "an own version that is a number",
+        "no record file",
+        "a record file that is a list",
+        "another marketplace only",
+        "no fetch time",
+        "a fetch time that is no time",
+        "no install record",
+        "an install row of another project only",
+        "an update that is installed and not loaded",
+        "an install row of an unknown scope",
+    ],
+)
+@pytest.mark.parametrize("line", ["not checked", "waiting"])
+def test_what_cannot_be_measured_is_not_reported_and_costs_no_other_arm(
+    how: str, line: str, tmp_path: Path
+) -> None:
+    """Either line needs all four files: one that cannot be read silences both."""
+    hook = (
+        _plugins_root(tmp_path, checked_days=60)
+        if line == "not checked"
+        else _plugins_root(tmp_path, fetched=_NEW)
+    )
+    due = _project(tmp_path / "project", ledger=_drained(30))
+    assert "systemMessage" in _update_reply(hook, due)  # the control: this root speaks
+
+    reply = _update_reply(_break(hook, how), due)
+
+    assert set(reply) == {"hookSpecificOutput"}
+    assert reply["hookSpecificOutput"]["additionalContext"] == _expected(100, 30)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="the platform has no named pipes")
+def test_a_record_that_never_ends_costs_the_arm_and_not_the_start(
+    tmp_path: Path,
+) -> None:
+    today = date.today()
+    hook = _plugins_root(tmp_path, checked_days=60, today=today)
+    record = hook.parents[5] / "known_marketplaces.json"
+    record.unlink()
+    os.mkfifo(record)
+    project = _project(
+        tmp_path / "project", ledger=_drained(30, today=today), today=today
+    )
+
+    # The run has a timeout of its own: a hook that waits on the pipe fails the case.
+    done = _run_as_script(_payload(project), project, hook)
+
+    assert set(_reply(done.stdout.decode("ascii"))) == {"hookSpecificOutput"}
+
+
+@pytest.mark.parametrize(
+    ("rows", "scope"),
+    [
+        (["user", "project here"], "user"),
+        (["project here", "user"], "project"),
+        (["project here", "local here"], "project"),
+        (["local here", "project here"], "local"),
+        (["project elsewhere", "user"], "user"),
+        (["user on another build", "project here"], "project"),
+        (["managed"], "managed"),
+    ],
+)
+def test_both_lines_name_the_scope_of_the_copy_that_runs(
+    rows: list[str], scope: str, tmp_path: Path
+) -> None:
+    """The host loads the first row that fits; `plugin update` without a scope may take another."""
+    project = _quiet(tmp_path)
+    where = {
+        "here": {"projectPath": str(project)},
+        "elsewhere": {"projectPath": str(tmp_path / "x")},
+        "on another build": {"installPath": str(tmp_path / "y")},
+        "": {},
+    }
+    installs = [
+        {"scope": row.split()[0]} | where[row.partition(" ")[2]] for row in rows
+    ]
+    waiting = _plugins_root(tmp_path / "w", fetched=_NEW, rows=installs)
+    aged = _plugins_root(tmp_path / "a", checked_days=60, rows=installs)
+
+    for hook in (waiting, aged):
+        assert (
+            f"lemmi-ai-kit-core@lemmi --scope {scope}, then"
+            in _update_reply(hook, project)["systemMessage"]
+        )
+
+
+def test_the_update_arm_is_silent_until_the_project_switches_the_nudge_on(
+    tmp_path: Path,
+) -> None:
+    hook = _plugins_root(tmp_path, fetched=_NEW)
+    off = _project(tmp_path / "off", switch=None)
+
+    assert _update_reply(hook, off) == {}
+
+
+def test_an_installed_copy_as_a_script_tells_the_person_and_the_session_apart(
+    tmp_path: Path,
+) -> None:
+    today = date.today()
+    hook = _plugins_root(tmp_path, fetched=_NEW)
+    project = _project(
+        tmp_path / "project", ledger=_drained(30, today=today), today=today
+    )
+
+    done = _run_as_script(_payload(project), project, hook)
+
+    assert (done.returncode, done.stderr) == (0, b"")
+    reply = _reply(done.stdout.decode("ascii"))
+    assert set(reply) == {"hookSpecificOutput", "systemMessage"}
+    assert _UPDATE in reply["systemMessage"]
+    assert "plugin" not in reply["hookSpecificOutput"]["additionalContext"]
+    assert "intake at 100 entries" in reply["hookSpecificOutput"]["additionalContext"]
+
+
+def test_the_arm_can_read_what_this_repository_ships() -> None:
+    """Core's build has the one form the arm compares, and the catalog serves Core from the folder
+    of the clone the arm reads: either one moving would silence the arm for good."""
+    build = cast(Callable[..., str], _hook()._build)
+    catalog = json.loads(
+        (_REPO_ROOT / ".claude-plugin" / "marketplace.json").read_text(encoding="utf-8")
+    )
+    sources = {plugin["name"]: plugin["source"] for plugin in catalog["plugins"]}
+
+    assert build(str(_README.parent)).count("+codex.") == 1
+    assert (_REPO_ROOT / sources["lemmi-ai-kit-core"]).resolve() == _README.parent
+
+
+def test_the_lines_the_readme_and_the_docstring_quote_are_the_lines_the_update_arm_prints(
+    tmp_path: Path,
+) -> None:
+    """Both lines are read back from what the installed copy prints, with the placeholders each
+    copy uses: A, B, S and D in the README, {A}, {B}, {S} and {D} in the docstring."""
+    waiting = _update_reply(
+        _plugins_root(tmp_path / "w", fetched=_NEW), _quiet(tmp_path)
+    )["systemMessage"]
+    aged = _update_reply(
+        _plugins_root(tmp_path / "a", checked_days=888), _quiet(tmp_path)
+    )["systemMessage"]
+    docstring = _hook().__doc__
+    assert docstring is not None, "the hook has no docstring"
+
+    for text, mark in ((_read(_README), "{}"), (docstring, "{{{}}}")):
+        a, b, s, d = (mark.format(name) for name in "ABSD")
+        scope = f"--scope {s}"
+        waiting_form = waiting.replace(_OLD, a).replace(_NEW, b)
+        aged_form = aged.replace("888", d)
+        assert _quotes(text, waiting_form.replace("--scope user", scope)), mark
+        assert _quotes(text, aged_form.replace("--scope user", scope)), mark
+        assert not _quotes(text, aged)  # the control: a number is not the form

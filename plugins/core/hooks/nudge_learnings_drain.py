@@ -1,8 +1,9 @@
-"""SessionStart nudge: say once, when a session opens, that the learnings store is due for a drain or
-that no retrospective has run for a while.
+"""SessionStart nudge: say once, when a session opens, that the learnings store is due for a drain,
+that no retrospective has run for a while, or that the installed kit has an update waiting or was not
+checked for updates lately.
 
-It is OFF until a project turns it on. When it is on it prints at most one line per arm into the
-session, and it has two arms. The drain arm prints
+It is OFF until a project turns it on. When it is on it prints at most one line per arm, and it has
+three arms. The drain arm prints into the session
 
   intake at {N} entries, last drain {D} days ago -> run /lemmi-ai-kit-core:learning-consolidator
 
@@ -16,9 +17,21 @@ The retrospective arm prints one of
   no retrospective in {D} days -> run /lemmi-ai-kit-core:session-retrospective
   no retrospective recorded -> run /lemmi-ai-kit-core:session-retrospective
 
-the first when the newest report is 14 days old or more, the second when there is none. An arm that
-is not due prints nothing. Both due is one reply holding both lines, the drain line first. Neither
-due prints nothing at all.
+the first when the newest report is 14 days old or more, the second when there is none. The update
+arm prints to the person, not into the session, one of
+
+  kit update waiting: Core {A} is loaded, {B} is fetched -> run claude plugin update
+      lemmi-ai-kit-core@lemmi --scope {S}, then /reload-plugins or restart Claude Code
+
+  kit not checked for updates in {D} days -> run claude plugin marketplace update lemmi, then
+      claude plugin update lemmi-ai-kit-core@lemmi --scope {S}, then /reload-plugins or restart
+      Claude Code
+
+the first when the marketplace's copy of Core is another build than the one that runs ({A} runs,
+{B} was fetched), the second when the two are the same and the marketplace was last fetched 14 or
+more days ago. {S} is the scope of the install that runs. An arm that is not due prints nothing. The
+drain and retrospective lines, when both are due, are one `additionalContext`, the drain line first;
+the update line is the `systemMessage` of the same JSON object. No arm due prints nothing at all.
 
 Why. The buffer-pressure check in `task-learnings` and the cadence guard in `learning-consolidator`
 say the same thing, but only when those skills run, so a session that ends without either never shows
@@ -71,29 +84,54 @@ empty or without such a name means no retrospective is recorded. A folder
 that cannot be listed (the path is a file, for example) is a failure of this arm alone: it prints
 nothing, the drain arm is not affected, and the exit code stays 0.
 
-THE THREE NUMBERS, 25 and 7 for the drain arm and 14 for the retrospective arm. The first two are the
-ones `task-learnings` (the buffer-pressure check) and `learning-consolidator` (the cadence guard)
-state, and 14 is the default window of `session-retrospective`. A hook is one file that imports only
-the standard library, so this file holds its own copy, and a test reads the three skills and the
-README and fails when any of them disagrees: change a number in all of them together.
+The update arm speaks only from an installed copy, whose path is
+`<plugins root>/cache/<marketplace>/<plugin>/<version>/hooks/<script>`: the plugins root and both
+names come from the script's own path, so it needs no environment variable. It reads four files and
+nothing else: the running copy's `.claude-plugin/plugin.json`; the marketplace clone's
+`marketplaces/<marketplace>/plugins/core/.claude-plugin/plugin.json`; `known_marketplaces.json`, for
+the marketplace's `source`, `lastUpdated` and `autoUpdate`; and `installed_plugins.json`, for the
+scope alone, of the first row under `<plugin>@<marketplace>` that is for every project or for this
+one and names the running copy, the row Claude Code loads. A build counts only in the form
+`<release>+codex.<14 digits>` and a scope only as `user`, `project`, `local` or `managed`, so no other
+text of these files reaches the screen. Two builds are compared for difference, never for order: a
+fetched build below the running one, an undo, waits too. The second line is not printed for a
+marketplace pinned to a `ref` or whose record says `autoUpdate: true`. Neither line is printed for a
+copy with no install row of its own (loaded from a checkout or from the clone, or updated already
+and waiting to be loaded), for a plugins root that `CLAUDE_CODE_PLUGIN_SEED_DIR` names (read-only),
+or when any of the four files is missing, cannot be read, has another shape or is no regular file (a
+pipe would hold the session start until the hook's timeout). That is a failure of this arm alone, and
+its silence does not mean "up to date".
+
+THE FOUR NUMBERS, 25 and 7 for the drain arm, 14 for the retrospective arm and 14 for the update arm.
+The first two are the ones `task-learnings` (the buffer-pressure check) and `learning-consolidator`
+(the cadence guard) state, the first 14 is the default window of `session-retrospective`, and the
+update arm takes the same window as a starting value, uncalibrated. A hook is one file that imports
+only the standard library, so this file holds its own copy, and a test reads the three skills and
+the README and fails when any of them disagrees: change a number in all of them together.
 
 WHAT IT DELIBERATELY DOES NOT DO. It reads no stash, branch or backup, and a project cannot move any
-of the three numbers. It runs nothing: a line only names the command. The registration covers the
+of the four numbers. It runs nothing: a line only names the command. The update arm opens no
+connection and keeps no state: it knows what the last fetch brought, not what the marketplace holds
+now, and it names Core alone, because it reads no other pack's build. It prints no changelog. The registration covers the
 `startup`, `resume` and `clear` sources of a session start and leaves out `compact`, because a
 compaction continues the conversation that already saw the line (reasoned, not tried).
 
 NOT ESTABLISHED. The hooks reference says that a SessionStart hook's plain stdout and its
 `additionalContext` are added to Claude's context. In the part read, it does not say whether the
-operator sees them, so whether the line reaches the operator depends on Claude relaying it, and that
-was not tried live. It does not say whether a SessionStart `systemMessage` is shown to the user,
-which the warning above relies on. It does say that Claude's first response waits for SessionStart
-hooks, so every session start pays one launcher start whether or not the switch is on.
+operator sees them, so whether the drain and retrospective lines reach the operator depends on Claude
+relaying them. It calls `systemMessage`, which carries the update line and the warning above, a
+"Warning message shown to the user": in one live session of Claude Code 2.1.341 (2026-12-16) the
+screen showed it as `SessionStart:startup says: ...`, and no request to the model held it. Not tried:
+the VS Code panel and Codex. The reference does say that Claude's first response waits for
+SessionStart hooks, so every session start pays one launcher start whether or not the switch is on.
 
 Contract: reads the SessionStart payload on stdin and prints either one JSON object (the nudge, or the
-warning about the switch file) or nothing. It exits 0 in every case. A payload it cannot use, or a
+warning about the switch file) or nothing. The nudge holds the session's lines in `additionalContext`
+and the person's line in `systemMessage`. It exits 0 in every case. A payload it cannot use, or a
 bug in the scan, is silence: a hook that crashes must not get in the way of a session. A store it
 cannot read is the not-counted line, never silence and never a count. A failure in the retrospective
-arm costs that arm alone, and the drain arm's line is still printed.
+arm costs that arm alone, and the drain arm's line is still printed; so does a failure in the
+update arm, which leaves both other lines as they are.
 """
 
 import json
@@ -101,7 +139,7 @@ import os
 import re
 import sys
 from collections.abc import Iterator, Mapping
-from datetime import date
+from datetime import date, datetime
 from typing import Any, cast
 
 CONFIG_PARTS = (".ai", "drain-nudge-hook.json")
@@ -120,6 +158,7 @@ RETROSPECTIVES_PARTS = (".ai", "retrospectives")
 PRESSURE_ABOVE = 25  # the buffer holds MORE than this many entries
 DUE_AFTER_DAYS = 7  # the last drain is at least this many days old
 RETROSPECTIVE_AFTER_DAYS = 14  # the newest report is at least this many days old
+UPDATE_CHECK_AFTER_DAYS = 14  # the last fetch is at least this many days old
 
 ROUTE = "run /lemmi-ai-kit-core:learning-consolidator"
 RETROSPECTIVE_ROUTE = "run /lemmi-ai-kit-core:session-retrospective"
@@ -370,6 +409,86 @@ def newest_report(project_dir: str) -> date | None:
     )
 
 
+# -------------------------------------------------------------------------------- the kit's build
+
+# A build as the kit writes it. Any other string cannot be compared, so it is never reported.
+BUILD_RE = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+\+codex\.[0-9]{14}")
+MANIFEST_PARTS = (".claude-plugin", "plugin.json")
+SCOPES = ("user", "project", "local", "managed")
+
+
+def _json_object(*parts: str) -> dict[str, Any]:
+    path = os.path.join(*parts)
+    if not os.path.isfile(path):  # a pipe or a device would never end
+        raise ValueError("not a regular file")
+    with open(path, "rb") as handle:
+        data = json.loads(handle.read().decode("utf-8-sig"))
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    return cast(dict[str, Any], data)
+
+
+def _build(*parts: str) -> str:
+    version = _json_object(*parts, *MANIFEST_PARTS).get("version")
+    if not isinstance(version, str) or BUILD_RE.fullmatch(version) is None:
+        raise ValueError("no build that can be compared")
+    return version
+
+
+def _same_path(one: str, other: str) -> bool:
+    return os.path.normcase(os.path.realpath(one)) == os.path.normcase(
+        os.path.realpath(other)
+    )
+
+
+def _loaded_scope(root: str, plugin_id: str, copy: str, project: str) -> str:
+    """The scope of the install that is running: the first row for this project, or for every project,
+    that names the running copy. The host loads the first such row, while `plugin update` without
+    `--scope` may update another one. Raises when there is none."""
+    for row in _json_object(root, "installed_plugins.json")["plugins"][plugin_id]:
+        here = row.get("projectPath") is None or _same_path(row["projectPath"], project)
+        if here and row["scope"] in SCOPES and _same_path(row["installPath"], copy):
+            return row["scope"]
+    raise ValueError("no row for the running copy")
+
+
+def update_line(
+    script: str, project: str, environ: Mapping[str, str], today: date
+) -> str | None:
+    """The one line on the installed kit, or None: nothing waits, or nothing can be said. Raises when
+    a file it needs cannot be read, which its caller turns into silence."""
+    folders = os.path.abspath(script).split(os.sep)
+    # An installed copy is <plugins root>/cache/<marketplace>/<plugin>/<version>/hooks/<script>. Any
+    # other place has no install row below, so nothing is said there.
+    marketplace, plugin = folders[-5], folders[-4]
+    root = os.sep.join(folders[:-6])
+    seeds = environ.get("CLAUDE_CODE_PLUGIN_SEED_DIR", "").split(os.pathsep)
+    if root in [os.path.abspath(seed) for seed in seeds if seed]:
+        return None  # read-only: the person cannot update it
+    copy = os.sep.join(folders[:-2])
+    loaded = _build(copy)
+    fetched = _build(root, "marketplaces", marketplace, "plugins", "core")
+    scope = _loaded_scope(root, f"{plugin}@{marketplace}", copy, project)
+    # The fourth file is read before either line is chosen: a line is printed only when all four
+    # files read as Claude Code writes them, so a broken record silences a waiting update too.
+    record = _json_object(root, "known_marketplaces.json")[marketplace]
+    pinned_or_automatic = record.get("autoUpdate") is True or "ref" in record["source"]
+    checked = datetime.fromisoformat(record["lastUpdated"]).astimezone().date()
+    update = (
+        f"claude plugin update {plugin}@{marketplace} --scope {scope}, "
+        "then /reload-plugins or restart Claude Code"
+    )
+    if fetched != loaded:
+        return f"kit update waiting: Core {loaded} is loaded, {fetched} is fetched -> run {update}"
+    age = (today - checked).days
+    if pinned_or_automatic or age < UPDATE_CHECK_AFTER_DAYS:
+        return None
+    return (
+        f"kit not checked for updates in {age} days -> run claude plugin marketplace update "
+        f"{marketplace}, then {update}"
+    )
+
+
 # ----------------------------------------------------------------------------------- the reply
 
 
@@ -431,6 +550,14 @@ def _retrospective_arm(project: str, today: date) -> str | None:
         return None
 
 
+def _update_arm(project: str, environ: Mapping[str, str], today: date) -> str | None:
+    """The update arm's line. Any failure here is silence for this arm and for no other."""
+    try:
+        return update_line(__file__, project, environ, today)
+    except Exception:  # fail open: what cannot be measured is not reported
+        return None
+
+
 def decide(raw: bytes, environ: Mapping[str, str], today: date | None = None) -> str:
     """The text to print on stdout for one payload: the nudge (a line per arm that is due), a
     warning, or nothing at all."""
@@ -455,16 +582,16 @@ def decide(raw: bytes, environ: Mapping[str, str], today: date | None = None) ->
         for line in (_drain_arm(project, day), _retrospective_arm(project, day))
         if line is not None
     ]
-    if not lines:
-        return ""
-    return json.dumps(
-        {
-            "hookSpecificOutput": {
-                "hookEventName": "SessionStart",
-                "additionalContext": "\n".join(lines),
-            }
+    reply: dict[str, Any] = {}
+    if lines:
+        reply["hookSpecificOutput"] = {
+            "hookEventName": "SessionStart",
+            "additionalContext": "\n".join(lines),
         }
-    )
+    update = _update_arm(project, environ, day)
+    if update is not None:
+        reply["systemMessage"] = update  # the person runs it, so the person is told
+    return json.dumps(reply) if reply else ""
 
 
 def main() -> None:
