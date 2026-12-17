@@ -35,6 +35,46 @@ blocks.
 
 ---
 
+## 2026-12-17
+
+### RELEASE: `1.4.0`
+- **What:** the release tag `1.4.0` on the merge commit of the entry below, the first release whose number is also the
+  kit's version: the packs, the package and the tag all say `1.4.0`. It holds the entries between this one and
+  `RELEASE: 1.3.0`. The release owner tags that commit the same day, once CI's push run on it has passed at its first
+  attempt and no tag `1.4.0` exists yet ([the release standard](docs/working-on-the-kit.md#release-standard)); if the
+  merge lands on a later day, this entry moves under that day first.
+- **Why:** an adopter installs a release, and the installed packs said `0.2.0`, a number no release on GitHub carries.
+- **Files:** none beyond this entry; the release notes link this file and the commits since `1.3.0`.
+- **Affected workflows:** all, on the next plugin update.
+- **Adopter action:** none; a pinned install moves to it by changing the pin to `1.4.0`
+
+### INFRA-MODIFIED: The installed kit reports its own version, and the kit's number becomes its release number, `1.4.0`
+- **What:**
+  - The support CLI reads its version from Core's own Claude Code manifest, `plugins/core/.claude-plugin/plugin.json`,
+    in a checkout and in an installed copy alike. An installed Core printed `0.0.0+unknown`, because the CLI read package
+    metadata, then a `pyproject.toml` that no installed copy holds; it now prints the manifest's string,
+    `1.4.0+codex.<stamp>`, and the usage ledger's `session` records carry that string as their kit version. A copy
+    whose manifest it cannot read still says `0.0.0+unknown`, exits 0, and never stops on it.
+  - The number follows the release tag: `pyproject.toml`, the kit's own entry in `uv.lock` and both manifests of all five
+    packs move from `0.2.0` to `1.4.0`, the manifests with one new build stamp. The part before `+` is the release, the
+    stamp after it names the build.
+  - Orchestration and Skill Authoring still need Core `0.2.0` or newer: a dependency range names the oldest Core a pack
+    works with, so an adopter whose Core is older keeps a resolved dependency while the packs update one at a time. The
+    test that held the range to the current number now asks whether Core's version satisfies it.
+  - A new test fails when the release falls behind the newest release tag merged into the checked-out history, and
+    says it could not measure in a shallow clone or one without tags. The FAQ, the note on migrating from 0.1.0 and the
+    maintainers' guide no longer call `0.2.0` the current release; the guide's "Versioning and releasing" adds `uv.lock`
+    to the files a bump touches, when to raise a dependency range, and the way back from a bump.
+- **Why:** the newest release tag was `1.3.0`, the packs said `0.2.0`, and the installed kit said `0.0.0+unknown`, so
+  nobody could tell from a usage record or a report which build wrote it: main carried 30 different Core builds between
+  the tags `1.2.0` and `1.3.0`.
+- **Files:** `plugins/core/src/lemmi_ai_kit/__init__.py`, `pyproject.toml`, `uv.lock`, `.claude-plugin/plugin.json` and
+  `.codex-plugin/plugin.json` of the five packs, `tests/test_version_source.py` (new), `tests/test_plugin.py`,
+  `docs/faq.md`, `docs/migrating-from-0.1.0.md`, `docs/working-on-the-kit.md`, `CHANGELOG.md`
+- **Affected workflows:** every pack, at its next update; the support CLI's `--version` and its report headers; the usage
+  ledger's kit version
+- **Adopter action:** none: update as usual; every pack then shows an update to `1.4.0+codex.<stamp>`, also a pack whose content did not change, and usage records written before it keep the kit version `0.0.0+unknown`
+
 ## 2026-12-16
 
 ### INFRA-ADDED: `lint blocks` checks the kit's marked blocks in `AGENTS.md` and `CLAUDE.md`, and `kit-setup refresh` runs it first

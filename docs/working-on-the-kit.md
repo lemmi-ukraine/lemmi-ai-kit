@@ -653,9 +653,14 @@ There is no publish pipeline. The marketplaces serve this repository directly, s
 commit of `main` afterwards: [the release standard](#release-standard) says what that commit must
 meet and who decides.
 
-A release-version bump touches `pyproject.toml` and both manifests of every pack:
+The kit has one release number, and it follows the release tag: RS-2 of
+[the release standard](#release-standard) holds `pyproject.toml` to the tag, so the number moves
+in the pull request that carries the release's `RELEASE` entry, and between two releases only the
+build stamp moves. A release-version bump touches these files, all in one commit:
 
-- `pyproject.toml` — `project.version`, the base release the others are checked against
+- `pyproject.toml` — `project.version`, the release the others are checked against
+- `uv.lock` — `version` in the kit's own package entry (`name = "lemmi-ai-kit"`), the one line of
+  the lock that changes; `uv sync --dev --locked`, CI's first step, fails while it is left behind
 - `plugins/<pack>/.claude-plugin/plugin.json`
 - `plugins/<pack>/.codex-plugin/plugin.json`
 
@@ -663,14 +668,31 @@ A release-version bump touches `pyproject.toml` and both manifests of every pack
 `new-pack` fills from `pyproject.toml`, so writing a real version into it would
 break the template rather than release it. The two marketplace catalogs carry no
 version at all. A pack whose payload changed since its version was last set must carry a new SemVer
-build suffix in both host manifests, such as `0.2.0+codex.20260914134112`, before the
+build suffix in both host manifests, in the form `<release>+codex.<UTC time, 14 digits>`, before the
 change reaches `main`: Claude Code keeps an installed copy while the version string matches
 the one it recorded, so `claude plugin update` reports it already at the latest version.
-One UTC stamp serves every pack bumped together, and the package release remains `0.2.0`.
+One UTC stamp serves every pack bumped together, and a restamp leaves the release part as it is.
 `publish-check` blocks a pack whose payload changed since the commit that set its version
 in either host manifest, and it reads that from git history: in a shallow clone it exits 2,
-which is why CI checks out the full history. Tests require the manifest's base release to match
-`pyproject.toml` and the two host manifests to match each other exactly.
+which is why CI checks out the full history. Tests require the manifest's release part to match
+`pyproject.toml`, the two host manifests to match each other exactly, and the release not to fall
+behind the newest release tag in the checked-out history (`tests/test_version_source.py`, which
+cannot measure in a shallow clone or one without tags). The support CLI takes its version from
+Core's Claude Code manifest, `plugins/core/.claude-plugin/plugin.json`, the one file with the
+number that every installed copy holds, and reports `0.0.0+unknown` when it cannot read it.
+
+**A dependency range names the oldest Core a pack works with, never the current number.** A
+release bump leaves the ranges of Orchestration and Skill Authoring alone: a raised range leaves
+the dependency of an adopter whose Core is older unresolved until that adopter updates Core. Raise
+one only in the change that makes the pack need what a newer Core brings, to the first release
+that has it. `tests/test_plugin.py` checks that Core's own version satisfies each range.
+
+**The way back from a bump.** Before the release's tag exists, revert the bump's merge and give
+every pack's two manifests the old release with a new stamp (`<old release>+codex.<the time of the
+undo>`). Never put an old version string back: a copy already installed at that string would not
+update, and `publish-check` blocks it once anything else in the pack has changed. Once the tag is
+public the number only goes forward: put a release right with the next one, because a published
+version tag never moves (see [the release standard](#release-standard)).
 
 The native plugin manager handles installation, enabling, disabling, and updates
 one pack at a time. Research and Python stand alone; Orchestration and Skill
