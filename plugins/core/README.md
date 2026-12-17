@@ -183,8 +183,10 @@ none:
 `no retrospective in D days -> run /lemmi-ai-kit-core:session-retrospective`, or
 `no retrospective recorded -> run /lemmi-ai-kit-core:session-retrospective`.
 When both are due, the reply holds both lines, the drain line first. [The update arm](#the-update-arm)
-speaks to the person and not to the session. The hook never blocks and exits
-0 on every path. `task-learnings` (its buffer-pressure check) and `learning-consolidator` (its
+speaks to the person and not to the session: in the terminal its line is shown on the screen. In the
+VS Code panel it was not tried. The panel runs its own copy of Claude Code, and where Claude Code
+runs under the Agent SDK a hook's `systemMessage` can arrive as an informational message, which the
+program around it may drop, show briefly or wrap. The hook never blocks and exits 0 on every path. `task-learnings` (its buffer-pressure check) and `learning-consolidator` (its
 cadence guard) say what the drain arm says, but each speaks only when its skill runs, so a session
 that ends without running them never shows it; this hook says it when the session starts. The
 retrospective arm has no such counterpart: the cadence guard of `session-retrospective` only stops a
@@ -251,7 +253,8 @@ update the copy that does not run, and the line would never end. Run the command
 folder. Until the last step an open window goes on with the old build, and `/clear` does not change that.
 
 Each line names Core alone, and the arm reads no other pack's build. To update every pack, or to turn
-auto-update on and not see the second line again, use `/plugin`, the Marketplaces tab, `lemmi`.
+auto-update on and not see the second line again, use `/plugin` in the terminal, the Marketplaces
+tab, `lemmi`.
 
 The second line is not printed for a marketplace that is pinned to a branch or a tag, or whose
 auto-update switch is on. The arm reads that switch only: with `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES`
