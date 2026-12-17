@@ -419,6 +419,14 @@ def test_tc04_a_file_that_cannot_be_read_as_a_plan_gives_no_progress_line(
         ("Task 2, None (after Task 2)", None, "by 2"),
         ("Task 2, Task 3 (after T-2)", None, "by 2, 3"),
         ("Tasks 1 to 3 (T2 first, then T1 and T3)", None, "by 1, 2, 3"),
+        ("Tasks 1, 2, 3 (after Tasks 1, 2, and 3)", None, "by 1, 2, 3"),
+        ("Tasks 1 to 3 (after Tasks 1-2, 2/3, 1 & 2 or 3)", None, "by 1, 2, 3"),
+        ("Task 2, Task 3 (after task #2, Task3 and Task-2)", None, "by 2, 3"),
+        (
+            "Task 2 (wave 3, PRs #1 and 4; AC-03 and W5a of v1.3, 2026-12-10T14:00Z)",
+            None,
+            "by 2",
+        ),
     ],
     ids=[
         "T2",
@@ -437,6 +445,10 @@ def test_tc04_a_file_that_cannot_be_read_as_a_plan_gives_no_progress_line(
         "fix2 C: a None part's note may name a task the field names",
         "fix3b A: T-2 in a note is one id",
         "row 4: a note that names tasks of the field's range",
+        "row 43: a comma and and before the last task the field names",
+        "fix5: every join the board knows",
+        "fix5: every form of one id the board knows",
+        "row 43: numbers in a note that name no task",
     ],
 )
 def test_tc11_each_dependency_form_resolves_to_the_tasks_it_names(
@@ -661,6 +673,28 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         ("Task 1, 3 reviewers approve", "Task 1, 3 reviewers approve"),
         ("Task 1, Task 3 (after Tasks 1-3)", "Task 1, Task 3 (after Tasks 1-3)"),
         ("Task 1, Task 3 (after Tasks 1 to T-3)", "Task 1, Task 3 (after Tasks 1 to"),
+        ("Task 1 (after Tasks 1 through 3)", "Task 1 (after Tasks 1 through 3)"),
+        ("Task 1 (after Tasks 1 thru 3)", "Task 1 (after Tasks 1 thru 3)"),
+        ("Task 1 (after Tasks 1..3)", "Task 1 (after Tasks 1..3)"),
+        ("Task 1 (after Tasks 1 and/or 3)", "Task 1 (after Tasks 1 and/or 3)"),
+        ("Task 1 (after Tasks 1 + 3)", "Task 1 (after Tasks 1 + 3)"),
+        ("Task 1 (after Tasks 1\u22123)", "Task 1 (after Tasks 1\u22123)"),
+        ("Task 1 (after Tasks 1, and 3)", "Task 1 (after Tasks 1, and 3)"),
+        ("Task 1, Task 3 (after Tasks 1 through 3)", "Task 1, Task 3 (after Tasks"),
+        ("Task 1 (and 3)", "Task 1 (and 3)"),
+        ("Task 1 (after Tasks 1 as well as 3)", "Task 1 (after Tasks 1 as well"),
+        ("Task 1 (after Tasks: 1, 3)", "Task 1 (after Tasks: 1, 3)"),
+        ("Task 1 (after TASK-3)", "Task 1 (after TASK-3)"),
+        ("Task 1 (after Task_3)", "Task 1 (after Task_3)"),
+        ("Task 1 (wave 2, 3)", "Task 1 (wave 2, 3)"),
+        ("Task 1 (after wave Task 1 3)", "Task 1 (after wave Task 1 3)"),
+        ("Task 1, None (Tasks 1 through 3)", "Task 1, None (Tasks 1 through"),
+        ("Task 1 (2 and 5 hours after Task 1)", "Task 1 (2 and 5 hours"),
+        ("Task 1 (tasks 1 through 3 days)", "Task 1 (tasks 1 through 3 days)"),
+        ("Task 1 (wave 2 hours 3)", "Task 1 (wave 2 hours 3)"),
+        ("Task 1 (about 1\u22123 hours)", "Task 1 (about 1\u22123 hours)"),
+        ("Task 1 (3 reviewers)", "Task 1 (3 reviewers)"),
+        ("Task 1 (TASK-3 days ahead)", "Task 1 (TASK-3 days ahead)"),
     ],
     ids=[
         "row 1: a list nested under Depends on",
@@ -698,6 +732,28 @@ def test_row2_the_template_kept_whole_with_its_n_filled_keeps_task_2_blocked(
         "fix3b F: a bare number followed by words",
         "fix3b A: a dash range names the task between its ends",
         "fix3b A: T-3 at the end of a range is one id",
+        "row 43: through in a note",
+        "row 43: thru in a note",
+        "row 43: two periods in a note",
+        "row 43: and/or in a note",
+        "row 43: a plus sign in a note",
+        "row 43: a minus sign in a note",
+        "row 43: a comma and and in a note",
+        "fix5: through hides a task between two the field names",
+        "fix5: a note that is only a join and a number",
+        "fix5: as well as in a note",
+        "fix5: a colon after Tasks in a note",
+        "fix5: TASK-3 in a note is no id of another kind",
+        "fix5: Task_3 in a note",
+        "fix5: a number after a wave's number",
+        "fix5: a number after a task, not after the word before it",
+        "fix5: through in a None part's note",
+        "fix5: a number joined to an amount",
+        "fix5: an amount right after a task may be joined to it",
+        "fix5: a number after an amount, not after the word before it",
+        "fix5: an amount glued to another number",
+        "fix5: a number of things the board does not know",
+        "fix5: a task's number before a unit is no amount",
     ],
 )
 def test_rows_1_4_12_a_dependency_the_board_might_drop_is_refused(
@@ -707,7 +763,8 @@ def test_rows_1_4_12_a_dependency_the_board_might_drop_is_refused(
     board reads it and task 3 where it might not (a nested list, a lazy line, a note), or a
     range too long to print. Each is refused at the line that holds it, with no Progress line,
     so task 2 is never shown ready while task 3 is open. A note that is not in parentheses is
-    not called one that is."""
+    not called one that is. Row 43: a number in a note that the board reads neither as a task
+    nor as something else is refused, whatever joins it, rather than dropped with the note."""
     path = _plan(
         tmp_path, [_task("1", status=_CLOSED), _task("2", depends), _task("3")]
     )
@@ -720,6 +777,42 @@ def test_rows_1_4_12_a_dependency_the_board_might_drop_is_refused(
     assert "Depends on" in lines[0], lines
     if "inside its note" in lines[0] and "(" not in depends:
         assert "parenthes" not in lines[0], lines
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        *("wave 3", "waves 1 and 3", "PR #3", "PRs 1, 2 and 3", "phase 3", "round 3"),
+        *(
+            "step 3",
+            "row 3",
+            "line 3",
+            "commit 3a1b",
+            "issue 3",
+            "AC-03",
+            "W5a",
+            "TC-3",
+        ),
+        *("v1.3", "2026-12-03", "2026-12-03T14:00Z", "at 14:00", "3h", "1.5 h"),
+        *("1 hour", "3 hours", "3 min", "1 minute", "3 minutes", "3 s", "1 second"),
+        *("3 seconds", "1 day", "3 days", "1 week", "3 weeks", "1 month", "3 months"),
+        *("1 line", "3 lines", "1 file", "3 files", "3 KB", "3 MB", "3 GB", "40%"),
+        *("about 3 hours after Task 1", "after Task 1, about 3 days", "3 % of it"),
+    ],
+)
+def test_row43_a_number_in_a_note_known_to_be_no_task_is_read_past(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], note: str
+) -> None:
+    """Row 43's limit: a number in a note that numbers another thing (a wave, a pull request, an
+    id of another kind), or that is a date, a time or an amount, is no task. Task 2 waits for
+    the closed task 1 alone, so it is ready while task 3 is open."""
+    _plan(
+        tmp_path,
+        [_task("1", status=_CLOSED), _task("2", f"Task 1 ({note})"), _task("3")],
+    )
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, lines
+    assert _parsed(lines)["ready"] == {"2", "3"}
 
 
 def test_row12_a_range_of_1000_tasks_is_read(
@@ -884,6 +977,17 @@ def test_fix2_b_an_indented_or_quoted_task_heading_is_refused(
         ("> Task 2:\n> two\n> ---\n", "> Task 2:"),
         ("Intro\nTask 2: two\n---\n", "Task 2: two"),
         ("Task 2\n: two\n---\n", "Task 2"),
+        ("Task 2: from v1 --> v2\nand drop v1\n===\n", "Task 2: from"),
+        ("Task 2: two\n        and\nmore\n===\n", "Task 2: two"),
+        ("Task 2: two <!-- a\nb --> c\n===\n", "Task 2: two"),
+        ("Task 2: two\n    ### and\nmore\n===\n", "Task 2: two"),
+        ("- a list\n- Task 2: v1 --> v2\n  and more\n  ---\n", "- Task 2: v1"),
+        ("Task 2: two\n    - T3: more\n===\n", "Task 2: two"),
+        ("- T3: three\n***\nTask 2: two\n---\n", "Task 2: two"),
+        ("Task 2: two\n\u00a0\n===\n", "Task 2: two"),
+        ("Task 2:\n***\nwords\n---\n", "Task 2:"),
+        ("<!--\nTask 2:\n-->\nwords\n---\n", "Task 2:"),
+        ("    Task 2:\nwords\n---\n", "    Task 2:"),
     ],
     ids=[
         "one line under a star break",
@@ -900,15 +1004,26 @@ def test_fix2_b_an_indented_or_quoted_task_heading_is_refused(
         "two quoted lines",
         "a task heading from the second line of a paragraph",
         "a colon on the line after the id",
+        "row 47: an arrow in the first line",
+        "row 47: a second line indented eight spaces",
+        "fix5: a comment inside the text",
+        "fix5: a second line that looks like a heading",
+        "fix5: an arrow in a list item",
+        "fix5: a second line that looks like a list item",
+        "fix5: below a list item and a thematic break",
+        "fix5: a line of one no-break space is not blank",
+        "fix5: a thematic break between, refused to be safe",
+        "fix5: the end of a comment between, refused to be safe",
+        "fix5: indented code above, refused to be safe",
     ],
 )
 def test_fix3c_a_setext_task_heading_under_a_block_that_ends_a_paragraph_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], shape: str, heading: str
 ) -> None:
-    """Fix round 3c: the paragraph over a setext underline starts below a blank line, a
-    thematic break, another underline, an HTML comment line or the line that ends one, or
-    indented code, and every line of it down to the underline is tried as the start of a task
-    heading, so a one-line heading under any of these is refused as it was before 3b."""
+    """Fix rounds 3c and 5 (rows 41 and 47): a line that starts as a task heading, with no
+    blank line, heading or code block between it and a setext underline, is refused, whatever
+    the lines between them hold. Markdown reads no task heading in the last three shapes; the
+    board does not work out where a paragraph starts, so it refuses them too."""
     path = _plan(tmp_path, [_task("1", status=_CLOSED)], tail="\n## Notes\n\n" + shape)
     code, lines = _board(capsys, tmp_path, _WHERE)
     assert code == 2, lines
@@ -922,39 +1037,48 @@ def test_fix3c_a_setext_task_heading_under_a_block_that_ends_a_paragraph_is_refu
     "shape",
     [
         "Task 2:\n\nwords\n---\n",
-        "Task 2:\n***\nwords\n---\n",
-        "<!--\nTask 2:\n-->\nwords\n---\n",
-        "    Task 2:\nwords\n---\n",
+        "- T3: renamed the flag\n\n---\n",
+        "- T3: renamed the flag\n---\n",
+        "T3: renamed the flag\n\n---\n",
+        "T3 is closed by the owner.\n---\n",
+        "Task 2:\n### A heading\n---\n",
     ],
     ids=[
-        "a blank line",
-        "a thematic break",
-        "the end of an HTML comment",
-        "indented code",
+        "a blank line, then a heading of its own",
+        "row 48: a list item, a blank line and a thematic break",
+        "fix5: a list item right over a thematic break",
+        "fix5: a paragraph, a blank line and a thematic break",
+        "fix5: prose that names a task and is no task heading",
+        "fix5: a heading between",
     ],
 )
-def test_fix3c_a_task_line_above_a_block_end_is_no_setext_task(
+def test_row48_a_thematic_break_below_a_task_line_is_no_setext_task(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], shape: str
 ) -> None:
-    """Fix round 3c's limit: a line that reads as a task sits above a line that ends a
-    paragraph, and the setext heading below starts after it (`words`), so no task heading is
-    there and the plan reads."""
+    """Row 48, and fix round 3c's limit: a blank line over `---` makes it a thematic break, and so
+    does a list item over one at the margin; a heading or a blank line ends the paragraph above
+    it. No task heading is there, so the plan reads."""
     _plan(tmp_path, [_task("1", status=_CLOSED)], tail="\n## Notes\n\n" + shape)
     code, lines = _board(capsys, tmp_path, _WHERE)
     assert code == 0, lines
     assert _parsed(lines)["count"] == "1 of 1 closed"
 
 
-def test_fix3c_many_setext_underlines_are_read_quickly(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    "block",
+    ["===\n" * 4000, "words\n" * 20000 + "===\n", "<p>\n" * 20000 + "```\n```\n"],
+    ids=["many underlines", "a long paragraph", "a fence under a long run of HTML"],
+)
+def test_fix3c_a_long_run_of_lines_is_read_quickly(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], block: str
 ) -> None:
-    """Fix round 3c: 4,000 lines of `===` are read in linear time; a walk up the paragraph
+    """Fix rounds 3c and 5: a long run of lines is read in linear time; a walk up the paragraph
     that crossed every underline took seconds."""
-    _plan(tmp_path, [_task("1")], tail="\n## Notes\n\n" + "===\n" * 4000)
+    _plan(tmp_path, [_task("1")], tail="\n## Notes\n\n" + block)
     start = time.perf_counter()
     code, lines = _board(capsys, tmp_path, _WHERE)
     elapsed = time.perf_counter() - start
-    assert code == 0, lines[:3]
+    assert code == (2 if "<p>" in block else 0), lines[:3]
     assert elapsed < 0.5, elapsed
 
 
@@ -1031,6 +1155,9 @@ def test_row12_a_comment_mark_in_inline_code_opens_no_comment(
         "a nested list",
         "an unindented line",
         "a code block under Depends on",
+        "a number in a note",
+        "a task line over an underline",
+        "a code block with a line left of it",
     ],
 )
 def test_row13_every_refusal_says_how_to_fix_the_file(
@@ -1048,6 +1175,8 @@ def test_row13_every_refusal_says_how_to_fix_the_file(
         "a task outside the Task List": f"## Task List\n\n{good}\n## Later\n\n{_task('2')}",
         "a task in a comment": f"## Task List\n\n{good}<!--\n{_task('2')}-->\n",
         "a code block never closed": f"## Task List\n\n{good}```\n",
+        "a task line over an underline": f"## Task List\n\n{good}Task 2: two\n---\n",
+        "a code block with a line left of it": f"## Task List\n\n{good}  ```\na\n  ```\n",
     }
     depends = {
         "no Depends on": None,
@@ -1057,6 +1186,7 @@ def test_row13_every_refusal_says_how_to_fix_the_file(
         "a reversed range": "Tasks 2 to 1",
         "a range too long": "Tasks 1 to 5000",
         "a note naming a task": "Task 1 (and Task 3)",
+        "a number in a note": "Task 1 (and 3)",
         "a nested list": "Task 1\n  - Task 3",
         "an unindented line": "Task 1\nand Task 3",
         "a code block under Depends on": "Task 1\n  ```\n  Task 3\n  ```",
@@ -1139,6 +1269,14 @@ def test_fix3_b_a_closed_status_with_two_times_is_refused(
             _swap(_task("2"), r"- \*\*Size\*\*:.*", "+ **Status**: [x] Done"),
             "+ **Status**: [x] Done",
         ),
+        (
+            _swap(_task("2"), r"- \*\*Size\*\*:.*", "-  **Depends on**: Task 3"),
+            "-  **Depends on**: Task 3",
+        ),
+        (
+            _swap(_task("2"), r"- \*\*Size\*\*:.*", "-\t**Depends on**: Task 3"),
+            "-\t**Depends on**: Task 3",
+        ),
     ],
     ids=[
         "a second Status bullet nested under the first",
@@ -1146,6 +1284,8 @@ def test_fix3_b_a_closed_status_with_two_times_is_refused(
         "a Status bullet inside a quote",
         "fix3b D: a Depends on bullet marked with a star",
         "fix3b D: a Status bullet marked with a plus",
+        "row 44: a Depends on bullet with two spaces after its dash",
+        "row 44: a Depends on bullet with a tab after its dash",
     ],
 )
 def test_fix3_f_an_indented_or_quoted_field_bullet_is_refused(
@@ -1219,6 +1359,90 @@ def test_fix3b_c_a_fence_indented_four_spaces_that_would_hide_a_task_is_refused(
     assert _progress(lines) == []
     assert lines == [line for line in lines if line.startswith(f"{_WHERE}:")], lines
     assert lines[0].startswith(f"{_WHERE}:{_line_of(path, '    ```')}: "), lines
+
+
+_TWO = "### Task 2: two\n\n- **Depends on**: None\n- **Status**: [ ] Not started\n\n"
+_TWO_INDENTED = "".join(f"  {line}" for line in _TWO.splitlines(keepends=True))
+
+
+@pytest.mark.parametrize(
+    ("shape", "fence"),
+    [
+        (f"Some text.\n\n    ```\n{_TWO_INDENTED}    ```\n", "    ```"),
+        (f"- item\n\n  ```\n{_TWO}  ```\n", "  ```"),
+        (f"1. item\n\n   ~~~\n{_TWO_INDENTED}   ~~~\n", "   ~~~"),
+        (f"- ```\n  a\n  ```\n\n{_TWO}- ```\n  b\n  ```\n", "- ```"),
+        (f"<!--\n```\n-->\n\n{_TWO}```\n", "```"),
+        (f"<details>\n```\n\n{_TWO}```\n", "```"),
+        (f"```a``` is inline code.\n\n{_TWO}```\n", "```a```"),
+        (f"- item\n\n  ```\n  a\n```\n\n{_TWO}```\nb\n```\n", "  ```"),
+        (f"```\na\n```\u00a0\n\n{_TWO}```\nb\n```\n", "```"),
+        (f"- item\n\n  ```\n  a\n\u00a0\n{_TWO_INDENTED}  ```\n", "  ```"),
+        (f"\u00a0```\n\n{_TWO}```\n", "\u00a0```"),
+        (f"```\na\n    ```\n\n{_TWO}```\nb\n```\n", "```"),
+        (f"  ```\n  a\n    ```\n\n{_TWO}```\nb\n```\n", "  ```"),
+    ],
+    ids=[
+        "row 42: four spaces, its lines at two",
+        "row 42: in a list item, its lines at the margin",
+        "fix5: in a numbered item, its lines at two spaces",
+        "fix5: opened on a list marker's own line",
+        "fix5: opened inside an HTML comment that ends in it",
+        "fix5: right under an HTML tag",
+        "fix5: inline code that looks like a fence",
+        "fix5: in a list item, closed at the margin",
+        "fix5: closed by a fence and a no-break space",
+        "fix5: in a list item, with a line of one no-break space",
+        "fix5: opened after a no-break space",
+        "row 45: closed four spaces deeper",
+        "row 45: closed deeper than it opened, past three spaces",
+    ],
+)
+def test_rows_42_45_a_fence_markdown_may_read_otherwise_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], shape: str, fence: str
+) -> None:
+    """Rows 42 and 45, fix round 5: task 2 stands where Markdown and the board's fence reader
+    may disagree whether a code block hides it. The board does not choose: it refuses the fence
+    at its opening line, with no Progress line."""
+    path = _plan(tmp_path, [_task("1", status=_CLOSED), shape])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    number = _line_of(path, fence, after=shape.split("\n", maxsplit=1)[0])
+    assert code == 2, lines
+    assert _progress(lines) == []
+    assert lines == _refusals(lines), lines
+    assert any(line.startswith(f"{_WHERE}:{number}: ") for line in lines), lines
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        "```\n### Task 9: x\n  ```\n",
+        "<!-- an example -->\n```\n### Task 9: x\n```\n",
+        "1. item\n\n   ~~~text\n   ### Task 9: x\n\n     more\n   ~~~\n",
+        "- item\n  ```\n  ### Task 9: x\n   ```\n",
+        "<https://example.com> shows:\n```\n### Task 9: x\n```\n",
+        "<details>\n\n```\n### Task 9: x\n```\n\n</details>\n",
+        "- ```a``` is inline code.\n",
+    ],
+    ids=[
+        "closed at two spaces",
+        "right under a one-line comment",
+        "in a numbered item, every line indented as its fence",
+        "in a list item, closed one space deeper",
+        "right under a line that starts with a link",
+        "under an HTML tag and a blank line",
+        "inline code on a list marker's line",
+    ],
+)
+def test_row42_a_fence_every_reading_agrees_on_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], example: str
+) -> None:
+    """Row 42's limit: where every Markdown reading of a fence hides the same lines, the board
+    reads past it, and the example task in it is no task."""
+    _plan(tmp_path, [_task("1", status=_CLOSED), example, _task("2", "Task 1")])
+    code, lines = _board(capsys, tmp_path, _WHERE)
+    assert code == 0, lines
+    assert _parsed(lines)["count"] == "1 of 2 closed"
 
 
 def test_fix3b_c_a_fence_inside_a_list_item_is_read(
