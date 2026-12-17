@@ -354,7 +354,9 @@ a per-block diff; where the current content differs from what generation would
 have produced *and* shows signs of manual editing, say so explicitly and let the
 user pick keep/replace/merge per block. Never touch anything outside markers. A
 `skills-index` block in `CLAUDE.md` is regenerated with the
-`scaffold --print-skills-index` command Step 3 names.
+`scaffold --print-skills-index` command Step 3 names. Compare the text between its
+markers: a begin marker that differs only in its version, or has none, is no change.
+When that text changed, write the printed begin marker with it.
 
 The `team-map`, `workspace-overview`, `workspace-provenance` and
 `workspace-import` blocks belong to workspace mode, and so does the map file,

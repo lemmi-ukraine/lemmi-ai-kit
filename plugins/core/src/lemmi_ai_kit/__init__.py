@@ -1,21 +1,8 @@
 """lemmi-ai-kit — Lemmi's shared AI configuration (Claude Code / Codex plugin) support code."""
 
 import json
-import tomllib
 from pathlib import Path
 from typing import Any, cast
-
-
-def pyproject_fallback() -> dict[str, Any]:
-    """[project] table when running uninstalled from a source tree / plugin cache."""
-    path = Path(__file__).resolve().parents[2] / "pyproject.toml"
-    try:
-        data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
-        return {}
-    project = data.get("project")
-    return cast(dict[str, Any], project) if isinstance(project, dict) else {}
-
 
 # What a copy reports when it cannot read its own version. It is never older or newer than
 # another version: a reader that meets it says it could not tell.

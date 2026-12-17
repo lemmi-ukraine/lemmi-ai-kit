@@ -74,7 +74,7 @@ script through `uv`, which must be available to the agent client, as for the res
 |---|---|---|
 | `gate_learnings_drain` | Removing entries from the learnings store, the legacy buffer `.ai/learnings.md` or a top-level `*.md` file of `.ai/learnings/` other than its `README.md` (an Edit, MultiEdit or Write that drops entries, or a shell call shaped like a rewrite or a removal of the file), or rewriting a store file it cannot read, while no approved consolidation plan is recorded for the day. Adding entries is never blocked. | Registered whenever Core is enabled; there is no switch. |
 | `gate_shell_prefix` | Shell calls (the Bash and PowerShell tools) that move the persistent working directory, start with a variable assignment, or shadow `cd`. | Off by default: it does nothing until a project switches it on, except one message per session if its script is missing. |
-| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, and a line if the newest retrospective is overdue. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
+| `nudge_learnings_drain` | Nothing: when a session opens it prints a line if the learnings store is due for a drain, a line if the newest retrospective is overdue, and one to the person if the installed kit has an update waiting or was not checked for updates lately. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_memory_lessons` | Nothing: after a Write, Edit or MultiEdit of a memory note it adds one line to the session's context, which asks for a lesson in the note to be recorded in the shared intake as well. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
@@ -90,7 +90,7 @@ session, or `unverified`. The last column is what Codex's hooks page says differ
 |---|---|---|---|
 | `gate_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | File edits arrive as `apply_patch`, which this guard does not inspect: it judges shell calls only, and they arrive as `Bash` |
 | `gate_shell_prefix.py` | verified 2026-12-16, 2.1.341 | unverified | Every shell call arrives as `Bash`; no PowerShell tool is named |
-| `nudge_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | Its sources, `startup`, `resume` and `clear`, are documented there |
+| `nudge_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | Its sources, `startup`, `resume` and `clear`, are documented there. Its update arm reads Claude Code's plugin folders, so there it is expected to find none and say nothing (not run) |
 | `remind_memory_lessons.py` | verified 2026-12-16, 2.1.341 | unverified | Its `if` field is not among the handler fields documented there, and it answers none of Codex's tools: the edit tool is `apply_patch` |
 | `remind_readme_reads.py` | verified 2026-12-16, 2.1.341 | unverified | Not registered there |
 | `reorient_after_compact.py` | unverified | unverified | Not registered there |
@@ -175,16 +175,20 @@ already has the hook registered on its next shell call.
 ### The drain-nudge hook
 
 `nudge_learnings_drain` runs when a session opens (the `startup`, `resume` and `clear` sources) and
-prints at most one line per arm into the session, two arms under one switch. The drain arm speaks
+prints at most one line per arm, three arms under one switch. The drain arm speaks
 when the learnings store is due for a drain:
 `intake at N entries, last drain D days ago -> run /lemmi-ai-kit-core:learning-consolidator`.
 The retrospective arm speaks when the newest report in `.ai/retrospectives/` is old, or there is
 none:
 `no retrospective in D days -> run /lemmi-ai-kit-core:session-retrospective`, or
 `no retrospective recorded -> run /lemmi-ai-kit-core:session-retrospective`.
-When both are due, the reply holds both lines, the drain line first. The hook never blocks and exits
-0 on every path. `task-learnings` (its buffer-pressure check) and `learning-consolidator` (its
-cadence guard) say what the drain arm says, but each speaks only when its skill runs, so a session
+When both are due, the reply holds both lines, the drain line first. [The update arm](#the-update-arm)
+speaks to the person and not to the session: in the terminal its line is shown on the screen. In the
+VS Code panel it was not tried. The panel runs its own copy of Claude Code, and where Claude Code
+runs under the Agent SDK a hook's `systemMessage` can arrive as an informational message, which the
+program around it may drop, show briefly or wrap. The hook never blocks and exits 0 on every path.
+`task-learnings` (its buffer-pressure check) and `learning-consolidator` (its cadence guard) say
+what the drain arm says, but each speaks only when its skill runs, so a session
 that ends without running them never shows it; this hook says it when the session starts. The
 retrospective arm has no such counterpart: the cadence guard of `session-retrospective` only stops a
 run that comes too soon after the newest report, and no skill says that a retrospective is overdue.
@@ -224,9 +228,47 @@ example) silences this arm alone: the drain line is still printed and the exit c
 
 Every session start pays one `uv` and Python start whether or not the switch is on, and the hooks
 reference says Claude's first response waits for SessionStart hooks to finish. The reference says
-the line goes into Claude's context. It does not say whether the operator also sees it, so the
-operator may see it only if Claude relays it, which was not tried live. Nor does it say whether a
-SessionStart `systemMessage`, which carries the warning above, is shown to the user.
+the drain and retrospective lines go into Claude's context, so the operator sees them only if Claude
+relays them. The update arm's line and the warning above are a `systemMessage`, which the reference
+calls a "Warning message shown to the user": in one live session of Claude Code 2.1.341 (2026-12-16)
+the screen showed it as `SessionStart:startup says: ...` and the request to the model did not hold it.
+The VS Code panel and Codex were not tried.
+
+#### The update arm
+
+Claude Code updates a third-party marketplace by itself only when auto-update is turned on for it,
+and says nothing while it is off. Installed from such a marketplace, the kit stays at its build until
+somebody asks for an update. This arm says when to ask, from four files under Claude Code's plugins
+folder and with no network call:
+
+- `kit update waiting: Core A is loaded, B is fetched -> run claude plugin update
+  lemmi-ai-kit-core@lemmi --scope S, then /reload-plugins or restart Claude Code`, when the
+  marketplace's copy of Core is another build than the one that runs. Installing one more pack is enough
+  to get there: it fetches the marketplace and leaves Core as it is.
+- `kit not checked for updates in D days -> run claude plugin marketplace update lemmi, then claude
+  plugin update lemmi-ai-kit-core@lemmi --scope S, then /reload-plugins or restart Claude Code`, when
+  the marketplace was last fetched 14 or more days ago. It does not know whether there is an update. The
+  check resets it, also when nothing is new.
+
+S is the scope of the copy that runs. With Core installed at two scopes, the command without it can
+update the copy that does not run, and the line would never end. Run the commands in the project's
+folder. Until the last step an open window goes on with the old build, and `/clear` does not change that.
+
+Each line names Core alone, and the arm reads no other pack's build. To update every pack, or to turn
+auto-update on and not see the second line again, use `/plugin` in the terminal, the Marketplaces
+tab, `lemmi`.
+
+The second line is not printed for a marketplace that is pinned to a branch or a tag, or whose
+auto-update switch is on. The arm reads that switch only: with `DISABLE_AUTOUPDATER`, `DISABLE_UPDATES`
+or `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` set, Claude Code updates nothing and the second line still
+stays silent. Neither line is printed when the kit runs from a local folder or a read-only seed, when the
+copy that runs was updated and only waits to be loaded again, or when one of the files is missing or
+cannot be read. So silence is not the same as up to date. In a linked git worktree Claude Code also
+runs an install that the main checkout has at project or local scope: with no other install the arm
+is silent there, and with a user install behind it the line can come twice, once for each scope.
+
+The arm prints no changelog: what changed, and whether a change asks something of you, is in the
+repository's `CHANGELOG.md`.
 
 ### The memory-lesson hook
 
