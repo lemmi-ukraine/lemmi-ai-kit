@@ -79,7 +79,8 @@ Use the project's uv/Python conventions. The explicit target prevents the core
 package directory from becoming the project being scaffolded. If uv is unavailable,
 report that prerequisite instead of inventing a separate installer.
 
-Run it from the project root and read its report. It is safe to re-run; add
+Run it from the project root and read its report, which names each file under what
+happened to it. It is safe to re-run; add
 `--dry-run` first if the project already has some of the files and you want to
 see what would happen. Do not hand-copy templates — the script also renders the
 CLAUDE.md skill catalog (pack-namespaced invocations) and stamps
@@ -88,6 +89,12 @@ that is a symbolic link, a hard link (both names of the pair), under a link that
 resolves outside the project is left alone and listed, with that reason, in the report's
 last block, `skipped N file(s) the scaffold would have written through a link ...`. Report
 each to the user to resolve by hand; never retry with `--force` or `--reseed`.
+
+Before any run with `--force` or `--reseed`, run the same command with `--dry-run --diff`
+added, show the user the files it lists as overwritten and their diffs, and write only on
+their yes. A diff is never cut: when it is long, save the output to a file under `.ai/tmp/`
+(where the scaffold has not run yet, the system's temporary folder: there is no `.ai/tmp/`
+and no ignore file there) and give the user its path with the list of files.
 
 The `.ai/` scaffolding includes four local-only folders, `.ai/tmp/`,
 `.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/` (the usage ledger's), each

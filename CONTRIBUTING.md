@@ -70,8 +70,9 @@ runs in strict mode over the folders its `include` list in `pyproject.toml` name
 `plugins/orchestration/skills/` and `tests/`, less the paths its `exclude` list names:
 the asset trees and the fixtures, which are data, and each hook or skill script that
 still fails the check, by its own path. It skips every dot-folder, whatever `include`
-says. The commit hook's checker, `tests/check_staged.py`, is type-checked because it
-lives in `tests/`; `.githooks/` holds only the shell wrapper. Every Python file git
+says. The hooks' checkers, `tests/check_staged.py` and `tests/check_pushed.py`, are
+type-checked because they live in `tests/`; `.githooks/` holds only the shell wrappers.
+Every Python file git
 tracks is checked, named in `exclude`, or named with its reason in `EXEMPT` in
 `tests/test_type_check_surface.py`, which fails on a file that is none of the three, so
 a new script outside those folders fails it until one of the lists names it.
@@ -154,15 +155,21 @@ by a bare name: Windows looks a bare name up in the current folder before PATH, 
 
 ### The commit hook
 
-An optional `pre-commit` hook (the shell wrapper `.githooks/pre-commit`, which runs
-`tests/check_staged.py`) runs ruff, the cheapest of the gates above, before the commit
-exists, so a formatting or lint failure is caught on your machine instead of in CI. It
-is **off until a clone turns it on**, and it only checks:
+Two optional hooks live in `.githooks/`, each a shell wrapper that runs a checker from
+`tests/`. The `pre-commit` hook (`.githooks/pre-commit`, which runs `tests/check_staged.py`)
+runs ruff, the cheapest of the gates above, before the commit exists, so a formatting or
+lint failure is caught on your machine instead of in CI. The `pre-push` hook
+(`.githooks/pre-push`, which runs `tests/check_pushed.py`) reads what a push is about to
+publish, because this repository is public and a pushed commit cannot be taken back; it
+has its own part, "The push gate", after the `pre-commit` notes. Both are **off until a
+clone turns them on**, one opt-in turns on both, and both only check:
 
 ```bash
-git config core.hooksPath .githooks     # opt in, for this clone
+git config core.hooksPath .githooks     # opt in, for this clone: both hooks
 git config --unset core.hooksPath       # opt out
 ```
+
+The first notes below describe `pre-commit`; the last two cover both hooks.
 
 - **What it checks.** The Python files (`*.py`, `*.pyi`) the commit stages, as staged:
   it reads each one from the index git hands the hook, never from the working tree, and
@@ -194,15 +201,110 @@ git config --unset core.hooksPath       # opt out
   anything or touches `uv.lock`. Run `uv sync --dev` after a dependency change, and
   once in each linked worktree you commit from: a worktree with no `.venv` is refused,
   not skipped.
-- **Opting in covers everyone who commits in that clone.** `core.hooksPath` is stored
-  in the clone's `.git/config`, so the hook runs for every session that commits there,
-  including other sessions sharing the checkout, and in every worktree of it. It also
-  replaces `.git/hooks`: while it is set, git runs no hook from that folder.
-- **Opting in runs code from whatever branch is checked out.** The hook is
-  `.githooks/pre-commit` and `tests/check_staged.py` as the checked-out branch has them.
-  Check out a branch you do not trust, a fork's pull request for example, only in a
-  clone that has not opted in, or read that branch's diff of those two files first.
-  Running that branch's tests carries the same exposure.
+- **Opting in covers everyone who commits or pushes in that clone.** `core.hooksPath` is
+  stored in the clone's `.git/config`, so the hooks run for every session that commits or
+  pushes there, including other sessions sharing the checkout, and in every worktree of
+  it. It also replaces `.git/hooks`: while it is set, git runs no hook from that folder.
+- **Opting in runs code from whatever branch is checked out.** The hooks are
+  `.githooks/pre-commit`, `.githooks/pre-push`, `tests/check_staged.py` and
+  `tests/check_pushed.py` as the checked-out branch has them, and the last one imports more
+  of that branch: `test_publication_hygiene.py`, `test_assets.py`, `test_content_safety.py`
+  and `test_commit_message_hygiene.py` from `tests/`, the package
+  `plugins/core/src/lemmi_ai_kit/`, and
+  `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`. Python looks in
+  `tests/` first for every import, so any new file there can run too. Check out a branch you
+  do not trust, a fork's pull request for example, only in a clone that has not opted in, or
+  first read that branch's diff of `.githooks/`, of `tests/` and of those two places in
+  `plugins/core/`. Running that branch's tests carries the same exposure.
+
+#### The push gate
+
+The `pre-push` hook refuses a push whose commits hold text this repository must never
+publish. One opt-in turns it on with `pre-commit`, so a clone that opted in for
+`pre-commit` gets the gate when it updates, and **its first push is refused until the
+deny list below exists**.
+
+- **What it reads.** The commits the push adds to that remote: what each pushed ref reaches,
+  less what the remote says it holds. The gate asks it, with `git ls-remote` at the address
+  pushed to (the one connection the gate makes: in a partial clone it fetches no object), and
+  counts each branch, tag or other ref it names whose commit this clone has, and the remote's
+  commit of each pushed ref. What this clone remembers of a remote (`refs/remotes/`) never
+  counts, because git keeps it when the address changes. Each commit is
+  read on its own, its message and the lines it adds with adjacent ones joined, so a text that a
+  later commit of the same push removes is still refused.
+- **When it reads too much.** In two cases history that is public already can be judged again.
+  The gate then says so in the line before its last, and why: end the cause, as below, and push
+  again before you change a commit it names.
+  - A branch of the remote ends in a commit this clone does not have, as when somebody pushed
+    since your last fetch. A pushed commit that only such a branch holds is judged again. The
+    line counts such branches and gives the `git fetch` for them.
+  - The remote could not be asked: it is unreachable, which shows within seconds; it gives no
+    answer in 30 seconds (the gate prints `asking the remote, at most 30 s` before it waits);
+    it wants a login that no credential helper, ssh agent or askpass program gives, because on
+    Linux and macOS the gate never asks for one at the terminal; or the address git hands the
+    gate would go elsewhere if asked as it stands: an `insteadOf` rule matches the whole of it,
+    it is also the name of a remote, or it holds an `=` and a rule matches a part of it. A rule
+    for a part of an address without `=` is overruled, and that address is asked. Then only the
+    remote's commit of each pushed ref counts, so a new branch is judged from its first commit
+    on, until `git ls-remote` with the address pushed to answers.
+- **What it refuses.** In messages and in added lines: a name or a session id from your deny
+  list, and a credential shape. In added lines: a home-folder or drive path and, inside the
+  plugin payload, a session id or another internal reference; elsewhere a session id is only
+  reported, because tests carry synthetic ones. In messages: a session id, a source
+  project's name, and attribution (a `Co-Authored-By`, `Claude-Session`, `Made-with` or
+  `Assisted-by` trailer, or a line that starts "Generated with" or "Generated by" and goes on
+  with an AI tool's name). Each finding names the commit, the file or message, the line and
+  the class, never the text it matched.
+- **What it does not read.** File paths, branch and tag names, annotated-tag messages, author
+  names and e-mail addresses, and the files git calls binary, which can be text files that an
+  attribute (`-diff`) or `core.bigFileThreshold` hides: it prints how many and the paths of
+  up to ten. Every pattern but attribution is imported with its own test's scope and
+  allowlist, so paths and unlisted session ids are looked for only in the file kinds those
+  tests scan (not `.sh`, `.html` or a file with no suffix), home paths never in messages, and
+  the rest of "The hygiene contract" below is left to CI.
+- **The deny list.** Consumer names are private, so the list is never in the tree: it is
+  `$(git rev-parse --git-common-dir)/info/push-deny-list`, UTF-8, one entry per line. A line
+  that starts with `#` is a comment; a note after a name is part of the name. Only letters
+  and digits are compared, whatever their case, so `two-words`, `TwoWords`, `twowords` and a
+  name broken over two added lines are one name. The text is searched as it stands and again
+  with its percent, backslash (`\n`, `\x41`, `\u0041`) and HTML escapes read, so
+  `two%20words`, `two\nwords` and `two&nbsp;words` are that name too. A form escaped twice
+  (`two%2520words`), another escape (`\040`, `\u{20}`), and a name with an HTML tag or the
+  prefix of a second string inside it (`two <b>words</b>`, `"two " f"words"`) are not read. An
+  entry of 6 or more letters and digits is found inside a longer word too, but over a gap it
+  does not have itself only from the start of a word to the end of one (`sentry` is not in
+  `reports entry`). A shorter one is found only as a word of its own, with no separator but
+  the one it has: `abc` in `ABC-1`, `abc01` and `myAbcClient`, not in `abcd`, `ab c` or
+  `ABCClient`, and `x&y` in `X & Y` and `XY`, not in `%X:%Y`; a curly apostrophe is a straight
+  one, and the `#`, `//`, `*` or `>` that begins a line is no separator. A name that is also an
+  ordinary word (`linear`, `io`) is refused wherever that word stands; with a longer form of it
+  in the list instead, the bare word passes. An entry that is a UUID is a session id. It is
+  found whole, and in fragments when no other hexadecimal digit stands between them; with one
+  between, only when each piece has 4 digits or more and no other word made of 4 or more such
+  digits (`2026`, `added`) stands between them.
+  **An absent list refuses the push and names the path. An empty file states that there
+  are no names**: the push then goes, and the gate says that no consumer names were given.
+  Create it once per clone, from any worktree of it:
+
+  ```bash
+  touch "$(git rev-parse --git-common-dir)/info/push-deny-list"    # none to forbid
+  printf '%s\n' 'a-consumer-name' >> "$(git rev-parse --git-common-dir)/info/push-deny-list"
+  ```
+
+- **If it cannot run, it refuses.** No deny list or one it cannot read as UTF-8, a ref line
+  it cannot parse, a pushed object that is not a commit, no `uv` or no `.venv`, a hygiene
+  test module it cannot import, a pushed ref whose remote commit this clone does not have (it
+  prints the `git fetch` that brings it: of every branch, or for a tag or another ref outside
+  `refs/heads/`, of that ref alone), or, in a partial clone, an object that a pushed commit
+  needs and the clone lacks (the gate fetches none: it says how to) exits 2 and names what it
+  could not read; so does an output it cannot write to, which can then say nothing. Exit 1 is a
+  finding. Either way git stops the push; `git push --no-verify` skips the gate, as it skips
+  any hook, and is for a refusal you have judged to be wrong.
+- **A branch without the hook pushes unscanned.** Git runs the hook as the checked-out
+  branch has it: a checkout whose branch has no `.githooks/pre-push` pushes without a
+  scan, and git says nothing. Push only from a branch that holds the hook. The path
+  `.githooks` above is relative, so a push from inside `.git`, or from another folder with
+  `--git-dir` or `GIT_DIR`, finds no hook and is not scanned either; `git -C <clone> push` is.
 
 ## The hygiene contract — why a prose-only PR can fail CI
 

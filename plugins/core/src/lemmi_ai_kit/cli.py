@@ -16,13 +16,14 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   exit 0, or 2 for the root's instruction file or a config it cannot read (a global file it
   cannot read is a NOTE, and a budget of 0 puts the whole file past the cut).
   Its `body` target reads a pull request's text before it is posted (`lint body FILE`, never part
-  of `lint all`): a literal backslash-n outside code (a fence or an indented block), a line of the
-  clone's body deny list
+  of `lint all`): a literal backslash-n outside code (a fence, an indented block or an inline code
+  span), a line of the clone's body deny list
   (`info/pr-body-deny-list` in its git folder), a role or relationship word beside a feedback
   verb and, with `--no-attribution`, an attribution line. Report-only: exit 0 with findings,
-  1 with `--strict`, 2 when it could not read the body, the list or git's folder; with no list it
-  says names were not checked and exits 0, or 2 under `--strict` when there is no finding (see
-  `body_lint.py`).
+  1 with `--strict`; 2 when it could not read the body, and when it could not read the list or
+  git's folder unless `--strict` and a finding make it 1, `names: NOT CHECKED` printed either
+  way; with no list it says names were not checked and exits 0, or 2 under `--strict` when there
+  is no finding (see `body_lint.py`).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
@@ -91,6 +92,7 @@ import subprocess
 import sys
 import tomllib
 import traceback
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
@@ -168,12 +170,22 @@ def _build_parser() -> argparse.ArgumentParser:
         help="report what would change without writing",
     )
     scaffold_p.add_argument(
+        "--diff",
+        action="store_true",
+        help=(
+            "with --force or --reseed only: after the report, print a unified diff of each "
+            "file the run overwrites (with --dry-run, would overwrite), before and after, in "
+            "UTF-8. It prints the files' own text, never cut; line endings, a byte-order mark "
+            "and the last newline are not compared"
+        ),
+    )
+    scaffold_p.add_argument(
         "--print-skills-index",
         action="store_true",
         help=(
             "print the kit's skill index as one marked skills-index block, in UTF-8, "
             "for a CLAUDE.md the scaffold kept, and write nothing (not with --force, "
-            "--reseed or --dry-run)"
+            "--reseed, --dry-run or --diff)"
         ),
     )
 
@@ -254,8 +266,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "with 'handoffs', check only this hand-off; with 'body', the file that holds "
             "the pull request's text; write it right after the target. A relative path "
-            "resolves against the project root, not the working directory; with "
-            "'handoffs', a README named here is checked too"
+            "resolves against the project root, not the working directory. With "
+            "'handoffs', a README named here is checked too, and after the note's own "
+            "findings it names the notes in .ai/handoffs/ of the note's 'Task:' slug dated "
+            "later, latest date first, then those of its own day (a file name orders days, "
+            "not the notes of one day), and says it could not look when .ai/handoffs/ "
+            "cannot be listed: a report, which never changes the exit"
         ),
     )
     lint_p.add_argument(
@@ -320,10 +336,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "LF), after the usual lint of the note: exit 1 for a document that changed or "
             "a finding of the note's own lint, 2 for a document missing or unreadable, "
             "anchors that --resolve-anchors could not check, or a note with no Digest "
-            "line and no finding. On a changed document it also names the notes in "
-            ".ai/handoffs/ of the note's 'Task:' slug dated later, latest date first, then "
-            "those of its own day (a file name orders days, not the notes of one day), or "
-            "says it found none or could not look"
+            "line and no finding. On a changed document it also says when the task has no "
+            "later note and none of the same day, or why it could not look, whatever the "
+            "cause; an unlisted .ai/handoffs/ is said on every named run, changed or not"
         ),
     )
     lint_p.add_argument(
@@ -724,10 +739,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "else (but the extractor output of 'usage sweep', under .ai/tmp/usage-sweep/, and, "
             "when a team opts in, the share: one new team file under .ai/team-usage/ in each "
             "team repository a run shares with), and nothing to the ledger when git would "
-            "track it (they print the line to add to .gitignore). 'usage table' only reads and "
-            "exits 0 too. 'usage check', the team's gate, only reads git: it exits 0 with no "
-            "finding, 1 with a finding, and 2 when it could not measure or on a usage error. "
-            "Every path is absolute."
+            "track it (they print the two ways to make git ignore it: the kit's scaffold, which "
+            "places .ai/usage/.gitignore, or the line to add to .gitignore). 'usage table' only "
+            "reads and exits 0 too. 'usage check', the team's gate, only reads git: it exits 0 "
+            "with no finding, 1 with a finding, and 2 when it could not measure or on a usage "
+            "error. Every path is absolute."
         ),
     )
     usage_sub = usage_p.add_subparsers(dest="usage_command", required=True)
@@ -1189,17 +1205,31 @@ def _digest_verdict(
     return "PASSED (0 finding(s))", 0
 
 
-def _same_task_lines(found: checks.SameTaskNotes) -> list[str]:
-    """What a run with a changed digest says about the note's task's other notes."""
+def _same_task_lines(found: checks.SameTaskNotes, changed: bool) -> list[str]:
+    """What a run on one named note says about the other notes of the note's task.
+
+    After a `changed` digest it always answers, in the words it has had since that check
+    shipped: the notes, or that there is none, or that it could not look. Any other run is
+    quiet when there is nothing to read: no other note, or a note that names no one task or
+    no day, as an old one may. A folder that could not be listed is said in both, because
+    silence would read as "no other note"; its problem is the one that opens with the
+    folder's own path.
+    """
     if found.problem:
+        unlisted = found.problem.startswith(f"{found.folder}/")
+        if not changed and not unlisted:
+            return []
         return [f"could not look for a newer hand-off: {found.problem}"]
     if not found.notes:
+        if not changed:
+            return []
         return [
             f"no newer hand-off of task '{found.slug}' among {found.scanned} file(s) "
             f"in {found.folder}/"
         ]
+    kind = "newer" if changed else "later"
     return [
-        f"newer hand-off of task '{found.slug}': {note.path}"
+        f"{kind} hand-off of task '{found.slug}': {note.path}"
         if note.order == "later"
         else f"hand-off of task '{found.slug}' from the same day, its name does not say "
         f"which is newer: {note.path}"
@@ -1207,20 +1237,23 @@ def _same_task_lines(found: checks.SameTaskNotes) -> list[str]:
     ]
 
 
-def _print_same_task_notes(root: Path, path: Path, where: str, text: str) -> None:
-    """After a changed digest, name the other notes of the note's task, or say why not.
+def _print_same_task_notes(root: Path, named: str, changed: bool) -> None:
+    """Name the other notes of the named note's task, once in a run, after its findings.
 
-    No line here is a finding, and none changes the exit or the verdict: the run has already
-    failed on the changed digest. They point the receiver at the note it may need instead.
+    No line here is a finding, and none changes the exit or the verdict. They point the
+    receiver at the note it may need instead: a later note can replace this one, or be a
+    peer's note beside it, and a reader of both can tell.
     """
-    found = checks.same_task_notes(text, path, root)
-    for line in _same_task_lines(found):
+    path = _handoff_file(named, root)
+    found = checks.same_task_notes(checks.read_text(path), path, root)
+    where = checks.display_path(path, root)
+    for line in _same_task_lines(found, changed):
         print(checks.ascii_safe(f"{where}:{found.line}: {line}"))
 
 
 def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int:
     """`lint handoffs FILE --check-digests`: the note's own lint, unchanged, then its digests,
-    and on a changed digest the other notes of its task."""
+    then the other notes of its task."""
     run = _lint_handoffs(root, named, resolve_anchors)
     path = _handoff_file(named, root)
     where = checks.display_path(path, root)
@@ -1238,8 +1271,7 @@ def _check_handoff_digests(root: Path, named: str, resolve_anchors: bool) -> int
         print(checks.ascii_safe(f"{where}:1: could not measure: {_NO_DIGEST_LINE}"))
     changed = sum(1 for result in results if result.state == "changed")
     unmeasured = sum(1 for result in results if result.state == "unmeasured")
-    if changed:
-        _print_same_task_notes(root, path, where, text)
+    _print_same_task_notes(root, named, changed > 0)
     print(
         checks.ascii_safe(
             f"--- digests: {len(results)} line(s): "
@@ -1320,6 +1352,8 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             if inventory_only:
                 continue
             run = _lint_handoffs(root, named_file, args.resolve_anchors)
+            if named_file is not None:
+                _print_same_task_notes(root, named_file, changed=False)
         elif name == "learnings":
             run = _lint_learnings(root, target != "all", since, inventory_only)
         elif name == checks.INSTRUCTIONS_TARGET:
@@ -1800,7 +1834,8 @@ def _cmd_publish_check(args: argparse.Namespace) -> int:
     blocking = files_blocking + (1 if report.drifted else 0)
     if blocking:
         advice = (
-            "Commit it, delete it, or do not publish -- there is no third option here."
+            "Clear each block as its remedy says, or publish from a fresh clone -- never "
+            "discard a tracked or untracked file you did not write."
             if files_blocking
             else ""
         )
@@ -1864,6 +1899,69 @@ LINK_REASON_TEXTS: dict[scaffold.LinkReason, str] = {
     "link loop": "is under a link that loops",
 }
 
+# The report's four action blocks, printed right after the counts line, each only when it
+# lists a file: what the run wrote, by action and by whose file it is
+# (scaffold-report-names-files, Technical Approach 2). A seed `--reseed` replaces is
+# `overwritten`, and the hand-off template is the project's own once its copy differs, so it
+# is new under the first heading and replaced under the last. `unchanged` stays a count.
+WRITTEN_HEADING = "written {count} new kit-managed file(s):"
+SEEDED_HEADING = "seeded {count} new project-owned file(s):"
+OVERWRITTEN_MANAGED_HEADING = (
+    "overwritten {count} kit-managed file(s) with the kit's copy:"
+)
+OVERWRITTEN_OWNED_HEADING = (
+    "overwritten {count} project-owned file(s) with the kit's copy:"
+)
+# The blocks that ask for an action, with the wording they had before `_print_block`.
+SKIPPED_MANAGED_HEADING = (
+    "skipped {count} locally modified managed file(s) (use --force to overwrite):"
+)
+SKIPPED_HAND_OFF_HEADING = (
+    "skipped {count} hand-off template(s) that differ from the kit's copy "
+    "(use --force to keep yours and write the kit's copy beside it as <name>.kit-new, "
+    "or --reseed to overwrite yours):"
+)
+KEPT_SEEDS_HEADING = (
+    "kept {count} project-owned seed file(s) (use --reseed to overwrite):"
+)
+
+
+def _print_block(prefix: str, heading: str, items: Sequence[str]) -> None:
+    """One block of the scaffold report: a blank line, the prefix and the heading, then one
+    line per item, two spaces, a dash and a space before it. Nothing at all for no item.
+
+    The contract every later block builds on (scaffold-report-names-files, Block format):
+    `heading` is a module constant whose name ends in `_HEADING`, one line ending in a colon,
+    whose one placeholder is `{count}`, so any other brace in it is doubled; `prefix` is
+    `"[dry-run] "` or `""` and goes before the heading only; each item is a finished line of
+    ASCII, `<path>` or `<path>: <note>`, in plan order, with the path relative to the project.
+    """
+    if not items:
+        return
+    print(f"\n{prefix}{heading.format(count=len(items))}")
+    for item in items:
+        print(f"  - {item}")
+
+
+def _print_action_blocks(report: scaffold.Report, prefix: str) -> None:
+    """The four action blocks: each written, seeded or overwritten file named once."""
+    _print_block(prefix, WRITTEN_HEADING, report.by_action("written"))
+    _print_block(prefix, SEEDED_HEADING, report.by_action("seeded"))
+    _print_block(
+        prefix,
+        OVERWRITTEN_MANAGED_HEADING,
+        report.by_action("overwritten", kind="managed"),
+    )
+    _print_block(
+        prefix,
+        OVERWRITTEN_OWNED_HEADING,
+        [
+            result.relative
+            for result in report.results
+            if result.action == "overwritten" and result.kind != "managed"
+        ],
+    )
+
 
 def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> None:
     """The hand-off template, the one managed file `--force` keeps instead of overwriting.
@@ -1872,17 +1970,14 @@ def _print_hand_off_template_report(report: scaffold.Report, prefix: str) -> Non
     `--force` overwrites what it names, and for this file it does not. The wording
     names the hand-off template because it is the only adaptable file; a second one
     would need these lines made general. Paths are the plan's own, relative to the
-    project root, and every character is ASCII.
+    project root, and every character is ASCII. The kept block has two lines per file,
+    so it does not go through `_print_block`.
     """
-    skipped = report.by_action("skipped-exists", kind="adaptable")
-    if skipped:
-        print(
-            f"\n{prefix}skipped {len(skipped)} hand-off template(s) that differ from the kit's copy "
-            "(use --force to keep yours and write the kit's copy beside it as <name>.kit-new, "
-            "or --reseed to overwrite yours):"
-        )
-        for rel in skipped:
-            print(f"  - {rel}")
+    _print_block(
+        prefix,
+        SKIPPED_HAND_OFF_HEADING,
+        report.by_action("skipped-exists", kind="adaptable"),
+    )
     kept = report.by_action("kept-kit-new")
     if kept:
         print(
@@ -1908,37 +2003,64 @@ def _print_kept_seeds_report(report: scaffold.Report, prefix: str) -> None:
     wording for the rest. A block with nothing to list is not printed, so a project with
     no diagnosed file gets the report it always got.
     """
-    kept = report.kept_seeds()
-    if kept:
-        print(
-            f"\n{prefix}kept {len(kept)} project-owned seed file(s) (use --reseed to overwrite):"
-        )
-        for rel in kept:
-            print(f"  - {rel}")
-    diagnosed = report.diagnosed_seeds()
-    if diagnosed:
-        print(f"\n{prefix}{DIAGNOSED_SEEDS_HEADING.format(count=len(diagnosed))}")
-        for rel, diagnosis in diagnosed:
-            print(f"  - {rel}: {DIAGNOSIS_TEXTS[diagnosis]}")
+    _print_block(prefix, KEPT_SEEDS_HEADING, report.kept_seeds())
+    _print_block(
+        prefix,
+        DIAGNOSED_SEEDS_HEADING,
+        [f"{rel}: {DIAGNOSIS_TEXTS[what]}" for rel, what in report.diagnosed_seeds()],
+    )
 
 
 def _print_skipped_links_report(report: scaffold.Report, prefix: str) -> None:
     """The files the run would have written through a link or outside the project.
 
-    Printed last and only when it lists a file, so every other block keeps its place and a
-    project with no such file gets the report it always got. The counts line counts none of
-    these files. Each path is the one the write would have gone to.
+    The last block, printed only when it lists a file, so every other block keeps its place
+    and a project with no such file gets the report it always got; only `--diff`'s part,
+    which is not a block, comes after it. The counts line counts none of these files. Each
+    path is the one the write would have gone to.
     """
-    skipped: list[tuple[str, scaffold.LinkReason]] = [
-        (result.relative, result.link_reason)
+    _print_block(
+        prefix,
+        SKIPPED_LINKS_HEADING,
+        [
+            f"{result.relative}: {LINK_REASON_TEXTS[result.link_reason]}"
+            for result in report.results
+            if result.link_reason is not None
+        ],
+    )
+
+
+# `--diff`'s part, after every block of the report. Not a block: what follows it is each
+# file's diff, not one line per file.
+OVERWRITE_DIFF_HEADING = "diff of {count} overwritten file(s), before and after:"
+
+
+def _print_overwrite_diffs(report: scaffold.Report, prefix: str) -> None:
+    """`scaffold --diff`: each overwritten file's diff, in plan order, after a blank line.
+
+    The heading is ASCII and printed as the report's lines are. The diffs are not part of
+    the report and are not ASCII: they go out as UTF-8 bytes after a flush, as the block of
+    `--print-skills-index` does, because an escape would make text outside ASCII unreadable
+    to the person who must say yes, and `checks.ascii_safe`'s `?` would make a changed dash
+    look equal. A character that does not print is already escaped (`scaffold._shown`). A
+    diff is never cut: a cut one hides the text that is lost. Nothing is printed when no
+    file was overwritten.
+    """
+    changed = [
+        (result, replaced)
         for result in report.results
-        if result.link_reason is not None
+        if (replaced := result.replaced) is not None
     ]
-    if not skipped:
+    if not changed:
         return
-    print(f"\n{prefix}{SKIPPED_LINKS_HEADING.format(count=len(skipped))}")
-    for rel, reason in skipped:
-        print(f"  - {rel}: {LINK_REASON_TEXTS[reason]}")
+    print(f"\n{prefix}{OVERWRITE_DIFF_HEADING.format(count=len(changed))}")
+    lines: list[str] = []
+    for result, replaced in changed:
+        lines += ["", *scaffold.overwrite_diff(result.relative, replaced)]
+    text = "\n".join(lines) + "\n"
+    sys.stdout.flush()
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.flush()
 
 
 def _print_skills_index(args: argparse.Namespace) -> int:
@@ -1949,10 +2071,11 @@ def _print_skills_index(args: argparse.Namespace) -> int:
     force: bool = args.force
     reseed: bool = args.reseed
     dry_run: bool = args.dry_run
-    if force or reseed or dry_run:
+    diff: bool = args.diff
+    if force or reseed or dry_run or diff:
         raise _UsageError(
             "--print-skills-index writes nothing, so it cannot be combined with "
-            "--force, --reseed or --dry-run"
+            "--force, --reseed, --dry-run or --diff"
         )
     block = scaffold.render_skills_index(load_manifest())
     sys.stdout.flush()
@@ -1970,6 +2093,12 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         return 2
     if args.print_skills_index:
         return _print_skills_index(args)
+    if args.diff and not (args.force or args.reseed):
+        # Only those two overwrite a file, so a diff alone could only print nothing.
+        raise _UsageError(
+            "--diff shows what --force or --reseed overwrites, so it needs one of them "
+            "(with --dry-run, nothing is written)"
+        )
     dry_run: bool = args.dry_run
     manifest = load_manifest()
     report = scaffold.scaffold(
@@ -1986,16 +2115,17 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         f"{prefix}written: {report.count('written')}  seeded: {report.count('seeded')}  "
         f"overwritten: {report.count('overwritten')}  unchanged: {report.count('unchanged')}"
     )
-    skipped_managed = report.by_action("skipped-exists", kind="managed")
-    if skipped_managed:
-        print(
-            f"\n{prefix}skipped {len(skipped_managed)} locally modified managed file(s) (use --force to overwrite):"
-        )
-        for rel in skipped_managed:
-            print(f"  - {rel}")
+    _print_action_blocks(report, prefix)
+    _print_block(
+        prefix,
+        SKIPPED_MANAGED_HEADING,
+        report.by_action("skipped-exists", kind="managed"),
+    )
     _print_hand_off_template_report(report, prefix)
     _print_kept_seeds_report(report, prefix)
     _print_skipped_links_report(report, prefix)
+    if args.diff:
+        _print_overwrite_diffs(report, prefix)
     return 0
 
 

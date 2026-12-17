@@ -1,10 +1,13 @@
-"""The working-tree and untracked remedies of `publish-check` never say to discard files.
+"""The working-tree and untracked remedies of `publish-check`, and the closing line it prints
+after them, never say to discard files.
 
 The guard runs in a real checkout, and several sessions can share one. A dirty tracked
 file or an untracked one may be a peer's uncommitted work, which nothing recovers once a
 remedy line has had it restored or deleted. So the remedy text of the two probes that
-name such files may offer keeping, committing or moving a file, and leaving the checkout
-alone, but never a command or an instruction that destroys it.
+name such files, and the closing `PUBLISH BLOCKED ...` line that `cli.py` prints after
+them, may offer keeping, committing or moving a file, clearing each block as its own
+remedy says, and leaving the checkout alone, but never a command or an instruction that
+destroys it.
 
 The forbidden class is: `git restore`, `git checkout` in any form but creating a branch
 with `-b` or `-B` (and not even that with `-f` or `--force`), `git clean` in any form but
@@ -14,8 +17,8 @@ changes". These tests pin that class, never a sentence: the remedy can be reword
 freely as long as it stays out of it. The class is a list of the spellings a regression
 would most plausibly print, not a proof that no other spelling exists, so a new one is
 added with a planted line. The ignored-files remedy is outside this scope, since `git
-clean -X` removes only what git already ignores. So is the closing `PUBLISH BLOCKED ...`
-line: `cli.py` prints it after the blocks, it is not read here, and another layer owns it.
+clean -X` removes only what git already ignores; that is why the closing line, printed
+after that block too, forbids discarding only a tracked or untracked file.
 
 The two remedy tests build a real git repository and run the real command through the
 entry point, and neither fakes nor patches anything. The planted-line tests show that the
@@ -164,6 +167,13 @@ def _discarding_lines(block: list[str]) -> list[str]:
     ]
 
 
+def _closing(out: str) -> str:
+    """The one closing line a blocked run prints after the blocks."""
+    closing = [line for line in out.splitlines() if line.startswith("PUBLISH BLOCKED")]
+    assert len(closing) == 1, f"{len(closing)} closing lines in the output:\n{out}"
+    return closing[0]
+
+
 def _assert_a_real_remedy_naming(block: list[str], path: str) -> None:
     """Guard that the slice reached this probe's block and that a remedy was printed in it.
 
@@ -250,7 +260,7 @@ def test_the_working_tree_remedy_never_tells_the_person_to_discard(
 
     block = _block(out, "BLOCKED working tree (1)")
     _assert_a_real_remedy_naming(block, _TRACKED)
-    offending = _discarding_lines(block)
+    offending = _discarding_lines([*block, _closing(out)])
     assert not offending, f"the remedy tells the person to discard files: {offending}"
 
 
@@ -268,5 +278,5 @@ def test_the_untracked_remedy_never_tells_the_person_to_delete(
 
     block = _block(out, "BLOCKED untracked in the payload (1)")
     _assert_a_real_remedy_naming(block, _UNTRACKED)
-    offending = _discarding_lines(block)
+    offending = _discarding_lines([*block, _closing(out)])
     assert not offending, f"the remedy tells the person to discard files: {offending}"

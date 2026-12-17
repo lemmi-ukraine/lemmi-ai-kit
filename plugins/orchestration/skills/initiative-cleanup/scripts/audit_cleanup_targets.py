@@ -99,7 +99,7 @@ ARCHIVE_MARKERS = (
 )
 
 # Files whose citation of a spec makes that spec an authority (a decision record), not a
-# disposable implementation artifact. A 2026-08-09 run nearly deleted the F11 decision
+# disposable implementation artifact. A 2026-08-09 run nearly deleted a decision
 # record that CLAUDE.md names as the authority for a shipped skill's core policy.
 AUTHORITY_FILES = ("CLAUDE.md", "AGENTS.md")
 
@@ -133,7 +133,7 @@ LIFE_END: dict[str, str] = {
 # a default bucket is how 135 files got a disposition nobody chose.
 DEFAULT_KIND_RULES: tuple[tuple[str, str], ...] = (
     # Every doc-shaped rule is pinned to a doc EXTENSION. Measured while building this gate:
-    # an unpinned `*changelog*` claimed `pending-edits/apply_changelog_ub_row.py` as a
+    # an unpinned `*changelog*` claimed an edit-applying script in a pending-edits folder as a
     # decision-record, hiding a script from the instrument checks. A name pattern must never
     # outrank what the file actually is.
     (KIND_DECISION, "topology.md"),
@@ -559,7 +559,7 @@ def _cites_this_file(line: str, target: str, name: str) -> bool:
     """Does this line cite THIS file, or merely a different file with the same basename?
 
     Measured 2026-08-19: `.ai/ai-changelog.md` cites
-    `.ai/handoffs/2026-08-16-B5B1-baseline-and-validation.md` -- the session's HAND-OFF. A brief
+    `.ai/handoffs/<date>-<name>.md` -- the session's HAND-OFF. A brief
     of the same basename lives in `briefs/`, and a bare-basename match scored the brief "spent"
     against a citation of a different file. Worse, the file actually cited is in `.ai/handoffs/`,
     which is gitignored, so the "other home" was not durable either.
@@ -573,7 +573,7 @@ def _cites_this_file(line: str, target: str, name: str) -> bool:
     # `briefs/<name>.md` (a suffix -> a real citation) from
     # `.ai/handoffs/<date>-<name>.md` (not a suffix -> a different
     # file that merely CONTAINS the basename), while still matching a fragment written relative
-    # to another root, e.g. `<capture-dir>/json_output_format.txt` inside a shell
+    # to another root, e.g. `<capture-dir>/<file>.txt` inside a shell
     # FILES=() array -- which a strict prefix comparison misses and a bare-substring match
     # over-accepts.
     pathish = set(
@@ -597,7 +597,7 @@ def cmd_extraction(root: Path, target: str, records: list[str]) -> int:
       2. No decision record cites it, so archiving it is the only copy leaving the repo.
 
     Measured 2026-08-19: several briefs in one initiative's folder carry traps
-    recorded nowhere else, and one (`DG1-run-the-deferred-gates.md`) is a brief for a session
+    recorded nowhere else, and one is a brief for a deferred-gates session
     scheduled ~2 weeks out. "The session returned" is not the test; "the reasoning has
     another home" is.
     """
@@ -686,7 +686,7 @@ def cmd_fundep(root: Path, target: str) -> int:
     """Is this path READ BY A PROGRAM rather than merely cited by a document?
 
     A citation goes stale silently and is fixed by an edit. A functional dependency BREAKS,
-    and no amount of re-annotation repairs it. `regenerate-prompt-packet.sh` in
+    and no amount of re-annotation repairs it. A regeneration script in
     one initiative's folder holds 9 capture paths in a `FILES=()` array; each is an
     argument to a running program, not a reference in prose. Crossing that line without
     noticing is how a documentation sweep silently becomes a code change.
@@ -718,10 +718,10 @@ def cmd_fundep(root: Path, target: str) -> int:
                 continue  # a comment mentioning the path is a citation, not a dependency
             # Two filters, both from measured false positives on 2026-08-19:
             #   * `_cites_this_file` rejects a same-named file in another directory --
-            #     `.specs/<another-initiative>/apply_fixes.py` referencing ITSELF
-            #     was scored a dependency on this initiative's `apply_fixes.py`.
+            #     `.specs/<another-initiative>/<script>.py` referencing ITSELF
+            #     was scored a dependency on this initiative's `<script>.py`.
             #   * a program addresses a file by PATH, so require a separator. Without it this
-            #     gate flagged its own SKILL.md prose ("regenerate-prompt-packet.sh holds 9
+            #     gate flagged its own SKILL.md prose ("a regeneration script holds 9
             #     capture paths") as a functional dependency.
             if "/" not in line or not _cites_this_file(line, needle, base):
                 continue
@@ -785,7 +785,7 @@ def cmd_evidence(
       1. An unscoped `git grep <symbol>` matches README.md and scores documentation as
          implementation (14 of 34 verdicts in one run).
       2. A symbol owned by a DIFFERENT spec matches and scores the wrong spec as shipped
-         (`shared_scoring_rules` belongs to the eligibility work, not to the STT spec
+         (a shared helper's symbol belongs to one spec's work, not to a second spec
          whose own header says "no code written").
 
     A hit in a file type on neither list is NO VERDICT, not DOC-ONLY: the gate has not seen
@@ -831,9 +831,9 @@ def cmd_evidence(
             print(f"  {label:<6}: ... +{len(group) - 5} more")
 
     if not paths:
-        # Measured 2026-08-09: `auto-session-close` was recorded "not implemented" from an
-        # ABSENT result. The spec had shipped; the probe used EndProposalBehavior when the real
-        # symbols were close_settings / close_debug_action / end_proposed. ABSENT is
+        # Measured 2026-08-09: one spec was recorded "not implemented" from an
+        # ABSENT result. The spec had shipped; the probe used a guessed class name when the real
+        # symbols were a settings module, an action handler and an event name. ABSENT is
         # far more often a bad guess than a missing feature, so the tool refuses to let a single
         # miss read as a negative verdict.
         print()
