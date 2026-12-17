@@ -14,8 +14,8 @@ derivable from the tree. That gap is what Step 5.5 closes.
 |---|---|---|
 | `census` | 15 spec dirs with **no git history**, 1 mixed dir | A `git rm` refusal, or a permanent delete presented to the operator as "git can recover it" |
 | `evidence` | **14 of 34** "implemented" verdicts were README hits | Deleting the design for work that never shipped |
-| `evidence` | `shared_scoring_rules` is **shared** across specs | Scoring a spec whose own header says "no code written" as shipped |
-| `refs` | `stacked-pr-skills/research-brief.md` is cited by `CLAUDE.md` | Deleting the decision record a shipped skill cites for its core policy |
+| `evidence` | one helper's symbol is **shared** across specs | Scoring a spec whose own header says "no code written" as shipped |
+| `refs` | one spec's research brief is cited by `CLAUDE.md` | Deleting the decision record a shipped skill cites for its core policy |
 | `coverage` | The plan dispositioned **19 of 55** dirs | A partial audit presenting itself as complete |
 
 ## 2026-08-19 — the missing axis. A run that retired nothing and reported success
@@ -56,12 +56,12 @@ Applied to that initiative it would have moved **26 instruments, every one load-
 
 | Instrument | Why it is not spent | Evidence |
 |---|---|---|
-| `enumerate.py`, `contested.py` | Invoked by repo-root-relative path from a brief whose header reads *"DO NOT RUN THIS YET … scheduled ~2 weeks after the prompt upload"* | the brief's own header |
-| `dg1_classification_baseline.py` | Named `Instrument` and invoked under *"How to re-read this after deploy"* — the deploy has not happened | the measurement doc's "how to re-read" section |
-| 8 × `measurement/*.py` | Covered by a blanket *"every script behind the numbers above, rerunnable from the repo root"* — a promise that is **repo-root-relative** and falsified by an off-repo move | a findings doc's blanket rerunnability promise |
-| `apply_fixes.py`, `apply_edits.py` | An **open, unresolved** sequencing question: *"The §5 edit must be sequenced against those"* | an open spec's sequencing note |
-| `apply_p4_final.py` | *"Replay of the shipped state"* for an upload that has not shipped | the post-upload verification doc |
-| `apply_unblock_fixes.py` | Kept as a **rollback point** | the change log |
+| two measurement scripts | Invoked by repo-root-relative path from a brief whose header reads *"DO NOT RUN THIS YET … scheduled ~2 weeks after the prompt upload"* | the brief's own header |
+| a baseline-classification script | Named `Instrument` and invoked under *"How to re-read this after deploy"* — the deploy has not happened | the measurement doc's "how to re-read" section |
+| 8 × scripts in one measurement folder | Covered by a blanket *"every script behind the numbers above, rerunnable from the repo root"* — a promise that is **repo-root-relative** and falsified by an off-repo move | a findings doc's blanket rerunnability promise |
+| two edit-applying scripts | An **open, unresolved** sequencing question: *"The §5 edit must be sequenced against those"* | an open spec's sequencing note |
+| a replay script | *"Replay of the shipped state"* for an upload that has not shipped | the post-upload verification doc |
+| a fix-applying script | Kept as a **rollback point** | the change log |
 
 So: disposition = **kind ∧ life-ending condition**. Their kind said "measurement"; their condition
 said *pending*. Pending wins, and a taxonomy that cannot express that is a licence to delete.
@@ -75,7 +75,7 @@ reasoning has another home, never merely because its session ended.
 
 ### `fundep` — the line between derived and load-bearing
 
-`regenerate-prompt-packet.sh` holds **9** capture paths in a `FILES=()` array. Those are arguments to
+A regeneration script holds **9** capture paths in a `FILES=()` array. Those are arguments to
 a running program. A citation goes stale silently and an edit repairs it; a `FILES[]` entry *breaks*,
 and re-annotation repairs nothing. Any sweep that treats the two alike has silently become a code
 change.
@@ -126,7 +126,7 @@ ask whether the deliverable ships outside this checkout.
 
 | Source | Why it outranks | How to record it |
 |---|---|---|
-| **The operator** | They know what shipped; the tool sees one checkout at one moment | Mark the row *operator-confirmed*. **Still record whether code corroborates it** — on 2026-08-09 five of six operator confirmations were corroborated and one (`sample-funnel-stabilization`) was not, and that one is the row worth re-checking |
+| **The operator** | They know what shipped; the tool sees one checkout at one moment | Mark the row *operator-confirmed*. **Still record whether code corroborates it** — on 2026-08-09 five of six operator confirmations were corroborated and one was not, and that one is the row worth re-checking |
 | **Out-of-repo deliverables** | A spec whose output is a kit, a fork, or another repository can never be confirmed locally | ABSENT is meaningless there. Ask where it shipped and record the answer |
 
 An operator override is not a failure of the gate — it is the gate doing its job by surfacing a row
@@ -145,7 +145,7 @@ workflow-in-workflow nesting. **Its reference files must be read, not recalled:*
 The 2026-08-09 run invoked `plan-critic` and reviewed from memory. That pass found **2 Blockers**.
 Walking the same tables afterwards found **4 more Majors and 1 more Blocker** — including a spec
 with no git history covering a live credential exposure, and a deletion that would have repeated
-this skill's own worst documented incident (`pr441-stack-split/plan.md`, 2026-08-04).
+this skill's own worst documented incident (a spec plan deleted on 2026-08-04).
 
 The instruction to walk the files was already in `plan-critic`. It was skipped because nothing
 checked. **State in the plan which reference files were read** — that is the check.

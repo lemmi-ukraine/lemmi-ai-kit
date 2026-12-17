@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from lemmi_ai_kit import scaffold
+from lemmi_ai_kit import cli, scaffold
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import Manifest, assets_root, load_manifest
 
@@ -88,7 +88,7 @@ def test_seeds_survive_force_but_not_reseed(tmp_path: Path, manifest: Manifest) 
     assert changelog.read_text(encoding="utf-8") == "# accumulated project history"
 
     report = scaffold.scaffold(tmp_path, manifest, reseed=True)
-    assert set(report.by_action("seeded")) == {"AGENTS.md", ".ai/ai-changelog.md"}
+    assert set(report.by_action("overwritten")) == {"AGENTS.md", ".ai/ai-changelog.md"}
     assert agents.read_text(encoding="utf-8") != "# project-customized"
 
 
@@ -382,7 +382,7 @@ def test_a_filled_register_survives_force_byte_for_byte(
 
     reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
 
-    assert reseeded.by_action("seeded") == [relative]
+    assert reseeded.by_action("overwritten") == [relative]
     assert register.read_bytes() == seeded
 
 
@@ -523,7 +523,7 @@ def test_an_edited_store_readme_is_kept_until_reseed_and_no_lesson_file_is_touch
 
     reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
 
-    assert reseeded.by_action("seeded") == [_STORE_README]
+    assert reseeded.by_action("overwritten") == [_STORE_README]
     assert (tmp_path / _STORE_README).read_bytes() == _kit_store_readme()
     assert _on_disk(tmp_path, _LESSON_FILES) == lessons
 
@@ -609,7 +609,7 @@ def test_the_printed_skills_index_is_the_section_a_fresh_scaffold_writes(
     assert any("\u2014" in line for line in printed), "the index lost its em dashes"
 
 
-@pytest.mark.parametrize("flag", ["--force", "--reseed", "--dry-run"])
+@pytest.mark.parametrize("flag", ["--force", "--reseed", "--dry-run", "--diff"])
 def test_print_skills_index_beside_another_scaffold_mode_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
 ) -> None:
@@ -695,3 +695,35 @@ def test_print_skills_index_writes_utf8_bytes_under_a_cp1252_console(
     assert done.returncode == 0, out + done.stderr
     assert b"\xe2\x80\x94" in out, "the em dashes did not arrive as UTF-8"
     assert out.decode("utf-8").startswith(_INDEX_BEGIN)
+
+
+def test_scaffold_diff_writes_utf8_bytes_under_a_cp1252_console(tmp_path: Path) -> None:
+    """scaffold-report-names-files#TC-09 (AC-09, NFR-03). A line outside ASCII arrives as its
+    own UTF-8 bytes in the diff, while the report stays ASCII. capsys captures in UTF-8, so
+    only a real process whose output encoding is cp1252 can show it."""
+    project = tmp_path / "project"
+    project.mkdir()
+    scaffold.scaffold(project, load_manifest())
+    line = (
+        "# \u041f\u0440\u0430\u0432\u0438\u043b\u0430 \u2014 \u043d\u0430\u0448\u0456"
+    )
+    (project / "AGENTS.md").write_bytes(line.encode("utf-8") + b"\n")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", str(project)]
+        + ["--dry-run", "--reseed", "--diff"],
+        capture_output=True,
+        cwd=project,
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert b"-" + line.encode("utf-8") in done.stdout.split(b"\n"), done.stdout
+    heading = ("[dry-run] " + cli.OVERWRITE_DIFF_HEADING.format(count=1)).encode()
+    report = done.stdout.split(b"\n" + heading + b"\n")[0]
+    assert report != done.stdout, done.stdout
+    after_first = report.split(b"\n", 1)[1]
+    assert after_first.isascii() and b"AGENTS.md" in after_first, report
