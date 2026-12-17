@@ -800,10 +800,10 @@ command must report.
 ### Release standard
 
 A numbered release is a version tag on a commit of `main`, with a GitHub release published for that
-tag. The tag holds nothing back: an adopter who follows `main` gets a change once it merges. Only
-an adopter who [pinned a release](adoption-guide.md#stay-on-a-numbered-release) gets what the tag
-names. So this standard decides which commit may carry a release number, and what a pinned install
-holds.
+tag. The tag holds nothing back: an adopter who follows `main` gets a change at their next update
+after it merges. Only an adopter who
+[pinned a release](adoption-guide.md#stay-on-a-numbered-release) gets what the tag names. So this
+standard decides which commit may carry a release number, and what a pinned install holds.
 
 - **Version marker:** the blob id of this file at the commit read,
   `git rev-parse "<commit>:docs/working-on-the-kit.md"`
@@ -878,8 +878,10 @@ What `release-readiness` reads from a project's profile, kept here so nobody ret
 - **Items, defects and waivers:** none is kept in a tracker; the merged pull requests are the
   changes
 - **Roles:** the release owner decides
-- **Safety net:** no element applies: a merge reaches adopters at their next update, and the way
-  back is a revert on `main`
+- **Safety net:** no element applies: a merge reaches adopters who follow `main` at their next
+  update, and so does the way back, a revert on `main`. An adopter who pinned a release gets
+  neither: a published version tag never moves, so a wrong release is put right with a new version
+  number, which reaches them when they change the pin
 - **None of these is kept, so the skill need not ask:** a link convention, an area map (areas are
   read by path), an interface inventory, an internal summary, signal thresholds, verification
   traces, no-test labels
