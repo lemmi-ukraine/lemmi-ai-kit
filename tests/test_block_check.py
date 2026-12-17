@@ -418,6 +418,37 @@ def test_an_option_it_does_not_take_is_refused(
     assert out.startswith("error: ") and "blocks" in out, out
 
 
+@pytest.mark.parametrize(
+    ("extra", "ignored"),
+    [
+        (["--since", "2026-01-01"], True),
+        (["--resolve-anchors"], True),
+        (["--since", "yesterday"], False),
+        (["--list-commands"], False),
+        (["--stand-in", "NAME=VALUE"], False),
+        (["--check-digests"], False),
+        (["--print-digest", "AGENTS.md"], False),
+        (["--strict"], False),
+        (["--no-attribution"], False),
+    ],
+)
+def test_every_other_option_of_lint_is_ignored_or_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], extra: list[str], ignored: bool
+) -> None:
+    """kit-block-lint#TC-14 (AC-11), kit-block-lint#CH-08: the spec's options line, row by row.
+    A `--since` date and `--resolve-anchors` change neither the exit nor a line of the report;
+    every other option of `lint` but `--project`, and a `--since` that is no date, is an
+    `error: ` line with exit 2 before anything is read."""
+    put(tmp_path, "AGENTS.md", [*pair("commands"), *pair("commands")])
+    plain = run(tmp_path, capsys)
+    assert plain[0] == 0 and plain[1][-1].startswith(BROKEN), plain
+    code, out = run(tmp_path, capsys, *extra)
+    if ignored:
+        assert (code, out) == plain, out
+    else:
+        assert code == 2 and len(out) == 1 and out[0].startswith("error: "), out
+
+
 MARKERS = [edge(block) for block in IDS for edge in (begin, end)]
 
 

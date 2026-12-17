@@ -28,8 +28,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `AGENTS.md` and `CLAUDE.md` are whole before kit-setup's refresh replaces one: each begin marker
   with its end, each id once, no block inside another, each marker alone on its line. It writes
   nothing and is report-only: its last line is `BLOCKS OK` or `BLOCKS BROKEN` with exit 0, or
-  `BLOCKS NOT CHECKED` with exit 2 for a file that is there and cannot be read; neither file, or
-  an option or a FILE it does not take, is an `error:` line with exit 2 (see `block_check.py`).
+  `BLOCKS NOT CHECKED` with exit 2 for a file that is there and cannot be read. Neither file, a
+  FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`,
+  `--strict` or `--no-attribution` is an `error:` line with exit 2; it ignores a `--since` date
+  (one that is no date is that `error:` line) and `--resolve-anchors` (see `block_check.py`).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
