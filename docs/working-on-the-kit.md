@@ -689,12 +689,12 @@ lists it as failed to load, with the range it needs). Raise
 one only in the change that makes the pack need what a newer Core brings, to the first release
 that has it. `tests/test_plugin.py` checks that Core's own version satisfies each range.
 
-**The way back from a bump.** Before the release's tag exists, revert the bump's merge and give
-every pack's two manifests the old release with a new stamp (`<old release>+codex.<the time of the
-undo>`). Never put an old version string back: a copy already installed at that string would not
-update, and `publish-check` blocks it once anything else in the pack has changed. Once the tag is
-public the number only goes forward: put a release right with the next one, because a published
-version tag never moves (see [the release standard](#release-standard)).
+**The way back from a bump.** Before the release is tagged, revert each later merge built on the
+bump's code, then the bump's merge, and give every pack's two manifests the old release with a new
+stamp (`<old release>+codex.<the undo's time>`). Never put an old version string back: a copy
+installed at that string would not update, and `publish-check` blocks it once anything else in the
+pack has changed. Once the tag is public the number only goes forward: put a release right with the
+next one (see [the release standard](#release-standard)).
 
 The native plugin manager handles installation, enabling, disabling, and updates
 one pack at a time. Research and Python stand alone; Orchestration and Skill
