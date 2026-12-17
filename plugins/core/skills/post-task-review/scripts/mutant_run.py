@@ -25,7 +25,7 @@ or changed, or another project, refuses the run (exit 2, up to 10 paths named): 
 changed needs a new folder. Without it the runner makes a temporary folder and removes it, unless
 `--keep`. `--timeout` limits each pytest run, 600 seconds by default. `--json` writes the report
 lines, the exit code and the `error:` line (null when there is none) as JSON, at a path outside the
-project that is not the definitions file: an earlier file at that path is removed first, and the
+project that is not the definitions file: an earlier report there is removed first (no other file is), and the
 file is written on every exit but `--help`'s, a refusal of an argument included (a `--json` path
 that is itself refused is left as it was). An option the runner does not
 know, or a value it cannot read, is such a refusal: one `error:` line, exit 2. `--help` prints this
@@ -63,10 +63,11 @@ is the test interpreter, with PYTEST_ADDOPTS removed; the folder that holds the 
 first, and the last two options keep a `conftest.py` above the work folder from running and keep node
 ids relative to the copy (pytest still reads an ini file above the work folder when the copy holds
 none, so keep the work folder outside such a tree). Before each run (the baseline included) the files of the copy that the
-manifest does not list are removed, so no run starts from what an earlier run left; the copy's
+manifest does not list are removed, so no run finds in the copy what an earlier run left; the copy's
 top-level `.venv` and what the test interpreter's own set-up made are kept (the manifest records
 them, so a reused work folder keeps them too). A path that still differs from the copy the baseline
-started from (its bytes, its mode, a link) makes the mutant unusable: it is not run. Verdicts come from the JUnit report, never from the exit code alone: pytest
+started from (its bytes, its mode, a link) makes the mutant unusable: it is not run. Verdicts come
+from the JUnit report, never from the exit code alone: pytest
 9.1.1 exits 1 for a fixture error as for a failure, and exits 4, not 2, for a node id whose module
 fails to import. `expect_message` is matched against the JUnit `message` attribute and the lines of
 the failure text that start with "E " (pytest's error lines), never against the test's own quoted
@@ -84,6 +85,7 @@ Stdout carries every line but `error:`, which goes to stderr.
                                                one that a run or the interpreter's set-up rewrote)
     removed: <path>                            a file a run left in the copy, removed before the next run
     provenance: <module> imported from <path>  ends ", outside the copy" when it is, and no run follows
+    logs: <folder>                             one <label>.txt per run, with all that pytest printed
     run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>     exit 124: stopped at the limit
     baseline: green (<n> tests) | red: <node id>[, ...] | collected no test (pytest exit code <code>)
     plant <id>: killed by <node id>[, ...] | not killed by <node id>[, ...] | unusable: <reason>
@@ -92,8 +94,9 @@ Stdout carries every line but `error:`, which goes to stderr.
                                                old text found <found> times, expected <declared> |
                                                timed out after <limit> s | run stopped early (<n> of <m> tests) |
                                                only tests failed that were not green in the baseline: <node id>[, ...] |
-                                               the copy changed: <path>[, ...]
+                                               the copy changed: <path>[, ...] | the mutated file is no longer valid Python
     plant P: unusable: run stopped early (1 of 2 tests)   the plant's own run stopped at a first failure
+    closing: not green again, so no kill above stands: <why>   the unchanged tests, run once more at the end
     new tests no mutant failed: <node id>[, ...]          new_tests that no mutant but the plant failed
     summary: <k> killed, <s> survived, <u> unusable, exit <code>
     error: <message>                           a refused file, work folder, option or argument, an unexpected
@@ -102,11 +105,16 @@ Stdout carries every line but `error:`, which goes to stderr.
 An unusable plant, or a blind one, stops the run before any other mutant.
 
 EXIT CODES
-    0  every mutant was killed for its reason
+    0  every mutant was killed, and after the last one the unchanged tests were green again
     1  a mutant survived, or was killed not for its reason
     2  not measured: a refused file or option, a red or empty baseline, a plant that was blind or
        unusable, a module imported from outside the copy, any unusable mutant, a stop by a signal,
        an unexpected error (one `error:` line with the last line of its traceback); 2 wins over 1
+
+Exit 0 checks a reason only where `expect_tests` or `expect_message` names one. It can still be wrong
+when tests depend on their order, on chance or on file times, or on state outside the copy that the
+closing run misses (a service, a `--python` environment, a process that left its session). A test with
+a skipped subtest counts as skipped: its kill is dropped. The tests can write wherever you can.
 
 Python 3.11 or later, standard library only.
 """
@@ -114,6 +122,7 @@ Python 3.11 or later, standard library only.
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import errno
 import hashlib
@@ -131,6 +140,7 @@ import sys
 import tempfile
 import time
 import traceback
+import warnings
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -525,7 +535,8 @@ def stop(process: subprocess.Popen[bytes]) -> None:
     if sys.platform == "win32":
         process.kill()
     else:
-        with contextlib.suppress(ProcessLookupError):
+        # No process of the group is left, or only ended ones (macOS says EPERM for those).
+        with contextlib.suppress(ProcessLookupError, PermissionError):
             os.killpg(process.pid, signal.SIGKILL)
     process.wait(timeout=KILL_WAIT_SECONDS)
 
@@ -551,12 +562,10 @@ def run_command(
         try:
             return process.wait(timeout=limit)
         except subprocess.TimeoutExpired:
-            stop(process)
             return None
-        except BaseException:
-            # A signal to the runner: the run has a session of its own and must not outlive it.
+        finally:
+            # On a normal end too: a process the run left could write during the next one.
             stop(process)
-            raise
 
 
 # ----------------------------------------------------------------- JUnit and node ids
@@ -660,6 +669,15 @@ def judge(
     return Verdict(UNUSABLE, f"pytest exit code {run.code}: {run.last_line}")
 
 
+def is_python(source: bytes) -> bool:
+    try:
+        with warnings.catch_warnings(action="ignore"):
+            ast.parse(source)
+    except (SyntaxError, ValueError):
+        return False
+    return True
+
+
 # ----------------------------------------------------------------------------- the work
 
 
@@ -668,8 +686,8 @@ def digest(path: Path) -> str:
 
 
 def tree(root: Path) -> dict[str, str]:
-    """Every path under a folder with its mode and what it holds: a file's digest, a link's target."""
-    found: dict[str, str] = {}
+    """A folder and every path under it with its mode and what it holds: a file's digest, a link's target."""
+    found = {".": f"{root.lstat().st_mode:o}"}
     for folder, names, files in os.walk(root):
         for path in (Path(folder, name) for name in (*names, *files)):
             mode, held = path.lstat().st_mode, ""
@@ -800,8 +818,8 @@ class Runner:
                     shutil.copy2(project / name, target / name)
                 self.manifest[name] = digest(self.copy / name)
             self.write_manifest()
-        self.restore()
         self.clean()
+        self.restore()
         for mutant in self.defs.mutants:
             if mutant.file not in self.manifest:
                 problem = f"{mutant.file} is not in the copy"
@@ -860,6 +878,8 @@ class Runner:
     def clean(self) -> None:
         """Remove the files that an earlier run left in the copy, and the folders that leaves empty.
         The manifest's files and what the interpreter's set-up made (`kept`, its `.venv` too) stay."""
+        if self.copy.is_symlink():
+            raise Refusal(f"{self.copy} became a link; use a new --work folder")
         for relative in self.strays():
             if relative not in self.kept:
                 (self.copy / relative).unlink()
@@ -876,15 +896,25 @@ class Runner:
         """Put back, from the pristine snapshot, every file whose digest differs from the manifest."""
         for name, expected in sorted(self.manifest.items()):
             target = self.copy / name
-            if target.is_file() and digest(target) == expected:
+            real = target.is_file() and not target.is_symlink()
+            if real and digest(target) == expected:
                 continue
             source = self.pristine / name
             if digest(source) != expected:
                 raise RuntimeError(f"the snapshot of {name} differs from {MANIFEST}")
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.unlink(missing_ok=True)  # never write through a link a test put here
-            shutil.copy2(source, target)
-            self.say(f"restored: {name}")
+            if self.put_back(name):
+                self.say(f"restored: {name}")
+
+    def put_back(self, name: str) -> bool:
+        """Write one file of the copy anew from the snapshot, never through a link a test left: a link in
+        its place is unlinked, and nothing is written when its folder leads out of the copy."""
+        target = self.copy / name
+        if not target.parent.resolve().is_relative_to(self.copy):
+            return False
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.unlink(missing_ok=True)
+        shutil.copy2(self.pristine / name, target)
+        return True
 
     def settle(self) -> str:
         """Before each run: put the copy back, then name what still differs from `state`, the whole
@@ -1029,31 +1059,36 @@ class Runner:
                 problem = f"{entry} {NO_SELECTION}"
                 raise self.refuse("[run]", "new_tests", problem)
 
+    def judged(self, run: Run) -> Verdict:
+        passed = frozenset(self.baseline_ids) - self.skipped_ids
+        return judge(run, len(self.baseline_ids), passed, self.limit)
+
     def play(self, mutant: Mutant) -> tuple[Verdict, Run | None]:
         """Step 6 and 7 for one mutant: its old text must occur as declared, then it is applied,
         the named tests run, and the file is put back from the snapshot and checked."""
         if changed := self.settle():
             return Verdict(UNUSABLE, f"unusable: the copy changed: {changed}"), None
         path = self.copy / mutant.file
-        text = path.read_bytes().decode("utf-8")
+        text = (raw := path.read_bytes()).decode("utf-8")
         found = text.count(mutant.old)
         if found != mutant.count:
             return Verdict(
                 UNUSABLE,
                 f"unusable: old text found {found} times, expected {mutant.count}",
             ), None
-        path.write_bytes(text.replace(mutant.old, mutant.new).encode("utf-8"))
+        planted = text.replace(mutant.old, mutant.new).encode("utf-8")
+        # A new file first: a hard link a test left would carry the mutant out of the copy.
+        if not self.put_back(mutant.file):
+            return Verdict(UNUSABLE, "unusable: its folder leads out of the copy"), None
+        path.write_bytes(planted)
         try:
             run = self.execute(mutant.id, self.defs.tests)
         finally:
-            path.unlink(missing_ok=True)
-            shutil.copy2(self.pristine / mutant.file, path)
-            if digest(path) != self.manifest[mutant.file]:
-                raise RuntimeError(
-                    f"{mutant.file} could not be restored after mutant {mutant.id}"
-                )
-        passed = frozenset(self.baseline_ids) - self.skipped_ids
-        verdict = judge(run, len(self.baseline_ids), passed, self.limit)
+            self.put_back(mutant.file)  # `settle` checks it before the next run
+        verdict = self.judged(run)
+        broken = path.suffix == ".py" and is_python(raw) and not is_python(planted)
+        if broken and verdict.kind != UNUSABLE:
+            verdict = Verdict(UNUSABLE, "the mutated file is no longer valid Python")
         if verdict.kind == UNUSABLE:
             verdict = Verdict(UNUSABLE, f"unusable: {verdict.text}")
         return verdict, run
@@ -1119,6 +1154,17 @@ class Runner:
         for mutant in self.defs.mutants:
             if not mutant.plant:
                 self.other(mutant)
+        # The unchanged tests once more, judged as a mutant that changes nothing: it must survive.
+        changed = self.settle()
+        last = (
+            None if changed else self.judged(self.execute("closing", self.defs.tests))
+        )
+        if last is None or last.kind != SURVIVED:
+            why = last.text if last else f"the copy changed: {changed}"
+            self.say(f"closing: not green again, so no kill above stands: {why}")
+            self.counts[UNUSABLE] += self.counts[KILLED]
+            self.counts[KILLED] = 0
+            return self.finish(EXIT_NOT_MEASURED)
         new = selected(self.defs.new_tests, self.baseline_ids)
         unfired = [node for node in new if node not in self.fired]
         if unfired:
@@ -1135,17 +1181,29 @@ class Runner:
         return code
 
 
+def is_report(path: Path) -> bool:
+    """Whether a path is an empty file or a report of this script: all that `--json` may replace."""
+    with contextlib.suppress(ValueError, AttributeError):
+        held = path.read_bytes() if path.is_file() else b"0"
+        return not held or json.loads(held).keys() == {"exit", "lines", "error"}
+    return False
+
+
 def accept_json(given: str | None, project: str, defs: str | None) -> Path | None:
     """The `--json` path, once it is accepted: outside the project and not the definitions file,
     and with no file left at it from an earlier run, so that a run that ends early never leaves
     that run's exit code behind."""
-    if not given:
+    if given is None:
         return None
+    if not given:
+        raise Refusal("--json: the file name is empty")
     path = Path(given).resolve()
     if inside(path, Path(project).resolve()):
         raise Refusal(f"--json {path} lies inside the project")
     if defs is not None and same_place(path, Path(defs).resolve()):
         raise Refusal(f"--json {path} is the definitions file")
+    if path.exists() and not is_report(path):
+        raise Refusal(f"--json {path} exists and is not an earlier report")
     path.unlink(missing_ok=True)
     return path
 
@@ -1157,13 +1215,15 @@ def run(args: argparse.Namespace, lines: list[str]) -> int:
     if not project.is_dir():
         raise Refusal(f"--project {project} is not a folder")
     limit = cast("float", args.timeout)
-    if limit <= 0:
+    if not limit > 0:  # `nan` too
         raise Refusal("--timeout must be above 0")
     work, temporary = claim_work(args.work, project)
     try:
         runner = Runner(defs, defs_path, work, limit, lines)
         runner.prepare(project)
         runner.choose_interpreter(args.python)
+        gone = " (removed at the end)" if temporary and not args.keep else ""
+        runner.say(f"logs: {work / 'logs'}{gone}")
         code = runner.measure()
         if temporary and args.keep:
             print(f"work folder kept: {work}", flush=True)

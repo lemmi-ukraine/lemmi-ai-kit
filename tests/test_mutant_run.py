@@ -28,7 +28,9 @@ removed: <relative path>                        one line per file a run left in 
                                                 made, its `.venv` too, is kept, a reused work folder too)
 provenance: <module> imported from <path>       printed when probe_module is set; on a path outside the copy the
                                                 line ends ", outside the copy" and no run follows
-run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>      one per pytest run; label is baseline, the plant id or a mutant id
+logs: <folder>                                  printed before the first run; ends " (removed at the end)" for a temporary
+                                                work folder without --keep
+run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>      one per pytest run; label is baseline, the plant id, a mutant id or closing
 baseline: green (<n> tests)
 baseline: red: <node id>[, <node id>...]
 baseline: collected no test (pytest exit code <code>)
@@ -41,7 +43,8 @@ mutant <id>: unusable: <reason>                 reasons as the spec words them: 
                                                 old text found <found> times, expected <declared> | timed out after <limit> s |
                                                 run stopped early (<n> of <m> tests) |
                                                 only tests failed that were not green in the baseline: <node id>[, ...] |
-                                                the copy changed: <path>[, ...]
+                                                the copy changed: <path>[, ...] | the mutated file is no longer valid Python
+closing: not green again, so no kill above stands: <why>      only when the unchanged tests, run once more at the end, are not green
 new tests no mutant failed: <node id>[, ...]    only when new_tests is set and some new test failed under no non-plant mutant
 summary: <k> killed, <s> survived, <u> unusable, exit <code>
 error: <message>                                one line on stderr for a refused definitions file, a refused --work, a
@@ -392,7 +395,7 @@ def test_a_mutant_every_named_test_fails_under_is_killed_by_all_of_them(
     assert killers(verdict_of(report, "P", "plant")) == set(BOTH_TESTS)
     assert line_with(report, "baseline:") == "baseline: green (2 tests)"
     runs = run_lines(report)
-    assert [match["label"] for match in runs] == ["baseline", "P", "M1"]
+    assert [match["label"] for match in runs] == ["baseline", "P", "M1", "closing"]
     for match in runs:
         assert "pytest" in match["command"], match.string
         assert FIRST_FAILURE_FLAG.search(match["command"]) is None, match.string
@@ -1473,16 +1476,17 @@ def test_every_run_starts_from_a_copy_without_what_an_earlier_run_left(
     assert verdict_of(report, "M1") == "survived"
     lines = report.out_lines
     removed = [n for n, line in enumerate(lines) if line.startswith("removed:")]
-    assert [lines[n] for n in removed] == ["removed: state.json"] * 2
+    assert [lines[n] for n in removed] == ["removed: state.json"] * 3
     runs = {match["label"]: lines.index(match.string) for match in run_lines(report)}
     assert runs["baseline"] < removed[0] < runs["P"] < removed[1] < runs["M1"]
+    assert runs["M1"] < removed[2] < runs["closing"]
     # The last run left its own file in the kept folder; the next session removes it before its baseline.
     assert (fx.work / "copy" / "state.json").is_file()
     second = run_runner(fx)
     assert second.returncode == 1, second.stdout + second.stderr
     again = second.out_lines
     removed_again = [n for n, line in enumerate(again) if line.startswith("removed:")]
-    assert [again[n] for n in removed_again] == ["removed: state.json"] * 3
+    assert [again[n] for n in removed_again] == ["removed: state.json"] * 4
     baseline_line = next(
         m.string for m in run_lines(second) if m["label"] == "baseline"
     )
@@ -1972,12 +1976,17 @@ LEFTOVERS = {
         "Path('data.txt').is_symlink()",
         "False",
         "Path('data.txt').unlink(); Path('data.txt').symlink_to('same.txt')",
-        named="data.txt",
     ),
     "a-folder-replaced-by-a-link": Leftover(
         "Path('data').is_symlink()",
         "False",
         "Path('data').rename('moved'); Path('data').symlink_to('moved')",
+    ),
+    "the-mode-of-the-copys-own-folder": Leftover(
+        "Path('.').stat().st_mode & 0o777 == 0o700",
+        "False",
+        "Path('.').chmod(0o700)",
+        named=".",
     ),
     "the-mutated-file-replaced-by-a-link-out-of-the-copy": Leftover(
         "Path('mod.py').is_symlink()",
@@ -2040,3 +2049,230 @@ def test_no_run_starts_from_what_an_earlier_run_left_whatever_made_the_file(
         assert verdict_of(report, "P", "plant") == changed
         assert report.returncode == 2, report.stdout + report.stderr
         assert not [line for line in report.out_lines if line.startswith("mutant ")]
+
+
+# -------------------------------------------------------- shapes the last two readers found
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        pytest.param("{root}/seen.txt", id="elsewhere-on-the-disk"),
+        pytest.param("../seen.txt", id="in-the-work-folder"),
+        pytest.param("../bt/seen.txt", id="beside-the-runs-temporary-folders"),
+    ],
+)
+def test_no_kill_stands_when_the_unchanged_tests_are_not_green_again(
+    tmp_path: Path, place: str
+) -> None:
+    # The test is green once: it leaves a file out of the copy and fails on it ever after, so M1,
+    # which changes nothing, looks killed.
+    once = (
+        f"\n\ndef test_once():\n    seen = Path({place.format(root=tmp_path)!r})\n"
+        "    assert not seen.exists()\n    seen.write_text('x')\n    assert add(1, 2) == 3\n"
+    )
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return b + a")],
+        tests=["test_mod.py"],
+        files={
+            **DEFAULT_FILES,
+            "test_mod.py": "from pathlib import Path\n" + TEST_SOURCE + once,
+        },
+    )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert (
+        line_with(report, "closing:")
+        == "closing: not green again, so no kill above stands: killed by test_mod.py::test_once"
+    )
+    summary = summary_of(report)
+    assert (summary["killed"], summary["unusable"]) == ("0", "1")
+
+
+ESCAPES = {
+    "a-hard-link-to-the-mutated-file": (
+        "if not Path('../../outside/hard.py').exists():\n"
+        "        os.link('src/mod.py', '../../outside/hard.py')"
+    ),
+    "a-link-to-a-file-of-the-same-bytes": (
+        "Path('src/mod.py').unlink()\n"
+        "    Path('src/mod.py').symlink_to('../../../outside/same.py')"
+    ),
+    "a-folder-replaced-by-a-link": (
+        "shutil.rmtree('src')\n    Path('src').symlink_to('../../outside')"
+    ),
+    "the-copy-itself-replaced-by-a-link": (
+        "Path('../copy').rename('../old')\n    Path('../copy').symlink_to('../outside')"
+    ),
+}
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("name", ESCAPES)
+def test_nothing_outside_the_copy_is_written_or_deleted_through_a_link_a_test_left(
+    tmp_path: Path, name: str
+) -> None:
+    leaving = f"\n\ndef test_links():\n    assert add(1, 2) == 3\n    {ESCAPES[name]}\n"
+    fx = build(
+        tmp_path,
+        [
+            plant(file="src/mod.py", expect_tests=[TEST_ADD]),
+            mutant("M1", ADD_BODY, "return b + a", file="src/mod.py"),
+        ],
+        tests=["test_mod.py"],
+        files={
+            "src/mod.py": MOD_SOURCE,
+            "src/keep.py": "KEEP = 1\n",
+            "test_mod.py": "import os\nimport shutil\nfrom pathlib import Path\n"
+            + TEST_SOURCE
+            + leaving,
+        },
+        import_roots=["src"],
+    )
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    for file, held in {
+        "mod.py": "mine\n",
+        "keep.py": "mine\n",
+        "other.txt": "mine\n",
+    }.items():
+        (outside / file).write_text(held, encoding="utf-8")
+    (outside / "same.py").write_text(MOD_SOURCE, encoding="utf-8")
+    expected = snapshot(outside)
+    if name == "a-hard-link-to-the-mutated-file":
+        expected["hard.py"] = digest(fx.project / "src" / "mod.py")
+    # Twice, because a second session starts from what the first one's last run left.
+    for report in (run_runner(fx), run_runner(fx)):
+        assert snapshot(outside) == expected, report.stdout + report.stderr
+        assert report.returncode in (1, 2), report.stdout + report.stderr
+
+
+@POSIX_ONLY
+def test_what_a_run_started_does_not_outlive_it(tmp_path: Path) -> None:
+    marker = str(tmp_path / "left-running")
+    leaves = (
+        "\n\ndef test_starts():\n    assert add(1, 2) == 3\n"
+        "    code = 'import time; time.sleep(60)'\n"
+        f"    subprocess.Popen([sys.executable, '-c', code, {marker!r}])\n"
+    )
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return a + b + 1")],
+        tests=["test_mod.py"],
+        files={
+            **DEFAULT_FILES,
+            "test_mod.py": "import subprocess\nimport sys\n" + TEST_SOURCE + leaves,
+        },
+    )
+    report = run_runner(fx)
+    running = processes_holding(marker)
+    for pid in running:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    assert running == []
+    assert report.returncode == 0, report.stdout + report.stderr
+
+
+@pytest.mark.parametrize("broken", ["def print(:", "print(1"])
+def test_a_mutant_that_is_no_longer_python_is_unusable_not_killed(
+    tmp_path: Path, broken: str
+) -> None:
+    # The test starts the script as a program, so pytest never sees the broken file itself.
+    script = "import sys\n\nprint(int(sys.argv[1]) + 1)\n"
+    starts = (
+        "import subprocess\nimport sys\n\n\ndef test_script():\n"
+        "    done = subprocess.run([sys.executable, 'script.py', '1'], capture_output=True, text=True)\n"
+        "    assert done.stdout == '2\\n'\n"
+    )
+    old = "print(int(sys.argv[1]) + 1)"
+    fx = build(
+        tmp_path,
+        [
+            mutant("P", old, "print(9)", file="script.py", kind="plant"),
+            mutant("M1", old, broken, file="script.py"),
+            mutant("M2", old, "print(int(sys.argv[1]) + 2)", file="script.py"),
+        ],
+        tests=["test_script.py"],
+        files={"script.py": script, "test_script.py": starts},
+    )
+    report = run_runner(fx)
+    assert (
+        verdict_of(report, "M1")
+        == "unusable: the mutated file is no longer valid Python"
+    )
+    assert killers(verdict_of(report, "M2")) == {"test_script.py::test_script"}
+    assert report.returncode == 2, report.stdout + report.stderr
+
+
+@pytest.mark.parametrize(
+    "held", ["my notes\n", '{"project": "x", "files": {}}\n', "[]\n", None]
+)
+def test_the_json_option_replaces_nothing_but_an_earlier_report(
+    tmp_path: Path, held: str | None
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    target = tmp_path / "notes"
+    if held is None:
+        target.mkdir()
+    else:
+        target.write_text(held, encoding="utf-8", newline="\n")
+    report = run_runner(fx, "--json", str(target))
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), "--json", "not an earlier report")
+    assert_nothing_ran(report, fx)
+    if held is None:
+        assert target.is_dir()
+    else:
+        assert target.read_text(encoding="utf-8") == held
+
+
+def test_the_json_option_fills_an_empty_file(tmp_path: Path) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    target = tmp_path / "made-by-mktemp"
+    target.touch()
+    report = run_runner(fx, "--json", str(target))
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert json.loads(target.read_text(encoding="utf-8"))["lines"] == report.out_lines
+
+
+@pytest.mark.parametrize("flags", [("--json", ""), ("--timeout", "nan")])
+def test_an_option_whose_value_means_nothing_is_refused(
+    tmp_path: Path, flags: tuple[str, str]
+) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    report = run_runner(fx, *flags)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), flags[0])
+    assert_nothing_ran(report, fx)
+
+
+def test_the_output_names_the_logs_folder_and_says_when_it_goes(tmp_path: Path) -> None:
+    fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
+    logs = fx.work.resolve() / "logs"
+    assert line_with(run_runner(fx), "logs:") == f"logs: {logs}"
+    assert (logs / "M1.txt").is_file()
+    removed = line_with(run_runner(fx, work=False), "logs:")
+    assert removed.endswith("/logs (removed at the end)"), removed
+
+
+def test_a_py_file_that_was_never_valid_python_is_judged_by_its_tests(
+    tmp_path: Path,
+) -> None:
+    reads = (
+        "from pathlib import Path\n\n\ndef test_template():\n"
+        "    assert 'def {name}(' in Path('template.py').read_text()\n"
+    )
+    old = "def {name}("
+    fx = build(
+        tmp_path,
+        [
+            mutant("P", old, "gone", file="template.py", kind="plant"),
+            mutant("M1", old, "def {other}(", file="template.py"),
+        ],
+        tests=["test_template.py"],
+        files={"template.py": f"{old}):\n    pass\n", "test_template.py": reads},
+    )
+    report = run_runner(fx)
+    assert report.returncode == 0, report.stdout + report.stderr
+    assert killers(verdict_of(report, "M1")) == {"test_template.py::test_template"}
