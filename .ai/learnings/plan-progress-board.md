@@ -43,3 +43,25 @@
 - **Enforce-via**: prose
 - **Verify-at**: tests/test_program_lookup.py (`test_every_start_in_the_payload_takes_its_program_from_a_resolver`)
 - **Scope**: durable
+
+### [2026-12-18] A refusal rule for hand-written text is measured on the wordings authors use, not only on the real files
+- **Context**: plan-progress-board, fix round 5: the board refused any number in a `Depends on` note that was not on a short list of known things (a date, `wave 2`, `2 hours`), so that a join it does not know (`Tasks 1 through 3`) fails safe.
+- **Finding**: The builder measured no new refusal over the real plans before choosing the rule. The round's second blind reader wrote 160 usual notes (estimates, dates, counts, versions, references) and 15 plans as an author would: the rule read 50 of the 160 where the build before read 159, and 3 of the 15 plans where it read 8, while the real `tasks.md` texts moved only from 169 to 167 of 245 read, because few authors wrote them. Following the refusal's own advice did not help: the natural rewrites (`2 to 3 hours`, `needs 3 reviewers`) were refused too. Round 5b applied the check only to a note that speaks of tasks (a task word, a `T<digit>` id, or a leading join such as `and 3`): 158 of the 160 read, and the one real note that meant a task, `(and 3 when built)`, is still refused.
+- **Impact**: Before shipping a rule that refuses hand-written text, write the wordings an author would use for each thing the field holds and measure the false refusals on them beside the real corpus; follow each refusal's advice once and check that the rewrite passes; narrow the rule to the text where the danger is rather than listing the safe words.
+- **Category**: pitfall
+- **Entity**: LAK-C014
+- **Home**: skill:test-planner
+- **Enforce-via**: test
+- **Verify-at**: plugins/core/src/lemmi_ai_kit/plan_board.py (`SPEAKS_OF_TASKS_RE`, `_unread_number`)
+- **Scope**: durable
+
+### [2026-12-18] A restamp takes its release part from the branch's own pyproject.toml, not from the release the series is heading for
+- **Context**: plan-progress-board, the restamp of Core as the branch's last commit; the request named `1.4.0+codex.<UTC time>`, the release of the rows above it, while this branch was forked below the row that sets 1.4.0 and its `pyproject.toml` says 0.2.0.
+- **Finding**: `tests/test_plugin.py` asserts that each pack's stamp, up to the `+`, equals the version in `pyproject.toml`: with Core stamped 1.4.0 in a scratch clone, 2 of its 8 tests failed (`test_pack_plugin_json_paths_resolve`, `test_claude_native_pack_dependencies`). The release part changes with the merge of the row that sets it, and the stack session restamps each row it merges.
+- **Impact**: Read the release part from the branch's `pyproject.toml` before a restamp, and tell whoever asked for another number why the stamp differs.
+- **Category**: pitfall
+- **Entity**: none
+- **Home**: none
+- **Enforce-via**: test
+- **Verify-at**: tests/test_plugin.py (`_assert_plugin_identity`)
+- **Scope**: durable
