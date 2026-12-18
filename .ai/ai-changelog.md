@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-18
+
+### SKILL-MODIFIED: `mutant_run.py` lets no kill stand unless the copy and the unchanged tests are as the baseline found them, and writes nothing outside the copy
+- **What:** the runner the 2026-12-15 entry added gains, from its third fix round and the review rounds after it: a failure only of a test that was not green in the baseline is no kill; every run starts from the copy the baseline started from (new files are removed, in `.venv` too, the project's files are put back, and any other difference in bytes, mode or link target, the copy's own folder included, makes the mutant unusable); the unchanged tests run once more after the last mutant, and when they are not green again no kill stands; a file is put back only inside the copy and never through a link a test left, and a copy or work folder that became a link is refused; the run's process group is stopped at every end of a run; a mutated `.py` file that compiled and no longer compiles in the test interpreter is unusable; `--json` and `--work` are compared with the project by the disk's identity, `--json` replaces only an empty file or an earlier report, an empty `--json` and `--timeout nan` are refused, and neither an option with no value nor `--help` leaves an earlier report behind; the output names the logs folder; the help text fits 80 columns and says what exit 0 still does not prove
+- **Why:** each review round reproduced false "killed", exit 0, verdicts in the build before it, and two found writes or deletes outside the copy: a test skipped in the baseline that a mutant turned on, a file the interpreter's set-up made that a test rewrote, a test green only once because of state outside the copy, a mutant that parses but does not compile, links and hard links a test left, a work folder a test turned into a link. Each case is a test in `tests/test_mutant_run.py` that was red on the build before its fix
+- **Files:** `plugins/core/skills/post-task-review/scripts/mutant_run.py`, `tests/test_mutant_run.py`
+- **Affected workflows:** a reviewer or fix round that runs mutants with the runner
+
 ## 2026-12-16
 
 ### INFRA-MODIFIED: `lint body` reads an inline code span as code, and finds names and role words in more forms
