@@ -35,7 +35,7 @@ USAGE (from anywhere inside the repository)
                      printed as NOT CHECKED
     --max-files N    list at most N readers outside the diff per name (default 15); the rest are
                      counted as NOT CHECKED, so a long list is never silently cut
-                     (a name whose body or value alone changed is in neither cap: its rest is a plain count)
+                     (a name whose body or value alone changed skips --max-symbols; past N its rest is a plain count)
     --tests PATH     replace the printed rule for test paths with the project's own entries, written
                      as in --plan (a trailing `/` covers a directory, `*?[` makes a pattern); a
                      project directory such as MyApp.Tests/ is a test path only this way
@@ -73,7 +73,7 @@ import re
 import subprocess
 import sys
 import warnings
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import NamedTuple
 
@@ -393,7 +393,10 @@ def _inside_python(data: bytes, numbers: set[int], old: bool) -> set[str]:
     """`_changed_inside` for Python that parses: exact, with decorators and every assigned name."""
     names: set[str] = set()
     warnings.simplefilter("ignore", SyntaxWarning)  # the reviewed file's own
-    for node in ast.walk(ast.parse(data)):
+    todo: list[ast.AST] = [ast.parse(data)]
+    for node in todo:  # grows as it is read; a nested function counts for the outer one
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            todo.extend(ast.iter_child_nodes(node))
         first, given = getattr(node, "lineno", 0), set[str]()
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             given = {node.name} if first not in numbers else given
@@ -422,16 +425,17 @@ def _changed_inside(path: str, data: bytes, numbers: set[int], old: bool) -> set
                 f"NOTE: {path} ({'base' if old else 'changed'} version) does not parse, so it is read by indentation"
             )
     names: set[str] = set()
-    around: list[tuple[int, str]] = []
+    around: list[tuple[int, re.Match[str]]] = []
     for number, line in enumerate(lines, start=1):
         indent = len(line) - len(line.lstrip())
         if line.strip() and line[indent] not in ")]}{":
             around = [outer for outer in around if outer[0] < indent]
-        found = _DEFINITION.match(line) or _ASSIGNMENT.match(line)
+        nested = any(re.search(r"\b(def|fn|func|function) ", o[0]) for _, o in around)
+        found = None if nested else _DEFINITION.match(line) or _ASSIGNMENT.match(line)
         if found and (number not in numbers or (old and found.re is _ASSIGNMENT)):
-            around.append((indent, found[1]))
+            around.append((indent, found))
         if number in numbers:
-            names.update(re.findall(r"\w+", " ".join(outer for _, outer in around)))
+            names.update(re.findall(r"\w+", " ".join(outer[1] for _, outer in around)))
     return names
 
 
@@ -1258,15 +1262,20 @@ def main(argv: list[str] | None = None) -> int:
         report.fail(
             f"dependents: {len(rest)} symbol(s) not searched (over --max-symbols {args.max_symbols}): {', '.join(rest[:8])}"
         )
-    hidden = _git(root, "ls-files", "-zoi", "--exclude-standard", "--", *args.roots)
+    listing = ("ls-files", "-zoi", "--exclude-standard")
+    hidden = _split_nul(_git(root, *listing, "--", *args.roots))
+    top = set(_split_nul(_git(root, *listing, "--directory", "--", *args.roots)))
+    sizes: Counter[str] = Counter()
+    for p in hidden:
+        sizes.update([c for m in re.finditer("/", p) if (c := p[: m.end()]) in top][:1])
     print(
         f"also changed: {len(named)} name(s) with a changed body or module-level value and no changed definition "
         f"line; skipped by the same rule: {len(beside - labels.keys()) - len(named)}; no reader outside the changed "
         f"set: {len(quiet)} ({', '.join(quiet) or 'none'})",
         "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
         "not named, nor, outside Python, a method with no keyword, a constant typed with no colon, or a body below a left-edge line in it. "
-        "An added constant is left out and a removed one reads as changed. Pass what is missing with --symbol.",
-        f"not searched: {len(_split_nul(hidden))} git-ignored file(s) under the roots (git grep --untracked --no-exclude-standard reads them)",
+        "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
+        f"not searched: {len(hidden)} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
     )
     print(

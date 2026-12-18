@@ -867,8 +867,8 @@ def test_a_body_call_and_a_whole_new_or_removed_function_change_no_signature(
 
 # Names that no changed definition line holds. The docstring's left edge reads like a definition, one
 # value holds an invalid escape and a stray triple quote, and `plain`'s body has a left-edge string line
-# and comment. Changed too, and never named: an item, a local value, and under `last` a blank line and
-# the last statement.
+# and comment. Changed too, and never named: an item, a local value, a function inside `outer`, and
+# under `last` a blank line and the last statement.
 _INSIDE = (
     '"""Says when a\nclass can fire.\n"""\n\n'
     "LIMIT = 5\nOLD_NAME = 1\nFIRST, SECOND = 1, 2\nLEFT = RIGHT = 3\n"
@@ -877,6 +877,7 @@ _INSIDE = (
     "    def area(self, w):\n        return w * 2\n\n\n"
     "@wrap(1)\ndef wrapped():\n    return 0.5\n\n\n"
     'def plain(a):\n    text = """\nleft edge\n"""\n# a note\n    return text + a\n\n\n'
+    "def outer():\n    def nested():\n        return 4\n\n    return nested\n\n\n"
     "def hush():\n    value = 8\n    return value\n\n\ndef last():\n    return 0\n\n\nprint(last(), 1)\n"
 )
 _INSIDE_EDITS = (
@@ -890,6 +891,7 @@ _INSIDE_EDITS = (
     ("w * 2", "w * 3"),
     ("wrap(1)", "wrap(2)"),
     ("text + a", "a + text"),
+    ("return 4", "return 5"),
     ("value = 8", "value = 9"),
     ("HELD['k'] = 1", "HELD['k'] = 2"),
     ("return 0\n", "return 0\n\n"),
@@ -897,7 +899,7 @@ _INSIDE_EDITS = (
 )
 _INSIDE_NAMES = sorted(
     ("LIMIT", "OLD_NAME", "FIRST", "SECOND", "LEFT", "RIGHT", "TABLE", "LATE")
-    + ("Shape", "area", "wrapped", "plain")
+    + ("Shape", "area", "wrapped", "plain", "outer")
 )
 _LABEL = " (body or value changed): "
 
@@ -910,11 +912,11 @@ def _edited(text: str, edits: tuple[tuple[str, str], ...]) -> str:
 
 
 def _inside_repo(repo: Path, readers: int = 1) -> Path:
-    """The edits above made to a committed module; `readers` files read every name but `hush`."""
+    """The edits above made to a committed module; `readers` files hold every name but `hush`."""
     _base_repo(repo)
     _write(repo / "src" / "inside.py", _INSIDE)
     for n in range(readers):
-        _write(repo / "lib" / f"reader_{n}.py", "\n".join(_INSIDE_NAMES))
+        _write(repo / "lib" / f"reader_{n}.py", "\n".join([*_INSIDE_NAMES, "nested"]))
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "a module and its readers")
     _write(
@@ -947,11 +949,13 @@ def test_changed_values_and_bodies_are_named_with_their_readers(tmp_path: Path) 
 # Read by indentation: two languages, and Python that the running version does not parse. Below `still`
 # the script file gains a blank line and changes a statement, and neither is in `still`.
 _OTHER_BASE = {
-    "web/load.ts": "export const MAX: number = 5;\nexport function load() {\n  return 1;\n}\n"
+    "web/load.ts": "export const MAX: number = 5;\nexport function load() {\n"
+    "  function nested() {\n    return 1;\n  }\n  return nested;\n}\n"
     "function still() {\n  return 9;\n}\ndescribe(() => {\n  run(1);\n});\n",
     "pkg/srv.go": "package srv\n\nvar First, Second = 1, 2\n\n"
     "func (s *Server) Handle(\n\tctx string,\n) error {\n\treturn nil\n}\n",
-    "src/shout.py": "def shout(\n    words,\n):\n    print words\n",
+    "src/shout.py": "def shout(\n    words,\n):\n    print words\n\n\n"
+    "class Loud:\n    def cry(self):\n        print 7\n",
 }
 _OTHER_EDITS = {
     "web/load.ts": (
@@ -961,7 +965,7 @@ _OTHER_EDITS = {
         ("run(1)", "run(2)"),
     ),
     "pkg/srv.go": (("= 1, 2", "= 1, 3"), ("nil", "err")),
-    "src/shout.py": (("print words", "print words, 1"),),
+    "src/shout.py": (("print words", "print words, 1"), ("print 7", "print 8")),
 }
 
 
@@ -969,10 +973,10 @@ def test_other_languages_and_unparsed_python_are_read_by_indentation(
     tmp_path: Path,
 ) -> None:
     repo = _base_repo(tmp_path / "repo")
-    names = ["First", "Handle", "MAX", "Second", "load", "shout"]
+    names = ["First", "Handle", "Loud", "MAX", "Second", "cry", "load", "shout"]
     for path, text in _OTHER_BASE.items():
         _write(repo / path, text)
-    _write(repo / "lib" / "reader.rb", "\n".join([*names, "still"]))
+    _write(repo / "lib" / "reader.rb", "\n".join([*names, "still", "nested"]))
     _git(repo, "add", "-A")
     _git(repo, "commit", "-q", "-m", "other languages")
     for path, edits in _OTHER_EDITS.items():
@@ -1015,14 +1019,25 @@ def test_the_names_of_changed_bodies_never_change_the_exit_code(tmp_path: Path) 
 def test_the_git_ignored_files_the_search_skips_are_counted(
     tasked: _Run, tmp_path: Path
 ) -> None:
+    """With the largest folders by name, at most three: a bare count of a project that keeps a
+    virtual environment is above zero in every run, so nobody reads it. `env` ignores itself."""
     repo = _base_repo(tmp_path / "repo")
-    _write(repo / ".gitignore", "private/\n")
-    for n in range(3):
-        _write(repo / "private" / f"note_{n}.py", "alpha\n")
-    for count, run in (
-        (3, _run(repo)),
-        (0, _run(repo, "--roots", "src")),
-        (1, tasked),
+    _write(repo / ".gitignore", "private/\ncache/\nsmall/\n*.log\n")
+    _write(repo / "env" / ".gitignore", "*\n")
+    for folder, count in (
+        ("env/lib", 4),
+        ("private/a", 3),
+        ("src/cache", 2),
+        ("small", 1),
     ):
-        want = f"not searched: {count} git-ignored file(s) under the roots"
+        for n in range(count):
+            _write(repo / folder / f"note_{n}.py", "alpha\n")
+    _write(repo / "run.log", "alpha\n")
+    for count, folders, run in (
+        (12, "env/ 5, private/ 3, src/cache/ 2", _run(repo)),
+        (2, "src/cache/ 2", _run(repo, "--roots", "src")),
+        (0, "none", _run(repo, "--roots", "docs")),
+        (1, "none", tasked),
+    ):
+        want = f"not searched: {count} git-ignored file(s) under the roots; largest folders: {folders} ("
         assert any(x.startswith(want) for x in _section(run, 3)), (want, run.lines)
