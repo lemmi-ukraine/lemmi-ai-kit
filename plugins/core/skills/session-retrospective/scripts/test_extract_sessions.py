@@ -10069,8 +10069,8 @@ _ITS_USE = [(_KIT_SCRIPT, "post-task-review/close_state.py", None)]
 )
 def test_a_skill_script_counts_however_uv_started_it(command):
     """`uv tool run [options] python … <skill script>` is a run of that script, as the old
-    `uv run --no-project python …` is: the retrospective counts kit scripts in both forms. uv's
-    own options may stand before `tool` and between `tool` and `run`."""
+    printed form (_OLD_PRINTED_FORM) is: the retrospective counts kit scripts in both forms.
+    uv's own options may stand before `tool` and between `tool` and `run`."""
     assert _uses(command) == _ITS_USE
 
 

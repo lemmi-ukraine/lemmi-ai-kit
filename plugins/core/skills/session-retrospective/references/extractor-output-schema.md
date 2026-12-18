@@ -358,8 +358,8 @@ by blanks on one line, and it stands alone as a command word (no name, dot or hy
 no slash or backslash after it), so `msbuild.log`, `run-msbuild`, `tools/msbuild/bin` and
 `dotnet build-server` do not count, and neither do `dotnet run`, `dotnet new` or `dotnet --info`.
 A kit script started as the kit prints it, `uv tool run … python …`, matches none of them, so a
-repeated kit script is no build or test loop; in the old printed form, `uv run --no-project python
-…`, the `uv run` alternative counted it as one.
+repeated kit script is no build or test loop; in the old printed form, which began with
+`uv run --no-project`, the `uv run` alternative counted it as one.
 When the pattern changes, change this paragraph with it; a test holds the two together.
 
 **Compare like with like before reading a with-and-without contrast as an effect:** sessions that
