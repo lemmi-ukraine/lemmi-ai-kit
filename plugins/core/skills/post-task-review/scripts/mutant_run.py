@@ -266,23 +266,24 @@ PARSED = (".py", ".json", ".toml")
 TEST_FILES = ("test_*.py", "*_test.py", "conftest.py")
 # Run by the test interpreter: exits with the reason when the first file parses and the second does
 # not, or gives a warning the first does not give (a project's filters can make it an error).
-BROKEN_CODE = (
-    "import json, sys, warnings\n"
-    "def said(path):\n"
-    "    data = open(path, 'rb').read()\n"
-    "    with warnings.catch_warnings(record=True) as caught:\n"
-    "        warnings.simplefilter('always')\n"
-    "        try:\n"
-    "            if path.endswith('.json'): json.loads(data)\n"
-    "            elif not path.endswith('.toml'): compile(data, path, 'exec', dont_inherit=True)\n"
-    "            elif sys.version_info >= (3, 11): __import__('tomllib').loads(data.decode())\n"
-    "        except (SyntaxError, ValueError): return None\n"
-    "    return {f'{w.category.__name__}: {w.message}' for w in caught}\n"
-    "old, new = said(sys.argv[1]), said(sys.argv[2])\n"
-    "kind = {'.json': 'JSON', '.toml': 'TOML'}.get(sys.argv[1][-5:], 'Python')\n"
-    "if old is not None and new is None: sys.exit(f'the mutated file is no longer valid {kind}')\n"
-    "if old is not None and new - old: sys.exit(f'the mutated file gives a new warning: {min(new - old)}')"
-)
+# Written as one block with real line ends: a block line's end written `:\n` reads to the kit's
+# shipped-file check as a Windows drive-letter path.
+BROKEN_CODE = """\
+import json, sys, warnings
+def said(path):
+    data = open(path, 'rb').read()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter('always')
+        try:
+            if path.endswith('.json'): json.loads(data)
+            elif not path.endswith('.toml'): compile(data, path, 'exec', dont_inherit=True)
+            elif sys.version_info >= (3, 11): __import__('tomllib').loads(data.decode())
+        except (SyntaxError, ValueError): return None
+    return {f'{w.category.__name__}: {w.message}' for w in caught}
+old, new = said(sys.argv[1]), said(sys.argv[2])
+kind = {'.json': 'JSON', '.toml': 'TOML'}.get(sys.argv[1][-5:], 'Python')
+if old is not None and new is None: sys.exit(f'the mutated file is no longer valid {kind}')
+if old is not None and new - old: sys.exit(f'the mutated file gives a new warning: {min(new - old)}')"""
 # `-o junit_family=xunit1` makes pytest write each test's file and line, which the node ids need.
 PYTEST_FLAGS = (
     *("-B", "-m", "pytest", "-q", "-p", "no:cacheprovider"),
