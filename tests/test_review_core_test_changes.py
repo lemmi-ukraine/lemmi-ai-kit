@@ -552,7 +552,7 @@ def test_the_surface_is_stated_in_numbers() -> None:
         "two mutations share a name"
     )
     assert (len(_SEEN_SHAPES), len(_UNREAD_KINDS)) == (4, 2), "the git settings differ"
-    assert sorted(len(lines) for lines in _TOKEN_FILES.values()) == [3, 3, 3]
+    assert sorted(len(lines) for lines in _TOKEN_FILES.values()) == [3, 3, 5]
     assert sorted(len(lines) for lines in _COMMENT_FILES.values()) == [1, 3]
 
 
@@ -1101,6 +1101,8 @@ _TOKEN_FILES = {
     ),
     "web/app.test.js": (
         "    expect(value);",
+        "    await expect.soft(value);",
+        "    expect { value }",
         "    value.should.equal(1);",
         "    check(value).toBeTruthy();",
     ),
@@ -1143,6 +1145,7 @@ def test_every_token_of_the_floor_makes_a_removed_line_an_assertion(
     rows = _rows(_section(_run(_task_repo(tmp_path / "repo", base, task)), 7))
     assert {_where(r) for r in rows} == want, [r.where for r in rows]
     assert {r.kind for r in rows} == {"REMOVED"}
+    assert not any("NOTE: " in x for r in rows for x in r.detail), "a check, not a name"
 
 
 def test_a_removed_comment_is_never_an_assertion_in_any_comment_style(
@@ -1157,6 +1160,67 @@ def test_a_removed_comment_is_never_an_assertion_in_any_comment_style(
     assert _rows(lines) == [], "a comment line was read as an assertion"
     for path, comments in _COMMENT_FILES.items():
         assert f"other removed lines: {path}\t{len(comments)}" in lines, path
+
+
+# Test functions whose only assertion line holds just a name. In the first shape the name is what makes
+# the section see a project's own helper, so the row has to stay.
+_OWN_HELPER = "    _assert_line(_close(root), expected)"
+_NAME_LINES = (
+    *(_OWN_HELPER,) * 10,
+    *("    _verdict(code, out, expect)",) * 3,
+    "    expectation = 1",
+    "    rows = build(expected)",
+    "    assertions = []",
+)
+_PERHAPS = "hold no assertion word but a name such as expected: a value, or the project's own check; open each"
+
+
+def test_a_line_that_only_holds_a_name_keeps_its_row_and_is_labelled(
+    tmp_path: Path,
+) -> None:
+    path = "tests/test_names.py"
+    blocks = [_block(n, line) for n, line in enumerate(_NAME_LINES)]
+    task = "".join(_block(n, None) for n in range(len(_NAME_LINES)))
+    repo = _task_repo(tmp_path / "repo", {path: "".join(blocks)}, {path: task})
+    rows = _rows(_section(_run(repo), 7))
+    assert [r.kind for r in rows] == ["REMOVED"] * len(_NAME_LINES), rows
+    for row, line in zip(rows, _NAME_LINES, strict=True):
+        note = [] if line == _OWN_HELPER else [f"  NOTE: 1 of 1 {_PERHAPS}"]
+        assert row.detail == [f"  - {line.strip()}", *note], row
+    named = _rows(_section(_run(repo, "--assertion", "expect"), 7))
+    noted = [r.detail[0] for r in named if len(r.detail) > 1]
+    assert noted == ["  - assertions = []"], (
+        "a token the session names is not questioned"
+    )
+    capped = _run(repo, "--max-rows", str(len(_NAME_LINES) - 1))
+    assert capped.result.returncode == 2, "a labelled row counts against --max-rows"
+
+
+def test_a_weakened_expected_value_keeps_its_row_beside_a_real_assertion(
+    tmp_path: Path,
+) -> None:
+    base = (
+        "def test_a():\n    expected = {1: 1, 2: 2}\n    assert build() == expected\n"
+    )
+    java = "class A {\n    @Test(expected = E.class)\n    void a() { run(); }\n}\n"
+    repo = _task_repo(
+        tmp_path / "repo",
+        {"tests/test_a.py": base, "tests/test_b.py": base, "tests/ATest.java": java},
+        {
+            "tests/test_a.py": base.replace(", 2: 2", ""),
+            "tests/test_b.py": "def test_a():\n    build()\n",
+            "tests/ATest.java": java.replace("(expected = E.class)", ""),
+        },
+    )
+    rows = {r.where: r for r in _rows(_section(_run(repo), 7))}
+    assert [(w, r.kind) for w, r in sorted(rows.items())] == [
+        ("tests/ATest.java:2", "CHANGED"),
+        ("tests/test_a.py:2", "CHANGED"),
+        ("tests/test_b.py:2", "CHANGED"),
+    ]
+    assert rows["tests/ATest.java:2"].detail[-1] == f"  NOTE: 1 of 1 {_PERHAPS}"
+    assert rows["tests/test_a.py:2"].detail[-1] == f"  NOTE: 1 of 1 {_PERHAPS}"
+    assert rows["tests/test_b.py:2"].detail[-1] == f"  NOTE: 1 of 2 {_PERHAPS}"
 
 
 @pytest.mark.parametrize(

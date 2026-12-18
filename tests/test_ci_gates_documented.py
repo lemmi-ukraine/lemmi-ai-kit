@@ -57,7 +57,7 @@ _COUNT_DOCUMENTS = (
 
 # A floor on what the reader must see in the live workflow. A reader that finds fewer
 # is blind, and a blind reader makes every check below pass over an empty list.
-_GATE_FLOOR = 6
+_GATE_FLOOR = 9
 
 # The phrases the documents used to count the gates with. Matched case-insensitively, and
 # across a line break, because prose wraps.

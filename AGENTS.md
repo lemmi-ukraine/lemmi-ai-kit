@@ -32,6 +32,13 @@ uv run python -B -m lemmi_ai_kit audit-skills --fail-on major
 # Run in the real checkout, it is the install gate: an install copies the working
 # tree, so the check also sees untracked, ignored and modified files in the payload.
 uv run python -B -m lemmi_ai_kit publish-check
+
+# This repository's own ledgers under .ai/, with the exit codes above. An ERROR you
+# did not cause is its author's to fix: report it, do not edit the entry. One about a date
+# heading can name the heading below the wrong one.
+uv run python -B -m lemmi_ai_kit lint changelog
+uv run python -B -m lemmi_ai_kit lint hypotheses
+uv run python -B -m lemmi_ai_kit lint learnings
 ```
 
 There is nothing to run or serve: the kit is a plugin plus a support CLI.

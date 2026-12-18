@@ -114,7 +114,8 @@ def split_lines(text: str) -> list[str]:
 
 
 # A fence line: any indentation, three or more backticks or tildes, then the rest of the line.
-FENCE_LINE_RE = re.compile(r"\s*(?P<run>`{3,}|~{3,})(?P<rest>.*)")
+# Backticks with another one further on are inline code, as CommonMark says.
+FENCE_LINE_RE = re.compile(r"\s*(?P<run>`{3,}+(?!.*`)|~{3,})(?P<rest>.*)")
 
 
 def _fence_line(text: str) -> tuple[str, str] | None:
@@ -382,6 +383,15 @@ def _refuse_open_fences(document: Document) -> None:
                     f"{line.number}: its own closing fence is missing, or it shows a block "
                     "and needs a longer fence around it",
                 )
+
+
+def readable_lines(document: Document) -> int:
+    """How many lines stand above the first block `_refuse_open_fences` refuses, else all."""
+    try:
+        _refuse_open_fences(document)
+    except CouldNotMeasure as error:
+        return (error.line or 1) - 1
+    return len(document.lines)
 
 
 def mermaid_fences(
