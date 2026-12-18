@@ -2517,3 +2517,79 @@ def test_the_raw_scan_passes_the_forms_that_stay(relative: str, text: str) -> No
     """The negative half: the printed form, the support CLI's `--directory` form, prose that
     names `uv run --no-project` alone, and `uv run` of another program raise nothing."""
     assert _raw_findings(relative, text) == []
+
+
+# --- the permission rules the FAQ prints ----------------------------------------------------
+
+_FAQ = _REPO_ROOT / "docs" / "faq.md"
+_FAQ_HEADING = "## Can a skill run commands on my machine?"
+_KIT_FOLDER = "<your home>/.claude/plugins/cache/lemmi/"
+# What an `allow` rule may hold before its first `*`: the form, then the kit's folder, the path
+# quoted or not. Anything shorter lets the agent run another Python.
+_ALLOW_HEADS = frozenset({f'Bash({FORM} "{_KIT_FOLDER}', f"Bash({FORM} {_KIT_FOLDER}"})
+_ASK_RULES = frozenset(
+    {
+        "Bash(uv tool run *..*)",
+        "Bash(uv tool run *probe_checker.py*)",
+        "Bash(uv tool run *launch_session.py*)",
+    }
+)
+
+
+def _faq_permissions() -> dict[str, list[str]]:
+    """The `permissions` of the one JSON block under the FAQ's answer on running commands."""
+    text = _FAQ.read_text(encoding="utf-8")
+    assert text.count(_FAQ_HEADING) == 1, (
+        f"{_FAQ_HEADING!r} is not one heading of the FAQ"
+    )
+    section = text.split(_FAQ_HEADING, 1)[1].split("\n## ", 1)[0]
+    blocks = re.findall(r"^```json\n(.*?)^```", section, re.MULTILINE | re.DOTALL)
+    assert len(blocks) == 1, f"{len(blocks)} JSON blocks under {_FAQ_HEADING!r}"
+    loaded = cast(dict[str, dict[str, list[str]]], json.loads(blocks[0]))
+    return loaded["permissions"]
+
+
+def _permission_problems(permissions: Mapping[str, list[str]]) -> list[str]:
+    """Each `allow` rule that does not stop at the kit's folder, and each `ask` rule missing."""
+    allow = permissions.get("allow", [])
+    problems = [
+        f"an allow rule does not stop at the kit's folder before its first `*`: {rule}"
+        for rule in allow
+        if rule.split("*", 1)[0] not in _ALLOW_HEADS
+    ]
+    if not allow:
+        problems.append("no allow rule, so nothing was checked")
+    problems += [
+        f"the ask rule {rule} is missing"
+        for rule in sorted(_ASK_RULES - set(permissions.get("ask", [])))
+    ]
+    return problems
+
+
+def test_the_faq_s_permission_rules_allow_the_kit_s_scripts_and_no_other_python() -> (
+    None
+):
+    """script-interpreter-isolation#TC-44: the block the FAQ prints parses as JSON, each `allow`
+    rule holds the form and the kit's folder before its first `*`, both spellings are there, and
+    the three `ask` rules are there."""
+    permissions = _faq_permissions()
+    assert {rule.split("*", 1)[0] for rule in permissions["allow"]} == _ALLOW_HEADS
+    assert _permission_problems(permissions) == []
+
+
+def test_a_rule_that_lets_the_agent_run_any_python_is_found() -> None:
+    """The check fires: a rule that ends at `-E *`, one that ends at the home folder, and a
+    block with one `ask` rule dropped are each named."""
+    permissions = _faq_permissions()
+    for planted in (
+        f"Bash({FORM} *)",
+        f'Bash({FORM} "<your home>/*)',
+        "Bash(uv tool run *)",
+    ):
+        found = _permission_problems({**permissions, "allow": [planted]})
+        assert found and planted in found[0], (planted, found)
+    dropped = sorted(_ASK_RULES)[0]
+    ask = [rule for rule in permissions["ask"] if rule != dropped]
+    assert _permission_problems({**permissions, "ask": ask}) == [
+        f"the ask rule {dropped} is missing"
+    ]

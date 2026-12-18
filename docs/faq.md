@@ -372,6 +372,43 @@ That is the premise of the tool rather than a defect in it, but it is the reason
 [SECURITY.md](../SECURITY.md) exists and is worth reading before you install. It
 states what is in scope for a report and how to send one privately.
 
+The skills print their own scripts as
+`uv tool run --python "~=3.11" python -B -E "<script path>"`. If you approve commands
+by hand in Claude Code, a rule such as `Bash(uv run *)` does not cover that form, so
+each script asks. These rules let the kit's own scripts run without a question and
+nothing else. Put the whole block in your settings file, with your home folder written
+out in place of `<your home>`:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv tool run --python \"~=3.11\" python -B -E \"<your home>/.claude/plugins/cache/lemmi/*)",
+      "Bash(uv tool run --python \"~=3.11\" python -B -E <your home>/.claude/plugins/cache/lemmi/*)"
+    ],
+    "ask": [
+      "Bash(uv tool run *..*)",
+      "Bash(uv tool run *probe_checker.py*)",
+      "Bash(uv tool run *launch_session.py*)"
+    ]
+  }
+}
+```
+
+The two `allow` rules are one rule, with the script path quoted and without, because
+the agent writes it both ways. Each stops at the kit's own folder: never shorten one to
+end at `-E *` or `python *`, which lets the agent run any Python. The `ask` rules keep
+three cases asking: a path with `..`, which can leave the kit's folder, and the two kit
+scripts that run a program they are given. An `ask` rule wins over an `allow` rule, and
+where nobody can answer, as in `claude -p`, it refuses, so keep the whole block, never
+the `allow` rules alone. When the agent offers "don't ask again" with a rule that ends
+before the kit's folder, say no, for the same reason. These rules were tried in Claude
+Code 2.1.341 on macOS; how a Windows path is written in a rule was not tried.
+
+In Codex no rule is advised. Codex matches a rule's words from the start of the command,
+so a rule for this form would either name one script of one kit version or allow any
+Python. After an update that changes Core's hooks, review them in Codex again.
+
 ## What is "spec-driven development" here, exactly?
 
 Writing the specification before the code, as artifacts the agent produces and you

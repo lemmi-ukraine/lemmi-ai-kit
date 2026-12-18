@@ -108,12 +108,12 @@ Worth knowing, none of it a vulnerability report:
    ([FFF file search](plugins/core/README.md#fff-file-search)). Orchestration's
    delegation skills start other agent command-line tools, such as a headless
    `claude -p` session, when you ask them to delegate.
-5. **The kit starts its hooks and its file-search server with `uv tool run`,**
-   which ignores a `.venv`, a `.python-version`, a `uv.toml` and a
-   `pyproject.toml` in the project or in a folder above it. Skill scripts that
-   your agent runs still start with `uv run`, and a project can choose their
-   Python. This needs uv 0.5.26 or newer. Up to release 1.3.0 the hooks and the
-   server used `uv run`: a project could make them run a program of its own.
+5. **A project does not choose the Python that runs the kit's own code.** The
+   kit starts its hooks, its file-search server and its skill scripts with
+   `uv tool run`, which ignores a `.venv`, a `.python-version`, a `uv.toml` and
+   a `pyproject.toml` in the project or in a folder above it. This needs
+   uv 0.5.26 or newer. Up to release 1.3.0 the hooks, the server and the skill
+   scripts used `uv run`: a project could make them run a program of its own.
    Update if you have one of those. What can still run a project's program:
    - **Your agent itself.** A folder you trust, or one where your agent asks no
      trust question, can run its own hooks and settings.
