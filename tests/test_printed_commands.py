@@ -59,8 +59,9 @@ THE USAGE TEXT. A skill script's module docstring is what `--help` prints for so
 what a session copies from all of them, so every python run of a script in it is held to the
 script form as well, no line of it opens a command with a `NAME=value`, and a pytest run in it
 carries `-B` before `-m pytest` and `-p no:cacheprovider` after it, which keep `__pycache__` and
-`.pytest_cache` out of the plugin. Its surface is every `.py` file under a skill's `scripts/`
-folder, git's list cross-checked by a walk.
+`.pytest_cache` out of the plugin. A line that ends in a backslash is read with the next, as a
+shell reads it, so a run wrapped to fit a help's width is held to the form whole. Its surface is
+every `.py` file under a skill's `scripts/` folder, git's list cross-checked by a walk.
 
 THE RAW SCAN. A command can print the old script form where no element above holds a script
 path: in prose (`Use uv run --no-project python -B for these tools`), in a script's usage text, in
@@ -2149,8 +2150,10 @@ def test_the_lint_learnings_check_fails_on_each_use_it_guards() -> None:
 
 _SCRIPT_SOURCE = re.compile(r"^plugins/[^/]+/skills/[^/]+/scripts/.+\.py$")
 # Scripts whose usage text prints a run of the script itself today. The scan must keep reading a
-# run out of each, or it has gone blind on the file it is named for.
+# run out of each, or it has gone blind on the file it is named for. `mutant_run.py` wraps its run
+# over backslash-continued lines to fit its help in 80 columns.
 _USAGE_PRINTS_A_RUN: tuple[str, ...] = (
+    "plugins/core/skills/post-task-review/scripts/mutant_run.py",
     "plugins/core/skills/post-task-review/scripts/review_core.py",
     "plugins/core/skills/test-case-review/scripts/check_case_review.py",
     "plugins/orchestration/skills/parallel-session-safety/scripts/landing_gate.py",
@@ -2185,10 +2188,30 @@ def _usage_text(source: str) -> tuple[int, str]:
     return 0, ""
 
 
+def _usage_commands(source: str) -> list[tuple[int, str]]:
+    """The usage text's lines as (file line, words), a line that ends in a backslash read with the
+    next as a shell reads a continued command, so a run wrapped to fit a help's width is read
+    whole. In the source such a line ends in `\\\\` (a printed backslash) or `\\` (the string's
+    own line continuation); the command goes on either way."""
+    start, text = _usage_text(source)
+    lines = text.splitlines()
+    commands: list[tuple[int, str]] = []
+    index = 0
+    while index < len(lines):
+        number, parts = start + index, [lines[index].strip()]
+        while parts[-1].endswith("\\") and index + 1 < len(lines):
+            parts[-1] = parts[-1].rstrip("\\").rstrip()
+            index += 1
+            parts.append(lines[index].strip())
+        commands.append((number, " ".join(part for part in parts if part)))
+        index += 1
+    return commands
+
+
 def _usage_problems(source: str) -> list[tuple[int, str]]:
-    """Each line of a script's usage text that runs a script outside THE SCRIPT FORM, opens a
-    command with a `NAME=value`, or runs pytest without `-B` or `-p no:cacheprovider`, as (file
-    line, rule)."""
+    """Each line of a script's usage text that opens a command with a `NAME=value`, and each
+    command of it (continued lines joined, at its first line) that runs a script outside THE
+    SCRIPT FORM or runs pytest without `-B` or `-p no:cacheprovider`, as (file line, rule)."""
     start, text = _usage_text(source)
     problems: list[tuple[int, str]] = []
     for offset, line in enumerate(text.splitlines()):
@@ -2196,13 +2219,14 @@ def _usage_problems(source: str) -> list[tuple[int, str]]:
         lead = _ENV_PREFIX.match(words)
         if lead and _LEADS_A_COMMAND.match(words[lead.end() :]):
             problems.append((start + offset, "assignment-led"))
-        problems += [(start + offset, rule) for rule, _ in _script_problems(words)]
+    for number, words in _usage_commands(source):
+        problems += [(number, rule) for rule, _ in _script_problems(words)]
         for run in _PYTEST_RUN.finditer(words):
             if "-B" not in run["flags"].split():
-                problems.append((start + offset, "pytest-bytecode"))
+                problems.append((number, "pytest-bytecode"))
             if not _NO_CACHE_PROVIDER.search(run["args"]):
-                problems.append((start + offset, "pytest-cache"))
-    return problems
+                problems.append((number, "pytest-cache"))
+    return sorted(problems, key=lambda problem: problem[0])
 
 
 def test_the_usage_text_scan_reads_every_skill_script() -> None:
@@ -2233,7 +2257,7 @@ def test_the_usage_text_scan_reads_every_skill_script() -> None:
         "`-m pytest` in the usage text"
     )
     for name in _USAGE_PRINTS_A_RUN:
-        assert _PYTHON_RUN.search(_usage_text(_read(name))[1]), (
+        assert any(_PYTHON_RUN.search(words) for _, words in _usage_commands(_read(name))), (
             f"the scan reads no run of a script out of {name}'s usage text"
         )
 
@@ -2253,13 +2277,18 @@ _PLANTED_USAGE = (
     "    LIMIT=30 is the default cap.\n"
     '    uv run python -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n'
     '    uv run python -B -m pytest -q "${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n'
+    "    python -B -E \\\\\n"
+    '        "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
+    f"    {FORM} \\\\\n"
+    '        "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
     '"""\n'
 )
 
 
 def test_each_usage_text_rule_fires_on_its_planted_line() -> None:
     """Planted: two bare runs, an unquoted path, two assignment-led lines; then five clean; then a
-    pytest run without `-B` and one without `-p no:cacheprovider`."""
+    pytest run without `-B` and one without `-p no:cacheprovider`; then a bare run wrapped after
+    its flags, and a run in the form wrapped the same way, which is clean."""
     assert _usage_problems(_PLANTED_USAGE) == [
         (4, "bare-script"),
         (4, "unquoted-path"),
@@ -2269,6 +2298,7 @@ def test_each_usage_text_rule_fires_on_its_planted_line() -> None:
         (8, "assignment-led"),
         (13, "pytest-bytecode"),
         (14, "pytest-cache"),
+        (15, "bare-script"),
     ]
     assert _usage_problems("VALUE = 1\n") == [], (
         "a script with no docstring reads clean"

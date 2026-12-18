@@ -14,8 +14,9 @@ copy of the project, and never writes the project.
 
 USAGE
 -----
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py"
-        --defs <mutants.toml> [--project <dir>] [--python <interpreter>]
+    uv tool run --python "~=3.11" python -B -E \\
+        "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" \\
+        --defs <mutants.toml> [--project <dir>] [--python <interpreter>] \\
         [--work <dir>] [--keep] [--timeout <s>] [--json <file>]
 
 `--project` defaults to the current folder. `--python` is the interpreter
@@ -212,8 +213,9 @@ if sys.version_info < (3, 11):  # noqa: UP036
 import tomllib  # noqa: E402
 
 USAGE = (
-    'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py"\n'
-    "         --defs <mutants.toml> [--project <dir>] [--python <interpreter>]\n"
+    'uv tool run --python "~=3.11" python -B -E \\\n'
+    '         "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" \\\n'
+    "         --defs <mutants.toml> [--project <dir>] [--python <interpreter>] \\\n"
     "         [--work <dir>] [--keep] [--timeout <s>] [--json <file>]"
 )
 GIT_SECONDS = 60
