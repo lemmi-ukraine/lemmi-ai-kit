@@ -2257,9 +2257,9 @@ def test_the_usage_text_scan_reads_every_skill_script() -> None:
         "`-m pytest` in the usage text"
     )
     for name in _USAGE_PRINTS_A_RUN:
-        assert any(_PYTHON_RUN.search(words) for _, words in _usage_commands(_read(name))), (
-            f"the scan reads no run of a script out of {name}'s usage text"
-        )
+        assert any(
+            _PYTHON_RUN.search(words) for _, words in _usage_commands(_read(name))
+        ), f"the scan reads no run of a script out of {name}'s usage text"
 
 
 _PLANTED_USAGE = (
