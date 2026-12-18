@@ -48,7 +48,7 @@ import venv
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import ModuleType
-from typing import Any, NamedTuple, cast
+from typing import Any, NamedTuple, NoReturn, cast
 
 import pytest
 from script_form import FORM, FORM_WORDS, HOOK_FLAGS, HOOK_FORM, OLD_FORM, OLDEST_UV
@@ -122,6 +122,16 @@ class _Entry(NamedTuple):
     script: str
 
 
+def _no_uv(what: str) -> NoReturn:
+    """There is no uv on PATH, and every start needs it. In CI, where uv runs the trap step, that
+    fails: a step whose tests all skipped would read green having started nothing. Elsewhere it
+    skips with its reason."""
+    message = f"uv is not on PATH, and {what}"
+    if os.environ.get("CI", "").strip().lower() not in ("", "0", "false"):
+        pytest.fail(message)
+    pytest.skip(message)
+
+
 def _load(path: Path) -> dict[str, Any]:
     return cast(dict[str, Any], json.loads(path.read_text(encoding="utf-8")))
 
@@ -169,9 +179,22 @@ def _launchers() -> dict[str, _Entry]:
     return found
 
 
+def _server_file(core: Path) -> Path:
+    """The server declaration that both manifests of the Core folder `core` name in their
+    `mcpServers` key, which is the file the hosts load: one file, named by a path."""
+    named = [
+        _load(core / folder / "plugin.json").get("mcpServers")
+        for folder in (".claude-plugin", ".codex-plugin")
+    ]
+    assert all(isinstance(name, str) for name in named) and len(set(named)) == 1, (
+        f"the Core manifests do not name one server file: {named!r}"
+    )
+    return core / str(named[0])
+
+
 def _server_words() -> list[str]:
-    """The search server's command and arguments, as `.mcp.json` declares them."""
-    server = cast(dict[str, Any], _load(_MCP_JSON)["mcpServers"]["fff"])
+    """The search server's command and arguments, as the file the manifests name declares them."""
+    server = cast(dict[str, Any], _load(_server_file(_CORE))["mcpServers"]["fff"])
     return [str(server["command"]), *(str(word) for word in server["args"])]
 
 
@@ -487,7 +510,7 @@ class _Trap:
 
     def select(self, form: str, **fields: str) -> list[_Outcome]:
         if not self.outcomes:
-            pytest.skip("uv is not on PATH, and every start begins with it")
+            _no_uv("every start begins with it")
         return [
             outcome
             for outcome in self.outcomes
@@ -744,7 +767,7 @@ def test_with_no_suitable_python_and_no_download_a_printed_script_stops_with_uv_
     script prints nothing, so no older Python ran it."""
     uv = shutil.which("uv")
     if uv is None:
-        pytest.skip("uv is not on PATH, and every start begins with it")
+        _no_uv("every start begins with it")
     only_uv = tmp_path / "only-uv"
     only_uv.mkdir()
     (only_uv / "uv").symlink_to(Path(uv).resolve())
@@ -793,7 +816,7 @@ def test_the_search_server_finds_a_file_in_the_current_folder(tmp_path: Path) ->
     """The server, started with the declared arguments in a folder that holds one known file, is
     asked to find it: its answer names the file, so it indexes the session's current folder."""
     if shutil.which("uv") is None:
-        pytest.skip("uv is not on PATH, and the server starts with it")
+        _no_uv("the server starts with it")
     folder = tmp_path / "project"
     folder.mkdir()
     known = "trap-test-known-file.txt"
@@ -888,7 +911,7 @@ def test_two_guards_started_at_once_on_one_empty_cache_both_answer(
     """A shell call starts both guards at once, and on a first call they share one empty uv cache:
     each must still answer."""
     if shutil.which("uv") is None:
-        pytest.skip("uv is not on PATH, and every start begins with it")
+        _no_uv("every start begins with it")
     shells = _shells()
     assert shells, "no shell the host may use is on this machine"
     guards = [entry for entry in _hook_entries() if entry.script in (_DRAIN, _PREFIX)]
@@ -930,7 +953,7 @@ def test_with_no_suitable_python_and_no_download_a_guard_stops_with_uv_s_message
     exits 2 with uv's message about Python 3.11 and runs nothing."""
     uv = shutil.which("uv")
     if uv is None:
-        pytest.skip("uv is not on PATH, and every start begins with it")
+        _no_uv("every start begins with it")
     shell = _shells()[0]
     (guard,) = [entry for entry in _hook_entries() if entry.script == _DRAIN]
     root = _stand_in_root(tmp_path / "stand-in", _DRAIN)
@@ -994,7 +1017,7 @@ def test_the_flow_check_s_parser_does_not_run_what_a_project_planted(
     runs. The control: the same command without `--directory` runs the planted `.venv`."""
     uv = shutil.which("uv")
     if uv is None:
-        pytest.skip("uv is not on PATH, and the helper starts with it")
+        _no_uv("the helper starts with it")
     code_index = _code_index(monkeypatch)
     helper = tmp_path / "helper" / code_index.HELPER.name
     helper.parent.mkdir()
@@ -1091,6 +1114,19 @@ def _commands_anywhere(node: Any) -> int:
     return 0
 
 
+def _server_scan(core: Path) -> list[str]:
+    """The form findings of the server declaration of the Core folder `core`, after checking that
+    the scan read its one server."""
+    path = _server_file(core)
+    servers = _load(path)
+    assert (
+        len(cast(dict[str, Any], servers["mcpServers"]))
+        == _commands_anywhere(servers)
+        == 1
+    ), f"{path.name}: not one server, or a command outside it"
+    return _server_form_findings(path.name, servers)
+
+
 def test_every_hook_and_the_server_start_with_the_form() -> None:
     """What starts by itself begins with the form of `script_form.py`. The scans read every
     command in the hooks files and the server's declaration, counted a second way."""
@@ -1102,14 +1138,60 @@ def test_every_hook_and_the_server_start_with_the_form() -> None:
             f"{path.name}: the scan read {read} hook commands of {_commands_anywhere(data)}"
         )
         findings.extend(_hook_form_findings(path.name, data))
-    servers = _load(_MCP_JSON)
-    assert (
-        len(cast(dict[str, Any], servers["mcpServers"]))
-        == _commands_anywhere(servers)
-        == 1
-    )
-    findings.extend(_server_form_findings(_MCP_JSON.name, servers))
+    findings.extend(_server_scan(_CORE))
     assert not findings, "\n".join(findings)
+
+
+def _core_copy(folder: Path, server_file: str, words: list[str]) -> Path:
+    """Core's two manifests and `.mcp.json`, copied to `folder`, with both manifests naming
+    `server_file`, which declares the server with `words`."""
+    for name in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):
+        manifest = _load(_CORE / name)
+        manifest["mcpServers"] = f"./{server_file}"
+        (folder / name).parent.mkdir(parents=True)
+        (folder / name).write_text(json.dumps(manifest), encoding="utf-8")
+    (folder / ".mcp.json").write_bytes(_MCP_JSON.read_bytes())
+    servers = _load(_MCP_JSON)
+    servers["mcpServers"]["fff"]["command"] = words[0]
+    servers["mcpServers"]["fff"]["args"] = words[1:]
+    (folder / server_file).parent.mkdir(parents=True, exist_ok=True)
+    (folder / server_file).write_text(json.dumps(servers), encoding="utf-8")
+    return folder
+
+
+def test_the_server_file_the_manifests_name_is_the_one_scanned(tmp_path: Path) -> None:
+    """The hosts load the file the manifests' `mcpServers` key names. Both manifests pointed at
+    another file that declares the server in the old form, `.mcp.json` left as it is: the scan
+    names that file. The control: the same file in the form passes."""
+    words = _server_words()
+    planted = _core_copy(
+        tmp_path / "planted", "hooks/servers.json", _server_with_form(words, OLD_FORM)
+    )
+    findings = _server_scan(planted)
+    assert len(findings) == 1 and "servers.json: server fff" in findings[0], findings
+    clean = _core_copy(
+        tmp_path / "clean", "hooks/servers.json", _server_with_form(words, FORM)
+    )
+    assert _server_scan(clean) == []
+
+
+def test_without_uv_a_ci_run_fails_and_a_run_elsewhere_skips(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A trap step whose tests all skipped measured nothing, so in CI, where uv runs the step, a
+    missing uv fails; on a person's machine it skips with its reason."""
+    monkeypatch.setenv("CI", "true")
+    try:
+        _no_uv("every start begins with it")
+    except pytest.skip.Exception:
+        pytest.fail(
+            "in CI a missing uv skipped: the step would read green, having started nothing"
+        )
+    except pytest.fail.Exception:
+        pass
+    monkeypatch.delenv("CI")
+    with pytest.raises(pytest.skip.Exception):
+        _no_uv("every start begins with it")
 
 
 def test_a_planted_old_form_in_a_hooks_file_is_named() -> None:
@@ -1130,7 +1212,7 @@ def test_a_planted_old_form_in_a_hooks_file_is_named() -> None:
 
 def test_a_planted_old_form_in_the_server_declaration_is_named() -> None:
     """The scan fires on the server too: its words in the form pass, in the old form are named."""
-    data = _load(_MCP_JSON)
+    data = _load(_server_file(_CORE))
     server = cast(dict[str, Any], data["mcpServers"]["fff"])
     words = [str(server["command"]), *(str(word) for word in server["args"])]
     for form, expected in ((FORM, 0), (OLD_FORM, 1)):

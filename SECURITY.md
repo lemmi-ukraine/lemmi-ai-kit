@@ -118,14 +118,17 @@ Worth knowing, none of it a vulnerability report:
    - **Your agent itself.** A folder you trust, or one where your agent asks no
      trust question, can run its own hooks and settings.
    - **A relative entry such as `.` on your PATH.** A `uv` in the project can
-     then start instead of yours.
+     then start instead of yours, and when uv has installed no Python of its
+     own, so can a `python3` in the project.
    - **The project's virtual environment, activated** before you start your
      agent. The support CLI's commands then run its Python; everything else
-     does too when uv has installed no Python of its own.
+     does too when uv has installed no Python of its own. An activated conda
+     environment runs everything else even then.
    - **Environment variables set by the project**, through your agent's
      settings or a tool such as direnv.
    - **Git settings inside the project.** A `.git` folder that came in an
-     archive, not through `git clone`, can name programs that git starts, and
-     the kit's scripts run git.
+     archive, not through `git clone`, can name programs that git starts. The
+     kit's scripts run git, and so does the README-reminder hook, at each
+     prompt, in a project whose `.ai/readme-reminder-hook.json` switches it on.
    - **Commands that run the project's code on purpose**: its tests, its build,
      and the app import in the Bruno steps.
