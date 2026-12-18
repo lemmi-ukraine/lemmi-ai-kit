@@ -6,7 +6,8 @@ behind those three questions, so no check learns a language: `PARSERS` is a tupl
 added to it is used by every check unchanged. Python is read with the standard library's `ast`,
 which needs nothing fetched and always loads. C#, Go and TypeScript are read by the helper script
 beside this one, `ts_symbols.py`, which uv runs once per index with pinned tree-sitter grammars
-from its lock file; the first run needs the network to fetch them, later runs reuse uv's cache.
+from its lock file, in the helper's own folder so the analysed repository's Python setup is not
+read; the first run needs the network to fetch them, later runs reuse uv's cache.
 
 What the index could not read is recorded in `not_checked`, never skipped silently: a language
 whose files exist under the code root and that no parser reads, a parser that did not load, and
@@ -460,6 +461,28 @@ def find_uv() -> str | None:
     return None
 
 
+def helper_command(uv: str, root: Path, languages: Sequence[str]) -> list[str]:
+    """The command that runs the helper over `root` for `languages` with the `uv` found. uv starts
+    in the helper's own folder (`--directory`), so a `.venv`, a `.python-version` or a uv setting
+    of the analysed repository, which is the current folder, cannot choose the Python that runs
+    the helper; `--root` is therefore absolute."""
+    return [
+        uv,
+        "--quiet",
+        "run",
+        "--locked",
+        "--no-build",
+        "--directory",
+        str(HELPER.parent),
+        "--script",
+        str(HELPER),
+        "--root",
+        str(root.resolve()),
+        "--languages",
+        ",".join(languages),
+    ]
+
+
 def run_helper(root: Path, languages: Sequence[str]) -> HelperFiles:
     """Run the helper over `root` for `languages` and return what it read, by file. Each guard
     that stops it raises ParserUnavailable with the reason a NOT CHECKED line names."""
@@ -469,20 +492,7 @@ def run_helper(root: Path, languages: Sequence[str]) -> HelperFiles:
     # Checked before uv is called: without its lock, uv installs the pins with no digest checked.
     if not HELPER_LOCK.is_file():
         raise ParserUnavailable(LOCK_MISSING)
-    command = [
-        uv,
-        "--quiet",
-        "run",
-        "--locked",
-        "--no-build",
-        "--script",
-        str(HELPER),
-        "--root",
-        str(root.resolve()),
-        "--languages",
-        ",".join(languages),
-    ]
-    returncode, stdout, stderr = _bounded_run(command)
+    returncode, stdout, stderr = _bounded_run(helper_command(uv, root, languages))
     files = helper_files(stdout, languages) if returncode == 0 else None
     if files is None:
         said = _first_line(stderr)

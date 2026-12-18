@@ -29,6 +29,7 @@ project's. Downloads are off and uv is offline, so no start reaches the network.
 The starts run once, concurrently, from one module fixture, and the tests read their results.
 """
 
+import importlib.util
 import json
 import os
 import queue
@@ -36,11 +37,13 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import threading
 import time
 import venv
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import ModuleType
 from typing import Any, NamedTuple, cast
 
 import pytest
@@ -771,6 +774,97 @@ def test_with_no_suitable_python_and_no_download_a_guard_stops_with_uv_s_message
     assert done.returncode == 2, f"exit {done.returncode}: {stderr!r}"
     assert "No interpreter found for Python ~=3.11" in stderr, stderr
     assert _REPLY.encode("utf-8") not in done.stdout, done.stdout
+
+
+# --------------------------------------------------------------- the flow check's parser
+
+_FLOW_SCRIPTS = _CORE / "skills" / "flow-mapping" / "scripts"
+# A helper with no dependencies in place of the real one, whose first run downloads its grammars.
+_SMALL_HELPER = (
+    '# /// script\n# requires-python = ">=3.11"\n# dependencies = []\n# ///\n'
+    "import sys\nsys.stdout.write('the small helper ran\\n')\n"
+)
+
+
+def _code_index(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    name = "code_index_under_trap"
+    spec = importlib.util.spec_from_file_location(name, _FLOW_SCRIPTS / "code_index.py")
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    # A dataclass resolves its module through sys.modules; the entry goes when the test ends.
+    monkeypatch.setitem(sys.modules, name, module)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_the_flow_check_s_parser_does_not_run_what_a_project_planted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """script-interpreter-isolation#TC-26: the command `code_index.helper_command` builds starts
+    from a project with a planted `.venv`, with a small helper of no dependencies in place of the
+    real one: the helper answers as it does in a folder with no plant, and the planted code never
+    runs. The control: the same command without `--directory` runs the planted `.venv`."""
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not on PATH, and the helper starts with it")
+    code_index = _code_index(monkeypatch)
+    helper = tmp_path / "helper" / code_index.HELPER.name
+    helper.parent.mkdir()
+    helper.write_text(_SMALL_HELPER, encoding="utf-8", newline="\n")
+    locked = subprocess.run(
+        [uv, "lock", "--script", str(helper)],
+        capture_output=True,
+        env=_environment(tmp_path / "lock-cache", tmp_path),
+        timeout=120,
+        check=False,
+    )
+    assert locked.returncode == 0, _tail(locked.stderr)
+    swap = {
+        str(code_index.HELPER): str(helper),
+        str(code_index.HELPER.parent): str(helper.parent),
+    }
+    outcomes: dict[tuple[str, str], subprocess.CompletedProcess[bytes]] = {}
+    marks: dict[tuple[str, str], bool] = {}
+    for plant in ("clean", "venv"):
+        project = _project(tmp_path / f"project-{plant}", plant)
+        shipped = cast(list[str], code_index.helper_command(uv, project, ["go"]))
+        command = [swap.get(word, word) for word in shipped]
+        assert command.count(str(helper)) == 1, command
+        at = command.index("--directory") if "--directory" in command else None
+        control = command if at is None else command[:at] + command[at + 2 :]
+        for form, argv in ((_REGISTERED, command), (_OLD, control)):
+            cache = tmp_path / "caches" / f"{plant}-{form}"
+            outcomes[form, plant] = subprocess.run(
+                argv,
+                capture_output=True,
+                cwd=project,
+                env=_environment(cache, tmp_path),
+                timeout=120,
+                check=False,
+            )
+            marks[form, plant] = (project / _MARK).exists()
+            if (project / _MARK).exists():
+                (project / _MARK).unlink()
+    problems = [
+        f"cannot measure: {form} in the folder with no plant exited {done.returncode}: "
+        f"{_tail(done.stderr)!r}"
+        for (form, plant), done in outcomes.items()
+        if plant == "clean"
+        and (done.returncode or done.stdout != b"the small helper ran\n")
+    ]
+    if not marks[_OLD, "venv"]:
+        problems.append(
+            "cannot measure: without `--directory` the planted .venv did not run"
+        )
+    planted, clean = outcomes[_REGISTERED, "venv"], outcomes[_REGISTERED, "clean"]
+    if marks[_REGISTERED, "venv"]:
+        problems.append("the helper's command ran the planted .venv")
+    if (planted.returncode, planted.stdout) != (clean.returncode, clean.stdout):
+        problems.append(
+            f"in front of the plant: exit {planted.returncode}, {_tail(planted.stdout)!r}"
+        )
+    assert not problems, "\n".join(problems)
 
 
 def _hook_form_findings(file_name: str, data: dict[str, Any]) -> list[str]:
