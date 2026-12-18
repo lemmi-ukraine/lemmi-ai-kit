@@ -73,8 +73,10 @@ text). It refuses `uv`, `run`, `--no-project` and `python`, `python3` or `python
 order with only options between, and `uv`, `run`, such a python and `-m pytest`, which runs a
 skill's tests on the project's Python and pytest, unless `--directory` is one of the options: that
 is the support CLI's form, which stays. Not read: a command built any other way, such as a format
-string filled at run time, a list built up by `append`, or a Python list in a markdown file. Its
-exceptions are a file and a number each. The files it reads are git's list,
+string filled at run time, a list built up by `append`, or a Python list in a markdown file; and a
+skill's tests run through `uv run` in another shape, such as `uv run pytest "<path>"`,
+`uv run -m pytest` or `uv run python -B -mpytest`, none of which is in the tree. Its exceptions
+are a file and a number each. The files it reads are git's list,
 cross-checked by a walk of the tree less what git ignores.
 
 NOT SCANNED, and a decision for the operator: `docs/` and `AGENTS.md` print commands that run
