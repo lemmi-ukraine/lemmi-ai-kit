@@ -513,24 +513,21 @@ def test_a_mutant_that_breaks_collection_is_unusable_and_not_counted_killed(
 def test_a_mutant_that_only_breaks_a_fixture_is_unusable_not_killed(
     tmp_path: Path,
 ) -> None:
+    # The fixture calls the project's code, which the mutant breaks: a mutant in `conftest.py`
+    # itself is refused as a test file.
     uses_fixture = "test_mod.py::test_add_with_numbers"
     fx = build(
         tmp_path,
         [
             plant(),
-            mutant(
-                "M1",
-                "return (1, 2)",
-                'raise RuntimeError("fixture broke")',
-                file="conftest.py",
-            ),
+            mutant("M1", "return (1, 2)", 'raise RuntimeError("fixture broke")'),
         ],
         tests=[*BOTH_TESTS, uses_fixture],
         files={
-            "mod.py": MOD_SOURCE,
+            "mod.py": f"{MOD_SOURCE}\n\ndef numbers():\n    return (1, 2)\n",
             "test_mod.py": TEST_SOURCE
             + "\n\ndef test_add_with_numbers(numbers):\n    assert add(*numbers) == 3\n",
-            "conftest.py": "import pytest\n\n\n@pytest.fixture\ndef numbers():\n    return (1, 2)\n",
+            "conftest.py": "import pytest\n\nimport mod\n\n\n@pytest.fixture\ndef numbers():\n    return mod.numbers()\n",
         },
     )
     report = run_runner(fx)
@@ -2302,7 +2299,11 @@ def test_a_work_folder_turned_into_a_link_leads_to_no_delete_outside(
     # The test moves the runner's own work folder away and leaves a link to a folder shaped like
     # one, so the copy's path leads there while the runner still names it the same way.
     shaped = tmp_path / "shaped"
-    canaries = {"copy/precious.txt": "mine\n", "copy/deep/precious.txt": "mine\n"}
+    canaries = {
+        "copy/precious.txt": "mine\n",
+        "copy/deep/precious.txt": "mine\n",
+        ".lock": "another run's\n",
+    }
     for name, held in {**canaries, "logs/baseline.txt": "1 passed\n"}.items():
         (shaped / name).parent.mkdir(parents=True, exist_ok=True)
         (shaped / name).write_text(held, encoding="utf-8")
@@ -2327,3 +2328,203 @@ def test_a_work_folder_turned_into_a_link_leads_to_no_delete_outside(
         assert (shaped / name).read_text(encoding="utf-8") == held, report.stdout
     assert report.returncode == 2, report.stdout + report.stderr
     assert_names(error_line(report), "became a link")
+
+
+# ------------------------------------------------------- shapes the last fix rounds' reader found
+
+# The module is imported inside the test's body: imported at the top of the test file, a compile
+# error is a collection error, which is unusable already.
+IMPORTS_IN_ITS_BODY = (
+    "def test_add():\n    from mod import add\n\n    assert add(1, 2) == 3\n"
+)
+NEW_WARNING = "unusable: the mutated file gives a new warning"
+
+
+def test_a_mutant_that_compiles_only_with_a_new_warning_is_unusable_not_killed(
+    tmp_path: Path,
+) -> None:
+    # The project makes every warning an error, so `x is 1`, which compiles with a warning, fails
+    # the test that imports it while the behaviour is the same.
+    fx = build(
+        tmp_path,
+        [
+            mutant("P", "x == 1", "x == 0", kind="plant"),
+            mutant("M1", "x == 1", "x is 1"),
+        ],
+        tests=["test_mod.py"],
+        files={
+            "pytest.ini": "[pytest]\nfilterwarnings = error\n",
+            "mod.py": "def one(x):\n    return x == 1\n",
+            "test_mod.py": "def test_one():\n    from mod import one\n\n"
+            "    assert one(1)\n    assert not one(2)\n",
+        },
+    )
+    report = run_runner(fx)
+    assert verdict_of(report, "M1").startswith(NEW_WARNING), report.stdout
+    assert report.returncode == 2, report.stdout + report.stderr
+
+
+def test_a_file_that_warns_as_it_is_keeps_its_mutants_and_its_new_warnings_are_caught(
+    tmp_path: Path,
+) -> None:
+    # The file gives a warning the project's filters let pass: a mutant that gives no other is
+    # measured, and one that gives another, which the filters make an error, is unusable.
+    fx = build(
+        tmp_path,
+        [
+            plant(),
+            mutant("M1", ADD_BODY, "return a + b + 1"),
+            mutant("M2", ADD_BODY, f"assert (a, 'never')\n    {ADD_BODY}"),
+        ],
+        tests=["test_mod.py"],
+        files={
+            "pytest.ini": "[pytest]\nfilterwarnings =\n    error\n"
+            '    ignore:"is" with:SyntaxWarning\n',
+            "mod.py": f"{MOD_SOURCE}\n\ndef one(x):\n    return x is 1\n",
+            "test_mod.py": IMPORTS_IN_ITS_BODY,
+        },
+    )
+    report = run_runner(fx)
+    assert killers(verdict_of(report, "M1")) == {TEST_ADD}, report.stdout
+    assert verdict_of(report, "M2").startswith(NEW_WARNING), report.stdout
+    assert report.returncode == 2, report.stdout + report.stderr
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("folder", ["junit", "logs", "bt"])
+def test_a_folder_of_the_work_folder_turned_into_a_link_leads_to_no_delete_outside(
+    tmp_path: Path, folder: str
+) -> None:
+    # The baseline's test leaves a link in place of one of the runner's own folders; the runs
+    # after it would delete or truncate there a file named for their label (the test asks for
+    # `tmp_path`, so pytest empties its `--basetemp` folder under `bt`).
+    outside = tmp_path / "outside"
+    canaries = {
+        f"{label}{end}": "mine\n"
+        for label in ("P", "M1", "closing")
+        for end in (".xml", ".txt", ".compile.txt", "/keep.txt")
+    }
+    # The baseline's log is read back through the link, so the runner goes on to the plant.
+    canaries["baseline.txt"] = "mine\n"
+    for name, held in canaries.items():
+        (outside / name).parent.mkdir(parents=True, exist_ok=True)
+        (outside / name).write_text(held, encoding="utf-8")
+    swaps = (
+        "\n\ndef test_swaps(tmp_path):\n    assert add(1, 2) == 3\n"
+        f"    folder = Path.cwd().parent / {folder!r}\n"
+        "    if not folder.is_symlink():\n"
+        "        folder.rename(folder.with_name(folder.name + '-moved'))\n"
+        f"        folder.symlink_to({str(outside)!r})\n"
+    )
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return b + a")],
+        tests=["test_mod.py"],
+        files={
+            **DEFAULT_FILES,
+            "test_mod.py": "from pathlib import Path\n" + TEST_SOURCE + swaps,
+        },
+    )
+    report = run_runner(fx)
+    for name, held in canaries.items():
+        path = outside / name
+        assert path.is_file(), f"{name} is gone:\n{report.stdout}"
+        assert path.read_text(encoding="utf-8") == held, report.stdout
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), word(folder), "became a link")
+
+
+@dataclass(frozen=True)
+class InATestFile:
+    """A project whose mutant M1 is planted in a test file, and how the runner can know it is one."""
+
+    file: str
+    tests: str
+    files: Mapping[str, str]
+    new_tests: tuple[str, ...] = ()
+
+
+THREE_FROM_A_FIXTURE = TEST_SOURCE.replace("== 3", "== three").replace(
+    "def test_add()", "def test_add(three)"
+)
+TEST_FILES = {
+    "named-by-tests": InATestFile("checks.py", "checks.py", {"checks.py": TEST_SOURCE}),
+    "named-by-new-tests": InATestFile(
+        "tests/check_mod.py",
+        "tests",
+        {
+            "pytest.ini": "[pytest]\npython_files = check_*.py\n",
+            "tests/check_mod.py": TEST_SOURCE,
+        },
+        ("tests/check_mod.py::test_add",),
+    ),
+    "test_-prefix": InATestFile(
+        "tests/test_mod.py", "tests", {"tests/test_mod.py": TEST_SOURCE}
+    ),
+    "_test-suffix": InATestFile(
+        "checks/mod_test.py", "checks", {"checks/mod_test.py": TEST_SOURCE}
+    ),
+    "conftest": InATestFile(
+        "conftest.py",
+        "test_mod.py",
+        {
+            "test_mod.py": THREE_FROM_A_FIXTURE,
+            "conftest.py": "import pytest\n\n\n@pytest.fixture\ndef three():\n    return 3\n",
+        },
+    ),
+}
+
+
+@pytest.mark.parametrize("shape", TEST_FILES)
+def test_a_mutant_in_a_test_file_is_refused_before_any_run(
+    tmp_path: Path, shape: str
+) -> None:
+    # A changed test fails, which would read as a kill of the code it tests.
+    case = TEST_FILES[shape]
+    old, new = ("return 3", "return 4") if shape == "conftest" else ("== 3", "== 4")
+    more: dict[str, TomlValue] = {"new_tests": case.new_tests} if case.new_tests else {}
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", old, new, file=case.file)],
+        tests=[case.tests],
+        files={"mod.py": MOD_SOURCE, **case.files},
+        **more,
+    )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), word("M1"), word("file"), "test file")
+    assert_nothing_ran(report, fx)
+
+
+PARSED_FILES = {
+    "json": ("data.json", '{"n": 3}\n', "json.loads", '{"n": 3,}'),
+    "toml": ("data.toml", "n = 3\n", "tomllib.loads", "n = = 3"),
+}
+
+
+@pytest.mark.parametrize("kind", PARSED_FILES)
+def test_a_data_file_that_no_longer_parses_is_unusable_not_killed(
+    tmp_path: Path, kind: str
+) -> None:
+    name, held, parse, broken = PARSED_FILES[kind]
+    reads = (
+        f"import {parse.partition('.')[0]}\nfrom pathlib import Path\n\n\n"
+        f"def test_n():\n    assert {parse}(Path({name!r}).read_text())['n'] == 3\n"
+    )
+    old = held.strip()
+    fx = build(
+        tmp_path,
+        [
+            mutant("P", old, old.replace("3", "5"), file=name, kind="plant"),
+            mutant("M1", old, broken, file=name),
+            mutant("M2", old, old.replace("3", "4"), file=name),
+        ],
+        tests=["test_data.py"],
+        files={name: held, "test_data.py": reads},
+    )
+    report = run_runner(fx)
+    assert verdict_of(report, "M1") == (
+        f"unusable: the mutated file is no longer valid {kind.upper()}"
+    ), report.stdout
+    assert killers(verdict_of(report, "M2")) == {"test_data.py::test_n"}
+    assert report.returncode == 2, report.stdout + report.stderr

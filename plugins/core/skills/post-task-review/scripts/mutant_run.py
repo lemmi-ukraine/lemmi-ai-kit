@@ -51,16 +51,18 @@ THE DEFINITIONS FILE (TOML)
 
 A key outside these, a missing required key, `old == new`, no plant or two, no
 mutant besides the plant, `expect_message` on the plant (only `expect_tests`
-judges a plant), a `file` that is absolute or holds "..", or an entry of
-`tests`, `new_tests` or `expect_tests` that starts with "-" or "@" (pytest's
-options and argument files) or whose file part (before "::") is absolute or
-holds ".." refuses the file before any run. A node id that names a file or a
-class selects every test under it; after the baseline, an entry of `tests`,
-`new_tests` or `expect_tests` that selects no test of it is refused. pytest's
-report names a test by the file that defines it, so a test that a class
-inherits from another file is listed under that base file, and an id that
-names it by the file that inherits it selects nothing: name it by its base
-file.
+judges a plant), a `file` that is absolute or holds "..", a `file` that is a
+test file (the file part, before "::", of an entry of `tests` or
+`new_tests`, or a file named as pytest's defaults name them: `test_*.py`,
+`*_test.py`, `conftest.py`), or an entry of `tests`, `new_tests` or
+`expect_tests` that starts with "-" or "@" (pytest's options and argument
+files) or whose file part is absolute or holds ".." refuses the file before
+any run. A node id that names a file or a class selects every test under it;
+after the baseline, an entry of `tests`, `new_tests` or `expect_tests` that
+selects no test of it is refused. pytest's report names a test by the file
+that defines it, so a test that a class inherits from another file is listed
+under that base file, and an id that names it by the file that inherits it
+selects nothing: name it by its base file.
 
 WHAT IT DOES
 ------------
@@ -86,7 +88,12 @@ top-level `.venv` and what the test interpreter's own set-up made are kept
 (the manifest records them, so a reused work folder keeps them too). A path
 that still differs from the copy the baseline started from (its bytes, its
 mode, a link) makes the mutant unusable: it is not run. So does a mutant after
-which a `.py` file that compiled no longer compiles in the test interpreter.
+which a file that the test interpreter read no longer reads (a `.py` file
+compiled, a `.json` file parsed, a `.toml` file parsed where it has
+`tomllib`), or a `.py` file compiles with a warning it did not give: a
+project's warning filters can make that warning an error, so such a mutant is
+unusable even where they do not. A run stops before it starts, exit 2, when
+the work folder's `copy`, `junit`, `logs` or `bt` folder became a link.
 
 Verdicts come from the JUnit report, never from the exit code alone: pytest
 9.1.1 exits 1 for a fixture error as for a failure, and exits 4, not 2, for a
@@ -127,7 +134,8 @@ Stdout carries every line but `error:`, which goes to stderr.
         times, expected <declared> | timed out after <limit> s | run
         stopped early (<n> of <m> tests) | only tests failed that were not
         green in the baseline: <node id>[, ...] | the copy changed:
-        <path>[, ...] | the mutated file is no longer valid Python
+        <path>[, ...] | the mutated file is no longer valid Python (or
+        JSON, TOML) | the mutated file gives a new warning: <warning>
     plant P: unusable: run stopped early (1 of 2 tests)
         the plant's own run stopped at a first failure
     closing: not green again, so no kill above stands: <why>
@@ -155,9 +163,16 @@ one, and it can come with a `new tests no mutant failed` line. It can still
 be wrong when tests depend on their order, on chance or on file times, on
 state outside the copy that the closing run misses (a service, a `--python`
 environment, a process that left its session), or on the length of their
-temporary folder, whose path ends in the mutant's id. A plant whose
-`expect_tests` were all skipped is accepted. A test with a skipped subtest
-counts as skipped: its kill is dropped. The tests can write wherever you can.
+temporary folder, whose path ends in the mutant's id. It can also be wrong
+when the mutant changes test code the runner does not know as such (a helper
+or data only the tests read), or leaves a file that no longer reads in a kind
+the runner does not read (any but `.py`, `.json` and `.toml`, and `.toml`
+where the test interpreter has no `tomllib`). A plant whose `expect_tests`
+were all skipped is accepted. A test with a skipped subtest counts as skipped:
+its kill is dropped. The tests can write wherever you can: pytest writes a
+run's JUnit report through a link that a test of that run left in place of
+the `junit` folder, and when a test moves the work folder away, the lock
+stays in it.
 
 Python 3.11 or later, standard library only.
 """
@@ -246,14 +261,27 @@ PROVENANCE_CODE = (
     "import importlib, sys; print(importlib.import_module(sys.argv[1]).__file__)"
 )
 UV_PYTHON_CODE = "import sys; print(sys.executable)"
-# Exits 1 when the first file compiles and the second does not: run by the test interpreter.
+# The files the check below reads; pytest's default test files, which no mutant may change.
+PARSED = (".py", ".json", ".toml")
+TEST_FILES = ("test_*.py", "*_test.py", "conftest.py")
+# Run by the test interpreter: exits with the reason when the first file parses and the second does
+# not, or gives a warning the first does not give (a project's filters can make it an error).
 BROKEN_CODE = (
-    "import sys, warnings; warnings.simplefilter('ignore')\n"
-    "def ok(path):\n"
-    "    try: compile(open(path, 'rb').read(), path, 'exec', dont_inherit=True)\n"
-    "    except (SyntaxError, ValueError): return False\n"
-    "    return True\n"
-    "sys.exit(ok(sys.argv[1]) and not ok(sys.argv[2]))"
+    "import json, sys, warnings\n"
+    "def said(path):\n"
+    "    data = open(path, 'rb').read()\n"
+    "    with warnings.catch_warnings(record=True) as caught:\n"
+    "        warnings.simplefilter('always')\n"
+    "        try:\n"
+    "            if path.endswith('.json'): json.loads(data)\n"
+    "            elif not path.endswith('.toml'): compile(data, path, 'exec', dont_inherit=True)\n"
+    "            elif sys.version_info >= (3, 11): __import__('tomllib').loads(data.decode())\n"
+    "        except (SyntaxError, ValueError): return None\n"
+    "    return {f'{w.category.__name__}: {w.message}' for w in caught}\n"
+    "old, new = said(sys.argv[1]), said(sys.argv[2])\n"
+    "kind = {'.json': 'JSON', '.toml': 'TOML'}.get(sys.argv[1][-5:], 'Python')\n"
+    "if old is not None and new is None: sys.exit(f'the mutated file is no longer valid {kind}')\n"
+    "if old is not None and new - old: sys.exit(f'the mutated file gives a new warning: {min(new - old)}')"
 )
 # `-o junit_family=xunit1` makes pytest write each test's file and line, which the node ids need.
 PYTEST_FLAGS = (
@@ -520,6 +548,13 @@ def load_definitions(path: Path) -> Definitions:
     if not tests:
         raise blame(path, "[run]", "tests", "must name at least one test")
     new_tests = id_list(path, "[run]", "new_tests", table.get("new_tests", []))
+    # A changed test fails, and that would read as a kill of the code it tests.
+    named = {PurePosixPath(entry.partition("::")[0]) for entry in (*tests, *new_tests)}
+    for mutant in mutants:
+        file = PurePosixPath(mutant.file)
+        if file in named or any(file.match(pattern) for pattern in TEST_FILES):
+            problem = f"{mutant.file} is a test file; mutate the code it tests"
+            raise blame(path, f"mutant {mutant.id}", "file", problem)
     return Definitions(tests, new_tests, roots, module, mutants)
 
 
@@ -919,8 +954,11 @@ class Runner:
     def clean(self) -> None:
         """Remove the files that an earlier run left in the copy, and the folders that leaves empty.
         The manifest's files and what the interpreter's set-up made (`kept`, its `.venv` too) stay."""
-        if self.copy.resolve() != self.copy:
-            raise Refusal(f"{self.copy} became a link; use a new --work folder")
+        # A run deletes and writes in these folders by name: never through a link a test left.
+        own = [self.work / name for name in ("junit", "logs", "bt")]
+        for folder in (self.copy, *own):
+            if folder.resolve() != folder:
+                raise Refusal(f"{folder} became a link; use a new --work folder")
         for relative in self.strays():
             if relative not in self.kept:
                 (self.copy / relative).unlink()
@@ -1126,6 +1164,7 @@ class Runner:
             command = [
                 *self.python,
                 "-B",
+                "-I",  # no file of the copy may stand in for `json`
                 "-c",
                 BROKEN_CODE,
                 str(self.pristine / mutant.file),
@@ -1133,7 +1172,7 @@ class Runner:
             ]
             log = self.work / "logs" / f"{mutant.id}.compile.txt"
             broken = (
-                path.suffix == ".py"
+                path.suffix in PARSED
                 and run_command(command, self.copy, self.env, self.limit, log) != 0
             )
             run = self.execute(mutant.id, self.defs.tests)
@@ -1141,7 +1180,7 @@ class Runner:
             self.put_back(mutant.file)  # `settle` checks it before the next run
         verdict = self.judged(run)
         if broken and verdict.kind != UNUSABLE:
-            verdict = Verdict(UNUSABLE, "the mutated file is no longer valid Python")
+            verdict = Verdict(UNUSABLE, last_line(log))
         if verdict.kind == UNUSABLE:
             verdict = Verdict(UNUSABLE, f"unusable: {verdict.text}")
         return verdict, run
@@ -1282,7 +1321,9 @@ def run(args: argparse.Namespace, lines: list[str]) -> int:
             print(f"work folder kept: {work}", flush=True)
         return code
     finally:
-        (work / LOCK).unlink(missing_ok=True)
+        # A test may leave a link in the work folder's place: that lock is not this run's.
+        if work.resolve() == work:
+            (work / LOCK).unlink(missing_ok=True)
         if temporary and not args.keep:
             shutil.rmtree(work, ignore_errors=True)
 
