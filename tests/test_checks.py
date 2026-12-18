@@ -3582,23 +3582,77 @@ def test_an_unreadable_registry_leaves_a_ghost_listing_a_ghost(
     ]
 
 
-@pytest.mark.parametrize("fence", ["~~~", "````"])
+@pytest.mark.parametrize(
+    "above",
+    [
+        pytest.param("~~~\n```\n~~~", id="tilde-block"),
+        pytest.param("````\n```\n````", id="four-backtick-block"),
+        pytest.param("```make test``` runs the tests", id="inline-code"),
+    ],
+)
 def test_a_block_that_shows_a_fence_line_does_not_hide_the_skills_section(
-    tmp_path: Path, fence: str
+    tmp_path: Path, above: str
 ) -> None:
-    """A tilde or four-backtick block may show one ``` line. It closes on its own fence, so
-    the section below it is read: the project's skill is listed and the ghost is reported."""
+    """A tilde or four-backtick block may show one ``` line and closes on its own fence, and
+    a line with ``` around inline code opens no block. The section below is read: the
+    project's skill is listed and the ghost is reported."""
     skills = tmp_path / ".claude" / "skills"
     _skill(skills, "own-skill")
     claude_md = _write(
         tmp_path / "CLAUDE.md",
-        f"# P\n\n{fence}\n```\n{fence}\n\n## Skills\n\n- own-skill\n- long-gone\n",
+        f"# P\n\n{above}\n\n## Skills\n\n- own-skill\n- long-gone\n",
     )
     findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
 
     assert [(f.skill, f.severity) for f in findings if f.severity != "INFO"] == [
         ("long-gone", "MAJOR")
     ]
+
+
+_OPEN = "```sh\nmake\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "line", "majors"),
+    [
+        pytest.param(
+            f"{_OPEN}\n## Skills\n\n- own-skill\n- long-gone\n", 3, [], id="above"
+        ),
+        pytest.param(
+            f"{_OPEN}\n## Skills\n\n- own-skill\n- long-gone\n\n{_OPEN}```\n",
+            3,
+            [],
+            id="above-and-run-on-to-the-next-block",
+        ),
+        pytest.param(
+            f"## Skills\n\n- long-gone\n\n{_OPEN}\n- own-skill\n\n## Notes\n\n- a-note\n",
+            7,
+            ["long-gone"],
+            id="inside",
+        ),
+        pytest.param(
+            f"## Skills\n\n- long-gone\n\n## Notes\n\n{_OPEN}",
+            9,
+            ["own-skill", "long-gone"],
+            id="below",
+        ),
+    ],
+)
+def test_nothing_below_a_code_block_that_never_closes_is_judged(
+    tmp_path: Path, body: str, line: int, majors: list[str]
+) -> None:
+    """One NOTE names the block's line. What stands above it is still judged, and so is a
+    skill on disk that the file names nowhere; a name below the block is neither a ghost nor
+    "NOT listed"."""
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "own-skill")
+    claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    assert [f.skill for f in findings if f.severity == "MAJOR"] == majors
+    (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
+    assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
+    assert f"line {line} " in note.message
 
 
 def test_an_unreadable_catalog_suppresses_the_ghost_check_instead_of_guessing(

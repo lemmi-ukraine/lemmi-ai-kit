@@ -41,7 +41,7 @@ from typing import Literal
 
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 from lemmi_ai_kit.programs import find_program
-from lemmi_ai_kit.spec_tables import SourceLine, parse_document
+from lemmi_ai_kit.spec_tables import SourceLine, parse_document, readable_lines
 
 # --- shared -------------------------------------------------------------------------------
 
@@ -4564,7 +4564,8 @@ def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
         return None
     names: set[tuple[str, str]] = set()
     in_section = False
-    for line in parse_document(path, read_text(path)).lines:
+    document = parse_document(path, read_text(path))
+    for line in document.lines[: readable_lines(document)]:
         if ends_section(line):
             in_section = line.text.strip().lower() == "## skills"
             continue
@@ -4796,7 +4797,15 @@ def _registration_findings(
             )
         ]
     findings: list[AuditFinding] = []
+    document = parse_document(claude_md, read_text(claude_md))
+    unread = document.lines[readable_lines(document) :]
+    if unread:
+        why = f"the code block at line {unread[0].number} is not closed, so no skill named "
+        why += "from there on is judged"
+        findings.append(AuditFinding("NOTE", claude_md.name, why))
     for name in sorted(on_disk - {name for _, name in listed}):
+        if any(name in line.text for line in unread):
+            continue
         findings.append(
             AuditFinding(
                 "MAJOR",

@@ -5255,6 +5255,8 @@ def test_an_example_block_inside_a_longer_or_another_fence_is_one_block(
         (["```text", "```bash", "a", "```"], [(1, 4, "text")]),
         (["```", "a", "```  ", "```bash", "b", "```"], [(1, 3, ""), (4, 6, "bash")]),
         (["   ```text", "a", "  ```"], [(1, 3, "text")]),
+        (["```make test``` runs the tests", "a"], []),
+        (["~~~text `x`", "a", "~~~"], [(1, 3, "text")]),
     ],
     ids=[
         "shorter-inside",
@@ -5265,6 +5267,8 @@ def test_an_example_block_inside_a_longer_or_another_fence_is_one_block(
         "an-info-string-does-not",
         "two-blocks",
         "indented",
+        "inline-code-opens-none",
+        "a-tilde-fence-may-hold-backticks",
     ],
 )
 def test_a_fence_closes_on_a_bare_fence_line_of_its_character_and_length(
