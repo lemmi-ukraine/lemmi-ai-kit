@@ -560,6 +560,7 @@ def _module_problems(
             "service-index": "workspace",
             "team-map": "workspace",
             "cite-check": "project",
+            "board": "project",
             "usage": "project",
             "learnings-file": "project",
         }.get(subcommand)
