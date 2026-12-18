@@ -65,8 +65,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from lemmi_ai_kit import __version__, core_manifest, workspace
+from lemmi_ai_kit import __version__, checks, core_manifest, workspace
 from lemmi_ai_kit.manifest import Manifest, SkillEntry, assets_root
+from lemmi_ai_kit.spec_tables import parse_document
 
 Action = Literal[
     "written",
@@ -352,23 +353,18 @@ def skills_section(rendered: str) -> str:
     """The `## Skills` section of a rendered CLAUDE.md, joined with LF, its trailing blank
     lines dropped.
 
-    A section runs from its heading to the next heading of the same or a higher level (a line
-    that starts `# ` or `## `), else to the end, so a `###` heading inside it stays in it. A
+    A section runs from its heading to the next heading of the same or a higher level (as
+    `checks.ends_section` reads it), else to the end, so a `###` heading inside it stays in it. A
     text with no such heading raises before anything is printed: the CLI reports could not
     measure.
     """
-    lines = rendered.splitlines()
+    document = parse_document(Path("CLAUDE.md"), rendered).lines
+    lines = [line.text for line in document]
     if _SKILLS_HEADING not in lines:
         raise ValueError(f"the CLAUDE.md template has no {_SKILLS_HEADING!r} heading")
     start = lines.index(_SKILLS_HEADING)
-    end = next(
-        (
-            number
-            for number in range(start + 1, len(lines))
-            if lines[number].startswith(("# ", "## "))
-        ),
-        len(lines),
-    )
+    below = range(start + 1, len(lines))
+    end = next((n for n in below if checks.ends_section(document[n])), len(lines))
     return "\n".join(lines[start:end]).rstrip("\n")
 
 

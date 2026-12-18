@@ -41,6 +41,7 @@ from typing import Literal
 
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 from lemmi_ai_kit.programs import find_program
+from lemmi_ai_kit.spec_tables import SourceLine, parse_document, readable_lines
 
 # --- shared -------------------------------------------------------------------------------
 
@@ -113,7 +114,7 @@ def display_path(path: Path, root: Path) -> str:
 
 
 def shipped_skill_names() -> frozenset[str] | None:
-    """Names in the bundled catalog, or `None` when it cannot be read.
+    """Skill names of the packs this copy holds, or `None` when the catalog cannot be read.
 
     A malformed bundled manifest must not take the audit down with it: these checks are
     about the adopter's project, and the catalog only supplies context for one direction of
@@ -125,6 +126,15 @@ def shipped_skill_names() -> frozenset[str] | None:
         return frozenset(entry.name for entry in load_manifest().skills)
     except (ManifestError, OSError):
         return None
+
+
+def _catalog_plugins() -> dict[str, str]:
+    """Each live skill of the kit and the plugin that ships it, held by this copy or not.
+    Empty when the catalog cannot be read, so that a ghost listing stays one."""
+    try:
+        return {s.name: s.plugin_name for s in load_manifest().registry.skills}
+    except (ManifestError, OSError):
+        return {}
 
 
 @dataclass(frozen=True)
@@ -3244,11 +3254,11 @@ def lint_handoff(
 
 # --- instructions: the bytes Codex loads at the root, against its budget -------------------
 #
-# Report-only (the spec's UC-06): a file over the budget is a NOTE, never a failure, and only a
+# Report-only: a file over the budget is a NOTE, never a failure, and only a
 # file the check cannot read, the root's instruction file or the config, changes the exit, to the
 # NOT CHECKED 2. Only the project's file spends the budget: Codex loads the global file whole,
 # outside `project_doc_max_bytes`, so its bytes are reported on a line of their own, and a global
-# file that cannot be read is a NOTE, since the verdict does not depend on it (CH-55). The default
+# file that cannot be read is a NOTE, since the verdict does not depend on it. The default
 # budget is the caller's to pass: it is `service_index.SIZE_LIMIT`, and `service_index` imports
 # this module, so importing it here would be circular.
 
@@ -3402,9 +3412,9 @@ def codex_budget(root: Path, default: int) -> InstructionsBudget:
     """The budget: `project_doc_max_bytes` from `.codex/config.toml` when that file is present,
     tracked or not, else `default`. A config that is present but cannot be read (an `OSError`, a
     folder, a link that names nothing) is `unreadable`: its budget is unknown and may be smaller
-    than the default, so no verdict may be given against it (design 2a). A value of 0 is a budget
+    than the default, so no verdict may be given against it. A value of 0 is a budget
     of 0, as Codex reads it: its loader returns no project instructions at 0
-    (`codex-rs/core/src/agents_md.rs`), so the whole file is past the cut (CH-54). A config that
+    (`codex-rs/core/src/agents_md.rs`), so the whole file is past the cut. A config that
     is read but does not parse, or whose value is not an integer of 0 or more (a boolean is none,
     though Python counts it an `int`), leaves the default and says why. Codex loads a project's
     config only for a trusted project, which no file here can show, so the report says so beside a
@@ -4535,8 +4545,15 @@ def _link_findings(skill_dir: Path, name: str, text: str) -> list[AuditFinding]:
     return findings
 
 
-def claude_md_skill_names(path: Path) -> set[str] | None:
-    """Names listed in CLAUDE.md's `## Skills` section, or `None` if there is no CLAUDE.md.
+def ends_section(line: SourceLine) -> bool:
+    """Whether `line` ends a `## Skills` section above it: a level-1 or level-2 heading
+    outside a code block. `scaffold.skills_section` cuts by the same rule."""
+    return not line.fenced and line.text.startswith(("# ", "## "))
+
+
+def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
+    """Skills listed in CLAUDE.md's `## Skills` section, each as the plugin its line names
+    (empty for a bare name) and its name, or `None` if there is no CLAUDE.md.
 
     Scoped structurally rather than by grepping the whole file: a content grep also matches
     files that merely *mention* a skill name. Both listed forms are accepted, because a
@@ -4545,19 +4562,21 @@ def claude_md_skill_names(path: Path) -> set[str] | None:
     """
     if not path.is_file():
         return None
-    names: set[str] = set()
+    names: set[tuple[str, str]] = set()
     in_section = False
-    for line in read_text(path).splitlines():
-        if line.startswith("## "):
-            in_section = line.strip().lower() == "## skills"
+    document = parse_document(path, read_text(path))
+    for line in document.lines[: readable_lines(document)]:
+        if ends_section(line):
+            in_section = line.text.strip().lower() == "## skills"
             continue
-        if not in_section or not line.lstrip().startswith("- "):
+        item = line.text.lstrip()
+        if not in_section or not item.startswith("- "):
             continue
-        token = line.lstrip()[2:].strip().split(" ")[0].strip("`").lstrip("/")
+        token = item[2:].strip().split(" ")[0].strip("`").lstrip("/$@")
         # `/plugin-name:skill-name` -- the skill is the part after the colon.
-        token = token.rpartition(":")[2] or token
-        if SKILL_NAME_RE.match(token):
-            names.add(token)
+        plugin, _, name = token.rpartition(":")
+        if SKILL_NAME_RE.match(name):
+            names.add((plugin, name))
     return names
 
 
@@ -4778,7 +4797,15 @@ def _registration_findings(
             )
         ]
     findings: list[AuditFinding] = []
-    for name in sorted(on_disk - listed):
+    document = parse_document(claude_md, read_text(claude_md))
+    unread = document.lines[readable_lines(document) :]
+    if unread:
+        why = f"the code block at line {unread[0].number} is not closed, so no skill named "
+        why += "from there on is judged"
+        findings.append(AuditFinding("NOTE", claude_md.name, why))
+    for name in sorted(on_disk - {name for _, name in listed}):
+        if any(name in line.text for line in unread):
+            continue
         findings.append(
             AuditFinding(
                 "MAJOR",
@@ -4801,7 +4828,36 @@ def _registration_findings(
             )
         )
         return findings
-    for name in sorted(listed - on_disk - shipped):
+    # A native install keeps each pack in its own folder, so an installed Core never sees
+    # the others, and it knows no other vendor's skills: neither is a ghost, only unchecked.
+    # A kit prefix is judged: `lemmi-ai-kit` was the first plugin, the packs add a suffix.
+    catalog = _catalog_plugins()
+    elsewhere: set[str] = set()
+    vendors: set[str] = set()
+    ghosts: set[str] = set()
+    for plugin, name in listed:
+        if name in on_disk or name in shipped:
+            continue
+        if plugin and not f"{plugin}-".startswith("lemmi-ai-kit-"):
+            vendors.add(f"{plugin}:{name}")
+        elif name in catalog and plugin in ("", catalog[name]):
+            elsewhere.add(name)
+        else:
+            ghosts.add(f"{plugin}:{name}".lstrip(":"))
+    for names, why in (
+        (elsewhere, "share a name with one in a kit pack that this copy does not hold"),
+        (vendors, "name a plugin that is not one of the kit's"),
+    ):
+        if names:
+            findings.append(
+                AuditFinding(
+                    "NOTE",
+                    "(fleet)",
+                    f"{len(names)} skill(s) listed in {claude_md.name} {why}, so whether "
+                    f"they are installed is unchecked: {', '.join(sorted(names))}",
+                )
+            )
+    for name in sorted(ghosts):
         findings.append(
             AuditFinding(
                 "MAJOR",

@@ -1,15 +1,18 @@
 """CLI surface: exit codes and human-readable output."""
 
 import json
+import os
 import re
 import shutil
+import subprocess
+import sys
 import tomllib
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
-from lemmi_ai_kit import checks, cli, publish
+from lemmi_ai_kit import checks, cli, publish, scaffold
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import assets_root, load_manifest, plugin_root
 
@@ -318,6 +321,72 @@ def test_audit_skills_gate_exits_2_on_a_ghost_listing_with_no_skills_directory(
     out = capsys.readouterr().out
     assert "exit 1 (--fail-on major)" in out
     assert ghost in out, "the control must report the ghost listing the plant carries"
+
+
+def test_an_installed_core_does_not_call_another_packs_listed_skill_a_ghost(
+    tmp_path: Path,
+) -> None:
+    """The native cache keeps each pack in its own folder, so an installed Core never sees
+    the others, installed or not. The project's index lists the whole catalog, as a seed made
+    from a clone does, plus its own skill. Run from a copy of Core alone, the audit names
+    every other pack's skill in one NOTE, which is no finding and does not fail the gate. The
+    plants stay ghosts: a name that exists nowhere, a renamed skill's old name and a retired
+    skill, both written into the copy's catalog because the shipped one holds neither."""
+    core = tmp_path / "install" / "core"
+    for part in (".claude-plugin", "skills", "src"):
+        shutil.copytree(
+            _REPO_ROOT / "plugins" / "core" / part,
+            core / part,
+            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
+        )
+    catalog = core / "src" / "lemmi_ai_kit" / "assets" / "manifest.toml"
+    renamed, count = re.subn(
+        r'(name = "orchestrate"\nid = "[^"]+"\naliases = )\[\]',
+        r'\1["old-orchestrate"]',
+        catalog.read_text(encoding="utf-8"),
+    )
+    assert count == 1, "the alias must be planted once"
+    retired = (
+        '\n[[retired]]\nid = "LAK-S999"\nname = "retired-skill"\nkind = "skill"\n'
+        'retired = "2026-01-01"\n'
+    )
+    catalog.write_text(renamed + retired, encoding="utf-8")
+    project = tmp_path / "project"
+    skill = project / ".claude" / "skills" / "own-skill" / "SKILL.md"
+    skill.parent.mkdir(parents=True)
+    skill.write_text(
+        "---\nname: own-skill\ndescription: x\nmetadata:\n  type: task\n---\n",
+        encoding="utf-8",
+    )
+    index = scaffold.render_skills_index(load_manifest()) + "\n- own-skill\n"
+    claude_md = project / "CLAUDE.md"
+
+    def gate() -> tuple[int, str]:
+        done = subprocess.run(
+            [sys.executable, "-B", "-m", "lemmi_ai_kit", "audit-skills"]
+            + ["--project", str(project), "--fail-on", "major"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env={**os.environ, "PYTHONPATH": str(core / "src")},
+        )
+        return done.returncode, done.stdout + done.stderr
+
+    planted = ["ghost-never-written", "old-orchestrate", "retired-skill"]
+    lines = "".join(f"- {name}\n" for name in [*planted, "/acme-tools:retired-skill"])
+    claude_md.write_text(index + lines, encoding="utf-8")
+    code, out = gate()
+    ghosts = re.findall(r"^  - (\S+): .*ghost listing", out, re.MULTILINE)
+    assert (code, ghosts) == (1, planted), out
+
+    claude_md.write_text(index, encoding="utf-8")
+    code, out = gate()
+    assert code == 0 and "\n0 finding(s)." in out, out
+    others = sorted(s.name for s in load_manifest().skills if s.pack != "core")
+    assert others, "the catalog must hold another pack's skill to plant one"
+    notes = [line for line in out.splitlines() if "does not hold" in line]
+    assert len(notes) == 1, out
+    assert notes[0].rpartition(": ")[2].split(", ") == others
 
 
 def test_audit_skills_counts_the_folders_the_audit_walks(

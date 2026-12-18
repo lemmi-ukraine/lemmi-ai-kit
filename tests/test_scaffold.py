@@ -655,16 +655,18 @@ def test_print_skills_index_refuses_a_target_that_is_not_a_directory(
 def test_the_skills_section_ends_at_the_next_heading_of_its_level_or_higher(
     next_heading: str,
 ) -> None:
-    """The cut keeps a `###` heading inside the section and stops at the next `##` or `#`
-    heading. The template's `## Skills` is its last section, so a rendered CLAUDE.md never
-    reaches this branch: only a text like this one does."""
+    """The cut keeps a `###` heading and a `# ` comment in a code block inside the section and
+    stops at the next `##` or `#` heading. The template's `## Skills` is its last section, so a
+    rendered CLAUDE.md never reaches this branch: only a text like this one does."""
     rendered = (
         "# CLAUDE.md\n@AGENTS.md\n\n## Skills\n\nThe index.\n\n### Sub\n- a skill\n\n"
+        "~~~\n```\n# a shell comment\n~~~\n\n"
         f"{next_heading}\n\nNot the index.\n"
     )
 
     assert scaffold.skills_section(rendered) == (
-        "## Skills\n\nThe index.\n\n### Sub\n- a skill"
+        "## Skills\n\nThe index.\n\n### Sub\n- a skill\n\n"
+        "~~~\n```\n# a shell comment\n~~~"
     )
 
 

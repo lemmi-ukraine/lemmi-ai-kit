@@ -1393,14 +1393,27 @@ class _Run:
         repository's top, and a cited path is from the project root, which may be a folder below
         the top: the object asked for is the root's own path in the repository and then the cited
         path, a `.` segment dropped as the guard's lexical reading drops it (a `..` segment never
-        gets here: it is `outside-root`, and git is not asked)."""
+        gets here: it is `outside-root`, and git is not asked). Git gives a link as the text of its
+        target, which is no line of a file, so a path that is a link is not checked; a path through
+        a folder that is a link is `missing-file`, because git finds nothing there."""
         named = "/".join(part for part in path.split("/") if part != ".")
         try:
+            named = f"{repository.prefix()}{named}"
+            entry = _git(
+                repository.folder, "ls-tree", "-z", "--full-tree", commit, "--", named
+            )
+            if entry.code != 0:
+                return _Unread(None, "git ls-tree could not read the commit")
+            if entry.out.startswith(b"120000 "):
+                return _Unread(
+                    None,
+                    f"a symbolic link cannot be checked {place.phrase}: cite the file it leads to",
+                )
             answer = _git(
                 repository.folder,
                 "cat-file",
                 "blob",
-                f"{commit}:{repository.prefix()}{named}",
+                f"{commit}:{named}",
             )
         except _GitUnavailable as error:
             return _Unread(None, str(error))

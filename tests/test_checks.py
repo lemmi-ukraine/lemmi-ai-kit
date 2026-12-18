@@ -3494,6 +3494,167 @@ def test_a_name_in_the_index_that_exists_nowhere_is_a_ghost(tmp_path: Path) -> N
     assert any("ghost listing" in f.message for f in findings)
 
 
+@pytest.mark.parametrize(
+    ("listing", "severity", "says"),
+    [
+        pytest.param(
+            "/lemmi-ai-kit-research:parallel-deep-research",
+            "NOTE",
+            "share a name with",
+            id="another-pack",
+        ),
+        pytest.param(
+            "python-conventions", "NOTE", "share a name with", id="another-pack-bare"
+        ),
+        pytest.param(
+            "/acme-tools:deploy-helper", "NOTE", "not one of the kit's", id="vendor"
+        ),
+        pytest.param(
+            "/acme-tools:orchestrate",
+            "NOTE",
+            "not one of the kit's",
+            id="vendor-skill-with-a-kit-name",
+        ),
+        pytest.param(
+            "/lemmi-ai-kit-core:orchestrate", "MAJOR", "ghost listing", id="wrong-pack"
+        ),
+        pytest.param(
+            "/lemmi-ai-kit:gone-skill",
+            "MAJOR",
+            "ghost listing",
+            id="first-plugin-name-of-the-kit",
+        ),
+        pytest.param(
+            "/lemmi-ai-kit-cor:orchestrate",
+            "MAJOR",
+            "ghost listing",
+            id="misspelled-kit-plugin",
+        ),
+        pytest.param(
+            "$lemmi-ai-kit-core:gone-skill",
+            "MAJOR",
+            "ghost listing",
+            id="codex-mention-form",
+        ),
+        pytest.param("gone-skill", "MAJOR", "ghost listing", id="no-catalog"),
+        pytest.param("audit-skills", "MAJOR", "ghost listing", id="a-subcommand"),
+    ],
+)
+def test_an_installed_core_judges_a_listing_by_the_plugin_it_names(
+    tmp_path: Path, listing: str, severity: str, says: str
+) -> None:
+    """With an empty skills folder and only Core's catalog, as an install has: another pack's
+    skill and another vendor's are unchecked, each in its own NOTE. A kit prefix on a skill
+    that plugin does not ship names nothing, so it is a ghost, as a name no pack ships is."""
+    skills = tmp_path / ".claude" / "skills"
+    skills.mkdir(parents=True)
+    catalog = manifest_module.load_manifest().skills
+    findings = checks.audit_skills(
+        skills,
+        claude_md=_claude_md(tmp_path, f"`{listing}` - does a thing"),
+        shipped=frozenset(s.name for s in catalog if s.pack == "core"),
+    )
+
+    (found,) = [f for f in findings if f.severity != "INFO"]
+    assert (found.severity, says in found.message) == (severity, True), found
+    if severity == "MAJOR":
+        assert found.skill == listing.lstrip("/$")
+
+
+def test_an_unreadable_registry_leaves_a_ghost_listing_a_ghost(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The audit neither stops nor excuses a name when the other packs' names cannot be read."""
+
+    def unreadable() -> NoReturn:
+        raise manifest_module.ManifestError("registry broken on purpose")
+
+    # This replaces the registry read to prove the guard bites: the shipped one is readable.
+    monkeypatch.setattr(checks, "load_manifest", unreadable)
+    skills = tmp_path / ".claude" / "skills"
+    skills.mkdir(parents=True)
+    findings = checks.audit_skills(
+        skills, claude_md=_claude_md(tmp_path, "orchestrate - x"), shipped=frozenset()
+    )
+
+    assert [f.skill for f in findings if "ghost listing" in f.message] == [
+        "orchestrate"
+    ]
+
+
+@pytest.mark.parametrize(
+    "above",
+    [
+        pytest.param("~~~\n```\n~~~", id="tilde-block"),
+        pytest.param("````\n```\n````", id="four-backtick-block"),
+        pytest.param("```make test``` runs the tests", id="inline-code"),
+    ],
+)
+def test_a_block_that_shows_a_fence_line_does_not_hide_the_skills_section(
+    tmp_path: Path, above: str
+) -> None:
+    """A tilde or four-backtick block may show one ``` line and closes on its own fence, and
+    a line with ``` around inline code opens no block. The section below is read: the
+    project's skill is listed and the ghost is reported."""
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "own-skill")
+    claude_md = _write(
+        tmp_path / "CLAUDE.md",
+        f"# P\n\n{above}\n\n## Skills\n\n- own-skill\n- long-gone\n",
+    )
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    assert [(f.skill, f.severity) for f in findings if f.severity != "INFO"] == [
+        ("long-gone", "MAJOR")
+    ]
+
+
+_OPEN = "```sh\nmake\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "line", "majors"),
+    [
+        pytest.param(
+            f"{_OPEN}\n## Skills\n\n- own-skill\n- long-gone\n", 3, [], id="above"
+        ),
+        pytest.param(
+            f"{_OPEN}\n## Skills\n\n- own-skill\n- long-gone\n\n{_OPEN}```\n",
+            3,
+            [],
+            id="above-and-run-on-to-the-next-block",
+        ),
+        pytest.param(
+            f"## Skills\n\n- long-gone\n\n{_OPEN}\n- own-skill\n\n## Notes\n\n- a-note\n",
+            7,
+            ["long-gone"],
+            id="inside",
+        ),
+        pytest.param(
+            f"## Skills\n\n- long-gone\n\n## Notes\n\n{_OPEN}",
+            9,
+            ["own-skill", "long-gone"],
+            id="below",
+        ),
+    ],
+)
+def test_nothing_below_a_code_block_that_never_closes_is_judged(
+    tmp_path: Path, body: str, line: int, majors: list[str]
+) -> None:
+    """One NOTE names the block's line. What stands above it is still judged, and so is a
+    skill on disk that the file names nowhere; a name below the block is neither a ghost nor
+    "NOT listed"."""
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "own-skill")
+    claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    assert [f.skill for f in findings if f.severity == "MAJOR"] == majors
+    (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
+    assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
+    assert f"line {line} " in note.message
+
+
 def test_an_unreadable_catalog_suppresses_the_ghost_check_instead_of_guessing(
     tmp_path: Path,
 ) -> None:
@@ -3573,6 +3734,17 @@ def test_a_project_item_carried_below_the_skills_index_block_is_still_listed(
     assert _drift_below_the_skills_index(tmp_path, "## Project skills") == [
         "release-notes"
     ]
+
+
+def test_a_level_1_heading_ends_the_skills_section_and_a_fenced_comment_does_not(
+    tmp_path: Path,
+) -> None:
+    """An item under a `# ` heading after the index is not a listing, as `scaffold` and
+    kit-setup's Step 3 cut the section. A `# ` line inside a code fence is a shell comment,
+    not a heading, so the items after it are still listed."""
+    assert _drift_below_the_skills_index(tmp_path, "# Team notes") == ["release-notes"]
+    fenced = "```sh\n# install it first\n## then run it\n```"
+    assert _drift_below_the_skills_index(tmp_path, fenced) == []
 
 
 # --- audit-skills CLI surface -------------------------------------------------------------

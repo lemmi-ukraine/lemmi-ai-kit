@@ -46,6 +46,116 @@ blocks.
 
 ## 2026-12-17
 
+### SKILL-MODIFIED: The review helper names changed values and changed bodies with their readers, and says what it did not search
+- **What:**
+  - `review_core.py`, the script `post-task-review` runs for its Step 0, listed readers only for a name given to it
+    and for one whose definition line or signature changed. It now also names each module-level value that changed and
+    each function or class whose body alone changed, with the files outside the change that hold the name. Names that
+    no such file holds share one line. It reads code files only: Python by its syntax, other languages, and Python
+    that does not parse, by indentation. A `LIMIT` line says what it still does not name, such as an indented
+    constant.
+  - It prints how many git-ignored files under the searched folders it did not search, with its three largest
+    folders by name. A function nested in another counts for the outer one.
+  - In its list of test changes, a removed or changed line that holds no assertion word but a name such as `expected`
+    keeps its row. A NOTE under the row says that it may be a value or the project's own check, and to open it.
+  - Every line it printed before is still printed, and no exit code changes.
+  - The Step 0 checklist asks the reviewer to pass with `--symbol` only the changed constants and functions that the
+    list does not name or that a non-code file may hold, and to search the git-ignored folders by hand when the new
+    line counts more than virtual environments, installed packages and caches.
+- **Why:** a changed `LIMIT = 5`, or a function rewritten inside, read as a change with no dependents: 4 runs in 2
+  tasks. On the five commits of this change the old script leaves out 18 such names, and 6 of them stand in a file
+  outside the change. Old and new script were run side by side 16 times, on 8 ranges of this repository with and
+  without low caps: no old line was missing or out of order, and the exit codes were equal.
+- **Files:** `plugins/core/skills/post-task-review/scripts/review_core.py`,
+  `plugins/core/skills/post-task-review/references/review-checklist.md`, `tests/test_review_core.py`,
+  `tests/test_review_core_test_changes.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps
+- **Affected workflows:** `post-task-review`, Step 0 and the reading of test changes, in every review that runs the
+  script
+- **Adopter action:** none
+
+### INFRA-MODIFIED: The guard against plan ids in shipped Python knows use-case and change-row ids, reads the hooks, and runs with the `whole_surface` tests
+- **What:**
+  - A test in `tests/test_spec_check.py` fails when shipped Python cites an id of the plan it was built from, because
+    no reader can open that plan. It now also finds `UC-<n>` (a use case) and `CH-<n>` (a change after approval). An
+    id that a line break cuts in two is found also when one of the skill's own ids stands before it on the line.
+  - It reads the hook scripts too. A Python file that ships in a place the guard does not read fails it, unless it is
+    under a skill's `assets/`.
+  - A skill's test module may hold an id whose prefix is in the `id_prefixes` list that the skill's own checker runs
+    on. Two test modules that were exempt as whole files are read now.
+  - The guard carries the `whole_surface` marker, so `uv run pytest -m whole_surface` runs it. The working guide says
+    to make that run after a change to a line of shipped Python too.
+  - Four shipped lines that cited such an id, and one that cited a design section, now state their rule alone.
+- **Why:** in one build 28 lines of the two shapes went into shipped files while the guard stayed green, and the
+  review relied on it; four such lines were in the shipped files until this change. In the same build the guard first
+  failed at the full gates, about 16 hours after the first id it knows went in, because the marked run did not hold
+  it.
+- **Files:** `tests/test_spec_check.py`, `pyproject.toml` (the marker's description), `docs/working-on-the-kit.md`,
+  `plugins/core/src/lemmi_ai_kit/checks.py` and `plugins/core/skills/post-task-review/scripts/close_state.py`
+  (comments and docstrings), `plugins/core/skills/test-case-review/scripts/test_check_case_review.py`,
+  `docs/upstream-sync.toml`, Core's two `plugin.json` stamps
+- **Affected workflows:** work on this repository that changes shipped Python; no command, script or skill of the kit
+  behaves differently
+- **Adopter action:** none
+
+### INFRA-MODIFIED: `audit-skills` calls a listed skill a ghost only when this copy of the kit can tell
+- **What:**
+  - A skill that `CLAUDE.md` lists, and that is neither on disk nor in this copy of the kit, is judged by the plugin
+    its line names: `/plugin:skill`, `$plugin:skill` and `@plugin:skill` are read alike. A skill of another kit pack,
+    bare or under its own plugin, is named in one NOTE as unchecked. A skill of a plugin that is not the kit's is
+    named in a NOTE of its own. A NOTE does not fail `--fail-on major`.
+  - These stay MAJOR ghost listings, now shown with the plugin their line names: a kit skill under a kit plugin that
+    does not ship it; any skill under `lemmi-ai-kit`, the name of the kit's first plugin, or under a misspelled name
+    that still starts with `lemmi-ai-kit-`; and a name that no pack ships, a renamed or retired one included.
+  - A bare `$skill` or `@skill` item is read as a listing. Before, the audit passed over it.
+  - The `## Skills` section ends at the next level-1 or level-2 heading outside a code block. Before, the audit read
+    on past a level-1 heading and stopped at a `## ` line inside a code block. The scaffold cuts the section by the
+    same rule, and the index it prints is unchanged.
+  - A line that opens with three backticks and holds a backtick later is a code span, not a code block. A code block
+    that never closes above `## Skills` gives one NOTE that names its line, and no skill named from there on is
+    judged: before, a listed skill of the project could be reported as not listed.
+- **Why:** an installed Core holds its own pack only, so it called every listed skill of the other packs a ghost,
+  installed or not. With an index of the kit's whole catalog, an installed Core gave 20 false MAJOR findings and
+  `--fail-on major` exited 1 on a correct file. It now gives one NOTE and exits 0.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `plugins/core/src/lemmi_ai_kit/scaffold.py`,
+  `plugins/core/src/lemmi_ai_kit/spec_tables.py` (the fence rule), `plugins/core/skills/kit-setup/SKILL.md` (Step 3),
+  `tests/test_checks.py`, `tests/test_cli.py`, `tests/test_scaffold.py`, `tests/test_spec_check.py`, Core's two
+  `plugin.json` stamps
+- **Affected workflows:** `audit-skills` and the skills that run it, such as `consolidation-critic` and Skill
+  Authoring's `skill-reviewer`; `kit-setup`, Step 3
+- **Adopter action:** if `audit-skills` now reports your own listed skill as MAJOR `registration drift`, move its line from under a level-1 heading to a `###` heading inside `## Skills`, or close the code block above `## Skills` that never closes
+
+### INFRA-ADDED: CI checks the form of this repository's own changelog, predictions and lessons files
+- **What:**
+  - Three new gates run after the publish check, each as its own step: `lint changelog` reads `.ai/ai-changelog.md`,
+    `lint hypotheses` reads `.ai/improvement-hypotheses.md`, and `lint learnings` reads `.ai/learnings.md` and
+    `.ai/learnings/`. A malformed entry exits 1. A file that is missing or cannot be read exits 2; the lessons count
+    as missing only when both places are gone.
+  - Each file is named, and `lint all` is not used: it passes over a missing file, and it also reads a checkout's
+    hand-off notes. A file emptied of its entries still passes.
+  - The commands stand beside the other gates in `AGENTS.md`, `CONTRIBUTING.md` and the guide on syncing from
+    upstream. The first two say what to do with an error you did not cause: report it and leave the entry alone.
+- **Why:** no gate read these files: a prediction filed under a category outside the closed list passed every one of
+  them, and only a lint run by hand showed it.
+- **Files:** `.github/workflows/ci.yaml`, `.github/PULL_REQUEST_TEMPLATE.md`, `AGENTS.md`, `CONTRIBUTING.md`,
+  `docs/syncing-from-upstream.md`, `tests/test_ci_gates_documented.py`
+- **Affected workflows:** every pull request to this repository
+- **Adopter action:** none
+
+### INFRA-MODIFIED: `cite-check` does not read a symbolic link at a commit
+- **What:**
+  - A citation read at a commit (with `--at <commit>`, as a pinned `<commit>:path:line`, or as a pinned URL read in a
+    `--clone`) whose path is a symbolic link is listed as not checked. The message says to cite the file the link
+    leads to. The run exits 2, or 1 when it also has a finding.
+  - A citation is also not checked when git cannot read the commit's tree. A path through a folder that is a link
+    stays `missing-file`, and the working tree follows links as before.
+- **Why:** git gives a link at a commit as the text of its target. A link out of the project passed, and the `--tasks`
+  file quoted the target's path as line 1 of the cited file. A link inside the project gave a false `out-of-range` for
+  every line past the first. Both were reproduced in a small test repository; this repository holds no committed link.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cite_check.py`, `tests/test_cite_check.py`, Core's two `plugin.json`
+  stamps
+- **Affected workflows:** `plan-critic` and `branch-diff-review`, which point at `cite-check`
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: The session-start nudge tells the person when the installed kit has an update waiting
 - **What:**
   - `nudge_learnings_drain`, the session-start hook a project switches on with `.ai/drain-nudge-hook.json`, gains a
@@ -143,6 +253,13 @@ blocks.
 - **Adopter action:** none: update as usual; every pack then shows an update to `1.4.0+codex.<stamp>`, also a pack whose content did not change, and usage records written before it keep the kit version `0.0.0+unknown`
 
 ## 2026-12-16
+
+### INFRA-ADDED: `board` prints how far along a plan is, computed from its `tasks.md` files
+- **What:** A new support-CLI command, `board <tasks.md or spec folder> ... [--project DIR]`, reads the `### Task <id>:` and `### T<n>:` blocks under `## Task List` with their `Status` and `Depends on` bullets. It prints a line per file with its closed, ready and blocked tasks, each blocked task with what holds it (an open or missing task, or an outside wait), then `Progress: <n> of <N> plan tasks closed` and `; about <H> h left (measured over <k> closed tasks)` from the UTC closing time of each closed Status, when two of the times differ and never under 0.1 h while a task is open, with the line it rests on after it (`estimate basis: median gap <G> times <m> open tasks`, naming the floor when it applies), else `; ETA unknown`; tasks closed in one batch share the gap before it. `Depends on` is parts separated by commas or semicolons, each `None` (or `N/A`, or `-`) with at most a note in parentheses, after a dash or after a period; a reference to this plan's tasks, then nothing, a note in parentheses, or words (`Task 7 landed`, never after a bare number), which make the part an outside wait as well; or, when it does not start as a task reference, an outside wait that keeps the task blocked. It prints no figure for a file it cannot read: a missing, doubled, indented or quoted field, or one marked other than `- `, a task reference that does not read, stops at `and` or `to` or is a bare number with words after it, a note or words that name a task the field's own references do not name (`Tasks 1-3` names tasks 1 to 3), a number that may be a task in a note that names one or starts with a join (`Tasks 1 through 3`, `and 3`), a `Status` with a box or a `Depends on` under no task heading, a task id no reference can name (`Task A`), a closed Status that holds two different times, a list, a code block or an HTML comment inside `Depends on`, a line at the margin that Markdown joins to a field, a task heading that is not a level-3 heading at the margin under `## Task List` (under another heading, indented, quoted, in a list item, or a setext heading of one line or more with no blank line above its underline), a code block that Markdown may start or end at another line than the board does, and a task inside an HTML comment each exit 2 with the file, the line and how to fix it, and no `Progress` line; a dependency that names no task, or a cycle, exits 1. Not seen, and named in its help: a task straight under an HTML tag (`<pre>`, `<div>`, `<details>`) is counted though Markdown shows none, and a dependency that a note names in words (`after task two`) or as a number with no task beside it (`needs 3`) is dropped. A hand-off of the plan's slug in the `.ai/handoffs/` of the project that holds the plan's `.specs/` folder, else of the project root, newer than the file, prints a `may be stale` note while tasks are open, and a note says when no hand-off folder was read: notes, never findings. It writes nothing. The tasks template, both copies, asks for the closing stamp, `[x] Done <YYYY-MM-DDTHH:MMZ>`, from `date -u +%Y-%m-%dT%H:%MZ`; `orchestrate`'s operator-questions reference names the command and what to do with its answer, and `initiative-planner`'s execution-plan template names the command.
+- **Why:** In the 2026-12-09 to 2026-12-15 retrospective window the operator asked 6 sessions (9 messages) for a percent done or a time left, recounted from about 10 of 65 sessions, and the answers were typed from memory. The execution-plan template already said a generated board needs no keeper, and the kit shipped none. Run over the 136 real plans on disk at the third fix round, the board read 114, found a broken graph in 1 (a dependency on a task `7a` the plan does not have) and refused 21, each with the line, the reason and how to fix it; three rounds of two blind reviews found inputs (a nested list, the template's own `None / Task {N}`, tasks under a later heading, a None note that ran on into the next part, a task heading indented, quoted, in a list item, written as a setext heading or hidden by an indented fence, a note whose range `Tasks 1-3` named tasks the board did not see, a closed Status with a due date after its closing time) on which it printed a wrong ready task, a wrong count or a wrong estimate with exit 0, and the fix rounds refuse or read each of them right.
+- **Files:** `plugins/core/src/lemmi_ai_kit/plan_board.py` (new), `plugins/core/src/lemmi_ai_kit/cli.py`, `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` (`LAK-C014`), `.ai/templates/tasks.md` and `plugins/core/src/lemmi_ai_kit/assets/ai/templates/tasks.md`, `docs/working-on-the-kit.md`, `plugins/orchestration/skills/orchestrate/references/operator-questions.md`, `plugins/orchestration/skills/initiative-planner/references/execution-plan-template.md`, `tests/test_plan_board.py` (new), `tests/test_printed_commands.py`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, `docs/upstream-sync.toml`, the Core and Orchestration `plugin.json` stamps
+- **Affected workflows:** `orchestrate` (answering "how far along"), `initiative-planner` (the generated board its execution plan names), `spec-driven-dev` (the tasks template's closing stamp)
+- **Adopter action:** none: the command runs only when called, and a plan written from an earlier template prints `ETA unknown` until two or more of its closed tasks carry the stamp.
 
 ### INFRA-ADDED: `lint blocks` checks the kit's marked blocks in `AGENTS.md` and `CLAUDE.md`, and `kit-setup refresh` runs it first
 - **What:**
