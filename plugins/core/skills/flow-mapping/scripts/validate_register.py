@@ -519,9 +519,7 @@ def _run_probes(project: Path) -> int:
     failures = 0
     for case in PROBE_CASES:
         if case.mode == "join":
-            checker_cmd = (
-                f'"{sys.executable}" -B -E "{script}" --join "{flows_fixture}" "{{file}}"'
-            )
+            checker_cmd = f'"{sys.executable}" -B -E "{script}" --join "{flows_fixture}" "{{file}}"'
             negative = join_negative
         else:
             parts = [

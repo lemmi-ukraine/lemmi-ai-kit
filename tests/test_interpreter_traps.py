@@ -1171,7 +1171,9 @@ def test_the_flow_check_s_parser_does_not_run_a_module_that_pythonpath_names(
     assert (returncode, stdout) == (0, b"the small helper ran\n"), (
         f"exit {returncode}, {_tail(stdout)!r}, {_tail(stderr)!r}"
     )
-    assert not marked, "the helper's start ran the sitecustomize.py that PYTHONPATH names"
+    assert not marked, (
+        "the helper's start ran the sitecustomize.py that PYTHONPATH names"
+    )
 
 
 def _hook_form_findings(file_name: str, data: dict[str, Any]) -> list[str]:

@@ -2296,11 +2296,11 @@ _OPTIONS = rf"(?:{_GAP}-[\w-]+(?:=\S+)?(?:{_GAP}{_VALUE})?)*"
 # `uv`, `run`, `--no-project` and `python`, `python3` or `python3.N`, with only options between
 # any two of them; or `uv`, `run`, such a python and `-m pytest`, which lets the project choose the
 # Python and the pytest that run a skill's own tests.
-_PYTHON_WORD = r"python(?:3(?:\.\d+)?)?(?:\.exe)?"
+_PYTHON_NAME = r"python(?:3(?:\.\d+)?)?(?:\.exe)?"
 _OLD_RUN = re.compile(
     rf"(?<![\w-])uv(?P<uv>{_OPTIONS}){_GAP}run(?P<run>{_OPTIONS})(?:{_GAP}--no-project(?![\w-])"
-    rf"(?P<options>{_OPTIONS}){_GAP}{_PYTHON_WORD}(?![\w.-])"
-    rf"|{_GAP}{_PYTHON_WORD}{_OPTIONS}{_GAP}-m{_GAP}pytest(?![\w.-]))"
+    rf"(?P<options>{_OPTIONS}){_GAP}{_PYTHON_NAME}(?![\w.-])"
+    rf"|{_GAP}{_PYTHON_NAME}{_OPTIONS}{_GAP}-m{_GAP}pytest(?![\w.-]))"
 )
 _SUPPORT_CLI = re.compile(r"(?<![\w-])--directory(?![\w-])")
 # Old forms that stay, as a file and their number. The Bruno step imports the project's own app
