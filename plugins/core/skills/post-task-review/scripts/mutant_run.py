@@ -1122,20 +1122,20 @@ class Runner:
         if not self.put_back(mutant.file):
             return Verdict(UNUSABLE, "unusable: its folder leads out of the copy"), None
         path.write_bytes(planted)
-        command = [
-            *self.python,
-            "-B",
-            "-c",
-            BROKEN_CODE,
-            str(self.pristine / mutant.file),
-            str(path),
-        ]
-        log = self.work / "logs" / f"{mutant.id}.compile.txt"
-        broken = (
-            path.suffix == ".py"
-            and run_command(command, self.copy, self.env, self.limit, log) != 0
-        )
         try:
+            command = [
+                *self.python,
+                "-B",
+                "-c",
+                BROKEN_CODE,
+                str(self.pristine / mutant.file),
+                str(path),
+            ]
+            log = self.work / "logs" / f"{mutant.id}.compile.txt"
+            broken = (
+                path.suffix == ".py"
+                and run_command(command, self.copy, self.env, self.limit, log) != 0
+            )
             run = self.execute(mutant.id, self.defs.tests)
         finally:
             self.put_back(mutant.file)  # `settle` checks it before the next run
