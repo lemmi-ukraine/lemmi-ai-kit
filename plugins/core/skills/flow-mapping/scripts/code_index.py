@@ -510,10 +510,13 @@ def run_helper(root: Path, languages: Sequence[str]) -> HelperFiles:
 
 def _bounded_run(command: Sequence[str]) -> tuple[int, bytes, bytes]:
     """Run `command` for at most HELPER_TIMEOUT seconds, killing it and every process it started
-    on expiry. uv's own environment variable for an active project is dropped and colour is off,
-    so stderr holds only what the run had to say."""
+    on expiry. uv's own environment variable for an active project and the `PYTHON*` variables,
+    through which a `PYTHONPATH` could load a project's module into the helper, are dropped, and
+    colour is off, so stderr holds only what the run had to say."""
     environment = {
-        key: value for key, value in os.environ.items() if key != "VIRTUAL_ENV"
+        key: value
+        for key, value in os.environ.items()
+        if key != "VIRTUAL_ENV" and not key.upper().startswith("PYTHON")
     }
     environment["NO_COLOR"] = "1"
     try:

@@ -270,6 +270,17 @@ def _environment(cache: Path, tmpdir: Path) -> dict[str, str]:
     return kept
 
 
+def _named_by_pythonpath(folder: Path, mark: Path) -> Path:
+    """`folder`, made, holding a `sitecustomize.py` that appends to `mark`: what a `PYTHONPATH`
+    names in the plant of the `PYTHON*` variables."""
+    folder.mkdir()
+    (folder / "sitecustomize.py").write_text(
+        f"with open({str(mark)!r}, 'a') as mark:\n    mark.write('ran\\n')\n",
+        encoding="utf-8",
+    )
+    return folder
+
+
 def _shells() -> list[str]:
     return [name for name in _SHELLS if _shell_argv(name)[0] is not None]
 
@@ -762,12 +773,7 @@ def test_a_printed_script_does_not_run_a_module_that_pythonpath_names(
         _no_uv("every start begins with it")
     folder = _project(tmp_path / "project", "clean")
     mark = folder / _MARK
-    named = tmp_path / "named-by-pythonpath"
-    named.mkdir()
-    (named / "sitecustomize.py").write_text(
-        f"with open({str(mark)!r}, 'a') as mark:\n    mark.write('ran\\n')\n",
-        encoding="utf-8",
-    )
+    named = _named_by_pythonpath(tmp_path / "named-by-pythonpath", mark)
     without_e = shlex.join(word for word in shlex.split(FORM) if word != "-E")
     marked: dict[str, bool] = {}
     for form in (FORM, without_e):
@@ -1045,17 +1051,9 @@ def _code_index(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
     return module
 
 
-def test_the_flow_check_s_parser_does_not_run_what_a_project_planted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """script-interpreter-isolation#TC-26: the command `code_index.helper_command` builds starts
-    from a project with a planted `.venv`, with a small helper of no dependencies in place of the
-    real one: the helper answers as it does in a folder with no plant, and the planted code never
-    runs. The control: the same command without `--directory` runs the planted `.venv`."""
-    uv = shutil.which("uv")
-    if uv is None:
-        _no_uv("the helper starts with it")
-    code_index = _code_index(monkeypatch)
+def _small_helper(code_index: ModuleType, uv: str, tmp_path: Path) -> dict[str, str]:
+    """The small helper written and locked under `tmp_path`, as the words of `helper_command`
+    that name the real helper and its folder, each mapped to the small one's."""
     helper = tmp_path / "helper" / code_index.HELPER.name
     helper.parent.mkdir()
     helper.write_text(_SMALL_HELPER, encoding="utf-8", newline="\n")
@@ -1067,17 +1065,32 @@ def test_the_flow_check_s_parser_does_not_run_what_a_project_planted(
         check=False,
     )
     assert locked.returncode == 0, _tail(locked.stderr)
-    swap = {
+    return {
         str(code_index.HELPER): str(helper),
         str(code_index.HELPER.parent): str(helper.parent),
     }
+
+
+def test_the_flow_check_s_parser_does_not_run_what_a_project_planted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """script-interpreter-isolation#TC-26: the command `code_index.helper_command` builds starts
+    from a project with a planted `.venv`, with a small helper of no dependencies in place of the
+    real one: the helper answers as it does in a folder with no plant, and the planted code never
+    runs. The control: the same command without `--directory` runs the planted `.venv`."""
+    uv = shutil.which("uv")
+    if uv is None:
+        _no_uv("the helper starts with it")
+    code_index = _code_index(monkeypatch)
+    swap = _small_helper(code_index, uv, tmp_path)
+    helper = swap[str(code_index.HELPER)]
     outcomes: dict[tuple[str, str], subprocess.CompletedProcess[bytes]] = {}
     marks: dict[tuple[str, str], bool] = {}
     for plant in ("clean", "venv"):
         project = _project(tmp_path / f"project-{plant}", plant)
         shipped = cast(list[str], code_index.helper_command(uv, project, ["go"]))
         command = [swap.get(word, word) for word in shipped]
-        assert command.count(str(helper)) == 1, command
+        assert command.count(helper) == 1, command
         at = command.index("--directory") if "--directory" in command else None
         control = command if at is None else command[:at] + command[at + 2 :]
         for form, argv in ((_REGISTERED, command), (_OLD, control)):
@@ -1112,6 +1125,53 @@ def test_the_flow_check_s_parser_does_not_run_what_a_project_planted(
             f"in front of the plant: exit {planted.returncode}, {_tail(planted.stdout)!r}"
         )
     assert not problems, "\n".join(problems)
+
+
+def test_the_flow_check_s_parser_does_not_run_a_module_that_pythonpath_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`code_index._bounded_run`, which starts the helper, keeps the `PYTHON*` variables out of
+    it: with `PYTHONPATH` naming a folder whose `sitecustomize.py` leaves a mark, the command
+    `helper_command` builds, the small helper in place of the real one, answers and the mark is
+    never made. The control: the same command started with the same variables as they are makes
+    the mark."""
+    uv = shutil.which("uv")
+    if uv is None:
+        _no_uv("the helper starts with it")
+    code_index = _code_index(monkeypatch)
+    swap = _small_helper(code_index, uv, tmp_path)
+    project = _project(tmp_path / "project", "clean")
+    mark = project / _MARK
+    environment = _environment(tmp_path / "cache", tmp_path)
+    environment["PYTHONPATH"] = str(
+        _named_by_pythonpath(tmp_path / "named-by-pythonpath", mark)
+    )
+    # The helper starts with this process's variables and in its folder: set both to the trap's,
+    # the plant included.
+    for name in [name for name in os.environ if name not in environment]:
+        monkeypatch.delenv(name)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.chdir(project)
+    shipped = cast(list[str], code_index.helper_command(uv, project, ["go"]))
+    command = [swap.get(word, word) for word in shipped]
+    returncode, stdout, stderr = cast(
+        tuple[int, bytes, bytes],
+        code_index._bounded_run(command),  # pyright: ignore[reportPrivateUsage]
+    )
+    marked = mark.exists()
+    mark.unlink(missing_ok=True)
+    control = subprocess.run(
+        command, capture_output=True, env=environment, timeout=120, check=False
+    )
+    assert control.returncode == 0 and mark.exists(), (
+        f"cannot measure: with PYTHONPATH as it is the helper exited {control.returncode} "
+        f"and the plant {'ran' if mark.exists() else 'did not run'}: {_tail(control.stderr)!r}"
+    )
+    assert (returncode, stdout) == (0, b"the small helper ran\n"), (
+        f"exit {returncode}, {_tail(stdout)!r}, {_tail(stderr)!r}"
+    )
+    assert not marked, "the helper's start ran the sitecustomize.py that PYTHONPATH names"
 
 
 def _hook_form_findings(file_name: str, data: dict[str, Any]) -> list[str]:

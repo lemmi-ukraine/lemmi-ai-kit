@@ -1912,6 +1912,7 @@ def _run_probes(project: Path) -> int:
         checker_parts = [
             f'"{sys.executable}"',
             "-B",
+            "-E",
             f'"{Path(__file__).resolve()}"',
             '"{file}"',
         ]
@@ -1922,6 +1923,7 @@ def _run_probes(project: Path) -> int:
         command = [
             sys.executable,
             "-B",
+            "-E",
             str(PROBE_CHECKER),
             "--cmd",
             checker_cmd,
