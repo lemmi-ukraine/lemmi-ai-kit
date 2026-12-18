@@ -12,8 +12,9 @@
 
 Run `uv run ruff check . && uv run ruff format --check . && uv run basedpyright && uv run pytest`
 before ticking these. CI runs those on every PR regardless of base branch, plus the
-skill audit and the publish check — see `.github/workflows/ci.yaml` for the current
-list rather than a count written here, which would go stale.
+skill audit, the publish check and the ledger lint — see
+`.github/workflows/ci.yaml` for the current list rather than a count written here,
+which would go stale.
 
 - [ ] The checks above pass locally
 - [ ] No absolute paths — no `/Users/…`, `/home/…`, or drive-letter paths in **any** file you touched, not only under `plugins/core/src/lemmi_ai_kit/assets/`

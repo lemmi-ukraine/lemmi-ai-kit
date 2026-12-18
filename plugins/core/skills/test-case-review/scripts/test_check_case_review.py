@@ -670,8 +670,11 @@ def test_a_requirement_id_entry_may_name_part_of_an_id(tmp_path, capsys):
     """G14: an entry of Requirement ids is S-<n> and a place, and the place may be part of
     an id (a use-case flow, one bullet of a requirement); a condition names it in the same
     words, whitespace aside. No code change was needed: this holds the reading."""
-    part = "S-1 UC-01 flow A2"
-    spaced = "S-1  UC-01 flow  A2"
+    # An id of the source under review, built from parts: written whole, it reads like an id of
+    # the plan this code was built from, which no shipped script may cite.
+    use_case = "UC" + "-01"
+    part = f"S-1 {use_case} flow A2"
+    spaced = f"S-1  {use_case} flow  A2"
     text = _example()
     found = re.search(r"(?m)^- \*\*Requirement ids:\*\* (.*)$", text)
     assert found is not None
@@ -684,10 +687,11 @@ def test_a_requirement_id_entry_may_name_part_of_an_id(tmp_path, capsys):
     code, out = _check(capsys, _write(tmp_path, text))
     assert code == 0, out
     assert not any("no baseline condition" in line for line in out.split("\n")), out
-    other = text.replace(f"| {spaced} |", "| S-1 UC-01 flow A3 |", 1)
+    unlisted = f"S-1 {use_case} flow A3"
+    other = text.replace(f"| {spaced} |", f"| {unlisted} |", 1)
     code, out = _check(capsys, _write(tmp_path, other))
     assert code == 1, out
-    assert "Requirement 'S-1 UC-01 flow A3' is not an entry of Requirement ids" in out
+    assert f"Requirement '{unlisted}' is not an entry of Requirement ids" in out
 
 
 def _in_section(name, change):

@@ -35,6 +35,7 @@ USAGE (from anywhere inside the repository)
                      printed as NOT CHECKED
     --max-files N    list at most N readers outside the diff per name (default 15); the rest are
                      counted as NOT CHECKED, so a long list is never silently cut
+                     (a name whose body or value alone changed skips --max-symbols; past N its rest is a plain count)
     --tests PATH     replace the printed rule for test paths with the project's own entries, written
                      as in --plan (a trailing `/` covers a directory, `*?[` makes a pattern); a
                      project directory such as MyApp.Tests/ is a test path only this way
@@ -62,6 +63,7 @@ EXIT CODES
 from __future__ import annotations
 
 import argparse
+import ast
 import errno
 import fnmatch
 import ntpath
@@ -70,7 +72,8 @@ import posixpath
 import re
 import subprocess
 import sys
-from collections import defaultdict, deque
+import warnings
+from collections import Counter, defaultdict, deque
 from pathlib import Path
 from typing import NamedTuple
 
@@ -101,7 +104,13 @@ _DEFINITION = re.compile(
     rf"^\s*{_MODIFIERS}(?:def|class|function|func|fn|struct|enum|trait|interface|type)\s+"
     r"(?:\([^)]*\)\s*)?([A-Za-z_]\w*)"
 )
+# The name, or the list of names (`A, B = 1, 2`), that a line at the left edge gives a value.
+_ASSIGNMENT = re.compile(
+    rf"^{_MODIFIERS}(?:(?:const|let|var|val)\s+)*((?:[A-Za-z_]\w*\s*[,=]\s*)*[A-Za-z_]\w*)\s*(?::[^=]+)?=(?![=>])"
+)
+_INSIDE = "body or value changed"
 _SKIP_RULE = "dunder, test_/Test, under 3 characters"
+_SKIPPED = re.compile(r"__\w*(?<=__)|test_\w*|Test\w*|\w{1,2}")
 # Both "nothing differs" hints name this way out, since every diff here reads the working tree.
 _ELSEWHERE = (
     "(built with a private index, or on a branch not checked out), run this in a checkout "
@@ -166,6 +175,11 @@ _TEST_RULE = (
 # comment. The token floor sees an assertion by its first line only.
 _ASSERTION = re.compile(
     r"\bassert\w*|\bexpect\w*|\bshould\b|\.to[A-Z]\w*\(|\bt\.(?:Error|Fatal|Fail)\w*|\braises\b"
+)
+# Cut from an assertion line before it is asked again: a name only given a value or passed on
+# (`expected = 1`), and what stands before a helper's name (`_assert_rows(`).
+_NAME_ONLY = re.compile(
+    r"\b\w*_(?=(?:assert|expect)\w*\()|\bassert\w*\b(?=\s*(?:=[^=]|[,)\]]|$))|\bexpect\w*\b(?!\s*[({<.]|\s+do\b)"
 )
 _COMMENT_STARTS = ("#", "//", "/*", "*")
 _ROW_KINDS = ("REMOVED", "CHANGED", "MOVED?", "DELETED")
@@ -375,7 +389,59 @@ def _signature_spans(text: str) -> list[tuple[int, int, str]]:
     return spans
 
 
-def _continued_signatures(root: Path, base: str, diff: str, keep: set[str]) -> set[str]:
+def _inside_python(data: bytes, numbers: set[int], old: bool) -> set[str]:
+    """`_changed_inside` for Python that parses: exact, with decorators and every assigned name."""
+    names: set[str] = set()
+    warnings.simplefilter("ignore", SyntaxWarning)  # the reviewed file's own
+    todo: list[ast.AST] = [ast.parse(data)]
+    for node in todo:  # grows as it is read; a nested function counts for the outer one
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            todo.extend(ast.iter_child_nodes(node))
+        first, given = getattr(node, "lineno", 0), set[str]()
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            given = {node.name} if first not in numbers else given
+            first = min([first, *(part.lineno for part in node.decorator_list)])
+        elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.AugAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            found = [n for t in targets for n in ast.walk(t) if isinstance(n, ast.Name)]
+            if not node.col_offset and (old or first not in numbers):
+                given = {name.id for name in found if isinstance(name.ctx, ast.Store)}
+        if given and numbers & set(range(first, getattr(node, "end_lineno", 0) + 1)):
+            names |= given
+    return names
+
+
+def _changed_inside(path: str, data: bytes, numbers: set[int], old: bool) -> set[str]:
+    """The definitions and left-edge assignments around the lines `numbers` of one version of a file
+    whose own line did not change, and in the old version each left-edge name such a line sets.
+    Outside Python they are read by indentation: git's hunk header names a class for its method."""
+    lines = data.decode("utf-8", "replace").split("\n")
+    numbers = {n for n in numbers if n <= len(lines) and lines[n - 1].strip()}
+    if path.endswith((".py", ".pyi")):
+        try:
+            return _inside_python(data, numbers, old)
+        except (SyntaxError, ValueError, RecursionError, MemoryError):
+            print(
+                f"NOTE: {path} ({'base' if old else 'changed'} version) does not parse, so it is read by indentation"
+            )
+    names: set[str] = set()
+    around: list[tuple[int, re.Match[str]]] = []
+    for number, line in enumerate(lines, start=1):
+        indent = len(line) - len(line.lstrip())
+        if line.strip() and line[indent] not in ")]}{":
+            around = [outer for outer in around if outer[0] < indent]
+        nested = any(re.search(r"\b(def|fn|func|function) ", o[0]) for _, o in around)
+        found = None if nested else _DEFINITION.match(line) or _ASSIGNMENT.match(line)
+        if found and (number not in numbers or (old and found.re is _ASSIGNMENT)):
+            around.append((indent, found))
+        if number in numbers:
+            names.update(re.findall(r"\w+", " ".join(outer[1] for _, outer in around)))
+    return names
+
+
+def _continued_signatures(
+    root: Path, base: str, diff: str, keep: set[str], inside: set[str]
+) -> set[str]:
     """Names whose signature a changed continuation line changes: a removed or added line inside
     the parentheses that an unchanged definition line opens, read in the version the line belongs
     to (the base's blob for a removed line, the working tree's file for an added one)."""
@@ -393,6 +459,7 @@ def _continued_signatures(root: Path, base: str, diff: str, keep: set[str]) -> s
             data = _git(root, "cat-file", "blob", f"{base}:{path}", ok=(0, 128))
         else:
             data = (root / path).read_bytes() if (root / path).is_file() else b""
+        inside |= _changed_inside(path, data, numbers, side == "removed")
         for first, last, name in _signature_spans(data.decode("utf-8", "replace")):
             if first not in numbers and any(first < n <= last for n in numbers):
                 names.add(name)
@@ -400,20 +467,16 @@ def _continued_signatures(root: Path, base: str, diff: str, keep: set[str]) -> s
 
 
 def _derive_symbols(
-    root: Path, base: str, untracked: list[str], keep: set[str]
+    root: Path, base: str, untracked: list[str], keep: set[str], inside: set[str]
 ) -> tuple[dict[str, set[str]], set[str]]:
     """Names a definition line adds or removes in a path of `keep` (the changed set), names whose
     signature a changed continuation line changes (both sides, so "signature changed"), and the
-    names the skip rule dropped."""
+    names the skip rule dropped. Fills `inside` with what `_changed_inside` reads."""
     seen: dict[str, set[str]] = {}
     skipped: set[str] = set()
 
     def note(name: str, side: str) -> None:
-        if (
-            len(name) < 3
-            or (name.startswith("__") and name.endswith("__"))
-            or name.startswith(("test_", "Test"))
-        ):
+        if _SKIPPED.fullmatch(name):
             skipped.add(name)
         else:
             seen.setdefault(name, set()).add(side)
@@ -447,7 +510,7 @@ def _derive_symbols(
                 note(name, "added" if line[0] == "+" else "removed")
     # A formatter splits a long signature one parameter per line, so a parameter added there
     # changes no definition line; its function still has a changed signature.
-    for name in _continued_signatures(root, base, diff, keep):
+    for name in _continued_signatures(root, base, diff, keep, inside):
         note(name, "added")
         note(name, "removed")
     for path in untracked:
@@ -699,6 +762,13 @@ def _hunk_rows(
             lines += [f"+ {_clip(text.strip())}" for text in hunk.added[:3]]
             if len(hunk.added) > 3:
                 lines.append(f"... and {len(hunk.added) - 3} more added line(s)")
+        # A token the session named itself is never questioned.
+        asked = [text for _, text in gone if not any(token in text for token in tokens)]
+        weak = sum(not _is_assertion(_NAME_ONLY.sub("", text), []) for text in asked)
+        if weak:
+            lines.append(
+                f"NOTE: {weak} of {len(gone)} hold no assertion word but a name such as expected: a value, or the project's own check; open each"
+            )
         rows.append(_Row(kind, f"{path}:{gone[0][0]}", what, lines))
     return rows, other
 
@@ -1124,8 +1194,11 @@ def main(argv: list[str] | None = None) -> int:
     report.open(3, "Dependents of changed and given names")
     derived: dict[str, set[str]] = {}
     skipped: set[str] = set()
+    inside: set[str] = set()
     try:
-        derived, skipped = _derive_symbols(root, args.base, untracked, changed_set)
+        derived, skipped = _derive_symbols(
+            root, args.base, untracked, changed_set, inside
+        )
     except _GitError as exc:
         report.fail(f"dependents: the diff could not be read ({exc})")
     labels = {
@@ -1147,29 +1220,37 @@ def main(argv: list[str] | None = None) -> int:
         f"symbols: {len(labels)} derived from definition lines, {len(given)} given; "
         f"skipped by rule: {len(skipped)} ({_SKIP_RULE})"
     )
-    for name in names[: max(args.max_symbols, 0)]:
-        label = labels.get(name, "given")
+    # Names that only add lines to the run: an added name is another file's and can have readers here.
+    beside = {n for n in inside if labels.get(n, "added") == "added"} - set(args.symbol)
+    named = sorted(n for n in beside - labels.keys() if not _SKIPPED.fullmatch(n))
+    quiet: list[str] = []
+    for name in names[: max(args.max_symbols, 0)] + named:
+        label = labels.get(name, _INSIDE if name in beside else "given")
         everywhere = name in args.symbol
         try:
             hits = _search(
                 root,
                 name,
                 args.roots if everywhere else code_specs,
-                whole_word=name in labels and not everywhere,
+                whole_word=not everywhere,
             )
         except _GitError as exc:
-            report.fail(f"dependents: the search for {name} failed ({exc})")
+            fail = print if label == _INSIDE else report.fail
+            fail(f"dependents: the search for {name} failed ({exc})")
             continue
         outside_diff = sorted(path for path in hits if path not in changed_set)
+        if label == _INSIDE and not outside_diff:
+            quiet.append(name)
+            continue
         print(
             f"{name} ({label}): {sum(map(len, hits.values()))} hits in {len(hits)} files; "
             f"{len(outside_diff)} outside the changed set"
         )
-        if label != "added" or everywhere:
+        if label != "added" or everywhere or name in beside:
             for path in outside_diff[: max(args.max_files, 0)]:
                 print(f"  UNKNOWN\t{path}\t{len(hits[path])} hit(s)")
             if len(outside_diff) > args.max_files:
-                report.fail(
+                (print if name in beside else report.fail)(
                     f"dependents: {name}: {len(outside_diff) - args.max_files} more outside file(s) "
                     f"not listed (--max-files {args.max_files})"
                 )
@@ -1181,6 +1262,22 @@ def main(argv: list[str] | None = None) -> int:
         report.fail(
             f"dependents: {len(rest)} symbol(s) not searched (over --max-symbols {args.max_symbols}): {', '.join(rest[:8])}"
         )
+    listing = ("ls-files", "-zoi", "--exclude-standard")
+    hidden = _split_nul(_git(root, *listing, "--", *args.roots))
+    top = set(_split_nul(_git(root, *listing, "--directory", "--", *args.roots)))
+    sizes: Counter[str] = Counter()
+    for p in hidden:
+        sizes.update([c for m in re.finditer("/", p) if (c := p[: m.end()]) in top][:1])
+    print(
+        f"also changed: {len(named)} name(s) with a changed body or module-level value and no changed definition "
+        f"line; skipped by the same rule: {len(beside - labels.keys()) - len(named)}; no reader outside the changed "
+        f"set: {len(quiet)} ({', '.join(quiet) or 'none'})",
+        "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
+        "not named, nor, outside Python, a method with no keyword, a constant typed with no colon, or a body below a left-edge line in it. "
+        "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
+        f"not searched: {len(hidden)} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
+        sep="\n",
+    )
     print(
         "LIMIT: a caller list from grep is a floor (dynamic dispatch, reflection, string-keyed lookup and "
         "config-driven wiring are invisible to it) and a common name over-counts. Derived names come only from "

@@ -86,6 +86,22 @@ jobs:
       - name: Publish check (payload matches the git tree)
         run: uv run python -B -m lemmi_ai_kit publish-check
 
+      # This repository's own ledgers under .ai/. Nothing above checks the form of their
+      # entries: a prediction filed under a category outside the closed list passes every
+      # other gate. Each ledger is named, never `lint all`, which skips a ledger that is
+      # missing and also reads a checkout's hand-offs. Exit 1 is a finding; exit 2 is a
+      # ledger that is missing or cannot be read. Not seen here: a ledger emptied of its
+      # entries passes, and the lessons are missing only when both `.ai/learnings.md` and
+      # `.ai/learnings/` are gone.
+      - name: Ledger lint (changelog)
+        run: uv run python -B -m lemmi_ai_kit lint changelog
+
+      - name: Ledger lint (predictions)
+        run: uv run python -B -m lemmi_ai_kit lint hypotheses
+
+      - name: Ledger lint (lessons)
+        run: uv run python -B -m lemmi_ai_kit lint learnings
+
       # Charter DoD 5: the drift check ships as a non-blocking report and is promoted to
       # a gate only once it has been observed to be accurate. See the promotion criteria
       # in docs/syncing-from-upstream.md section 7.

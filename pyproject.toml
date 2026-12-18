@@ -112,7 +112,7 @@ norecursedirs = [
 ]
 # A marker adds a selection (`-m whole_surface`) and removes no test from a bare run.
 markers = [
-  "whole_surface: every test of a module that scans a whole surface of the repository (every published or shipped text file, or every contributor document) and fails on what any one file holds, the module's own tests of that scan included",
+  "whole_surface: a test that scans a whole surface of the repository (every published or shipped text file, every contributor document, or every support-CLI module, hook and skill script) and fails on what any one file holds; a module built around such a scan carries it on every test, its own tests of the scan included",
 ]
 
 [tool.basedpyright]

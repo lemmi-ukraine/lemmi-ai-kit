@@ -30,8 +30,8 @@ THE SURFACE, in numbers the tests assert:
   `find_uv` or `find_cli`, a name bound only to such a call in the same function, or
   `sys.executable`, and the call passes no `executable=`, no `**` keywords and no shell. A start
   function used as a value, not called, fails as `indirect`; one named only in a type annotation
-  starts nothing. 5 allowlisted starts in 4 functions, each with its reason; the allowlist equals
-  the failing set; each of the 29 start sites below, and the launcher's `run_session`, is read as
+  starts nothing. 6 allowlisted starts in 5 functions, each with its reason; the allowlist equals
+  the failing set; each of the 31 start sites below, and the launcher's `run_session`, is read as
   passing. The census trusts a resolver by its name, so the binding check below holds every
   binding of those names to a copy, an import of one, or the known `find_uv` and `find_cli`.
   Not followed, a stated residual: a lambda parameter that shadows a resolved name, and a
@@ -39,19 +39,19 @@ THE SURFACE, in numbers the tests assert:
   passing; a start function reached without its name, through `getattr(subprocess, "run")` or
   `importlib.import_module("subprocess")`, which the census does not see;
 - 1 planted module of 26 bad forms and 9 good forms, read before the census's verdict;
-- 29 start sites in 28 functions (`usage_check.py`'s `_call` holds two, one for each value of
+- 31 start sites in 30 functions (`usage_check.py`'s `_call` holds two, one for each value of
   its `feed`), each run in a child process in 3 PATH states: the plant's folder by absolute path
   (the control), an empty entry and `.` before the absolute folder of a stand-in git, and one
   empty absolute folder, where the outcome must equal the one recorded at the build base;
 - 16 entries of the predicate's decision table (11 Windows, 5 POSIX), and 6 of `program_file`'s
   (4 Windows, 2 POSIX);
-- 14 holders of `find_program` (the reference and its 13 copies), each run in a child for 7
+- 15 holders of `find_program` (the reference and its 14 copies), each run in a child for 7
   lookups: 3 with folders it must pass ahead of, or without, the stand-in's, 1 with PATH removed,
   1 with PATH empty, and 2 on the Windows branch, which must pass a folder holding `git.cmd` and
   `git.bat` for a later one holding `git.exe`, and find nothing in that folder alone;
-- 15 holders of the helpers (14 of all three functions, the launcher of the predicate only), each
+- 16 holders of the helpers (15 of all three functions, the launcher of the predicate only), each
   compared with the reference by syntax tree;
-- 26 bindings of the three resolver names on the payload (14 holders of `find_program`, the 2
+- 27 bindings of the three resolver names on the payload (15 holders of `find_program`, the 2
   known lookups, 10 imports of `find_program` from a sibling that holds it), and 1 planted module
   of 7 bindings the check must fail and 1 import it must allow.
 """
@@ -159,6 +159,12 @@ ALLOWLIST: dict[tuple[str, str, str], str] = {
         "_run",
         "shell",
     ): "runs the caller's own --cmd through the shell, by design",
+    (
+        "plugins/core/skills/post-task-review/scripts/mutant_run.py",
+        "run_command",
+        "program",
+    ): "runs pytest, and a one-line import check, with the interpreter the prober gave with "
+    "--python or `uv` printed, through a parameter the rule does not follow",
 }
 
 # Every file that defines a helper of the reference, and which helpers it defines.
@@ -173,6 +179,7 @@ HOLDERS: dict[str, frozenset[str]] = {
         "plugins/core/skills/learning-consolidator/scripts/buffer_table.py",
         "plugins/core/skills/learning-consolidator/scripts/drain_audit.py",
         "plugins/core/skills/post-task-review/scripts/close_state.py",
+        "plugins/core/skills/post-task-review/scripts/mutant_run.py",
         "plugins/core/skills/post-task-review/scripts/review_core.py",
         "plugins/core/skills/post-task-review/scripts/review_weight.py",
         "plugins/core/skills/session-retrospective/scripts/check_report.py",
@@ -271,6 +278,20 @@ SITES: tuple[Site, ...] = (
         "git",
         'result = module.git(repo, "status")',
         "raised Unmeasured: git is not installed",
+    ),
+    Site(
+        "plugins/core/skills/post-task-review/scripts/mutant_run.py",
+        "git_files",
+        "result = module.git_files(repo)",
+        "returned None",
+    ),
+    # The stand-ins are programs named git, so this row names git as the program `uv_python`
+    # looks up: it is the same lookup and start with another name.
+    Site(
+        "plugins/core/skills/post-task-review/scripts/mutant_run.py",
+        "uv_python",
+        'module.UV = "git"\nresult = module.uv_python(repo, 60.0)',
+        "returned None",
     ),
     Site(
         "plugins/core/skills/post-task-review/scripts/review_core.py",
@@ -848,7 +869,7 @@ def test_every_start_in_the_payload_takes_its_program_from_a_resolver() -> None:
         f"{len(listed)} files read, {len(starts)} starts. Starts the rule cannot prove resolved: "
         f"{unexplained}. Allowlist entries that match no failing start: {stale}"
     )
-    assert len(ALLOWLIST) == 5
+    assert len(ALLOWLIST) == 6
     known_good = {
         (
             "plugins/orchestration/skills/orchestrate/scripts/launch_session.py",
@@ -1000,9 +1021,9 @@ def test_each_start_site_without_git_ends_as_it_did_at_the_build_base(
 def test_the_site_table_holds_one_row_per_start_site() -> None:
     """`usage_check.py`'s `_call` holds two starts, one for each value of its `feed`, so two rows
     share a function and differ in their call; pytest numbers their ids."""
-    assert len(SITES) == 29
-    assert len({(site.path, site.function, site.call) for site in SITES}) == 29
-    assert len({(site.path, site.function) for site in SITES}) == 28
+    assert len(SITES) == 31
+    assert len({(site.path, site.function, site.call) for site in SITES}) == 31
+    assert len({(site.path, site.function) for site in SITES}) == 30
 
 
 # ------------------------------------------------------------------------------ the lookup
@@ -1276,7 +1297,7 @@ def test_every_copy_of_the_helper_equals_the_reference() -> None:
         f"{sorted(set(holders) - set(HOLDERS))}; in the table but defining none: "
         f"{sorted(set(HOLDERS) - set(holders))}"
     )
-    assert len(HOLDERS) == 15
+    assert len(HOLDERS) == 16
 
     reference = _parse(_REFERENCE)
     reference_functions = _module_functions(reference)
@@ -1485,4 +1506,4 @@ def test_every_resolver_binding_is_a_copy_an_import_of_one_or_a_known_lookup() -
         for path, _, name, _ in found
     )
     known = sum((path, name) in KNOWN_LOOKUPS for path, _, name, _ in found)
-    assert (holders, known, len(found) - holders - known) == (14, 2, 10), sorted(found)
+    assert (holders, known, len(found) - holders - known) == (15, 2, 10), sorted(found)

@@ -190,8 +190,11 @@ three-way merge will attribute it to you.
    check it against the install path the adopter uses, not the one the developer has.**
 7. **Run every CI gate:** `uv run ruff check .`, `uv run ruff format --check .`,
    `uv run basedpyright`, `uv run pytest`,
-   `uv run python -B -m lemmi_ai_kit audit-skills --fail-on major` and
-   `uv run python -B -m lemmi_ai_kit publish-check`. If a vocabulary test in `test_checks.py` goes
+   `uv run python -B -m lemmi_ai_kit audit-skills --fail-on major`,
+   `uv run python -B -m lemmi_ai_kit publish-check`,
+   `uv run python -B -m lemmi_ai_kit lint changelog`,
+   `uv run python -B -m lemmi_ai_kit lint hypotheses` and
+   `uv run python -B -m lemmi_ai_kit lint learnings`. If a vocabulary test in `test_checks.py` goes
    red because upstream added a changelog type or a learnings category, that is the alarm
    working — extend the constant in `plugins/core/src/lemmi_ai_kit/checks.py`. Do not loosen the test
    to keep a refresh green.
