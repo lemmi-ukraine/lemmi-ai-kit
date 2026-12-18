@@ -70,7 +70,7 @@ pack whose payload changed since the commit that set its version, so write one n
 **The `lint` commands check the entries of this repository's own ledgers.** Each `ERROR`
 line names the file, the line and what is wrong. If the base branch shows the same `ERROR`
 without your change, say so in the pull request and leave the entry alone. An `ERROR` about a
-date heading can name an older heading when the new one above it is at fault.
+date heading can name the heading below the wrong one.
 
 `ruff format .` (without `--check`) fixes formatting in place. `basedpyright`
 runs in strict mode over the folders its `include` list in `pyproject.toml` names,
