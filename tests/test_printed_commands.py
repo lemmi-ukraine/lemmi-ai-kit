@@ -27,8 +27,8 @@ with nothing before it and the path in double quotes. `uv tool run` reads no `.v
 `.python-version`, `uv.toml` or `[tool.uv]` table of the consuming project or a folder above it, so
 the project cannot choose the Python that runs the kit's code; `~=3.11` is the floor, and it
 survives a shell that drops the quotes, where `>=` would become a redirect. `-B` keeps bytecode out
-of the plugin, and `-E` makes Python ignore the `PYTHON*` variables, so a `PYTHONPATH` or
-`PYTHONSTARTUP` set for the session cannot load a project's module first. It takes no
+of the plugin, and `-E` makes Python ignore the `PYTHON*` variables, so a `PYTHONPATH` set for
+the session cannot load a project's module first. It takes no
 `--directory`, because a script reads the working directory as the project root, and no `-I`: `-I`
 also takes the script's own folder off the import path, and a script that imports a module beside
 it (`validate_register.py`, `validate_flow_map.py`) would fail. A call from one core skill to

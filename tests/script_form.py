@@ -10,8 +10,8 @@ starts both forms in front of each of those files to hold it.
 
 - `FORM` is what every start begins with. `--python "~=3.11"` is the floor that `-P` needs, and it
   survives a shell that drops the quotes, where `>=` would become a redirect. `-B` writes no `.pyc`
-  into the plugin. `-E` ignores the `PYTHON*` variables, so a `PYTHONPATH` or `PYTHONSTARTUP` set
-  for the session cannot load a project's module first. `-I` is not used: it also takes the
+  into the plugin. `-E` ignores the `PYTHON*` variables, so a `PYTHONPATH` set for the session
+  cannot load a project's module first. `-I` is not used: it also takes the
   script's own folder off the import path, and some kit scripts import a module beside them.
 - `HOOK_FLAGS` are what the hooks add: `-P` keeps the current folder off the import path, and the
   launcher is given with `-c`.

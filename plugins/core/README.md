@@ -532,6 +532,7 @@ makes that Python ignore the `PYTHON*` variables. `tests/test_interpreter_traps.
 launcher in front of each of those files, with the form the hooks had before, `uv run`, as its
 control. The form needs uv 0.5.26 or newer: an older uv reads `python` as a package to install,
 finds none and exits 1, a failure that blocks nothing, so the hooks guard nothing until uv is updated
+(on Windows without Git Bash exit 1 blocks every call the matcher covers instead, see below)
 ([FAQ](../../docs/faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry)).
 
 Not protected: `uv` itself. A `uv` that is not on the `PATH` is a shell error: 127 in a POSIX shell,

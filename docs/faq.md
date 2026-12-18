@@ -330,7 +330,8 @@ under it:
 
 Offline the message says "was not found in the cache" instead. The calls still run, so until you
 update uv the hooks guard nothing: the learnings guard does not stop a call that would remove
-lessons. Update uv the way you installed it ([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)),
+lessons. On Windows without Git Bash, where only exit code 0 or 2 counts as a hook's verdict, the
+exit 1 blocks every edit and shell call instead, until you update uv. Update uv the way you installed it ([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)),
 check that `uv --version` prints 0.5.26 or newer, and start a new session.
 
 ## What happens if I run setup again later?

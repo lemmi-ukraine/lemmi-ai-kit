@@ -47,7 +47,9 @@ run with your agent's permissions.
 
 If uv cannot find or fetch Python 3.11 or newer, Core's hooks block every edit and shell call
 until it can, unless uv needs more than 10 seconds to give up: then the call goes through
-unchecked. With an older uv the hooks fail at each edit and shell call and guard nothing
+unchecked (on Windows without Git Bash it is blocked). With an older uv the hooks fail at each
+edit and shell call and guard nothing; on Windows without Git Bash, where only exit code 0 or 2
+counts as a hook's verdict, they block every edit and shell call instead
 ([what that looks like](docs/faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry)).
 Core's hooks and its bundled file-search binary run on your machine too;
 [what to check before you install](SECURITY.md#if-you-install-this-kit) lists them.

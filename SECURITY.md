@@ -97,7 +97,8 @@ Worth knowing, none of it a vulnerability report:
    ([what each hook does](plugins/core/README.md#hooks)). If
    `uv` starts but cannot find or fetch Python 3.11 or newer, the hooks block
    every edit and shell call until it can, unless uv needs more than 10 seconds
-   to give up: then the call goes through unchecked. The commands of the prompt hook and
+   to give up: then the call goes through unchecked (on Windows without Git Bash
+   it is blocked). The commands of the prompt hook and
    the compaction hook exit 0 whatever `uv` does, so a `uv` in that state
    blocks no prompt and costs a compaction only its card, switched on or off;
    a test runs each with a stand-in `uv` that exits 2. Core also
