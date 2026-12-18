@@ -2528,3 +2528,29 @@ def test_a_data_file_that_no_longer_parses_is_unusable_not_killed(
     ), report.stdout
     assert killers(verdict_of(report, "M2")) == {"test_data.py::test_n"}
     assert report.returncode == 2, report.stdout + report.stderr
+
+
+def test_a_check_that_fails_before_a_mutants_run_still_puts_the_mutated_file_back(
+    tmp_path: Path,
+) -> None:
+    # The baseline's test leaves a folder where M1's compile log goes, so the compile check stops
+    # with an error after M1 is written: the copy must not keep the mutant.
+    blocks = (
+        "\n\ndef test_blocks():\n    assert add(1, 2) == 3\n"
+        "    (Path.cwd().parent / 'logs' / 'M1.compile.txt').mkdir(exist_ok=True)\n"
+    )
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return a + b + 1")],
+        tests=["test_mod.py"],
+        files={
+            **DEFAULT_FILES,
+            "test_mod.py": "from pathlib import Path\n" + TEST_SOURCE + blocks,
+        },
+    )
+    report = run_runner(fx)
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert error_line(report).startswith("error: unexpected "), report.stderr
+    assert "M1" not in run_labels(report)
+    copied = fx.work / "copy" / "mod.py"
+    assert copied.read_text(encoding="utf-8") == MOD_SOURCE
