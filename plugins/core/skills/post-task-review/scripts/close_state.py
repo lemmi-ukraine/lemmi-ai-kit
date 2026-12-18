@@ -426,6 +426,11 @@ def team_reasons(root: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
+    # console's character set cannot show must not stop the run.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

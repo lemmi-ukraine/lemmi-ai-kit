@@ -5380,6 +5380,11 @@ def unmeasured_sessions(task_unmeasured, dropped, kit_failed=(), times=None):
 
 
 def main():
+    # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
+    # console's character set cannot show must not stop the run.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8")
     # v4 (C-7): single-file leak gate — same LEAK_PATTERNS code path as --self-check; used by
     # the SKILL's Phase-6 report-privacy check on the draft report. Handled before argparse so
     # the extraction positionals are not required in this mode.

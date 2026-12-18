@@ -137,6 +137,11 @@ def sweep(retro_dir: Path) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
+    # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
+    # console's character set cannot show must not stop the run.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8")
     retro_dir = Path(argv[1]) if len(argv) > 1 else Path(".ai/tmp/retro")
     try:
         results = sweep(retro_dir)
