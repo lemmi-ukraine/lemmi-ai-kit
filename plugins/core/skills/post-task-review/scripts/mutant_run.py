@@ -1,120 +1,163 @@
 #!/usr/bin/env python3
-"""Plant mutants in a copy of a project, run its pytest tests, and report verdicts that cannot read as proof.
+"""Plant mutants in a copy of a project, run its pytest tests, and report
+verdicts that cannot read as proof.
 
 WHY THIS EXISTS
 ---------------
-A reviewer proves a new test by planting a mutant, a change that breaks the behaviour the test
-guards, and checking that the test then fails. Loops written task by task gave false verdicts: a
-fixture error counted as a kill, a replaced text that matched three sites, a stopped run's mutant
-taken for the baseline, a copy that was not what the tests imported. This script takes the mutants
-as data and refuses each of those shapes. It runs pytest only, in a copy of the project, and never
-writes the project.
+A reviewer proves a new test by planting a mutant, a change that breaks the
+behaviour the test guards, and checking that the test then fails. Loops
+written task by task gave false verdicts: a fixture error counted as a kill, a
+replaced text that matched three sites, a stopped run's mutant taken for the
+baseline, a copy that was not what the tests imported. This script takes the
+mutants as data and refuses each of those shapes. It runs pytest only, in a
+copy of the project, and never writes the project.
 
 USAGE
 -----
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" --defs <mutants.toml>
-        [--project <dir>] [--python <interpreter>] [--work <dir>] [--keep] [--timeout <s>] [--json <file>]
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py"
+        --defs <mutants.toml> [--project <dir>] [--python <interpreter>]
+        [--work <dir>] [--keep] [--timeout <s>] [--json <file>]
 
-`--project` defaults to the current folder. `--python` is the interpreter that runs pytest in the
-copy; without it, a copy that holds `uv.lock` gets its own environment from `uv` (the copy's own
-`.venv`: the caller's UV_PROJECT_ENVIRONMENT and VIRTUAL_ENV are not passed on, and an interpreter
-that `uv` prints outside the copy is refused), and any other copy needs `--python`. `--work` is a
-folder that is empty or holds a runner's `manifest.json`, and is never removed; it keeps its
-snapshot, so before any run a reused folder is compared with the project, and a file added, removed
-or changed, or another project, refuses the run (exit 2, up to 10 paths named): a project that
-changed needs a new folder. Without it the runner makes a temporary folder and removes it, unless
-`--keep`. `--timeout` limits each pytest run, 600 seconds by default. `--json` writes the report
-lines, the exit code and the `error:` line (null when there is none) as JSON, at a path outside the
-project that is not the definitions file: an earlier report there is removed first (no other file is), and the
-file is written on every exit but `--help`'s, a refusal of an argument included (a `--json` path
-that is itself refused is left as it was). An option the runner does not
-know, or a value it cannot read, is such a refusal: one `error:` line, exit 2. `--help` prints this
-text and exits 0.
+`--project` defaults to the current folder. `--python` is the interpreter
+that runs pytest in the copy; without it, a copy that holds `uv.lock` gets its
+own environment from `uv` (the copy's own `.venv`: the caller's
+UV_PROJECT_ENVIRONMENT and VIRTUAL_ENV are not passed on, and an interpreter
+that `uv` prints outside the copy is refused), and any other copy needs
+`--python`. `--work` is a folder that is empty or holds a runner's
+`manifest.json`, and is never removed; it keeps its snapshot, so before any
+run a reused folder is compared with the project, and a file added, removed or
+changed, or another project, refuses the run (exit 2, up to 10 paths named):
+a project that changed needs a new folder. Without it the runner makes a
+temporary folder and removes it, unless `--keep`. `--timeout` limits each
+pytest run, 600 seconds by default. `--json` writes the report lines, the exit
+code and the `error:` line (null when there is none) as JSON, at a path
+outside the project that is not the definitions file: an earlier report there
+is removed first (no other file is), and the file is written on every exit but
+`--help`'s, a refusal of an argument included (a `--json` path that is itself
+refused is left as it was). An option the runner does not know, or a value it
+cannot read, is such a refusal: one `error:` line, exit 2. `--help` prints
+this text and exits 0.
 
 THE DEFINITIONS FILE (TOML)
 ---------------------------
-    [run]               tests (node ids, required), new_tests (the round's new tests), import_roots
-                        (folders of the copy put first on PYTHONPATH), probe_module (a module that
-                        must import from inside the copy)
-    [[mutant]]          id, file (relative, no ".."), old, new, reason (required); count (how often
-                        `old` occurs, default 1); kind ("plant" on exactly one table, none on the
-                        others); expect_tests (tests that must fail) and expect_message (a text one
-                        of their failures must contain)
+    [run]       tests (node ids, required), new_tests (the round's new tests),
+                import_roots (folders of the copy put first on PYTHONPATH),
+                probe_module (a module that must import from inside the copy)
+    [[mutant]]  id, file (relative, no ".."), old, new, reason (required);
+                count (how often `old` occurs, default 1); kind ("plant" on
+                exactly one table, none on the others); expect_tests (tests
+                that must fail) and expect_message (a text one of their
+                failures must contain)
 
-A key outside these, a missing required key, `old == new`, no plant or two, no mutant besides the
-plant, `expect_message` on the plant (only `expect_tests` judges a plant), a `file` that is
-absolute or holds "..", or an entry of `tests`, `new_tests` or `expect_tests` that starts with "-"
-or "@" (pytest's options and argument files) or whose file part (before "::") is absolute or holds
-".." refuses the file before any run. A node id that names a file or a class selects every test
-under it; after the baseline, an entry of `tests`, `new_tests` or `expect_tests` that selects no test
-of it is refused. pytest's report names a test by the file that defines it, so a test that a class
-inherits from another file is listed under that base file, and an id that names it by the file that
-inherits it selects nothing: name it by its base file.
+A key outside these, a missing required key, `old == new`, no plant or two, no
+mutant besides the plant, `expect_message` on the plant (only `expect_tests`
+judges a plant), a `file` that is absolute or holds "..", or an entry of
+`tests`, `new_tests` or `expect_tests` that starts with "-" or "@" (pytest's
+options and argument files) or whose file part (before "::") is absolute or
+holds ".." refuses the file before any run. A node id that names a file or a
+class selects every test under it; after the baseline, an entry of `tests`,
+`new_tests` or `expect_tests` that selects no test of it is refused. pytest's
+report names a test by the file that defines it, so a test that a class
+inherits from another file is listed under that base file, and an id that
+names it by the file that inherits it selects nothing: name it by its base
+file.
 
 WHAT IT DOES
 ------------
-It copies the project's files (git's list when the project is a work tree, else a walk) with a
-pristine snapshot beside the copy, runs the named tests unchanged (the baseline), then the plant,
-which must fail every test of the baseline that was not skipped (or its `expect_tests`), then each
-other mutant, restoring the file after each. Each run is
-`python -B -m pytest -q -p no:cacheprovider -o junit_family=xunit1 --junitxml=<work>/junit/<label>.xml
---basetemp=<work>/bt/<label> --rootdir=<copy> --confcutdir=<copy> <tests>` in the copy, where `python`
-is the test interpreter, with PYTEST_ADDOPTS removed; the folder that holds the basetemp is made
-first, and the last two options keep a `conftest.py` above the work folder from running and keep node
-ids relative to the copy (pytest still reads an ini file above the work folder when the copy holds
-none, so keep the work folder outside such a tree). Before each run (the baseline included) the files of the copy that the
-manifest does not list are removed, so no run finds in the copy what an earlier run left; the copy's
-top-level `.venv` and what the test interpreter's own set-up made are kept (the manifest records
-them, so a reused work folder keeps them too). A path that still differs from the copy the baseline
-started from (its bytes, its mode, a link) makes the mutant unusable: it is not run. Verdicts come
-from the JUnit report, never from the exit code alone: pytest
-9.1.1 exits 1 for a fixture error as for a failure, and exits 4, not 2, for a node id whose module
-fails to import. `expect_message` is matched against the JUnit `message` attribute and the lines of
-the failure text that start with "E " (pytest's error lines), never against the test's own quoted
-source. A kill not for its reason is counted with the survivors in the summary. `old` is matched as
-the TOML file holds it, with line feeds, so a multi-line `old` is found 0 times in a file with CRLF
-line endings and the mutant is unusable. SIGTERM or SIGHUP (on POSIX) or Ctrl-C stops the pytest
-run, removes the lock and a temporary work folder, prints `error: interrupted` and exits 2; from
-the first of these signals on, all three are ignored, so a Ctrl-C while it cleans up does nothing.
+It copies the project's files (git's list when the project is a work tree,
+else a walk) with a pristine snapshot beside the copy, runs the named tests
+unchanged (the baseline), then the plant, which must fail every test of the
+baseline that was not skipped (or its `expect_tests`), then each other mutant,
+restoring the file after each, and last the unchanged tests once more (the
+closing run). Each run is, in the copy,
+
+    python -B -m pytest -q -p no:cacheprovider -o junit_family=xunit1
+        --junitxml=<work>/junit/<label>.xml --basetemp=<work>/bt/<label>
+        --rootdir=<copy> --confcutdir=<copy> <tests>
+
+where `python` is the test interpreter, with PYTEST_ADDOPTS removed; the
+folder that holds the basetemp is made first, and the last two options keep a
+`conftest.py` above the work folder from running and keep node ids relative to
+the copy (pytest still reads an ini file above the work folder when the copy
+holds none, so keep the work folder outside such a tree). Before each run (the
+baseline included) the files of the copy that the manifest does not list are
+removed, so no run finds in the copy what an earlier run left; the copy's
+top-level `.venv` and what the test interpreter's own set-up made are kept
+(the manifest records them, so a reused work folder keeps them too). A path
+that still differs from the copy the baseline started from (its bytes, its
+mode, a link) makes the mutant unusable: it is not run. So does a mutant after
+which a `.py` file that compiled no longer compiles in the test interpreter.
+
+Verdicts come from the JUnit report, never from the exit code alone: pytest
+9.1.1 exits 1 for a fixture error as for a failure, and exits 4, not 2, for a
+node id whose module fails to import. `expect_message` is matched against the
+JUnit `message` attribute and the lines of the failure text that start with
+"E " (pytest's error lines), never against the test's own quoted source. A
+kill not for its reason is counted with the survivors in the summary. `old` is
+matched as the TOML file holds it, with line feeds, so a multi-line `old` is
+found 0 times in a file with CRLF line endings and the mutant is unusable.
+SIGTERM or SIGHUP (on POSIX) or Ctrl-C stops the pytest run, removes the lock
+and a temporary work folder, prints `error: interrupted` and exits 2; from
+the first of these signals on, all three are ignored, so a Ctrl-C while it
+cleans up does nothing.
 
 THE REPORT
 ----------
 Stdout carries every line but `error:`, which goes to stderr.
 
-    restored: <path>                           a file put back from the snapshot (a stopped run's, or
-                                               one that a run or the interpreter's set-up rewrote)
-    removed: <path>                            a file a run left in the copy, removed before the next run
-    provenance: <module> imported from <path>  ends ", outside the copy" when it is, and no run follows
-    logs: <folder>                             one <label>.txt per run, with all that pytest printed
-    run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>     exit 124: stopped at the limit
-    baseline: green (<n> tests) | red: <node id>[, ...] | collected no test (pytest exit code <code>)
-    plant <id>: killed by <node id>[, ...] | not killed by <node id>[, ...] | unusable: <reason>
-    mutant <id>: killed by <node id>[, ...] | survived | killed, not for its reason (failed: <node id>[, ...])
-    mutant <id>: unusable: <reason>            collection error | errors, not failures |
-                                               old text found <found> times, expected <declared> |
-                                               timed out after <limit> s | run stopped early (<n> of <m> tests) |
-                                               only tests failed that were not green in the baseline: <node id>[, ...] |
-                                               the copy changed: <path>[, ...] | the mutated file is no longer valid Python
-    plant P: unusable: run stopped early (1 of 2 tests)   the plant's own run stopped at a first failure
-    closing: not green again, so no kill above stands: <why>   the unchanged tests, run once more at the end
-    new tests no mutant failed: <node id>[, ...]          new_tests that no mutant but the plant failed
+    restored: <path>
+        a file put back from the snapshot (a stopped run's, or one that a
+        run or the interpreter's set-up rewrote)
+    removed: <path>
+        a file a run left in the copy, removed before the next run
+    provenance: <module> imported from <path>
+        ends ", outside the copy" when it is, and no run follows
+    logs: <folder>
+        one <label>.txt per run, with all that pytest printed
+    run <label>: exit <code>, <n> tests, <s> s: <the pytest command line>
+        exit 124: stopped at the limit
+    baseline: green (<n> tests) | red: <node id>[, ...]
+        | collected no test (pytest exit code <code>)
+    plant <id>: killed by <node id>[, ...] | not killed by <node id>[, ...]
+        | unusable: <reason>
+    mutant <id>: killed by <node id>[, ...] | survived
+        | killed, not for its reason (failed: <node id>[, ...])
+    mutant <id>: unusable: <reason>
+        collection error | errors, not failures | old text found <found>
+        times, expected <declared> | timed out after <limit> s | run
+        stopped early (<n> of <m> tests) | only tests failed that were not
+        green in the baseline: <node id>[, ...] | the copy changed:
+        <path>[, ...] | the mutated file is no longer valid Python
+    plant P: unusable: run stopped early (1 of 2 tests)
+        the plant's own run stopped at a first failure
+    closing: not green again, so no kill above stands: <why>
+        the closing run; a "killed by" line above it then does not count
+    new tests no mutant failed: <node id>[, ...]
+        new_tests that no mutant but the plant failed
     summary: <k> killed, <s> survived, <u> unusable, exit <code>
-    error: <message>                           a refused file, work folder, option or argument, an unexpected
-                                               error, or `interrupted`
+    error: <message>
+        a refused file, work folder, option or argument, an unexpected
+        error, or `interrupted`
 
 An unusable plant, or a blind one, stops the run before any other mutant.
 
 EXIT CODES
-    0  every mutant was killed, and after the last one the unchanged tests were green again
+    0  every mutant was killed, and the closing run was green
     1  a mutant survived, or was killed not for its reason
-    2  not measured: a refused file or option, a red or empty baseline, a plant that was blind or
-       unusable, a module imported from outside the copy, any unusable mutant, a stop by a signal,
-       an unexpected error (one `error:` line with the last line of its traceback); 2 wins over 1
+    2  not measured: a refused file or option, a red or empty baseline, a
+       plant that was blind or unusable, a module imported from outside the
+       copy, any unusable mutant, a closing run that was not green, a stop
+       by a signal, an unexpected error (one `error:` line with the last
+       line of its traceback); 2 wins over 1
 
-Exit 0 checks a reason only where `expect_tests` or `expect_message` names one. It can still be wrong
-when tests depend on their order, on chance or on file times, or on state outside the copy that the
-closing run misses (a service, a `--python` environment, a process that left its session). A test with
-a skipped subtest counts as skipped: its kill is dropped. The tests can write wherever you can.
+Exit 0 checks a reason only where `expect_tests` or `expect_message` names
+one, and it can come with a `new tests no mutant failed` line. It can still
+be wrong when tests depend on their order, on chance or on file times, on
+state outside the copy that the closing run misses (a service, a `--python`
+environment, a process that left its session), or on the length of their
+temporary folder, whose path ends in the mutant's id. A plant whose
+`expect_tests` were all skipped is accepted. A test with a skipped subtest
+counts as skipped: its kill is dropped. The tests can write wherever you can.
 
 Python 3.11 or later, standard library only.
 """
@@ -122,7 +165,6 @@ Python 3.11 or later, standard library only.
 from __future__ import annotations
 
 import argparse
-import ast
 import contextlib
 import errno
 import hashlib
@@ -140,7 +182,6 @@ import sys
 import tempfile
 import time
 import traceback
-import warnings
 import xml.etree.ElementTree as ET
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -156,9 +197,9 @@ if sys.version_info < (3, 11):  # noqa: UP036
 import tomllib  # noqa: E402
 
 USAGE = (
-    'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" '
-    "--defs <mutants.toml> [--project <dir>] [--python <interpreter>] [--work <dir>] "
-    "[--keep] [--timeout <s>] [--json <file>]"
+    'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py"\n'
+    "         --defs <mutants.toml> [--project <dir>] [--python <interpreter>]\n"
+    "         [--work <dir>] [--keep] [--timeout <s>] [--json <file>]"
 )
 GIT_SECONDS = 60
 KILL_WAIT_SECONDS = 5
@@ -205,6 +246,15 @@ PROVENANCE_CODE = (
     "import importlib, sys; print(importlib.import_module(sys.argv[1]).__file__)"
 )
 UV_PYTHON_CODE = "import sys; print(sys.executable)"
+# Exits 1 when the first file compiles and the second does not: run by the test interpreter.
+BROKEN_CODE = (
+    "import sys, warnings; warnings.simplefilter('ignore')\n"
+    "def ok(path):\n"
+    "    try: compile(open(path, 'rb').read(), path, 'exec', dont_inherit=True)\n"
+    "    except (SyntaxError, ValueError): return False\n"
+    "    return True\n"
+    "sys.exit(ok(sys.argv[1]) and not ok(sys.argv[2]))"
+)
 # `-o junit_family=xunit1` makes pytest write each test's file and line, which the node ids need.
 PYTEST_FLAGS = (
     *("-B", "-m", "pytest", "-q", "-p", "no:cacheprovider"),
@@ -669,15 +719,6 @@ def judge(
     return Verdict(UNUSABLE, f"pytest exit code {run.code}: {run.last_line}")
 
 
-def is_python(source: bytes) -> bool:
-    try:
-        with warnings.catch_warnings(action="ignore"):
-            ast.parse(source)
-    except (SyntaxError, ValueError):
-        return False
-    return True
-
-
 # ----------------------------------------------------------------------------- the work
 
 
@@ -878,7 +919,7 @@ class Runner:
     def clean(self) -> None:
         """Remove the files that an earlier run left in the copy, and the folders that leaves empty.
         The manifest's files and what the interpreter's set-up made (`kept`, its `.venv` too) stay."""
-        if self.copy.is_symlink():
+        if self.copy.resolve() != self.copy:
             raise Refusal(f"{self.copy} became a link; use a new --work folder")
         for relative in self.strays():
             if relative not in self.kept:
@@ -1069,7 +1110,7 @@ class Runner:
         if changed := self.settle():
             return Verdict(UNUSABLE, f"unusable: the copy changed: {changed}"), None
         path = self.copy / mutant.file
-        text = (raw := path.read_bytes()).decode("utf-8")
+        text = path.read_bytes().decode("utf-8")
         found = text.count(mutant.old)
         if found != mutant.count:
             return Verdict(
@@ -1081,12 +1122,24 @@ class Runner:
         if not self.put_back(mutant.file):
             return Verdict(UNUSABLE, "unusable: its folder leads out of the copy"), None
         path.write_bytes(planted)
+        command = [
+            *self.python,
+            "-B",
+            "-c",
+            BROKEN_CODE,
+            str(self.pristine / mutant.file),
+            str(path),
+        ]
+        log = self.work / "logs" / f"{mutant.id}.compile.txt"
+        broken = (
+            path.suffix == ".py"
+            and run_command(command, self.copy, self.env, self.limit, log) != 0
+        )
         try:
             run = self.execute(mutant.id, self.defs.tests)
         finally:
             self.put_back(mutant.file)  # `settle` checks it before the next run
         verdict = self.judged(run)
-        broken = path.suffix == ".py" and is_python(raw) and not is_python(planted)
         if broken and verdict.kind != UNUSABLE:
             verdict = Verdict(UNUSABLE, "the mutated file is no longer valid Python")
         if verdict.kind == UNUSABLE:

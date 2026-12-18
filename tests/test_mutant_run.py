@@ -1539,8 +1539,10 @@ def test_an_argument_refusal_takes_the_same_exit_path_and_rewrites_the_json_file
 
 def test_help_prints_the_usage_and_exits_0(tmp_path: Path) -> None:
     fx = build(tmp_path, [plant(), mutant("M1", ADD_BODY, "return a + b + 1")])
-    report = run_runner(fx, "--help")
+    report = run_runner(fx, "--help", env={"COLUMNS": "80"})
     assert report.returncode == 0, report.stdout + report.stderr
+    wide = [line for line in report.stdout.splitlines() if len(line) > 80]
+    assert wide == [], wide
     assert report.stdout.startswith("usage:"), report.stdout
     assert "--defs" in report.stdout
     assert [line for line in report.all_lines if line.startswith("error:")] == []
@@ -2174,7 +2176,22 @@ def test_what_a_run_started_does_not_outlive_it(tmp_path: Path) -> None:
     assert report.returncode == 0, report.stdout + report.stderr
 
 
-@pytest.mark.parametrize("broken", ["def print(:", "print(1"])
+@pytest.mark.parametrize(
+    "broken",
+    [
+        pytest.param("def print(:", id="does-not-parse"),
+        pytest.param("print(1", id="an-open-bracket"),
+        # Each of these parses, and only the compiler refuses it.
+        pytest.param("return print(2)", id="return-outside-a-function"),
+        pytest.param("yield print(2)", id="yield-outside-a-function"),
+        pytest.param("await print(2)", id="await-outside-a-function"),
+        pytest.param("break", id="break-outside-a-loop"),
+        pytest.param("continue", id="continue-outside-a-loop"),
+        pytest.param("nonlocal sys", id="nonlocal-at-module-level"),
+        pytest.param("def twice(a, a):\n    pass", id="a-duplicate-argument"),
+        pytest.param("def late():\n    sys = 1\n    global sys", id="global-after-use"),
+    ],
+)
 def test_a_mutant_that_is_no_longer_python_is_unusable_not_killed(
     tmp_path: Path, broken: str
 ) -> None:
@@ -2276,3 +2293,37 @@ def test_a_py_file_that_was_never_valid_python_is_judged_by_its_tests(
     report = run_runner(fx)
     assert report.returncode == 0, report.stdout + report.stderr
     assert killers(verdict_of(report, "M1")) == {"test_template.py::test_template"}
+
+
+@POSIX_ONLY
+def test_a_work_folder_turned_into_a_link_leads_to_no_delete_outside(
+    tmp_path: Path,
+) -> None:
+    # The test moves the runner's own work folder away and leaves a link to a folder shaped like
+    # one, so the copy's path leads there while the runner still names it the same way.
+    shaped = tmp_path / "shaped"
+    canaries = {"copy/precious.txt": "mine\n", "copy/deep/precious.txt": "mine\n"}
+    for name, held in {**canaries, "logs/baseline.txt": "1 passed\n"}.items():
+        (shaped / name).parent.mkdir(parents=True, exist_ok=True)
+        (shaped / name).write_text(held, encoding="utf-8")
+    swaps = (
+        "\n\ndef test_swaps():\n    assert add(1, 2) == 3\n"
+        "    work = Path.cwd().parent\n"
+        "    if not work.is_symlink():\n"
+        "        work.rename(work.with_name(work.name + '-moved'))\n"
+        f"        work.symlink_to({str(shaped)!r})\n"
+    )
+    fx = build(
+        tmp_path,
+        [plant(expect_tests=[TEST_ADD]), mutant("M1", ADD_BODY, "return b + a")],
+        tests=["test_mod.py"],
+        files={
+            **DEFAULT_FILES,
+            "test_mod.py": "from pathlib import Path\n" + TEST_SOURCE + swaps,
+        },
+    )
+    report = run_runner(fx)
+    for name, held in canaries.items():
+        assert (shaped / name).read_text(encoding="utf-8") == held, report.stdout
+    assert report.returncode == 2, report.stdout + report.stderr
+    assert_names(error_line(report), "became a link")
