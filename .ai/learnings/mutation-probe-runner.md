@@ -66,6 +66,28 @@
 - **Verify-at**: tests/test_content_safety.py (test_the_payload_surface_is_not_empty)
 - **Scope**: durable
 
+### [2026-12-18] A guard that a folder is not a link does not stop a write through a file link inside it, and each review round of the mutant runner found a new link shape
+- **Context**: mutation-probe-runner, the completion review of the last fix (`5dd42d54`): the fix stops a run when the work folder's `copy`, `junit`, `logs` or `bt` folder became a link, and its comment says the run deletes and writes there "never through a link a test left". The fix's reader then had a baseline test leave `logs/M1.txt` and `logs/M1.compile.txt` as links to files elsewhere: `run_command` opens each log by name with `"wb"`, so the outside files were overwritten and emptied, on the base and on the tip alike.
+- **Finding**: the runner's reviews found a write or delete outside the copy through a link of a new shape in three rounds: links a test left in the copy (CH-11, fixed in `put_back`), the work folder and its `junit` folder swapped for links (the `.lock` deleted outside, limit 16 of the pull request text), and a file link inside a real folder (this reader). Each fix guarded the shape its round found, and its comment claimed the class. `put_back` and `execute` already unlink a name before they write it; `run_command` does not.
+- **Impact**: when code writes or deletes by name in a folder a test can reach, guard each path at the call that opens or deletes it (unlink the name first, as `put_back` does), not only its folder, and test it with one sweep that plants a link at every level the run writes: the work folder, each folder in it, and each file name a run writes. Word a comment for the shapes its test covers.
+- **Category**: pitfall
+- **Entity**: post-task-review
+- **Home**: skill:post-task-review
+- **Enforce-via**: test
+- **Verify-at**: plugins/core/skills/post-task-review/scripts/mutant_run.py:run_command
+- **Scope**: durable
+
+### [2026-12-18] `tests/test_assets.py` scans every shipped skill file for path shapes but carries no `whole_surface` marker, so the targeted run the kit prescribes cannot see it
+- **Context**: mutation-probe-runner, the last fix (`5dd42d54`): the builder ran the test files that name `mutant_run.py` and `-m whole_surface` (348 passed), and the fix's reader ran the same set, both green, verdict land. The coordinator's full suite on `c8dc4475` then failed one test, `tests/test_assets.py::test_assets_have_no_contamination`: two lines of the new `BROKEN_CODE` string, `as caught:` and `try:`, were written with an escaped line end, and its drive-letter pattern reads a letter, a colon, a backslash and a letter as a Windows path. The test passes at the base `64736792` and fails at `c8dc4475` (one-test runs); `f5d1dd69` fixed it.
+- **Finding**: `docs/working-on-the-kit.md` ("Tests that read every shipped file") says every module that scans a whole surface carries `pytestmark = pytest.mark.whole_surface`, so `-m whole_surface` picks it up; `tests/test_assets.py` scans the shipped skill tree and has no `pytestmark`, so a targeted run that follows the doc misses it, and only the full suite caught it, after a reader's land verdict.
+- **Impact**: until that module is marked, add `tests/test_assets.py` to the targeted run of any change to a shipped file; in a shipped script, write a multi-line code string with real line ends (a triple-quoted block), never with escaped line ends after a colon. Marking the module is a follow-up task of open-items-closeout.
+- **Category**: pitfall
+- **Entity**: none
+- **Home**: readme:docs/working-on-the-kit.md
+- **Enforce-via**: test
+- **Verify-at**: tests/test_assets.py:test_assets_have_no_contamination
+- **Scope**: until:tests/test_assets.py carries the whole_surface marker
+
 ## Pattern Discoveries
 
 ### [2026-12-16] An output file that is deleted when its flag is accepted needs one writer for every exit path, and review named a new exit path in each of three rounds
