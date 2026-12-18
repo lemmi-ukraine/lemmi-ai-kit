@@ -841,7 +841,7 @@ A `file:` source's marker is the hash requirements-review's checker prints, comp
 is read and again at the Recheck, never by hand:
 
 ```text
-uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/requirements-review/scripts/check_report.py" --hash "<file>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/requirements-review/scripts/check_report.py" --hash "<file>"
 ```
 
 Where the host does not set `${CLAUDE_PLUGIN_ROOT}`, use the folder two levels above this skill's

@@ -11,16 +11,19 @@ it. So a project, or a checkout the session moved into, could plant:
   which made the guards exit 2 and so refused every edit and shell call in an ordinary project.
 
 These tests start the REGISTERED strings, read from the hooks files and from the server's
-declaration, in front of each plant, from the planted folder and from a folder below it, and
-require what the same start gives in a folder with no plant: no mark, the same output and the same
-exit code. A hook start runs a stand-in hook script that prints a fixed reply, because the real
+declaration, and the form the skills print for their scripts (`script_form.FORM`), in front of each
+plant, from the planted folder and from a folder below it, and require what the same start gives in
+a folder with no plant: no mark, the same output and the same exit code. The printed form runs a
+real skill script that hashes a file named relative to the current folder, which holds other bytes
+than the folder above it, so the hash shows that the script read the session's folder. A hook start runs a stand-in hook script that prints a fixed reply, because the real
 guards print nothing on a clean call, and a launcher that ends in `exit 0` looks clean even when
 uv never started. Each hook launcher runs in every shell the host may use that this machine has.
 
 The control: the form the hooks and the server used before (`script_form.OLD_FORM`) starts in front
 of the same plants and must show each plant's effect where it can reach it, else the test fails as
 "cannot measure". The old form names a Python range, so a `.python-version` cannot reach it; the
-same form with no range can, and starts once in front of it to show that plant works. A warm uv
+same form with no range can, and starts once in front of it to show that plant works. The old
+printed form named no range, so a `.python-version` reaches it. A warm uv
 cache hid a trap in the research, so every start gets a new, empty uv cache. The variables of uv,
 Python, virtual environments and conda are removed, so that only the folder can choose; where uv
 keeps its own Pythons is the one uv variable kept, because it is the person's setting and no
@@ -29,6 +32,7 @@ project's. Downloads are off and uv is offline, so no start reaches the network.
 The starts run once, concurrently, from one module fixture, and the tests read their results.
 """
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -76,6 +80,20 @@ _PAYLOAD = json.dumps(
 # The first words of the server's answer to `--version`.
 _SERVER_VERSION = b"fff-mcp "
 
+# The printed form's starts: a script that hashes a file named relative to the current folder,
+# and a script that imports a module beside it, asked for its usage.
+_PRINTED_HASH = "printed script, check_report.py --hash data.txt"
+_PRINTED_HELP = "printed script, validate_register.py --help"
+_HASHER = _CORE / "skills" / "requirements-review" / "scripts" / "check_report.py"
+_WITH_SIBLING = _CORE / "skills" / "flow-mapping" / "scripts" / "validate_register.py"
+_DATA = "data.txt"
+# Different bytes in the project folder and in the folder below it.
+_DATA_BYTES = {
+    "folder": b"the project folder's data\n",
+    "sub-folder": b"the folder below's data\n",
+}
+_USAGE = b"usage: validate_register.py"
+
 _PLANTS = ("venv", "pin", "config", "pyproject")
 _PLACES = ("folder", "sub-folder")
 # A uv version that no uv has: a project that asks for it stops `uv run` with exit 2.
@@ -88,6 +106,8 @@ _OLD = "old form"
 # The old form with its Python range taken out: the one start a `.python-version` can reach.
 _OLD_NO_RANGE = "old form with no Python range"
 _RANGE = ' --python ">=3.11"'
+# The form the skills printed before: the old form with no Python range.
+_OLD_PRINTED = OLD_FORM.replace(_RANGE, "")
 
 _REMOVED_VARIABLES = ("UV_", "PYTHON", "VIRTUAL_ENV", "CONDA")
 _KEPT_VARIABLES = frozenset({"UV_PYTHON_INSTALL_DIR"})
@@ -189,6 +209,8 @@ def _planted_python(folder: Path, mark: Path) -> Path:
 def _project(folder: Path, plant: str) -> Path:
     """A project folder with one plant (or none, for "clean") and an empty folder below it."""
     (folder / "sub").mkdir(parents=True)
+    (folder / _DATA).write_bytes(_DATA_BYTES["folder"])
+    (folder / "sub" / _DATA).write_bytes(_DATA_BYTES["sub-folder"])
     mark = folder / _MARK
     if plant == "venv":
         _planted_python(folder / ".venv", mark)
@@ -263,6 +285,20 @@ def _server_argv(words: list[str], env: dict[str, str]) -> list[str]:
     ]
 
 
+def _printed_argv(form: str, env: dict[str, str]) -> list[str]:
+    """The printed form's words, as a shell splits them, with its first word found on PATH."""
+    words = shlex.split(form)
+    found = shutil.which(words[0], path=env.get("PATH"))
+    assert found is not None, f"{words[0]} is not on PATH"
+    return [found, *words[1:]]
+
+
+def _hash_line(place: str) -> bytes:
+    """What `check_report.py --hash data.txt` prints for the data of the folder `place`."""
+    digest = hashlib.sha256(_DATA_BYTES[place]).hexdigest()[:12]
+    return f"hash:{digest}".encode()
+
+
 # ------------------------------------------------------------------------------ the starts
 
 
@@ -278,6 +314,9 @@ class _Start(NamedTuple):
     env: dict[str, str]
     cache: Path
     mark: Path
+    expected: bytes = (
+        b""  # what a printed script's output opens with; empty for the others
+    )
 
 
 class _Outcome(NamedTuple):
@@ -339,6 +378,24 @@ class _Trap:
                         self._hook(_OLD, label, shell, plant, place, old)
                 self._server(_REGISTERED, plant, place, server)
                 self._server(_OLD, plant, place, _server_with_form(server, OLD_FORM))
+                for form, words in ((_REGISTERED, FORM), (_OLD, _OLD_PRINTED)):
+                    self._printed(
+                        form,
+                        _PRINTED_HASH,
+                        plant,
+                        place,
+                        [words, str(_HASHER), "--hash", _DATA],
+                        _hash_line(place),
+                    )
+        for place in _PLACES:
+            self._printed(
+                _REGISTERED,
+                _PRINTED_HELP,
+                "clean",
+                place,
+                [FORM, str(_WITH_SIBLING), "--help"],
+                _USAGE,
+            )
         first_label, first_entry = next(iter(launchers.items()))
         no_range = OLD_FORM.replace(_RANGE, "")
         assert no_range != OLD_FORM, f"the old form names no `{_RANGE.strip()}`"
@@ -399,6 +456,35 @@ class _Trap:
             )
         )
 
+    def _printed(
+        self,
+        form: str,
+        label: str,
+        plant: str,
+        place: str,
+        words: list[str],
+        expected: bytes,
+    ) -> None:
+        project, cache, env = self._next(plant)
+        cwd = project if place == "folder" else project / "sub"
+        argv = [*_printed_argv(words[0], env), *words[1:]]
+        self.starts.append(
+            _Start(
+                form,
+                label,
+                "",
+                plant,
+                place,
+                argv,
+                b"",
+                cwd,
+                env,
+                cache,
+                project / _MARK,
+                expected,
+            )
+        )
+
     def select(self, form: str, **fields: str) -> list[_Outcome]:
         if not self.outcomes:
             pytest.skip("uv is not on PATH, and every start begins with it")
@@ -439,10 +525,17 @@ def _tail(data: bytes) -> str:
 
 
 def _answered(outcome: _Outcome) -> bool:
-    """The start ran its script: the stand-in's reply, or the server's version line."""
+    """The start ran its script: the stand-in's reply, the printed script's line, or the
+    server's version line."""
     if outcome.start.shell:
         return outcome.stdout.strip() == _REPLY.encode("utf-8")
+    if outcome.start.expected:
+        return outcome.stdout.startswith(outcome.start.expected)
     return outcome.stdout.startswith(_SERVER_VERSION)
+
+
+def _is_printed(outcome: _Outcome) -> bool:
+    return outcome.start.command in (_PRINTED_HASH, _PRINTED_HELP)
 
 
 def _baseline_problems(outcomes: list[_Outcome]) -> list[str]:
@@ -503,8 +596,10 @@ def test_the_old_form_shows_each_plant_s_effect(trap: _Trap, plant: str) -> None
     because the old form names a Python range, but runs once that range is taken out; a version
     request uv cannot meet prints uv's message and exits 2, or 0 behind a launcher that ends in
     `exit 0`. Any other result means the test cannot see that plant."""
-    problems = _baseline_problems(trap.select(_OLD, plant="clean"))
-    planted = trap.select(_OLD, plant=plant)
+    problems = _baseline_problems(
+        [o for o in trap.select(_OLD, plant="clean") if not _is_printed(o)]
+    )
+    planted = [o for o in trap.select(_OLD, plant=plant) if not _is_printed(o)]
     assert planted, f"no start in front of the {plant} plant"
     for outcome in planted:
         who = f"cannot measure: {_who(outcome)}"
@@ -573,11 +668,103 @@ def test_offline_with_an_empty_cache_the_hooks_and_the_server_start(
     trap: _Trap,
 ) -> None:
     """Every start is offline, with downloads off and an empty uv cache: in a folder with no plant
-    each answers and exits 0, as it does online."""
+    each answers and exits 0, as it does online, the printed scripts included."""
     clean = trap.select(_REGISTERED, plant="clean")
     assert clean, "no start in a clean folder"
     problems = _baseline_problems(clean)
     assert not problems, "\n".join(problems)
+
+
+# ------------------------------------------------------------------- what the skills print
+
+
+@pytest.mark.parametrize("plant", _PLANTS)
+def test_the_old_printed_form_shows_each_plant_s_effect(
+    trap: _Trap, plant: str
+) -> None:
+    """script-interpreter-isolation#TC-41, the control: in front of the old printed form a `.venv`
+    and a `.python-version` run, since it names no Python range, and a version request uv cannot
+    meet prints uv's message and exits 2 before the script runs. Any other result means the test
+    cannot see that plant."""
+    problems = _baseline_problems(
+        trap.select(_OLD, command=_PRINTED_HASH, plant="clean")
+    )
+    planted = trap.select(_OLD, command=_PRINTED_HASH, plant=plant)
+    assert planted, f"no printed start in front of the {plant} plant"
+    for outcome in planted:
+        who = f"cannot measure: {_who(outcome)}"
+        if plant in ("venv", "pin"):
+            if not outcome.marked:
+                problems.append(f"{who}: the planted Python did not run")
+        else:
+            if outcome.marked or _answered(outcome):
+                problems.append(f"{who}: the script ran despite the version request")
+            if _IMPOSSIBLE_UV.encode("utf-8") not in outcome.stderr:
+                problems.append(f"{who}: no message of uv's about the version request")
+            if outcome.returncode != 2:
+                problems.append(f"{who}: exit {outcome.returncode}, not 2")
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.parametrize("place", _PLACES)
+@pytest.mark.parametrize("plant", _PLANTS)
+def test_a_printed_script_does_not_run_what_a_project_planted(
+    trap: _Trap, plant: str, place: str
+) -> None:
+    """script-interpreter-isolation#TC-12, TC-13: a skill script started by the printed form in
+    front of the plant prints the hash of the current folder's file, as in a folder with no plant,
+    and the planted code never runs. The folder above holds other bytes, so the hash shows the
+    script read the session's current folder."""
+    (outcome,) = trap.select(
+        _REGISTERED, command=_PRINTED_HASH, plant=plant, place=place
+    )
+    problems = _baseline_problems([trap.clean(outcome)])
+    problems.extend(_planted_problems(outcome, trap.clean(outcome)))
+    assert not problems, "\n".join(problems)
+
+
+def test_a_printed_script_that_imports_a_module_beside_it_runs(trap: _Trap) -> None:
+    """script-interpreter-isolation#TC-13: the form takes `-E`, not `-I`, so a script that imports
+    a module beside it finds it: `validate_register.py --help` prints its usage and exits 0."""
+    outcomes = trap.select(_REGISTERED, command=_PRINTED_HELP)
+    assert len(outcomes) == len(_PLACES), outcomes
+    problems = _baseline_problems(outcomes)
+    assert not problems, "\n".join(problems)
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="uv also finds Pythons in the Windows registry, which no folder can hide",
+)
+def test_with_no_suitable_python_and_no_download_a_printed_script_stops_with_uv_s_message(
+    tmp_path: Path,
+) -> None:
+    """script-interpreter-isolation#TC-39: uv alone on PATH, an empty folder for uv's own Pythons,
+    downloads off, offline: the printed form exits 2 with uv's message about Python 3.11, and the
+    script prints nothing, so no older Python ran it."""
+    uv = shutil.which("uv")
+    if uv is None:
+        pytest.skip("uv is not on PATH, and every start begins with it")
+    only_uv = tmp_path / "only-uv"
+    only_uv.mkdir()
+    (only_uv / "uv").symlink_to(Path(uv).resolve())
+    no_python = tmp_path / "no-python"
+    no_python.mkdir()
+    folder = _project(tmp_path / "project", "clean")
+    env = _environment(tmp_path / "cache", tmp_path)
+    env.update({"PATH": str(only_uv), "UV_PYTHON_INSTALL_DIR": str(no_python)})
+    done = subprocess.run(
+        [*_printed_argv(FORM, env), str(_HASHER), "--hash", _DATA],
+        capture_output=True,
+        cwd=folder,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+    stderr = done.stderr.decode("utf-8", "replace")
+    assert done.returncode == 2, f"exit {done.returncode}: {stderr!r}"
+    assert "No interpreter found for Python ~=3.11" in stderr, stderr
+    assert done.stdout == b"", done.stdout
 
 
 # ------------------------------------------------------------------ the server's real work

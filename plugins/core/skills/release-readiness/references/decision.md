@@ -275,7 +275,7 @@ in report-format.md); a row is `unchanged` only when it reads as recorded:
 Then run gate mode from the project root, both paths relative to it:
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode gate --export "<export file>" "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode gate --export "<export file>" "<report>"
 ```
 
 The export file is the report's name with `-export.json` in place of `.md`, in the same `reviews/`

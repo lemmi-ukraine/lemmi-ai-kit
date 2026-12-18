@@ -12,9 +12,9 @@ no git command, because the rows record what the commands returned.
 
 USAGE
 -----
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode structure <report>
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode gate --export <export.json> <report>
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode structure --vocabulary <vocabulary.json> <report>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode structure <report>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode gate --export <export.json> <report>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode structure --vocabulary <vocabulary.json> <report>
 
 Structure mode checks the grammar and every structure check, and prints the derived lines
 and a provisional outcome; empty follow-up decisions and a pending decision block are

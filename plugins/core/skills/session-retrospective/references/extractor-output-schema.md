@@ -749,7 +749,7 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
 # <session-dir> is derived from the working directory, which must be the project root — omit it.
 # From anywhere else the run exits 1 and asks for it as the first argument.
 # `generatedFor.sessionDir` records which dir was used.
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/retro/" [--since YYYY-MM-DD] [--until YYYY-MM-DD] --self-check
 ```
 Pure stdlib (no third-party deps), so it needs no project environment: the printed command does
@@ -762,7 +762,7 @@ the calling skill, not the extractor).
 ### Session scoping (`--session`, `--sessions-from`, `--digest`) — consumed by `task-learnings`
 
 ```bash
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/task-learnings/<SESSION-ID>/" --session <SESSION-ID|current> --digest --self-check
 ```
 
@@ -850,7 +850,7 @@ parameter, not a constant.
 #### Task mode (`--sessions-from`, or `--session` given twice or more)
 
 ```bash
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/task-learnings/<SESSION-ID>/" --session <SESSION-ID> \
   --sessions-from <HAND-OFF> --digest --self-check
 ```

@@ -86,7 +86,7 @@ A file's `hash:` marker comes from a command, never from your own reckoning: run
 the file, and again at Step 7. It prints the file's marker.
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --hash "<file>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --hash "<file>"
 ```
 
 **Read** says how much was read:

@@ -4,7 +4,7 @@ This is a reader, not a controller: it reads a register and the file system, wri
 starts or stops no process. Stopping a worker and launching its replacement stay with the session
 that dispatched it (the relaunch rule in `references/limit-recovery.md`).
 
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/watch_workers.py" --register WORKERS_TOML [--stall-factor 3]
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/watch_workers.py" --register WORKERS_TOML [--stall-factor 3]
 
 THE REGISTER is a TOML file the coordinator writes at dispatch, one `[[worker]]` table per worker.
 Every key but `done_file` is required, a key not listed here is an error, and every path is absolute:

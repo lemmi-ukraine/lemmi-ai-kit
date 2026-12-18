@@ -9871,7 +9871,7 @@ _TC23_ROWS = [
         id="d-skill-script",
     ),
     pytest.param(
-        r"uv run --no-project python -B ..\skills\task-learnings\scripts\sample.py",
+        r'uv tool run --python "~=3.11" python -B -E ..\skills\task-learnings\scripts\sample.py',
         [(_KIT_SCRIPT, "task-learnings/sample.py", None)],
         id="e-skill-script-with-backslashes",
     ),
