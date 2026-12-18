@@ -56,7 +56,8 @@ blocks.
 - **Why:** with `uv run`, the folder a session was in chose the Python that ran a kit script: a planted `.venv` or
   `.python-version` ran its own Python with the kit's script or with a skill's printed test run, and a `uv.toml` or
   `[tool.uv]` version request stopped it. Releases up to 1.3.0 have this.
-- **Files:** the 46 files under `plugins/` that printed `uv run --no-project python`,
+- **Files:** the 48 files under `plugins/` that printed `uv run --no-project python`, among them
+  `plugins/core/skills/post-task-review/scripts/mutant_run.py`,
   `plugins/core/skills/flow-mapping/scripts/code_index.py`,
   `plugins/core/skills/flow-mapping/scripts/validate_flow_map.py`,
   `plugins/core/skills/flow-mapping/scripts/validate_register.py`,
