@@ -32,8 +32,9 @@ LOCK FREE 15:31 session-b: nothing is being landed; real HEAD <new id>, status =
   while the newest lock line names another session is a second writer, whatever its file set.
 - **One writer per tree, through the lock.** Every other session builds in its own clone or export
   and delivers a chain with a READY line, so a file partition is never the only guard.
-- **Sub-agents never write in the tree.** A sub-agent delivers a patch or an export; only the main
-  session that holds the lock lands it.
+- **Sub-agents never write in the tree.** A sub-agent delivers a patch, an export, or commits on a
+  branch in a worktree no other writer uses (`orchestrate` § 1b); only the main session that holds
+  the lock lands it in the tree.
 - **Transfer the lock only after the old owner confirms that it is idle.** Waiting for that answer
   is the control, not asking for it: the LOCK TRANSFERRED line is written after the confirmation.
 - **If the old owner was stopped and cannot answer, only the operator moves the lock.** A stopped
@@ -110,3 +111,27 @@ uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/landing_gate.py" chec
   the stamp lands on the tree the final gates ran on.
 - **Keep a lessons slot that survives the stamp:** a file beside the queue, outside the stamped
   tree, so a lesson found after the stamp has a home until the next release lands it.
+
+## Peers, hand-offs and the rules you loaded
+
+- **A session keeps the `AGENTS.md` it loaded.** When HEAD or the branch moves under a session, or its
+  checkout lags `origin/main`, run `git diff <start commit> HEAD -- AGENTS.md` before the next gate
+  when HEAD or the branch moved, and `git diff HEAD origin/main -- AGENTS.md` before planning when the
+  checkout lags, and apply what it adds (a lagging checkout once carried a 499-line cap where the
+  trunk's was 500).
+- **Settle overlap by symbol, not only by file.** Send a peer the symbols each test or change reads,
+  private names above all, and ask which it plans to move or remove: a planned move is in no file
+  list, so no file-level overlap check sees it.
+- **At the start of a landing, message every live session that named the same branches in the last
+  hour,** say what you are about to do to them, and wait for the answer before the first write.
+- **In a message to a peer, state an ordering as "not before X", never "after X you may".** End any
+  message about pushes or pull requests by restating that each still needs the owner's own word. In
+  the owner's runbook, say what each of the owner's signals (a push, a merge, the word "pushed")
+  unblocks in other sessions.
+- **Before acting on a hand-off, list every note of its slug and follow the newest,** then check the
+  live sessions and the mtimes in the task's spec folders for a session already on the next step. A
+  digest failure on a hand-off is a cue to look for a newer note, not to repair the old one.
+- **Read a rebase's conflict from the index stages** (`git show :1:`, `:2:` and `:3:` of the file),
+  not from the markers, whose sides swap in a rebase; resolve ledger and one-line-note conflicts with
+  a helper that refuses every shape it was not built for, and check each auto-merged ledger hunk's
+  section with `git diff --cached`.

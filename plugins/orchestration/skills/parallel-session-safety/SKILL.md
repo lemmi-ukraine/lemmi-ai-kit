@@ -134,7 +134,7 @@ makes the run safe usually never assigned that file to anyone.
 will touch.** If contended: redirect to a session-local location (or keep the verdict in the
 session's report) and let the convergence session produce the canonical artifact.
 
-> The standing example was a review skill that wrote a fixed `Prompts_Review.md` to the repo
+> The standing example was a review skill that wrote its report under one fixed name to the repo
 > root by instruction, which put 14 records at root in a fortnight (12 later deleted). Writing
 > to a per-run `{date}-{slug}` path under `.ai/` fixed that instance. The class is not fixed —
 > check any new skill's default output path.
@@ -155,21 +155,21 @@ on the worker to infer the exception. A scope rule that does not name its own ex
 obligations too. If the project or the plan bars workers from them, the brief names one writer for each entry, and any
 other worker returns its drafts as not done, naming that writer (`orchestrate`, item 5).
 
-## 5. The Docker test suites are globally exclusive
+## 5. A Docker test stack that pins a name or a port is globally exclusive
 
-`docker-compose.test.yaml` pins `container_name: test-postgres-db` on the `db` service. A pinned
+A test stack whose compose file pins a `container_name` or a fixed host port is exclusive. A pinned
 name is global to the Docker daemon, so `-p <other-project>` does **not** isolate a second stack —
-the second run fails to start its DB. `db` is the only pinned service and that is sufficient to
-block everything: all six runner services declare `depends_on: db: condition: service_healthy`.
+the second run fails to start that service. One pinned service, such as the database, is sufficient
+to block everything when every runner declares `depends_on` it with `condition: service_healthy`.
 
 Consequences:
-- Two sessions running suites concurrently silently fight over one database.
-- A clean-worktree baseline comparison is impossible while any other stack is up, so
+- Two sessions running such suites concurrently silently fight over one database.
+- A clean-worktree baseline comparison is impossible while another copy of that stack is up, so
   "is this failure pre-existing?" cannot be answered the obvious way.
 
 **Coordinate before running the suites when more than one session is active.** If
 baseline-vs-change comparison becomes routine, note that dropping the `container_name` pin is
-necessary but **not sufficient** — `db` also binds host port `5434:5432`, which collides
+necessary but **not sufficient** — a fixed host port (`<host>:<container>`) also collides,
 independently of the project name. Both have to go for `-p` isolation to actually work.
 
 ## 6. A suite verdict over a contended tree is void
@@ -177,7 +177,7 @@ independently of the project name. Both have to go for `-p` isolation to actuall
 A suite run while other sessions edit the checkout samples a **torn state that no commit ever
 contained**, and the failure is unreproducible by the time you read it. A starved machine voids a verdict too: [suite verdicts](references/suite-verdicts.md).
 
-Observed shape: 30 failed / 36 errors, all `TypeError: ActionBuildContext.__init__() missing
+Observed shape: 30 failed / 36 errors, all `TypeError: <Class>.__init__() missing
 1 required positional argument` raised from *production* wiring. Nothing was broken — one
 file had gained a required field while its caller had not yet been saved. Minutes later both
 were consistent.
@@ -196,12 +196,12 @@ were consistent.
   `git status --porcelain --untracked-files=all -- <dir>`, and settle "is this file tracked?" with
   `git ls-files --error-unmatch <path>`.
 - Arrange an explicit "no one edits while this runs" hand-off for anything reported as a gate.
-  **Not a new worktree** — §11 forbids creating one, so the hand-off (or sequential dispatch) is the
-  available mechanism.
+  Isolate the writers as §11 says (the project's rule, and a declared disjoint file set each); in one
+  shared checkout the hand-off (or sequential dispatch) is the available mechanism.
 - **Never report a torn-tree failure as a regression in the branch under review.**
 - To prove a failure is inherited rather than yours, re-run the suite after the tree settles and
   compare against `git stash list` / `git diff HEAD --stat` snapshots taken either side; if it still
-  cannot be settled in this checkout, stop and report rather than creating a worktree.
+  cannot be settled in this checkout, stop and report; create a worktree only where §11 allows it.
 
 ## 7. Hand-off briefs are claims sheets
 
@@ -220,7 +220,7 @@ were another feature's in-flight work and the direct cause of a confusing 36-err
   places, and `.ai/handoffs/` is **gitignored** — so no code grep, `git log`, or tracked-file search
   will surface it, and the absence reads as "nobody is on this". A 2026-08-13 review shipped
   "nothing enforces the merge-order constraint" for two env vars while
-  `.ai/handoffs/2026-08-13-interview-parking-env-propagation.md` sat at `ready-for-review` owning
+  a hand-off of the same day in `.ai/handoffs/` sat at `ready-for-review` owning
   precisely that, and stated the cloud was already behaving correctly. Same defect class as the
   negative-existence rule in `AGENTS.md`, but a search surface that rule does not name:
   `ls .ai/handoffs/ | grep -i <topic>` costs one call and inverts the finding.
@@ -279,7 +279,7 @@ of the task that day), named so the return leg is a known location instead of a 
 | Section | Contains |
 |---|---|
 | `## Scope` | The one slice this hand-off covers, and what it explicitly does not |
-| `## Durable anchors` | Branch names, commit SHAs, spec/task paths — every fact that must outlive the file — and a `Digest:` line for each document the receiver must read and not change, which `lint handoffs --print-digest <path>` prints. `lint handoffs <file> --check-digests` recomputes them: exit 1 names a document that changed or a finding of the note's own lint, exit 2 one missing or unreadable, or a note with no `Digest:` line and no finding. On a changed document it also names the notes of the same `Task:` slug dated later, latest date first, then those of the note's own day. A file name orders days, not the notes of one day, so compare the `Written:` lines of notes that share a date, and read the newest before acting on this one. Run it on reading a note, at each milestone and before any branch, apply or commit step; a session that picks up a note records that note's own digest in its own note at its first write |
+| `## Durable anchors` | Branch names, commit SHAs, spec/task paths — every fact that must outlive the file — and a `Digest:` line for each document the receiver must read and not change, which `lint handoffs --print-digest <path>` prints. `lint handoffs <file> --check-digests` recomputes them: exit 1 names a document that changed or a finding of the note's own lint, exit 2 one missing or unreadable, or a note with no `Digest:` line and no finding. Every run on one named note, with `--check-digests` or without, also names the notes of the same `Task:` slug dated later, latest date first, then those of the note's own day, and changes no exit. A file name orders days, not the notes of one day, so compare the `Written:` lines of notes that share a date, and read the newest before acting on this one. Run it on reading a note, at each milestone and before any branch, apply or commit step; a session that picks up a note records that note's own digest in its own note at its first write, or right after it when that write is the successor stub the note names (CLAIM in `.ai/templates/handoff.md`) |
 | `## Preconditions` | Command + expected result pairs the receiver runs before starting |
 | `## Verification` | Command + expected result pairs that prove the work is done |
 | `## Status` | `in-progress` / `blocked` / `ready-for-review`, plus what is NOT done |
@@ -314,11 +314,10 @@ decision. Every durable fact must therefore exist in git and be *referenced* her
 here. Losing a hand-off must cost convenience, not work. `## Durable anchors` is what the lint
 checks for this. Never paste credentials or tokens into one.
 
-**Parallel peers must be isolated.** Before dispatching two sessions concurrently, give each a
-**declared disjoint file set** (§1 — necessary, not sufficient). **Not a new worktree:** §11 forbids
-creating one, so the file set is the only isolation mechanism available. Sharing writable paths
-reproduces §6 exactly: a suite verdict over a tree two sessions are editing is void. If isolation is
-not possible, dispatch sequentially.
+**Parallel peers must be isolated.** Before dispatching two sessions concurrently, isolate them as
+§11 says, and give each a **declared disjoint file set**, worktree or not (§1 — necessary, not
+sufficient). Sharing writable paths reproduces §6 exactly: a suite verdict over a tree two sessions
+are editing is void. If isolation is not possible, dispatch sequentially.
 
 **Returned work is verified, never merged on a claim.** The picker-up runs the hand-off's own
 `## Verification` commands. A delegate session is a model, and delegated completion claims have
@@ -380,19 +379,18 @@ everything in §6 (torn-tree verdicts) applies.
 Command mapping, retained verification rules, and the manual fallback:
 `.ai/git-stacked-pr-workflow.md`.
 
-## 11. Do NOT create new worktrees — and treat the existing ones as hazards
+## 11. Isolating parallel writers is the project's rule — and existing worktrees are hazards
 
-**Standing user rule (2026-08-07): never create a new linked git worktree in this checkout — not
-for branch isolation, not for peer-session or delegation isolation, not to escape a blocked
-checkout.** The 2026-08 window ran 4+ worktrees at once and the operator's verdict was that the
-mechanism is too complex to coordinate. Isolate parallel work with what this skill already
-mandates: **disjoint file ownership (§1), pinned stack layers (§9/§10), or SEQUENTIAL dispatch
-when file sets overlap.** A checkout blocked by another session's dirty files is a
-**stop-and-report to the user**, not a license to isolate yourself. (This supersedes the
-2026-08-04 "worktree beats stash-checkout-pop" recommendation — the mechanics remain true; the
-policy forbids the move.)
+**A project writes its isolation rule in its `AGENTS.md`: one worktree per branch, or one checkout.
+Follow the one it wrote, with a declared disjoint file set each (§1).** With no rule written, isolate parallel
+work with what this skill already mandates: **disjoint file ownership (§1), pinned stack layers
+(§9/§10), or SEQUENTIAL dispatch when file sets overlap**, and **never create a worktree on your own
+initiative** — not for branch isolation, not for peer-session or delegation isolation, not to escape a
+blocked checkout. A checkout blocked by another session's dirty files is a **stop-and-report to the
+user**, not a license to isolate yourself.
 
-Why the rule exists — one window's worktree incidents, kept for anyone handling leftovers:
+Why that is the default — one window ran 4+ worktrees at once and they proved too complex to coordinate.
+Its incidents, kept for a project that chooses worktrees and for anyone handling leftovers:
 
 - A worktree was **removed under a live session** by a peer's `/lemmi-ai-kit-core:branch-switch` ~4h after its
   creator wrote "Don't remove the worktree until the branch merges" (the condition lived only in
@@ -423,8 +421,8 @@ files do not travel with branches — every worktree (and every second clone) ho
 copy. So finishing and uploading an untracked artifact from a secondary tree makes **production
 newer than the main tree**, and the standard "local is newest" instinct becomes exactly wrong: the
 next main-tree edit-and-upload silently reverts the deployed feature. Git offers zero protection,
-because nothing involved is tracked. `prompts/interview/persona/recruiter_hr.txt` was shipped this
-way and the main tree's copy carried a fraction of the markers.
+because nothing involved is tracked. One shipped prompt file went out this way, and the main tree's
+copy carried a fraction of the markers.
 
 Two obligations follow, and they apply to ANY second checkout, not only to worktrees: syncing the
 primary tree's mirror is part of the implementing session's definition of done (and any dispatch
@@ -485,7 +483,7 @@ it with the blob that lands (12a); re-derive anything else at write time (§7, �
 > **Exact commands are in [references/shared-index-protocol.md](references/shared-index-protocol.md):**
 > per-line contention (12a), held index (12b), work after staging (12c), "Everything up-to-date", amend, rebase and reset (12d),
 > multi-branch operation (12e), draft base (12f), content proof (12g), merge dry run (12h), held-file edit
-> (12i), file hand-back (12j), create collision (12k), naming a peer and what liveness proves (12l), writers side by side (12m), a commit checked after it is made and a layer on a base that is not HEAD (12n), an edit that vanished and a "nothing contains X" sweep (12o), merging a moved base into a branch while the checkout is dirty (12p). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md).
+> (12i), file hand-back (12j), create collision (12k), naming a peer and what liveness proves (12l), writers side by side (12m), a commit checked after it is made and a layer on a base that is not HEAD (12n), an edit that vanished and a "nothing contains X" sweep (12o), merging a moved base into a branch while the checkout is dirty (12p). Several sessions landing in one tree (a lock, a queue file, a gate before each commit): [references/landing-queue.md](references/landing-queue.md); its last section covers a session whose HEAD moved or whose checkout lags `origin/main`.
 
 ---
 

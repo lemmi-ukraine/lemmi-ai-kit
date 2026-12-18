@@ -461,6 +461,10 @@ again on 2026-12-02. Hosts change, so read the page again before you rely on a q
   loaded at launch." and "CLAUDE.md files can import additional files using `@path/to/import`
   syntax." So a session in the workspace folder, or in a service below it, gets the pointer to the
   team map through the parent's `CLAUDE.md` and its import, and reads the table on demand.
+  Measured once (2026-12-10), a session started inside a repository listed the parent `CLAUDE.md`
+  as loaded and both of its `@` imports as named but not loaded, while a session at the workspace
+  root followed them: put a rule meant for sessions inside the repositories inline in the parent
+  `CLAUDE.md`, and check it by asking a fresh session in a repository to quote it.
 - **Claude Code, same page:** "By default, Claude reads `AGENTS.md` only when you have no
   `CLAUDE.md` in your working directory or above it", and the files that count for that check are "a
   `CLAUDE.md`, `.claude/CLAUDE.md`, or `CLAUDE.local.md` in your working directory or any directory

@@ -29,7 +29,7 @@ support CLI is for, and what a version bump has to touch.
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
 | `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
 | `.vscode/` | editor settings and extension recommendations, shared rather than personal |
-| `.githooks/` | the optional, check-only `pre-commit` hook: a shell wrapper that runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report); a clone turns it on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
+| `.githooks/` | the two optional, check-only hooks, each a shell wrapper that runs a checker in `tests/`: `pre-commit` runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report), and `pre-push` runs `tests/check_pushed.py` (the added lines and messages of the pushed commits, read for text this public repository must never hold, with the hygiene tests' own patterns and a deny list that stays in the clone's git folder); a clone turns both on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
 
 Two things about that table are worth stating rather than leaving to be inferred.
 
@@ -47,6 +47,25 @@ profiles map one-to-one to their packs; unknown profiles fail validation.
 Adding a pack means registering its profile as well as its name, as described in
 [Authoring a pack](authoring-a-pack.md#2-register-it--nine-edits-new-pack-does-not-make).
 
+**A measurement record holds what it names,** in `docs/research/` or in a spec's `research/` folder.
+Before a measurement closes, copy every
+script and input its record names into the record's own folder and check the list against the
+folder by command: one re-measure's folder kept 2 of the 19 files its record listed. When a re-run
+supersedes a recorded run, append its summary to the durable evidence file in the step that runs
+it, before any document cites its commit, and check each figure a shipped document cites against
+that file, never against a hand-off's restatement or a scratchpad log.
+
+**Diagrams.** GitHub draws a README's Mermaid diagram at the page width and lays its zoom buttons
+over the corners: keep a row to about three boxes, leave the bottom-right corner empty, and look at
+it on GitHub before calling it done, since a mermaid.ink render proves the syntax, not the fit. A
+link from a node inside a subgraph to a node outside it makes the subgraph ignore its direction, so
+in a diagram laid out in subgraph rows declare every node an edge of the row reaches inside that
+subgraph and link rows only subgraph to subgraph. Outlines of a skill's flow drawn from its
+headings miss prose-level stops: have a reader who did not draw the flow run a reverse tick of the
+skill against it (SKILL.md and its references read whole and searched for stops, waits, the person's
+own actions, Decision lines, written files and hand-offs, each ticked against a box of the outline),
+with a planted omission as the control, and keep the search terms with the result.
+
 ## The support CLI
 
 The Python package is **not an installer**. It is the deterministic helper the
@@ -58,6 +77,11 @@ folder, a checkout gets the editable install `uv sync --dev` makes, which every 
 runs on, and `uv build` refuses to make a wheel, on purpose, because a wheel would hold
 none of the skills (they live in the packs, outside the Python package).
 
+To show what an older kit does, run that commit's package from an export rather than installing
+an older plugin build: `git archive <commit> plugins/core/src` into a scratch folder, then
+`python -B -m lemmi_ai_kit ...` with that folder first on `PYTHONPATH`, and record the imported
+package's `__file__` beside the output, which shows which kit ran.
+
 ```sh
 uv run python -B -m lemmi_ai_kit list
 uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
@@ -67,13 +91,13 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 |---|---|
 | `scaffold` | place the project-owned files — `AGENTS.md`, `CLAUDE.md`, `.ai/` — into a project |
 | `list` | print the skill catalog from the manifest |
-| `lint` | validate a project's `.ai/` pipeline data files; its `instructions` target measures the instruction file Codex loads for a session at the project root, its `AGENTS.override.md` (else `AGENTS.md`), against the byte budget, `project_doc_max_bytes` from `.codex/config.toml` when present, else 32,768, and prints the bytes, the budget and its source, the line where the budget ends and every `#` heading from that line on; the global file in `$CODEX_HOME` (else `~/.codex`), which Codex loads whole outside that budget, gets a bytes line of its own: report-only, a NOTE when over, exit 2 for the root's instruction file or a config it cannot read (a global file it cannot read is a note; a budget of 0 is reported as 0) |
+| `lint` | validate a project's `.ai/` pipeline data files; its `instructions` target measures the instruction file Codex loads for a session at the project root, its `AGENTS.override.md` (else `AGENTS.md`), against the byte budget, `project_doc_max_bytes` from `.codex/config.toml` when present, else 32,768, and prints the bytes, the budget and its source, the line where the budget ends and every `#` heading from that line on; the global file in `$CODEX_HOME` (else `~/.codex`), which Codex loads whole outside that budget, gets a bytes line of its own: report-only, a NOTE when over, exit 2 for the root's instruction file or a config it cannot read (a global file it cannot read is a note; a budget of 0 is reported as 0); its `body` target, `lint body FILE`, reads a pull request's text before it is posted (never part of `lint all`): a literal backslash-n outside code (a fence, an indented block or an inline code span), a line of the clone's body deny list `info/pr-body-deny-list` in its git folder, a role or relationship word beside a feedback verb and, with `--no-attribution`, an attribution line; it names the line and the class and never quotes the text, is report-only (exit 0), exits 1 on a finding with `--strict`, and exits 2 when the file cannot be read, when the list or git cannot be read unless `--strict` and a finding make it 1 (`names: NOT CHECKED` either way), or, with `--strict` and no finding, when there is no list (`names: NOT CHECKED`); its `blocks` target, never part of `lint all`, checks that the kit's marked blocks in `AGENTS.md` and `CLAUDE.md` are whole before `kit-setup refresh` replaces one: each begin marker with its end, each id once, no block inside another, each marker alone on its line; it names the file and the line and never quotes the text, writes nothing, is report-only (exit 0 with findings), exits 2 for a file that is there and cannot be read, and its last line is `BLOCKS OK`, `BLOCKS BROKEN` or `BLOCKS NOT CHECKED` with the counts, or an `error:` line with exit 2 when neither file exists or a FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`, `--strict` or `--no-attribution` is given; it ignores a `--since` date (one that is no `YYYY-MM-DD` date is that `error:` line) and `--resolve-anchors` |
 | `learnings-file` | print the learnings store file a session writes its lessons to: with `--task SLUG`, `.ai/learnings/<slug>.md` when it is absent or holds no change a commit does not hold, else the first free part file `<slug>--2.md` to `<slug>--9.md`; with `--topic TOPIC`, for a session with no task, the same for `<YYYY-MM-DD>-<topic>`. Takes `--project DIR`, found from the working directory when left out. Its only write is the one file it prints, created empty and exclusively when it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent; exit 0 printed, 1 when the part files 2 to 9 are all taken (nothing written), 2 a usage error or a folder it cannot read or create |
 | `audit-skills` | audit a project's `.claude/skills/` (in a checkout of this kit, its bundled skills when that folder is absent) against the review checklist; under `--fail-on`, exit 2 when no skill folder was found, unless a finding at the threshold has already made it exit 1 |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
 | `cite-check` | resolve one document's line citations (`path:line`, `<commit>:path:line`, `wt:path:line`, a pinned GitHub URL) against the files they name, and check that each pinned commit is held by a ref that is no backup; it proves a citation resolves, never that the lines support the claim. Takes the document `FILE` and, all optional, `--project DIR` (found from the working directory when left out), `--at REV`, `--clone OWNER/REPO=DIR` (repeatable) and `--tasks OUT`, the only write: one reading task per claim that cites something, into a new file in an existing folder; exit 0 every citation it reads resolves and at least one was read, 1 findings, 2 could not measure |
-| `usage` | count the kit's own use: `append` records the sessions of an extractor aggregate in the usage ledger (`--aggregate FILE --project DIR --slug SLUG --event` `handoff` or `close`; counts per task, written at every hand-off and close), `lessons` records each learnings entry's task and entity ids (`--project DIR`), `sweep` records the sessions no hand-off or close recorded over a window (`--project DIR --since D --until D`: it runs the extractor on the project and on each repository directly inside it, its output under `.ai/tmp/usage-sweep/`, which a seeded project ignores), `table` prints the window's usage table (`--project DIR --since D --until D`, writes nothing), and `check` is a team's gate on a change to its shared records (`--project DIR --base REF`: it reads git alone and writes nothing). The ledger is `.ai/usage/ledger.jsonl`, append-only, never tracked (the repository's `.gitignore` names it; a git project records nothing until it ignores that path), and holds counts, dates, event kinds, kit ids, entity and tool names, task slugs, session ids, lesson keys and version strings only: no message text, no path, and no command argument but the one word a `lint` run names as its target. When a team opts in (`share = true` in its team repository's `.ai/kit-usage.toml`), `append`, `lessons` and `sweep` end by sharing: each writes one new file of the records the team repository lacks under that repository's `.ai/team-usage/`, and `table` reads those files too; see [Sharing usage with a team](sharing-usage-with-a-team.md). Every path is absolute. `check` exits 0 with no finding, 1 with a finding, and 2 when it could not measure or for a usage error; the other four exit 0 for every outcome of their own run (they run inside another step) and 2 for a usage error |
+| `usage` | count the kit's own use: `append` records the sessions of an extractor aggregate in the usage ledger (`--aggregate FILE --project DIR --slug SLUG --event` `handoff` or `close`; counts per task, written at every hand-off and close), `lessons` records each learnings entry's task and entity ids (`--project DIR`), `sweep` records the sessions no hand-off or close recorded over a window (`--project DIR --since D --until D`: it runs the extractor on the project and on each repository directly inside it, its output under `.ai/tmp/usage-sweep/`, which a seeded project ignores), `table` prints the window's usage table (`--project DIR --since D --until D`, writes nothing), and `check` is a team's gate on a change to its shared records (`--project DIR --base REF`: it reads git alone and writes nothing). The ledger is `.ai/usage/ledger.jsonl`, append-only, never tracked (git ignores it through the kit-managed `.ai/usage/.gitignore` where the scaffold placed that file, which a scaffold from an earlier kit release did not place, and elsewhere through a `.ai/usage/` line in the `.gitignore`; a git project records nothing until it ignores that path), and holds counts, dates, event kinds, kit ids, entity and tool names, task slugs, session ids, lesson keys and version strings only: no message text, no path, and no command argument but the one word a `lint` run names as its target. When a team opts in (`share = true` in its team repository's `.ai/kit-usage.toml`), `append`, `lessons` and `sweep` end by sharing: each writes one new file of the records the team repository lacks under that repository's `.ai/team-usage/`, and `table` reads those files too; see [Sharing usage with a team](sharing-usage-with-a-team.md). Every path is absolute. `check` exits 0 with no finding, 1 with a finding, and 2 when it could not measure or for a usage error; the other four exit 0 for every outcome of their own run (they run inside another step) and 2 for a usage error |
 | `brief-check` | the multi-service brief lint: one brief's `## Service` section against the team map. Takes the brief file and `--workspace DIR`, and one of `--baseline` (judge the run by the accepted-findings file in the tracked location: a finding it accepts prints as `pre-existing:`) and `--write-baseline` (write this brief's findings into that file, a person's command); exit 0 clean, 1 findings (with `--baseline`, a finding the file does not accept), 2 could not measure or no verdict, or the file cannot be read; with `--write-baseline`, 0 written |
 | `spec-check` | the multi-service drift check: the team map against the workspace's repositories and, with `--spec DIR`, a spec's declared ids against each other; without `--spec`, also each service's freshness since the last `service-index` with `--write`, a `changed-since-read` finding for each service that reads `changed since read`, and a service whose row names no service repository directly inside the workspace left out of the freshness unless the table is in `AGENTS.md` or the map file has no provenance block or one the kit cannot read; its `row-without-folder` finding reports it in every case. Takes `--workspace DIR` (required), `--spec DIR`, `--flows FILE` (repeatable, needs `--spec`), and one of `--baseline` and `--write-baseline`, as `brief-check` takes them, for the files the run reads; exit 0 clean, 1 findings (with `--baseline`, a finding the file does not accept), 2 could not measure or no verdict, or the file cannot be read, or every finding of a run over an empty input is accepted, or, without `--spec`, no finding is left and a service's freshness could not be measured (a reason that lasts, the table kept in `AGENTS.md` or a service with no source file, keeps the run from exit 0 until it ends); with `--write-baseline`, 0 written, and 2 with nothing written when a service's freshness could not be measured |
 | `service-index` | propose a workspace's team map and overview from what each service repository declares, for kit-setup's workspace mode. Takes `--workspace DIR` (required), `--tracked-location DIR` (required until the team map records it), `--write`, the only write: the team map, the overview and the provenance block, which records the kit's values and each service's source files (a `tsconfig.json` only beside a `package.json`) with a digest of each file whose content can change a value (for a `package.json` and the root `AGENTS.md` and `README.md`, of the parts the kit reads), into the tracked location's `.ai/team-map.md` and a pointer to that file into its `AGENTS.md`, and `--in-agents-md`, which keeps or returns to the old layout, both blocks in `AGENTS.md` and no provenance block; exit 0 every declared source read, 2 could not measure or refused, a provenance block it cannot parse included (a run with `--in-agents-md` does not parse the block, but stops with exit 2 at one whose marker is broken, as at text the team wrote) |
@@ -126,10 +150,15 @@ makes re-running it safe.
 | Flag | Effect |
 |---|---|
 | *(none)* | writes what is missing and keeps every seed file that already exists |
-| `--dry-run` | reports what would change and writes nothing |
-| `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
+| `--dry-run` | reports what would change, naming each file under what would happen to it, and writes nothing |
+| `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
 | `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template, a non-empty `.ai/` log or a filled register |
-| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force` or `--reseed` it is refused with exit 2 |
+| `--diff` | with `--force` or `--reseed` only (else exit 2): after the report, prints a unified diff of each file the run overwrites, or with `--dry-run` would overwrite, as UTF-8 and never cut; line endings, a byte-order mark and the last newline are not compared |
+| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force`, `--reseed` or `--diff` it is refused with exit 2 |
+
+In no mode does the scaffold write through a link or to a path that resolves outside the
+project: such a file is left alone and listed, with its reason, in the report's last block,
+`skipped N file(s) the scaffold would have written through a link or outside the project`.
 
 `--reseed` is the blunt one and it is **not** an upgrade path.
 [Migrating to 0.2.0](migrating-to-0.2.0.md) has what to do instead for the
@@ -168,18 +197,183 @@ the marked tests together before the text is approved or committed. A run of jus
 files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes
 on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds and the full
 suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
-took 10 seconds. The full run confirms rather than discovers:
+took 10 seconds. The full run confirms rather than discovers. Point `--basetemp` at a folder of
+your own outside every repository, with its path written out and short (a long one breaks the
+Windows path limit), and clear it in the same command as a green run; a red run keeps it to be read,
+and pytest empties it when the next run starts. A run beside another takes its own folder, and no
+`rm -rf` is given a shell variable (the `orchestrate` skill's `references/scratch-cleanup.md`,
+sections 3 and 5). Write the real path of your own scratch folder for `<scratch>`:
 
 ```sh
-T=$(mktemp -d)
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" -m whole_surface
-rm -rf "$T"
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp <scratch>/pt-marked -m whole_surface && rm -rf <scratch>/pt-marked
 ```
 
 Checks that ran none of them (per-edit scripts, or a test run picked by path) let a
 failing text through at least four times between 2026-11-28 and 2026-12-02, and each time
 a full run or a cold read's run found it, so the first full run on the integrated tree
 stays (see "The CI gates" in [AGENTS.md](../AGENTS.md)).
+
+What some of them read, and how each has failed a change:
+
+- After a README edit, run the marked tests together with `tests/test_readme_counts.py` and
+  `tests/test_handoff_template.py`, which name the README without scanning the whole tree, then the
+  full suite, which stays the authority. Keep a number out of the four words before "skills" in a
+  diagram label.
+- `tests/test_doc_references.py` reads every inline code span in the README and `docs/faq.md` whose
+  whole text is lowercase words joined by hyphens as a skill name, so a support-CLI subcommand
+  written alone fails it: write it with an argument or a flag inside the backticks, or in prose.
+- `tests/test_printed_commands.py` parses an inline span that opens with a kit subcommand. Check each
+  such span against it before the text is approved, the spans a Documentation Impact row plans to
+  write included: "no test pins this sentence" does not mean no test reads it.
+- `tests/test_assignment_led_commands.py` fails on a code span or block in a shipped Markdown file
+  that opens with a `NAME=value` assignment before a command: write the assignment as a bare `X=1`
+  beside the command.
+- `tests/test_markdown_structure.py` builds its surfaces from `git ls-files`, so a new untracked
+  reference passes it blind: run it again after the commit, in a fresh clone with its own
+  `uv sync --dev`, and check its surface counts the new file.
+- A builder in a `git archive` export cannot run the marked tests that read git: run them in
+  throwaway git snapshots of the old and the new tree, compare the failure sets, and report what
+  could not be judged there to the first integrated-tree run.
+
+## Writing tests here
+
+Traps met in this repository's own suite; each cost a red run or a false green.
+
+- pytest builds a higher-scoped fixture first, even before an autouse fixture of a lower scope. A
+  fixture that redirects shared state (an environment variable, a folder) must lower the scope of
+  every fixture that already touches that state, or have it ask for the redirecting fixture by name;
+  show the fix with a count of what is left in the real location, on the base and with the fix. The
+  context manager is `pytest.MonkeyPatch.context()`, not `pytest.MonkeyPatch()`.
+- A new scan that reuses another scan's file list inherits its exclusions: read the enumerator's
+  docstring and exclusion list against the new check's claim, plant the known positive in an
+  excluded tree too, and state the surface as a number the test asserts. A set taken from a
+  hand-kept list is checked against an instrument of another origin, never against the list.
+- Before widening a scan, measure every file it will read and derive both counts; exempt a file by
+  name with a reason and a test that it still holds what it was exempted for, since a whole-file
+  exemption hides every later hit in it, and put an open threshold to the person at the gate.
+- Write a test stand-in as `(first, *args, **kwargs)`, so it pins the behaviour it fakes and not the
+  signature; when a brief freezes tests, name the stand-ins a new parameter will force open.
+- A test that expects a could-not-measure exit names its stop line (its file or its words): a
+  catch-all crash handler's `error: could not measure: unexpected` line otherwise passes it.
+- Before the first run, scan a large test file for top-level names bound more than once (functions,
+  classes, assignments): a new module-level name silently replaces an earlier one, and 42 unrelated
+  cases failed only at run time.
+- Before adding a note or finding to a lint, list every test file that runs it and grep them for
+  whole-list assertions (`== []`, an exact message list) and for text the new rule matches: a
+  report-only note never changes the exit code, yet turns those tests red.
+- `pytest -rs` replaces the default `-rfE` (or the `-r` option a pytest configuration sets), so the
+  short summary lists no FAILED line: write `-rfEs`, and read a "0 failures" taken from a log only
+  after its summary line agrees.
+- When a comment or docstring says what an earlier check guarantees, read that check's exemptions
+  and early returns, and plant the input that slips through.
+- On macOS and Linux a file name over 255 bytes plants a real path error with no monkeypatch; give a
+  test that rests on one system's errno a `skipif` marker naming the system.
+- A skill's test file is one id of `tests/test_skill_script_tests.py`, which runs each such file in
+  a process of its own, so tests added to it move the suite's pass count by 0: reconcile a count
+  against the wrapper's ids, or run the skill's test file on its own.
+- A guard or builder of your own skips an ignored folder only for a path the pristine tree lacks (a
+  name-based skip hid a tracked fixture under `node_modules`), and a new builder or checker runs over
+  every input it will meet, not only the first wave's, before the first dispatch.
+- Calibrate a timing threshold in the process that applies it (pytest, with the suite's heap), and
+  name the harness beside every figure: linear readers read wider under pytest than standalone.
+- To fire a check at a known positive inside real tests, plant through a throwaway pytest plugin
+  (`-p`) that registers a changed module copy, never by editing a tracked file.
+- A test that commits and then clones a local path passes `--no-local`, or clones a `file://` URI
+  with `--depth 1`: a local clone hard-links the objects, and one such test raced git's
+  housekeeping.
+- `tests/test_spec_check.py`'s plan-id scan reads shipped sources and skill scripts, never `tests/`:
+  scan a new test file's added lines for plan ids yourself, with a planted id the scan must catch.
+  Its `EXEMPT_SKILL_SCRIPTS` binds whoever next edits an exempt script: read it before planning such
+  an edit, and plan the rewrite of that script's plan ids and the removal of its entry in the same
+  change.
+- Set `GIT_OPTIONAL_LOCKS=0` only around commands that must not write a shared checkout, never for a
+  test run: a control in `tests/test_close_state.py` needs git to rewrite the index. Run pytest with
+  `env -u GIT_OPTIONAL_LOCKS`.
+
+## Mutants and planted controls
+
+A red run on the old code shows that a test can fail, not that it fails for its case's reason.
+These are the ways a mutation run or a planted control here read as proof while proving nothing.
+
+- Fire a case's tests at one mutant per reason, and list each acceptance criterion's decision points
+  (each condition, sort key, counted surface) with a one-line mutant for each, beside a control
+  mutant that must be killed and an anchor that must match once. An anchor that misses is reported
+  NOT APPLIED, never counted as killed. A fixture that holds one of a thing (one document, one
+  same-day sibling) pins nothing about two: vary each count a decision point reads. Derive each new
+  case's verdict on the base from the base's code path, and pin every case that passes there with a
+  mutant that fails it: 8 of 25 new cases in one build passed on the old tree.
+- Run a mutation pass over the lines a fix round adds, not only over the first patch: mutate every
+  slice or range offset, and plant the adjacent case with no separator between the parts.
+- `-x` names only the first failing test, usually an older one: for each mutant a new test must kill,
+  run the new test ids alone and record which fail.
+- A mutation script requires the old text to occur exactly as often as intended (once per site) and
+  compares any sibling that holds the same line with its pristine copy after each run.
+- A mutation harness asserts, in the process that runs the tests, that the module under change came
+  from the copy it edits: an editable install imports the work tree unless the copy comes first on
+  `sys.path`, and a copy with the original's `.venv` linked in tests the original. Run a no-op
+  control mutant first; a control that fails means the instrument is wrong.
+- uv keeps the installed editable build while `pyproject.toml` and the lock are unchanged, so a
+  mutant of the build hook looks harmless: sync a fresh copy or pass `--reinstall-package`.
+- For each argument a function passes on unchanged (a path, a scan, a derived list), write a fixture
+  on which its two possible variants print differently. For a rule with two keys or two orders, and
+  for each plausible wrong rule, fix the field it reads so it gives a result no other rule gives.
+  The first wrong rule to name is today's code extended to the new input. When a builder's test
+  replaces an approved case's plant, treat the replaced reason as uncovered.
+- Run each mutant against the base's own tests first, and write its predicate over the exact set it
+  loosens: a mutant that turns an existing test red changes more than its target.
+- Record each mutant's failed node ids and diff their union against the new ids, so a case that no
+  mutant fires is named.
+- When an expected exit code equals today's exit for a different reason, the case asserts the
+  message, and today's message goes among its must-nots.
+- A timing test that also checks results asserts the elapsed time first, and its planted slow
+  version must fail on the time assertion.
+- Where one refusal can be raised in two places, run the mutant that widens the later catch with
+  every lower-level case deselected; a survivor needs a case at the level that reaches it.
+- Fire each planted file at the base's command while the case is written, and take a "before" text
+  from a run of the base tree, never from reading the code: code that runs earlier can refuse the
+  plant, and a coordinator once accepted a change on a guessed "before".
+- A mutant counts as caught only when its guard's case fails with that guard's message and the clean
+  case still passes: a mutant copied out of its script's folder failed every case at a relative path.
+- When a commit rewords a printed line, search every instrument that reads printed output for the old
+  wording in the same step, and keep firing controls that expect a named reason, not just a count.
+- Fire a compliance counter at a hand-labelled sample of real records in both directions, write each
+  count's scan surface beside it, and have an independent reader re-derive the figures.
+- Show a test that reads git red on a `git clone --no-local` of the base: in an export the run fails
+  for lack of git, which looks like the red it wants.
+- When code guards against one platform's failure, find an input whose output differs between the
+  guarded and the unguarded code on the machine where the suite runs and on CI.
+- `patch -p1` in an export that already holds the patch reverses it and exits 0: give each reader its
+  own export with the patch applied, check `patch -R --dry-run` passes, or brief `--forward`.
+
+## Load and disk
+
+- Never run a test file beside a gate's pytest, whose own run is the load (a 120 s subprocess timeout
+  fired, and the gate took 1,398 s against 918 s quiet); read a timeout-only failure as load, re-run
+  that case alone, and owe a clean rerun of the gate.
+- Before calling a long background run hung, compare its elapsed time with its CPU time and look at
+  the machine's top CPU consumers; take the run's own printed duration as its cost, never the
+  difference of two `date` readings across a wait. Estimate gate time from a run under the current
+  load: the full suite took 59 minutes with four other sessions busy.
+- Start any run that may outlast the Bash tool's foreground limit with `run_in_background` from the
+  start: a run the tool moved there after the limit ran about 25 times slower.
+- On the Mac the suite split by file into 8 parts, each with its own `--basetemp`, ran in about a
+  minute; compare the summed outcomes with `--collect-only`'s total, because a part handed a node id
+  runs the whole file and over-counts without failing.
+- Keep every `--basetemp` and scratch work folder outside every git repository, the workspace's
+  included: tests that assume no repository above their folder fail inside one (25 and 29 failures
+  recorded), ruff reads no file there and passes, and `git ls-files` answers for the parent. Check
+  that `git -C <folder> rev-parse --is-inside-work-tree` fails before the run. In a folder that has
+  to sit inside one, run ruff and anything that uses `git ls-files` only in a `git init` copy with
+  its files added, or on files named by path, and watch a defect planted there fail first.
+  `GIT_CEILING_DIRECTORIES` set to the folder's parent stops git's upward search (set to the
+  folder itself it does not for a command run in that folder) and changes nothing for ruff.
+- When a run or a gate fails with an error that names no test ("lost sys.stderr") or with setup
+  errors that name a folder pytest cannot create, run `df -h` before looking for a test defect, and after a full-disk window re-check what was written in it
+  (`git fsck`, `git bundle verify`, `cmp` against the originals).
+- Make the removal of scratch folders a checkable close step and size them on disk: 477 folders took
+  about 32 GB in seven days. A script that builds a repository copy per case removes it once the
+  case's verdict is written; a stand-in bare remote can name the source clone's objects in
+  `objects/info/alternates` instead of holding a copy of the history.
 
 ## Checking a skill script a gate leaves out
 
@@ -205,6 +399,195 @@ three flow-mapping scripts, the same 32 before a linting round and after it.
 To take a script off a list, fix it until its gate passes it given by path (the temporary
 config for basedpyright), then delete its entry in the same change: the test fails while
 an entry outlives its debt.
+
+## The Mac agent shell
+
+On the maintainer's Mac the agent's shell is zsh with Claude Code's shell snapshot, and `bash -c` or a
+`#!/bin/bash` script is macOS's bash 3.2. Each trap below gave a wrong, empty or half-run result at
+least once, most often a zero that read as a clean result.
+
+- zsh does not split an unquoted variable: `$FILES` holding several paths is one argument, so a
+  search or a `git add` over it reads one path that does not exist. Use an array (`"${paths[@]}"`),
+  `xargs`, or write the paths into the script, and run a search on a string known to be present
+  before reading its zero.
+- zsh applies modifiers after a colon: `"$T:tests/x.py"` reads `$T` with the `:t` modifier. Write
+  `"${T}:tests/x.py"`; a size of 0 from such a loop is a failed probe.
+- An exit code read through a pipe in zsh printed blank or the last command's code. Read it from the
+  command alone (`cmd > out.txt 2>&1; rc=$?`), never through a pipe or `PIPESTATUS`, or run the
+  sequence in `bash -c`, and fire the read at a script that exits non-zero first. A blank where an
+  exit code belongs is a failed measurement, not a pass.
+- Never read `$?` after another `$(...)` in the same line: in zsh, bash and sh the substitution runs
+  first and resets it, so `echo "$(basename $d) exit=$?"` printed 0 for a command that exited 128.
+- Quote a glob passed as an argument (`--include='*.md'`): zsh expands an unmatched glob itself and
+  stops with "no matches found" before the command runs, and `rm -rf dir/*` on an empty folder
+  stopped a `&&` chain the same way.
+- bash 3.2 has no `mapfile` or `declare -A`, and a script that uses them still exits 0: one printed
+  counts over 0 refs.
+- `grep` in the agent's zsh is a ugrep wrapper that skips git-ignored paths in a recursive search
+  and misses non-ASCII with a POSIX class. For a sweep whose zero is a finding, use `git grep` (with
+  `--untracked --no-exclude-standard`) or `command grep -r`, and plant a positive inside an ignored
+  path first; count non-ASCII lines with `LC_ALL=C command grep -c $'[\x80-\xff]' <file>`.
+- `find` in zsh is a function that runs bfs; under bash it is BSD find, which has no `-printf` and
+  refuses an ISO `-newermt` value. Take base names with `sed 's#.*/##'` or `git ls-files`, give BSD
+  find `YYYY-MM-DD HH:MM:SS` under `TZ=UTC`, and never send a probe's stderr to `/dev/null`: the
+  error is the only sign that a 0 came from a failed `find`.
+- `git grep -E` with `\b` matches nothing (Apple Git's `-E` is POSIX): use `-F` for a name, `-P`
+  for `\b`, or `[[:<:]]` and `[[:>:]]` with `-E`, and fire the search at a known caller first.
+- bash 3.2 cannot parse a `case` with bare patterns inside `$( )`, and the script runs up to that
+  line before it dies: put the `case` in a function or give each pattern a leading `(`, and run
+  `/bin/bash -n` on every script before handing it over. It also loads no functions from
+  `source <(...)`, so two empty outputs compare equal: load functions from a file.
+- `mktemp -d` without a template ignores TMPDIR. Pass a template under `${TMPDIR:-/tmp}`, remove the
+  folder in an EXIT trap, and check the result is non-empty and the folder exists before `cd`,
+  chained with `&&`: a `cd` with an empty argument goes to the home folder, where one session's test
+  repository landed. A rehearsal that steers a script's temporary folder through TMPDIR also checks
+  that it left nothing in `getconf DARWIN_USER_TEMP_DIR`, where macOS mktemp writes first: two
+  rehearsals left 45 and 122 clones there.
+- macOS `patch` applies a hunk at an offset or with fuzz without saying so: check with
+  `patch -p1 -F0 --verbose` and read the output, or use `git apply --check` in a clone; look for
+  `.orig` and `.rej` files before committing.
+- `rsync -a` from a fresh `cp -R` copy resets the modification time of unchanged files too, and
+  reviewers cite mtimes as evidence: copy with `cp -pR` or `rsync -a --no-times`.
+- python.org's Python has no certificate store: https from `urllib` fails with
+  CERTIFICATE_VERIFY_FAILED while `curl` works. Fire a link check at one known-good URL first and
+  set `SSL_CERT_FILE=/etc/ssl/cert.pem`, which holds under `python -I`.
+- The Write and Edit tools turn a backslash-u escape (a backslash, `u` and four hex digits) in the
+  text they are given into the character itself. Build such a text from a script or with `chr()`,
+  and count the file's non-ASCII lines after writing.
+
+## Windows notes
+
+Recorded on the maintainer's Windows PC before 2026-12-09; re-check them on a new Python or Git for
+Windows. The suite still carries Windows branches.
+
+- `python -I` ignores the environment variable that sets Python's I/O encoding, so the cp1252
+  console crash it is set to prevent still happens and reads like a "blocked" verdict: call `sys.stdout.reconfigure(encoding="utf-8")` at the
+  script's top, or write results to a UTF-8 file.
+- Git Bash rewrites `git show <rev>:<path>` into a Windows path list, and `MSYS_NO_PATHCONV=1`
+  exported for a whole call breaks `/c/...` paths (15 tests failed in one suite run): scope it to
+  the one git command, write path arguments in drive form, and pass paths to Windows programs
+  through `cygpath -w`.
+- A scratch clone's venv under Temp can lose its `python.exe` mid-task (most likely Storage Sense: a
+  uv venv's interpreter keeps the base's old date): touch `.venv/Scripts/python.exe` and
+  `pythonw.exe` after each `uv sync` (none was lost in the next eight clones), check that
+  `python.exe` exists and is not empty before and after every long run, checking before any later
+  touch, which would create an empty file in place of a deleted one, and read an exit 127 or a
+  trampoline error as a broken venv, never as a result.
+- `Path.write_text` and `git apply` outside a repository wrote CRLF: write bytes, put
+  `-c core.autocrlf=false` into the patch-check command itself, make a code tree with
+  `git archive <commit>` (it writes LF), and count CR bytes after a scripted edit. `git checkout --`
+  does not repair such a working copy; delete the file and check it out again.
+- `OSError [WinError 1455]` in a subprocess is the machine's commit limit, not the change: read
+  `(Get-CimInstance Win32_OperatingSystem).FreeVirtualMemory`, re-run the file once headroom is
+  back, and report the first run as could-not-run.
+- `grep -c $'\r'` miscounts carriage returns in both directions: count with
+  `tr -cd '\r' < FILE | wc -c`, and read a commit message's bytes from `git log -1 --format=%B`.
+- `Path` membership ignores case on Windows, so a case-sensitive rule tested by `Path` equality reads
+  `readme.md` as `README.md`: test a name as text (`path.name`), and where no available system shows
+  the failure, fire the test at a mutant whose lookup ignores case. The fold is pathlib's Windows
+  flavour (`PureWindowsPath`), not the file system's: on the Mac's case-insensitive volume `Path`
+  membership still compares case, so a Mac run is no Windows evidence, and a guard's "can fail only
+  on X" names the layer that folds (pathlib, the file system, git), measured. A `Path in set` beside
+  a text rule on the same name is the split to look for in other modules.
+- The suite's `_link_to` makes a broken junction for a file target without symlink privilege: a case
+  that links to a file uses `symlink_to(target)` and skips on `OSError`.
+- An ACL deny (`icacls <dir> /deny <user>:(RD)`), not `chmod(0)`, makes `os.listdir` raise
+  `PermissionError` and so fires a cannot-list guard on Windows.
+
+## The portability report
+
+CI's gates run on Linux with the Python that `.python-version` pins. The `portability` job in
+`.github/workflows/ci.yaml` runs the same suite on Windows and macOS with that Python, on every pull
+request and every push to `main`. A third cell runs it on Linux with the newest Python, `3.15`, a
+literal raised by hand: it changes only its Python from `checks`. That cell starts in the second row
+of the table below: the eight tests that failed on 3.15 count as its own failures, fixed by the
+change that added it, so after 10 counted runs in a row with no failure a pull request may make it a
+gate. The job carries `continue-on-error`, so nothing it finds fails a run, though GitHub can still
+show a red mark beside a cell. Each uv command in the job names the cell's Python with `--python`,
+never with `UV_PYTHON`: a bare `uv run` goes back to the pinned Python, and `UV_PYTHON` reaches the
+suite's own nested `uv run` calls. `tests/test_ci_workflow_policy.py` fails on either slip. It also
+fails when the flag moves from the job to a step, where the cell would show green while its suite
+fails, and when a cell changes both its system and its Python from `checks`, or neither: a cell that
+changes one of the two names its cause when it turns red.
+
+Read a run in two steps, with the run's id from `gh run list --workflow ci.yaml`:
+
+```bash
+gh run view <run id> --json conclusion,jobs -q '.conclusion, (.jobs[] | [.databaseId, .conclusion, .name] | @tsv)'
+gh run view --job <job id> --log | grep -aE 'Z (platform .* -- Python|FAILED |ERROR |SKIPPED |=+ .* in [0-9.]+s)'
+```
+
+The first prints the run's conclusion and one line per job. The second prints from a cell's log the
+`platform` line, which names the system and the Python the suite ran on, each test that failed,
+erred or was skipped, and pytest's last line, the verdict. A cell whose log lacks the `platform`
+line or the verdict was not measured, whatever mark GitHub shows beside it. The `Z` ends GitHub's
+time stamp: without it the pattern also catches a FAILED line of a suite that one of the tests runs
+inside itself, which reads as one more failure of the cell.
+
+To judge a cell over time, list its conclusion in each green run on `main`, oldest first, with the
+run's id and the job's:
+
+```bash
+gh run list --workflow ci.yaml --branch main --event push --status success --created ">=<date>" --limit 100 --json databaseId -q 'reverse | .[].databaseId' | while read -r id; do
+  gh run view "$id" --json databaseId,jobs -q '.databaseId as $r | .jobs[] | select(.name | startswith("Portability")) | [$r, .conclusion, .databaseId, .name] | @tsv' < /dev/null
+done
+```
+
+Read each line that is not `success` with the log command above before you count it. Until a cell
+that failed has been seen to carry another conclusion than `success` in this listing, read the
+`success` lines too.
+
+A run counts for a cell when it is a push to `main`, its `checks` job passed and the cell was
+measured. A test that fails in such a run is the cell's own failure, because the same commit passed
+in `checks`. Two kinds are named and left out: one that only the hosted image causes, and one that
+is gone in the next counted run with no change between them that touches it. Never run a cell again
+on a commit of `main`: a re-run, even of one job, makes the whole run a second attempt, and the run
+then no longer shows that the gates passed at the first. A pull request's run may be run again.
+Each cell is judged alone:
+
+| What the cell shows | What happens to it |
+|---|---|
+| No failure of its own in its first 10 counted runs, spread over at least 14 days | It never becomes a gate. The maintainer removes it, or keeps it as a report and writes why beside it |
+| A failure of its own in those runs | The failure is fixed in a change of its own. After 10 counted runs in a row with no failure, a pull request may make the cell a gate |
+| A failure of its own later, in a cell that was kept | The failure is fixed, and the cell stays a report |
+| Still failing 90 days after the job landed | The maintainer decides between the fix and the removal: nobody reads a report that is always red |
+
+A cell whose system or Python changes starts its count again. A cell that becomes a gate moves to a
+job without the flag, and `tests/test_ci_gates_documented.py` then asks both contributor documents
+to name its command.
+
+## Git refs and clones
+
+- Plan and measure against `origin/main` after `git fetch`, never local `main`, and name the base
+  commit: a local `main` 126 commits behind read a merged branch as unmerged.
+- `git clone` copies branches and tags, not `refs/remotes/*`: in a clone of a checkout, fetch
+  `refs/remotes/origin/main:refs/remotes/origin/main` or test `git cat-file -t <sha>` before checking
+  out an `origin/main` commit.
+- Cite line numbers at a commit some remote ref holds (`git branch -r --contains <sha>` is
+  non-empty); a local commit in a clone dies with the clone.
+- Count tracked files over `git ls-files -z` (or `-c core.quotepath=off`): the plain listing quotes
+  a path with a non-ASCII letter, and a suffix match then drops it. Fire the count at a planted
+  non-ASCII path first.
+- `git commit` takes the index, so a scripted edit made after `git cherry-pick -n` or
+  `git apply --index` is left out: end the edit with `git add -u`, set the branch ref last, keep the
+  old chain as a local branch, and compare the chains with `git range-diff` and a per-commit tree
+  comparison afterwards.
+- Classify a commit's changed paths against that commit's own tree (`git show <commit>:<path>`),
+  never today's, match a file kind by its exact base name, and pass `-M` when a move matters; when
+  two instruments count one population, compare their item lists, not only their totals.
+- A commit listing that follows refs cannot see work whose last ref was deleted; only the reflogs
+  name it. When a reflog walk is added beside the older walks, give each older guarantee a case the
+  new walk cannot reach, or its mutants survive as if equivalent. Ask of any "walk everything"
+  option which refs it reads that the task never made, and plant one: `git log --reflog` also reads
+  remote-tracking refs' reflogs, so a `git fetch` after the start counted another person's commit,
+  and `--exclude` does not reach `--reflog`; walk `git reflog show --since=@<start> HEAD` in each
+  live worktree. Name what both walks still miss.
+- Find a task's newest hand-off by its `Written:` line, never by name: a same-day `--part` note
+  sorts by its suffix, and name order picked the wrong note for 12 of 19 tasks.
+- Count hand-offs with the functions the lint reads them with (`checks.handoff_files`,
+  `_ledger_lines`, `read_digest_lines`) in a short script, never with `ls | grep` or `uniq`: a slug
+  containing `readme` and three CRLF notes made 2 of 6 shipped figures wrong. Exclude a README by its
+  exact name, and add the parts back to the whole before quoting a count.
 
 ## Running a skill's eval prompts
 
@@ -252,6 +635,11 @@ claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model c
   out of the score as indicators (the 2026-12-02 and 2026-12-07 runs).
 - **Naming cases.** `--case` is a glob on case names, but in 2.1.334 a `[...]` class matched no
   case, so name each case whole.
+- **Usage window.** Each run is a `claude -p` child on your own credential and draws on the
+  model's 5-hour limit: 30 of one suite's 42 runs ended ungraded. Check the window before the run,
+  not after a day of sub-agents on that model.
+- **Reasons.** The JSON's grader `explanation` holds only the votes: read a FAIL's reason from the
+  judged answer, and count a case's runs from its arms, not from `runsPerCase`.
 - **Before any score.** Add a case the skill must fail, and check that it fails first.
 
 [flow-mapping's first run](research/2026-12-02-flow-mapping-eval-first-run.md) has the result,
@@ -261,11 +649,19 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
 ## Versioning and releasing
 
 There is no publish pipeline. The marketplaces serve this repository directly, so
-**pushing to `main` is the release**, and CI gates code quality only.
+**pushing to `main` is the release**, and CI gates code quality only. A version tag names one
+commit of `main` afterwards: [the release standard](#release-standard) says what that commit must
+meet and who decides.
 
-A release-version bump touches `pyproject.toml` and both manifests of every pack:
+The kit has one release number, and it follows the release tag: RS-2 of
+[the release standard](#release-standard) holds `pyproject.toml` to the tag, so the number moves
+in the pull request that carries the release's `RELEASE` entry, and between two releases only the
+build stamp moves. A release-version bump touches these files, all in one commit:
 
-- `pyproject.toml` — `project.version`, the base release the others are checked against
+- `pyproject.toml` — `project.version`, the release the others are checked against
+- `uv.lock` — `version` in the kit's own package entry (`name = "lemmi-ai-kit"`), the one line of
+  the lock that changes; CI's `uv sync --dev --locked`, run before every gate, fails while it is
+  left behind
 - `plugins/<pack>/.claude-plugin/plugin.json`
 - `plugins/<pack>/.codex-plugin/plugin.json`
 
@@ -273,14 +669,32 @@ A release-version bump touches `pyproject.toml` and both manifests of every pack
 `new-pack` fills from `pyproject.toml`, so writing a real version into it would
 break the template rather than release it. The two marketplace catalogs carry no
 version at all. A pack whose payload changed since its version was last set must carry a new SemVer
-build suffix in both host manifests, such as `0.2.0+codex.20260914134112`, before the
+build suffix in both host manifests, in the form `<release>+codex.<UTC time, 14 digits>`, before the
 change reaches `main`: Claude Code keeps an installed copy while the version string matches
 the one it recorded, so `claude plugin update` reports it already at the latest version.
-One UTC stamp serves every pack bumped together, and the package release remains `0.2.0`.
+One UTC stamp serves every pack bumped together, and a restamp leaves the release part as it is.
 `publish-check` blocks a pack whose payload changed since the commit that set its version
 in either host manifest, and it reads that from git history: in a shallow clone it exits 2,
-which is why CI checks out the full history. Tests require the manifest's base release to match
-`pyproject.toml` and the two host manifests to match each other exactly.
+which is why CI checks out the full history. Tests require the manifest's release part to match
+`pyproject.toml`, the two host manifests to match each other exactly, and the release not to fall
+behind the newest release tag in the checked-out history (`tests/test_version_source.py`, which
+cannot measure in a shallow clone or one without tags). The support CLI takes its version from
+Core's Claude Code manifest, `plugins/core/.claude-plugin/plugin.json`, the one file with the
+number that every installed copy holds, and reports `0.0.0+unknown` when it cannot read it.
+
+**A dependency range names the oldest Core a pack works with, never the current number.** A
+release bump leaves the ranges of Orchestration and Skill Authoring alone: for an adopter whose
+Core is older, a raised range stops the pack loading until that adopter updates Core (Claude Code
+lists it as failed to load, with the range it needs). Raise
+one only in the change that makes the pack need what a newer Core brings, to the first release
+that has it. `tests/test_plugin.py` checks that Core's own version satisfies each range.
+
+**The way back from a bump.** Before the release is tagged, revert, newest first, later merges
+using the bump's code, then the bump's merge, and give every pack's two manifests the old release
+with a new stamp (`<old release>+codex.<the undo's time>`). Never put an old version string back: a copy
+installed at that string would not update, and `publish-check` blocks it once anything else in the
+pack has changed. Once the tag is public the number only goes forward: put a release right with the
+next one (see [the release standard](#release-standard)).
 
 The native plugin manager handles installation, enabling, disabling, and updates
 one pack at a time. Research and Python stand alone; Orchestration and Skill
@@ -329,6 +743,21 @@ wherever you run the command. In a clone without tags the command exits non-zero
 `git describe`'s error; without the `&&`, the empty tag would make `git log` read an empty range
 and exit 0, as if no skill had changed.
 
+- A pack's README is part of its payload: any change under `plugins/<pack>/`, docs included, needs
+  the pack's re-stamp in both host manifests, and `publish-check` before the first push.
+- `publish-check` leaves the host manifests out of the payload it compares, so after changing any
+  field of a pack's `plugin.json` other than `version` (a description, the keywords), set a new
+  build stamp in both host manifests yourself; its pass does not mean no stamp is needed.
+- `git tag -a -F` cleans the message in strip mode and drops every line that starts with `#`: write
+  tag notes with bold labels, or pass `--cleanup=verbatim`, and compare `git cat-file -p <tag>` with
+  the source file. After publishing, request every link in the release body.
+- Before a command goes into any document (this guide, a skill, a reference, a README), run it where
+  its input is missing, from a subfolder and beside a decoy (a later tag of another kind): the
+  command above exited 0 with an empty or short list in all three until it was fixed. Count the
+  missing input rather than trusting the flag that should remove it. A `$(...)` whose failure would
+  leave an argument empty goes on its own line, chained to the rest with `&&`; a pathspec in a
+  document starts with `:/`; and a lookup that picks "the latest X" names X's shape (`--match`).
+
 When a batch of builders' patches is integrated, set the stamp once, last: `publish-check`
 blocks a pack changed after the commit that set its version, so a stamp made before the
 final fixes has to be set aside and redone. Integrate in this order: builder patches,
@@ -368,6 +797,124 @@ merge base and both tips), run `git merge-file -p` on them and count the bytes o
 output with `wc -c`, and run it again on copies with a planted conflict, which the
 command must report.
 
+### Release standard
+
+A numbered release is a version tag on a commit of `main`, with a GitHub release published for that
+tag. The tag holds nothing back: an adopter who follows `main` gets a change at their next update
+after it merges. Only an adopter who
+[pinned a release](adoption-guide.md#stay-on-a-numbered-release) gets what the tag names. So this
+standard decides which commit may carry a release number, and what a pinned install holds.
+
+- **Version marker:** the blob id of this file at the commit read,
+  `git rev-parse "<commit>:docs/working-on-the-kit.md"`
+- **Owner:** the release owner, the repository administrator who publishes the kit's releases;
+  approved by the release owner on 2026-12-16; revisit by 2027-03-31
+- **Decided by:** the release owner, before the tag is made
+- **Waivers:** none, so there is no list of reasons, no expiry rule and no approver per risk level;
+  the way out is a later commit that meets every criterion
+- **Late changes:** no freeze and no exception class; a fix makes a new candidate
+
+The candidate is one commit of `main`, named by its full id. Each row below is an exit criterion
+with no threshold, not waivable, resting on evidence recorded for that commit (binding
+`recorded`), and added in the first release whose tagged commit holds this section.
+
+| Criterion | Passes when | Run tier | Evidence |
+|---|---|---|---|
+| RS-1: CI passed on the candidate | the push run of the CI workflow on `main` for this commit concluded `success` at its first attempt; a failed attempt counts as a failure even when a rerun passes. That run holds every gate, `publish-check` included | `ci` | the run, by commit id |
+| RS-2: the version follows the tag | `project.version` in `pyproject.toml` at the candidate equals the tag, with nothing added. CI's tests hold every pack's manifests to that number | none | `pyproject.toml` at the candidate |
+| RS-3: the RELEASE entry comes first | `CHANGELOG.md` at the candidate holds a heading that starts ``### RELEASE: `<tag>` ``, under the date the tag will be made, so the entry is written before the tag exists; when its pull request's merge slips to a later day, move the entry under that day before the merge | none | `CHANGELOG.md` at the candidate |
+| RS-4: the drawn flows still match | the pull request that brought the RELEASE entry names each skill whose commits the `git log` command of [Versioning and releasing](#versioning-and-releasing) prints, as that command stands at the candidate and with the candidate checked out, and says its flow was re-read and holds, or says the command printed nothing | none | that pull request's description |
+
+Before you tag, check the first three, RS-3's date by eye. The chain stops at the first that
+does not hold, and it passes only when its last line reads `success 1` (the conclusion, then the
+attempt):
+
+```bash
+tag="<the new version, such as 1.4.0>"
+commit="<the candidate's full commit id>"
+git fetch origin main &&
+git merge-base --is-ancestor "$commit" origin/main &&
+git show "$commit:pyproject.toml" | grep -n -x -F "version = \"$tag\"" &&
+git show "$commit:CHANGELOG.md" | grep -n "^### RELEASE: \`$tag\`" &&
+gh run list --workflow ci.yaml --branch main --event push --commit "$commit" \
+  --json conclusion,attempt --jq '.[] | "\(.conclusion) \(.attempt)"' | grep -x 'success 1'
+```
+
+Then tag that commit by its id, never the branch, push the tag and publish the GitHub release. The
+chain does not see a number that is already taken, because `main` keeps the last release's number
+and entry until the next bump: if `git tag` or the push answers that the tag already exists, stop
+and start again with a new version number.
+
+**A published version tag never moves and is never deleted.** A
+[pinned install](adoption-guide.md#stay-on-a-numbered-release) follows its tag, not the commit. Move the
+tag, and those adopters can get other files under the same number at their next update, while a pack they
+add later comes from the new commit beside packs from the old one. Delete it, and their marketplace
+updates fail. Put a wrong release right with a new version number. The one exception is content that must
+not be public. Deleting a tag alone hides nothing, because its commit stays on `main`: take the content out
+of the history, delete every version tag that still reaches it, never use those numbers again, and say so
+in the changelog.
+
+The `release-readiness` skill can assess a candidate against this section. A candidate on `main`
+already holds its own edits, so the skill reads the standard at the previous version tag. A release
+whose previous tag lacks this section therefore comes out `not-assessed`, as the first one tagged
+after it lands does: check that one by hand, as above. The release after it is the first the skill
+can assess, and an edited criterion applies one release late for the same reason. Run the skill on
+that second release, then decide whether to go on: if it found nothing that this list and CI had
+not shown, the list is enough.
+
+### Release profile
+
+What `release-readiness` reads from a project's profile, kept here so nobody retypes it:
+
+- **Standard:** [Release standard](#release-standard) above, named to the skill as this file's path
+  followed by `#release-standard`; pinned version: none, because a file cannot hold its own blob id
+- **Candidate identity:** the full commit id, since the release is the source itself
+- **Environment:** the job and the runner image the CI run names
+- **Repositories:** `lemmi-ai-kit`; the base is the previous version tag, the one `git describe`
+  prints in the command of [Versioning and releasing](#versioning-and-releasing), as it stands at
+  the candidate; releases land on `main`
+- **Cut-off:** the candidate's own commit, so no change in the range is late
+- **Tiers:** `ci`, the push runs of the CI workflow on `main`
+- **Items, defects and waivers:** none is kept in a tracker; the merged pull requests are the
+  changes
+- **Roles:** the release owner decides
+- **Safety net:** no element applies: a merge reaches adopters who follow `main` at their next
+  update, and so does the way back, a revert on `main`. An adopter who pinned a release gets
+  neither: a published version tag never moves, so a wrong release is put right with a new version
+  number, which reaches them when they change the pin
+- **None of these is kept, so the skill need not ask:** a link convention, an area map (areas are
+  read by path), an interface inventory, an internal summary, signal thresholds, verification
+  traces, no-test labels
+
+## Scanning before a push
+
+This repository is public, and a push sends every commit. Root `AGENTS.md` says what may not be
+written; these are the scan's own traps.
+
+- Scan every commit in `<remote>..<tip>`: each commit's added lines, each merge's resolution lines
+  and every message, never only the net diff, then grep each commit's tree for any string found. A
+  later commit that removes a line leaves it in the earlier ones.
+- Build the denylist from the consumer project's own name as well as the source's identifiers, and
+  fire it at a planted line in several spellings first. For an English-only payload, one pattern for
+  any character outside the payload's script catches a source written in another script.
+- "Fragments joined" means each distinctive block of a known id searched on its own in the flattened
+  added text: an id split over two assignment lines flattens with other tokens between its pieces,
+  which a concatenation-only check cannot see. Keep such a split id in the scan's built-in plant.
+- Put review-term hits to the operator at the stop where the scan prints them, with the count and a
+  sample line; a session never clears that tier in bulk.
+- Scan every option's exact text in a decisions draft, not only the recommended one: the option the
+  owner picks is applied verbatim and becomes a tracked line. A tracked file names a session by its
+  task, never by its id.
+- For each rule, route or process a new tracked line names, search the tracked tree at the base for
+  the name: zero hits means it lives outside the repository, so write the fact (what has and has not
+  been done), not the name.
+- Before the first commit on a machine, compare `git var GIT_AUTHOR_IDENT` and
+  `git var GIT_COMMITTER_IDENT` with the branch's last author (`git log -1 --format='%an <%ae>'`), and
+  pass the branch's identity with `-c` when they differ, and write no identity into a git config
+  file without the owner's word. Before a push, scan
+  `git log --format='%an %ae %cn %ce'` over every unpushed commit for a person's or host's name: the
+  line scans never read the author lines.
+
 ## Running the landing audit here
 
 The landing audit of the `learning-consolidator` skill checks that each lesson it is
@@ -397,3 +944,8 @@ silently drops the patch. No test enforces the note, and only the session that l
 patch can write it, because a patch built in an export of the skill files does not hold
 `docs/upstream-sync.toml`. Write it as the upstream-sync record step of the integration order
 above: after the fixes, before the stamp (see [Versioning and releasing](#versioning-and-releasing)).
+A note for a change that replaces guidance an older override added names the override it replaces,
+by its date, or a sync that re-applies every note brings the deleted guidance back. A plan's landing
+step lists the integration order's items one by one, the upstream-sync record included, instead of
+citing the order: one build followed its plan's list, not the order it cited, and patched three
+upstream-origin skills with no note while every gate was green.

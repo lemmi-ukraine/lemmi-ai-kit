@@ -110,10 +110,10 @@ the three commands above are the minimum.
    does is not a correctness review** — the trace must be diffed against the FORMAL reference
    (approved Gherkin scenarios / acceptance criteria) **line by line, by name**. An accurate trace
    that is never checked against the letter of an already-approved scenario reads as diligence but
-   isn't: one self-review correctly traced that a PATCH route's new fallback let `resume_id` and
-   `user_background` coexist, then documented it as an "accepted trade-off" — it silently violated
-   the spec's own scenario ("Patch replaces resume personalization with a background… clears
-   `resume_id`"), and an external P1 review caught what the self-review missed. (e) When a fix
+   isn't: one self-review correctly traced that a PATCH route's new fallback let two mutually
+   exclusive fields coexist, then documented it as an "accepted trade-off" — it silently violated
+   the spec's own scenario (a patch that sets the second field clears the first), and an
+   external P1 review caught what the self-review missed. (e) When a fix
    touches an N-boolean interaction, **enumerate the full 2^N truth table** and confirm test
    coverage for every cell — a bug report naming 2 of 4 quadrants tempts a fix-and-test-those-2
    response that leaves the rest unverified. (f) A behavioral claim documented in one place is very
@@ -121,10 +121,10 @@ the three commands above are the minimum.
    spec design.md) before considering a doc correction complete. (g) If the change **relocated a
    validation gate** ahead of a charge/dispatch/side-effect point, enumerate every upstream cause
    that can now reach it and check the existing message still tells the truth for each — a gate that
-   absorbs new causes inherits the duty to name them. Moving the feedback answered-questions check
+   absorbs new causes inherits the duty to name them. Moving a completeness check
    pre-dispatch correctly stopped a doomed generation from consuming quota, and simultaneously made
-   it the sole speaker for STT collapse, telling a candidate who had completed a full 350 s
-   interview that they lacked answered questions: a silent failure became a confidently WRONG
+   it the sole speaker for an upstream transcription collapse, telling a user who had completed a full 350 s
+   session that they lacked answered questions: a silent failure became a confidently WRONG
    explanation. Stating a symptom as the cause is a new user-facing defect, not a neutral refactor.
    (h) If the fix landed in ONE implementation of a strategy/protocol seam, enumerate the siblings
    (grep the interface method) and check each before closing — including which implementation is
@@ -262,7 +262,7 @@ For each potentially affected documentation file:
 
 When a behavioral feature is removed from or added to a prompt template:
 
-1. Grep the entire prompt file (and all injected partials/persona files) for every phrase
+1. Grep the entire prompt file (and all injected partials and sub-prompt files) for every phrase
    that implies or enables the removed/added feature.
 2. A single stale reference in a downstream partial is enough for the model to revert to
    old behavior — treat every mention as load-bearing.
@@ -388,7 +388,7 @@ Present the review results using this structure:
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
 
-{the line `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`}
+{the line `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line sits beside the Step Inventory or one sentence naming which mandated steps ran and which did not, and never stands for the review}
 ```
 
 ## Important Notes

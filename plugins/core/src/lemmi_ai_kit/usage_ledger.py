@@ -166,8 +166,10 @@ def _trackable(folder: Path, relative: str) -> IgnoreCheck:
         )
     else:
         detail = (
-            f"git would track {relative} in {folder}; add the line "
-            f"'{IGNORE_LINE}' to {folder / '.gitignore'}"
+            f"git would track {relative} in {folder}; run the kit's scaffold, which places "
+            f"{IGNORE_LINE}.gitignore (with --force where that file already exists, which also "
+            f"overwrites other managed files you edited: run it with only --dry-run first to "
+            f"list them), or add the line '{IGNORE_LINE}' to {folder / '.gitignore'}"
         )
     return IgnoreCheck(IgnoreVerdict.TRACKABLE, detail)
 
@@ -531,6 +533,12 @@ def _dict_problem(
     return None
 
 
+# `usage append` copies every kitUsage key into `counts` and this gate judges each value's shape, so one
+# refused value drops the whole session record: run real sessions' records through record_problem
+# before adding a key, keep spans at 3 numbers (new per-span figures go in parallel lists), and key
+# any name read from a transcript (a model such as `<synthetic>`, a kind) by the extractor's key
+# rule: a key holding a `/` passes only directly under `scripts` or `workflows`, and one holding a
+# space only directly under `workflows`.
 def counts_problem(value: object, root: str = "counts") -> str | None:
     """What keeps `value` from being a `counts` or `notCounted` object, or None.
 

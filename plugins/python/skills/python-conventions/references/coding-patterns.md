@@ -277,7 +277,7 @@ burning a basedpyright cycle discovering that the annotation form doesn't work.
 ```python
 @model_validator(mode="before")
 @classmethod
-def resolve_persona_voice_default(cls, data: Any) -> Any:
+def resolve_default(cls, data: Any) -> Any:
     if not isinstance(data, dict):
         return data
     payload = cast(dict[str, Any], data)   # NOT: payload: dict[str, Any] = data
@@ -341,12 +341,12 @@ unrepresentative fixtures proves nothing about the shape production data actuall
 ## Leaf Packages Must Not Import `app.core.*`
 
 In `app/schemas/` and `app/constants/`, log with stdlib `logging.getLogger(__name__)`, **never** `log_event`.
-`app/core/__init__.py:18` eagerly re-exports the whole core package, so importing
-anything under `app.core.*` transitively pulls `ai.chat` -> `ai.fallback` -> `ai.stt` -> `numpy`;
-one log line in `schemas/personalization.py::_optional_int` would have coupled a leaf schema to the
+`app/core/__init__.py` eagerly re-exports the whole core package, so importing
+anything under `app.core.*` transitively pulls the whole AI client chain and `numpy`;
+one log line in a leaf schema module would have coupled a leaf schema to the
 heaviest package in the tree. `git grep "from app\.|import app\." -- backend/app/schemas/` returns
 **zero hits** today — a property worth preserving, so run it before adding the first such import.
-Precedent: `app/constants/enums.py::safe_parse_enum` (stdlib logger). Rule, not gate — numpy is a
+Precedent: a leaf constants module's enum parser (stdlib logger). Rule, not gate — numpy is a
 real dep so it resolves in Docker and CI; only `python -c "import app.schemas.<mod>"` in a venv
 missing a transitive dep exposes it.
 
@@ -374,3 +374,13 @@ two you did — the caller cannot tell from the signature.
 `RuntimeError` never aborts a transaction, so it exercises the `except` branch while being
 structurally incapable of reaching the failure state that matters. Assert the caller's *next* query
 succeeds, not merely that `applied is False`.
+
+## Two standard-library traps
+
+- **A multiline regex ending in `\s*$` eats the newline** and the blank line after it, gluing the next
+  line on: one substitution joined 11 headings and the file's checker then parsed 1 of 12 findings.
+  For the end of one line write `[ \t]*$`, and run the file's own checker on the result.
+- **`Path.exists()` and `Path.is_dir()` raise `PermissionError` for a path inside a folder the user
+  cannot enter,** while `os.path.lexists` and `os.path.isdir` return False (measured on 3.11 to 3.13).
+  When code looks into each child of a folder the user did not choose, test entries with those, or
+  catch `OSError` per child and skip it, and plant a mode-000 sibling in the tests (skipped as root).

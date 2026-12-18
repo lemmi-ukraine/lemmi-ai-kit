@@ -62,6 +62,11 @@ Print the number of files searched beside the hits, list each hit in unedited te
 line, and fix any other hit first. The search cannot see a key worded some other way, so it checks
 the rule above and does not replace it: keep the launching script outside those paths.
 
+Search the reviewed document for the plant's subject too (its symbol or phrase): a hit means the
+document speaks to it, and a plant it answers is refuted by comparing two texts, which does not
+show the reader opened the source. Choose a plant whose deciding line is in the source and whose
+subject the document is silent on.
+
 ### 2a. The reader's brief reaches past the diff
 
 A fresh reader's brief asks for more than the claims. These asks are not claims, so the cap on real

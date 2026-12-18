@@ -2,7 +2,8 @@
 
 Several skills call `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/` gitignored,
 and a scaffold that never ignored them left an adopter free to commit hand-offs,
-retrospective reports and scratch files. Each folder now gets ONE `.gitignore` holding a
+retrospective reports and scratch files; the usage ledger in `.ai/usage/` records nothing
+in a git project until git ignores it. Each folder now gets ONE `.gitignore` holding a
 star and an exception for itself, so git ignores every note in the folder but not the
 file that says so. No other ignore file is written: the project's root `.gitignore` is
 never touched.
@@ -34,7 +35,7 @@ _SKILL_MD = (
 
 # Written out by hand on purpose: the expectation must not be read back from the code
 # under test, or a folder dropped from the code would drop out of the test with it.
-_LOCAL_ONLY = (".ai/tmp", ".ai/handoffs", ".ai/retrospectives")
+_LOCAL_ONLY = (".ai/tmp", ".ai/handoffs", ".ai/retrospectives", ".ai/usage")
 _SELF_IGNORING = b"*\n!.gitignore\n"
 
 

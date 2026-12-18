@@ -238,6 +238,11 @@ skill from the model alone, and seed files only through what the runner delivers
 (<https://code.claude.com/docs/en/plugin-evals>), which the converter does not write yet. Before trusting any score, plant a case
 the skill must fail and check that it fails.
 
+**Build eval content only for a run that will consume it.** Before writing eval data, run one case
+through the eval runner with a planted failure and build only what that run reads; when a task asks
+for fixtures or assertions, ask first what will run them. Eval content built ahead of any run had
+tests that checked it existed as its only readers.
+
 ## Pattern 6: Parameterized Skill (Claude Code)
 
 **Use when:** Same skill logic, different inputs each time.
@@ -429,3 +434,13 @@ Key techniques:
 9. **Consecutive hyphens in name** — Spec forbids `--` in skill names; use single hyphens.
 10. **Ignoring scope precedence** — enterprise > personal > project; same-name skills at higher scopes shadow lower ones.
 11. **A cross-cutting pattern, or a ruling on a shared rule, written without opening the sibling skills** — it can teach the opposite of what they do; SKILL.md's composability checklist item says how to check.
+
+## Two lessons from the kit's own skills
+
+- **Keep `${CLAUDE_PLUGIN_ROOT}` as the exact token in skill text,** never a parameter-expansion
+  variant, and when one snippet sets a variable that a later one reads, tell the agent to repeat the
+  assignment, joined to the command with `&&`, in each call: shell state does not carry between calls.
+- **A field whose value has to be found, not known, says how to find it** as a command that has been
+  run: a "not to be confused with" column described only by what it holds found 1 of 4 senses of a
+  term, and one sentence naming the search found 4 of 4. Probe the command on a scratch repository
+  against every form it must match before it ships.

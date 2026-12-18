@@ -81,6 +81,16 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   ran about 30 minutes and stopped again (observed once, 2026-11-29; why a probe passes right after
   a stop was not established). Right after a stop, resume only work that checkpoints, narrow the
   wave or move it to a model that was not stopped, and plan for a second stop.
+- **Size a wave against what each bucket has spent since its last reset, not against a probe.** On
+  three days probes answered on every model and a wave then lost its last agents to a limit: start
+  the agents whose results gate the next step first, put review lenses on the bucket with the most
+  room, and plan for the coordinator to finish a refused cluster by hand.
+- **An access error is not a usage limit.** A refusal such as "... has disabled Claude subscription
+  access for Claude Code" was answered as a limit in two sessions: stop the wave and tell the owner.
+- **Write down where a context window figure comes from.** The context meter's `--window` was given
+  an assumed 1M tokens, and the owner reported the session nearly out of room at what it read as two
+  thirds: read a percentage over an assumed window as a floor on use, and keep one wave's room spare
+  by moving your own gates, diffs and reads to sub-agents first (`SKILL.md` § 1b).
 
 ## When a limit stops the wave
 
@@ -99,6 +109,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   estimate, and one job stands per stop.** Two scheduled runs started inside the limit window and
   did nothing, and two sessions created, deleted and recreated their resume jobs as the reset time
   moved (2026-12-03 retrospective).
+- **When the operator says they will be away, offer, unasked, one one-shot continuation per
+  expected reset while they are gone,** each from a printed reset time plus a margin, and write each
+  into the checkpoint with what it will do. Eight such continuations were set in four sessions and
+  none fired before its reset, but each was set only because the operator asked.
 - **A waiter that watches for a line anchors its pattern to the start of a line, and you run the
   pattern once on the present state and once on a planted positive before you rely on it.** On the
   present state it must say no and on the planted positive yes: a pattern that cannot match waits
@@ -110,6 +124,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Stopping a task can leave its child processes running, so list the ones you started and stop
   them before you go on.** An orphaned run keeps loading the machine, and a gate run beside it can
   fail for that reason alone. Never stop a process a peer started.
+- **In a Workflow script, an agent's null result is a refusal until shown otherwise.** Guard every
+  later stage that reads it (two refused verifiers once crashed a run's overlap and completeness
+  stages and cost its whole tail), send each null item again on a second model whose bucket a
+  one-word probe shows open, and log each refusal with its model.
 - **When a workflow reports an agent stopped by a limit, read that agent's checkpoint folder before
   you relaunch it or wait for the reset: its result may already be there.** Three agents, two
   readers and a fix builder, each briefed to keep a checkpoint from its first three tool calls
@@ -127,6 +145,126 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   that had not finished ran again (observed once). A journal keeps no prompt, and an agent's
   transcript keeps its prompt only for as long as the transcript store retains it, so the file is
   the safer copy.
+- **A workflow agent's id does not resume it.** `SendMessage` to a stopped workflow agent answered
+  "No transcript found", and two readers' long structured returns were cut off mid-stream before the
+  limit, so nothing was recoverable from their transcripts: have every worker write its findings to
+  a file as soon as they are drafted, keep returns compact, and relaunch from a brief that points at
+  the checkpoint folder.
+- **A Workflow run cut off mid-run finishes from its run id.** Read the run's journal first, then
+  edit only the first unfinished agent's prompt to point at its checkpoint and say to re-check each
+  listed finding by command, and resume with the same script from the run id; finished agents come
+  from cache.
+- **A failed Workflow agent leaves no journal row**, so a wait on the journal hangs: arm the wait on
+  the task's output file, with a ceiling.
+- **A stalled agent can hold its workflow open for hours with no notice.** One retried "response cut
+  off" turns for 2 h 26 min while the workflow reported running. Write down at launch when its
+  checkpoint or tree should first change, compare those file times with `date` at each wake-up,
+  treat a worker whose files have not moved for about three times that interval as stalled, act as
+  "Only the dispatching session acts" below says, and tell any replacement to write in pieces of
+  about 80 lines.
+- **Write that down in a register at dispatch and let `watch_workers.py` read it.** The register is
+  a TOML file with one table per worker and absolute paths:
+
+  ```toml
+  [[worker]]
+  name = "fix-round-2"
+  checkpoint = "/abs/path/fix-round-2/checkpoint.md"  # the file its brief tells it to keep
+  tree = "/abs/path/fix-round-2/export"               # where its work lands
+  interval_minutes = 10                               # the longest gap expected between two writes
+  dispatched_at = 2026-12-15T22:00:00+01:00           # with the time zone
+  session = "dispatching-session"                     # the one session that may act on a stall
+  done_file = "/abs/path/fix-round-2/done"            # optional: once it exists, the worker is DONE
+  ```
+
+  `tree` is a building worker's worktree or export, or a read-only worker's output folder, where its
+  draft report and findings land, because a checkpoint's write time alone is not liveness; do not
+  register a worker whose brief bars every write. The tree and the folders of the checkpoint and the
+  done file must exist at dispatch, and the brief names the done file when there is one. Each worker
+  has its own name, checkpoint, tree and done file, none of these places lies inside another
+  worker's tree, and no done file is a checkpoint: one worker's writes would hide the other's
+  death, so the script refuses such a register.
+- **Take `interval_minutes` from the brief's own checkpoint cadence, not from a feeling.** The
+  [worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3, asks for the first
+  checkpoint within three tool calls and one at least every 15 tool calls after: write the measured
+  minutes of 15 tool calls for that kind of work, or of the first three calls plus the worker's
+  start-up when that is longer (a starting value, uncalibrated: replace it with your own
+  measurement).
+- **Wait on the watcher with one Monitor.** From it, re-run
+  `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/watch_workers.py" --register WORKERS_TOML`
+  at an interval well under the shortest `interval_minutes`, on a ceiling you state, and stop
+  waiting when it exits non-zero or prints a line that starts with `all done` (every worker is
+  DONE). Try that pattern as the waiter bullet above says, and keep each report as the snapshot of
+  that re-arm. The script only reads and prints: one line per worker, then a summary. Exit 1 means a
+  worker is STALLED; 2 means it could not measure (an UNKNOWN worker or an invalid register) and
+  wins over 1, so read every line.
+- **Do what each worker's state asks.** ALIVE: nothing. DONE: take its result. LATE, quiet for more
+  than one interval: look at its files and do not stop it, because file times can mislead (a long
+  read writes nothing); LATE exits 0, so no Monitor wakes you for it: read the last report. UNKNOWN
+  says nothing about the worker: correct what the line names (a missing folder, an earlier round's
+  done file, a file dated in the future) and run it again. STALLED, quiet for three intervals
+  (`--stall-factor`, a starting value, uncalibrated): follow "Only the dispatching session
+  acts" below.
+- **Keep the register true, or a worker that left reads STALLED.** When a worker returns, create its
+  done file (with the key in its table) or remove its table before the next run. When you resume or
+  relaunch one, replace its table: the new dispatch time, and a copy's own paths. Remove a table
+  before you remove its tree: a missing tree reads UNKNOWN, and a register with no table left is
+  invalid. Also remove the table of a worker that must wait (for a limit's reset, the owner, or a
+  Workflow run that goes on), because its STALLED line would end every wait at once and hide the next
+  stall, and put it back, with a new dispatch time, when it runs again.
+- **Only the dispatching session acts, and only on a STALLED worker.** When all running workers read
+  STALLED at once, or the machine was [asleep](#sleep-reboots-and-power-loss), wait one interval and
+  run it again first. Then stop the original: a sub-agent by its task id, a headless peer by its
+  process id, a peer the owner drives through the owner. Stopping a Workflow agent ends every agent
+  of its run: follow "Never stop a running workflow to change its pace" in
+  [runtime hazards](../../agent-delegate/references/runtime-hazards.md), and launch no copy while
+  the run goes on. Read the worker's files first, as "After a stop you made" in the
+  [`agent-delegate` skill](../../agent-delegate/SKILL.md) says, and only then append a dated
+  `reclaimed by <session> at <UTC time>` line to the checkpoint, which makes it the newest file. A
+  native sub-agent is resumed in place with `SendMessage`, from its files read by command; a fresh
+  copy is launched only when that resume is refused, when the worker is a Workflow agent, or when it
+  ended near its window, and the copy gets its own checkpoint and output paths.
+- **A long one-agent job that reads everything before it writes loses all of it to a usage stop:**
+  split it into agents that own disjoint files, so each writes early and each keeps a checkpoint.
+- **On a resume, a checkpoint's "done" and "left" are claims.** A predecessor recorded a green check
+  run a minute before an edit to the file it checked: print each check output's mtime beside its
+  subject's and re-run any check that is older.
+- **Before relaunching a worker that edits a copy, compare the copy with the tree it was made from**
+  (`cmp` or `shasum`) and restore it: a prober stopped between a mutant and its restore leaves the
+  mutant, and a relaunch takes it for the baseline.
+
+## Sleep, reboots and power loss
+
+- **The Mac pauses an unattended session.** Left overnight, one session's builders wrote nothing for
+  about six hours and its 3-second checks took over 10 minutes of wall time. Keep the machine awake
+  for the run (`caffeinate -dimsu` in a terminal, or the power settings), have each worker write its
+  checkpoint at least hourly, and when wall time far exceeds timed work read `pmset -g log` for
+  Sleep and Wake lines before blaming contention. `caffeinate` dies with the session that started it.
+- **Keep a wave's exports, mutant data and checkpoints outside the scratchpad and OS temp**, which a
+  reboot or a power cut empties: write each output a later stage needs to a durable work folder named
+  in the brief from the first draft, outside every git repository, and treat the scratchpad as a
+  cache. Write each mutant or planted input as a file there, not only as words in a review.
+- **When a scratchpad is lost, rebuild each file from the agents' transcripts:** the last whole Read
+  the tool returned, then every later Write and Edit in agent and record order; replay each tool-call
+  id once (a transcript logs one call more than once); the Read tool numbers the empty line after a
+  final newline, so the numbered lines joined by newlines are the file; a shell block that names
+  another file in a string ran only for the file it opened. Check each rebuilt file against a record
+  made before the loss (sizes listed earlier, the original command output) before using it.
+- **Before a machine move or any clean-up of OS temp, read the newest entry of every open checkpoint
+  for a worker dispatched and not yet integrated**, and copy its run folder into the spec's research
+  folder or record the task as lost; a hand-off's "Safe to close: yes" is void once a later session
+  dispatches a worker.
+
+## A background session (`claude --bg`)
+
+- **A background session refuses every write inside a shared checkout, untracked records included,
+  until it enters a worktree.** Before handing work to one, have the owner choose: set
+  `worktree.bgIsolation` to `none` for the repository, or name a records folder outside the
+  checkout and a placement step the owner runs. The session never routes around that with shell
+  writes.
+- **`claude --bg` accepts an unknown flag**, prints a backgrounded line and exits 0, and the session
+  then shows as failed. Check its flag names against `claude --help`, launch, confirm with
+  `claude agents --json --all` that its state is `working`, and remove a failed one with `claude rm`.
+  `scripts/launch_session.py` and section 2a cover `-p` launches only.
 
 ## Waiting on background work
 

@@ -75,7 +75,7 @@ Create a new skill or major skill component based on a cluster of related entrie
 2. Create using `/lemmi-ai-kit-skill-authoring:skill-creator` methodology (5-phase pipeline)
 3. Validate using `/lemmi-ai-kit-skill-authoring:skill-reviewer` checklist
 4. Register in CLAUDE.md, or hand the operator the line paste-ready when a sub-agent runs the apply (a harness may refuse its edit)
-5. Create thin cursor rule reference
+5. Create no editor-specific rule file (Execution, step 5)
 
 **When NOT to create a skill:**
 - Fewer than 3 related entries — use PROMOTE_TO_RULE instead
@@ -115,9 +115,10 @@ resources relative to that skill, not the current core plugin.
    - Run through all structural, description, invocation, and instruction checks
    - Fix any Blocker or Major findings before presenting
    - Report Minor findings to user
-5. **Cross-reference update** — Create corresponding entries in:
-   - `.cursor/rules/{skill-name}.md` (thin reference pointing to the skill)
-   - Update `.kiro/steering/development-conventions.md` if the skill affects conventions
+5. **Cross-reference update** — Create no editor-specific rule file. Where the project's AGENTS.md
+   names one as a home and the file exists, update it, and keep what you add a pointer of one or two
+   lines to the skill or rule, never a summary. `cross-reference-targets.md`, "Editor files a project
+   keeps", holds the same rule: change both together.
    - Update `AGENTS.md` workflow documentation if the skill changes the pipeline
 
 A change to CLAUDE.md or a harness settings file is the operator's: they make it, or the top-level
@@ -560,6 +561,15 @@ folder untracked by its own rule may the plan name the home local-only, and the 
 says the lesson lives only in that checkout. Print each home with its verdict beside the entry
 count.
 
+Settling a row by searching for a reworded lesson's home: tie each phrase window to the entry
+heading above every hit and read it before a verdict, since one window can join phrases of two
+entries 500 lines apart; write the phrases by hand from the entry's own words, use an automatic
+rare-token filter only as a candidate list, and call a "no home" verdict an upper bound on misses
+until the filter finds a known home it once missed. When editors return the paragraphs they wrote,
+settle the flags by script from those paragraphs, the decisions, the post-drain buffer and the task
+folder, and read by hand only the rows the script cannot place: one script settled 78 of 79 flags
+from the run's own records.
+
 ## Calibration Examples
 
 ### Good: Entry that should be PROMOTE_TO_RULE
@@ -821,6 +831,12 @@ after that session closes. A `blocked` status marks a finished stop, never a run
 candidate is analysed like an entry, and none is copied into the store before the operator
 approves the plan.
 
+Before calling an entry unique, match its heading against every version of the buffer on all refs
+(`git log --all -- <buffer>`), not the trunk's tip: a drain's restore point holds entries the tip no
+longer has, and one count against the tip called 41 drained entries additions that existed nowhere
+else. Compare a drained entry's body with the restore point too, since entries grow sentences
+after a drain (6 of 115 had).
+
 ## Verifying Parked Patterns
 
 **Parked patterns rot mechanism-first**: a grep proves a pattern still EXISTS, but any claim about
@@ -970,6 +986,12 @@ judges by the shape of the command text, best-effort and with known gaps.
 - **Local.** The record is never committed: it is read here by the learnings guard and by
   `consolidation-critic`, and the project lists its folder (`.ai/consolidation-gates/`) in its ignore
   file so it cannot be staged by mistake.
+- **Which root.** "The project root" is the hook's: `CLAUDE_PROJECT_DIR`, else the session's working
+  folder. Run from a workspace folder that holds several repositories, the drain gate reads its
+  record from the workspace, not from the repository being drained: write the day's record where the
+  hook's denial names it as well as in the repository, and never route around a denial with another
+  spelling of the path. A feature keyed on the session's root states which project it means when
+  that root holds several repositories, and tests a session recorded at the parent folder.
 
 ## Sizing a Large Drain
 

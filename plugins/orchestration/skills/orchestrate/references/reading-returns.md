@@ -62,3 +62,17 @@ fire any guard at a known positive.
 
 Evidence level: preventive. No rule here was measured for frequency; the cases behind the
 status-line and verifier-stage rules were caught by the reader before they cost anything.
+
+## A returned text is read against the file it lands in
+
+- After a script integrates a worker's draft, `diff` the result against the returned draft and read
+  every hunk: each is a documented integration step or a defect. An integration script that added a
+  field to every task also rewrote all 15 task headings.
+- Before applying a returned old-and-new pair, compare the end of its new text with the text that
+  follows its old text in the file, or apply it to a copy and read the changed line whole: a new text
+  that runs past the end of its old text doubles the words that follow, and a once-only check cannot
+  see it.
+- When several shipped texts describe one feature, build the evidence transcript from the list of
+  claims they will make (each sentence that states an output, an exit or a refusal gets a run), give
+  each fix round its own reviewer, and run one cold read across all the texts that compares their
+  definitions, exceptions and exit codes with each other as well as with the code.

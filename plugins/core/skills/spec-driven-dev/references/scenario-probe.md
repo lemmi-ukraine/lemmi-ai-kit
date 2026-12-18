@@ -74,3 +74,7 @@ A probe that returned nothing, failed, or was stopped by a usage limit is report
 run", never as "no gaps", and a readiness verdict that relies on it says so. Before trusting a
 result of zero gaps, run the probe once on a copy with one stated value removed, without telling it:
 trust its zero only if it reports that gap.
+
+For a Large spec's requirements, a probe split by path pays before plan-critic's first run: two
+independent probes found 37 gaps, none a misreading, and plan-critic then still found 9 Majors
+more. Check each gap against the draft before it counts.

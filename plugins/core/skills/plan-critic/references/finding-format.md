@@ -68,6 +68,10 @@ Reasoning: It could be simpler.
 Resolution: Simplify it.
 ```
 
+Cite a review's findings in the documents it reviewed as "review F-n", never a bare F-n: the kit's
+analyses and review skills all number from F-1, and a bare F-5 written into a spec's log collided
+with the spec's own F-5. Before the close, grep the spec folder for a bare F-n.
+
 ## Output Format
 
 ### When APPROVED (no unresolved Blockers or Questions)

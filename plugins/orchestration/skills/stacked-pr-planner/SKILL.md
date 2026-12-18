@@ -36,10 +36,10 @@ lives in `.ai/git-stacked-pr-workflow.md`; session/cascade safety lives in `para
 
 One layer of a real initiative accumulated **28 commits across 7 commit types in one PR** — 18
 `docs(ai)`, 4 `feat(ai)`, 2 `fix(ai)`, 1 `feat(db)` **migration**, 1 `fix(transcription)`,
-1 `fix(feedback)`, 1 `feat(interview)` — measured over
-`feat/ai-hypothesis-ledger-lifecycle..origin/fix/stack-review-findings` **as of 2026-08-04, pinned at
-`origin/fix/stack-review-findings` = `4c47f7c7`** (step 7's own rule: OIDs, not refs). (Re-run
-it and you will get a larger number: the branch is live and had reached 32 commits hours later. That
+1 `fix(feedback)`, 1 `feat(<product area>)` — measured over
+the layer's own range, `<layer base>..<layer tip>`, **as of 2026-08-04, with the tip pinned by its
+commit id** (step 7's own rule: OIDs, not refs). (The same range gave a larger number soon after: the
+branch was live and had reached 32 commits hours later. That
 drift is the point of step 7, not a contradiction — *state the window and the ref, or the figure
 rots*.) The DB migration — the highest-risk artifact in the initiative, carrying an
 unrecoverable-data-loss deploy hazard — sat at **position 17 of 20 within that same PR's own range** and
@@ -102,8 +102,8 @@ feel too small to matter; those are the ones that historically land by accident.
 | `TOOLING` | Scripts, CI, dev-only utilities |
 | `DOCS` | Prose — split by lane below |
 
-**Lane** — the review ceremony a deliverable earns. This is the F11 decision; the reasoning and its
-sources are in `.specs/stacked-pr-skills/research-brief.md` §2.
+**Lane** — the review ceremony a deliverable earns. This is a recorded decision; the reasoning and its
+sources are in the initiative's `research-brief.md` §2.
 
 | Lane | Contents | Ceremony |
 |---|---|---|
@@ -214,8 +214,8 @@ keeps the name `topology.md`, because `initiative-cleanup` recognises it by name
 ```markdown
 | Layer | Branch | Deliverable | Risk class | Lane | PR base | Depends on (why) | Review audience | Status |
 |---|---|---|---|---|---|---|---|---|
-| L1 | db/drop-question-category | The migration, alone | MIGRATION | R | dev | — | backend + DBA | planned (2026-08-04) |
-| L2 | fix/feedback-aggregate | Aggregation over the new schema | BACKEND | R | db/drop-question-category | reads the dropped column | backend | planned (2026-08-04) |
+| L1 | db/drop-legacy-column | The migration, alone | MIGRATION | R | dev | — | backend + DBA | planned (2026-08-04) |
+| L2 | fix/feedback-aggregate | Aggregation over the new schema | BACKEND | R | db/drop-legacy-column | reads the dropped column | backend | planned (2026-08-04) |
 | B1 | fix/transcription-retry | Retry on 5xx in the STT client | BACKEND | R | dev (sibling) | — no dependency | backend | planned (2026-08-04) |
 | C1 | (rides L1) | Migration runbook | DOCS | C | — carried | documents L1's diff | backend + DBA | planned (2026-08-04) |
 | S1 | docs/initiative-journal | Board rows, retro, ledger updates | DOCS | J | dev (sibling) | — | none — no review | planned (2026-08-04) |
@@ -409,8 +409,8 @@ A changelog comment blocked the migration and two backend fixes.
 
 | Layer | Branch | Deliverable | Risk | Lane | Base | Depends on (why) | Audience |
 |---|---|---|---|---|---|---|---|
-| L1 | `db/drop-question-category` | **The migration, alone** | MIGRATION | R | dev | — | backend + DBA |
-| L2 | `feat/interview-conduct-core` | New detection feature | BACKEND | R | L1 | reads the new schema | backend |
+| L1 | `db/drop-legacy-column` | **The migration, alone** | MIGRATION | R | dev | — | backend + DBA |
+| L2 | `feat/detection-core` | New detection feature | BACKEND | R | L1 | reads the new schema | backend |
 | B1 | `fix/transcription-retry` | STT retry fix | BACKEND | R | dev (sibling) | — none | backend |
 | B2 | `fix/feedback-non-english` | Feedback language fix | BACKEND | R | dev (sibling) | — none | backend |
 | B3 | `chore/ai-infra-rules` | AGENTS.md + skills + hooks | DOCS | **R** | dev (sibling) | — none | AI-infra owner |
@@ -436,8 +436,8 @@ OID). It is the only record of the planner producing a table in anger.
 
 | Layer | Branch | Deliverable | Risk | Lane | Base | Audience |
 |---|---|---|---|---|---|---|
-| L1 | `feat/ai-stacked-pr-skills` | 4 × `SKILL.md` + the `CLAUDE.md` registration block | DOCS | **R** | dev | AI-infra owner |
-| S1 | `docs/stacked-pr-skills-record` | `research-brief.md` (F11 decision record) + the topology | DOCS | **J** | dev (sibling) | none — no review |
+| L1 | `feat/<initiative>-skills` | 4 × `SKILL.md` + the `CLAUDE.md` registration block | DOCS | **R** | dev | AI-infra owner |
+| S1 | `docs/<initiative>-record` | `research-brief.md` (the lane decision record) + the topology | DOCS | **J** | dev (sibling) | none — no review |
 | — | (not a deliverable) | `.ai/tmp/*.txt` gate captures | — | — | — | ephemeral, never committed |
 
 **The re-plan trigger fired, and that is the point.** *"A new deliverable appeared"* — the brief
@@ -467,4 +467,4 @@ grep -Ei 'alembic|migrations'` empty, `grep '^backend/'` empty, branch age same-
 - `initiative-planner` — calls this skill at its step 2; owns the charter, the session
   decomposition and the concurrency derivation that sit above this table
 - `pr-review-concise` — lane drives review depth; `pr-comment-resolver` — fixes go in the owning layer
-- `.specs/stacked-pr-skills/research-brief.md` — the F11 decision record and its sources
+- the initiative's `research-brief.md` — the lane decision record and its sources

@@ -100,7 +100,7 @@ staging — the post-task review, doc-impact fixes, a lint pass, a reviewer's ow
 a gap that **no staged-set check can see**.
 
 Measured 2026-08-27: eleven paths were staged and handed over for review; the mandated post-task
-review then edited `tasks/TECH-round-two-review.md`, already in the index. Both proof commands stayed
+review then edited a task document, already in the index. Both proof commands stayed
 green — `git diff --cached --name-only` still listed exactly 11 paths and `--stat` still showed the
 file — because **both describe the index, and the index was simply old**. Had the operator committed
 on that evidence, the commit would have carried the *pre-review* version of the very document the
@@ -239,9 +239,9 @@ non-fast-forward one. Otherwise use 12e or coordinate, and never stash a peer's 
 ### 12i. A file a peer holds staged: edit on top of it only with the holder's consent
 
 A held index is a stop for staging (12b). When a file you must change is staged by a peer, rehearse
-first in a plain copy outside the checkout, never a worktree (§11): build it from the index
-(`git checkout-index -a --prefix=<dir>/`), so a file with local secrets is not copied. Gate there,
-script the edit with a check-only mode, and ask the holder. Only on consent:
+first in a plain copy outside the checkout, which needs no worktree (§11 says whether you may create
+one): build it from the index (`git checkout-index -a --prefix=<dir>/`), so a file with local secrets
+is not copied. Gate there, script the edit with a check-only mode, and ask the holder. Only on consent:
 
 - you never stage or commit the file until it is handed back (12j);
 - the holder commits only from the index (12a), so your lines stay out of that commit;

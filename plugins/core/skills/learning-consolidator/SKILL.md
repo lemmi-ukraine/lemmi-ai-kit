@@ -374,7 +374,7 @@ After all changes are made, verify consistency across the project's AI infrastru
 
 1. **Rule consistency** — For each new rule in AGENTS.md:
    - Grep all skill files for contradicting guidance
-   - Grep cursor rules for stale references
+   - Grep every home the project's AGENTS.md names for stale references
    - Verify the rule doesn't duplicate an existing rule (different wording, same meaning)
 
 2. **Skill consistency** — For each new or updated skill:
@@ -390,7 +390,7 @@ After all changes are made, verify consistency across the project's AI infrastru
 
    | Cross-reference target | Checked? | Result |
    |------------------------|----------|--------|
-   | `.cursor/rules/learnings.md` | yes | updated / no-change-needed |
+   | `docs/onboarding/<feature>.md` | yes | updated / no-change-needed |
    | … one row per mapped target … | | |
 
    A target with no row is a miss — the table is the completion evidence, not a courtesy.
@@ -496,4 +496,4 @@ PROMOTE_TO_SKILL): [references/consolidation-actions.md § Calibration Examples]
   that re-bloats the always-loaded surface; use `PROMOTE_TO_README` / `PROMOTE_TO_COMMENT`
 - Do NOT leave tombstone entries ("Promoted to: X") — delete promoted entries cleanly
 - Do NOT skip skill-reviewer validation when creating new skills during consolidation
-- Do NOT create cursor rules or kiro steering docs without checking existing ones for overlap
+- Do NOT create editor-specific rule files; update one only where the project's AGENTS.md names it

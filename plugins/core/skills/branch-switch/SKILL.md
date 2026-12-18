@@ -67,7 +67,8 @@ the prerequisite before any cascade; an ordinary branch switch does not require 
 **Prefer not switching at all.** Most work that seems to need a checkout does not: `git show
 <ref>:<path>` and `git ls-tree` read any branch's content in place, and an existing worktree can be
 addressed with `git -C <path>`. Reach for a switch only when you must *write* to a branch, and never
-create a new worktree to avoid one (standing user rule, 2026-08-07).
+create a new worktree to avoid one unless the project's isolation rule provides one
+(`lemmi-ai-kit-orchestration:parallel-session-safety` §11).
 
 ## Pipeline
 

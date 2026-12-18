@@ -3,7 +3,7 @@
 ## Commands
 
 Run from the repository root. Every command below except `uv sync --dev` is a CI gate:
-CI runs each as its own step, in this order, and every one must be green.
+CI runs each as its own step, in this order, and all must be green.
 `.github/workflows/ci.yaml` is the authority on which gates exist and what each runs,
 so none is counted here, and `tests/test_ci_gates_documented.py` fails if one goes missing.
 
@@ -13,24 +13,24 @@ uv run ruff check .
 uv run ruff format --check .
 uv run basedpyright
 
-# ALWAYS pass --basetemp. A bare `pytest` and a bare `ruff format --check .` both
-# trip on an unreadable .pytest-tmp/ — ruff exits 2 while printing "already
-# formatted", which reads as a pass. Say which invocation you ran. CI itself runs a
-# bare `uv run pytest`.
-T=$(mktemp -d); uv run pytest -q --basetemp "$T"; rm -rf "$T"
+# ALWAYS pass --basetemp, your own folder outside any repository: write its real
+# path for <scratch>. Bare `pytest` and `ruff format --check .` trip on an
+# unreadable .pytest-tmp/: ruff exits 2 printing "already formatted", a false
+# pass. Say which invocation you ran. CI runs bare `uv run pytest`.
+uv run pytest -q --basetemp <scratch>/pt && rm -rf <scratch>/pt
 
-# The skill audit. Its 500-line SKILL.md cap can be crossed by an ordinary edit while
-# every gate above stays green.
+# The skill audit: an ordinary edit can cross its 500-line SKILL.md cap with every
+# gate above green.
 uv run python -B -m lemmi_ai_kit audit-skills --fail-on major
 
 # Before publishing or installing anything an adopter will consume, and as a CI gate.
 # -B is not optional: this package lives inside the plugin payload, so without it
-# the import writes .pyc into the tree being measured and the check blocks on
-# files it created itself. Exit 0 clean, 1 blocked, 2 could-not-measure — gate on
-# `!= 0`, because 2 means the answer is unknown, not good.
+# the import writes .pyc into the tree being measured and the check blocks on that
+# .pyc. Exit 0 clean, 1 blocked, 2 could-not-measure — gate on
+# `!= 0`: 2 means the answer is unknown, not good.
 # Run in a fresh clone of the tip, it is the push gate: it sees only what git holds.
 # Run in the real checkout, it is the install gate: an install copies the working
-# tree, so this run also sees untracked, ignored and modified files in the payload.
+# tree, so the check also sees untracked, ignored and modified files in the payload.
 uv run python -B -m lemmi_ai_kit publish-check
 ```
 
@@ -194,7 +194,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Because tasks and the verification plan are written in parallel, reconcile them before implementing: every `TC-` needs an implementing task, and every task's `Test requirements` field cites `TC-` ids rather than prose.
 - At each spec gate, iterate if the user requests changes. Challenge changes that are technically unsound or contradict prior approvals — once, with reasoning — then defer to the user.
 - Every Medium and Large spec has an overview, `.specs/{task-name}/overview.md`: written before the plan-critic step of the first gate, refreshed before that step at each later gate, and shown first at every STOP with what is new since the last gate. It indexes the decisions (`D-`), open questions (`Q-`) and changes after approval (`CH-`) as one-line rows that link to the detail, and records each approval as a dated event, because a status goes stale. See `references/overview-and-changes.md` in the `spec-driven-dev` skill.
-- Every difference from an approved spec gets a `CH-` row in the overview, in one of three kinds: a `detail` is only logged; a `design` change edits the approved text under a `> Changed after approval: CH-nn` line and waits for the reviewer's agreement; a `scope` change stops the work until the reviewer answers. A change that touches an `AC-`, `UC-` or `NFR-` id or a "Files NOT to modify" entry is never a `detail`, and when unsure take the higher kind, because a change logged too low goes on without the agreement it needed.
+- Every difference from an approved spec gets a `CH-` row in the overview, in one of three kinds: a `detail` is only logged; a `design` change edits the approved text under a `> Changed after approval: CH-nn` line and waits for the reviewer's agreement, unless the reviewer delegated its class (Agreed: `delegated (<ruling, date>)`, never agreement); a `scope` change stops the work until the reviewer answers. A change that touches an `AC-`, `UC-` or `NFR-` id, a "Files NOT to modify" entry or the text of an approved document is never a `detail`, and when unsure take the higher kind, because a change logged too low goes on without the agreement it needed.
 - The spec's Documentation Impact table (in `design.md`, or in a Medium `spec.md`) plans each update to a doc people read, or reads `None: searched <where> for <what>`. Each row becomes a task in the same PR as the code, so the doc changes with it, and `post-task-review` Step 7a checks the rows before its code-to-docs matrix. See `references/human-docs.md` in the `spec-driven-dev` skill.
 - All spec documents, with their diagrams, tables, reviews and scratch files, must be written to `.specs/{task-name}/` as actual files, laid out as `references/spec-folder.md` in the `spec-driven-dev` skill says. IDE-specific plan tools do not substitute for file creation.
 - What happens to a spec once its work ships is the team's choice, recorded as a line `Shipped specs: <label>` below this file's `### Project rules` heading, with any reason on the next line. The labels are `delete`, `commit with the code`, `separate specs repository` and `keep untracked`. With no such line, today's rule applies: commit the spec with the implementing code, never ahead of it, unless the project keeps `.specs/` untracked, and `initiative-cleanup` deletes it once the work ships. See the Spec Storage Convention in the `spec-driven-dev` skill.
@@ -260,7 +260,7 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 - Hardcode an absolute local path — a drive-letter path, `/Users/…`, `/home/…`, or a per-machine session directory — in a shared skill, script, or doc. These are machine-specific, so a hardcoded path works for exactly ONE person. Derive at runtime instead: relative to the referring file, repo-root-relative, `${CLAUDE_SKILL_DIR}`, or `Path(__file__)` / `Path.home()`. Enforced by the skill-reviewer portability check.
 - Ask for a credential (a token, a password, an API key) in the conversation, write one into a file, or pass one as a command-line argument. The person enters it at a prompt that does not echo it, or in a credential store, and a script reads it from there without printing it: a secret typed into the conversation stays in its history, one on a command line stays in the shell's history and can be read by other users of the machine while the command runs, and a file can be committed or synced. A placeholder is not a credential: an example file may name the variable and leave its value empty for the person to set. If one is pasted anyway, tell the person to rotate it.
 - Build scope the task didn't ask for. Volunteering speculative features, fallbacks, or examples "just in case" is over-engineering — surface optional scope as a decision in the plan and implement it only on approval.
-- Merge a sub-agent's (Agent/Task) returned summary as if it were verified — its change-log is a **claim**, not verification. For delegated multi-file work: keep coupled/load-bearing pieces in the main thread, inline the source-of-truth into each brief so the sub-agent can't drift, and ALWAYS read each sub-agent's actual output files and reconcile them against the source-of-truth before integrating.
+- Merge a sub-agent's (Agent/Task) returned summary as if it were verified — its change-log is a **claim**, not verification. For delegated multi-file work: keep coupled/load-bearing pieces in the main thread, inline the source-of-truth into each brief so the sub-agent can't drift, and ALWAYS verify its actual output against the definition of done, by bounded commands and a fresh reviewer, before integrating.
 - Edit a file you read earlier in the session without re-reading it first when it may have changed since — a file open in the IDE, touched by a linter/formatter, edited as part of a sibling change, or an append-only log (`.ai/*.md`). For append-heavy markdown, copy an Edit's `old_string` verbatim from a fresh Read of the target region — never reconstruct it from memory.
 - `Read` an assumed path before confirming it exists — check it with `ls` first; a path a brief or doc names is read directly, since a missing file fails at once. Use `Glob` only for a wildcard, with `path` set to the narrowest folder: Glob also returns git-ignored files, so a pattern rooted at the repository walks every ignored folder and can hit the 20-second search timeout. Glob lists files, never folders, so list a folder with `ls`. With `path` narrowed, begin a pattern that has a folder part with `**/`: under a `path` inside the session's working tree, `*/SKILL.md` finds nothing where `**/SKILL.md` finds every file. Read an empty Glob answer as absence only after a call with the same `path` and pattern shape has found a file you know is there.
 - Verify a structured-config value (YAML frontmatter key, JSON field, enum membership) with a whole-file substring grep — parse the structure or scope the match to the structural region instead. A content grep also matches files that merely *document* the key.
@@ -357,7 +357,9 @@ cost attached is the first one dropped.
   passes its gate or a shipped script is left out any other way: fix a named file and delete its
   entry in the same change. `ruff format` given a named file by path still reads it and rewrites
   lines nobody changed: 11 in the session extractor's test file. Check only the hunks you added,
-  or pass `--force-exclude`; pytest still runs those scripts' own tests.
+  naming the file without `--force-exclude`: with that flag ruff skips the named file, reports no
+  finding (at most "No Python files found", then "All checks passed!") and exits 0. pytest still
+  runs those scripts' own tests.
 - **Size a SKILL.md edit against 500 lines with every pending patch applied.** `audit-skills` counts
   lines as `wc -l` does and fails above 500, so `wc -l` 500 is the last passing size, and two patches
   that each fit `post-task-review/SKILL.md` crossed the cap together. State each touched skill's spare
@@ -390,8 +392,11 @@ cost attached is the first one dropped.
 
 #### This is a shared checkout
 
-Several sessions write this one tree at once. There are no branches for isolation and no
-worktrees; concurrency is bought with disjoint paths and nothing else.
+Several sessions share the main checkout at once. Each implementation branch gets its own worktree,
+from the base that the session's brief names (else `origin/main`), created only after the operator's
+word at that session's start (operator ruling, 2026-12-15). In the main checkout, concurrency is bought
+with disjoint paths and nothing else. The bullets below apply in the main checkout and in each
+worktree; a worktree has its own index, so "the index is shared" concerns sessions in one checkout.
 
 - **Run `git status --porcelain` before your first write and record what you see.**
   "The tree was dirty when I arrived" is unrecoverable ten minutes later, and this is the
@@ -425,7 +430,14 @@ paths and nothing else" above is about sessions that write here.
   operator"; the fourth then used sub-agents and came back with an audit and two verified
   patches. A worker's report is a claim: read the file it wrote, not its summary.
 - **A sub-agent that writes works in a `git archive` export of one pinned commit and delivers a
-  patch; only the main session applies and commits it.** Make the export with `mktemp -d`, because
+  patch, which only the main session applies and commits, or, in a worktree no other writer uses,
+  commits there and runs the gates with their output in log files.** Such a worktree is made as
+  "This is a shared checkout" says, with its own `uv sync --dev` venv. The coordinator checks it by
+  bounded commands (the tip, `git status`, the changed files against the declared set, the gates'
+  exit codes, a scan of each log), never by reading the whole patch or log, and a fresh reviewer
+  reads the diff; pushes, pull requests and merges stay with the sessions these rules name (operator
+  ruling, 2026-12-16: in two initiatives run so, each coordinator ran 7 test runs and its
+  sub-agents 224 and 118, and neither session compacted). Make the export with `mktemp -d`, because
   the deepest tracked path was 134 characters at `b723236` and a long scratch root breaks the
   Windows path limit. Never `git init` in a tree you deliver: a worker's `.git` and `.ruff_cache`
   went into one diff, 183,227 bytes and 3,281 lines, before the patch was built from the named

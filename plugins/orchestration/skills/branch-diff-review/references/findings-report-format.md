@@ -200,7 +200,7 @@ a complete result recording real coverage. **A missing report is not the same th
 
 ## Note on the worked example
 
-`tasks/TECH-release-stabilization-review.md` is the run this format generalises from and is worth
-reading for its header and its corrections discipline — but it **predates this format** and does not
+The run this format generalises from, one consumer project's task document, is worth
+reading for its header and its corrections discipline where you have it — but it **predates this format** and does not
 conform: it uses the older Critical/High severity scale, has no Confidence or Disposition columns, and
 folds corrections inline rather than into § 7. Read it for shape, not as a template.

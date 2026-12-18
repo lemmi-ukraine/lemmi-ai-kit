@@ -1,6 +1,6 @@
 [project]
 name = "lemmi-ai-kit"
-version = "0.2.0"
+version = "1.4.0"
 description = "Lemmi's shared AI configuration as a Claude Code and Codex plugin, plus the support scripting the plugin's kit-setup skill uses to scaffold project files"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,7 +18,7 @@ lemmi-ai-kit = "lemmi_ai_kit.cli:main"
 [dependency-groups]
 dev = [
   "basedpyright>=1.29",
-  "pytest>=8",
+  "pytest>=8.3",
   "ruff==0.16.7",
 ]
 
@@ -90,6 +90,12 @@ exclude = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# CI runs a bare `uv run pytest`, so a key here reaches it and every local run, with no edit to ci.yaml.
+# `-r` replaces pytest's default `fE`, so `-rs` alone would drop the FAILED and ERROR lines; `-rfEs`
+# keeps them and adds the skipped tests. `--no-fold-skipped` gives each skipped test its own
+# `SKIPPED <node id> - <reason>` line; without it, skips that share a file, a line and a reason fold
+# into one line with a count and no node id (`SKIPPED [n] <file>:<line>: <reason>`).
+addopts = "-rfEs --no-fold-skipped"
 # Setting norecursedirs replaces pytest's default list, so the defaults stay beside the
 # fixtures: a fixture's own test_*.py is sample code, never one of the kit's tests.
 norecursedirs = [

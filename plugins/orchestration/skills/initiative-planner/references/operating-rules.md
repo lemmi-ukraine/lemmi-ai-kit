@@ -40,10 +40,11 @@ sessions).
 
 **Before a wave starts, check these four things:**
 
-- **Free disk.** Start no wave below a floor of 3 GB free (starting value, uncalibrated), and name the
-  wave's janitor: the one session that deletes its scratch folders and test temp folders. A full
-  system drive stopped the container engine, and two commits went without their Linux gate (observed,
-  2026-11-02).
+- **Free disk.** Start no wave below the free-disk floor of the `orchestrate` skill's
+  [scratch-cleanup.md](../../orchestrate/references/scratch-cleanup.md) section 4. Each session that
+  dispatches work removes its own and its workers' scratch folders and test temp folders (its
+  section 1), never another session's. A full system drive stopped the container engine, and two
+  commits went without their Linux gate (observed, 2026-11-02).
 - **Markdown lint.** Limit a markdown-lint hook to the changed lines, or switch it off under scratch
   folders. It returned 14K to 18K tokens of diagnostics for one edit of a long ledger (observed,
   2026-10-30).
@@ -67,3 +68,10 @@ initiative's own ledger never reaches the consolidation that drains the intake b
 draft pull request that gives CI feedback before the end.** One push at the end spares consumers a
 half-finished state and also withholds the integration signal until the whole release is one merge
 (observed, 2026-11-04: about a hundred commits and a week of work had met neither CI nor a reviewer).
+
+## 7. A gate on another initiative names its phase or its files
+
+Two sessions waited for another initiative to "land" and read its first phase as the whole, while its
+second phase edited the same four files, so the gate read as met one phase early. A gate that names a multi-phase
+initiative names the phase or the shared files, and a sequencing review lists every phase of each
+initiative that touches a shared file, not only the next one.

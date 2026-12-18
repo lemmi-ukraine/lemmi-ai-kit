@@ -279,3 +279,14 @@ writes now is still the one they were posted from, without overwriting it:
    marker.
 6. Write nothing into the report, and never send it to Step 8 for its answers or ask for a
    `Choice`: an `Answer` is never exported, so the report is newer than its export by design.
+
+## Two edits that move a review's ground
+
+- **An approved case fix can break a shared fixture's oracle.** Before applying one, list every case
+  that shares the fixture or step it touches and check the fixture's stated invariants; apply a
+  variant that keeps them, and write both readings in the finding's Answer so the person sees the
+  deviation.
+- **An edit to a source during an open review can turn one of its quotes repeated.** After any edit
+  to a file an open review quotes, re-run the quote check and structure mode and say in the Recheck
+  which edit moved the source's marker; holding the source files until the readers return is the
+  cheap control.

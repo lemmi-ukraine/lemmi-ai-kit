@@ -2618,6 +2618,8 @@ def header_vocabulary(raw_lines: list[str]) -> str | None:
     return None
 
 
+# Copies of this helper live in test-case-review's check_case_review.py and release-readiness's check_release_readiness.py: change all three, or file a task naming
+# each unchanged copy, and probe the comments being copied as well as the code.
 def choose_vocabulary(
     option: str | None, raw_lines: list[str] | None
 ) -> tuple[Path, str, str]:

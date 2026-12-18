@@ -49,11 +49,15 @@ that names none means the project has none.
   consolidation) and adds the files to that writer's set; any other worker returns its drafts and
   lists each as not done, with the writer's name, under `## Status` in a hand-off.>
 - Durable state: <the git-excluded folder that each verified commit's patch is cut into, the
-  free-disk floor to check before a wave, and the free space below which a worker stops (for
+  free-disk check before a wave (its floor is in `scratch-cleanup.md` § 4; copy no number here),
+  and the free space below which a worker stops (for
   example 1.5 GB: several sessions' scratch trees once filled a drive to 0 MB free while builders
   ran); section 2 of the worker preamble gives the other lines>
-- Scratch folder: <the one folder the worker puts scripts, fixtures, captures and logs in:
-  git-excluded, and not under the OS temp folder>
+- Scratch folder: <the one folder the worker puts scripts, fixtures, captures, logs, clones and its
+  test runs' `--basetemp` folder in: its own, inside the coordinator's scratch area, git-excluded,
+  and not under the OS temp folder; plus any worktree this brief lets it create. A green test run
+  clears its `--basetemp` folder in the same command; who removes the rest, and when: the
+  `orchestrate` skill's `references/scratch-cleanup.md`>
 
 ## Service (only in a brief for one stream of a multi-service plan)
 Paths are workspace-relative with the repository first: a worker started inside the repository drops
@@ -74,12 +78,16 @@ commands; the row is the copy you can always read.
 ## Definition of done (self-checkable)
 - <command that must pass / observable behavior / artifact that must exist>
 
-## Report back (keep it short)
-1. What you did (≤5 bullets)
+## Report back (at most 200 words; everything longer goes in the files the report names)
+The same cap holds for a workflow's result field. In the coordinators measured, a capped return took
+about 0.5K characters of their context and an uncapped one about 4.9K.
+1. What you did (≤5 bullets), and every step your brief or a skill you ran lists, each marked done or
+   skipped, with the reason for each skip
 2. Definition-of-done result (command output / evidence)
 3. Anything surprising or off-brief you noticed (do not fix it)
 4. Files changed (exact paths) — if any; and every script you wrote, with its size (a copy of a
-   subject that must not run is found from this list and deleted)
+   subject that must not run is found from this list and deleted); and what you leave on disk, with
+   sizes from `du -sk`: your scratch folder, any worktree you made, any test-run tree you kept
 5. Your own error history — killed commands, crashed scripts, broken checkers, reversed conclusions
 
 If you may write files, write this report file EARLY and INCREMENTALLY, not at the end: workers are
@@ -215,6 +223,11 @@ the brief: apply each one to the brief you are about to send.
   brief: a heredoc holding quotes broke with an unexpected EOF and wrote nothing, and the agent
   launched beside it searched for its missing brief and walked folders its rules forbid (it printed
   five file names and opened none).
+- **A brief that runs the test suite names one `--basetemp` folder inside the worker's scratch
+  folder, reused and cleared after each green run, and asks for no new clone or virtualenv per run**
+  ([scratch-cleanup.md](scratch-cleanup.md) section 3): about a dozen test-run trees of about 2 GB
+  each, left by full runs, sat in one coordinator's 88 GB scratch area beside 171 repository copies
+  and 11 virtualenvs (observed once).
 - **A brief never tells an agent to run a user-only skill.** For example `commit-message`: when the
   operator asks for a commit, the agent writes the message from the change itself and says the
   skill is the operator's to run.
@@ -272,3 +285,47 @@ the brief: apply each one to the brief you are about to send.
   Make ids unique before any document cross-references them: give each worker a distinct id prefix
   in its brief, and tell it the next free Q-, D- and CH- ids of the spec it feeds. Then check every
   cited id mechanically against the inventory, for what it means as well as whether it exists.
+- **The brief is the whole task.** A Workflow sub-agent is shown the session's user request, and a
+  probe told only to reply "ok" followed that request instead, running checks with Read and Bash.
+  Open every brief, a one-word probe's included, with a line that the brief is the whole task and a
+  relayed user request is not addressed to it, and name the paths it must not open.
+- **Fence a trial agent's reads and audit its transcript before scoring.** Sub-agents start in the
+  session's working folder: give each arm the same read-fence sentence, and list every tool call in
+  each transcript for a path outside the run folder, fired at a planted violation before the first
+  run.
+- **A headless session or Workflow agent cannot write under `.claude/`** (rules, settings, skills):
+  Claude Code asks first, and no allow rule, `--allowedTools` included, lets it (2.1.341). Plan an
+  operator step for each such write, keep the session's intended bytes so the operator's copy can be
+  checked against them, and never read a missing `.claude/` file after an unattended run as the
+  skill's failure until the transcript shows the write was attempted.
+- **Keep a controls key outside every folder a reader can list.** A reader that listed the session
+  scratchpad could open another reader's answer key: store it elsewhere or delete it as soon as the
+  controlled reader returns, and while a reader runs write only "one claim altered" into any file it
+  may open. Record which reader the key served and when it was retired, and after each note you
+  write, search every file the reader was named for the plant's words and values.
+- **Write each control claim about one named surface** (the shipped module, the test file), so its
+  truth is settled before the key is fixed, and choose a plant whose subject the reviewed document is
+  silent on: search the document for the plant's subject first, and take one whose deciding line is
+  in the source, because a plant it already answers is refuted by comparing texts, which does not
+  show the reader opened the source. Read a reviewer's refutation of a claim you keyed true as a
+  finding about the claim before you treat it as a failed control: once the key was wrong and the
+  reviewer right.
+- **A reviewer saves its findings to a named notes file in the run folder before it hands back**, or
+  the coordinator saves the hand-back there when it arrives: two review hand-backs once had no copy
+  outside the transcript.
+- **A settled reading in a brief is checked against the spec rule it touches before it goes in.**
+  Grep the spec's rules for each thing the reading counts, prints or reads; a reading that differs
+  from the rule's words is a design change at that moment, never a routine choice. Give readers the
+  spec's rule as their oracle and the settled readings as a list to check, and leave one reader with
+  the spec alone.
+- **Resolve each pack's cache folder when writing the brief.** Each pack in the plugin cache has its
+  own version folder, so a path typed with another pack's version does not exist: list the pack's
+  folder and paste the resolved path.
+- **Ask for `diff -ruN`**, or name the new files to read beside the diff: `diff -ru` shows a new
+  file only as an "Only in" line.
+- **Write a done line on counts as passed plus skipped equals collected**, with the skip reasons
+  from `-rfEs` (a bare `-rs` drops the FAILED lines from the summary): a line of "at least the base
+  count plus the new tests" cannot hold where tests skip by design.
+- **For a large mechanical rewrite, ask for a script of counted replacements run from the pristine
+  copy** that writes nothing when a count differs, and compare the applied folder with the builder's
+  copy byte for byte before reading the diff.
