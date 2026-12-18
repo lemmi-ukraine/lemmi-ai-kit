@@ -22,6 +22,50 @@
 - **Verify-at**: plugins/core/skills/post-task-review/scripts/mutant_run.py (inside)
 - **Scope**: durable
 
+### [2026-12-18] A reviewer's one-line fix, applied where the finding put it, would have undone every mutant
+- **Context**: mutation-probe-runner, fix round 3, finding O2: the round-3 notes proposed `self.restore()` at the top of `execute()` so the baseline would run on the snapshot's files. `play()` writes the mutant into the copy and then calls `execute()`, so a restore there puts the original back before each mutant's run.
+- **Finding**: run once on a copy of the runner with a plain plant, the proposed line made the plant read "not killed by test_mod.py::test_add", exit 2: every mutant would have been undone. The same line at the top of `baseline()` was the fix. A reader proposes a fix from the lines it read, not from the call order around them, and the finding's own reproduction did not exercise a mutant after the change.
+- **Impact**: before building on a reviewer's proposed fix, apply it to a copy and run one plain case that the fix must not change (a real mutant that must still be killed), then the finding's case. Write in the fix round's record where the line went when it differs from the proposal.
+- **Category**: pitfall
+- **Entity**: post-task-review
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/post-task-review/references/fix-rounds.md
+- **Scope**: durable
+
+### [2026-12-18] `ast.parse` accepts code that only the compiler refuses, and `compile()` is banned in shipped scripts: check a mutant's Python in the interpreter that runs the tests
+- **Context**: mutation-probe-runner: the last round marked a mutant unusable when its `.py` file no longer parsed, through `ast.parse`, after a first build with `compile()` failed `tests/test_content_safety.py::test_no_shipped_script_turns_data_into_code` in the whole-surface run. The final reader then showed `return` and `break` at module level reading "killed", exit 0.
+- **Finding**: `ast.parse` accepts `return`, `yield` and `await` outside a function, `break` and `continue` outside a loop, `nonlocal` at module level, a duplicate argument and `global` after use; only the compiler refuses them. The kit's shipped scripts may not call `compile`, `exec` or `eval`. Running `compile` in the test interpreter as a child process, as the runner's provenance check already imports there, refuses all eight shapes the tests plant and costs about 18 ms per `.py` mutant (median of 11 runs on a 1,300-line file).
+- **Impact**: to ask whether text a project will run is valid Python, compile it in the project's own interpreter (a child process), never with `ast.parse` alone in a shipped script. Run the whole-surface tests (`-m whole_surface`) before the commit of any shipped script that runs or parses code.
+- **Category**: pitfall
+- **Entity**: post-task-review
+- **Home**: comment:plugins/core/skills/post-task-review/scripts/mutant_run.py:BROKEN_CODE
+- **Enforce-via**: test
+- **Verify-at**: tests/test_mutant_run.py (test_a_mutant_that_is_no_longer_python_is_unusable_not_killed)
+- **Scope**: durable
+
+### [2026-12-18] In zsh, `"$REV:tests/x"` reads `:t` as a modifier and drops the variable's path, so `git show` asks for a revision that does not exist
+- **Context**: mutation-probe-runner, the merge forecast and the landing set: three `git show`/`git grep` calls of the form `"$r:tests/..."` and `"$T:tests/..."` failed with `unknown revision or path not in the working tree`, the argument printed as `<sha>ests/...`. Each cost a rerun; the third was in a loop whose other output looked normal.
+- **Finding**: zsh, the agent's shell on this Mac, applies history modifiers to a plain `$name:` followed by a letter (`:t` keeps the tail, `:h` the head, `:r` drops an extension), also inside double quotes, so a `<rev>:<path>` argument built from a variable loses its first letters. Braces end the name: `"${T}:tests/x"` passes the path whole.
+- **Impact**: write every `<rev>:<path>` argument built from a variable as `"${REV}:path"`, in commands and in scripts a zsh session runs; a git error naming `<sha>` glued to a cut path is this, not a missing file.
+- **Category**: pitfall
+- **Entity**: cc:Bash
+- **Home**: agents-rule
+- **Enforce-via**: prose
+- **Verify-at**: AGENTS.md (the agent's shell on this Mac, in the workspace rules)
+- **Scope**: durable
+
+### [2026-12-18] Before a merge's conflicts are staged, `git ls-files` lists each conflicted file once per stage, and the payload-surface test fails on the merge's own state
+- **Context**: mutation-probe-runner, the merge of `origin/docs/cold-read-wave-1-fixes`: with every conflict resolved in the working tree but the two `plugin.json` files not yet staged, `tests/test_content_safety.py::test_the_payload_surface_is_not_empty` failed: git listed 326 payload files, 322 on disk.
+- **Finding**: an unmerged path has three index entries (base, ours, theirs), and `git ls-files` prints each, so a test that compares git's listing with the disk reads a merge in progress as an enumeration reaching outside the payload. After `git add` of the resolved files the same run passed (348 whole-surface tests).
+- **Impact**: stage the resolved files before running the tests that read every shipped file on a merge, and read a listing-larger-than-the-disk failure during a merge as its unstaged conflicts first.
+- **Category**: pitfall
+- **Entity**: none
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: tests/test_content_safety.py (test_the_payload_surface_is_not_empty)
+- **Scope**: durable
+
 ## Pattern Discoveries
 
 ### [2026-12-16] An output file that is deleted when its flag is accepted needs one writer for every exit path, and review named a new exit path in each of three rounds
@@ -46,4 +90,15 @@
 - **Home**: skill:orchestrate
 - **Enforce-via**: template
 - **Verify-at**: plugins/orchestration/skills/orchestrate/references/brief-template.md
+- **Scope**: durable
+
+### [2026-12-18] A changed-line limit counted with `git diff --numstat` counts a script's help text, which lives in its docstring, as code
+- **Context**: mutation-probe-runner, the final round: the coordinator set a stop at 40 changed code lines and asked for every help line to fit 80 columns. The two code fixes took 38 lines; rewrapping the module docstring that `--help` prints took 229 (136 added, 93 deleted), all counted by the trial's command (`git diff --numstat -- . ':!tests' ':!docs' ':!*.md'`).
+- **Finding**: the count cannot tell a docstring from code in a `.py` file, so a limit meant for code risk fires on a text-only rewrap, and the builder has to guess which was meant. This round split the count by the docstring's line range and reported both numbers beside each other.
+- **Impact**: a limit on a patch's size says whether help text and docstrings count; a builder reports code and text apart (lines inside the module docstring range, from the diff's hunk headers) whenever a patch touches both.
+- **Category**: convention
+- **Entity**: post-task-review
+- **Home**: skill:post-task-review
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/post-task-review/references/effort-weights.md
 - **Scope**: durable
