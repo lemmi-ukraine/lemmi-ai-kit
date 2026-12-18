@@ -1176,6 +1176,56 @@ def test_the_flow_check_s_parser_does_not_run_a_module_that_pythonpath_names(
     )
 
 
+@pytest.mark.parametrize("validator", ["validate_flow_map.py", "validate_register.py"])
+def test_the_validators_probe_runs_do_not_run_a_module_that_pythonpath_names(
+    tmp_path: Path, validator: str
+) -> None:
+    """A flow validator's `--probe-stamps`, started in the printed form, starts the probe checker
+    and, through it, the validator again for every probe pair, each with the Python that runs the
+    validator and the variables as they are; each of those starts takes `-E`. With `PYTHONPATH`
+    naming a folder whose `sitecustomize.py` leaves a mark, the run passes and the mark is never
+    made. The control: that Python started without `-E` makes the mark."""
+    if shutil.which("uv") is None:
+        _no_uv("every start begins with it")
+    folder = _project(tmp_path / "project", "clean")
+    mark = folder / _MARK
+    env = _environment(tmp_path / "cache", tmp_path)
+    env["PYTHONPATH"] = str(
+        _named_by_pythonpath(tmp_path / "named-by-pythonpath", mark)
+    )
+    script = str(_FLOW_SCRIPTS / validator)
+    without_e = shlex.join(word for word in shlex.split(FORM) if word != "-E")
+    control = subprocess.run(
+        [*_printed_argv(without_e, env), script, "--help"],
+        capture_output=True,
+        cwd=folder,
+        env=env,
+        timeout=120,
+        check=False,
+    )
+    assert control.returncode == 0 and mark.exists(), (
+        f"cannot measure: without -E the start exited {control.returncode} and the plant "
+        f"{'ran' if mark.exists() else 'did not run'}: {_tail(control.stderr)!r}"
+    )
+    mark.unlink()
+    # Every probe pair runs in this one call: test_flow_mapping.py says why it gets minutes.
+    done = subprocess.run(
+        [*_printed_argv(FORM, env), script, "--probe-stamps"],
+        capture_output=True,
+        cwd=folder,
+        env=env,
+        timeout=10 * 60,
+        check=False,
+    )
+    assert done.returncode == 0 and b"probe manifest: PASS" in done.stdout, (
+        f"exit {done.returncode}, {_tail(done.stdout)!r}, {_tail(done.stderr)!r}"
+    )
+    assert not mark.exists(), (
+        f"{validator} --probe-stamps ran the sitecustomize.py that PYTHONPATH names "
+        f"{len(mark.read_text(encoding='utf-8').splitlines())} time(s)"
+    )
+
+
 def _hook_form_findings(file_name: str, data: dict[str, Any]) -> list[str]:
     """Each hook entry that does not start with the form, or starts `uv run` anywhere."""
     return [
