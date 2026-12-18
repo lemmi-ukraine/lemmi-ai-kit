@@ -519,7 +519,8 @@ and runs close to its time limit, so it gets its own step; the suite step still 
 whatever it shows. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
 the suite and blocks. Before merging a change to how the kit starts Python (the hook commands, the
 server's declaration in `plugins/core/.mcp.json`, `helper_command` and `_bounded_run` in flow-mapping's
-`scripts/code_index.py`, or `tests/script_form.py`), a person reads that step's log on Windows and on
+`scripts/code_index.py`, the probe starts of `validate_flow_map.py` and `validate_register.py` there, or
+`tests/script_form.py`), a person reads that step's log on Windows and on
 macOS with the log command below, whose first `platform` line and first verdict are the step's. If a
 plant shows its effect there with the new form, the change does not merge, and the form goes back to
 the owner as a design change. A step whose log has no verdict was not measured.
