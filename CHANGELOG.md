@@ -49,9 +49,9 @@ blocks.
   their output to UTF-8 themselves, since `-E` also ignores `PYTHONUTF8`. `tests/test_printed_commands.py` takes the form
   from `tests/script_form.py` and refuses the old form, and a pytest run as `uv run ... python ... -m pytest`, in any
   text file under `plugins/`: in prose, in a JSON command's arguments, and in a script's lists, `+` chains and adjacent
-  string literals. The trap test runs a printed script in front of each plant, and the printed script and the flow
-  check's parser in front of a `PYTHONPATH` that names a module, the printed script with the form without `-E` as its
-  control. `SECURITY.md` item 5 takes its final wording, and the FAQ prints permission rules for Claude Code that let
+  string literals. The trap test runs a printed script in front of each plant, and the printed script, the flow
+  check's parser and the flow validators' probe runs in front of a `PYTHONPATH` that names a module, the printed script
+  and the probe runs with the form without `-E` as their control. `SECURITY.md` item 5 takes its final wording, and the FAQ prints permission rules for Claude Code that let
   the kit's own scripts run and no other Python.
 - **Why:** with `uv run`, the folder a session was in chose the Python that ran a kit script: a planted `.venv` or
   `.python-version` ran its own Python with the kit's script or with a skill's printed test run, and a `uv.toml` or
