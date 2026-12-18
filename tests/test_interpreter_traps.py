@@ -51,7 +51,15 @@ from types import ModuleType
 from typing import Any, NamedTuple, NoReturn, cast
 
 import pytest
-from script_form import FORM, FORM_WORDS, HOOK_FLAGS, HOOK_FORM, OLD_FORM, OLDEST_UV
+from script_form import (
+    FORM,
+    FORM_WORDS,
+    HOOK_FLAGS,
+    HOOK_FORM,
+    OLD_FORM,
+    OLDEST_UV,
+    server_file,
+)
 from test_hook_registration import (
     _shell_argv,  # pyright: ignore[reportPrivateUsage]
 )
@@ -179,22 +187,9 @@ def _launchers() -> dict[str, _Entry]:
     return found
 
 
-def _server_file(core: Path) -> Path:
-    """The server declaration that both manifests of the Core folder `core` name in their
-    `mcpServers` key, which is the file the hosts load: one file, named by a path."""
-    named = [
-        _load(core / folder / "plugin.json").get("mcpServers")
-        for folder in (".claude-plugin", ".codex-plugin")
-    ]
-    assert all(isinstance(name, str) for name in named) and len(set(named)) == 1, (
-        f"the Core manifests do not name one server file: {named!r}"
-    )
-    return core / str(named[0])
-
-
 def _server_words() -> list[str]:
     """The search server's command and arguments, as the file the manifests name declares them."""
-    server = cast(dict[str, Any], _load(_server_file(_CORE))["mcpServers"]["fff"])
+    server = cast(dict[str, Any], _load(server_file(_CORE))["mcpServers"]["fff"])
     return [str(server["command"]), *(str(word) for word in server["args"])]
 
 
@@ -755,6 +750,48 @@ def test_a_printed_script_that_imports_a_module_beside_it_runs(trap: _Trap) -> N
     assert not problems, "\n".join(problems)
 
 
+def test_a_printed_script_does_not_run_a_module_that_pythonpath_names(
+    tmp_path: Path,
+) -> None:
+    """`-E` keeps the `PYTHON*` variables out: with `PYTHONPATH` naming a folder whose
+    `sitecustomize.py` leaves a mark, the printed form hashes the current folder's file and the
+    mark is never made. The control: the same start with `-E` taken out makes the mark. No
+    `PYTHONSTARTUP` is planted: Python reads it only at an interactive prompt, so no start of a
+    script, with or without `-E`, can show its effect."""
+    if shutil.which("uv") is None:
+        _no_uv("every start begins with it")
+    folder = _project(tmp_path / "project", "clean")
+    mark = folder / _MARK
+    named = tmp_path / "named-by-pythonpath"
+    named.mkdir()
+    (named / "sitecustomize.py").write_text(
+        f"with open({str(mark)!r}, 'a') as mark:\n    mark.write('ran\\n')\n",
+        encoding="utf-8",
+    )
+    without_e = shlex.join(word for word in shlex.split(FORM) if word != "-E")
+    marked: dict[str, bool] = {}
+    for form in (FORM, without_e):
+        env = _environment(tmp_path / f"cache-{len(marked)}", tmp_path)
+        env["PYTHONPATH"] = str(named)
+        done = subprocess.run(
+            [*_printed_argv(form, env), str(_HASHER), "--hash", _DATA],
+            capture_output=True,
+            cwd=folder,
+            env=env,
+            timeout=120,
+            check=False,
+        )
+        assert done.returncode == 0 and done.stdout.startswith(_hash_line("folder")), (
+            f"{form}: exit {done.returncode}, {_tail(done.stdout)!r}, {_tail(done.stderr)!r}"
+        )
+        marked[form] = mark.exists()
+        mark.unlink(missing_ok=True)
+    assert marked[without_e], (
+        "cannot measure: without -E the PYTHONPATH plant did not run"
+    )
+    assert not marked[FORM], f"{FORM} ran the sitecustomize.py that PYTHONPATH names"
+
+
 @pytest.mark.skipif(
     os.name == "nt",
     reason="uv also finds Pythons in the Windows registry, which no folder can hide",
@@ -1117,7 +1154,7 @@ def _commands_anywhere(node: Any) -> int:
 def _server_scan(core: Path) -> list[str]:
     """The form findings of the server declaration of the Core folder `core`, after checking that
     the scan read its one server."""
-    path = _server_file(core)
+    path = server_file(core)
     servers = _load(path)
     assert (
         len(cast(dict[str, Any], servers["mcpServers"]))
@@ -1142,20 +1179,20 @@ def test_every_hook_and_the_server_start_with_the_form() -> None:
     assert not findings, "\n".join(findings)
 
 
-def _core_copy(folder: Path, server_file: str, words: list[str]) -> Path:
-    """Core's two manifests and `.mcp.json`, copied to `folder`, with both manifests naming
-    `server_file`, which declares the server with `words`."""
+def _core_copy(folder: Path, named: str, words: list[str]) -> Path:
+    """Core's two manifests and `.mcp.json`, copied to `folder`, with both manifests naming the
+    file `named`, which declares the server with `words`."""
     for name in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json"):
         manifest = _load(_CORE / name)
-        manifest["mcpServers"] = f"./{server_file}"
+        manifest["mcpServers"] = f"./{named}"
         (folder / name).parent.mkdir(parents=True)
         (folder / name).write_text(json.dumps(manifest), encoding="utf-8")
     (folder / ".mcp.json").write_bytes(_MCP_JSON.read_bytes())
     servers = _load(_MCP_JSON)
     servers["mcpServers"]["fff"]["command"] = words[0]
     servers["mcpServers"]["fff"]["args"] = words[1:]
-    (folder / server_file).parent.mkdir(parents=True, exist_ok=True)
-    (folder / server_file).write_text(json.dumps(servers), encoding="utf-8")
+    (folder / named).parent.mkdir(parents=True, exist_ok=True)
+    (folder / named).write_text(json.dumps(servers), encoding="utf-8")
     return folder
 
 
@@ -1179,16 +1216,16 @@ def test_without_uv_a_ci_run_fails_and_a_run_elsewhere_skips(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A trap step whose tests all skipped measured nothing, so in CI, where uv runs the step, a
-    missing uv fails; on a person's machine it skips with its reason."""
+    missing uv fails; on a person's machine it skips with its reason. A helper that returns in
+    CI fails the case too ("DID NOT RAISE")."""
     monkeypatch.setenv("CI", "true")
     try:
-        _no_uv("every start begins with it")
+        with pytest.raises(pytest.fail.Exception):
+            _no_uv("every start begins with it")
     except pytest.skip.Exception:
         pytest.fail(
             "in CI a missing uv skipped: the step would read green, having started nothing"
         )
-    except pytest.fail.Exception:
-        pass
     monkeypatch.delenv("CI")
     with pytest.raises(pytest.skip.Exception):
         _no_uv("every start begins with it")
@@ -1212,7 +1249,7 @@ def test_a_planted_old_form_in_a_hooks_file_is_named() -> None:
 
 def test_a_planted_old_form_in_the_server_declaration_is_named() -> None:
     """The scan fires on the server too: its words in the form pass, in the old form are named."""
-    data = _load(_server_file(_CORE))
+    data = _load(server_file(_CORE))
     server = cast(dict[str, Any], data["mcpServers"]["fff"])
     words = [str(server["command"]), *(str(word) for word in server["args"])]
     for form, expected in ((FORM, 0), (OLD_FORM, 1)):

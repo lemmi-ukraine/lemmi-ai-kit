@@ -65,10 +65,14 @@ folder, git's list cross-checked by a walk.
 THE RAW SCAN. A command can print the old script form where no element above holds a script
 path: in prose (`Use uv run --no-project python -B for these tools`), in a script's usage text, in
 a hook's command or in a server's argument list. So a second scan reads every text file under
-`plugins/` as raw text, and each JSON object's `command` and `args` joined into one line, and
-refuses `uv run --no-project` followed by `python` with only options between, unless `--directory`
-is one of them: that is the support CLI's form, which stays. Its exceptions are a file and a
-number each. The files it reads are git's list, cross-checked by a walk of the tree.
+`plugins/` as raw text, each JSON object's `command` and `args` joined into one line, and in a
+`.py` file each list, tuple and `+` chain joined (a string as its text, a variable as its name,
+since one named `uv` holds the uv to run). It refuses `uv`, `run`, `--no-project` and `python`,
+`python3` or `python3.N`, in that order with only options between, unless `--directory` is one of
+them: that is the support CLI's form, which stays. Not read: a command built any other way, such
+as a format string filled at run time, a list built up by `append`, or a Python list in a markdown
+file. Its exceptions are a file and a number each. The files it reads are git's list,
+cross-checked by a walk of the tree less what git ignores.
 
 NOT SCANNED, and a decision for the operator: `docs/` and `AGENTS.md` print commands that run
 from a clone of this repository (some behind an environment prefix), not from an installed
@@ -2282,14 +2286,15 @@ def test_every_skill_script_prints_its_usage_in_the_script_form() -> None:
 # --- the raw scan: the old script form anywhere under plugins/ ------------------------------
 
 # Blanks, line ends and a backslash that continues a line; an option's value, quoted (with the
-# quotes escaped, as in a JSON string) or bare.
+# quotes escaped, as in a JSON string) or bare; options, each with at most one value.
 _GAP = r"(?:\s|\\(?=\r?\n))+"
 _VALUE = r"""(?:"[^"\n]*"|'[^'\n]*'|\\"[^"\n]*?\\"|[^\s`'"\\-][^\s`]*)"""
-# `uv run --no-project`, then only options, each with at most one value, then `python`.
+_OPTIONS = rf"(?:{_GAP}-[\w-]+(?:=\S+)?(?:{_GAP}{_VALUE})?)*"
+# `uv`, `run`, `--no-project` and `python`, `python3` or `python3.N`, with only options between
+# any two of them.
 _OLD_RUN = re.compile(
-    rf"(?<![\w-])uv{_GAP}run{_GAP}--no-project(?![\w-])"
-    rf"(?P<options>(?:{_GAP}-[\w-]+(?:=\S+)?(?:{_GAP}{_VALUE})?)*)"
-    rf"{_GAP}python3?(?:\.exe)?(?![\w.-])"
+    rf"(?<![\w-])uv(?P<uv>{_OPTIONS}){_GAP}run(?P<run>{_OPTIONS}){_GAP}--no-project(?![\w-])"
+    rf"(?P<options>{_OPTIONS}){_GAP}python(?:3(?:\.\d+)?)?(?:\.exe)?(?![\w.-])"
 )
 _SUPPORT_CLI = re.compile(r"(?<![\w-])--directory(?![\w-])")
 # Old forms that stay, as a file and their number. The Bruno step imports the project's own app
@@ -2339,12 +2344,60 @@ def _old_runs(text: str) -> list[tuple[int, str]]:
     return [
         (text.count("\n", 0, run.start()) + 1, " ".join(run.group(0).split()))
         for run in _OLD_RUN.finditer(text)
-        if not _SUPPORT_CLI.search(run["options"])
+        if not _SUPPORT_CLI.search(run["uv"] + run["run"] + run["options"])
     ]
 
 
+def _python_part(node: ast.expr) -> str:
+    """A part of a Python list or `+` chain as the scan reads it: a string's text, a name's
+    identifier (a variable named `uv` holds the uv to run), anything else one placeholder word."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return node.id if isinstance(node, ast.Name) else " X "
+
+
+def _added(node: ast.expr) -> list[ast.expr]:
+    """The parts of a `+` chain, left to right; any other expression is one part."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return [*_added(node.left), *_added(node.right)]
+    return [node]
+
+
+def _python_tree(text: str) -> ast.Module | None:
+    """The source parsed, or None for one that does not parse, which the surface test refuses."""
+    try:
+        return ast.parse(text)
+    except SyntaxError:
+        return None
+
+
+def _python_joins(text: str) -> list[tuple[int, str]]:
+    """Each list or tuple, and each whole `+` chain, of Python source whose parts joined hold the
+    old form where no part alone does (a part that holds it is the raw text scan's): its line."""
+    tree = _python_tree(text)
+    if tree is None:
+        return []
+    joins: list[tuple[ast.expr, list[ast.expr], str]] = []
+    inner: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.List | ast.Tuple):
+            joins.append((node, node.elts, " "))
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            inner.update(id(side) for side in (node.left, node.right))
+            joins.append((node, _added(node), ""))
+    found: list[tuple[int, str]] = []
+    for node, parts, glue in joins:
+        if isinstance(node, ast.BinOp) and id(node) in inner:
+            continue  # a part of a longer chain, read whole there
+        words = [_python_part(part) for part in parts]
+        if not any(_old_runs(word) for word in words):
+            found += [(node.lineno, run) for _, run in _old_runs(glue.join(words))]
+    return found
+
+
 def _raw_findings(relative: str, text: str) -> list[_RawFinding]:
-    """The old script form in one file's raw text and, for JSON, in each command's arguments."""
+    """The old script form in one file's raw text; for JSON, in each command's arguments; for
+    Python, in each list and `+` chain joined."""
     found = [_RawFinding(line, run) for line, run in _old_runs(text)]
     if relative.endswith(".json"):
         try:
@@ -2353,6 +2406,8 @@ def _raw_findings(relative: str, text: str) -> list[_RawFinding]:
             data = None
         for where, line in _json_commands(data):
             found += [_RawFinding(0, f"{where}: {run}") for _, run in _old_runs(line)]
+    if relative.endswith(".py"):
+        found += [_RawFinding(line, run) for line, run in _python_joins(text)]
     return found
 
 
@@ -2370,15 +2425,32 @@ def _raw_surface() -> tuple[dict[str, str], tuple[str, ...]]:
     return texts, tuple(others)
 
 
+def _not_ignored(paths: set[str]) -> set[str]:
+    """`paths` less the files git ignores, such as the `.DS_Store` that Finder writes: git's list
+    leaves them out, and `publish-check` refuses any in the payload."""
+    result = subprocess.run(
+        ["git", "check-ignore", "-z", "--stdin"],
+        cwd=_REPO_ROOT,
+        input="".join(f"{path}\0" for path in sorted(paths)).encode("utf-8"),
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode not in (0, 1):  # 1: none is ignored
+        pytest.fail(f"git check-ignore could not run: {result.stderr!r}")
+    return paths - set(result.stdout.decode("utf-8").split("\0"))
+
+
 def test_the_raw_scan_reads_every_text_file_under_plugins() -> None:
-    """The surface in numbers: git's list equals a walk of the tree, and every file the scan does
-    not read is one of the bundled search server's binaries."""
+    """The surface in numbers: git's list equals a walk of the tree less what git ignores, and
+    every file the scan does not read is one of the bundled search server's binaries."""
     texts, others = _raw_surface()
-    walked = {
-        path.relative_to(_REPO_ROOT).as_posix()
-        for path in (_REPO_ROOT / "plugins").rglob("*")
-        if path.is_file() and "__pycache__" not in path.parts
-    }
+    walked = _not_ignored(
+        {
+            path.relative_to(_REPO_ROOT).as_posix()
+            for path in (_REPO_ROOT / "plugins").rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts
+        }
+    )
     listed = set(texts) | set(others)
     assert listed == walked, (
         f"git lists {len(listed)} files under plugins/ and a walk finds {len(walked)}; only one "
@@ -2387,6 +2459,14 @@ def test_the_raw_scan_reads_every_text_file_under_plugins() -> None:
     not_binary = [name for name in others if not _VENDOR_BINARY.match(name)]
     assert not not_binary, f"files the raw scan cannot read as text: {not_binary}"
     assert len(texts) > 300, f"the raw scan reads only {len(texts)} text files"
+    unparsed = [
+        name
+        for name, text in texts.items()
+        if name.endswith(".py") and _python_tree(text) is None
+    ]
+    assert not unparsed, (
+        f"Python files whose lists the raw scan cannot read: {unparsed}"
+    )
     assert {name for name, text in texts.items() if _old_runs(text)} >= set(
         _RAW_EXCEPTIONS
     ), "an exception names a file in which the scan finds nothing"
@@ -2469,6 +2549,61 @@ _RAW_PLANTED: tuple[tuple[str, str, str, int], ...] = (
         '["run", "--no-project", "python", "-B", "server.py"]}}}\n',
         0,
     ),
+    (
+        "an option before --no-project",
+        "plugins/core/skills/demo/SKILL.md",
+        'Run `uv run --python 3.12 --no-project python -B "x.py"` once.\n',
+        1,
+    ),
+    (
+        "a uv option before run",
+        "plugins/core/skills/demo/SKILL.md",
+        'Run `uv --quiet run --no-project python -B "x.py"` once.\n',
+        1,
+    ),
+    (
+        "python3",
+        "plugins/core/skills/demo/SKILL.md",
+        'Run `uv run --no-project python3 -B "x.py"` once.\n',
+        1,
+    ),
+    (
+        "python3.N",
+        "plugins/core/skills/demo/SKILL.md",
+        'Run `uv run --no-project python3.12 -B "x.py"` once.\n',
+        1,
+    ),
+    (
+        "a server's argument list with an option before --no-project",
+        "plugins/core/.mcp.json",
+        '{"mcpServers": {"fff": {"command": "uv", "args": '
+        '["run", "--python", "3.12", "--no-project", "python", "server.py"]}}}\n',
+        0,
+    ),
+    (
+        "a Python list in a script",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'import sys\nCOMMAND = ["uv", "run", "--no-project", "python", "-B", sys.argv[1]]\n',
+        2,
+    ),
+    (
+        "a Python list that starts with a variable named uv",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'COMMAND = (uv, "run", "--no-project", "python3", "-B", script)\n',
+        1,
+    ),
+    (
+        "concatenated strings in a script",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'print("uv run --no-project " + "python -B " + script)\n',
+        1,
+    ),
+    (
+        "a Python list whose one string holds the form, named once",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'COMMANDS = ["uv run --no-project python -B x.py", "ls"]\n',
+        1,
+    ),
 )
 _RAW_CLEAN: tuple[tuple[str, str], ...] = (
     (
@@ -2494,6 +2629,16 @@ _RAW_CLEAN: tuple[tuple[str, str], ...] = (
         '{"mcpServers": {"fff": {"command": "uv", "args": '
         + json.dumps(list(shlex.split(FORM))[1:] + ["server.py"])
         + "}}}\n",
+    ),
+    (
+        "plugins/core/skills/demo/SKILL.md",
+        "Run `uv --quiet run --directory src --no-project python -B -m x` there.\n",
+    ),
+    (
+        "plugins/core/skills/demo/scripts/demo.py",
+        f"COMMAND = [uv, {', '.join(map(repr, shlex.split(FORM)[1:]))}, script]\n"
+        'HELPER = [uv, "--quiet", "run", "--locked", "--script", helper]\n'
+        'print("uv run " + "--no-project pytest -q")\n',
     ),
 )
 

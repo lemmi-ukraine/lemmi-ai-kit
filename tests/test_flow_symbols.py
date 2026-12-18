@@ -1491,26 +1491,21 @@ def helper_environment() -> dict[str, str]:
 def helper_call(
     script: Path, root: Path, languages: str, *, quiet: bool = True
 ) -> subprocess.CompletedProcess[bytes]:
-    """The helper run directly with the real uv, as the code index runs it; without `quiet`, in
-    the very form the design gives."""
+    """The helper run directly with the real uv, in the command `code_index.helper_command` of
+    the script's own copy builds; without `quiet`, with uv's `--quiet` taken out, so the case
+    reads all that uv prints."""
     uv = shutil.which("uv")
     assert uv is not None, (
         "uv is not on PATH, so the helper cannot run (a case never skips)"
     )
+    with pytest.MonkeyPatch.context() as patch:
+        code_index = load_code_index(script.parent.parent, patch)
+        assert script.resolve() == code_index.HELPER, (code_index.HELPER, script)
+        command = list(code_index.helper_command(uv, root, languages.split(",")))
+    if not quiet:
+        command.remove("--quiet")
     return subprocess.run(
-        [
-            uv,
-            *(("--quiet",) if quiet else ()),
-            "run",
-            "--locked",
-            "--no-build",
-            "--script",
-            str(script),
-            "--root",
-            str(root),
-            "--languages",
-            languages,
-        ],
+        command,
         capture_output=True,
         env=helper_environment(),
         timeout=HELPER_CALL_LIMIT,

@@ -119,7 +119,7 @@ Worth knowing, none of it a vulnerability report:
      trust question, can run its own hooks and settings.
    - **A relative entry such as `.` on your PATH.** A `uv` in the project can
      then start instead of yours, and when uv has installed no Python of its
-     own, so can a `python3` in the project.
+     own, so can a `python`, `python3` or `python3.N` in the project.
    - **The project's virtual environment, activated** before you start your
      agent. The support CLI's commands then run its Python; everything else
      does too when uv has installed no Python of its own. An activated conda

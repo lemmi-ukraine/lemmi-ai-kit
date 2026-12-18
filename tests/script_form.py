@@ -20,9 +20,12 @@ starts both forms in front of each of those files to hold it.
   see.
 - `OLDEST_UV` is the oldest uv that runs `uv tool run ... python`; an older one looks for a package
   named `python` and exits 1.
+- `server_file` is the file the search server is declared in: the one both Core manifests name.
 """
 
+import json
 import shlex
+from pathlib import Path
 
 FORM = 'uv tool run --python "~=3.11" python -B -E'
 HOOK_FLAGS = "-P -c"
@@ -33,3 +36,18 @@ OLDEST_UV = "0.5.26"
 # declaration is one), and the start of every hook command.
 FORM_WORDS = tuple(shlex.split(FORM))
 HOOK_FORM = f"{FORM} {HOOK_FLAGS}"
+
+
+def server_file(core: Path) -> Path:
+    """The server declaration that both manifests of the Core folder `core` name in their
+    `mcpServers` key, which is the file the hosts load: one file, named by a path."""
+    named: list[object] = [
+        json.loads((core / folder / "plugin.json").read_text(encoding="utf-8")).get(
+            "mcpServers"
+        )
+        for folder in (".claude-plugin", ".codex-plugin")
+    ]
+    assert all(isinstance(name, str) for name in named) and len(set(named)) == 1, (
+        f"the Core manifests do not name one server file: {named!r}"
+    )
+    return core / str(named[0])
