@@ -96,7 +96,8 @@ Worth knowing, none of it a vulnerability report:
    the start, and the others do nothing until a project switches them on
    ([what each hook does](plugins/core/README.md#hooks)). If
    `uv` starts but cannot find or fetch Python 3.11 or newer, the hooks block
-   every edit and shell call until it can. The commands of the prompt hook and
+   every edit and shell call until it can, unless uv needs more than 10 seconds
+   to give up: then the call goes through unchecked. The commands of the prompt hook and
    the compaction hook exit 0 whatever `uv` does, so a `uv` in that state
    blocks no prompt and costs a compaction only its card, switched on or off;
    a test runs each with a stand-in `uv` that exits 2. Core also
@@ -107,3 +108,24 @@ Worth knowing, none of it a vulnerability report:
    ([FFF file search](plugins/core/README.md#fff-file-search)). Orchestration's
    delegation skills start other agent command-line tools, such as a headless
    `claude -p` session, when you ask them to delegate.
+5. **The kit starts its hooks and its file-search server with `uv tool run`,**
+   which ignores a `.venv`, a `.python-version`, a `uv.toml` and a
+   `pyproject.toml` in the project or in a folder above it. Skill scripts that
+   your agent runs still start with `uv run`, and a project can choose their
+   Python. This needs uv 0.5.26 or newer. Up to release 1.3.0 the hooks and the
+   server used `uv run`: a project could make them run a program of its own.
+   Update if you have one of those. What can still run a project's program:
+   - **Your agent itself.** A folder you trust, or one where your agent asks no
+     trust question, can run its own hooks and settings.
+   - **A relative entry such as `.` on your PATH.** A `uv` in the project can
+     then start instead of yours.
+   - **The project's virtual environment, activated** before you start your
+     agent. The support CLI's commands then run its Python; everything else
+     does too when uv has installed no Python of its own.
+   - **Environment variables set by the project**, through your agent's
+     settings or a tool such as direnv.
+   - **Git settings inside the project.** A `.git` folder that came in an
+     archive, not through `git clone`, can name programs that git starts, and
+     the kit's scripts run git.
+   - **Commands that run the project's code on purpose**: its tests, its build,
+     and the app import in the Bruno steps.

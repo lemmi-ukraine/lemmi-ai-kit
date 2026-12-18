@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any, NamedTuple, cast
 
 import pytest
-from script_form import FORM, FORM_WORDS, HOOK_FLAGS, HOOK_FORM, OLD_FORM
+from script_form import FORM, FORM_WORDS, HOOK_FLAGS, HOOK_FORM, OLD_FORM, OLDEST_UV
 from test_hook_registration import (
     _shell_argv,  # pyright: ignore[reportPrivateUsage]
 )
@@ -858,3 +858,43 @@ def test_a_planted_old_form_in_the_server_declaration_is_named() -> None:
         findings = _server_form_findings(".mcp.json", data)
         assert len(findings) == expected, (form, findings)
     assert "server fff" in findings[0], findings
+
+
+# ------------------------------------------------------------- the oldest uv, written down
+
+_DOCUMENTS_WITH_OLDEST_UV = (
+    _REPO_ROOT / "README.md",
+    _CORE / "README.md",
+    _REPO_ROOT / "SECURITY.md",
+    _REPO_ROOT / "docs" / "faq.md",
+)
+_OR_NEWER = re.compile(r"\b(\d+\.\d+\.\d+) or newer\b")
+_NAMES_UV = re.compile(r"\buv\b")
+
+
+def _stated_oldest_uv(text: str) -> list[str]:
+    """Every three-part version followed by "or newer" on a line that names uv."""
+    return [
+        match.group(1)
+        for line in text.splitlines()
+        if _NAMES_UV.search(line)
+        for match in _OR_NEWER.finditer(line)
+    ]
+
+
+def test_the_documents_name_the_oldest_uv_that_the_form_needs() -> None:
+    """README, Core's README, `SECURITY.md` and the FAQ each name the oldest uv, and it is the one
+    `script_form.py` holds: an older uv reads `python` in the form as a package and exits 1."""
+    for path in _DOCUMENTS_WITH_OLDEST_UV:
+        stated = _stated_oldest_uv(path.read_text(encoding="utf-8"))
+        where = path.relative_to(_REPO_ROOT)
+        assert stated, f"{where} names no oldest uv, so nothing was checked"
+        assert set(stated) == {OLDEST_UV}, f"{where}: {stated}, not {OLDEST_UV}"
+
+
+def test_a_document_that_names_another_oldest_uv_is_found() -> None:
+    """The check fires: README with one other number beside its own reads as two numbers."""
+    text = (_REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    planted = text.replace(f"{OLDEST_UV} or newer", "0.5.25 or newer", 1)
+    assert planted != text, "README names no oldest uv to plant over"
+    assert set(_stated_oldest_uv(planted)) >= {"0.5.25"}, _stated_oldest_uv(planted)

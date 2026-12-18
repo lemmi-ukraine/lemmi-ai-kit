@@ -18,8 +18,12 @@ record. There is no separate FFF installation, PATH configuration or
 FFF download on first use. The six bundled binaries cover macOS, Linux and Windows
 on x64 and ARM64, adding about 78 MB to the plugin payload.
 
-The launcher uses the kit's existing `uv` runtime, which must be available to the
-agent client. `uv` selects Python 3.11 or newer and can fetch that Python runtime
+The launcher uses the kit's existing `uv` runtime, uv 0.5.26 or newer, which must be available
+to the agent client. The declaration starts it with `uv tool run --python "~=3.11" python -B -E`,
+which ignores a `.venv`, a `.python-version`, a `uv.toml` and the `[tool.uv]` table of a
+`pyproject.toml` in the session's folder or a folder above it, so the project the session is in
+does not choose the Python that runs the launcher; `-E` makes that Python ignore the `PYTHON*`
+variables. `uv` selects Python 3.11 or newer and can fetch that Python runtime
 if it is missing. The launcher selects the bundled FFF binary, verifies its SHA-256
 checksum and starts it over stdio without changing the consuming working directory.
 It fails explicitly for unsupported platforms or damaged/missing binaries.
@@ -88,11 +92,11 @@ session, or `unverified`. The last column is what Codex's hooks page says differ
 
 | Hook script | Claude Code | Codex | What Codex's documentation says differs there |
 |---|---|---|---|
-| `gate_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | File edits arrive as `apply_patch`, which this guard does not inspect: it judges shell calls only, and they arrive as `Bash` |
-| `gate_shell_prefix.py` | verified 2026-12-16, 2.1.341 | unverified | Every shell call arrives as `Bash`; no PowerShell tool is named |
-| `nudge_learnings_drain.py` | verified 2026-12-16, 2.1.341 | unverified | Its sources, `startup`, `resume` and `clear`, are documented there. Its update arm reads Claude Code's plugin folders, so there it is expected to find none and say nothing (not run) |
-| `remind_memory_lessons.py` | verified 2026-12-16, 2.1.341 | unverified | Its `if` field is not among the handler fields documented there, and it answers none of Codex's tools: the edit tool is `apply_patch` |
-| `remind_readme_reads.py` | verified 2026-12-16, 2.1.341 | unverified | Not registered there |
+| `gate_learnings_drain.py` | verified 2026-12-18, 2.1.341 | unverified | File edits arrive as `apply_patch`, which this guard does not inspect: it judges shell calls only, and they arrive as `Bash` |
+| `gate_shell_prefix.py` | verified 2026-12-18, 2.1.341 | unverified | Every shell call arrives as `Bash`; no PowerShell tool is named |
+| `nudge_learnings_drain.py` | verified 2026-12-18, 2.1.341 | unverified | Its sources, `startup`, `resume` and `clear`, are documented there. Its update arm reads Claude Code's plugin folders, so there it is expected to find none and say nothing (not run) |
+| `remind_memory_lessons.py` | verified 2026-12-18, 2.1.341 | unverified | Its `if` field is not among the handler fields documented there, and it answers none of Codex's tools: the edit tool is `apply_patch` |
+| `remind_readme_reads.py` | verified 2026-12-18, 2.1.341 | unverified | Not registered there |
 | `reorient_after_compact.py` | unverified | unverified | Not registered there |
 
 A cell records one run and no lasting guarantee: a later change to the launcher or to a hook's code,
@@ -102,8 +106,9 @@ the tree under test, in which a local stand-in for the model made the tool calls
 reasons came back as the refused calls' tool results, and the other replies are in the session's
 transcript as `hook_additional_context` records; the memory-lesson hook was run for a Write, not for
 an Edit or a MultiEdit. In a session with one script deleted, the missing-script message (see
-[Registration](#registration)) reached Claude Code once, as a message for the user. Nothing has been
-run in Codex.
+[Registration](#registration)) reached Claude Code once, as a message for the user. The cells were
+first verified on 2026-12-16 and again on 2026-12-18, after the launcher moved to `uv tool run`.
+Nothing has been run in Codex.
 
 Decided on 2026-12-16: a new hook is registered for Claude Code only, in
 `hooks/claude-code-hooks.json`, and Core adds no hook for any other host; the hooks in
@@ -517,11 +522,26 @@ imports only the standard library: a sibling module would not be found, the scri
 (a non-blocking failure, except on Windows without Git Bash, see below) and the hook would go quiet.
 A test pins that for every hook script.
 
+Each command starts that Python with `uv tool run --python "~=3.11" python -B -E -P -c`, followed by
+the launcher. `uv tool run` ignores a `.venv`, a `.python-version`, a `uv.toml` and the `[tool.uv]`
+table of a `pyproject.toml` in the folder the hook runs in, which is the session's current folder,
+and in every folder above it. So neither a project nor a checkout that a session moved into with
+`cd` chooses the Python that runs a hook, and a project whose uv settings ask for another uv version
+does not make the guards refuse its calls; uv's own settings in your user folder still apply. `-E`
+makes that Python ignore the `PYTHON*` variables. `tests/test_interpreter_traps.py` starts each
+launcher in front of each of those files, with the form the hooks had before, `uv run`, as its
+control. The form needs uv 0.5.26 or newer: an older uv reads `python` as a package to install,
+finds none and exits 1, a failure that blocks nothing, so the hooks guard nothing until uv is updated
+([FAQ](../../docs/faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry)).
+
 Not protected: `uv` itself. A `uv` that is not on the `PATH` is a shell error: 127 in a POSIX shell,
 which the hooks reference counts as a non-blocking failure, and 0 in PowerShell, because the tail
 passes on a `$LASTEXITCODE` that `uv` never set. A `uv` that starts but cannot do its job exits 2,
 which blocks every call the matcher covers: no Python 3.11 or newer, a cache folder it cannot use
-and a configuration file it cannot read each gave exit 2 when tried. (On `SessionStart` the hooks
+and a configuration file of uv's own in your user folder that it cannot read each gave exit 2 when
+tried; a project's uv files are not read. When uv has to fetch a Python and the network does not
+answer, giving up can take longer than the hooks' 10-second timeout; Claude Code then stops the hook
+and the call goes through unchecked (on Windows without Git Bash it is blocked, see below). (On `SessionStart` the hooks
 reference says exit 2 only shows stderr to the user and the session proceeds, so for the nudge it is
 a message at session start and not a blocked call.) On `UserPromptSubmit` it says exit 2 blocks the
 prompt, so the shared tail would let a `uv` in that state refuse every prompt in Claude Code, whether

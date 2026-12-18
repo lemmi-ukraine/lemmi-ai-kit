@@ -314,6 +314,25 @@ nothing. A find-and-replace of the old prefix works too.
 plugin, including four renamed skills and one removed skill. Then use
 [Migrating to 0.2.0](migrating-to-0.2.0.md) to retain the skills moved out of Core.
 
+## Every edit and shell call shows a hook error: "python was not found in the package registry"
+
+Your uv is too old: Core's hooks need uv 0.5.26 or newer. They start Python with
+`uv tool run --python "~=3.11" python`, and an older uv reads `python` there as the name of a
+package to install, finds none and exits 1. Claude Code reports that as a hook that failed
+without blocking, at each edit and shell call and when a session starts, with uv's message
+under it:
+
+```text
+  × No solution found when resolving tool dependencies:
+  ╰─▶ Because python was not found in the package registry and you require
+      python, we can conclude that your requirements are unsatisfiable.
+```
+
+Offline the message says "was not found in the cache" instead. The calls still run, so until you
+update uv the hooks guard nothing: the learnings guard does not stop a call that would remove
+lessons. Update uv the way you installed it ([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)),
+check that `uv --version` prints 0.5.26 or newer, and start a new session.
+
 ## What happens if I run setup again later?
 
 `/lemmi-ai-kit-core:kit-setup refresh` re-runs project detection and compares each
