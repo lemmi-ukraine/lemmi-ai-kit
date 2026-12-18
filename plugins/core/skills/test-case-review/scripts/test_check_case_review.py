@@ -17,7 +17,7 @@ test resolves every link of the skill's Markdown as installed; each fires at a p
 
 Run with:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_check_case_review.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_check_case_review.py"
 """
 
 import hashlib

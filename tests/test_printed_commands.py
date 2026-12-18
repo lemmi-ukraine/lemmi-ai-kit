@@ -68,10 +68,11 @@ a hook's command or in a server's argument list. So a second scan reads every te
 `plugins/` as raw text, each JSON object's `command` and `args` joined into one line, and in a
 `.py` file each list, tuple and `+` chain joined (a string as its text, a variable as its name,
 since one named `uv` holds the uv to run). It refuses `uv`, `run`, `--no-project` and `python`,
-`python3` or `python3.N`, in that order with only options between, unless `--directory` is one of
-them: that is the support CLI's form, which stays. Not read: a command built any other way, such
-as a format string filled at run time, a list built up by `append`, or a Python list in a markdown
-file. Its exceptions are a file and a number each. The files it reads are git's list,
+`python3` or `python3.N`, in that order with only options between, and `uv`, `run`, such a python
+and `-m pytest`, which runs a skill's tests on the project's Python and pytest, unless
+`--directory` is one of the options: that is the support CLI's form, which stays. Not read: a
+command built any other way, such as a format string filled at run time, a list built up by
+`append`, or a Python list in a markdown file. Its exceptions are a file and a number each. The files it reads are git's list,
 cross-checked by a walk of the tree less what git ignores.
 
 NOT SCANNED, and a decision for the operator: `docs/` and `AGENTS.md` print commands that run
@@ -2291,10 +2292,13 @@ _GAP = r"(?:\s|\\(?=\r?\n))+"
 _VALUE = r"""(?:"[^"\n]*"|'[^'\n]*'|\\"[^"\n]*?\\"|[^\s`'"\\-][^\s`]*)"""
 _OPTIONS = rf"(?:{_GAP}-[\w-]+(?:=\S+)?(?:{_GAP}{_VALUE})?)*"
 # `uv`, `run`, `--no-project` and `python`, `python3` or `python3.N`, with only options between
-# any two of them.
+# any two of them; or `uv`, `run`, such a python and `-m pytest`, which lets the project choose the
+# Python and the pytest that run a skill's own tests.
+_PYTHON_WORD = r"python(?:3(?:\.\d+)?)?(?:\.exe)?"
 _OLD_RUN = re.compile(
-    rf"(?<![\w-])uv(?P<uv>{_OPTIONS}){_GAP}run(?P<run>{_OPTIONS}){_GAP}--no-project(?![\w-])"
-    rf"(?P<options>{_OPTIONS}){_GAP}python(?:3(?:\.\d+)?)?(?:\.exe)?(?![\w.-])"
+    rf"(?<![\w-])uv(?P<uv>{_OPTIONS}){_GAP}run(?P<run>{_OPTIONS})(?:{_GAP}--no-project(?![\w-])"
+    rf"(?P<options>{_OPTIONS}){_GAP}{_PYTHON_WORD}(?![\w.-])"
+    rf"|{_GAP}{_PYTHON_WORD}{_OPTIONS}{_GAP}-m{_GAP}pytest(?![\w.-]))"
 )
 _SUPPORT_CLI = re.compile(r"(?<![\w-])--directory(?![\w-])")
 # Old forms that stay, as a file and their number. The Bruno step imports the project's own app
@@ -2344,7 +2348,7 @@ def _old_runs(text: str) -> list[tuple[int, str]]:
     return [
         (text.count("\n", 0, run.start()) + 1, " ".join(run.group(0).split()))
         for run in _OLD_RUN.finditer(text)
-        if not _SUPPORT_CLI.search(run["uv"] + run["run"] + run["options"])
+        if not _SUPPORT_CLI.search(run["uv"] + run["run"] + (run["options"] or ""))
     ]
 
 
@@ -2493,9 +2497,10 @@ def test_no_shipped_file_starts_a_script_in_the_old_form() -> None:
         1 for problem in problems if ": " in problem and problem.split(":")[1].isdigit()
     )
     assert not problems, (
-        f"{lines} line(s) start a script in the old form, `uv run --no-project ... python`, "
-        f"which lets the project choose the Python (in {len(texts)} text files read; print "
-        f"`{FORM}` instead):\n" + "\n".join(problems)
+        f"{lines} line(s) start a script in the old form, `uv run --no-project ... python`, or "
+        f"pytest as `uv run ... python -m pytest`, which lets the project choose the Python (in "
+        f"{len(texts)} text files read; print `{FORM}` instead, with `--with pytest` before "
+        f"`python` and `-P` after `-E` for pytest):\n" + "\n".join(problems)
     )
 
 
@@ -2604,6 +2609,13 @@ _RAW_PLANTED: tuple[tuple[str, str, str, int], ...] = (
         'COMMANDS = ["uv run --no-project python -B x.py", "ls"]\n',
         1,
     ),
+    (
+        "a pytest run through uv run, in a test module's usage text",
+        "plugins/core/skills/demo/scripts/test_demo.py",
+        '"""Tests.\n\nRun with:\n\n    uv run python -B -m pytest -p no:cacheprovider -q '
+        '"${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n"""\n',
+        5,
+    ),
 )
 _RAW_CLEAN: tuple[tuple[str, str], ...] = (
     (
@@ -2640,6 +2652,11 @@ _RAW_CLEAN: tuple[tuple[str, str], ...] = (
         'HELPER = [uv, "--quiet", "run", "--locked", "--script", helper]\n'
         'print("uv run " + "--no-project pytest -q")\n',
     ),
+    (
+        "plugins/core/skills/demo/scripts/test_demo.py",
+        '"""Run with:\n\n    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest '
+        '-q "x.py"\n\nand the project\'s own suite with `uv run pytest -q`.\n"""\n',
+    ),
 )
 
 
@@ -2659,8 +2676,8 @@ def test_the_raw_scan_names_the_old_form_where_it_stands(
 
 @pytest.mark.parametrize(("relative", "text"), _RAW_CLEAN)
 def test_the_raw_scan_passes_the_forms_that_stay(relative: str, text: str) -> None:
-    """The negative half: the printed form, the support CLI's `--directory` form, prose that
-    names `uv run --no-project` alone, and `uv run` of another program raise nothing."""
+    """The negative half: the printed form, with pytest too, the support CLI's `--directory` form,
+    prose that names `uv run --no-project` alone, and `uv run` of another program raise nothing."""
     assert _raw_findings(relative, text) == []
 
 

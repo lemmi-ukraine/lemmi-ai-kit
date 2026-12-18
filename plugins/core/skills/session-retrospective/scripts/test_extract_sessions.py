@@ -3,7 +3,7 @@
 Pure stdlib, no DB / service / migration dependencies, so this does NOT require the project's
 Docker/CI test harness. Run with:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_extract_sessions.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_extract_sessions.py"
 """
 
 import errno
@@ -23,6 +23,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 import extract_sessions as ex  # noqa: E402
+
+# The support CLI's package, which two tests import. Run as the usage text above prints, no
+# environment holds it, so those tests put the plugin's own `src/` folder on the import path.
+_CORE_SRC = Path(__file__).resolve().parents[3] / "src"
 
 
 # --- redaction ------------------------------------------------------------------------------
@@ -10843,6 +10847,7 @@ def test_kit_lint_options_are_the_cli_parsers_own(monkeypatch):
     of each whether it takes a value, as cli._build_parser() builds them."""
     # Sets an input the import reads: the package sits inside the plugin payload.
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.syspath_prepend(str(_CORE_SRC))
     cli = importlib.import_module("lemmi_ai_kit.cli")
     subcommands = cli._build_parser()._subparsers._group_actions[0].choices
     actions = subcommands["lint"]._actions
@@ -10969,6 +10974,7 @@ def test_kit_usage_of_a_hostile_session_passes_the_ledgers_gate_and_loses_no_use
     # extractor, a skill script, cannot import. Sets an input the import reads: the package sits
     # inside the plugin payload.
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.syspath_prepend(str(_CORE_SRC))
     ledger = importlib.import_module("lemmi_ai_kit.usage_ledger")
     counts = {k: v for k, v in usage.items() if k not in ("ccVersions", "notCounted")}
     assert ledger.counts_problem(counts) is None

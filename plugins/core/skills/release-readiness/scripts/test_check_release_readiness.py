@@ -18,7 +18,7 @@ nothing in a checker.
 
 Run with:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_check_release_readiness.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_check_release_readiness.py"
 """
 
 import importlib.util
