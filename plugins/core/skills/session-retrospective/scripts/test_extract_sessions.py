@@ -10051,6 +10051,72 @@ def test_tc24_each_uv_option_that_takes_a_value_consumes_it():
     assert len(ex.UV_VALUE_OPTIONS) == 53
 
 
+# The form the kit prints for its skill scripts, and the form it printed before.
+_PRINTED_FORM = 'uv tool run --python "~=3.11" python -B -E'
+_OLD_PRINTED_FORM = "uv run --no-project python -B"
+_A_SKILL_SCRIPT = "plugins/core/skills/post-task-review/scripts/close_state.py"
+_ITS_USE = [(_KIT_SCRIPT, "post-task-review/close_state.py", None)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f'{_PRINTED_FORM} "{_A_SKILL_SCRIPT}" --json',
+        f'{_OLD_PRINTED_FORM} "{_A_SKILL_SCRIPT}" --json',
+        f"uv --cache-dir c tool --quiet run --with x python -B {_A_SKILL_SCRIPT}",
+    ],
+    ids=["printed-form", "old-form", "uv-options-around-tool"],
+)
+def test_a_skill_script_counts_however_uv_started_it(command):
+    """`uv tool run [options] python … <skill script>` is a run of that script, as the old
+    `uv run --no-project python …` is: the retrospective counts kit scripts in both forms. uv's
+    own options may stand before `tool` and between `tool` and `run`."""
+    assert _uses(command) == _ITS_USE
+
+
+def test_uv_tool_run_counts_the_tool_it_runs():
+    """`uv tool run` of another tool counts that tool, so `python` is not assumed; `uv tool`
+    with another command, and `uv tool run` with nothing to run, is uv itself (the control)."""
+    assert _uses("uv tool run ruff check") == [(_KIT_PROGRAM, "ruff", None)]
+    assert _uses("uv tool run --from ruff==0.1 ruff check") == [
+        (_KIT_PROGRAM, "ruff", None)
+    ]
+    assert _uses("uv tool list") == [(_KIT_PROGRAM, "uv", None)]
+    assert _uses("uv tool run") == [(_KIT_PROGRAM, "uv", None)]
+
+
+def test_each_uv_tool_run_option_that_takes_a_value_consumes_it():
+    """Every option UV_TOOL_RUN_VALUE_OPTIONS names takes the next word as its value, so the
+    script after `python` is counted; an option it does not name takes none, so the word after
+    it is the program: the control that shows the table is what reads the value. The table is
+    UV_VALUE_OPTIONS and the seven that `uv tool run --help` (uv 0.13.13) adds."""
+    for option in sorted(ex.UV_TOOL_RUN_VALUE_OPTIONS):
+        command = f"uv tool run {option} value-word python -B {_A_SKILL_SCRIPT}"
+        assert _uses(command) == _ITS_USE, option
+    assert _uses(
+        f"uv tool run --zz-not-an-option value-word python -B {_A_SKILL_SCRIPT}"
+    ) == [(_KIT_PROGRAM, "value-word", None)]
+    added = ex.UV_TOOL_RUN_VALUE_OPTIONS - ex.UV_VALUE_OPTIONS
+    assert added == {
+        "--from",
+        "--constraints",
+        "-c",
+        "--overrides",
+        "--build-constraints",
+        "-b",
+        "--torch-backend",
+    }
+    assert ex.UV_VALUE_OPTIONS <= ex.UV_TOOL_RUN_VALUE_OPTIONS
+
+
+def test_a_kit_script_in_the_printed_form_is_no_build_or_test_loop():
+    """TEST_BUILD_RE lists `uv run`, so a repeated kit script in the old printed form counted as a
+    build or test loop (the control); the printed form names `uv tool run`, which it does not
+    list, as the schema page says."""
+    assert ex.TEST_BUILD_RE.search(f'{_OLD_PRINTED_FORM} "{_A_SKILL_SCRIPT}"')
+    assert not ex.TEST_BUILD_RE.search(f'{_PRINTED_FORM} "{_A_SKILL_SCRIPT}"')
+
+
 def test_tc25_an_error_result_counts_for_every_kit_command_of_the_call(
     tmp_path, monkeypatch
 ):

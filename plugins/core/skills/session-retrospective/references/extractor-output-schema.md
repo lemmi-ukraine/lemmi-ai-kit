@@ -357,6 +357,9 @@ the pattern already listed (`pytest`, `ruff`, `uv run` and the rest of its alter
 by blanks on one line, and it stands alone as a command word (no name, dot or hyphen fused to it,
 no slash or backslash after it), so `msbuild.log`, `run-msbuild`, `tools/msbuild/bin` and
 `dotnet build-server` do not count, and neither do `dotnet run`, `dotnet new` or `dotnet --info`.
+A kit script started as the kit prints it, `uv tool run … python …`, matches none of them, so a
+repeated kit script is no build or test loop; in the old printed form, `uv run --no-project python
+…`, the `uv run` alternative counted it as one.
 When the pattern changes, change this paragraph with it; a test holds the two together.
 
 **Compare like with like before reading a with-and-without contrast as an effect:** sessions that
@@ -552,7 +555,7 @@ to **Size limit** below describe them.
 | `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file; `seconds` run from the load's own timestamp (with none, from the first stamped record after it) to the latest record in the span. A slash command is a load when the registry maps its name, or unless the next user, assistant or system record begins with a built-in's local output: a built-in that printed local output (`/context`, `/model`) is not one and does not end a span, and a command at the end of the file, or followed by an assistant record or an operator prompt, is a load |
 | `exposure` | the sorted `LAK-Snnn` ids the session's `skill_listing` attachments named |
 | `commands` | `{ "LAK-Cnnn": use leaf }`: support-CLI runs by subcommand id. The leaf of `lint` also holds `"targets": { target: use leaf }`, the target being the first word after `lint`'s options and the values of those that take one (`learnings`, `changelog`, `hypotheses`, `handoffs` or any other, as typed); a run with no word left, such as `lint --help`, has no target |
-| `scripts` | `{ "<skill>/<file>.py": use leaf }`: skill-script runs, an interpreter (`python`, `python3`, `uv run … python`) or the script itself run on a path `…/skills/<skill>/scripts/<file>.py`, with either separator |
+| `scripts` | `{ "<skill>/<file>.py": use leaf }`: skill-script runs, an interpreter (`python`, `python3`, `uv run … python`, `uv tool run … python`) or the script itself run on a path `…/skills/<skill>/scripts/<file>.py`, with either separator |
 | `programs` | `{ program: use leaf }`: every other command, by the program's name with its path stripped and no argument; a wrapper is not the program (below) |
 | `workflows` | `{ kind: { "main", "agent", "workflow" } }`: Workflow runs by kind (below); no run name is kept |
 | `unregistered` | `{ "skills": { name: n }, "commands": { name: n } }`: a skill or a support-CLI subcommand the registry does not hold, by its bare name, with its uses over all threads, never dropped; a skill that is not the kit's, such as one Claude Code ships (`workflow-authoring`), is one too; `commands` is there only when one is; a name that is no key (below) counts under `_other` |
@@ -579,8 +582,10 @@ Windows absolute path (a drive-letter path or a `\\host\share\…` path) is read
 Bash's escape would otherwise remove: a drive-letter path ending in `python.exe` is a Python interpreter and
 `C:\…\mytool.exe` the program `mytool.exe`. A wrapper is stripped to the program
 it runs: leading `NAME=value` assignments, `env` with its options and assignments, `time`, `nice`,
-and `uv run` with its options (and the options of `uv` before `run`); `uv run -m <module>` and
-`uv run <file>.py` run Python. A program or a script path written through a variable
+`uv run` with its options (and the options of `uv` before `run`), and `uv tool run` with its
+options (and those of `uv` before and after `tool`); `uv run -m <module>` and `uv run <file>.py`
+run Python, and after `uv tool run` the first word is the program, `python` or a tool such as
+`ruff`. A program or a script path written through a variable
 (`$PROG`, `$DIR/run.py`) counts by the word as written, never by the value the shell would give
 it, even when the same command set the variable first (a known limit, decided, not a defect). A support-CLI run is a Python interpreter (`python`, `python3`, a
 version such as `python3.11`, each with or without `.exe`) running the `lemmi_ai_kit` module with
@@ -747,8 +752,8 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
 uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py" \
   ".ai/tmp/retro/" [--since YYYY-MM-DD] [--until YYYY-MM-DD] --self-check
 ```
-Pure stdlib (no third-party deps), so `uv run --no-project` is all it needs: it does not sync or
-rebuild the project environment, which a bare `uv run` may.
+Pure stdlib (no third-party deps), so it needs no project environment: the printed command does
+not sync or rebuild one, which a bare `uv run` may.
 
 `--since`/`--until` filter on date **overlap** (a session straddling a boundary is included), not
 strict containment. With neither flag, ALL history is processed (the 14-day default is applied by

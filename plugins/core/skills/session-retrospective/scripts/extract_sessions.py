@@ -4451,8 +4451,10 @@ def kit_usage_for_session(jsonl_path):
 #     have their backslashes made forward slashes (_kit_windows_paths), which Bash's escape would
 #     otherwise remove. Each simple command is stripped of what runs its program
 #     (_kit_unwrap): leading NAME=value assignments, `env` with its options and assignments, `time`,
-#     `nice`, and `uv [options] run [options]`, where UV_VALUE_OPTIONS names the options that take
-#     a value and any other option takes none. kit_command_use then reads what is left as:
+#     `nice`, `uv [options] run [options]` and `uv [options] tool [options] run [options]` (the
+#     form the kit prints for its skill scripts), where UV_VALUE_OPTIONS (UV_TOOL_RUN_VALUE_OPTIONS
+#     after `tool run`) names the options that take a value and any other option takes none.
+#     kit_command_use then reads what is left as:
 #       - a support-CLI run: a Python interpreter with `-m lemmi_ai_kit <sub>`, or the console
 #         script KIT_CLI_PROGRAM followed by `<sub>`. The subcommand maps to its LAK-C id, `lint`
 #         with its target, the first word left after lint's options and their values
@@ -4580,6 +4582,19 @@ UV_VALUE_OPTIONS = frozenset(
         "--preview-features",
     )
 )
+# The options of `uv tool run` that take a value: UV_VALUE_OPTIONS and the seven that
+# `uv tool run --help` (uv 0.13.13) prints and `uv run --help` does not.
+UV_TOOL_RUN_VALUE_OPTIONS = UV_VALUE_OPTIONS | frozenset(
+    (
+        "--from",
+        "-c",
+        "--constraints",
+        "--overrides",
+        "-b",
+        "--build-constraints",
+        "--torch-backend",
+    )
+)
 # `uv run` flags after which the first word is a module, or a script, that python runs.
 UV_MODULE_FLAGS = frozenset(("-m", "--module"))
 UV_SCRIPT_FLAGS = frozenset(("-s", "--script", "--gui-script"))
@@ -4691,9 +4706,16 @@ def _kit_past_options(words, at, value_options):
 
 def _kit_uv_run(words, at):
     """The words that `uv`, at `at`, runs: with `run`, the program after uv's and run's options,
-    with "python" put first for a module (-m), a script flag or a `.py` file; else, or when
-    `uv run` names no program, `uv` itself is the program."""
+    with "python" put first for a module (-m), a script flag or a `.py` file; with `tool run`,
+    the program after uv's, tool's and run's options, as it is; else, or when `uv run` or
+    `uv tool run` names no program, `uv` itself is the program."""
     start = _kit_past_options(words, at + 1, UV_VALUE_OPTIONS)
+    if words[start : start + 1] == ["tool"]:
+        start = _kit_past_options(words, start + 1, UV_VALUE_OPTIONS)
+        if words[start : start + 1] != ["run"]:
+            return words[at:]
+        after = _kit_past_options(words, start + 1, UV_TOOL_RUN_VALUE_OPTIONS)
+        return words[after:] or words[at:]
     if words[start : start + 1] != ["run"]:
         return words[at:]
     after, python = start + 1, []
