@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-18
+
+### [SKILL-MODIFIED] `mutant_run.py` lets no kill stand unless the copy and the unchanged tests are as the baseline found them, and writes nothing outside the copy
+- **Category:** Quality
+- **Hypothesis:** By judging each mutant only in a copy that is byte for byte the one the baseline ran in, by letting no kill stand when the unchanged tests are not green again at the end, and by calling a mutant that no longer compiles unusable, we expect no report of the runner to call a mutant killed when the same mutant, run alone in a fresh work folder, survives.
+- **Signal:** In the next 3 tasks that run mutants with the runner, or by 2027-02-15, whichever comes first, take the mutants each report calls killed (all, or 10 chosen at random), run each alone in a fresh `--work` folder with a definitions file of the plant and that mutant, twice, and count the mutants that survive both runs. Confirm if the count is 0 in all 3 tasks; refute if any task shows 1 or more. If fewer than 3 tasks use the runner by the date, the entry is inconclusive.
+- **Risk:** The limits the help text names stay (tests that depend on their order, on chance or on file times, state outside the copy that the closing run misses, a test that depends on the length of its temporary folder), so a refutation says which one it was. A task can keep a hand-built loop, which this signal cannot see.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-18 — `mutant_run.py` lets no kill stand unless the copy and the unchanged tests are as the baseline found them, and writes nothing outside the copy
+
 ## 2026-12-17
 
 ### [SKILL-MODIFIED] The review helper names changed values and changed bodies with their readers, and says what it did not search
@@ -142,6 +152,14 @@
 - **Changelog ref:** 2026-12-16 — `tests/resolve_logs_by_date.py` resolves a conflict in a dated log by keeping both sides, or refuses
 
 ## 2026-12-15
+
+### [SKILL-MODIFIED] post-task-review ships a runner for a fix round's planted mutants
+- **Category:** Quality
+- **Hypothesis:** By running a fix round's mutants through a script that reads each verdict from pytest's JUnit report and refuses a no-op, a collection error and a test that no definition named, we expect no task that uses it to report a mutant as killed when a no-op, a collection error or an unnamed test killed it, because the script reports each of those as unusable or killed not for its reason.
+- **Signal:** In the next 3 tasks that run mutants with the runner, or by 2027-01-31, whichever comes first, read each task's runner report and definitions file and count the mutants reported killed whose kill came from a no-op, a collection error or a test the definitions did not name. Confirm if the count is 0 in all 3 tasks; refute if any task shows 1 or more. If fewer than 3 tasks use it by the date, the entry is inconclusive.
+- **Risk:** The runner reads pytest only, so a task on another test runner never meets it and counts for nothing. A prober can skip it and keep a hand-built loop, which this signal cannot see. A project whose tests write into the working folder is measured from a copy cleaned before each run, so a rare test that needs state from an earlier run reads unusable.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-15 — post-task-review ships `mutant_run.py`, a runner for a fix round's planted mutants that reads each verdict from pytest's JUnit report
 
 ### [SKILL-MODIFIED] The isolation of parallel writers is the project's rule, and one consumer's details are generalized in the orchestration skills
 - **Category:** Consistency
