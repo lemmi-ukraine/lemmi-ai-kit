@@ -40,20 +40,31 @@ blocks.
 ### SECURITY: the skills' scripts no longer run a project's own Python
 - **What:** Every skill script command the packs print starts with
   `uv tool run --python "~=3.11" python -B -E "<script path>"` in place of `uv run --no-project python -B`, in Core and
-  Orchestration, and skill-creator's guidance names that form. The flow check starts its C#, Go and TypeScript parser with
-  uv's `--directory` set to the parser's own folder. The session extractor counts a kit script started either way; a
-  repeated kit script in the new form is no longer listed as a build or test loop. Six scripts set their output to UTF-8
-  themselves, since `-E` also ignores `PYTHONUTF8`. `tests/test_printed_commands.py` takes the form from
-  `tests/script_form.py` and refuses the old form in any text file under `plugins/`: in prose, in a JSON command's
-  arguments, and in a script's lists and joined strings. The trap test runs a printed script in front of each plant, and in
-  front of a `PYTHONPATH` that names a module, with the form without `-E` as its control. `SECURITY.md` item 5 takes its
-  final wording, and the FAQ prints permission rules for Claude Code that let the kit's own scripts run and no other
-  Python.
+  Orchestration, and skill-creator's guidance names that form. Six skill test modules print their pytest run as
+  `uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest` in place of `uv run python -B -m pytest`; `-P`
+  keeps a `pytest.py` in the current folder from running in pytest's place. The flow check starts its C#, Go and TypeScript
+  parser with uv's `--directory` set to the parser's own folder and without the `PYTHON*` variables, and the flow
+  validators start their own scripts with `-E` when they check their probes. The session extractor counts a kit script
+  started either way; a repeated kit script in the new form is no longer listed as a build or test loop. Six scripts set
+  their output to UTF-8 themselves, since `-E` also ignores `PYTHONUTF8`. `tests/test_printed_commands.py` takes the form
+  from `tests/script_form.py` and refuses the old form, and a pytest run through `uv run`, in any text file under
+  `plugins/`: in prose, in a JSON command's arguments, and in a script's lists, `+` chains and adjacent string literals.
+  The trap test runs a printed script in front of each plant, and the printed script and the flow check's parser in front
+  of a `PYTHONPATH` that names a module, the printed script with the form without `-E` as its control. `SECURITY.md`
+  item 5 takes its final wording, and the FAQ prints permission rules for Claude Code that let the kit's own scripts run and
+  no other Python.
 - **Why:** with `uv run`, the folder a session was in chose the Python that ran a kit script: a planted `.venv` or
-  `.python-version` ran its own Python with the kit's script, and a `uv.toml` or `[tool.uv]` version request stopped it.
-  Releases up to 1.3.0 have this.
+  `.python-version` ran its own Python with the kit's script or with a skill's printed test run, and a `uv.toml` or
+  `[tool.uv]` version request stopped it. Releases up to 1.3.0 have this.
 - **Files:** the 46 files under `plugins/` that printed `uv run --no-project python`,
   `plugins/core/skills/flow-mapping/scripts/code_index.py`,
+  `plugins/core/skills/flow-mapping/scripts/validate_flow_map.py`,
+  `plugins/core/skills/flow-mapping/scripts/validate_register.py`,
+  `plugins/core/skills/release-readiness/scripts/test_check_release_readiness.py`,
+  `plugins/core/skills/requirements-review/scripts/test_check_report.py`,
+  `plugins/core/skills/session-retrospective/scripts/test_memory_routing_join.py`,
+  `plugins/core/skills/session-retrospective/scripts/test_sweep_user_corrections.py`,
+  `plugins/core/skills/test-case-review/scripts/test_check_case_review.py`,
   `plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py`,
   `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`, `SECURITY.md`, `docs/faq.md`,
   `docs/upstream-sync.toml`, `tests/script_form.py`, `tests/test_printed_commands.py`, `tests/test_interpreter_traps.py`,
@@ -76,7 +87,9 @@ blocks.
   its control; it reads the server from the file both Core manifests name, and in CI it fails when uv is missing. CI's
   portability cells run it as a step of its own before the suite. README, Core's README, `SECURITY.md` and the FAQ name
   uv 0.5.26 as the oldest that works, and say that when uv needs more than 10 seconds to give up fetching a Python, the
-  call goes through unchecked. The time a hook call adds is within the stated limit. To go back: switch Core off in your
+  call goes through unchecked, while on Windows without Git Bash that and an older uv's failure block the call. Measured on
+  one macOS machine as the median of paired differences between the old and the new command, a hook call takes 4.4 to
+  6.1 ms longer with a warm uv cache and 30.4 to 34.1 ms longer with an empty one. To go back: switch Core off in your
   agent's plugin manager, or update once a release with the revert is out.
 - **Why:** with `uv run`, the folder a session was in chose the Python that ran the kit's own code: a planted `.venv` ran
   in all eight hooks and in the server, from that folder and from a folder below it, also after a Claude Code session moved
