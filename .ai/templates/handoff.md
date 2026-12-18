@@ -46,21 +46,27 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
   started, and it fails when the file is there already, so of two sessions that start from one note, one gets the file and the
   other an error. The lint then lists your own stub if it runs in the project that holds the note (from a linked worktree, add
   `--project <that project's root>`): that line is expected; any other later or same-day note is the one to read before you go on.
-  - While you hold the task, read the stub again at each milestone, before each commit and before you hand over. A `reclaimed by`
-    line below the line that names you and dated 10 minutes or more after it means another session has taken the task: stop, change
-    nothing and report. A line dated sooner is a session that lost the race to you.
+  - While you hold the task, read the stub again before your first change or outward step (a push, a pull request) after any
+    pause (a restart, a resumed session, a wait for a person or a job), at each milestone, before each commit and before you
+    hand over. A `reclaimed by` line below your `Running:` line or your own `reclaimed by` line, dated 10 minutes or more after
+    the UTC time on that line, means another session has taken the task: stop, change nothing, and report that this session may
+    be closed: while it is open, later sessions count it as a holder. A line dated sooner is a session that lost the race to
+    you. If the stub holds no such line of yours, stop and report the same.
   - When you hand over, write your own note over the stub in the same file: it keeps its name, whatever the day.
 - RECLAIM, when that file is there already and you did not write it: another session has taken the task. Read the file. Its holders
   are the session on its `Running:` line and every session on a `reclaimed by` line.
   - Stop, change nothing and report when any of these is true: a holder is in your host's list of live sessions (in Claude Code,
-    `claude agents --json`); you cannot read that list, and the person who runs your sessions has not told you its holders are
-    gone; `find '<stub path>' '<path of the note you received>' <each path its Scope names, quoted> -type f -mmin -30` prints a
-    file (30 is a starting value, uncalibrated; a path that is not there is no change); its holder has written a full note in
-    place of the stub (`reclaimed by` lines do not count), and that note is the one to follow now.
-  - Otherwise its holders are gone, and you may take the task. Add one line to the file with
-    `printf '\nreclaimed by %s at %s\n' '<session name> (<your id>)' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> '<stub path>'`
-    and read the file again. The task is yours only if your line is the first `reclaimed by` line after those you found before. If
-    another session's line came in ahead of yours, that session has the task: stop and report.
+    `claude agents --json`); you cannot read that list, or a holder is of a kind it cannot show, and the person who runs your
+    sessions has not told you its holders are gone; its holder has written a full note in place of the stub (`reclaimed by` lines do not count), and that note is the one
+    to follow now.
+  - Otherwise its holders are gone, and you may take the task with the one command below. It adds your line to the file only when
+    no file of the task changed in the last 30 minutes (a starting value, uncalibrated), and then prints nothing; else it prints
+    the files that changed, or an error when it could not look: stop, change nothing and report. `<each Scope path>` is each
+    path the note's Scope names, absolute, in the tree where the holder works, between `'` quotes; a path that is not there is
+    no change.
+    `( [ -f '<stub path>' ] || { echo 'no stub at that path' >&2; exit 2; }; set --; for p in '<stub path>' '<path of the note you received>' <each Scope path>; do if [ -e "$p" ]; then set -- "$@" "$p"; fi; done; f=$(find -H "$@" -type f -mmin -30) || { echo 'the look failed: stop and report' >&2; exit 2; }; if [ -n "$f" ]; then printf '%s\n' "$f"; exit 1; fi; printf '\nreclaimed by %s at %s\n' '<session name> (<your id>)' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> '<stub path>' )`
+    Then read the file again. The task is yours only if your line is the first `reclaimed by` line after those you found before;
+    otherwise stop, change nothing, and report that this session may be closed: while it is open, later sessions count it as a holder.
 - Status is one of `in-progress`, `blocked` or `ready-for-review`, then text after a dash. A note nobody has started reads
   `in-progress - not started`; work stays `ready-for-review` until the reader has run Verification, never "done".
 - Check it before you hand over: run the support CLI's hand-off lint (`lint handoffs <this file>`) on this one file -> LINT PASSED;

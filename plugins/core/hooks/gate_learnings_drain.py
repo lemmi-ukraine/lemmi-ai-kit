@@ -86,6 +86,11 @@ HONEST LIMITS — read these before trusting the guard
    which was not tried here.
 4. It fails **open** on any malformed payload. A guard that crashes must not block unrelated
    work.
+5. **On Codex it inspects no file edit.** By Codex's hooks page, read and not run, a file edit
+   arrives there as `apply_patch`, a tool this guard does not inspect: such a call gets no
+   decision, even one that removes entries. Only Codex's shell calls, which arrive as `Bash`, are
+   judged. So there nothing but `learning-consolidator`'s own stop for approval stands between a
+   file edit and the entries. The Core README's per-host table says the same.
 
 Contract: reads the PreToolUse payload on stdin, prints a deny decision as JSON when the call
 would remove entries, or would rewrite a file of the store it cannot read, without an approved

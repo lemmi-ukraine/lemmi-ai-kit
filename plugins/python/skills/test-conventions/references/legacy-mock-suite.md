@@ -46,12 +46,12 @@ change. Do not grow the legacy suite's fixtures while doing so.
   attribute *names* only — an unset attribute returns a truthy child MagicMock. So a new nullable
   entity column consumed behind an `if x:` guard silently activates the new branch in every
   pre-existing spec'd-mock test: they keep **passing** while exercising the wrong path (adding
-  `Order.user_background` made the no-CV prompt fallback inject a mock repr into the prompt in
-  the missing-resume test). Same shape for defensive probes: a new
+  a new nullable column on an entity made the prompt's fallback for a missing value inject a mock repr into the prompt in
+  the missing-value test). Same shape for defensive probes: a new
   `getattr(obj, "attr", None)` sees an auto-created truthy Mock and takes the wrong branch — a
   guaranteed-sender `application_state` reachability probe read every mocked websocket as DEAD,
-  which would have silently fast-failed `order.ended` delivery across 6 pre-existing harnesses
-  until each pinned `application_state.value = WS_STATE_OPEN`. Whenever production grows a NEW
+  which would have silently fast-failed an end-of-session event's delivery across 6 pre-existing harnesses
+  until each pinned `application_state.value` to the open state. Whenever production grows a NEW
   attribute read on a mocked object — spec'd or not, `getattr` included — sweep every double of
   that object and pin the attribute explicitly (usually `None`) in the same change.
 - **Never rely on an `AsyncMock` default for a boolean or optional-token result in an ordered
@@ -90,11 +90,11 @@ change. Do not grow the legacy suite's fixtures while doing so.
   assign the attribute directly and now hit "property has no setter". Set the underlying state
   (`_shutdown_state = …`), not the derived alias; grep tests for write-sites when adding a property.
 - **A `model_validator`-decorated method is not callable from a test.** basedpyright rejects
-  `config.require_resolved_voice()` with *"Object of type PydanticDescriptorProxy… is not callable"*:
+  `config.require_resolved_value()` with *"Object of type PydanticDescriptorProxy… is not callable"*:
   the decorator leaves a descriptor proxy as the *static* type even though Pydantic swaps in the
   unwrapped function at class-build time, so the call works at runtime and fails the gate. Don't
   reach for `# type: ignore`. Put the check in a plain property/method that the validator *calls*
-  (`_ = self.voice_value`) — one raise site, ordinary Python that both the type checker and the test
+  (`_ = self.resolved_value`) — one raise site, ordinary Python that both the type checker and the test
   can address — and reach the branch with `model_construct`, which skips validation by design. When
   introducing a nullable field, also test that a *sibling* missing required field still reports
   itself: a new guard can otherwise hijack the error and report a symptom as the cause.

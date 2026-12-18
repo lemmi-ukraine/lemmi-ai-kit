@@ -79,18 +79,29 @@ Use the project's uv/Python conventions. The explicit target prevents the core
 package directory from becoming the project being scaffolded. If uv is unavailable,
 report that prerequisite instead of inventing a separate installer.
 
-Run it from the project root and read its report. It is safe to re-run; add
+Run it from the project root and read its report, which names each file under what
+happened to it. It is safe to re-run; add
 `--dry-run` first if the project already has some of the files and you want to
 see what would happen. Do not hand-copy templates — the script also renders the
 CLAUDE.md skill catalog (pack-namespaced invocations) and stamps
-provenance.
+provenance. It never writes through a link or outside the project: a file it would write
+that is a symbolic link, a hard link (both names of the pair), under a link that loops, or
+resolves outside the project is left alone and listed, with that reason, in the report's
+last block, `skipped N file(s) the scaffold would have written through a link ...`. Report
+each to the user to resolve by hand; never retry with `--force` or `--reseed`.
 
-The `.ai/` scaffolding includes three local-only folders, `.ai/tmp/`,
-`.ai/handoffs/` and `.ai/retrospectives/`, each with one self-ignoring
-`.gitignore` (`*`, then `!.gitignore`): git ignores every note in them but
-not that file, unless the project's own ignore rules already cover the folder
-(harmless: the notes stay ignored). The script edits no other ignore file, so
-the project's root `.gitignore` stays exactly as it was.
+Before any run with `--force` or `--reseed`, run the same command with `--dry-run --diff`
+added, show the user the files it lists as overwritten and their diffs, and write only on
+their yes. A diff is never cut: when it is long, save the output to a file under `.ai/tmp/`
+(where the scaffold has not run yet, the system's temporary folder: there is no `.ai/tmp/`
+and no ignore file there) and give the user its path with the list of files.
+
+The `.ai/` scaffolding includes four local-only folders, `.ai/tmp/`,
+`.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/` (the usage ledger's), each
+with one self-ignoring `.gitignore` (`*`, then `!.gitignore`): git ignores every
+note in them but not that file, unless the project's own ignore rules already cover
+the folder (harmless: the notes stay ignored). The script edits no other ignore
+file, so the project's root `.gitignore` stays exactly as it was.
 
 - A root rule that covers such a folder only partly (say `.ai/handoffs/*` with
   `!.ai/handoffs/README.md`) is overridden by the seeded `*`, because a folder's
@@ -326,13 +337,26 @@ the empty-state line Step 3 fills, and the kit's own rendering of a kept
 
 ## Step 5 — Refresh mode
 
-On `refresh`: re-run detection, then for each marked block compare the freshly
+On `refresh`, first check the markers. This writes nothing, and exits 0 even on a broken one:
+
+```bash
+uv run --no-project --directory "${KIT_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint blocks --project "<absolute project root>"
+```
+
+Go on only when its last line starts with `BLOCKS OK`. Otherwise write nothing and show the user
+its report, or its last line when it did not run. After a fix, run it again: it names one fault
+of a block at a time. The user may tell you to go on with a file it read and found nothing wrong
+in, never one it did not read. Never repair a marker yourself: where a block ends is theirs to say.
+
+Then re-run detection, and for each marked block compare the freshly
 generated content against what is in the file. Unchanged → skip. Changed → show
 a per-block diff; where the current content differs from what generation would
 have produced *and* shows signs of manual editing, say so explicitly and let the
 user pick keep/replace/merge per block. Never touch anything outside markers. A
 `skills-index` block in `CLAUDE.md` is regenerated with the
-`scaffold --print-skills-index` command Step 3 names.
+`scaffold --print-skills-index` command Step 3 names. Compare the text between its
+markers: a begin marker that differs only in its version, or has none, is no change.
+When that text changed, write the printed begin marker with it.
 
 The `team-map`, `workspace-overview`, `workspace-provenance` and
 `workspace-import` blocks belong to workspace mode, and so does the map file,

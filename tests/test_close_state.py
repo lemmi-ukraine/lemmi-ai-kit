@@ -977,3 +977,143 @@ def test_a_team_folder_in_an_ai_folder_the_user_cannot_enter_is_skipped_silently
         "Safe to close: no - 1 uncommitted team usage file(s) in ../service-b: "
         f"{_FIRST}; {_NOTES}\n",
     )
+
+
+# --- A lessons path among the task's paths ------------------------------------------------------
+#
+# In the 2026-12-15 retrospective 213 of 281 runs passed the legacy lessons buffer among `--paths`,
+# and 98 of 115 "no" lines named it, though the docstring says the task's lessons never keep a
+# session open. A lessons path, the legacy buffer `.ai/learnings.md` or the store `.ai/learnings/`
+# and every path in it, is never an uncommitted task path; the lessons note still counts what it
+# holds. A path that only looks like one, by name or under another folder, is a task path.
+
+_STORE_FILE = f".ai/learnings/{_SLUG}.md"
+_THREE_LESSONS = (
+    "main has no upstream, not pushed (cached, not fetched); "
+    f"3 lesson(s) for {_SLUG} in .ai/learnings.md and .ai/learnings/"
+)
+
+
+def _uncommitted_lessons(root: Path) -> None:
+    """One more lesson in the committed legacy buffer, and one in a new, untracked store file."""
+    with (root / ".ai" / "learnings.md").open(
+        "a", encoding="utf-8", newline="\n"
+    ) as handle:
+        handle.write(f"### [2031-01-02] b\n- **Context**: {_SLUG}: a second finding\n")
+    (root / ".ai" / "learnings").mkdir()
+    (root / _STORE_FILE).write_text(
+        f"# Learnings\n\n### [2031-01-03] c\n- **Context**: {_SLUG}: a third finding\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize(
+    "paths",
+    [
+        (".ai/learnings.md",),
+        ("./.ai/learnings.md",),
+        (_STORE_FILE,),
+        (".ai/learnings",),
+        (".ai/learnings/",),
+        (".ai/learnings.md", _STORE_FILE),
+    ],
+)
+def test_uncommitted_lessons_passed_as_task_paths_are_safe_to_close(
+    tmp_path: Path, paths: tuple[str, ...]
+) -> None:
+    """The legacy buffer changed and a store file untracked: each spelling of a lessons path is
+    left out, and the line is the one a task with no path to commit prints, with no note added."""
+    root = _repo(tmp_path)
+    _uncommitted_lessons(root)
+    _assert_line(
+        _run(root, "--paths", *paths, "--no-fetch"),
+        f"Safe to close: yes - {_THREE_LESSONS}\n",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_lessons_path_beside_an_uncommitted_task_file_names_only_the_task_file(
+    tmp_path: Path,
+) -> None:
+    root = _repo(tmp_path)
+    _uncommitted_lessons(root)
+    (root / "task.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    _assert_line(
+        _run(root, "--paths", "task.py", ".ai/learnings.md", _STORE_FILE, "--no-fetch"),
+        f"Safe to close: no - 1 uncommitted task path(s): task.py; {_THREE_LESSONS}\n",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("folder", [".ai", ".ai/", "."])
+def test_a_folder_path_that_holds_the_lessons_counts_only_its_other_files(
+    tmp_path: Path, folder: str
+) -> None:
+    """A folder passed whole is measured without the lessons in it: yes while they are its only
+    change, and no, naming only the other file, once another file in it is uncommitted."""
+    root = _repo(tmp_path)
+    _uncommitted_lessons(root)
+    _assert_line(
+        _run(root, "--paths", folder, "--no-fetch"),
+        f"Safe to close: yes - {_THREE_LESSONS}\n",
+    )
+    _plant(root, ".ai/notes.md")
+    _assert_line(
+        _run(root, "--paths", folder, "--no-fetch"),
+        f"Safe to close: no - 1 uncommitted task path(s): .ai/notes.md; {_THREE_LESSONS}\n",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize(
+    "lookalike",
+    [
+        ".ai/learnings-old.md",
+        ".ai/learnings.md.bak",
+        ".ai/learnings.d/notes.md",
+        ".ai/old/learnings.md",
+        "learnings.md",
+        "docs/learnings/notes.md",
+        "docs/.ai/learnings.md",
+        "docs/.ai/learnings/notes.md",
+    ],
+)
+def test_a_path_that_only_looks_like_a_lessons_path_still_counts(
+    tmp_path: Path, lookalike: str
+) -> None:
+    """Named like the buffer or the store but not at either place: an uncommitted task path,
+    named beside uncommitted lessons that are not."""
+    root = _repo(tmp_path)
+    _uncommitted_lessons(root)
+    _plant(root, lookalike)
+    _assert_line(
+        _run(root, "--paths", lookalike, ".ai/learnings.md", "--no-fetch"),
+        f"Safe to close: no - 1 uncommitted task path(s): {lookalike}; {_THREE_LESSONS}\n",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_lessons_path_that_matches_nothing_is_no_refusal(tmp_path: Path) -> None:
+    """A task path that matches nothing exits 2, so that a mistyped one never reads as clean. A
+    store file not yet written is no task path, and the line is as it was without it."""
+    root = _repo(tmp_path)
+    _assert_line(
+        _run(root, "--paths", "task.py", _STORE_FILE, "--no-fetch"), _UNCHANGED
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_task_path_spelled_through_the_store_is_still_a_task_path(
+    tmp_path: Path,
+) -> None:
+    """`.ai/learnings/../../task.py` names `task.py`: the path is read after its `..` parts are
+    resolved, so the changed task file is named, and not left out for the store in its text."""
+    root = _repo(tmp_path)
+    _uncommitted_lessons(root)
+    (root / "task.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    _assert_line(
+        _run(root, "--paths", ".ai/learnings/../../task.py", "--no-fetch"),
+        f"Safe to close: no - 1 uncommitted task path(s): task.py; {_THREE_LESSONS}\n",
+    )

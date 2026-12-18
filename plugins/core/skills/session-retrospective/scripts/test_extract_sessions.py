@@ -694,6 +694,106 @@ def test_exit_code_zero_is_not_an_error():
     assert ex.classify_error("Bash", False, "done\nExit code 0") is None
 
 
+# --- an exit code counts only where the harness writes it: the opening of the result --------
+# A failed shell call comes back marked is_error, and its first line is "Exit code N" and nothing
+# else; a result with no mark never opened that way in the store measured on 2026-12-16. A result
+# that is no error and quotes the words further in is data: a search of this file, a digest's
+# error line, a report's fenced block. Matched anywhere, 111 such results were counted as errors
+# in the 2026-12-15 retrospective's window, none of them marked.
+_QUOTED_EXIT_CODES = {
+    "a-search-of-a-test-file": (
+        'test_x.py:535:    ex.classify_error("Bash", False, "Exit code 1\\nruff failed")'
+    ),
+    "a-search-printing-it-mid-line": (
+        "match one\nlog: the runner returned Exit code 1 here\nmatch three"
+    ),
+    "a-digest-error-line": "12:  -> ERROR(runtime-exit): Exit code 1\nboom",
+    # at the start of a later line, so an anchor per line would still count it
+    "a-fenced-block-in-a-report": (
+        "## Errors\n\n```\nExit code 1\nFAILED tests/test_x.py::test_y\n```\n"
+    ),
+    "prose-with-a-colon": "the run passed; the earlier exit code: 2 was a flake",
+}
+
+
+@pytest.mark.parametrize("origin", sorted(ex.SHELL_TOOLS))
+@pytest.mark.parametrize("name", sorted(_QUOTED_EXIT_CODES))
+def test_a_successful_shell_result_that_quotes_an_exit_code_is_no_error(name, origin):
+    assert ex.classify_error(origin, False, _QUOTED_EXIT_CODES[name]) is None
+
+
+# The forms a real failing call took (2026-12-16): the code line alone, the code line and then the
+# output, a three-digit code, and the leading newline that an empty first block gives a
+# list-of-blocks result. Marked, each is an error by its mark; a record that carries no mark is
+# still one by its opening.
+_FAILING_OPENINGS = {
+    "the-code-line-alone": ("Exit code 1", "runtime-exit"),
+    "a-three-digit-code": ("Exit code 127\nzsh: command not found: x", "runtime-exit"),
+    "a-failing-test": (
+        "Exit code 1\nFAILED tests/test_x.py::test_y - AssertionError: boom",
+        "test-failure",
+    ),
+    "after-an-empty-first-block": ("\nExit code 2\nboom", "runtime-exit"),
+}
+
+
+@pytest.mark.parametrize("is_error", [True, False])
+@pytest.mark.parametrize("name", sorted(_FAILING_OPENINGS))
+def test_a_failing_shell_result_is_still_an_error(name, is_error):
+    text, category = _FAILING_OPENINGS[name]
+    assert ex.classify_error("Bash", is_error, text) == category
+
+
+def test_a_marked_shell_result_is_an_error_whatever_it_opens_with():
+    text = "log: the runner returned Exit code 1 here"
+    assert ex.classify_error("Bash", True, text) == "runtime-exit"
+
+
+def test_a_quoted_exit_code_adds_no_error_to_the_counts(tmp_path, monkeypatch):
+    """Both walks, the session's and a helper's: one quoting result and one failing call each,
+    so each taxonomy holds the failing call alone."""
+    sdir = tmp_path / "src"
+    sdir.mkdir()
+    sid = "eeeeeeee-1111-2222-3333-666666666666"
+    quoted = _QUOTED_EXIT_CODES["a-digest-error-line"]
+    failing = "Exit code 1\nboom"
+    calls = [
+        _tool_call("q1", "Bash", "grep -n ERROR digest.md"),
+        _tool_result("q1", quoted),
+        _tool_call("f1", "Bash", "make"),
+        _tool_result("f1", failing, is_error=True),
+    ]
+    _write_jsonl(
+        sdir / f"{sid}.jsonl",
+        [
+            {
+                "type": "user",
+                "timestamp": "2026-06-20T10:00:00Z",
+                "message": {"content": [{"type": "text", "text": "read the digest"}]},
+            },
+            *calls,
+        ],
+    )
+    subdir = sdir / sid / "subagents"
+    subdir.mkdir(parents=True)
+    _write_jsonl(
+        subdir / "agent-1.jsonl",
+        [
+            {
+                "type": "user",
+                "message": {"content": [{"type": "text", "text": "read the digest"}]},
+            },
+            *calls,
+        ],
+    )
+
+    agg = _run(sdir, tmp_path / "out", monkeypatch)
+
+    for taxonomy in ("errorTaxonomy", "subAgentErrorTaxonomy"):
+        counts = {c: n["count"] for c, n in agg[taxonomy]["byCategory"].items()}
+        assert {c: n for c, n in counts.items() if n} == {"runtime-exit": 1}, taxonomy
+
+
 # --- .NET build output is a build error -----------------------------------------------------
 # MSBuild stamps a failed build "Build FAILED." and the C# compiler writes "error CS" and four
 # digits, so a generic "failed" rule files a .NET build as a test failure and a bare compiler line
@@ -10848,8 +10948,9 @@ def test_kit_usage_a_lint_option_written_as_a_unique_prefix_takes_its_value():
 _WALK_CLEAN = "walk0001-0000-0000-0000-000000000000"
 _WALK_SURROGATE = "walk0002-0000-0000-0000-000000000000"
 _WALK_DEEP = "walk0003-0000-0000-0000-000000000000"
-# A JSON line nested deeper than the parser's recursion limit (1000 by default).
-_DEEP_LINE = "[" * 5000 + "]" * 5000
+# A JSON line nested deeper than the parser reads on any Python from 3.11: from 3.12 the
+# limit is no longer the recursion limit, and from 3.14 it is the stack the parser has used.
+_DEEP_LINE = "[" * 1_000_000 + "]" * 1_000_000
 
 
 def _walk_rows(text="please do the task"):
@@ -10914,7 +11015,7 @@ def test_a_window_walk_lists_a_session_whose_processing_raises_as_unmeasured(
 def test_a_line_nested_deeper_than_the_parser_reads_is_one_unreadable_line(
     tmp_path, monkeypatch
 ):
-    """A line nested 5000 deep makes the parser raise RecursionError, which is no ValueError:
+    """A line nested a million deep makes the parser raise RecursionError, which is no ValueError:
     iter_jsonl counts it as an unreadable line and goes on, so a window walk measures its
     session from its other lines (one unreadable line not counted), in no `unmeasured` item, and
     the clean session beside it reads as it does alone. Guard: the parser raises on the line."""
@@ -11150,6 +11251,151 @@ def test_kit_tokens_count_a_response_in_two_transcripts_once_under_the_thread_re
         "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)},
         "agent": {_KT_MODEL: _kt_leaf(1, fresh=3, write=7, read=500, out=70)},
     }
+
+
+# A forked session starts its transcript with copies of the records of the session it was forked
+# from, as Claude Code writes them: each copy has a new uuid, the fork's sessionId and
+# `forkedFrom`, which names the source session and record. The cases write a source A and its fork
+# B to one store. Every quantity of a response is a distinct bit times a power of ten (a1 1, a2 2,
+# a3 4, b1 8), so a sum shows which responses it holds.
+_FORK_SOURCE = "kitf0001-0000-0000-0000-000000000000"
+_FORK = "kitf0002-0000-0000-0000-000000000000"
+_FORK_SKILL = "lemmi-ai-kit-core:plan-critic"
+
+
+def _fork_usage(bit):
+    return _kt_usage(bit, bit * 10, bit * 100, bit * 1000)
+
+
+def _fork_call(message_id, bit, clock, uuid, call_id, name, tool_input):
+    """A record of the response `message_id` that holds one tool call."""
+    block = {"type": "tool_use", "id": call_id, "name": name, "input": tool_input}
+    return _kt_response(
+        message_id, _fork_usage(bit), clock=clock, uuid=uuid, blocks=[block]
+    )
+
+
+def _fork_source_rows():
+    """A's records up to the fork, then its own: a skill listing, the operator's /plan-critic, a
+    prompt, response a1 as a text record and a record with a Skill call, response a2 with a Bash
+    call, both results; then a prompt and response a3."""
+    shared = [
+        {**_kit_listing("09:59:59", _FORK_SKILL), "uuid": "s0"},
+        {
+            **_command("/plan-critic"),
+            "timestamp": _kit_clock("09:59:59"),
+            "uuid": "s0c",
+        },
+        {**_kit_prompt("10:00:00"), "uuid": "s1"},
+        _kt_response("msg_a1", _fork_usage(1), clock="10:00:05", uuid="s2"),
+        _fork_call(
+            "msg_a1", 1, "10:00:06", "s3", "toolu_1", "Skill", {"skill": _FORK_SKILL}
+        ),
+        {**_kit_result("toolu_1", "10:00:07"), "uuid": "s4"},
+        _fork_call("msg_a2", 2, "10:00:08", "s5", "toolu_2", "Bash", {"command": "ls"}),
+        {**_kit_result("toolu_2", "10:00:09"), "uuid": "s6"},
+    ]
+    own = [
+        {**_kit_prompt("10:10:00", "go on here"), "uuid": "s7"},
+        _kt_response("msg_a3", _fork_usage(4), clock="10:10:05", uuid="s8"),
+    ]
+    return shared, own
+
+
+def _fork_rows(shared, marked=True):
+    """B's records: `shared` as the fork copies them (marked with forkedFrom, or not when
+    `marked` is False), then its own prompt and response b1, whose forkedFrom is null."""
+    copies = []
+    for row in shared:
+        copy = {**row, "uuid": f"f-{row['uuid']}", "sessionId": _FORK}
+        if marked:
+            copy["forkedFrom"] = {"sessionId": _FORK_SOURCE, "messageUuid": row["uuid"]}
+        copies.append(copy)
+    own = [
+        {**_kit_prompt("11:00:00", "try another way"), "uuid": "b1"},
+        {
+            **_kt_response("msg_b1", _fork_usage(8), clock="11:00:05", uuid="b2"),
+            "forkedFrom": None,
+        },
+    ]
+    return [*copies, *own]
+
+
+def test_kit_usage_counts_what_a_fork_copied_only_in_the_session_it_came_from(tmp_path):
+    """A holds responses a1, a2 and a3, two loads of plan-critic (the operator's command and a
+    Skill call) and a Bash call; its fork B starts with marked copies of A's records up to a2, then
+    makes b1. A counts 3 responses (input 7, cache write 70, cache read 700, output 7,000), the
+    loads and the call; B counts b1 alone (1 response, output 8,000; a null forkedFrom marks no
+    copy), no load and no call, so A and B add up to 4 responses and output 15,000, each response
+    once. B's copied skill listing still gives its exposure, the only listing B holds. Guard: B's
+    file holds the 8 marked copies, and the same copies without the marker count as B's (3
+    responses, the loads and the call), so the marker alone leaves them out."""
+    shared, own = _fork_source_rows()
+    store = tmp_path / "store"
+    _write_rows_deep(store / f"{_FORK_SOURCE}.jsonl", [*shared, *own])
+    _write_rows_deep(store / f"{_FORK}.jsonl", _fork_rows(shared))
+    unmarked_store = tmp_path / "unmarked"
+    _write_rows_deep(
+        unmarked_store / f"{_FORK}.jsonl", _fork_rows(shared, marked=False)
+    )
+
+    source = ex.kit_usage_for_session(store / f"{_FORK_SOURCE}.jsonl")
+    fork = ex.kit_usage_for_session(store / f"{_FORK}.jsonl")
+    unmarked = ex.kit_usage_for_session(unmarked_store / f"{_FORK}.jsonl")
+
+    written = (store / f"{_FORK}.jsonl").read_text(encoding="utf-8").splitlines()
+    assert sum(json.loads(line).get("forkedFrom") is not None for line in written) == 8
+    assert source["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(3, fresh=7, write=70, read=700, out=7000)}
+    }
+    assert fork["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=8, write=80, read=800, out=8000)}
+    }
+    both = [
+        side["tokens"]["main"][_KT_MODEL][quantity]
+        for side in (source, fork)
+        for quantity in ("responses", "outputOther")
+    ]
+    assert (both[0] + both[2], both[1] + both[3]) == (4, 15000)
+    assert source["tools"]["main"] == {"Bash": 1, "Skill": 1}
+    assert source["skills"][_PLAN_CRITIC_ID]["loads"] == {"model": 1, "operator": 1}
+    assert list(source["programs"]) == ["ls"]
+    assert fork["tools"]["main"] == {}
+    assert fork["skills"] == {}
+    assert fork["programs"] == {}
+    assert source["exposure"] == fork["exposure"] == [_PLAN_CRITIC_ID]
+    assert fork["notCounted"] == {}
+    assert unmarked["tokens"]["main"][_KT_MODEL]["responses"] == 3
+    assert unmarked["tools"]["main"] == {"Bash": 1, "Skill": 1}
+    assert unmarked["skills"][_PLAN_CRITIC_ID]["loads"] == {"model": 1, "operator": 1}
+
+
+def test_a_fork_whose_source_transcript_is_gone_counts_only_its_own_records(
+    tmp_path, monkeypatch
+):
+    """B of the case above, alone in its store: A's transcript is not on disk (deleted after
+    Claude Code's retention period, or never there). The pass never looks for the source, so B
+    reads as it does with A present: measured, b1 alone (1 response, output 8,000), no load, no
+    call, nothing under notCounted, and nothing in the aggregate's unmeasured. What B copied counts
+    in A's record when A was recorded, and nowhere when it was not: a fork's figures never depend
+    on which other transcripts are still on disk, so a ledger record of A written before its
+    transcript was deleted is never counted a second time through B."""
+    shared, _ = _fork_source_rows()
+    store = tmp_path / "store"
+    _write_rows_deep(store / f"{_FORK}.jsonl", _fork_rows(shared))
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    assert [sess["sessionId"] for sess in agg["sessions"]] == [_FORK]
+    assert agg["unmeasured"] == []
+    kit = _kit_usage_of(agg, _FORK)
+    assert kit["tokens"] == {
+        "main": {_KT_MODEL: _kt_leaf(1, fresh=8, write=80, read=800, out=8000)}
+    }
+    assert kit["tools"]["main"] == {}
+    assert kit["skills"] == {}
+    assert kit["exposure"] == [_PLAN_CRITIC_ID]
+    assert kit["notCounted"] == {}
 
 
 def test_kit_tokens_split_cache_writes_and_thinking_into_buckets_that_never_overlap(

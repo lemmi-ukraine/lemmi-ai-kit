@@ -5,8 +5,8 @@ Companion to `topology.md` (what ships, in which branch) and `roadmap.md` (phase
 operator asks).
 
 > **Layers are not sessions.** A layer is a review surface — one branch, one PR. A session is a unit
-> of context and approval. One session may produce two consecutive layers; **one layer never spans
-> two sessions.**
+> of approval; context belongs to sub-agents. One session may produce two consecutive layers; **one
+> layer never spans two sessions.**
 
 ---
 
@@ -151,9 +151,13 @@ A chokepoint discovered at plan time is **designed around**; discovered at dispa
 ### §5 Where sessions run
 Per class, not per row. What belongs here:
 
-- **Native subagent** — read-only, bounded, needs no approval loop of its own. Accepts a model
-  override, so its tier is real rather than advisory.
-- **Cross-session peer** — owns a branch, or needs its own context window and its own approval loop.
+- **Native subagent of one coordinator session** — the default for every slice that needs no
+  approval loop of its own: read-only, or a writer that delivers a patch from an export or commits in
+  a worktree no other writer uses (`orchestrate` § 1b). Accepts a model override, so its tier is real
+  rather than advisory.
+- **Cross-session peer** — needs its own approval loop (an approval a rule ties to that session),
+  another host, or the operator asked for one. A context window of its own is no reason: a subagent
+  has one too.
   **It is not a tool call:** a brief goes out, the result returns as `.ai/handoffs/{date}-{slug}.md`.
   It is normally **operator-driven, and that is a choice rather than a limit** — an earlier version
   of this template asserted it "cannot be spawned and cannot be awaited", which was retracted

@@ -35,7 +35,14 @@ from typing import NoReturn, cast
 
 import pytest
 
-from lemmi_ai_kit import __version__, checks, usage_commands, usage_ledger, usage_sweep
+from lemmi_ai_kit import (
+    __version__,
+    checks,
+    scaffold,
+    usage_commands,
+    usage_ledger,
+    usage_sweep,
+)
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import (
     Manifest,
@@ -284,6 +291,70 @@ def test_a_repository_that_would_track_the_ledger_is_refused_and_no_usage_folder
     assert str(folder / ".gitignore") in outcome.reason
 
 
+def test_the_refusal_names_the_ignore_file_the_scaffold_places_and_the_line_for_any_other_project(
+    tmp_path: Path,
+) -> None:
+    """usage-folder-self-ignore#T-3: each identifier a user acts on, and no phrase."""
+    folder = _repo(tmp_path / "repo", ignores_usage=False)
+
+    check = check_ignore(folder)
+
+    assert check.verdict is IgnoreVerdict.TRACKABLE, check
+    assert ".ai/usage/.gitignore" in check.detail  # the file the kit's scaffold places
+    assert "--force" in check.detail  # the run that replaces a project's own copy
+    # --force also replaces the other edited managed files: the run that lists them first.
+    assert "--dry-run" in check.detail
+    assert "'.ai/usage/'" in check.detail  # the line, for a project not scaffolded
+    assert str(folder / ".gitignore") in check.detail  # and the file it goes in
+
+
+def test_an_own_usage_ignore_file_that_misses_the_lock_is_fixed_by_the_scaffold_with_force(
+    tmp_path: Path,
+) -> None:
+    """Review 1's M1: a project's own `.ai/usage/.gitignore` that ignores the ledger but not its
+    lock is refused, and the refusal's scaffold route names `--force`, because a default scaffold
+    run keeps a copy the project already has and only `force` replaces it."""
+    folder = _repo(tmp_path / "repo", ignores_usage=False)
+    own = _write(folder / ".ai" / "usage" / ".gitignore", "ledger.jsonl\n")
+
+    check = check_ignore(folder)
+
+    assert check.verdict is IgnoreVerdict.TRACKABLE, check
+    assert usage_ledger.LOCK_RELATIVE_PATH in check.detail
+    assert "--force" in check.detail
+    # A default scaffold run keeps the project's copy, so the refusal stands.
+    scaffold.scaffold(folder, load_manifest())
+    assert own.read_text(encoding="utf-8") == "ledger.jsonl\n"
+    assert check_ignore(folder).verdict is IgnoreVerdict.TRACKABLE
+    # The run the refusal names replaces it, and git then ignores the ledger and its lock.
+    scaffold.scaffold(folder, load_manifest(), force=True)
+    assert check_ignore(folder).verdict is IgnoreVerdict.IGNORED
+
+
+def test_a_scaffolded_repository_with_no_root_ignore_file_ignores_the_ledger_and_its_lock(
+    tmp_path: Path,
+) -> None:
+    """usage-folder-self-ignore#T-2: the scaffold's own `.ai/usage/.gitignore` is what lets the
+    ledger write, end to end, where the root has no ignore file at all."""
+    folder = _repo(tmp_path / "repo", ignores_usage=False)
+    # The positive precondition: the same repository, before the scaffold, would track both.
+    assert check_ignore(folder).verdict is IgnoreVerdict.TRACKABLE
+
+    scaffold.scaffold(folder, load_manifest())
+    check = check_ignore(folder)
+
+    # The scaffold wrote no root ignore file.
+    assert not (folder / ".gitignore").exists()
+    assert check.verdict is IgnoreVerdict.IGNORED, check
+    for relative in (LEDGER_RELATIVE_PATH, usage_ledger.LOCK_RELATIVE_PATH):
+        ignored = _git(folder, "check-ignore", "-q", "--", relative)
+        assert ignored.returncode == 0, (relative, ignored.stderr)
+    assert append_records(folder, _returning(_session())[1]).written == 1
+    # The ledger and its lock now exist, and git sees only the folder's own rule there.
+    status = _git(folder, "status", "--porcelain", "-uall", "--", ".ai/usage")
+    assert status.stdout.splitlines() == ["?? .ai/usage/.gitignore"], status.stdout
+
+
 def test_a_folder_with_no_git_in_it_or_above_passes(tmp_path: Path) -> None:
     folder = tmp_path / "plain"
     folder.mkdir()
@@ -424,6 +495,8 @@ def test_a_path_git_already_tracks_is_told_to_untrack_not_to_add_the_line_it_has
     assert check.verdict is IgnoreVerdict.TRACKABLE, check
     assert f"git rm --cached {LEDGER_RELATIVE_PATH}" in check.detail
     assert "add the line" not in check.detail
+    # Nor the scaffold's file: a scaffold run cannot untrack it either.
+    assert ".ai/usage/.gitignore" not in check.detail
     assert outcome.status is AppendStatus.REFUSED_TRACKABLE, outcome
     assert "git rm --cached" in outcome.reason
     assert seen == []
@@ -5458,14 +5531,14 @@ def test_an_unmeasured_item_of_a_session_left_for_later_writes_nothing(
 def test_a_ledger_line_nested_too_deep_to_parse_is_a_printed_reason_and_the_sweep_goes_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """W's ledger holds one line nested 100000 deep, which Python's JSON parser refuses with a
+    """W's ledger holds one line nested a million deep, which Python's JSON parser refuses with a
     RecursionError, and W's store a session; R's store holds a session too. The sweep exits 0
     with nothing on stderr: W reads not measured with the ledger writer's reason, and R is
     swept. Guard: the line does raise RecursionError when parsed."""
     space = _workspace(tmp_path, monkeypatch)
     _stored(_store(space.home, space.w), _S1, "2027-01-08")
     _stored(_store(space.home, space.r), _S2, "2027-01-08")
-    deep = "[" * 100000 + "]" * 100000
+    deep = "[" * 1_000_000 + "]" * 1_000_000
     _ledger(space.w, deep + "\n")
     with pytest.raises(RecursionError):
         json.loads(deep)
@@ -5488,10 +5561,10 @@ def test_a_ledger_line_nested_too_deep_to_parse_is_a_printed_reason_and_the_swee
 def test_a_ledger_line_nested_too_deep_to_parse_is_a_malformed_line_not_a_traceback() -> (
     None
 ):
-    """The ledger's parser reads a line nested deeper than the JSON parser's recursion limit as
-    malformed, with its line number, and goes on with the lines after it (the table and `usage
-    lessons` read the ledger through it too). Guard: the line does raise RecursionError."""
-    deep = "[" * 100000 + "]" * 100000
+    """The ledger's parser reads a line nested deeper than the JSON parser reads as malformed,
+    with its line number, and goes on with the lines after it (the table and `usage lessons`
+    read the ledger through it too). Guard: the line does raise RecursionError."""
+    deep = "[" * 1_000_000 + "]" * 1_000_000
     with pytest.raises(RecursionError):
         json.loads(deep)
 
@@ -5802,12 +5875,13 @@ def test_a_session_the_extractor_could_not_process_is_recorded_not_measured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """W's store holds S1, clean; S2, whose operator turn holds a lone surrogate, so that its
-    processing raises; and S3, with one line nested 5000 deep. The sweep records S1 and S3
+    processing raises; and S3, with one line nested a million deep. The sweep records S1 and S3
     measured (S3 with one unreadable line not counted) and S2 `measured: false` under
     `unattributed`; `usage append` of the aggregate the sweep left records S2 not measured too.
     Both date S2 by its own day, 2027-01-08, which its `unmeasured` item gives as its times,
     never by the day of the run (it would be --since for the sweep and the clock's day for the
-    append). Guard: the plant is in S2's transcript, and the extractor lists S2 in `unmeasured`."""
+    append). Guard: the plant is in S2's transcript, and the extractor lists S2 in `unmeasured`;
+    S3's line does raise RecursionError when parsed."""
     space = _workspace(tmp_path, monkeypatch)
     store = _store(space.home, space.w)
     for session in (_S1, _S2, _S3):
@@ -5817,7 +5891,10 @@ def test_a_session_the_extractor_could_not_process_is_recorded_not_measured(
     assert text.count('"zz task"') == 1
     _write(s2, text.replace('"zz task"', '"zz \\ud800 task"'))
     with (store / f"{_S3}.jsonl").open("a", encoding="utf-8") as handle:
-        handle.write("[" * 5000 + "]" * 5000 + "\n")
+        deep = "[" * 1_000_000 + "]" * 1_000_000
+        handle.write(deep + "\n")
+    with pytest.raises(RecursionError):  # the premise, on the Python that runs the test
+        json.loads(deep)
 
     _run(capsys, _sweep_argv(space.w))
     swept = space.w / ".ai" / "tmp" / "usage-sweep" / "aggregate.json"

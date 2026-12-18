@@ -40,10 +40,11 @@ sessions).
 
 **Before a wave starts, check these four things:**
 
-- **Free disk.** Start no wave below a floor of 3 GB free (starting value, uncalibrated), and name the
-  wave's janitor: the one session that deletes its scratch folders and test temp folders. A full
-  system drive stopped the container engine, and two commits went without their Linux gate (observed,
-  2026-11-02).
+- **Free disk.** Start no wave below the free-disk floor of the `orchestrate` skill's
+  [scratch-cleanup.md](../../orchestrate/references/scratch-cleanup.md) section 4. Each session that
+  dispatches work removes its own and its workers' scratch folders and test temp folders (its
+  section 1), never another session's. A full system drive stopped the container engine, and two
+  commits went without their Linux gate (observed, 2026-11-02).
 - **Markdown lint.** Limit a markdown-lint hook to the changed lines, or switch it off under scratch
   folders. It returned 14K to 18K tokens of diagnostics for one edit of a long ledger (observed,
   2026-10-30).

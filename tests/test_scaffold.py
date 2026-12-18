@@ -1,13 +1,16 @@
 """Scaffold behavior: placement, idempotency, force/reseed semantics, rendering."""
 
+import json
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-from lemmi_ai_kit import scaffold
+from lemmi_ai_kit import cli, scaffold, workspace
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import Manifest, assets_root, load_manifest
 
@@ -88,7 +91,7 @@ def test_seeds_survive_force_but_not_reseed(tmp_path: Path, manifest: Manifest) 
     assert changelog.read_text(encoding="utf-8") == "# accumulated project history"
 
     report = scaffold.scaffold(tmp_path, manifest, reseed=True)
-    assert set(report.by_action("seeded")) == {"AGENTS.md", ".ai/ai-changelog.md"}
+    assert set(report.by_action("overwritten")) == {"AGENTS.md", ".ai/ai-changelog.md"}
     assert agents.read_text(encoding="utf-8") != "# project-customized"
 
 
@@ -106,8 +109,8 @@ def test_agents_md_carries_attribution(tmp_path: Path, manifest: Manifest) -> No
     assert agents.rstrip().endswith(line)
 
 
-def test_attribution_link_comes_from_package_metadata() -> None:
-    # The repo link is read from [project.urls], never hardcoded in assets/code.
+def test_attribution_link_comes_from_cores_manifest() -> None:
+    # The repo link is read from Core's manifest, never hardcoded in assets/code.
     line = scaffold.attribution_line()
     assert "[lemmi-ai-kit](https://" in line
 
@@ -382,7 +385,7 @@ def test_a_filled_register_survives_force_byte_for_byte(
 
     reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
 
-    assert reseeded.by_action("seeded") == [relative]
+    assert reseeded.by_action("overwritten") == [relative]
     assert register.read_bytes() == seeded
 
 
@@ -523,7 +526,7 @@ def test_an_edited_store_readme_is_kept_until_reseed_and_no_lesson_file_is_touch
 
     reseeded = scaffold.scaffold(tmp_path, manifest, reseed=True)
 
-    assert reseeded.by_action("seeded") == [_STORE_README]
+    assert reseeded.by_action("overwritten") == [_STORE_README]
     assert (tmp_path / _STORE_README).read_bytes() == _kit_store_readme()
     assert _on_disk(tmp_path, _LESSON_FILES) == lessons
 
@@ -609,7 +612,7 @@ def test_the_printed_skills_index_is_the_section_a_fresh_scaffold_writes(
     assert any("\u2014" in line for line in printed), "the index lost its em dashes"
 
 
-@pytest.mark.parametrize("flag", ["--force", "--reseed", "--dry-run"])
+@pytest.mark.parametrize("flag", ["--force", "--reseed", "--dry-run", "--diff"])
 def test_print_skills_index_beside_another_scaffold_mode_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
 ) -> None:
@@ -695,3 +698,206 @@ def test_print_skills_index_writes_utf8_bytes_under_a_cp1252_console(
     assert done.returncode == 0, out + done.stderr
     assert b"\xe2\x80\x94" in out, "the em dashes did not arrive as UTF-8"
     assert out.decode("utf-8").startswith(_INDEX_BEGIN)
+
+
+def test_scaffold_diff_writes_utf8_bytes_under_a_cp1252_console(tmp_path: Path) -> None:
+    """scaffold-report-names-files#TC-09 (AC-09, NFR-03). A line outside ASCII arrives as its
+    own UTF-8 bytes in the diff, while the report stays ASCII. capsys captures in UTF-8, so
+    only a real process whose output encoding is cp1252 can show it."""
+    project = tmp_path / "project"
+    project.mkdir()
+    scaffold.scaffold(project, load_manifest())
+    line = (
+        "# \u041f\u0440\u0430\u0432\u0438\u043b\u0430 \u2014 \u043d\u0430\u0448\u0456"
+    )
+    (project / "AGENTS.md").write_bytes(line.encode("utf-8") + b"\n")
+    env = {**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONDONTWRITEBYTECODE": "1"}
+
+    done = subprocess.run(
+        [sys.executable, "-B", "-m", "lemmi_ai_kit", "scaffold", str(project)]
+        + ["--dry-run", "--reseed", "--diff"],
+        capture_output=True,
+        cwd=project,
+        env=env,
+        check=False,
+        timeout=120,
+    )
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert b"-" + line.encode("utf-8") in done.stdout.split(b"\n"), done.stdout
+    heading = ("[dry-run] " + cli.OVERWRITE_DIFF_HEADING.format(count=1)).encode()
+    report = done.stdout.split(b"\n" + heading + b"\n")[0]
+    assert report != done.stdout, done.stdout
+    after_first = report.split(b"\n", 1)[1]
+    assert after_first.isascii() and b"AGENTS.md" in after_first, report
+
+
+# --- kit-version-source (V2): the stamp of the copy that wrote the text -------------------
+#
+# The footer of a seeded AGENTS.md and the begin marker of the skills index name the version
+# of the Core copy that wrote them, so old kit text can be dated. These cases run the CLI of a
+# copy of Core's payload whose manifest the test plants, with no installed package in reach.
+
+# One pattern reads both places: `(version ` up to the next `,` or `)`. Written here, not read
+# back from the code under test.
+_STAMP = re.compile(r"\(version (?P<version>[0-9A-Za-z.+-]+)(?=[,)])")
+_CORE = Path(__file__).resolve().parents[1] / "plugins" / "core"
+_UNKNOWN = "0.0.0+unknown"
+_FIRST_BUILD = "1.4.0+codex.20260101000000"
+_LATER_BUILD = "1.4.0+codex.20260202000000"
+_OLD_INDEX_BEGIN = (
+    "<!-- lemmi-ai-kit:begin skills-index (generated from the kit's catalog; "
+    "kit-setup refresh updates this block) -->"
+)
+
+
+def _repository() -> str:
+    """The link Core's manifest names, read by the test itself."""
+    data = json.loads((_CORE / ".claude-plugin" / "plugin.json").read_text("utf-8"))
+    return str(data["repository"])
+
+
+def _old_footers() -> tuple[str, str]:
+    """The two footers a Core build without the stamp wrote: an install's, which found no
+    link, and a checkout's, where package metadata gave one."""
+    return (
+        "*Generated by lemmi-ai-kit.*",
+        f"*Generated by [lemmi-ai-kit]({_repository()}).*",
+    )
+
+
+def _core_copy(tmp_path: Path, version: str | None) -> Path:
+    """Core's folder as an install lays it out, with only what the scaffold reads: the package,
+    the two manifests and the shipped skill folders (the catalog checks them), not `vendor/`.
+    The Claude Code manifest is given `version`, or removed when it is None; the Codex one
+    still marks the folder as a plugin root, so the copy can scaffold without it."""
+    core = tmp_path / "copies" / (version or "none") / "core"
+    for part in ("src", ".claude-plugin", ".codex-plugin", "skills"):
+        shutil.copytree(
+            _CORE / part, core / part, ignore=shutil.ignore_patterns("__pycache__")
+        )
+    manifest = core / ".claude-plugin" / "plugin.json"
+    if version is None:
+        manifest.unlink()
+    else:
+        data = json.loads(manifest.read_text("utf-8"))
+        data["version"] = version
+        manifest.write_text(json.dumps(data, indent=2), "utf-8")
+    return core
+
+
+def _scaffold_with(core: Path, *args: str) -> str:
+    """The copy's own `scaffold` command. -S leaves site-packages out, so the checkout's
+    installed package cannot answer for the copy; -E ignores PYTHONPATH; -B writes no bytecode
+    into the copy."""
+    done = subprocess.run(
+        [sys.executable, "-E", "-S", "-B", "-m", "lemmi_ai_kit", "scaffold", *args],
+        cwd=core / "src",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    return done.stdout
+
+
+def _kept(out: str) -> bool:
+    """Whether the report lists AGENTS.md, and it alone, among the kept seeds."""
+    return f"{cli.KEPT_SEEDS_HEADING.format(count=1)}\n  - AGENTS.md\n" in out
+
+
+@pytest.mark.parametrize("version", [_FIRST_BUILD, None])
+def test_both_stamps_name_the_copy_that_wrote_them(
+    tmp_path: Path, version: str | None
+) -> None:
+    """kit-version-source#TC-11 (AC-07, AC-08) and #TC-12 (AC-10): the last line of a seeded
+    AGENTS.md and the begin marker of the printed skills index hold the copy's version, read
+    by one pattern; a copy that cannot read its version stamps `0.0.0+unknown`, so a failed
+    read is told apart from a file seeded before the stamp existed."""
+    core = _core_copy(tmp_path, version)
+    project = tmp_path / "project"
+    project.mkdir()
+    _scaffold_with(core, str(project))
+    footer = (project / "AGENTS.md").read_text("utf-8").splitlines()[-1]
+    begin = _scaffold_with(core, str(project), "--print-skills-index").splitlines()[0]
+
+    wanted = version or _UNKNOWN
+    assert footer.startswith("*Generated by ") and footer.endswith(
+        f" (version {wanted}).*"
+    ), footer
+    assert begin.startswith(_INDEX_BEGIN) and f"(version {wanted}," in begin, begin
+    for line in (footer, begin):
+        found = _STAMP.search(line)
+        assert found is not None and found["version"] == wanted, line
+    if version is not None:
+        assert f"*Generated by [lemmi-ai-kit]({_repository()}) " in footer, footer
+
+
+def test_a_stamped_index_block_is_still_found(tmp_path: Path) -> None:
+    """kit-version-source#TC-13 (AC-08): in a CLAUDE.md, between other text, the printed
+    block, the same block with another build's version in its marker, and a block written
+    before the stamp are each one `skills-index` block to the kit's block reader, whose body is
+    the text printed now: a refresh that compares the text between the markers sees no
+    change."""
+    core = _core_copy(tmp_path, _FIRST_BUILD)
+    printed = _scaffold_with(core, str(tmp_path), "--print-skills-index")
+    begin, *body, end = printed.splitlines()
+    assert begin.startswith(_INDEX_BEGIN) and end == _INDEX_END, printed
+    before_the_stamp = "\n".join([_OLD_INDEX_BEGIN, *body, end])
+    another_build = printed.replace(_FIRST_BUILD, _LATER_BUILD)
+    target = tmp_path / "CLAUDE.md"
+    for block_text in (printed, another_build, before_the_stamp):
+        target.write_text(f"# Notes\n\n{block_text.rstrip()}\n\nOur text.\n", "utf-8")
+        (block,) = workspace.marked_blocks(tmp_path, target, "skills-index")
+        assert [line.text for line in block.body] == body, block_text[:120]
+
+
+def test_a_later_build_calls_an_unedited_project_unchanged(tmp_path: Path) -> None:
+    """kit-version-source#TC-14 (AC-09): a later build, run with no flag over an AGENTS.md that
+    an earlier build wrote, or that holds the kit's text above an older footer, with white space
+    after the footer, or with the footer and the blank line above it deleted, reports it
+    unchanged and does not write it, nor does `--reseed`; one with a person's text above, below
+    or on the footer's line, or with a last line of its own, is kept."""
+    first = _core_copy(tmp_path, _FIRST_BUILD)
+    later = _core_copy(tmp_path, _LATER_BUILD)
+    project = tmp_path / "project"
+    project.mkdir()
+    _scaffold_with(first, str(project))
+    before = _snapshot(project)
+
+    out = _scaffold_with(later, str(project))
+    assert f"unchanged: {len(before)}" in out and "AGENTS.md" not in out, out
+    assert _snapshot(project) == before
+
+    agents = project / "AGENTS.md"
+    text = agents.read_text("utf-8")
+    body, footer = text.rstrip("\n").rsplit("\n", 1)
+    assert footer.startswith("*Generated by "), footer
+    kits_text = [f"{body}\n{kits}\n" for kits in (*_old_footers(), footer)]
+    # (h) White space after the footer is ignored. (i) With the footer and the blank line above
+    # it deleted, what is left is the kit's text with the footer left out: unchanged, and no
+    # build puts the footer back.
+    kits_text += [f"{body}\n{footer}  \n\n \t\n", body]
+    for kits in kits_text:
+        written = kits.encode()
+        agents.write_bytes(written)
+        for flags in ((), ("--reseed",)):
+            out = _scaffold_with(later, str(project), *flags)
+            assert "AGENTS.md" not in out, (kits[-70:], flags, out)
+            assert agents.read_bytes() == written, (kits[-70:], flags)
+
+    for ours in (
+        text.replace("# AGENTS.md", "# Ours", 1),
+        f"{text}\n## Our rules\n",
+        f"{body}\n{footer} Our rule: never deploy on Friday.\n",
+        f"{body}\n{_old_footers()[0]} Our rule: never deploy on Friday.\n",
+        f"{body}\n*Generated by our team; never deploy on Friday.*\n",
+        text.replace("\n", "\r\n"),
+    ):
+        assert ours != text
+        agents.write_bytes(ours.encode())
+        out = _scaffold_with(later, str(project))
+        assert _kept(out), (ours[-70:], out)
+        assert agents.read_bytes() == ours.encode()

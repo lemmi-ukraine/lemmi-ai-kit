@@ -452,6 +452,17 @@ def test_a_deeply_nested_json_document_is_read_without_recursion(
     assert read.units[0].json_path == "$" + "[0]" * depth
 
 
+# A million levels: from Python 3.14 the JSON parser stops at the stack it has used, not at a
+# count, and 100,000 levels fit in a 16 MB stack. The premise has a test of its own below.
+_DEEP_JSON = b"[" * 1_000_000 + b"]" * 1_000_000
+
+
+def test_the_deep_case_is_nested_past_the_running_parsers_limit() -> None:
+    """The deep-json case below holds only while this Python's `json.loads` refuses it."""
+    with pytest.raises(RecursionError):
+        json.loads(_DEEP_JSON)
+
+
 @pytest.mark.parametrize(
     ("name", "content"),
     [
@@ -461,7 +472,7 @@ def test_a_deeply_nested_json_document_is_read_without_recursion(
         ("unclosed.md", b"Text.\n\n```text\nnever closed\n"),
         ("bad.json", b'{"a": '),
         ("number.json", b'{"a": ' + b"9" * 5000 + b"}"),
-        ("deep.json", b"[" * 100_000 + b"]" * 100_000),
+        ("deep.json", _DEEP_JSON),
     ],
     # Explicit ids: a parameter's repr is the test id, and a 100,000-byte one overflows the
     # environment variable pytest sets for the running test on Windows.

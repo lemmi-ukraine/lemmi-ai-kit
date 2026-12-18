@@ -47,7 +47,7 @@ cursor-agent -p --output-format text "PROMPT"
 
 Useful flags: `--model <id>` (`--list-models` shows what the account offers — handle "no models
 available" by omitting `--model`), `--force` (auto-allow commands; only inside an isolated
-worktree), `--sandbox enabled`, `--trust` (skip workspace-trust prompt in headless mode),
+worktree; `parallel-session-safety` §11 says whether you may create one), `--sandbox enabled`, `--trust` (skip workspace-trust prompt in headless mode),
 `--resume`/`--continue` for session continuity, `--output-format json` for parsing.
 
 ## grok (Grok CLI)
@@ -58,7 +58,7 @@ Headless single-turn mode is `-p/--single`; `--prompt-file <path>` for long brie
 # read-only take / second opinion
 grok -p "PROMPT" --permission-mode plan --output-format plain
 
-# implementation run with auto-approved edits (only inside an isolated worktree)
+# implementation run with auto-approved edits (only inside an isolated worktree; `parallel-session-safety` §11 says whether you may create one)
 grok -p "PROMPT" --permission-mode acceptEdits
 
 # small self-contained problem, N parallel attempts, best picked automatically

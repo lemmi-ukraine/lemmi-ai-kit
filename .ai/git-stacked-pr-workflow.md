@@ -62,7 +62,7 @@ hand, so it stops being a workflow step and becomes a guardrail.
   open as drafts at the session-end boundary. See `parallel-session-safety` §10; topology
   planning (stacked spine vs sibling leaves, risk class, review lane) is the **`stacked-pr-planner`**
   skill, invoked by `orchestrate`'s plan step for a single session's work and by
-  **`initiative-planner`** step 2 for anything spanning several sessions. Review and comment
+  **`initiative-planner`** step 2 for anything spanning several slices. Review and comment
   resolution on the resulting
   PRs: `pr-review-concise` and `pr-comment-resolver` — the latter owns the rule that a fix goes in
   the branch that owns the code, never in a new top-of-stack PR.
@@ -281,6 +281,16 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   with the selector unset: every rehearsal passed while none ran without it.
 - **A branch whose dated log entries are older than the stack's newest** is merged by date, not by
   side: check that no date heading appears twice and that both blocks' lines survive.
+- **A conflict in a dated log** (`CHANGELOG.md`, `.ai/ai-changelog.md`,
+  `.ai/improvement-hypotheses.md`): while the merge or rebase is open, run
+  `uv run python -B tests/resolve_logs_by_date.py <file>` on each conflicted log, read the result, then
+  `git add <file>`. It keeps both sides' entries under their dates, newest first; under a shared date
+  git's `ours` stand first, and in a rebase those are the layer below's. An entry both sides added may
+  stand twice: delete one copy. If it prints `REFUSE` (exit 1), the file is as it was: do what the
+  message says, else merge it by hand.
+- **A `CHANGELOG.md` entry dated 2026-12-16 or later** carries one `- **Adopter action:**` line, `none` or the
+  one step an adopter takes: `tests/test_changelog_adopter_action.py` fails without it, so add the line to every
+  such entry a merge or rebase brings in.
 - **Before settling a conflicted file by taking one side,** diff what the other side changed in it
   since the merge base (`git diff -U0 <merge base> <other side>`); when both sides changed more than
   the conflicted line, keep each side's lines and prove it after the merge.

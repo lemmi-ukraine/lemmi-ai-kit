@@ -26,7 +26,16 @@ the plugin cache. This module places only the files a project owns and edits:
   the stateful `.ai/*.md` logs (changelog, hypotheses), the learnings store's
   `.ai/learnings/README.md` and the registers a project fills in
   (`_SEED_REGISTER_FILES`). Never touched on re-scaffold unless `reseed` is passed
-  explicitly.
+  explicitly. A seed that `reseed` replaces is reported as `overwritten`, as a managed
+  file `force` replaces is; `seeded` names a seed that was absent.
+
+No mode writes through a link or outside the project. A path a run would write that is a
+symbolic link, a hard link, under a link that loops, or resolves outside the project through
+a parent folder that is a link is left alone and reported as `skipped-link` with its reason
+(`LinkReason`); a parent link that stays inside the project is followed, however its target
+spells the project folder. A path the run would not write is not
+checked, so a link the run leaves alone changes nothing in its report. Every write replaces
+its file from a temporary file beside it.
 
 `.ai/learnings.md`, the legacy learnings buffer, is none of these: the scaffold never
 plans it (`_NOT_PLANNED`), so a new project does not get it and no mode, `reseed`
@@ -46,17 +55,18 @@ promise nine files when eleven were planned.
 
 from __future__ import annotations
 
+import difflib
+import errno
 import os
 import re
+import stat
+import sys
 from dataclasses import dataclass, field
-from importlib import metadata as _pkg_metadata
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Literal
 
-from lemmi_ai_kit import pyproject_fallback
+from lemmi_ai_kit import __version__, core_manifest, workspace
 from lemmi_ai_kit.manifest import Manifest, SkillEntry, assets_root
-
-_DIST_NAME = "lemmi-ai-kit"
 
 Action = Literal[
     "written",
@@ -66,9 +76,16 @@ Action = Literal[
     "kept-kit-new",
     "seeded",
     "skipped-seed",
+    "skipped-link",
 ]
 
 Kind = Literal["managed", "adaptable", "seed"]
+
+# Why a write was not made (`skipped-link`): the path written is a symbolic link (a dangling
+# one, or a Windows junction, included), or a parent folder is a link that loops, or the path
+# resolves outside the project through a parent folder that is a link, or the file there has
+# a second name, a hard link.
+LinkReason = Literal["symbolic link", "hard link", "outside the project", "link loop"]
 
 # What a kept AGENTS.md or CLAUDE.md can lack of what kit-setup works on. Only a lack is
 # named: a file that holds one of the kit's sections, or imports AGENTS.md, has no
@@ -173,7 +190,12 @@ _ADAPTABLE_FILES: tuple[str, ...] = ("templates/handoff.md",)
 # suffix, so the project can compare the two and merge or replace.
 KIT_NEW_SUFFIX = ".kit-new"
 
-# The local-only folders the skills call gitignored. Each gets ONE self-ignoring
+# Every write goes through a temporary file beside its destination, named
+# `.<name>.<process id>` plus this suffix, so two runs never share one (`_write`).
+_TEMPORARY_SUFFIX = ".lemmi-tmp"
+
+# The local-only folders the skills call gitignored, and `usage`, whose ledger records nothing
+# in a git project until git ignores it (`usage_ledger.check_ignore`). Each gets ONE self-ignoring
 # `.gitignore` -- a star, then an exception for the file itself -- so git ignores every
 # note in the folder but not the rule, and the rule travels with the folder. Where the
 # project's own ignore rules already cover the folder, git ignores the rule too, which
@@ -181,7 +203,7 @@ KIT_NEW_SUFFIX = ".kit-new"
 # `assets/ai/`: a star in a payload folder would also ignore every other file put there
 # in the kit's own tree. No other ignore file is ever written; the project's root
 # `.gitignore` is not touched.
-_LOCAL_ONLY_FOLDERS: tuple[str, ...] = ("tmp", "handoffs", "retrospectives")
+_LOCAL_ONLY_FOLDERS: tuple[str, ...] = ("tmp", "handoffs", "retrospectives", "usage")
 _SELF_IGNORING = b"*\n!.gitignore\n"
 
 _CLAUDE_PLACEHOLDERS: dict[str, Literal["user", "auto", "internal"]] = {
@@ -201,6 +223,14 @@ class PlannedFile:
 
 
 @dataclass(frozen=True)
+class Replaced:
+    """What an `overwritten` file held before the run, and the kit's bytes the run writes there."""
+
+    before: bytes
+    after: bytes
+
+
+@dataclass(frozen=True)
 class FileResult:
     relative: str
     action: Action
@@ -208,6 +238,11 @@ class FileResult:
     # Set only on a kept AGENTS.md or CLAUDE.md that lacks what kit-setup works on. None
     # for every other file, and for a kept one that has it.
     diagnosis: SeedDiagnosis | None = None
+    # Set only on a `skipped-link` result, whose `relative` is then the path the write would
+    # have gone to: the `.kit-new` name for a kept hand-off template.
+    link_reason: LinkReason | None = None
+    # Set only on an `overwritten` result, on a dry run too: what `overwrite_diff` shows.
+    replaced: Replaced | None = None
 
 
 @dataclass
@@ -240,33 +275,39 @@ class Report:
 
 
 def _repo_url() -> str | None:
-    """Repository URL from package metadata ([project.urls] in pyproject).
+    """The repository URL Core's manifest names, or None when it names none.
 
-    Falls back to reading pyproject.toml directly — the case when running
-    uninstalled out of the plugin cache or a source checkout.
+    The manifest is in every copy, an install included, where package metadata and
+    `pyproject.toml` are not.
     """
-    try:
-        meta = _pkg_metadata.metadata(_DIST_NAME)
-    except _pkg_metadata.PackageNotFoundError:
-        urls = pyproject_fallback().get("urls")
-        if isinstance(urls, dict):
-            for label in ("Repository", "Homepage", "Source"):
-                url = cast("dict[str, Any]", urls).get(label)
-                if isinstance(url, str):
-                    return url
-        return None
-    for entry in meta.get_all("Project-URL") or []:
-        label, _, url = entry.partition(",")
-        if label.strip().lower() in {"repository", "homepage", "source"}:
-            return url.strip()
-    return None
+    url = core_manifest().get("repository")
+    return url if isinstance(url, str) and url else None
 
 
 def attribution_line() -> str:
-    """One-line provenance footer stamped into the generated AGENTS.md."""
+    """One-line provenance footer stamped into the generated AGENTS.md: the kit's link, and the
+    version of the copy that wrote it as `(version <string>)`, the token the skills index's
+    begin marker carries too. A copy that cannot read its version stamps `0.0.0+unknown`, so a
+    failed read is told apart from a file seeded before builds stamped it."""
     url = _repo_url()
     kit = f"[lemmi-ai-kit]({url})" if url else "lemmi-ai-kit"
-    return f"*Generated by {kit}.*"
+    return f"*Generated by {kit} (version {__version__}).*"
+
+
+# The kit's footer as the whole last line of an AGENTS.md, in every form a build has written:
+# with the link or without it, with the version or, before builds stamped it, without; white
+# space after it ignored. Any other last line, one that starts the same way included, is the
+# project's text, and so is text below a footer.
+_FOOTER_RE = re.compile(
+    rb"\n\*Generated by (?:lemmi-ai-kit|\[lemmi-ai-kit\]\([^()\s]+\))"
+    rb"(?: \(version [0-9A-Za-z.+-]+\))?\.\*\s*\Z"
+)
+
+
+def _without_attribution(content: bytes) -> bytes:
+    """`content` less the kit's footer, when that is its last line: the footer names the copy
+    that wrote the file, not the kit's text."""
+    return _FOOTER_RE.sub(b"", content)
 
 
 def _with_attribution(content: bytes) -> bytes:
@@ -295,10 +336,13 @@ def render_claude_md(manifest: Manifest) -> str:
 
 
 # The block a CLAUDE.md the scaffold kept is offered (kit-setup Step 3). Not one of
-# `_KIT_BLOCK_IDS`: those anchor the kit's sections in an AGENTS.md.
+# `_KIT_BLOCK_IDS`: those anchor the kit's sections in an AGENTS.md. The begin marker names
+# the copy that printed it, as the AGENTS.md footer does, inside the marker's note: after a
+# space, so `workspace.MARKER_RE` still reads the id as `skills-index`. The text between the
+# markers carries no version, so a refresh that compares it sees no change between builds.
 SKILLS_INDEX_BEGIN = (
-    "<!-- lemmi-ai-kit:begin skills-index (generated from the kit's catalog; "
-    "kit-setup refresh updates this block) -->"
+    f"<!-- lemmi-ai-kit:begin skills-index (version {__version__}, "
+    "generated from the kit's catalog; kit-setup refresh updates this block) -->"
 )
 SKILLS_INDEX_END = "<!-- lemmi-ai-kit:end skills-index -->"
 _SKILLS_HEADING = "## Skills"
@@ -404,23 +448,117 @@ def _decide(target: Path, item: PlannedFile, *, force: bool, reseed: bool) -> Ac
     existing = dest.read_bytes()
     if existing == item.content:
         return "unchanged"
+    # The footer names the build that wrote the file, so an AGENTS.md that differs from the
+    # kit's in its footer alone is unchanged, and is not rewritten, `reseed` included: it
+    # keeps the stamp of the build that wrote it. Without this every later build would call a
+    # never-edited file kept and offer `--reseed`.
+    if item.relative == AGENTS_MD and (
+        _without_attribution(existing) == _without_attribution(item.content)
+    ):
+        return "unchanged"
     if item.kind == "seed":
-        return "seeded" if reseed else "skipped-seed"
+        return "overwritten" if reseed else "skipped-seed"
     if item.kind == "adaptable":
         return _decide_adaptable(existing, item, force=force, reseed=reseed)
     return "overwritten" if force else "skipped-exists"
 
 
-def _write(target: Path, item: PlannedFile, action: Action) -> None:
-    """Carry out what `_decide` chose. A kept project file is never touched."""
+def _written_relative(item: PlannedFile, action: Action) -> str | None:
+    """The path, relative to the project, that `action` writes; None for one that writes nothing."""
     if action in ("written", "overwritten", "seeded"):
-        dest = target / item.relative
-    elif action == "kept-kit-new":
-        dest = target / kit_new_relative(item.relative)
-    else:
+        return item.relative
+    if action == "kept-kit-new":
+        return kit_new_relative(item.relative)
+    return None
+
+
+def _link_reason(target: Path, relative: str) -> LinkReason | None:
+    """Why the scaffold must not write `relative` in `target`, or None when it may.
+
+    Asked only of a path a run would write, so a link the run leaves alone changes nothing
+    in its report. In this order: the path is a link itself, dangling or not, so a
+    write would land wherever it points; a parent folder is a link that loops, so the path
+    cannot be resolved; the path resolves outside the project, through a parent folder that
+    is a link (one that stays inside is followed); a file there has a second name, and
+    neither name is the real one. `workspace.guard` resolves links and junctions and checks
+    containment lexically and after resolving; a path it turns away is still inside when
+    the disk says so (`_inside`).
+    """
+    path = target / relative
+    if workspace.is_link(path):
+        return "symbolic link"
+    try:
+        os.stat(path.parent)
+    except OSError as error:
+        if error.errno == errno.ELOOP:
+            return "link loop"
+    if workspace.guard(target, relative).path is None and not _inside(path, target):
+        return "outside the project"
+    try:
+        names = os.lstat(path).st_nlink
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return "hard link" if names > 1 else None
+
+
+def _inside(path: Path, root: Path) -> bool:
+    """Whether `path`, links resolved, lies in the folder `root`, judged by the disk and not
+    by the spelling: a folder that is `root` under another name, such as other letter case
+    on a disk that ignores it, is `root`."""
+    root_stat = os.stat(root)
+    for folder in Path(os.path.realpath(path)).parents:
+        try:
+            if os.path.samestat(os.stat(folder), root_stat):
+                return True
+        except OSError:  # a folder the run has not made yet
+            continue
+    return False
+
+
+def _write(target: Path, item: PlannedFile, action: Action) -> None:
+    """Carry out what `_decide` chose. A kept project file is never touched, nor is a
+    `skipped-link` one.
+
+    The bytes go to a temporary file beside the destination, created exclusively, so nothing
+    already at that name, a link included, is written through; it then replaces the
+    destination, so a write that fails leaves the old bytes and no half-written file. An
+    existing destination the user may not write still stops the run with `PermissionError`,
+    as an in-place write did, and an overwritten file keeps its permission bits. A folder
+    that refuses the temporary file stops the run with an error that names the destination.
+    On any error after the temporary file was made, a Ctrl-C included, it is removed and the
+    error raised again; nothing this run did not make is removed.
+    """
+    relative = _written_relative(item, action)
+    if relative is None:
         return
+    dest = target / relative
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.write_bytes(item.content)
+    mode: int | None = None
+    if dest.exists():
+        if not os.access(dest, os.W_OK):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(dest))
+        mode = stat.S_IMODE(os.stat(dest).st_mode)
+    temporary = dest.with_name(f".{dest.name}.{os.getpid()}{_TEMPORARY_SUFFIX}")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if sys.platform == "win32":
+        flags |= os.O_BINARY  # else the C runtime writes each LF as CRLF
+    try:
+        handle = os.open(temporary, flags, 0o666)
+    except FileExistsError:
+        raise  # what sits at the temporary file's name is what the user must look at
+    except OSError as error:
+        # Nothing was created: name the file being written, not a name that never existed.
+        raise type(error)(error.errno, error.strerror, str(dest)) from error
+    try:
+        with os.fdopen(handle, "wb") as stream:
+            stream.write(item.content)
+        if mode is not None:
+            os.chmod(temporary, mode)
+        os.replace(temporary, dest)
+    except BaseException:
+        # A Ctrl-C too: the name holds the process id, so no later run would remove the file.
+        temporary.unlink(missing_ok=True)
+        raise
 
 
 def _read_as_text(content: bytes) -> str | None:
@@ -591,6 +729,59 @@ def _diagnose(target: Path, item: PlannedFile, action: Action) -> SeedDiagnosis 
     return diagnose_claude_md(content)
 
 
+def _diff_lines(content: bytes) -> list[str] | None:
+    """The lines a diff compares, or None when the bytes are not UTF-8.
+
+    A byte-order mark is dropped, CRLF is read as LF and one last newline is dropped, so a
+    checkout that converts line endings, or an editor that adds or drops the last newline,
+    changes no line. The text is split at LF only: any other line break stays in its line,
+    where `_shown` makes it visible.
+    """
+    text = _read_as_text(content)
+    if text is None:
+        return None
+    return text.replace("\r\n", "\n").removesuffix("\n").split("\n")
+
+
+def _shown(line: str) -> str:
+    """A diff line as it is printed: each character that does not print, the tab apart, as
+    its escape (`\\x1b`, `\\xa0`), so a file cannot move the terminal's cursor, and text that
+    looks equal but is not still shows the difference. As `usage_check._shown` prints a path."""
+    return "".join(
+        char
+        if char == "\t" or char.isprintable()
+        else char.encode("unicode_escape").decode("ascii")
+        for char in line
+    )
+
+
+def overwrite_diff(relative: str, replaced: Replaced) -> list[str]:
+    """The lines that show what an overwrite of `relative` replaces, never cut.
+
+    A unified diff of the text before and after, under the headers `--- <relative> (before)`
+    and `+++ <relative> (after)`. When either side is not UTF-8, one line with both sizes;
+    when the lines are equal, one line that says so and names what else can differ. Each
+    line is `_shown`, so it may hold any printable character: the caller prints it as UTF-8.
+    """
+    before, after = _diff_lines(replaced.before), _diff_lines(replaced.after)
+    if before is None or after is None:
+        return [
+            f"{relative}: not UTF-8 text, so no diff ({len(replaced.before)} bytes "
+            f"before, {len(replaced.after)} bytes after)"
+        ]
+    diff = list(
+        difflib.unified_diff(
+            before, after, f"{relative} (before)", f"{relative} (after)", lineterm=""
+        )
+    )
+    if not diff:
+        return [
+            f"{relative}: the same text line for line; only its line endings, a "
+            "byte-order mark or its last newline differ"
+        ]
+    return [_shown(line) for line in diff]
+
+
 def scaffold(
     target: Path,
     manifest: Manifest,
@@ -599,12 +790,30 @@ def scaffold(
     reseed: bool = False,
     dry_run: bool = False,
 ) -> Report:
-    """Place the project-owned files into `target`. Returns a per-file report."""
+    """Place the project-owned files into `target`. Returns a per-file report.
+
+    A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
+    nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
+    check and before the write, on a dry run too, so they are the bytes the write replaces
+    and a linked file has none.
+    """
     report = Report()
     for item in plan(manifest):
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)
+        relative = item.relative
+        link_reason: LinkReason | None = None
+        written = _written_relative(item, action)
+        if written is not None:
+            link_reason = _link_reason(target, written)
+            if link_reason is not None:
+                action, relative = "skipped-link", written
+        replaced: Replaced | None = None
+        if action == "overwritten":
+            replaced = Replaced((target / item.relative).read_bytes(), item.content)
         if not dry_run:
             _write(target, item, action)
-        report.results.append(FileResult(item.relative, action, item.kind, diagnosis))
+        report.results.append(
+            FileResult(relative, action, item.kind, diagnosis, link_reason, replaced)
+        )
     return report

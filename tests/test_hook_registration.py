@@ -3,7 +3,7 @@
 `plugins/core/hooks/hooks.json` registers each hook as a shell command, and so does the hooks file the
 `hooks` key of the Claude manifest names, which Claude Code loads beside `hooks.json` and Codex never
 reads (it reads its own manifest, which names no hooks, and then `hooks.json` alone). The README
-reminder is registered there, for Claude Code only. Running a hook's script
+reminder and the compaction card are registered there, for Claude Code only. Running a hook's script
 directly (as `test_gate_learnings_drain.py` and `test_gate_shell_prefix.py` do) proves the script
 works and says nothing about what the harness sees when the script is not there: a plugin folder
 that was moved, an update that renamed a file, a copy of the plugin with a file missing. The
@@ -16,12 +16,18 @@ Windows PowerShell's `-Command` reported 1.
 So these tests run the REGISTERED STRING, with `${CLAUDE_PLUGIN_ROOT}` replaced as the harness
 replaces it, through every shell the harness may use that exists on this machine:
 
-- the script is missing: the command exits 0 and prints nothing, in every shell;
+- the script is missing: the command exits 0 in every shell. With a session id in the payload it
+  prints one `systemMessage` that names the script, once per session and script, kept to one by an
+  empty marker folder in the temporary folder, and calls at once still print it once; with no
+  usable session id, a marker that cannot be made or nobody reading the output, it prints nothing
+  and still exits 0, and nothing is made in the project;
 - the script exists: its own stdout, its own exit code (a deny reply with 0, and an exit 2 with a
-  message on stderr) and the bytes it read from stdin reach the harness unchanged, in every shell;
+  message on stderr) and the bytes it read from stdin reach the harness unchanged, in every shell,
+  and no marker is made;
+- the launcher text holds no character a shell reads specially, each planted first;
 - PowerShell also gets the form the hooks reference says the harness writes into a PowerShell
   command, `${env:CLAUDE_PLUGIN_ROOT}`, which PowerShell resolves from the exported environment:
-  the script is found and run, and a missing one is silent;
+  the script is found and run, and a missing one is silent for a payload with no session id;
 - input a hook cannot use (empty, not JSON, not UTF-8, cut short) ends in exit 0 and no output, for
   every hook, in every shell;
 - every hook script imports only the standard library, because the launcher keeps the script's own
@@ -34,19 +40,23 @@ replaces it, through every shell the harness may use that exists on this machine
 - the README reminder, registered on the prompt event, prints nothing until its project holds the
   switch file, and once the file is there, in a project that tracks a README below its root, the
   registered string hands on the very bytes the script prints, in every shell;
-- the layout that keeps the reminder to Claude Code: the Claude manifest names the Claude-only file,
-  the Codex manifest names no hooks, no root manifest stands in front of it, `hooks.json` registers
-  the hooks it registered before and the reminder is in the Claude-only file alone, each rule fired
-  at a planted layout that breaks it first;
+- the compaction card, registered on the session-start event for the `compact` source alone,
+  prints nothing until its project holds the switch file, and once the file is there, in a project
+  whose hand-off note names the session, the registered string hands on the very bytes the script
+  prints, in every shell;
+- the layout that keeps the reminder and the card to Claude Code: the Claude manifest names the
+  Claude-only file, the Codex manifest names no hooks, no root manifest stands in front of it,
+  `hooks.json` registers the hooks it registered before and the Claude-only file registers the
+  reminder and the card alone, each rule fired at a planted layout that breaks it first;
 - the old, unwrapped command exits non-zero on a missing script, which is the control that shows
   this probe can see the failure at all.
 
 A shell that is not on this machine is a visible skip with its reason, never a pass. What the
 registration still cannot protect (a `uv` that is missing or cannot find an interpreter) is pinned
-as measured behaviour at the end, so the README's account of it stays true. The README reminder
-alone ends in `exit 0` rather than the shared tail, so a `uv` that exits 2 cannot block a prompt
-through it, switched on or off; that is pinned at the end too, beside a gate that still passes the
-2 on.
+as measured behaviour at the end, so the README's account of it stays true. The README reminder and
+the compaction card end in `exit 0` rather than the shared tail, so a `uv` that exits 2 cannot
+block a prompt through the reminder, or put a message on every compaction through the card,
+switched on or off; that is pinned at the end too, beside a gate that still passes the 2 on.
 
 Every launch is a `uv` start plus a shell start, which costs a second on some machines, so all the
 launches run once, concurrently, from one module fixture, and the tests read their results.
@@ -60,6 +70,7 @@ import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple, cast
 
@@ -84,8 +95,11 @@ _PREFIX = "gate_shell_prefix.py"
 _NUDGE = "nudge_learnings_drain.py"
 _REMIND = "remind_memory_lessons.py"
 _README_REMINDER = "remind_readme_reads.py"
+_COMPACT_CARD = "reorient_after_compact.py"
 # The hooks `hooks.json` registers, which Codex may offer as well; the reminder is not one of them.
 _SHARED = (_DRAIN, _PREFIX, _NUDGE, _REMIND)
+# The hooks the Claude-only file registers, each ending in `exit 0`.
+_CLAUDE_ONLY = (_README_REMINDER, _COMPACT_CARD)
 
 # The memory-lesson hook is registered once for each file tool, because the host's `if` field
 # narrows a handler to matching paths and names one tool. The filter is the form tried in a
@@ -387,6 +401,43 @@ def _readme_project(path: Path, *, switched_on: bool) -> Path:
     return path
 
 
+# A synthetic session id, in the shape of one, that the compaction card's fixture note names.
+_CARD_SESSION = "a1a1a1a1-0000-4000-8000-000000000001"
+
+
+def _card_project(path: Path, *, switched_on: bool) -> Path:
+    """A project whose one hand-off note names `_CARD_SESSION`, with or without the compaction
+    card's switch file."""
+    (path / ".ai" / "handoffs").mkdir(parents=True)
+    (path / ".ai" / "handoffs" / "2026-01-02-card-fixture.md").write_text(
+        "Task: card-fixture\n"
+        f"Sessions: {_CARD_SESSION}\n"
+        f"Written: 2026-01-02 09:00 by {_CARD_SESSION}\n"
+        "Safe to close: no - a fixture\n\n"
+        "## Status\n**Status:** in-progress - a fixture\n\n"
+        "## Continue\nNext step: read the card.\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    if switched_on:
+        (path / ".ai" / "compaction-card.json").write_text(
+            '{"enabled": true}', encoding="utf-8"
+        )
+    return path
+
+
+def _compaction(project: Path) -> bytes:
+    """What the harness hands a SessionStart hook on stdin after a compaction."""
+    return json.dumps(
+        {
+            "hook_event_name": "SessionStart",
+            "source": "compact",
+            "session_id": _CARD_SESSION,
+            "cwd": str(project),
+        }
+    ).encode("utf-8")
+
+
 def _prompt(project: Path) -> bytes:
     """What the harness hands a UserPromptSubmit hook on stdin; the prompt is synthetic."""
     return json.dumps(
@@ -424,6 +475,7 @@ def _jobs(base: Path) -> dict[str, _Job]:
     fail by name instead of the whole fixture failing before any test can say why."""
     drain, prefix, nudge = _find(_DRAIN), _find(_PREFIX), _find(_NUDGE)
     remind, reminder = _find(_REMIND), _find(_README_REMINDER)
+    card = _find(_COMPACT_CARD)
     old = f'uv run --no-project --python ">=3.11" python -B "{_PLACEHOLDER}/hooks/{_DRAIN}"'
     empty = _fixture_root(base, "empty")
     both = _fixture_root(base, "both", _DRAIN, _PREFIX)
@@ -480,6 +532,9 @@ def _jobs(base: Path) -> dict[str, _Job]:
     reminder_on = _readme_project(base / "reminder_on", switched_on=True)
     reminder_off = _readme_project(base / "reminder_off", switched_on=False)
     reminder_on_env = {"CLAUDE_PROJECT_DIR": str(reminder_on)}
+    card_on = _card_project(base / "card_on", switched_on=True)
+    card_off = _card_project(base / "card_off", switched_on=False)
+    card_on_env = {"CLAUDE_PROJECT_DIR": str(card_on)}
     text = "привіт ☃ plain"
     jobs: dict[str, _Job] = {
         "old command, script missing": _Job(old, empty, _mode("echo"), {})
@@ -505,6 +560,10 @@ def _jobs(base: Path) -> dict[str, _Job]:
         if reminder is not None:
             jobs[f"malformed stdin ({label}), README reminder"] = _Job(
                 reminder, real, payload, reminder_on_env
+            )
+        if card is not None:
+            jobs[f"malformed stdin ({label}), compaction card"] = _Job(
+                card, real, payload, card_on_env
             )
     # Each scenario runs on one entry; the entries share one launcher (asserted separately), and
     # the scripts are each exercised by the scenarios that matter to them.
@@ -592,12 +651,30 @@ def _jobs(base: Path) -> dict[str, _Job]:
             _prompt(reminder_off),
             {"CLAUDE_PROJECT_DIR": str(reminder_off)},
         )
+    if card is not None:
+        jobs["script missing, compaction card"] = _Job(card, empty, _mode("echo"), {})
+        for state, folder in (("off", card_off), ("on", card_on)):
+            jobs[f"uv exits 2, compaction card switched {state}"] = _Job(
+                card,
+                real,
+                _compaction(folder),
+                {"CLAUDE_PROJECT_DIR": str(folder), **failing_path},
+            )
+        jobs["real compaction card, switch file present"] = _Job(
+            card, real, _compaction(card_on), card_on_env
+        )
+        jobs["real compaction card, no switch file"] = _Job(
+            card, real, _compaction(card_off), {"CLAUDE_PROJECT_DIR": str(card_off)}
+        )
     return jobs
 
 
-def _execute(shell: str, job: _Job) -> "subprocess.CompletedProcess[bytes]":
+def _execute(
+    shell: str, job: _Job, stdout: int = subprocess.PIPE
+) -> "subprocess.CompletedProcess[bytes]":
     """Run a registered string the way the harness does: the root substituted into the string and
-    exported, the payload on stdin, one shell reading the whole string."""
+    exported, the payload on stdin, one shell reading the whole string. `stdout` is a pipe the test
+    reads, unless a case hands it a pipe that nobody reads."""
     argv, _why = _shell_argv(shell)
     assert argv is not None
     root_text = (
@@ -616,7 +693,8 @@ def _execute(shell: str, job: _Job) -> "subprocess.CompletedProcess[bytes]":
     return subprocess.run(
         [*argv, command],
         input=job.stdin,
-        capture_output=True,
+        stdout=stdout,
+        stderr=subprocess.PIPE,
         env=env,
         cwd=job.cwd,
         timeout=120,
@@ -625,7 +703,9 @@ def _execute(shell: str, job: _Job) -> "subprocess.CompletedProcess[bytes]":
 
 
 class _Results:
-    """Every launch for every shell on this machine, done once and concurrently."""
+    """Every launch for every shell on this machine, done once and concurrently. Each has a
+    temporary folder of the test's in TMPDIR, so nothing a launcher makes there lands in the
+    machine's own."""
 
     def __init__(self, base: Path) -> None:
         self.done: dict[tuple[str, str], subprocess.CompletedProcess[bytes]] = {}
@@ -633,10 +713,16 @@ class _Results:
         if shutil.which("uv") is None:
             return
         jobs = self.jobs = _jobs(base)
+        tmpdir = base / "tmpdir"
+        tmpdir.mkdir()
         shells = [name for name in _SHELLS if _shell_argv(name)[0] is not None]
         with ThreadPoolExecutor(max_workers=6) as pool:
             futures = {
-                (shell, name): pool.submit(_execute, shell, job)
+                (shell, name): pool.submit(
+                    _execute,
+                    shell,
+                    job._replace(env={"TMPDIR": str(tmpdir), **job.env}),
+                )
                 for shell in shells
                 for name, job in jobs.items()
                 if not job.documented_rewrite or shell in _POWERSHELLS
@@ -663,7 +749,7 @@ def results(tmp_path_factory: pytest.TempPathFactory) -> _Results:
 def test_every_registered_script_exists_and_every_hook_script_is_registered() -> None:
     registered = {item.script for item in _registered()}
     on_disk = {path.name for path in _HOOKS_DIR.glob("*.py")}
-    assert registered == {*_SHARED, _README_REMINDER}, registered
+    assert registered == {*_SHARED, *_CLAUDE_ONLY}, registered
     assert registered == on_disk, (
         f"registered but absent: {sorted(registered - on_disk)}; present but not registered: {sorted(on_disk - registered)}"
     )
@@ -683,7 +769,7 @@ def test_each_command_names_its_script_through_the_plugin_root_variable_in_quote
 
 
 _SHARED_TAIL = "; exit $LASTEXITCODE"
-_REMINDER_TAIL = "; exit 0"
+_EXIT_ZERO_TAIL = "; exit 0"
 
 
 def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> None:
@@ -694,8 +780,9 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
     (in sh the variable is empty, so `exit` reports the last command's status). The README
     reminder ends with `exit 0`: its script exits 0 on every path, and on the prompt event an
     exit 2 blocks the prompt, so a `uv` in that state would refuse every prompt of every project,
-    switched on or off. Its tail is the shared one with that one word changed, so the rest of the
-    launcher is still the shared text."""
+    switched on or off. The compaction card ends with `exit 0` too: its script exits 0 on every
+    path, and a `uv` that fails must cost the card alone. Their tail is the shared one with that one
+    word changed, so the rest of the launcher is still the shared text."""
     # `type` is required, and the hooks reference gives it five values; only a "command" entry runs
     # the shell string the launcher is. Asserted per script, so every entry is named.
     assert sorted((item.script, item.kind) for item in _registered()) == sorted(
@@ -705,6 +792,7 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
             (_NUDGE, "command"),
             *[(_REMIND, "command")] * len(_FILE_TOOLS),
             (_README_REMINDER, "command"),
+            (_COMPACT_CARD, "command"),
         ]
     ), "every registered entry must be a command hook"
     shapes = {
@@ -714,14 +802,14 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
     }
     assert len(shapes) == 1, f"the entries do not share a launcher: {sorted(shapes)}"
     (shape,) = shapes
-    reminder = _entry(_README_REMINDER).command.replace(_README_REMINDER, "<script>")
     assert shape.endswith(_SHARED_TAIL), (
         "the tail that carries a script's own exit code through PowerShell is missing"
     )
-    assert reminder == shape.removesuffix(_SHARED_TAIL) + _REMINDER_TAIL, (
-        "the README reminder must be the shared launcher ending in `exit 0`: "
-        f"{reminder!r}"
-    )
+    for script in _CLAUDE_ONLY:
+        own = _entry(script).command.replace(script, "<script>")
+        assert own == shape.removesuffix(_SHARED_TAIL) + _EXIT_ZERO_TAIL, (
+            f"{script} must be the shared launcher ending in `exit 0`: {own!r}"
+        )
     assert "os.path.isfile" in shape and "runpy.run_path" in shape, (
         "no check-then-run launcher"
     )
@@ -780,7 +868,7 @@ def test_the_import_scan_sees_a_module_that_is_not_in_the_standard_library() -> 
     ]
 
 
-@pytest.mark.parametrize("script", [*_SHARED, _README_REMINDER])
+@pytest.mark.parametrize("script", [*_SHARED, *_CLAUDE_ONLY])
 def test_a_registered_hook_script_imports_only_the_standard_library(
     script: str,
 ) -> None:
@@ -821,7 +909,13 @@ def test_the_memory_lesson_hook_has_one_handler_per_file_tool_behind_its_path_fi
     # No other hook is filtered: each judges every call its matcher names.
     assert {
         item.script: item.condition for item in _registered() if item.script != _REMIND
-    } == {_DRAIN: None, _PREFIX: None, _NUDGE: None, _README_REMINDER: None}
+    } == {
+        _DRAIN: None,
+        _PREFIX: None,
+        _NUDGE: None,
+        _README_REMINDER: None,
+        _COMPACT_CARD: None,
+    }
 
 
 def test_each_hook_is_registered_under_the_event_it_was_written_for() -> None:
@@ -832,6 +926,7 @@ def test_each_hook_is_registered_under_the_event_it_was_written_for() -> None:
             (_NUDGE, "SessionStart"),
             *[(_REMIND, "PostToolUse")] * len(_FILE_TOOLS),
             (_README_REMINDER, "UserPromptSubmit"),
+            (_COMPACT_CARD, "SessionStart"),
         ]
     )
 
@@ -841,6 +936,17 @@ def test_the_nudge_runs_when_a_session_opens_and_not_when_one_is_compacted() -> 
     because a compaction continues the conversation that already saw the line (reasoned, not
     tried)."""
     assert set(_entry(_NUDGE).matcher.split("|")) == {"startup", "resume", "clear"}
+
+
+def test_the_compaction_card_runs_after_a_compaction_alone() -> None:
+    """TC-07 (AC-07): the card's one entry is in the Claude-only file, on SessionStart with the
+    matcher `compact` exactly, so no other source starts it; its command is the shared launcher
+    ending in `exit 0`; its timeout is 10 seconds."""
+    item = _entry(_COMPACT_CARD)
+    assert (item.event, item.matcher) == ("SessionStart", "compact"), item
+    assert item.source == PurePosixPath(_CLAUDE_ONLY_REF).name, item
+    assert item.command.endswith(f'/hooks/{_COMPACT_CARD}"{_EXIT_ZERO_TAIL}'), item
+    assert item.timeout == _TIMEOUT_CEILING, item
 
 
 def test_each_hook_has_a_short_timeout() -> None:
@@ -862,7 +968,8 @@ def _layout_problems(
     registered: list[_Registered],
     root_manifest: bool,
 ) -> list[str]:
-    """What breaks the layout that keeps the README reminder to Claude Code, each by name.
+    """What breaks the layout that keeps the README reminder and the compaction card to Claude
+    Code, each by name.
 
     Claude Code merges the file the Claude manifest's `hooks` key names with `hooks.json`. Codex
     reads a root `plugin.json` in the Agent Plugins format first, else `.codex-plugin/plugin.json`,
@@ -880,23 +987,24 @@ def _layout_problems(
     if shared != set(_SHARED):
         problems.append(f"hooks.json registers {sorted(shared)}")
     only = {item.script for item in registered if item.source == claude_only}
-    if only != {_README_REMINDER}:
+    if only != set(_CLAUDE_ONLY):
         problems.append(f"the Claude-only file registers {sorted(only)}")
     return problems
 
 
-def test_the_readme_reminder_is_registered_for_claude_code_alone() -> None:
-    """The reminder is in the Claude-only file, under the prompt event, and no other host's hook
-    configuration in the plugin registers it. Each rule is fired at a planted layout first."""
+def test_the_readme_reminder_and_the_card_are_registered_for_claude_code_alone() -> (
+    None
+):
+    """The reminder and the compaction card are in the Claude-only file, the reminder under the
+    prompt event and the card under the session-start event, and no other host's hook
+    configuration in the plugin registers either. Each rule is fired at a planted layout first."""
     claude, codex, registered = (
         _load(_CLAUDE_MANIFEST),
         _load(_CODEX_MANIFEST),
         _registered(),
     )
     moved = [
-        item._replace(source=_HOOKS_JSON.name)
-        if item.script == _README_REMINDER
-        else item
+        item._replace(source=_HOOKS_JSON.name) if item.script in _CLAUDE_ONLY else item
         for item in registered
     ]
     assert _layout_problems(
@@ -909,7 +1017,7 @@ def test_the_readme_reminder_is_registered_for_claude_code_alone() -> None:
         "a root plugin.json, which Codex reads before its own manifest"
     ]
     assert _layout_problems(claude, codex, moved, False) == [
-        f"hooks.json registers {sorted([*_SHARED, _README_REMINDER])}",
+        f"hooks.json registers {sorted([*_SHARED, *_CLAUDE_ONLY])}",
         "the Claude-only file registers []",
     ]
 
@@ -918,6 +1026,7 @@ def test_the_readme_reminder_is_registered_for_claude_code_alone() -> None:
     # A hooks file wraps its event map in a top-level "hooks" key; one without it fails to load.
     assert set(_load(_claude_only_file())) == {"hooks"}
     assert _entry(_README_REMINDER).event == "UserPromptSubmit"
+    assert _entry(_COMPACT_CARD).event == "SessionStart"
 
 
 # --------------------------------------------------------------------- the control and the fix
@@ -950,11 +1059,14 @@ def test_the_old_unwrapped_command_fails_on_a_missing_script(
         "script missing, drain nudge",
         "script missing, memory-lesson hook",
         "script missing, README reminder",
+        "script missing, compaction card",
     ],
 )
 def test_a_missing_script_exits_zero_and_prints_nothing(
     shell: str, name: str, results: _Results
 ) -> None:
+    """The payload holds no session id, so the launcher has no session to say it once in and says
+    nothing; with one, it names the script once (the notice cases below)."""
     done = results.get(shell, name)
     assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
 
@@ -1008,7 +1120,9 @@ def test_input_a_hook_cannot_use_exits_zero_and_prints_nothing(
     and is due, so a hook that failed to fail open would print its line; the memory-lesson hook
     is handed it with its switch on, and its own test below is the control that the same
     command prints for a payload it can use. The README reminder is handed it switched on in a
-    project that tracks a folder README, so a reminder that failed to fail open would print."""
+    project that tracks a folder README, so a reminder that failed to fail open would print. The
+    compaction card is handed it switched on in a project whose note names the session its own
+    test below sends."""
     failures: list[str] = []
     for label in _MALFORMED_STDIN:
         for hook in (
@@ -1017,6 +1131,7 @@ def test_input_a_hook_cannot_use_exits_zero_and_prints_nothing(
             "drain nudge",
             "memory-lesson hook",
             "README reminder",
+            "compaction card",
         ):
             name = f"malformed stdin ({label}), {hook}"
             done = results.get(shell, name)
@@ -1032,7 +1147,8 @@ def test_powershell_resolves_the_documented_environment_form_of_the_placeholder(
     """The hooks reference: Claude Code rewrites the plugin-root placeholder in a PowerShell
     shell-form command to PowerShell's `${env:NAME}` form, and PowerShell resolves it from the
     exported environment, which works inside double quotes. Run that form. A missing script is
-    silent, and a present one really runs, so the path was resolved and not merely absent."""
+    silent for a payload with no session id, and a present one really runs, so the path was
+    resolved and not merely absent."""
     missing = results.get(shell, "documented rewrite, script missing")
     assert (missing.returncode, missing.stdout) == (0, b""), missing.stderr[-300:]
     present = results.get(shell, "documented rewrite, script present")
@@ -1054,6 +1170,474 @@ def test_a_project_file_named_like_a_standard_module_is_not_run_by_the_hook(
     assert done.returncode == 0, (done.returncode, done.stderr[-300:])
     reply = cast(dict[str, Any], json.loads(done.stdout.decode("ascii")))
     assert reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+# ------------------------------------------------------ the notice that a script is missing
+
+# A stand-in for a hook script that is there and decides alone, by its payload's `mode`. The payload
+# holds a session id too, so a launcher that went on past a present script would make a marker or
+# print a notice. The deny reply is written without a flush, as a script's own reply is.
+_VERDICT_FIXTURE = f"""\
+import json
+import sys
+
+mode = json.loads(sys.stdin.buffer.read().decode("utf-8"))["mode"]
+if mode == "exit2":
+    sys.stderr.write("blocked by fixture")
+    sys.exit(2)
+if mode == "crash":
+    raise RuntimeError("planted crash")
+if mode == "deny":
+    sys.stdout.write({_DENY_REPLY!r})
+"""
+_VERDICT_MODES = ("exit2", "crash", "deny", "quiet")
+
+# Payloads that hold no session id the launcher can use. Each must end in exit 0 and no output, and
+# leave no marker behind.
+_NO_SESSION_ID = {
+    "empty": b"",
+    "not JSON": b"not json at all",
+    "not UTF-8": b"\xff\xfe\xfd\x00garbage",
+    "cut short": b'{"session_id": "s-1"',
+    "no id": b'{"hook_event_name": "PreToolUse"}',
+    "a null id": b'{"session_id": null}',
+    "a list": b'["s-1"]',
+}
+
+# The modules the launcher imports by name. A project file named like one exits 7 if it is run.
+_LAUNCHER_MODULES = ("json", "hashlib", "runpy")
+
+# The relative values of TMPDIR tried: the working folder itself, and a folder inside it.
+_RELATIVE_TMPDIRS = (".", "tmp-of-nobody")
+
+
+def _session(session: str, **more: str) -> bytes:
+    """A payload that holds a session id, as every hook's input does (the hooks reference)."""
+    return json.dumps(
+        {"session_id": session, "hook_event_name": "PreToolUse", **more}
+    ).encode("utf-8")
+
+
+def _listing(folder: Path) -> list[str]:
+    """Every file and folder below `folder`, by its path relative to it."""
+    return sorted(path.relative_to(folder).as_posix() for path in folder.rglob("*"))
+
+
+def _notice(done: "subprocess.CompletedProcess[bytes]") -> str | None:
+    """The message, when stdout is one JSON object whose only key is `systemMessage`; else None."""
+    try:
+        reply: Any = json.loads(done.stdout.decode("utf-8"))
+    except ValueError:
+        return None
+    if not isinstance(reply, dict):
+        return None
+    fields = cast(dict[str, Any], reply)
+    message = fields.get("systemMessage")
+    return (
+        message
+        if set(fields) == {"systemMessage"} and isinstance(message, str)
+        else None
+    )
+
+
+def _distinct_commands() -> dict[str, str]:
+    """The one command each registered script is launched with, read from the hooks files: a script
+    registered once per file tool has one command. Scripts whose registrations disagree are named."""
+    found: dict[str, set[str]] = {}
+    for item in _registered():
+        found.setdefault(item.script, set()).add(item.command)
+    disagree = sorted(
+        script for script, commands in found.items() if len(commands) != 1
+    )
+    assert not disagree, (
+        f"registrations of one script with different commands: {disagree}"
+    )
+    return {script: commands.pop() for script, commands in found.items()}
+
+
+class _NoticeRuns:
+    """One shell's launches of the registered commands, in the order the cases need: the first call
+    of each command with its script missing, then the same calls again, then calls at once, the
+    obstacles, and a present script. Each step has a temporary folder of its own in TMPDIR, so no
+    marker lands in the machine's own folder, and every launch runs in one project folder that holds
+    files named like the modules the launcher imports."""
+
+    def __init__(self, shell: str, base: Path, commands: dict[str, str]) -> None:
+        self.shell = shell
+        self.base = base
+        base.mkdir()
+        self.missing = _fixture_root(base, "missing")
+        self.elsewhere = _fixture_root(base, "elsewhere")
+        self.present = _fixture_root(base, "present")
+        (self.present / "hooks").mkdir()
+        for script in commands:
+            (self.present / "hooks" / script).write_text(
+                _VERDICT_FIXTURE, encoding="utf-8", newline="\n"
+            )
+        self.project = base / "project"
+        (self.project / _RELATIVE_TMPDIRS[1]).mkdir(parents=True)
+        for module in _LAUNCHER_MODULES:
+            (self.project / f"{module}.py").write_text(
+                _SHADOW_SOURCE, encoding="utf-8", newline="\n"
+            )
+        self.before = _listing(self.project)
+        drain = commands[_DRAIN]
+
+        # TC-01: the first call of each command; TC-02 and TC-03: the calls after it.
+        first = self._tmp("first")
+        self.first = self._many(
+            {
+                script: (command, self.missing, _session("s-1"), str(first))
+                for script, command in commands.items()
+            }
+        )
+        self.first_markers = [
+            (name, (first / name).is_dir() and not any((first / name).iterdir()))
+            for name in sorted(os.listdir(first))
+        ]
+        self.after_first = _listing(self.project)
+        later = self._many(
+            {
+                **{
+                    f"again {script}": (
+                        command,
+                        self.missing,
+                        _session("s-1"),
+                        str(first),
+                    )
+                    for script, command in commands.items()
+                },
+                "another session": (drain, self.missing, _session("s-2"), str(first)),
+                "another script": (drain, self.elsewhere, _session("s-1"), str(first)),
+            }
+        )
+        self.again = {script: later[f"again {script}"] for script in commands}
+        self.another_session = later["another session"]
+        self.another_script = later["another script"]
+
+        # TC-04: eight calls at once, one session and one script.
+        at_once = self._tmp("at-once")
+        self.at_once = list(
+            self._many(
+                {
+                    str(n): (drain, self.missing, _session("s-3"), str(at_once))
+                    for n in range(8)
+                }
+            ).values()
+        )
+        self.at_once_markers = _listing(at_once)
+
+        # TC-05: a TMPDIR that is a file, then the control with a folder; then relative values.
+        blocked = base / "a file"
+        blocked.write_text("", encoding="utf-8")
+        self.tmp_is_a_file = self._one(
+            drain, self.missing, _session("s-1"), str(blocked)
+        )
+        self.tmp_control = self._one(
+            drain, self.missing, _session("s-1"), str(self._tmp("control"))
+        )
+        self.relative: dict[str, tuple[int, list[str]]] = {}
+        for value in _RELATIVE_TMPDIRS:
+            done = self._one(drain, self.missing, _session("s-4"), value)
+            made = [name for name in _listing(self.project) if name not in self.before]
+            self.relative[value] = (done.returncode, made)
+            for name in sorted(made, reverse=True):
+                (self.project / name).rmdir()
+
+        # TC-06: payloads with no usable session id, then the control in the same folder.
+        unusable = self._tmp("unusable")
+        self.unusable = self._many(
+            {
+                label: (drain, self.missing, payload, str(unusable))
+                for label, payload in _NO_SESSION_ID.items()
+            }
+        )
+        self.unusable_markers = _listing(unusable)
+        self.unusable_control = self._one(
+            drain, self.missing, _session("s-1"), str(unusable)
+        )
+
+        # TC-07: the reading end of the output pipe is closed before the launch.
+        read, write = os.pipe()
+        os.close(read)
+        try:
+            self.closed = self._one(
+                drain, self.missing, _session("s-1"), str(self._tmp("closed")), write
+            )
+        finally:
+            os.close(write)
+
+        # TC-08 to TC-10: the script is there and decides alone.
+        verdict = self._tmp("verdict")
+        self.verdict = self._many(
+            {
+                mode: (drain, self.present, _session("s-1", mode=mode), str(verdict))
+                for mode in _VERDICT_MODES
+            }
+        )
+        self.verdict_markers = _listing(verdict)
+        self.after_verdict = _listing(self.project)
+
+    def _tmp(self, name: str) -> Path:
+        folder = self.base / f"tmp-{name}"
+        folder.mkdir()
+        return folder
+
+    def _one(
+        self,
+        command: str,
+        root: Path,
+        stdin: bytes,
+        tmpdir: str,
+        stdout: int = subprocess.PIPE,
+    ) -> "subprocess.CompletedProcess[bytes]":
+        job = _Job(command, root, stdin, {"TMPDIR": tmpdir}, False, self.project)
+        return _execute(self.shell, job, stdout)
+
+    def _many(
+        self, launches: dict[str, tuple[str, Path, bytes, str]]
+    ) -> dict[str, "subprocess.CompletedProcess[bytes]"]:
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            futures = {
+                name: pool.submit(self._one, *launch)
+                for name, launch in launches.items()
+            }
+        return {name: future.result() for name, future in futures.items()}
+
+    def path(self, root: Path, script: str) -> str:
+        """The script's path as the launcher is handed it in this shell."""
+        text = str(root) if self.shell in _POWERSHELLS else root.as_posix()
+        return f"{text}/hooks/{script}"
+
+
+@pytest.fixture(scope="module")
+def notices(tmp_path_factory: pytest.TempPathFactory) -> dict[str, _NoticeRuns]:
+    """Every shell's runs, the shells side by side."""
+    if shutil.which("uv") is None:
+        return {}
+    base = tmp_path_factory.mktemp("notice")
+    commands = _distinct_commands()
+    shells = [name for name in _SHELLS if _shell_argv(name)[0] is not None]
+    with ThreadPoolExecutor(max_workers=len(shells) or 1) as pool:
+        futures = {
+            shell: pool.submit(_NoticeRuns, shell, base / shell, commands)
+            for shell in shells
+        }
+    return {shell: future.result() for shell, future in futures.items()}
+
+
+def _runs(notices: dict[str, _NoticeRuns], shell: str) -> _NoticeRuns:
+    _need(shell)
+    return notices[shell]
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_a_missing_script_is_named_on_the_first_call_of_a_session(
+    shell: str, notices: dict[str, _NoticeRuns]
+) -> None:
+    """TC-01. Each command the hooks files register, with its script missing and a payload that
+    holds a session id, exits 0 and prints one JSON object whose only key is `systemMessage`, which
+    names the missing script by its path. Each leaves one empty marker folder in TMPDIR, and nothing
+    in the project it runs in, whose files named like the launcher's modules would exit 7 if run."""
+    runs = _runs(notices, shell)
+    failures: list[str] = []
+    for script, done in runs.first.items():
+        message = _notice(done)
+        if done.returncode != 0 or message is None:
+            failures.append(
+                f"{script}: exit {done.returncode}, {done.stdout[:80]!r}, {done.stderr[-200:]!r}"
+            )
+        elif runs.path(runs.missing, script) not in message:
+            failures.append(
+                f"{script}: the notice does not name the script's path: {message!r}"
+            )
+    assert not failures, failures
+    assert len(runs.first_markers) == len(runs.first), runs.first_markers
+    assert all(empty_folder for _name, empty_folder in runs.first_markers), (
+        runs.first_markers
+    )
+    assert runs.after_first == runs.before
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_a_missing_script_is_named_once_per_session(
+    shell: str, notices: dict[str, _NoticeRuns]
+) -> None:
+    """TC-02. The same command, payload and temporary folder again, after the first call printed
+    the notice: exit 0 and nothing printed."""
+    runs = _runs(notices, shell)
+    assert all(_notice(done) is not None for done in runs.first.values()), (
+        "the first calls printed no notice, so a silent second call proves nothing"
+    )
+    loud = {
+        script: (done.returncode, done.stdout[:80])
+        for script, done in runs.again.items()
+        if (done.returncode, done.stdout) != (0, b"")
+    }
+    assert not loud, loud
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_another_session_or_another_missing_script_gets_its_own_notice(
+    shell: str, notices: dict[str, _NoticeRuns]
+) -> None:
+    """TC-03. After a notice, the same script in another session, and another missing script in the
+    same session, each exit 0 with a notice that names its own path."""
+    runs = _runs(notices, shell)
+    for done, root in (
+        (runs.another_session, runs.missing),
+        (runs.another_script, runs.elsewhere),
+    ):
+        message = _notice(done)
+        assert done.returncode == 0 and message is not None, (
+            done.returncode,
+            done.stdout[:80],
+        )
+        assert runs.path(root, _DRAIN) in message, message
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_calls_at_once_give_one_notice(
+    shell: str, notices: dict[str, _NoticeRuns]
+) -> None:
+    """TC-04. Eight calls at once in one session for one missing script: all exit 0, one prints the
+    notice, the others print nothing, and one marker is made."""
+    runs = _runs(notices, shell)
+    assert {done.returncode for done in runs.at_once} == {0}, [
+        d.stderr[-200:] for d in runs.at_once
+    ]
+    notices_seen = [done for done in runs.at_once if _notice(done) is not None]
+    assert len(notices_seen) == 1, [done.stdout[:80] for done in runs.at_once]
+    assert [done.stdout for done in runs.at_once if done not in notices_seen] == [
+        b""
+    ] * 7
+    assert len(runs.at_once_markers) == 1, runs.at_once_markers
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_a_marker_that_cannot_be_made_in_the_temporary_folder_means_no_notice(
+    shell: str, notices: dict[str, _NoticeRuns]
+) -> None:
+    """TC-05. TMPDIR names a file: exit 0 and nothing. A relative TMPDIR, the working folder or a
+    folder in it, is read from the root of the file system: exit 0, and nothing is made in the
+    project or its folders. The control: the same payload with a usable folder prints the notice."""
+    runs = _runs(notices, shell)
+    assert _notice(runs.tmp_control) is not None, (
+        "the control printed no notice, so the silence below proves nothing: "
+        f"{runs.tmp_control.stdout[:80]!r}"
+    )
+    assert (runs.tmp_is_a_file.returncode, runs.tmp_is_a_file.stdout) == (0, b"")
+    assert runs.relative == {value: (0, []) for value in _RELATIVE_TMPDIRS}, (
+        runs.relative
+    )
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_a_payload_with_no_usable_session_id_means_no_notice(
+    shell: str, notices: dict[str, _NoticeRuns]
+) -> None:
+    """TC-06. Empty, not JSON, not UTF-8, cut short, no id, a null id and a list: each exits 0,
+    prints nothing and makes no marker. The control: a payload with a session id, in the same
+    temporary folder afterwards, prints the notice."""
+    runs = _runs(notices, shell)
+    assert _notice(runs.unusable_control) is not None, (
+        "the control printed no notice, so the silence below proves nothing: "
+        f"{runs.unusable_control.stdout[:80]!r}"
+    )
+    loud = {
+        label: (done.returncode, done.stdout[:80])
+        for label, done in runs.unusable.items()
+        if (done.returncode, done.stdout) != (0, b"")
+    }
+    assert not loud, loud
+    assert runs.unusable_markers == []
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_a_notice_nobody_reads_still_exits_zero(
+    shell: str, notices: dict[str, _NoticeRuns]
+) -> None:
+    """TC-07. The reading end of the output pipe is closed: the launch still exits 0. The first
+    call's notice above is the control that the notice is printed when somebody reads."""
+    runs = _runs(notices, shell)
+    assert runs.closed.returncode == 0, runs.closed.stderr[-300:]
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_a_present_script_that_exits_two_or_crashes_keeps_its_own_ending(
+    shell: str, notices: dict[str, _NoticeRuns]
+) -> None:
+    """TC-08 and TC-09, with a session id in the payload. Exit 2 with a message: exit 2, the message
+    on stderr, stdout empty. A raised error: exit 1, its traceback on stderr, stdout empty."""
+    runs = _runs(notices, shell)
+    blocked, crashed = runs.verdict["exit2"], runs.verdict["crash"]
+    assert (blocked.returncode, blocked.stdout) == (2, b""), blocked.stderr[-300:]
+    assert b"blocked by fixture" in blocked.stderr
+    assert (crashed.returncode, crashed.stdout) == (1, b""), crashed.stderr[-300:]
+    assert b"planted crash" in crashed.stderr
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_a_present_script_that_replies_or_stays_quiet_is_handed_on_unchanged(
+    shell: str, notices: dict[str, _NoticeRuns]
+) -> None:
+    """TC-10, with a session id in the payload. A deny reply: exit 0 and the same bytes. Nothing:
+    exit 0 and nothing. Over TC-08 to TC-10 no marker is made, and the project is unchanged."""
+    runs = _runs(notices, shell)
+    denied, quiet = runs.verdict["deny"], runs.verdict["quiet"]
+    assert (denied.returncode, denied.stdout) == (0, _DENY_REPLY.encode("ascii")), (
+        denied.stderr[-300:]
+    )
+    assert (quiet.returncode, quiet.stdout) == (0, b""), quiet.stderr[-300:]
+    assert runs.verdict_markers == []
+    assert runs.after_verdict == runs.before
+
+
+# Characters a shell reads specially inside the double quotes the `-c` text sits in, or that a
+# Windows console may read in another code page: the launcher text holds none of them.
+_UNSAFE = {
+    "a double quote": '"',
+    "a dollar sign": "$",
+    "a backtick": "`",
+    "a backslash": "\\",
+    "an exclamation mark": "!",
+    "a line break": "\n\r",
+}
+
+
+def _launcher_code(command: str) -> str | None:
+    """The `-c` text of a registered command: from its opening quote to the quote before the
+    script's path."""
+    start, end = command.find(' -c "'), command.find(f'" "{_PLACEHOLDER}/hooks/')
+    return command[start + len(' -c "') : end] if 0 <= start < end else None
+
+
+def _unsafe_characters(code: str) -> list[str]:
+    found = [
+        name for name, chars in _UNSAFE.items() if any(char in code for char in chars)
+    ]
+    return [*found, "a character that is not ASCII"] if not code.isascii() else found
+
+
+def test_the_launcher_text_holds_no_character_a_shell_reads_specially() -> None:
+    """TC-11. The `-c` text of every registered command holds no double quote, `$`, backtick,
+    backslash, `!`, line break or character that is not ASCII. Each is planted in a live command
+    first, and found there once."""
+    registered = _registered()
+    assert registered, "no registered command was read"
+    live = registered[0].command
+    code = _launcher_code(live)
+    assert code
+    for name, plant in (
+        *((name, chars[0]) for name, chars in _UNSAFE.items()),
+        ("a character that is not ASCII", "é"),
+    ):
+        planted = _launcher_code(live.replace(code, code + plant, 1))
+        assert planted is not None and _unsafe_characters(planted) == [name], name
+    for item in registered:
+        code = _launcher_code(item.command)
+        assert code, f"no `-c` text found in the command of {item.script}"
+        assert _unsafe_characters(code) == [], (item.script, _unsafe_characters(code))
 
 
 # ---------------------------------------------------------- the real scripts, through the string
@@ -1185,6 +1769,40 @@ def test_the_real_readme_reminder_prints_nothing_without_its_switch_file(
     assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
 
 
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_real_compaction_card_prints_its_card_through_the_registered_string(
+    shell: str, results: _Results
+) -> None:
+    """TC-10's control: after a compaction, in a project that holds the switch file and a note
+    that names the session, the registered string hands the harness the very bytes the script
+    prints when it is run directly on the same input: a plain-text card that names the note."""
+    name = "real compaction card, switch file present"
+    done = results.get(shell, name)
+    job = results.jobs[name]
+    direct = subprocess.run(
+        [sys.executable, "-B", str(_HOOKS_DIR / _COMPACT_CARD)],
+        input=job.stdin,
+        capture_output=True,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **job.env},
+        timeout=60,
+        check=False,
+    )
+    assert direct.returncode == 0 and direct.stdout, direct.stderr[-300:]
+    assert (done.returncode, done.stdout) == (0, direct.stdout), done.stderr[-300:]
+    assert b"2026-01-02-card-fixture.md" in done.stdout
+    assert b"Next step: read the card." in done.stdout
+
+
+@pytest.mark.parametrize("shell", _SHELLS)
+def test_the_real_compaction_card_prints_nothing_without_its_switch_file(
+    shell: str, results: _Results
+) -> None:
+    """The default every adopter gets: a compaction, a note that names the session and no switch
+    file, so exit 0 and no output."""
+    done = results.get(shell, "real compaction card, no switch file")
+    assert (done.returncode, done.stdout) == (0, b""), done.stderr[-300:]
+
+
 # ------------------------------------------------------------ the README's account of the hooks
 
 _NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five", 6: "six"}
@@ -1234,6 +1852,161 @@ def test_the_readme_says_the_nudge_is_off_by_default_and_names_its_switch() -> N
     assert ".ai/drain-nudge-hook.json" in own and '{"enabled": true}' in own
 
 
+# The per-host table: one row per registered script, keyed by its file name, and a host cell holds a
+# status alone. A status is `unverified`, or `verified <date>, <host version>` for one recorded run.
+_HOST_HEADING = "### Hooks per host"
+_HOST_ROW = re.compile(r"\| `([^`]+)` \|(.*)\|\s*")
+_STATUS = re.compile(r"unverified|verified (\d{4}-\d{2}-\d{2}), \d+\.\d+\.\d+")
+
+
+def _status_ok(cell: str) -> bool:
+    match = _STATUS.fullmatch(cell)
+    if match is None:
+        return False
+    if match[1] is None:
+        return True
+    try:
+        date.fromisoformat(match[1])
+    except ValueError:
+        return False
+    return True
+
+
+def _host_rows(readme: str) -> dict[str, list[list[str]]] | None:
+    """The per-host table's rows by the script each names, or None when the section or its rows are
+    missing. The section runs to the next heading of its level or a higher one."""
+    lines = readme.replace("\r\n", "\n").split("\n")
+    if _HOST_HEADING not in lines:
+        return None
+    rows: dict[str, list[list[str]]] = {}
+    for line in lines[lines.index(_HOST_HEADING) + 1 :]:
+        if line.startswith(("# ", "## ", "### ")):
+            break
+        match = _HOST_ROW.fullmatch(line)
+        if match:
+            cells = [cell.strip() for cell in match[2].split("|")]
+            rows.setdefault(match[1], []).append(cells)
+    return rows or None
+
+
+def _host_table_problems(readme: str, scripts: set[str]) -> list[str]:
+    """What is wrong with the per-host table, each finding naming its script."""
+    rows = _host_rows(readme)
+    if rows is None:
+        return [f"the Core README has no per-host table under {_HOST_HEADING!r}"]
+    problems = [f"{script}: no row" for script in sorted(scripts - set(rows))]
+    problems += [
+        f"{script}: a row, and no hooks file registers it"
+        for script in sorted(set(rows) - scripts)
+    ]
+    for script, found in sorted(rows.items()):
+        if len(found) != 1:
+            problems.append(f"{script}: {len(found)} rows")
+        for cells in found:
+            if len(cells) != 3:
+                problems.append(f"{script}: {len(cells) + 1} cells, not four")
+                continue
+            problems += [
+                f"{script}: the status {cell!r}"
+                for cell in cells[:2]
+                if not _status_ok(cell)
+            ]
+    return problems
+
+
+def _replace_row(readme: str, script: str, row: str | None) -> str:
+    """The README with the script's row replaced by `row`, or removed when `row` is None."""
+    lines = readme.split("\n")
+    (index,) = [n for n, line in enumerate(lines) if line.startswith(f"| `{script}` |")]
+    lines[index : index + 1] = [] if row is None else [row]
+    return "\n".join(lines)
+
+
+def test_the_per_host_table_has_one_row_per_registered_script_and_a_status_per_host() -> (
+    None
+):
+    """TC-12. The scripts come from the hooks files, so a hook added there is a missing row here
+    until its row is written. Each fault is planted in the live README first, and found by name."""
+    readme = _README.read_text(encoding="utf-8")
+    scripts = {item.script for item in _registered()}
+    assert _host_table_problems(readme, scripts) == []
+
+    script = sorted(scripts)[0]
+    (live_row,) = [
+        line for line in readme.split("\n") if line.startswith(f"| `{script}` |")
+    ]
+    cells = live_row.split("|")
+    ghost = live_row.replace(f"`{script}`", "`ghost_hook.py`", 1)
+    assert _host_table_problems(_replace_row(readme, script, None), scripts) == [
+        f"{script}: no row"
+    ]
+    assert _host_table_problems(
+        _replace_row(readme, script, f"{live_row}\n{ghost}"), scripts
+    ) == ["ghost_hook.py: a row, and no hooks file registers it"]
+    assert _host_table_problems(
+        _replace_row(readme, script, f"{live_row}\n{live_row}"), scripts
+    ) == [f"{script}: 2 rows"]
+    for status in ("works", "verified 2026-12-15", "verified 2026-13-40, 2.1.341"):
+        planted = "|".join([*cells[:2], f" {status} ", *cells[3:]])
+        assert _host_table_problems(_replace_row(readme, script, planted), scripts) == [
+            f"{script}: the status {status!r}"
+        ], status
+    assert _host_table_problems(
+        readme.replace(_HOST_HEADING, "### Other"), scripts
+    ) == [f"the Core README has no per-host table under {_HOST_HEADING!r}"]
+
+
+def test_the_drain_guard_gives_no_decision_on_a_codex_file_edit(tmp_path: Path) -> None:
+    """TC-13, a known limit that the guard's docstring and its per-host row state. Codex reports a
+    file edit as `apply_patch` (its hooks page, read and not run), and the guard does not inspect
+    it: a patch that removes an entry gets no decision. The control: the same removal as an Edit is
+    denied. When an `apply_patch` arm is built this turns red, and the docstring and the row change
+    with it."""
+    project = tmp_path / "project"
+    (project / ".ai").mkdir(parents=True)
+    buffer = project / ".ai" / "learnings.md"
+    buffer.write_text(
+        "# Learnings\n\n### [2026-03-01] One\nbody\n\n### [2026-03-01] Two\nbody\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    patch = (
+        "*** Begin Patch\n*** Update File: .ai/learnings.md\n@@\n"
+        "-### [2026-03-01] Two\n-body\n*** End Patch\n"
+    )
+
+    def run(
+        tool: str, tool_input: dict[str, str]
+    ) -> "subprocess.CompletedProcess[bytes]":
+        payload = {"tool_name": tool, "tool_input": tool_input, "cwd": str(project)}
+        return subprocess.run(
+            [sys.executable, "-B", str(_HOOKS_DIR / _DRAIN)],
+            input=json.dumps(payload).encode("utf-8"),
+            capture_output=True,
+            env={
+                **os.environ,
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "CLAUDE_PROJECT_DIR": str(project),
+            },
+            timeout=60,
+            check=False,
+        )
+
+    edit = run(
+        "Edit",
+        {
+            "file_path": str(buffer),
+            "old_string": "### [2026-03-01] Two\nbody\n",
+            "new_string": "",
+        },
+    )
+    assert edit.returncode == 0, edit.stderr[-300:]
+    reply = cast(dict[str, Any], json.loads(edit.stdout.decode("utf-8")))
+    assert reply["hookSpecificOutput"]["permissionDecision"] == "deny"
+    patched = run("apply_patch", {"command": patch})
+    assert (patched.returncode, patched.stdout) == (0, b""), patched.stderr[-300:]
+
+
 # ------------------------------------------------------------ what the registration cannot protect
 
 
@@ -1267,5 +2040,22 @@ def test_a_uv_that_exits_two_never_blocks_a_prompt_through_the_readme_reminder(
     assert _FAILING_UV_MESSAGE in control.stderr
     for state in ("off", "on"):
         done = results.get(shell, f"uv exits 2, README reminder switched {state}")
+        assert (done.returncode, done.stdout) == (0, b""), (state, done.stderr[-300:])
+        assert _FAILING_UV_MESSAGE in done.stderr, state
+
+
+@pytest.mark.parametrize("shell", ["bash", "sh"])
+def test_a_uv_that_exits_two_costs_the_compaction_card_and_nothing_more(
+    shell: str, results: _Results
+) -> None:
+    """TC-10 (NFR-03): the card's command ends with `exit 0`, so a `uv` that starts and exits 2
+    ends the registered string with exit 0 and no output, switched on or off; the stand-in is shown
+    to run (its message is on stderr). The control is a gate in `hooks.json` launched with the same
+    stand-in, which passes the 2 on, and the same string with a working `uv` prints the card (the
+    test above)."""
+    control = results.get(shell, "uv exits 2, learnings guard")
+    assert (control.returncode, control.stdout) == (2, b""), control.stderr[-300:]
+    for state in ("off", "on"):
+        done = results.get(shell, f"uv exits 2, compaction card switched {state}")
         assert (done.returncode, done.stdout) == (0, b""), (state, done.stderr[-300:])
         assert _FAILING_UV_MESSAGE in done.stderr, state

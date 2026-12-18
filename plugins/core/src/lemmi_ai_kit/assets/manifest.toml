@@ -292,7 +292,7 @@ id = "LAK-S036"
 aliases = []
 profile = "orchestration"
 invocation = "user"
-summary = "Plan a multi-session initiative before work starts: level-1 charter (PDR or ADR), typed session decomposition, derived concurrency, capability-tier routing, and the operator-only blockers"
+summary = "Plan an initiative of several slices before work starts: level-1 charter (PDR or ADR), typed slice decomposition, derived concurrency, capability-tier routing, and the operator-only blockers"
 
 [[skills]]
 name = "stacked-pr-planner"

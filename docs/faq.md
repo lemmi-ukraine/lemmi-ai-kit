@@ -99,15 +99,16 @@ take precedence — with nothing to register and no schema to satisfy.
 The [seam section](adoption-guide.md#5-the-seam--where-your-conventions-attach) of
 the adoption guide covers it, including what to do when you already have conventions
 written down somewhere else.
+Skills of your own have a place too: see [your project's own skills](adoption-guide.md#8-your-projects-own-skills-on-both-hosts).
 
 ## What does it actually put in my repository?
 
 Core's `kit-setup` writes `AGENTS.md`, `CLAUDE.md` and an `.ai/` directory.
 Your project owns the first two files and the `.ai/` intake and logs. The kit
 manages the spec templates, the hand-off template, the stacked-PR workflow note
-and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/` and
-`.ai/retrospectives/`, so git ignores the scratch files, hand-offs and
-retrospective reports kept there.
+and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`,
+`.ai/retrospectives/` and `.ai/usage/`, so git ignores the scratch files,
+hand-offs, retrospective reports and usage ledger kept there.
 Installing a plugin does not touch your source code.
 
 ## Will it overwrite my existing `AGENTS.md`?
@@ -119,8 +120,9 @@ a diff, and fold in rather than delete.
 
 **One honest caveat, worth knowing before you rely on it.** The generated blocks are
 delimited by HTML-comment markers, but the mechanism that respects them is
-*instructions to an agent, not a deterministic transform* — no code parses the
-markers and mechanically splices content. In practice that means: keep `AGENTS.md`
+*instructions to an agent, not a deterministic transform*. Before a refresh, code checks
+that every marker has its pair (`lint blocks`), but no code splices content between
+them. In practice that means: keep `AGENTS.md`
 in version control, and read the diff `kit-setup` shows you before approving it.
 Then a bad refresh is one `git diff` away from being spotted.
 
@@ -130,6 +132,99 @@ No. There is nothing to `pip install`, no entry in your lockfile, and no change 
 how you build, test, or deploy. The Python package in this repository is not an
 installer — it is the helper `kit-setup` shells out to for the deterministic part of
 scaffolding, and it runs from the plugin's own cache.
+
+## How do I remove the kit from a project?
+
+Uninstall the packs from your client, then decide which of the files the kit wrote you
+want to keep. Uninstalling leaves all of those files where they are.
+
+**1. Uninstall the packs.** On Claude Code, list what you have, then run one line for
+each pack in the list, Core last because other packs need it:
+
+```sh
+claude plugin list
+claude plugin uninstall lemmi-ai-kit-orchestration@lemmi
+claude plugin uninstall lemmi-ai-kit-core@lemmi
+```
+
+Without `--scope`, uninstall looks only at your user scope, where an install without
+`--scope` puts a pack, and it takes the pack out of every project; to switch a pack off in
+one project only, use the `--scope local` lines below. For a pack the list shows with
+another scope, name that scope and run the line inside the project:
+
+```sh
+claude plugin uninstall lemmi-ai-kit-core@lemmi --scope project
+```
+
+At project scope this also takes the pack out of the `.claude/settings.json` your team
+shares, so commit the change. If that file also declares the marketplace, under
+`extraKnownMarketplaces`, the uninstall leaves that entry: delete it in the same commit.
+To switch the packs off in this project for yourself only, run these lines instead, one
+for each pack, Core last:
+
+```sh
+claude plugin disable lemmi-ai-kit-orchestration@lemmi --scope local
+claude plugin disable lemmi-ai-kit-core@lemmi --scope local
+```
+
+Keep `--scope local` on every line, even where Claude Code suggests a command without it:
+without it, the change can go into the file your team shares.
+
+One command leaves the kit everywhere: it uninstalls every pack, in all your projects.
+
+```sh
+claude plugin marketplace remove lemmi
+```
+
+It edits a shared `.claude/settings.json` only in the project you run it in; in any other
+project that turns a pack on, the entry stays until you delete it.
+
+Core's hooks and file-search server go too, so nothing stops an agent from removing entries
+from your lesson files any more. Then start a new session: by Claude Code's documentation
+(not run here), an open one keeps the packs it loaded.
+
+On Codex, `codex plugin remove lemmi-ai-kit-core@lemmi` removes one pack and
+`codex plugin marketplace remove lemmi` removes the marketplace. Both lines come from
+Codex's documentation and are unverified: nobody has run them here.
+
+**2. Decide what to keep.** The adoption guide lists
+[every file setup writes](adoption-guide.md#what-it-writes-and-who-owns-it).
+
+- **`CLAUDE.md`**: delete the `## Skills` section, or the marked block with the skill
+  index if the file was yours before the kit. It lists skills that no longer load. Keep
+  the lines for skills of your own, if you added any.
+- **`AGENTS.md`**: the `## AI Development Workflows` section sends work to the kit's
+  skills, so delete it, but first move out what is yours: the rebuild or restart command
+  that setup wrote in item 4 of its task completion checklist, and any rule you added
+  there. Then search the rest of the file for `lemmi-ai-kit`, for skill names such as
+  `ai-docs-lookup`, and for `.ai/` if you delete that folder. Your commands, conventions
+  and `### Project rules` work without the kit.
+- **`.ai/`**: your lessons, logs and templates are plain markdown, so keep them or delete
+  them. The same goes for specs and task files you wrote with the kit's skills. **Before
+  you delete the folder, look inside it.** Some folders, such as `.ai/handoffs/`,
+  `.ai/retrospectives/`, `.ai/tmp/` and `.ai/usage/` (it holds the usage ledger, with
+  session ids and task slugs), hide their files from git with a `.gitignore` of their
+  own, so git holds no copy of those files. `git rm -r .ai` deletes that
+  `.gitignore` and leaves the hidden files on your disk, where the next `git add -A` would
+  commit them. Move or delete those files first.
+
+**There is no revert command, because git already is one.** Setup only writes files in
+your repository, and git restores those better than backup copies would. If you committed
+before setup, [as the adoption guide recommends](adoption-guide.md#the-recommended-order-for-this-case),
+git can undo it:
+
+1. Find the commit that setup went in with:
+   `git log --oneline --diff-filter=A -- .ai/ai-changelog.md`. Setup writes that file in
+   every project, and the command lists the commit that added it: the setup commit, if
+   setup went in as one commit. If it prints nothing, or a commit that is not setup (your
+   first commit, or one with only `.ai/` files), remove the kit's parts by hand, as above.
+2. Read what else is in it: `git show --stat <commit>`. The revert undoes the whole
+   commit, other work included.
+3. Move or delete the hidden files, as for `.ai/` above. The revert deletes the same
+   `.gitignore` files, so the next `git add -A` would commit them.
+4. Run `git revert <commit>`. If someone has edited the same files since, git stops with a
+   conflict: run `git revert --abort` and remove the kit's parts by hand, as above, so that
+   the rules you added later stay.
 
 ## How many skills are there?
 
@@ -163,16 +258,26 @@ installation. `claude plugin install` alone reports an already installed pack
 without refreshing it. On Codex, `codex plugin add <plugin-id>@lemmi` refreshes
 the pack. Check your client's `plugin --help` for other scopes and versions.
 
+Claude Code does not update the kit by itself until you turn auto-update on for its
+marketplace: in a session in the terminal, run `/plugin`, go to the **Marketplaces**
+tab, select `lemmi` and turn auto-update on ([the host's
+instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)).
+
 Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, and your `.ai/` intake
 and logs, are yours and are never updated behind you. The rest of what the helper
 places under `.ai/` is kit-managed: a plain run skips a file that differs from the
 kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
-overwrites it, and `--dry-run` shows the plan first. The one exception is the
+overwrites it, and `--dry-run` shows the plan first, naming each file under what would
+happen to it; add `--force --diff` or `--reseed --diff` to that dry run to see, for each
+file it would overwrite, the lines your copy would lose. The one exception is the
 hand-off template: once your copy differs from the kit's (edited, or an older kit
 version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
 beside it as `handoff.md.kit-new`. There is no separate release
 channel either — the marketplaces serve this repository directly, so the published
 state of `main` is the release.
+On Claude Code you can [install a numbered release](adoption-guide.md#stay-on-a-numbered-release) instead.
+`claude plugin update` keeps such an install on its release and reports it as already at the latest
+version; to move to another release, change the pin.
 
 ## My `/lemmi-ai-kit:...` commands stopped working. What happened?
 
@@ -183,9 +288,15 @@ example, `/lemmi-ai-kit-core:kit-setup` or
 it cannot be reinstalled and will never be updated again.
 
 The original single-plugin-to-pack split kept version `0.1.0` on both sides.
-The current base release is `0.2.0`; a local Core payload may have a SemVer
-build suffix. Check the plugin name and base release when deciding which
-migration applies.
+A pack's version now reads `<release>+codex.<stamp>`: the part before `+` is the
+kit's release, the same number as its tag on the
+[releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases), and the
+stamp is the UTC time of the build, which tells two builds of one release apart
+(the packs follow `main`, so most builds come between two releases). Packs from
+`0.2.0` until release `1.4.0` show `0.2.0`, most of them with a stamp after it,
+and older packs `0.1.0`. `claude plugin list` prints
+the version of each installed pack. Check the plugin name, then the release,
+when deciding which migration applies.
 
 **And your own repository does not fix itself.** The `CLAUDE.md` in your project
 still carries the old prefixes, and re-running scaffolding will not touch it: seed

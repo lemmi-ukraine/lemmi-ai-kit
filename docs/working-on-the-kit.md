@@ -29,7 +29,7 @@ support CLI is for, and what a version bump has to touch.
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
 | `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
 | `.vscode/` | editor settings and extension recommendations, shared rather than personal |
-| `.githooks/` | the optional, check-only `pre-commit` hook: a shell wrapper that runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report); a clone turns it on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
+| `.githooks/` | the two optional, check-only hooks, each a shell wrapper that runs a checker in `tests/`: `pre-commit` runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report), and `pre-push` runs `tests/check_pushed.py` (the added lines and messages of the pushed commits, read for text this public repository must never hold, with the hygiene tests' own patterns and a deny list that stays in the clone's git folder); a clone turns both on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
 
 Two things about that table are worth stating rather than leaving to be inferred.
 
@@ -91,14 +91,14 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 |---|---|
 | `scaffold` | place the project-owned files — `AGENTS.md`, `CLAUDE.md`, `.ai/` — into a project |
 | `list` | print the skill catalog from the manifest |
-| `lint` | validate a project's `.ai/` pipeline data files; its `instructions` target measures the instruction file Codex loads for a session at the project root, its `AGENTS.override.md` (else `AGENTS.md`), against the byte budget, `project_doc_max_bytes` from `.codex/config.toml` when present, else 32,768, and prints the bytes, the budget and its source, the line where the budget ends and every `#` heading from that line on; the global file in `$CODEX_HOME` (else `~/.codex`), which Codex loads whole outside that budget, gets a bytes line of its own: report-only, a NOTE when over, exit 2 for the root's instruction file or a config it cannot read (a global file it cannot read is a note; a budget of 0 is reported as 0) |
+| `lint` | validate a project's `.ai/` pipeline data files; its `instructions` target measures the instruction file Codex loads for a session at the project root, its `AGENTS.override.md` (else `AGENTS.md`), against the byte budget, `project_doc_max_bytes` from `.codex/config.toml` when present, else 32,768, and prints the bytes, the budget and its source, the line where the budget ends and every `#` heading from that line on; the global file in `$CODEX_HOME` (else `~/.codex`), which Codex loads whole outside that budget, gets a bytes line of its own: report-only, a NOTE when over, exit 2 for the root's instruction file or a config it cannot read (a global file it cannot read is a note; a budget of 0 is reported as 0); its `body` target, `lint body FILE`, reads a pull request's text before it is posted (never part of `lint all`): a literal backslash-n outside code (a fence, an indented block or an inline code span), a line of the clone's body deny list `info/pr-body-deny-list` in its git folder, a role or relationship word beside a feedback verb and, with `--no-attribution`, an attribution line; it names the line and the class and never quotes the text, is report-only (exit 0), exits 1 on a finding with `--strict`, and exits 2 when the file cannot be read, when the list or git cannot be read unless `--strict` and a finding make it 1 (`names: NOT CHECKED` either way), or, with `--strict` and no finding, when there is no list (`names: NOT CHECKED`); its `blocks` target, never part of `lint all`, checks that the kit's marked blocks in `AGENTS.md` and `CLAUDE.md` are whole before `kit-setup refresh` replaces one: each begin marker with its end, each id once, no block inside another, each marker alone on its line; it names the file and the line and never quotes the text, writes nothing, is report-only (exit 0 with findings), exits 2 for a file that is there and cannot be read, and its last line is `BLOCKS OK`, `BLOCKS BROKEN` or `BLOCKS NOT CHECKED` with the counts, or an `error:` line with exit 2 when neither file exists or a FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`, `--strict` or `--no-attribution` is given; it ignores a `--since` date (one that is no `YYYY-MM-DD` date is that `error:` line) and `--resolve-anchors` |
 | `learnings-file` | print the learnings store file a session writes its lessons to: with `--task SLUG`, `.ai/learnings/<slug>.md` when it is absent or holds no change a commit does not hold, else the first free part file `<slug>--2.md` to `<slug>--9.md`; with `--topic TOPIC`, for a session with no task, the same for `<YYYY-MM-DD>-<topic>`. Takes `--project DIR`, found from the working directory when left out. Its only write is the one file it prints, created empty and exclusively when it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent; exit 0 printed, 1 when the part files 2 to 9 are all taken (nothing written), 2 a usage error or a folder it cannot read or create |
 | `audit-skills` | audit a project's `.claude/skills/` (in a checkout of this kit, its bundled skills when that folder is absent) against the review checklist; under `--fail-on`, exit 2 when no skill folder was found, unless a finding at the threshold has already made it exit 1 |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
 | `new-pack` | scaffold a new pack from `plugins/_template` — see [Authoring a pack](authoring-a-pack.md) |
 | `cite-check` | resolve one document's line citations (`path:line`, `<commit>:path:line`, `wt:path:line`, a pinned GitHub URL) against the files they name, and check that each pinned commit is held by a ref that is no backup; it proves a citation resolves, never that the lines support the claim. Takes the document `FILE` and, all optional, `--project DIR` (found from the working directory when left out), `--at REV`, `--clone OWNER/REPO=DIR` (repeatable) and `--tasks OUT`, the only write: one reading task per claim that cites something, into a new file in an existing folder; exit 0 every citation it reads resolves and at least one was read, 1 findings, 2 could not measure |
 | `board` | how far along a plan is, from its `tasks.md` files alone: the `### Task <id>:` or `### T<n>:` blocks under `## Task List`, each with its `Status` (`[x]` closed, `[ ]` open) and its `Depends on`. `Depends on` is parts separated by commas or semicolons. A part is `None` (or `N/A`, or `-`), with at most a note after it in parentheses, after a dash or after a period, which names no task. A part that starts as a task reference (`Task`, `Tasks`, `T<digit>`, a digit) begins with this plan's tasks, `Task 2`, `T2`, `2`, `Tasks 1 and 3` or `Tasks 1 to 4`, then nothing, a note in parentheses, or words (`Task 7 landed`), which make the part an outside wait as well, never after a bare number. A note or words may name only tasks the field's own references name (`Task2`, `Task-2`, `task #2`, `t2` and `T 2` name task 2; `Tasks 1-3`, `1, 2, and 3`, `1 or 3`, `1/3` and `1 & 3` name each task, a dash between numbers as `to`), and so may a `None` part's note when the field names tasks. Any other part is an outside wait that keeps the task blocked. What it cannot read stops it, each line naming the file, the line and how to fix it: a reference that does not read, stops at `and` or `to`, or is a bare number with words after it; a note or words that name another task; a number that may be a task in a note that names one or starts with a join (`Tasks 1 through 3`, `and 3`; not a date, an id such as `AC-03`, `wave 2` or `2 hours`); a list or code block inside `Depends on`; a line at the margin joined to a field (a table row or HTML too); a `Status` or `Depends on` bullet that is indented, quoted or marked other than `- `; a closed `Status` that holds two different times; a code block that Markdown may start or end at another line than the board does (a line or a closing fence left of its opening fence, a closing fence deeper than it and than three spaces, a fence on a list marker's own line, inside an HTML comment or right under an HTML tag); a task heading that is not a level-3 heading at the margin under `## Task List` (under another heading, indented, quoted, in a list item, or a setext heading, one line or more over `===` or `---`, with no blank line between); a task id that no reference can name (`Task A`); a `Status` with a box or a `Depends on` under no task heading; a task inside an HTML comment. Not seen: a task straight under an HTML tag (`<pre>`, `<div>`, `<details>`) is counted, though Markdown shows none; a setext heading in bold or code is no task; a dependency that a note names in words (`after task two`), or as a number with no task beside it (`needs 3`), is dropped. Takes one or more `PLAN` (a `tasks.md`, or a spec folder meaning its `tasks.md`; a relative path resolves against the project root, a file named twice counts once) and `--project DIR` (found from the working directory when left out). Prints a line per file with its closed, ready and blocked tasks, then `Progress: <n> of <N> plan tasks closed` and `; about <H> h left (measured over <k> closed tasks)`, from the UTC closing time of each closed `Status` (`[x] Done 2026-12-15T14:00Z`), when two of the times differ, tasks closed at one time sharing the gap before it, never under 0.1 h while a task is open, then a line `estimate basis: median gap <G> times <m> open tasks` that names the floor when it applies; else `; ETA unknown`. A hand-off of the plan's slug in the `.ai/handoffs/` of the project that holds the plan's nearest `.specs/` folder, else of the project root, newer than the file while tasks are open, prints a `may be stale` note, and a note says when no hand-off folder was read: notes, never findings. Writes nothing; exit 0 read and sound, 1 a broken graph (a dependency that names no task, or a cycle), 2 a file it could not read, with no `Progress` line, which wins over 1 |
-| `usage` | count the kit's own use: `append` records the sessions of an extractor aggregate in the usage ledger (`--aggregate FILE --project DIR --slug SLUG --event` `handoff` or `close`; counts per task, written at every hand-off and close), `lessons` records each learnings entry's task and entity ids (`--project DIR`), `sweep` records the sessions no hand-off or close recorded over a window (`--project DIR --since D --until D`: it runs the extractor on the project and on each repository directly inside it, its output under `.ai/tmp/usage-sweep/`, which a seeded project ignores), `table` prints the window's usage table (`--project DIR --since D --until D`, writes nothing), and `check` is a team's gate on a change to its shared records (`--project DIR --base REF`: it reads git alone and writes nothing). The ledger is `.ai/usage/ledger.jsonl`, append-only, never tracked (the repository's `.gitignore` names it; a git project records nothing until it ignores that path), and holds counts, dates, event kinds, kit ids, entity and tool names, task slugs, session ids, lesson keys and version strings only: no message text, no path, and no command argument but the one word a `lint` run names as its target. When a team opts in (`share = true` in its team repository's `.ai/kit-usage.toml`), `append`, `lessons` and `sweep` end by sharing: each writes one new file of the records the team repository lacks under that repository's `.ai/team-usage/`, and `table` reads those files too; see [Sharing usage with a team](sharing-usage-with-a-team.md). Every path is absolute. `check` exits 0 with no finding, 1 with a finding, and 2 when it could not measure or for a usage error; the other four exit 0 for every outcome of their own run (they run inside another step) and 2 for a usage error |
+| `usage` | count the kit's own use: `append` records the sessions of an extractor aggregate in the usage ledger (`--aggregate FILE --project DIR --slug SLUG --event` `handoff` or `close`; counts per task, written at every hand-off and close), `lessons` records each learnings entry's task and entity ids (`--project DIR`), `sweep` records the sessions no hand-off or close recorded over a window (`--project DIR --since D --until D`: it runs the extractor on the project and on each repository directly inside it, its output under `.ai/tmp/usage-sweep/`, which a seeded project ignores), `table` prints the window's usage table (`--project DIR --since D --until D`, writes nothing), and `check` is a team's gate on a change to its shared records (`--project DIR --base REF`: it reads git alone and writes nothing). The ledger is `.ai/usage/ledger.jsonl`, append-only, never tracked (git ignores it through the kit-managed `.ai/usage/.gitignore` where the scaffold placed that file, which a scaffold from an earlier kit release did not place, and elsewhere through a `.ai/usage/` line in the `.gitignore`; a git project records nothing until it ignores that path), and holds counts, dates, event kinds, kit ids, entity and tool names, task slugs, session ids, lesson keys and version strings only: no message text, no path, and no command argument but the one word a `lint` run names as its target. When a team opts in (`share = true` in its team repository's `.ai/kit-usage.toml`), `append`, `lessons` and `sweep` end by sharing: each writes one new file of the records the team repository lacks under that repository's `.ai/team-usage/`, and `table` reads those files too; see [Sharing usage with a team](sharing-usage-with-a-team.md). Every path is absolute. `check` exits 0 with no finding, 1 with a finding, and 2 when it could not measure or for a usage error; the other four exit 0 for every outcome of their own run (they run inside another step) and 2 for a usage error |
 | `brief-check` | the multi-service brief lint: one brief's `## Service` section against the team map. Takes the brief file and `--workspace DIR`, and one of `--baseline` (judge the run by the accepted-findings file in the tracked location: a finding it accepts prints as `pre-existing:`) and `--write-baseline` (write this brief's findings into that file, a person's command); exit 0 clean, 1 findings (with `--baseline`, a finding the file does not accept), 2 could not measure or no verdict, or the file cannot be read; with `--write-baseline`, 0 written |
 | `spec-check` | the multi-service drift check: the team map against the workspace's repositories and, with `--spec DIR`, a spec's declared ids against each other; without `--spec`, also each service's freshness since the last `service-index` with `--write`, a `changed-since-read` finding for each service that reads `changed since read`, and a service whose row names no service repository directly inside the workspace left out of the freshness unless the table is in `AGENTS.md` or the map file has no provenance block or one the kit cannot read; its `row-without-folder` finding reports it in every case. Takes `--workspace DIR` (required), `--spec DIR`, `--flows FILE` (repeatable, needs `--spec`), and one of `--baseline` and `--write-baseline`, as `brief-check` takes them, for the files the run reads; exit 0 clean, 1 findings (with `--baseline`, a finding the file does not accept), 2 could not measure or no verdict, or the file cannot be read, or every finding of a run over an empty input is accepted, or, without `--spec`, no finding is left and a service's freshness could not be measured (a reason that lasts, the table kept in `AGENTS.md` or a service with no source file, keeps the run from exit 0 until it ends); with `--write-baseline`, 0 written, and 2 with nothing written when a service's freshness could not be measured |
 | `service-index` | propose a workspace's team map and overview from what each service repository declares, for kit-setup's workspace mode. Takes `--workspace DIR` (required), `--tracked-location DIR` (required until the team map records it), `--write`, the only write: the team map, the overview and the provenance block, which records the kit's values and each service's source files (a `tsconfig.json` only beside a `package.json`) with a digest of each file whose content can change a value (for a `package.json` and the root `AGENTS.md` and `README.md`, of the parts the kit reads), into the tracked location's `.ai/team-map.md` and a pointer to that file into its `AGENTS.md`, and `--in-agents-md`, which keeps or returns to the old layout, both blocks in `AGENTS.md` and no provenance block; exit 0 every declared source read, 2 could not measure or refused, a provenance block it cannot parse included (a run with `--in-agents-md` does not parse the block, but stops with exit 2 at one whose marker is broken, as at text the team wrote) |
@@ -151,10 +151,15 @@ makes re-running it safe.
 | Flag | Effect |
 |---|---|
 | *(none)* | writes what is missing and keeps every seed file that already exists |
-| `--dry-run` | reports what would change and writes nothing |
-| `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
+| `--dry-run` | reports what would change, naming each file under what would happen to it, and writes nothing |
+| `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
 | `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template, a non-empty `.ai/` log or a filled register |
-| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force` or `--reseed` it is refused with exit 2 |
+| `--diff` | with `--force` or `--reseed` only (else exit 2): after the report, prints a unified diff of each file the run overwrites, or with `--dry-run` would overwrite, as UTF-8 and never cut; line endings, a byte-order mark and the last newline are not compared |
+| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force`, `--reseed` or `--diff` it is refused with exit 2 |
+
+In no mode does the scaffold write through a link or to a path that resolves outside the
+project: such a file is left alone and listed, with its reason, in the report's last block,
+`skipped N file(s) the scaffold would have written through a link or outside the project`.
 
 `--reseed` is the blunt one and it is **not** an upgrade path.
 [Migrating to 0.2.0](migrating-to-0.2.0.md) has what to do instead for the
@@ -193,12 +198,15 @@ the marked tests together before the text is approved or committed. A run of jus
 files by path took 22 seconds on 2026-12-04, where the full suite took more than 11 minutes
 on the same machine; on 2026-12-09 the marked run (six modules) took 9 seconds and the full
 suite 3 minutes 43 seconds, and on 2026-12-10, with two more modules marked, the marked run
-took 10 seconds. The full run confirms rather than discovers:
+took 10 seconds. The full run confirms rather than discovers. Point `--basetemp` at a folder of
+your own outside every repository, with its path written out and short (a long one breaks the
+Windows path limit), and clear it in the same command as a green run; a red run keeps it to be read,
+and pytest empties it when the next run starts. A run beside another takes its own folder, and no
+`rm -rf` is given a shell variable (the `orchestrate` skill's `references/scratch-cleanup.md`,
+sections 3 and 5). Write the real path of your own scratch folder for `<scratch>`:
 
 ```sh
-T=$(mktemp -d)
-PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp "$T" -m whole_surface
-rm -rf "$T"
+PYTHONDONTWRITEBYTECODE=1 uv run pytest -q --basetemp <scratch>/pt-marked -m whole_surface && rm -rf <scratch>/pt-marked
 ```
 
 Checks that ran none of them (per-edit scripts, or a test run picked by path) let a
@@ -487,6 +495,68 @@ Windows. The suite still carries Windows branches.
 - An ACL deny (`icacls <dir> /deny <user>:(RD)`), not `chmod(0)`, makes `os.listdir` raise
   `PermissionError` and so fires a cannot-list guard on Windows.
 
+## The portability report
+
+CI's gates run on Linux with the Python that `.python-version` pins. The `portability` job in
+`.github/workflows/ci.yaml` runs the same suite on Windows and macOS with that Python, on every pull
+request and every push to `main`. A third cell runs it on Linux with the newest Python, `3.15`, a
+literal raised by hand: it changes only its Python from `checks`. That cell starts in the second row
+of the table below: the eight tests that failed on 3.15 count as its own failures, fixed by the
+change that added it, so after 10 counted runs in a row with no failure a pull request may make it a
+gate. The job carries `continue-on-error`, so nothing it finds fails a run, though GitHub can still
+show a red mark beside a cell. Each uv command in the job names the cell's Python with `--python`,
+never with `UV_PYTHON`: a bare `uv run` goes back to the pinned Python, and `UV_PYTHON` reaches the
+suite's own nested `uv run` calls. `tests/test_ci_workflow_policy.py` fails on either slip. It also
+fails when the flag moves from the job to a step, where the cell would show green while its suite
+fails, and when a cell changes both its system and its Python from `checks`, or neither: a cell that
+changes one of the two names its cause when it turns red.
+
+Read a run in two steps, with the run's id from `gh run list --workflow ci.yaml`:
+
+```bash
+gh run view <run id> --json conclusion,jobs -q '.conclusion, (.jobs[] | [.databaseId, .conclusion, .name] | @tsv)'
+gh run view --job <job id> --log | grep -aE 'Z (platform .* -- Python|FAILED |ERROR |SKIPPED |=+ .* in [0-9.]+s)'
+```
+
+The first prints the run's conclusion and one line per job. The second prints from a cell's log the
+`platform` line, which names the system and the Python the suite ran on, each test that failed,
+erred or was skipped, and pytest's last line, the verdict. A cell whose log lacks the `platform`
+line or the verdict was not measured, whatever mark GitHub shows beside it. The `Z` ends GitHub's
+time stamp: without it the pattern also catches a FAILED line of a suite that one of the tests runs
+inside itself, which reads as one more failure of the cell.
+
+To judge a cell over time, list its conclusion in each green run on `main`, oldest first, with the
+run's id and the job's:
+
+```bash
+gh run list --workflow ci.yaml --branch main --event push --status success --created ">=<date>" --limit 100 --json databaseId -q 'reverse | .[].databaseId' | while read -r id; do
+  gh run view "$id" --json databaseId,jobs -q '.databaseId as $r | .jobs[] | select(.name | startswith("Portability")) | [$r, .conclusion, .databaseId, .name] | @tsv' < /dev/null
+done
+```
+
+Read each line that is not `success` with the log command above before you count it. Until a cell
+that failed has been seen to carry another conclusion than `success` in this listing, read the
+`success` lines too.
+
+A run counts for a cell when it is a push to `main`, its `checks` job passed and the cell was
+measured. A test that fails in such a run is the cell's own failure, because the same commit passed
+in `checks`. Two kinds are named and left out: one that only the hosted image causes, and one that
+is gone in the next counted run with no change between them that touches it. Never run a cell again
+on a commit of `main`: a re-run, even of one job, makes the whole run a second attempt, and the run
+then no longer shows that the gates passed at the first. A pull request's run may be run again.
+Each cell is judged alone:
+
+| What the cell shows | What happens to it |
+|---|---|
+| No failure of its own in its first 10 counted runs, spread over at least 14 days | It never becomes a gate. The maintainer removes it, or keeps it as a report and writes why beside it |
+| A failure of its own in those runs | The failure is fixed in a change of its own. After 10 counted runs in a row with no failure, a pull request may make the cell a gate |
+| A failure of its own later, in a cell that was kept | The failure is fixed, and the cell stays a report |
+| Still failing 90 days after the job landed | The maintainer decides between the fix and the removal: nobody reads a report that is always red |
+
+A cell whose system or Python changes starts its count again. A cell that becomes a gate moves to a
+job without the flag, and `tests/test_ci_gates_documented.py` then asks both contributor documents
+to name its command.
+
 ## Git refs and clones
 
 - Plan and measure against `origin/main` after `git fetch`, never local `main`, and name the base
@@ -580,11 +650,19 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
 ## Versioning and releasing
 
 There is no publish pipeline. The marketplaces serve this repository directly, so
-**pushing to `main` is the release**, and CI gates code quality only.
+**pushing to `main` is the release**, and CI gates code quality only. A version tag names one
+commit of `main` afterwards: [the release standard](#release-standard) says what that commit must
+meet and who decides.
 
-A release-version bump touches `pyproject.toml` and both manifests of every pack:
+The kit has one release number, and it follows the release tag: RS-2 of
+[the release standard](#release-standard) holds `pyproject.toml` to the tag, so the number moves
+in the pull request that carries the release's `RELEASE` entry, and between two releases only the
+build stamp moves. A release-version bump touches these files, all in one commit:
 
-- `pyproject.toml` — `project.version`, the base release the others are checked against
+- `pyproject.toml` — `project.version`, the release the others are checked against
+- `uv.lock` — `version` in the kit's own package entry (`name = "lemmi-ai-kit"`), the one line of
+  the lock that changes; CI's `uv sync --dev --locked`, run before every gate, fails while it is
+  left behind
 - `plugins/<pack>/.claude-plugin/plugin.json`
 - `plugins/<pack>/.codex-plugin/plugin.json`
 
@@ -592,14 +670,32 @@ A release-version bump touches `pyproject.toml` and both manifests of every pack
 `new-pack` fills from `pyproject.toml`, so writing a real version into it would
 break the template rather than release it. The two marketplace catalogs carry no
 version at all. A pack whose payload changed since its version was last set must carry a new SemVer
-build suffix in both host manifests, such as `0.2.0+codex.20260914134112`, before the
+build suffix in both host manifests, in the form `<release>+codex.<UTC time, 14 digits>`, before the
 change reaches `main`: Claude Code keeps an installed copy while the version string matches
 the one it recorded, so `claude plugin update` reports it already at the latest version.
-One UTC stamp serves every pack bumped together, and the package release remains `0.2.0`.
+One UTC stamp serves every pack bumped together, and a restamp leaves the release part as it is.
 `publish-check` blocks a pack whose payload changed since the commit that set its version
 in either host manifest, and it reads that from git history: in a shallow clone it exits 2,
-which is why CI checks out the full history. Tests require the manifest's base release to match
-`pyproject.toml` and the two host manifests to match each other exactly.
+which is why CI checks out the full history. Tests require the manifest's release part to match
+`pyproject.toml`, the two host manifests to match each other exactly, and the release not to fall
+behind the newest release tag in the checked-out history (`tests/test_version_source.py`, which
+cannot measure in a shallow clone or one without tags). The support CLI takes its version from
+Core's Claude Code manifest, `plugins/core/.claude-plugin/plugin.json`, the one file with the
+number that every installed copy holds, and reports `0.0.0+unknown` when it cannot read it.
+
+**A dependency range names the oldest Core a pack works with, never the current number.** A
+release bump leaves the ranges of Orchestration and Skill Authoring alone: for an adopter whose
+Core is older, a raised range stops the pack loading until that adopter updates Core (Claude Code
+lists it as failed to load, with the range it needs). Raise
+one only in the change that makes the pack need what a newer Core brings, to the first release
+that has it. `tests/test_plugin.py` checks that Core's own version satisfies each range.
+
+**The way back from a bump.** Before the release is tagged, revert, newest first, later merges
+using the bump's code, then the bump's merge, and give every pack's two manifests the old release
+with a new stamp (`<old release>+codex.<the undo's time>`). Never put an old version string back: a copy
+installed at that string would not update, and `publish-check` blocks it once anything else in the
+pack has changed. Once the tag is public the number only goes forward: put a release right with the
+next one (see [the release standard](#release-standard)).
 
 The native plugin manager handles installation, enabling, disabling, and updates
 one pack at a time. Research and Python stand alone; Orchestration and Skill
@@ -701,6 +797,95 @@ switch branches in a shared checkout to measure it: copy its three versions ther
 merge base and both tips), run `git merge-file -p` on them and count the bytes of the
 output with `wc -c`, and run it again on copies with a planted conflict, which the
 command must report.
+
+### Release standard
+
+A numbered release is a version tag on a commit of `main`, with a GitHub release published for that
+tag. The tag holds nothing back: an adopter who follows `main` gets a change at their next update
+after it merges. Only an adopter who
+[pinned a release](adoption-guide.md#stay-on-a-numbered-release) gets what the tag names. So this
+standard decides which commit may carry a release number, and what a pinned install holds.
+
+- **Version marker:** the blob id of this file at the commit read,
+  `git rev-parse "<commit>:docs/working-on-the-kit.md"`
+- **Owner:** the release owner, the repository administrator who publishes the kit's releases;
+  approved by the release owner on 2026-12-16; revisit by 2027-03-31
+- **Decided by:** the release owner, before the tag is made
+- **Waivers:** none, so there is no list of reasons, no expiry rule and no approver per risk level;
+  the way out is a later commit that meets every criterion
+- **Late changes:** no freeze and no exception class; a fix makes a new candidate
+
+The candidate is one commit of `main`, named by its full id. Each row below is an exit criterion
+with no threshold, not waivable, resting on evidence recorded for that commit (binding
+`recorded`), and added in the first release whose tagged commit holds this section.
+
+| Criterion | Passes when | Run tier | Evidence |
+|---|---|---|---|
+| RS-1: CI passed on the candidate | the push run of the CI workflow on `main` for this commit concluded `success` at its first attempt; a failed attempt counts as a failure even when a rerun passes. That run holds every gate, `publish-check` included | `ci` | the run, by commit id |
+| RS-2: the version follows the tag | `project.version` in `pyproject.toml` at the candidate equals the tag, with nothing added. CI's tests hold every pack's manifests to that number | none | `pyproject.toml` at the candidate |
+| RS-3: the RELEASE entry comes first | `CHANGELOG.md` at the candidate holds a heading that starts ``### RELEASE: `<tag>` ``, under the date the tag will be made, so the entry is written before the tag exists; when its pull request's merge slips to a later day, move the entry under that day before the merge | none | `CHANGELOG.md` at the candidate |
+| RS-4: the drawn flows still match | the pull request that brought the RELEASE entry names each skill whose commits the `git log` command of [Versioning and releasing](#versioning-and-releasing) prints, as that command stands at the candidate and with the candidate checked out, and says its flow was re-read and holds, or says the command printed nothing | none | that pull request's description |
+
+Before you tag, check the first three, RS-3's date by eye. The chain stops at the first that
+does not hold, and it passes only when its last line reads `success 1` (the conclusion, then the
+attempt):
+
+```bash
+tag="<the new version, such as 1.4.0>"
+commit="<the candidate's full commit id>"
+git fetch origin main &&
+git merge-base --is-ancestor "$commit" origin/main &&
+git show "$commit:pyproject.toml" | grep -n -x -F "version = \"$tag\"" &&
+git show "$commit:CHANGELOG.md" | grep -n "^### RELEASE: \`$tag\`" &&
+gh run list --workflow ci.yaml --branch main --event push --commit "$commit" \
+  --json conclusion,attempt --jq '.[] | "\(.conclusion) \(.attempt)"' | grep -x 'success 1'
+```
+
+Then tag that commit by its id, never the branch, push the tag and publish the GitHub release. The
+chain does not see a number that is already taken, because `main` keeps the last release's number
+and entry until the next bump: if `git tag` or the push answers that the tag already exists, stop
+and start again with a new version number.
+
+**A published version tag never moves and is never deleted.** A
+[pinned install](adoption-guide.md#stay-on-a-numbered-release) follows its tag, not the commit. Move the
+tag, and those adopters can get other files under the same number at their next update, while a pack they
+add later comes from the new commit beside packs from the old one. Delete it, and their marketplace
+updates fail. Put a wrong release right with a new version number. The one exception is content that must
+not be public. Deleting a tag alone hides nothing, because its commit stays on `main`: take the content out
+of the history, delete every version tag that still reaches it, never use those numbers again, and say so
+in the changelog.
+
+The `release-readiness` skill can assess a candidate against this section. A candidate on `main`
+already holds its own edits, so the skill reads the standard at the previous version tag. A release
+whose previous tag lacks this section therefore comes out `not-assessed`, as the first one tagged
+after it lands does: check that one by hand, as above. The release after it is the first the skill
+can assess, and an edited criterion applies one release late for the same reason. Run the skill on
+that second release, then decide whether to go on: if it found nothing that this list and CI had
+not shown, the list is enough.
+
+### Release profile
+
+What `release-readiness` reads from a project's profile, kept here so nobody retypes it:
+
+- **Standard:** [Release standard](#release-standard) above, named to the skill as this file's path
+  followed by `#release-standard`; pinned version: none, because a file cannot hold its own blob id
+- **Candidate identity:** the full commit id, since the release is the source itself
+- **Environment:** the job and the runner image the CI run names
+- **Repositories:** `lemmi-ai-kit`; the base is the previous version tag, the one `git describe`
+  prints in the command of [Versioning and releasing](#versioning-and-releasing), as it stands at
+  the candidate; releases land on `main`
+- **Cut-off:** the candidate's own commit, so no change in the range is late
+- **Tiers:** `ci`, the push runs of the CI workflow on `main`
+- **Items, defects and waivers:** none is kept in a tracker; the merged pull requests are the
+  changes
+- **Roles:** the release owner decides
+- **Safety net:** no element applies: a merge reaches adopters who follow `main` at their next
+  update, and so does the way back, a revert on `main`. An adopter who pinned a release gets
+  neither: a published version tag never moves, so a wrong release is put right with a new version
+  number, which reaches them when they change the pin
+- **None of these is kept, so the skill need not ask:** a link convention, an area map (areas are
+  read by path), an interface inventory, an internal summary, signal thresholds, verification
+  traces, no-test labels
 
 ## Scanning before a push
 

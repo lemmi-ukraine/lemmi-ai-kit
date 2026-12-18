@@ -1,6 +1,6 @@
 [project]
 name = "lemmi-ai-kit"
-version = "0.2.0"
+version = "1.4.0"
 description = "Lemmi's shared AI configuration as a Claude Code and Codex plugin, plus the support scripting the plugin's kit-setup skill uses to scaffold project files"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,7 +18,7 @@ lemmi-ai-kit = "lemmi_ai_kit.cli:main"
 [dependency-groups]
 dev = [
   "basedpyright>=1.29",
-  "pytest>=8",
+  "pytest>=8.3",
   "ruff==0.16.7",
 ]
 
