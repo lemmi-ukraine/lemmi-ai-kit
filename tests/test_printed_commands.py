@@ -67,12 +67,14 @@ path: in prose (`Use uv run --no-project python -B for these tools`), in a scrip
 a hook's command or in a server's argument list. So a second scan reads every text file under
 `plugins/` as raw text, each JSON object's `command` and `args` joined into one line, and in a
 `.py` file each list, tuple and `+` chain joined (a string as its text, a variable as its name,
-since one named `uv` holds the uv to run). It refuses `uv`, `run`, `--no-project` and `python`,
-`python3` or `python3.N`, in that order with only options between, and `uv`, `run`, such a python
-and `-m pytest`, which runs a skill's tests on the project's Python and pytest, unless
-`--directory` is one of the options: that is the support CLI's form, which stays. Not read: a
-command built any other way, such as a format string filled at run time, a list built up by
-`append`, or a Python list in a markdown file. Its exceptions are a file and a number each. The files it reads are git's list,
+since one named `uv` holds the uv to run, a list or tuple in a chain as its parts) and each string
+whose value holds the form where its source lines do not (adjacent literals, as in wrapped usage
+text). It refuses `uv`, `run`, `--no-project` and `python`, `python3` or `python3.N`, in that
+order with only options between, and `uv`, `run`, such a python and `-m pytest`, which runs a
+skill's tests on the project's Python and pytest, unless `--directory` is one of the options: that
+is the support CLI's form, which stays. Not read: a command built any other way, such as a format
+string filled at run time, a list built up by `append`, or a Python list in a markdown file. Its
+exceptions are a file and a number each. The files it reads are git's list,
 cross-checked by a walk of the tree less what git ignores.
 
 NOT SCANNED, and a decision for the operator: `docs/` and `AGENTS.md` print commands that run
@@ -2354,9 +2356,12 @@ def _old_runs(text: str) -> list[tuple[int, str]]:
 
 def _python_part(node: ast.expr) -> str:
     """A part of a Python list or `+` chain as the scan reads it: a string's text, a name's
-    identifier (a variable named `uv` holds the uv to run), anything else one placeholder word."""
+    identifier (a variable named `uv` holds the uv to run), a list or tuple as its parts joined,
+    anything else one placeholder word."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return node.value
+    if isinstance(node, ast.List | ast.Tuple):
+        return f" {' '.join(_python_part(part) for part in node.elts)} "
     return node.id if isinstance(node, ast.Name) else " X "
 
 
@@ -2377,19 +2382,27 @@ def _python_tree(text: str) -> ast.Module | None:
 
 def _python_joins(text: str) -> list[tuple[int, str]]:
     """Each list or tuple, and each whole `+` chain, of Python source whose parts joined hold the
-    old form where no part alone does (a part that holds it is the raw text scan's): its line."""
+    old form where no part alone does, and each string whose value holds it more often than its
+    source lines do, as adjacent literals joined (`"uv run --no-project " "python"`): its line. A
+    part or a string whose source lines hold it is the raw text scan's."""
     tree = _python_tree(text)
     if tree is None:
         return []
+    lines = text.splitlines()
+    found: list[tuple[int, str]] = []
     joins: list[tuple[ast.expr, list[ast.expr], str]] = []
     inner: set[int] = set()
     for node in ast.walk(tree):
-        if isinstance(node, ast.List | ast.Tuple):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            runs = _old_runs(node.value)
+            source = lines[node.lineno - 1 : node.end_lineno or node.lineno]
+            if runs and len(runs) > len(_old_runs("\n".join(source))):
+                found += [(node.lineno, run) for _, run in runs]
+        elif isinstance(node, ast.List | ast.Tuple):
             joins.append((node, node.elts, " "))
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
             inner.update(id(side) for side in (node.left, node.right))
             joins.append((node, _added(node), ""))
-    found: list[tuple[int, str]] = []
     for node, parts, glue in joins:
         if isinstance(node, ast.BinOp) and id(node) in inner:
             continue  # a part of a longer chain, read whole there
@@ -2607,6 +2620,24 @@ _RAW_PLANTED: tuple[tuple[str, str, str, int], ...] = (
         "a Python list whose one string holds the form, named once",
         "plugins/core/skills/demo/scripts/demo.py",
         'COMMANDS = ["uv run --no-project python -B x.py", "ls"]\n',
+        1,
+    ),
+    (
+        "adjacent strings in wrapped usage text",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'USAGE = (\n    "Usage: uv run --no-project "\n    "python -B demo.py <file>"\n)\n',
+        2,
+    ),
+    (
+        "adjacent strings in a list",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'COMMANDS = ["uv run --no-project " "python -B x.py", "ls"]\n',
+        1,
+    ),
+    (
+        "a list inside a + chain",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'COMMAND = ["uv", "run"] + ["--no-project", "python", "-B", script]\n',
         1,
     ),
     (
