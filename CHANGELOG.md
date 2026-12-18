@@ -35,6 +35,60 @@ blocks.
 
 ---
 
+## 2026-12-18
+
+### SECURITY: the skills' scripts no longer run a project's own Python
+- **What:** Every skill script command the packs print starts with
+  `uv tool run --python "~=3.11" python -B -E "<script path>"` in place of `uv run --no-project python -B`, in Core and
+  Orchestration, and skill-creator's guidance names that form. The flow check starts its C#, Go and TypeScript parser with
+  uv's `--directory` set to the parser's own folder. The session extractor counts a kit script started either way; a
+  repeated kit script in the new form is no longer listed as a build or test loop. Six scripts set their output to UTF-8
+  themselves, since `-E` also ignores `PYTHONUTF8`. `tests/test_printed_commands.py` takes the form from
+  `tests/script_form.py` and refuses the old form in any text file under `plugins/`: in prose, in a JSON command's
+  arguments, and in a script's lists and joined strings. The trap test runs a printed script in front of each plant, and in
+  front of a `PYTHONPATH` that names a module, with the form without `-E` as its control. `SECURITY.md` item 5 takes its
+  final wording, and the FAQ prints permission rules for Claude Code that let the kit's own scripts run and no other
+  Python.
+- **Why:** with `uv run`, the folder a session was in chose the Python that ran a kit script: a planted `.venv` or
+  `.python-version` ran its own Python with the kit's script, and a `uv.toml` or `[tool.uv]` version request stopped it.
+  Releases up to 1.3.0 have this.
+- **Files:** the 46 files under `plugins/` that printed `uv run --no-project python`,
+  `plugins/core/skills/flow-mapping/scripts/code_index.py`,
+  `plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py`,
+  `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`, `SECURITY.md`, `docs/faq.md`,
+  `docs/upstream-sync.toml`, `tests/script_form.py`, `tests/test_printed_commands.py`, `tests/test_interpreter_traps.py`,
+  `tests/test_script_text_output.py`, `tests/test_flow_symbols.py`, `tests/test_fff.py`,
+  `tests/test_branch_switch_backup.py`, `tests/test_buffer_table.py`, `tests/test_session_retrospective_text.py`, the two
+  `plugin.json` stamps of each of Core, Orchestration and Skill Authoring
+- **Affected workflows:** every skill that runs a bundled script; the flow checks for C#, Go and TypeScript; the
+  retrospective's script counts
+- **Adopter action:** if you approve commands by hand and allowed `Bash(uv run *)`, add the block of the FAQ's "Can a skill
+  run commands on my machine?" to your settings file, the whole block in an unattended `claude -p` session, where the kit's
+  scripts are otherwise refused; in Codex no rule is advised. Update uv if `uv --version` prints a version older than 0.5.26.
+
+### SECURITY: Core's hooks and its file-search server no longer run a project's own Python
+- **What:** The eight hook commands and the FFF file-search server start Python with
+  `uv tool run --python "~=3.11" python -B -E` (the hooks add `-P -c`) in place of
+  `uv run --no-project --python ">=3.11" python -B`. `uv tool run` ignores a `.venv`, a `.python-version`, a `uv.toml`
+  and the `[tool.uv]` table of a `pyproject.toml` in the session's folder and every folder above it, and `-E` makes the
+  Python ignore the `PYTHON*` variables. `tests/test_interpreter_traps.py` starts the registered commands in front of each
+  of those files, each start on an empty uv cache, and requires what a folder with no such file gives, with the old form as
+  its control; it reads the server from the file both Core manifests name, and in CI it fails when uv is missing. CI's
+  portability cells run it as a step of its own before the suite. README, Core's README, `SECURITY.md` and the FAQ name
+  uv 0.5.26 as the oldest that works, and say that when uv needs more than 10 seconds to give up fetching a Python, the
+  call goes through unchecked. The time a hook call adds is within the stated limit. To go back: switch Core off in your
+  agent's plugin manager, or update once a release with the revert is out.
+- **Why:** with `uv run`, the folder a session was in chose the Python that ran the kit's own code: a planted `.venv` ran
+  in all eight hooks and in the server, from that folder and from a folder below it, also after a Claude Code session moved
+  with `cd` into an untrusted checkout inside a trusted folder; and a project whose uv settings asked for another uv made the
+  guards exit 2, which refused every edit and shell call there. Releases up to 1.3.0 have this.
+- **Files:** `plugins/core/hooks/hooks.json`, `plugins/core/hooks/claude-code-hooks.json`, `plugins/core/.mcp.json`,
+  `tests/script_form.py`, `tests/test_interpreter_traps.py`, `tests/test_hook_registration.py`, `tests/test_fff.py`,
+  `tests/test_gate_learnings_drain.py`, `.github/workflows/ci.yaml`, `tests/test_ci_workflow_policy.py`, `README.md`,
+  `plugins/core/README.md`, `SECURITY.md`, `docs/faq.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** every Core hook and the FFF server, in Claude Code and Codex
+- **Adopter action:** update uv if `uv --version` prints a version older than 0.5.26; in Codex, review Core's hooks again after the update
+
 ## 2026-12-17
 
 ### INFRA-MODIFIED: The session-start nudge tells the person when the installed kit has an update waiting

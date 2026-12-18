@@ -10,6 +10,20 @@
 
 ---
 
+## 2026-12-18
+
+### INFRA-MODIFIED: printed skill scripts start with `uv tool run`, so a project cannot choose their Python
+- **What:** 131 printed lines in 46 files move from `uv run --no-project python -B` to `uv tool run --python "~=3.11" python -B -E` (one literal replacement, a raw string requoted, one prose line by hand); 135 lines in 48 files under `plugins/` print the form now, and one line keeps the old form, the extractor test's sample; `code_index.helper_command` gives uv `--directory` with the helper's folder, and the flow tests' `helper_call` runs that command; the extractor reads `uv tool run` with `UV_TOOL_RUN_VALUE_OPTIONS`; six scripts reconfigure stdout to UTF-8; `test_printed_commands.py` takes the form from `script_form.py` and gains a raw scan over every text file under `plugins/` (git's list against a walk less what git ignores; a uv option before `run`, an option before `--no-project`, `python3.N`, and a `.py` file's lists and `+` chains joined; exceptions: the Bruno app import, the extractor test's sample); the trap test gains the printed form, a `PYTHONPATH` plant with the form without `-E` as its control, the helper and the server file the manifests name (shared with `test_fff.py` through `script_form.server_file`), and fails without uv in CI; the FAQ prints D-12's permission block, held by a test; `SECURITY.md` item 5 final, with the step-1 review's three widened bullets; ten upstream-origin skills get a Local override note.
+- **Why:** a planted `.venv` or `.python-version` ran its own Python with every printed kit script, and a project's uv version request stopped them. Releases up to 1.3.0 affected.
+- **Files:** as the CHANGELOG entry
+- **Affected workflows:** every skill with a bundled script, the flow checks, the session retrospective
+
+### INFRA-MODIFIED: Core's hooks and FFF server start with `uv tool run`, so a project cannot choose their Python
+- **What:** the 8 hook commands and `.mcp.json` move from `uv run --no-project --python ">=3.11" python -B` to `uv tool run --python "~=3.11" python -B -E` (hooks add `-P -c`); `tests/script_form.py` holds the form, the old form, the hooks' flags and the oldest uv; `tests/test_interpreter_traps.py` starts the registered strings in front of a planted `.venv`, `.python-version`, `uv.toml` and `[tool.uv]` table, cold cache each, old form as control, and runs as its own step in CI's portability cells; docs name uv 0.5.26 and the 10-second timeout.
+- **Why:** a planted `.venv` ran in all 8 hooks and the server, including after a real session `cd`'d into a nested untrusted checkout; a `required-version` the person's uv did not meet made the guards refuse every call. Releases up to 1.3.0 affected.
+- **Files:** as the CHANGELOG entry
+- **Affected workflows:** every Core hook and the FFF server
+
 ## 2026-12-16
 
 ### INFRA-MODIFIED: `lint body` reads an inline code span as code, and finds names and role words in more forms
