@@ -124,7 +124,10 @@ Worth knowing, none of it a vulnerability report:
    - **The project's virtual environment, activated** before you start your
      agent. The support CLI's commands then run its Python; everything else
      does too when uv has installed no Python of its own. An activated conda
-     environment runs everything else even then.
+     environment runs everything else even then. The Prior Art pack's script
+     lines pass uv only `PATH` and `HOME`, so for them the Pythons uv keeps in
+     a folder that `UV_PYTHON_INSTALL_DIR` or `XDG_DATA_HOME` names count as
+     none.
    - **Environment variables set by the project**, through your agent's
      settings or a tool such as direnv.
    - **Git settings inside the project.** A `.git` folder that came in an
