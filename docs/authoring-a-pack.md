@@ -2,7 +2,7 @@
 
 A **pack** is a plugin: its own directory under `plugins/`, its own manifest for
 each host, its own `skills/` tree. The existing Core, Research, Orchestration,
-Skill Authoring and Python families all use this shape.
+Skill Authoring, Python and Prior Art families all use this shape.
 
 This document is the **mechanics** — the command, the files, the verification.
 Two policy questions are settled elsewhere and are not restated here, because a
@@ -77,11 +77,12 @@ schema — so here they are rather than a pointer to them.
 A workflow pack that requires Core also declares a versioned dependency in
 this manifest, for example
 `"dependencies": [{"name": "lemmi-ai-kit-core", "version": ">=0.2.0"}]`.
-Orchestration and Skill Authoring are the current examples. Research and
-Python have no such dependency. Fresh Claude installs of either dependent pack
-installed Core automatically in the 2026-09-14 local check. Tell existing Core
-users to update to 0.2.0 or newer first. Codex users must add or refresh Core
-before installing a dependent pack.
+Orchestration, Skill Authoring (both `>=0.2.0`) and Prior Art (`>=1.4.0`) are
+the current examples. Research and Python have no such dependency. Fresh Claude
+installs of Orchestration or Skill Authoring installed Core automatically in the
+2026-09-14 local check. Tell existing Core users to update to the version the
+range names, or newer, first. Codex users must add or refresh Core before
+installing a dependent pack.
 
 `plugins/<pack>/.codex-plugin/plugin.json` — same identity keys and `keywords`, then two
 things this repository's Claude manifests do not carry: `homepage` and an `interface` block.
@@ -247,7 +248,7 @@ failure is readable rather than a surprise.
 Step 3 of registration asks for a **profile**. The manifest records a skill's
 profile and `pack_for_profile()` resolves it to the native plugin that ships the
 skill. The approved families now map one-to-one: `core`, `research`,
-`orchestration`, `skill-authoring`, and `python`. Keep this mapping explicit so
+`orchestration`, `skill-authoring`, `python`, and `prior-art`. Keep this mapping explicit so
 the manifest remains the source of truth for skill ownership.
 
 For a new pack, **add one profile named after your pack** to `PROFILES`:

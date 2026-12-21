@@ -10,6 +10,7 @@ there is no kit selection file, preset engine, or separate installer.
 | `lemmi-ai-kit-orchestration` | Delegation, initiatives, stacked-work coordination and reviews | Core 0.2.0 or newer |
 | `lemmi-ai-kit-skill-authoring` | Research, create and review reusable skills | Core 0.2.0 or newer |
 | `lemmi-ai-kit-python` | Python coding and testing conventions | None |
+| `lemmi-ai-kit-prior-art` | Analyse an outside repository, agent harness or article against the project and plan what to take | Core 1.4.0 or newer |
 
 Language packs remain optional. A project with another language can use core,
 research or orchestration without installing Python conventions. Do not invent
@@ -19,7 +20,7 @@ an unavailable language pack.
 
 Register the marketplace once. In a local checkout of the kit use `./` for Claude
 and `.` for Codex. Git-based registration uses the kit repository URL. Then print
-only the installation lines for the chosen groups; all groups means all five lines.
+only the installation lines for the chosen groups; all groups means all six lines.
 
 ```sh
 claude plugin marketplace add ./
@@ -28,6 +29,7 @@ claude plugin install lemmi-ai-kit-research@lemmi
 claude plugin install lemmi-ai-kit-orchestration@lemmi
 claude plugin install lemmi-ai-kit-skill-authoring@lemmi
 claude plugin install lemmi-ai-kit-python@lemmi
+claude plugin install lemmi-ai-kit-prior-art@lemmi
 ```
 
 ```sh
@@ -37,10 +39,11 @@ codex plugin add lemmi-ai-kit-research@lemmi
 codex plugin add lemmi-ai-kit-orchestration@lemmi
 codex plugin add lemmi-ai-kit-skill-authoring@lemmi
 codex plugin add lemmi-ai-kit-python@lemmi
+codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
-Claude declares core as a native versioned dependency for authoring and
-orchestration. On Codex install or update core first; no custom resolver does it.
+Claude declares core as a native versioned dependency for authoring,
+orchestration and prior-art. On Codex install or update core first; no custom resolver does it.
 Research and Python do not require core. Use the host's native project/user scope
 and enable/disable controls instead of copying skills into a project.
 

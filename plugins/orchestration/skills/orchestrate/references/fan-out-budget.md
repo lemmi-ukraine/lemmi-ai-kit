@@ -30,6 +30,14 @@ wave belong to that run and need no further word while the run stays within the 
 the cap of 4 owners. Neither has a pilot: the planner assigns every source first and all owners start in
 one message, so check the usage window before they start.
 
+The `prior-art-review` skill (Prior Art pack) carries the same cap in its depths, every brief opening with its
+`Decision:` line: a pilot maps the source, the area readers start after it in one message, then a claim checker
+and a writer. Standard runs 6 (a pilot, 3 area readers, a claim checker, a writer), quick fewer, and deep 7, which
+starts only on the operator's word, with its token estimate shown. Two agents may join a run beyond its depth's
+count, each named in its depth table: the rerun, on the stronger model, of a claim checker that confirmed its
+planted false claim, and plan-critic's fresh reader (a plan review's cost, section 3). Each is asked of the operator
+first, with its token estimate, when it takes the run past 6.
+
 ## 2. Review agents and the close of a batch
 
 How many readers a patch gets, and the order of a batch's close, are in the `post-task-review` skill

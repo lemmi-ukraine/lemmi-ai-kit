@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Literal, cast
 
 Invocation = Literal["user", "auto", "internal"]
-Pack = Literal["core", "skill-authoring", "research", "orchestration", "python"]
+Pack = Literal[
+    "core", "skill-authoring", "research", "orchestration", "python", "prior-art"
+]
 # What a registry id names: a skill, or a subcommand of the support CLI.
 Kind = Literal["skill", "command"]
 
@@ -23,6 +25,7 @@ PROFILES: tuple[str, ...] = (
     "research",
     "orchestration",
     "python",
+    "prior-art",
 )
 
 # Profiles describe the native plugin families. Selection is performed by the host
@@ -41,6 +44,7 @@ PACKS: tuple[Pack, ...] = (
     "research",
     "orchestration",
     "python",
+    "prior-art",
 )
 PACK_PLUGIN_NAMES: dict[Pack, str] = {
     "core": "lemmi-ai-kit-core",
@@ -48,6 +52,7 @@ PACK_PLUGIN_NAMES: dict[Pack, str] = {
     "research": "lemmi-ai-kit-research",
     "orchestration": "lemmi-ai-kit-orchestration",
     "python": "lemmi-ai-kit-python",
+    "prior-art": "lemmi-ai-kit-prior-art",
 }
 # `<plugin-name>:` of every pack in PACKS, installed or not: the prefixes `Registry.lookup`
 # strips from a query.

@@ -1,5 +1,5 @@
 # Skills shipped by lemmi-ai-kit.
-# profile: core | skill-authoring | research | orchestration | python
+# profile: core | skill-authoring | research | orchestration | python | prior-art
 # invocation: user (slash command) | auto (background reference) | internal (pipeline skill)
 # id: a stable registry id, never reused. LAK-S + 3 digits for a skill, LAK-C + 3 digits for a
 #   support-CLI subcommand. A rename keeps the id and lists the old name in `aliases`.
@@ -349,6 +349,46 @@ aliases = []
 profile = "core"
 invocation = "user"
 summary = "Map runtime scenarios, callers and invariants; validate flow documents against the code and reconcile cross-flow findings"
+
+[[skills]]
+name = "prior-art-review"
+id = "LAK-S044"
+aliases = []
+profile = "prior-art"
+invocation = "user"
+summary = "Analyse an outside source (a repository, its latest N releases, a local agent harness or an article) against this kit or project, or a team's own skills against the installed kit: inventory every practice, judge each on cited evidence, and write the extension plan with what not to copy, in one capped run of sub-agents"
+
+[[skills]]
+name = "practice-inventory"
+id = "LAK-S045"
+aliases = []
+profile = "prior-art"
+invocation = "user"
+summary = "Acquire an outside source safely, take its census by host surface, map and partition it, and write one cited row per mechanism with its kind, carrier and evidence grade"
+
+[[skills]]
+name = "practice-fit"
+id = "LAK-S046"
+aliases = []
+profile = "prior-art"
+invocation = "user"
+summary = "Judge each inventoried practice against the target: kit status read at a cited line, an action with its reason, and a catalogue a checker script holds to the verdict rules"
+
+[[skills]]
+name = "extension-plan"
+id = "LAK-S047"
+aliases = []
+profile = "prior-art"
+invocation = "user"
+summary = "Turn a checked catalogue into the extension plan: one page the owner reads first, tiered suggestions that cover every planning row, what not to copy and why, and the next session's prompt"
+
+[[skills]]
+name = "rescan-compare"
+id = "LAK-S048"
+aliases = []
+profile = "prior-art"
+invocation = "user"
+summary = "Rescan a source analysed before, or take a repository's latest N releases: the delta between two pins, or a blind run scored against the earlier findings for recall and precision with a planted control"
 
 [[commands]]
 name = "scaffold"

@@ -38,12 +38,13 @@ reason nobody needs to fork this.
 
 ## Does it work with Codex?
 
-Yes. All five packs carry a Codex manifest alongside the Claude Code one and
+Yes. All six packs carry a Codex manifest alongside the Claude Code one and
 install from the same catalog. Research and Python stand alone. Orchestration
-and Skill Authoring require Core 0.2.0 or newer. Their Claude manifests declare
-that minimum version, and fresh installs of either pack automatically added Core
-in the 2026-09-14 local check. Upgrade an existing Claude Core first. Codex
-users add or refresh Core explicitly.
+and Skill Authoring require Core 0.2.0 or newer, and Prior Art Core 1.4.0 or
+newer. Their Claude manifests declare that minimum version. Fresh installs of
+Orchestration or Skill Authoring automatically added Core in the 2026-09-14
+local check; Prior Art came later and has not been through that check. Upgrade
+an existing Claude Core first. Codex users add or refresh Core explicitly.
 
 All five packs were installed locally from source on Claude Code 2.1.266 and
 Codex 0.154.0 on 2026-09-14, with installed bytes matching source. That run
@@ -282,7 +283,7 @@ version; to move to another release, change the pin.
 ## My `/lemmi-ai-kit:...` commands stopped working. What happened?
 
 The kit used to install as one plugin called `lemmi-ai-kit`. It now installs as
-five packs, so the prefix you type comes from the pack that owns the skill: for
+six packs, so the prefix you type comes from the pack that owns the skill: for
 example, `/lemmi-ai-kit-core:kit-setup` or
 `/lemmi-ai-kit-orchestration:orchestrate`. The old plugin id is gone from both marketplace catalogs:
 it cannot be reinstalled and will never be updated again.

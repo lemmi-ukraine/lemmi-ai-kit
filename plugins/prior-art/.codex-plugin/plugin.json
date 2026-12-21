@@ -1,0 +1,37 @@
+{
+  "name": "lemmi-ai-kit-prior-art",
+  "version": "1.4.0",
+  "description": "Learn from an outside source: inventory the approaches, concepts, processes, flows, rules and practices of a repository, a local agent harness or an article, judge each against your kit or project on cited evidence, and write the extension plan, with what not to copy and why. Requires the core pack.",
+  "author": {
+    "name": "lemmi-ukraine",
+    "url": "https://github.com/lemmi-ukraine"
+  },
+  "homepage": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "repository": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+  "license": "MIT",
+  "keywords": [
+    "claude-code",
+    "codex",
+    "agent-skills",
+    "ai-coding-agent",
+    "prior-art",
+    "fit-gap-analysis",
+    "agent-harness",
+    "extension-plan"
+  ],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "Lemmi AI Kit Prior Art",
+    "shortDescription": "Analyse an outside source against your kit and plan what to take",
+    "longDescription": "Learn from an outside source: inventory the approaches, concepts, processes, flows, rules and practices of a repository, a local agent harness or an article, judge each against your kit or project on cited evidence, and write the extension plan, with what not to copy and why. Requires the core pack.",
+    "developerName": "lemmi-ukraine",
+    "category": "Developer Tools",
+    "capabilities": [
+      "Interactive"
+    ],
+    "websiteURL": "https://github.com/lemmi-ukraine/lemmi-ai-kit",
+    "defaultPrompt": [
+      "Analyse this repository against our kit and plan what to take from it."
+    ]
+  }
+}
