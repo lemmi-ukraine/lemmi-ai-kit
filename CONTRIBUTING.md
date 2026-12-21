@@ -118,8 +118,8 @@ To check and clear that state:
 
 ```bash
 uv run python -B -m lemmi_ai_kit publish-check     # exit 0 clean, 1 blocked, 2 could-not-measure
-git clean -Xdn -- plugins/core plugins/research plugins/orchestration plugins/skill-authoring plugins/python  # preview
-git clean -Xdf -- plugins/core plugins/research plugins/orchestration plugins/skill-authoring plugins/python  # remove
+git clean -Xdn -- plugins/core plugins/research plugins/orchestration plugins/skill-authoring plugins/python plugins/prior-art  # preview
+git clean -Xdf -- plugins/core plugins/research plugins/orchestration plugins/skill-authoring plugins/python plugins/prior-art  # remove
 ```
 
 Gate on `!= 0`, not on `== 1`: exit 2 means the check could not measure and is **not** a pass.
@@ -389,8 +389,8 @@ you did.
 
 1. Create `plugins/<owning-pack>/skills/<name>/SKILL.md` with frontmatter whose
    `name:` is `<name>`. Choose Core for shared foundation workflows, Research,
-   Orchestration or Skill Authoring for those optional workflows, or Python for
-   Python-specific conventions.
+   Orchestration, Skill Authoring or Prior Art for those optional workflows, or
+   Python for Python-specific conventions.
    Put anything long in `references/` and link to it, rather than growing one
    file — the loader reads `SKILL.md` first and follows links only when needed.
 2. Register it in `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` with a
@@ -401,7 +401,7 @@ you did.
      [`plugins/core/src/lemmi_ai_kit/manifest.py`](plugins/core/src/lemmi_ai_kit/manifest.py)
      — a closed tuple. Read it rather than guessing; the set changes. It is
      validated, so a wrong value fails the suite. `pack_for_profile()` maps the
-     profile to its native pack; the five current profiles map one-to-one.
+     profile to its native pack; the six current profiles map one-to-one.
      `for_profiles()` is only a catalog filter, not a plugin installer or selector.
    - `invocation` is `user` (a slash command), `auto` (loaded as background
      reference) or `internal` (called by another skill, not by a person).
@@ -440,7 +440,7 @@ you did.
 
 A **pack** is a plugin: its own directory under `plugins/`, its own per-host
 manifests, its own `skills/` tree. The repo serves Core, Research,
-Orchestration, Skill Authoring and Python that way.
+Orchestration, Skill Authoring, Python and Prior Art that way.
 
 Read [You probably do not need to author a
 pack](docs/adoption-guide.md#2-you-probably-do-not-need-to-author-a-pack) first.
@@ -455,7 +455,7 @@ than in a pull request.
 
 | | |
 |---|---|
-| Directory | `plugins/<pack>/`, a sibling of the five existing families |
+| Directory | `plugins/<pack>/`, a sibling of the six existing families |
 | Skills | `plugins/<pack>/skills/<name>/SKILL.md` — same frontmatter rules as any other skill |
 | Registration | the manifest in the **core** pack registers the skills of *every* pack, so [Adding a skill](#adding-a-skill) above applies unchanged |
 | Catalogs | both marketplace manifests, `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`, list every pack |

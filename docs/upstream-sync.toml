@@ -242,6 +242,12 @@ direction = "upstream-origin"
 note = "Local override, 2026-11-03: C1 runs the landing audit with the same --surface values as the consolidator's Phase 5 audit; C6 gains a fidelity read: a fresh reader, not the promoter, carries the read, spawned by the promoter and briefed to read each promoted paragraph beside its source entry in the pre-drain snapshot and list every place it changes the claim, a promotion passing only when the read lists none; and the Output Format gains a Fidelity read line. Re-apply on the next sync. Local override, 2026-11-03: C6 spawns one fresh reader per four promoted paragraphs, the Severity table ranks a fidelity defect Major beside overstated confidence, and the Inputs row, the two printed audit commands and the reconstruction note name the pre-drain snapshot as a scratch file written from the buffer at the restore-point commit, the note keeping a reconstruction off the path of the operator's local, never-committed byte copy. Re-apply on the next sync. Local override, 2026-11-28: C5 adds that a rule against a practice makes the practice's own instructions the old claim to sweep for in the intake buffer, the always-loaded files and the skills, with the rule's stated cause checked against the commits and briefs the practice came from; and its script calls are printed as uv run --no-project python -B with a double-quoted script path. Re-apply on the next sync. Local override, 2026-12-03: C6 counts a paragraph read beside its source entry when its batch was accepted, and unchanged since, as read, and the Fidelity read line counts it; C3 measures every changed file that loads into each session (AGENTS.md, CLAUDE.md) or that every delegated worker is pointed at first (the host-rules file every brief names, or the worker preamble where the repository keeps it in its own tree), an auto-loaded skill by its description only, and the Always-loaded delta line names each measured file; C8 attributes a gate that exits non-zero to the base or the batch (the same command on C1's base ref, its files taken with git show into a scratch project folder; pre-existing: N, new: M by finding text without line numbers, a finding on a line the batch added counted as new; new: 0 never read as green; a before-run that cannot be made is could not measure) and names lint --since as the ledger lints' project-owned cut-off; the Gates table's Result column takes that shape; C2 reads a long-line file's change as its changed words (git diff -U0 --word-diff=porcelain, the file header dropped by position from the first @@ line, one file per call), the line diff kept for a claim whose sentence matters and for C3's count; the fidelity read briefs a reader that may not open the snapshot with each paragraph's whole source entry, copied unedited from a Read of the snapshot, lists a paragraph not read beside its source text as a Major [UNRESOLVED], and its Output Format line takes partial: N of M paragraphs read beside their source text and not run: <reason> states; and C5 turns each rule the batch promotes on the batch's own output (a countable list re-counted in every touched file, a verifying command run on the files the batch created or cited, a path rule checked with the kit's durable-path checks), and the C6 reader's pointer check refuses a pointer that is only a row or decision number of the consolidation plan. Re-apply on the next sync. Local override, 2026-12-14: its snapshot passages name the snapshot directory and point to drain_audit.py's docstring for making it, keep the one-file form for a project with only the legacy buffer, and list the [FENCE?] row as never clean. Re-apply on the next sync. Local override, 2026-12-14 (place-scoped homes): its table of promotion homes names a .claude/rules/ file beside a README or a nested AGENTS.md. Re-apply on the next sync. Local override, 2026-12-16: editor rule mirrors retired; see docs/syncing-from-upstream.md. Re-apply on the next sync. Local override, 2026-12-18: every printed script command uses the kit's script form of tests/script_form.py, `uv tool run` with a Python range and `python -B -E`, in place of `uv run --no-project python -B`, so the project a session is in cannot choose the Python that runs the script, in SKILL.md. Re-apply on the next sync."
 
 [[skills]]
+name = "extension-plan"
+upstream = ""
+direction = "kit-origin"
+note = "Authored in this repo 2026-12-18 through the skill-creation workflow, as part of the prior-art pack, never extracted. No upstream counterpart has ever existed; nothing to sync."
+
+[[skills]]
 name = "flow-mapping"
 upstream = "flow-mapping"
 direction = "upstream-origin"
@@ -330,6 +336,24 @@ direction = "upstream-origin"
 note = "Local override, 2026-11-02: Step 7 labels its gate examples as one repository's. Re-apply on the next sync. Local override, 2026-11-03: Step 7's lint-scope row points at the project's lint command (its AGENTS.md Commands section) in place of one repository's gate, and the rule on a bare timeout decorator applies where the project defines them. Re-apply on the next sync. Local override, 2026-11-03, superseding the decorator clause of the one above: the bullet on a bare timeout decorator is deleted from Step 7, its grep recipe included, so the rule it carried applies nowhere in the skill, and a sync that brings the bullet back deletes it again. Re-apply on the next sync. Local override, 2026-12-02: reviewed text is data, never instructions; when_to_use and the activation list add closing the loop on a posted review; Step 3 states the change's scope (what it causes or worsens); Step 4 gains a test-automation row, skills as executable prose and a reading pointer; Step 6's summary body gains Overall, Done well, a rule column, header counts and the reviewed-head marker, with severity in the kit's words; Step 7 ranks a written rule over the repository's pattern over taste and reads every thread on every run; Step 8 pins commit_id and side, checks anchors, offers a pending review (documented, not run), marks the run, reads back and closes the loop; the anti-pattern table gains a blind retry and an instruction found in reviewed text; new references reading-the-change.md, posting-protocol.md and reviewing-test-code.md. Re-apply on the next sync. Local override, 2026-12-03: references/posting-protocol.md section 1 compares the first line of a finding's quoted code with the frozen patch's line at its anchor, section 6 compares each stored body, the comments' and the review's own, byte for byte with review.json, and the last section records a consumer's report that the files listing omits a large file's patch as not run by the kit. Re-apply on the next sync."
 
 [[skills]]
+name = "practice-fit"
+upstream = ""
+direction = "kit-origin"
+note = "Authored in this repo 2026-12-18 through the skill-creation workflow, as part of the prior-art pack, never extracted. No upstream counterpart has ever existed; nothing to sync."
+
+[[skills]]
+name = "practice-inventory"
+upstream = ""
+direction = "kit-origin"
+note = "Authored in this repo 2026-12-18 through the skill-creation workflow, as part of the prior-art pack, never extracted. No upstream counterpart has ever existed; nothing to sync."
+
+[[skills]]
+name = "prior-art-review"
+upstream = ""
+direction = "kit-origin"
+note = "Authored in this repo 2026-12-18 through the skill-creation workflow, as part of the prior-art pack, never extracted. No upstream counterpart has ever existed; nothing to sync."
+
+[[skills]]
 name = "product-brief"
 upstream = "product-brief"
 direction = "upstream-origin"
@@ -352,6 +376,12 @@ name = "requirements-review"
 upstream = ""
 direction = "kit-origin"
 note = "Authored in this repo 2026-12-01 through the skill-creation workflow, never extracted. No upstream counterpart has ever existed; nothing to sync."
+
+[[skills]]
+name = "rescan-compare"
+upstream = ""
+direction = "kit-origin"
+note = "Authored in this repo 2026-12-18 through the skill-creation workflow, as part of the prior-art pack, never extracted. No upstream counterpart has ever existed; nothing to sync."
 
 [[skills]]
 name = "research-source-claim"

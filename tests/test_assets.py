@@ -128,6 +128,19 @@ _ALLOWLIST: dict[str, tuple[str, ...]] = {
         "absolute Linux home path",
         "Windows drive-letter path",
     ),
+    # Fixture strings that end a word with a colon and an escaped newline (`"Rows:\n"`)
+    # trip the drive-letter pattern, which cannot tell them from a path. The row
+    # blinds these three files to a real drive-letter path too; every other pattern
+    # still reads them.
+    "skills/practice-inventory/scripts/test_acquire_local.py": (
+        "Windows drive-letter path",
+    ),
+    "skills/rescan-compare/scripts/test_score_rescan.py": (
+        "Windows drive-letter path",
+    ),
+    "skills/practice-fit/scripts/test_check_catalogue.py": (
+        "Windows drive-letter path",
+    ),
 }
 
 

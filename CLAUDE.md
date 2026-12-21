@@ -26,6 +26,11 @@ manager when its workflow is needed; this file does not activate it.
 - `/lemmi-ai-kit-research:research-source-planner` — Build a deduplicated, single-owner source manifest before parallel research
 - `/lemmi-ai-kit-research:research-source-claim` — Consumer protocol for fan-out agents: work only your assigned manifest sources
 - `/lemmi-ai-kit-research:parallel-deep-research` — One-command parallel deep research with disjoint source ownership and a cited report
+- `/lemmi-ai-kit-prior-art:prior-art-review` — Analyse an outside source (a repository, its latest N releases, a local agent harness or an article) against this kit or project, or a team's own skills against the installed kit: inventory every practice, judge each on cited evidence, and write the extension plan with what not to copy, in one capped run of sub-agents
+- `/lemmi-ai-kit-prior-art:practice-inventory` — Acquire an outside source safely, take its census by host surface, map and partition it, and write one cited row per mechanism with its kind, carrier and evidence grade
+- `/lemmi-ai-kit-prior-art:practice-fit` — Judge each inventoried practice against the target: kit status read at a cited line, an action with its reason, and a catalogue a checker script holds to the verdict rules
+- `/lemmi-ai-kit-prior-art:extension-plan` — Turn a checked catalogue into the extension plan: one page the owner reads first, tiered suggestions that cover every planning row, what not to copy and why, and the next session's prompt
+- `/lemmi-ai-kit-prior-art:rescan-compare` — Rescan a source analysed before, or take a repository's latest N releases: the delta between two pins, or a blind run scored against the earlier findings for recall and precision with a planted control
 - `/lemmi-ai-kit-orchestration:orchestrate` — Orchestrator mode: decompose, delegate to native/external workers (codex, cursor-agent, grok), verify, synthesize
 - `/lemmi-ai-kit-orchestration:agent-delegate` — Delegate one scoped, verified task to a named worker (codex, cursor, grok, deep-reasoner, fast-worker)
 - `/lemmi-ai-kit-orchestration:scout-review` — DoorDash-style three-stage review: cheap lead scout, strong deep reviewers, adversarial disprove-it pass (fable or opus combo)

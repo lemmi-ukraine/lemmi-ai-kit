@@ -10,8 +10,8 @@ plugin, not copied into your repository.
 
 Coding agents are good at writing code and weak at the process around it: agreeing
 what to build before building it, reviewing what came out, and remembering what went
-wrong last time. This kit gives **Claude Code** and **Codex** that process: 43 skills in
-five optional packs. A *skill* is a markdown document your agent loads when it becomes
+wrong last time. This kit gives **Claude Code** and **Codex** that process: 48 skills in
+six optional packs. A *skill* is a markdown document your agent loads when it becomes
 relevant, not code your project depends on.
 
 **What it covers**
@@ -21,6 +21,7 @@ relevant, not code your project depends on.
 - QA review of requirements and test cases written by others, and of release candidates
 - Multi-agent orchestration and stacked pull requests
 - Cited parallel research
+- What to take from an outside repository, agent harness or article, with a plan and what not to copy
 - A learning loop that turns session lessons into `AGENTS.md` rules
 - A team map for products split across several service repositories
 - Local counts of kit use and tokens, which a team can share
@@ -141,7 +142,7 @@ left unset, unresolved facts, and any restart needed to load new tools. Do not
 commit, push or deploy.
 ```
 
-To install every pack, add **"Install all five kit packs."** to either prompt, or name the packs
+To install every pack, add **"Install all six kit packs."** to either prompt, or name the packs
 you want, for example **"Also install Orchestration."** To install by hand instead, see
 [Install details](#install).
 
@@ -256,6 +257,8 @@ small changes do not need the full lifecycle.
 | [Investigate a change in depth](#investigate-a-change-in-depth) | `scout-review` | Orchestration |
 | [Fix what reviewers asked for](#fix-what-reviewers-asked-for) | `pr-comment-resolver` | Orchestration |
 | [Research a question across sources](#research-a-question-across-sources) | `parallel-deep-research` | Research |
+| [Learn from an outside repository, harness or article](#learn-from-an-outside-repository-harness-or-article) | `prior-art-review` | Prior Art |
+| [Rescan a source analysed before](#rescan-a-source-analysed-before) | `rescan-compare` | Prior Art |
 | [Map how a subsystem behaves](#map-how-a-subsystem-behaves) | `flow-mapping` | Core |
 | [Find out why something failed](#find-out-why-something-failed) | `analyze-logs` | Core |
 | [Test whether a metric tracks what users see](#test-whether-a-metric-tracks-what-users-see) | `metric-validity-check` | Core |
@@ -504,6 +507,47 @@ decline is never routed.
 - **You type:** `/lemmi-ai-kit-research:parallel-deep-research <your question>`
 - **You get:** A cited report and source manifest, with one owner per source
 
+#### Learn from an outside repository, harness or article
+
+- **Your question:** “What can we take from this source, and what not?”
+- **Skill:** Prior Art · [prior-art-review](plugins/prior-art/skills/prior-art-review/SKILL.md)
+- **You type:** `/lemmi-ai-kit-prior-art:prior-art-review <repository URL, harness folder or article URL>` for a whole source, from scratch
+- **Only the latest releases:** `/lemmi-ai-kit-prior-art:prior-art-review <repository URL> --releases <N>` reads only what the repository's N newest releases added or changed
+- **A team starting with the kit:** `/lemmi-ai-kit-prior-art:prior-art-review --onboard [user|project|both]`, in a session started at the repository's root, compares your own skills, rules and hooks with the installed kit (project scope when none is named) and says which to replace, keep or merge, which conflict with a kit rule, and which kit skills you lack. This use has run end to end once, at the project scope, on a snapshot of one consumer project's own skills and instruction files with no settings file in it, so no team's hooks or settings have been read yet. That run named the kit with `--target` (an export of it) and loaded the packs with `--plugin-dir`, so the default target, the kit as installed, has not been read in a real run
+- **A stopped run:** `/lemmi-ai-kit-prior-art:prior-art-review --resume <run folder>` continues it from its checkpoint and relaunches only the agents that had not finished
+- **You get:** A catalogue with one cited row per practice of the source, each judged against your kit or project, and a plan that covers every row worth taking, with what not to copy and why
+- **Before you run:** In three measured runs, each on a repository, a standard analysis took 43 to 62 minutes of agent time and about 31 to 41 dollars at API list prices, and one onboarding run at quick depth took about 66 minutes and about 29 dollars. Start one analysis per usage window, and run a headless session with `--permission-mode auto`
+- **Read next:** the [Prior Art README](plugins/prior-art/README.md), for the three uses, what a run writes and where, its safety rules, measured results and known limits
+
+<details><summary>See the flow</summary>
+
+```mermaid
+flowchart TB
+    a["scope, pins and work in flight"] --> b["the source fetched, never run; hidden-text scan"]
+    b --> c["pilot: census and map of areas"]
+    c --> d["area readers: cited rows and verdicts"]
+    d --> e["claim check with a planted false claim"]
+    e --> f["catalogue and plan"]
+    f --> g["plan-critic, twice"]
+    g -- "you decide the build list and the questions" --> h["the prompt for the next session"]
+```
+
+The source is read from a folder outside your working directory and is never run, built or installed; a team's own
+configuration is copied by allowlist, its settings, hook and MCP files read by name only. A run writes to a dated
+folder under `.prior-art/` in your project, or under `.specs/` where git ignores that folder. It sizes its sub-agents
+by depth and asks before a deep one, and it ends by running `post-task-review`, then `task-learnings`.
+Each step also runs alone, as `practice-inventory`, `practice-fit` or `extension-plan`. Building the suggestions is a
+step of its own, through Orchestration's `initiative-planner`.
+
+</details>
+
+#### Rescan a source analysed before
+
+- **Your question:** “What changed since we analysed it, and how does a new run compare with the old findings?”
+- **Skill:** Prior Art · [rescan-compare](plugins/prior-art/skills/rescan-compare/SKILL.md)
+- **You type:** `/lemmi-ai-kit-prior-art:prior-art-review <source> --rescan <earlier run folder or report>` for what changed; a score against the earlier findings starts in two steps: a session given `/lemmi-ai-kit-prior-art:prior-art-review <source> --score <reference list>` is the scoring coordinator, which prepares the blind start and stops; the blind run is started separately with `/lemmi-ai-kit-prior-art:prior-art-review --score` alone, never learns the reference list's path, and runs at the old pins, in a new session opened in a folder that holds nothing of the old analysis; or the skill on its own, `/lemmi-ai-kit-prior-art:rescan-compare delta <old run folder or report> | releases <N> <repository URL> | score <reference list> <new run folder>`
+- **You get:** What changed in the source and in your project since the old pins, or a blind new run scored against the earlier findings for recall and precision, with a planted control
+
 #### Map how a subsystem behaves
 
 - **Your question:** “How does this subsystem behave?”
@@ -638,10 +682,13 @@ Start with Core for the development lifecycle, then add the packs your work need
 | [Research](plugins/research/README.md) | Parallel research with explicit source ownership | — |
 | [Skill Authoring](plugins/skill-authoring/README.md) | Creating, researching and auditing reusable skills | Core ≥ 0.2.0 |
 | [Python](plugins/python/README.md) | Coding and testing conventions, loaded when relevant | — |
+| [Prior Art](plugins/prior-art/README.md) | Analysing an outside repository, agent harness or article against your kit or project, and planning what to take | Core ≥ 1.4.0 |
 
-Install one pack, several, or all five. Fresh Claude installs of a dependent pack
-install Core automatically; upgrade an existing Core first. On Codex, add or
-refresh Core before Orchestration or Skill Authoring. Core also bundles the
+Install one pack, several, or all six. Fresh Claude installs of Orchestration or
+Skill Authoring installed Core automatically in the 2026-09-14 check; Prior Art
+declares the same dependency and has not been through that check. Upgrade an
+existing Core first. On Codex, add or
+refresh Core before Orchestration, Skill Authoring or Prior Art. Core also bundles the
 [FFF file-search MCP](plugins/core/README.md#fff-file-search) for Claude Code
 (Codex: unverified), using uv with no separate FFF installation.
 
@@ -671,6 +718,7 @@ claude plugin install lemmi-ai-kit-research@lemmi
 claude plugin install lemmi-ai-kit-orchestration@lemmi
 claude plugin install lemmi-ai-kit-skill-authoring@lemmi
 claude plugin install lemmi-ai-kit-python@lemmi
+claude plugin install lemmi-ai-kit-prior-art@lemmi
 ```
 
 These commands follow `main`. To install one numbered release instead, see
@@ -691,7 +739,7 @@ original single `lemmi-ai-kit` plugin, first read
 
 ### Codex
 
-The same public marketplace contains the five Codex plugin manifests:
+The same public marketplace contains the six Codex plugin manifests:
 
 ```sh
 codex plugin marketplace add lemmi-ukraine/lemmi-ai-kit
@@ -700,11 +748,12 @@ codex plugin add lemmi-ai-kit-research@lemmi
 codex plugin add lemmi-ai-kit-orchestration@lemmi
 codex plugin add lemmi-ai-kit-skill-authoring@lemmi
 codex plugin add lemmi-ai-kit-python@lemmi
+codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
 Install only the packs you need. If you choose Orchestration or Skill Authoring,
-add or refresh Core to 0.2.0 or newer first; Codex does not automatically
-install that dependency. You can also select packs from the **Lemmi**
+add or refresh Core to 0.2.0 or newer first, and to 1.4.0 or newer for Prior Art;
+Codex does not automatically install that dependency. You can also select packs from the **Lemmi**
 marketplace in Codex's plugin directory.
 
 ### How far these have been proven
@@ -713,7 +762,8 @@ marketplace in Codex's plugin directory.
 is public, uses `main` as its default branch, and publishes its [releases](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases).
 The exact public-repository marketplace commands above were verified from clean
 temporary client configurations with Claude Code 2.1.278 and Codex 0.155.1 on
-2026-09-21.
+2026-09-21, before the Prior Art pack existed: its two install lines have not been
+through such a trial yet.
 Earlier five-pack installation trials also matched installed payloads to source;
 fresh Claude installs resolved dependent packs to Core. See the
 [installation trial record](docs/research/2026-09-14-agent-installation.md).

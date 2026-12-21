@@ -128,6 +128,7 @@ include = [
   "plugins/core/skills",
   "plugins/core/src",
   "plugins/orchestration/skills",
+  "plugins/prior-art/skills",
   "tests",
 ]
 exclude = [
