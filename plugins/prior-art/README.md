@@ -191,9 +191,11 @@ depth's 0.6M.
   passed on. The scripts need Python 3.11 or later and use its standard library only.
 - **Run a headless session in the auto permission mode** (`claude -p --permission-mode auto`). In the don't-ask mode
   the guarded script lines were refused whatever the allowlist held, while the auto mode ran an earlier form of them
-  with no denial. The form before the lines started their script with `uv tool run` (`env -i`, `-I -S`) ran with no
-  denial in the measured onboarding session, and so did the environment check of a local folder, a loop over `PATH`,
-  in its form before the last fixes; the current form of each has run in the pack's tests and a plain shell only.
+  with no denial. The lines' earlier form (`env -i`, `-I -S`, before they started their script with `uv tool run`)
+  ran with no denial in the measured onboarding session, and so did the environment check of a local folder, a loop
+  over `PATH`, in its form before the last fixes. The current script lines have run in the pack's tests only (the
+  harness line through `uv tool run`, the other scripts started by the tests' own Python), and the current
+  environment check in those tests and a plain shell.
   That session, like the earlier runs in the auto mode, also gave `--allowedTools` a list of Bash command patterns
   (`cd`, `env`, `grep`, `python3`, `uv`, `git` and others), so a run in the auto mode with no such list has not been
   measured. A check the host refuses prints no `checked:` line, and the run stops.

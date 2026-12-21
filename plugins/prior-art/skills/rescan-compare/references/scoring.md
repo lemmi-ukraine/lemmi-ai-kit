@@ -405,7 +405,7 @@ given and no new-only finding judged `valid` or `invalid`; an error the scorer d
 (`cannot measure: the scorer stopped on ...`, never a traceback); an interpreter older than 3.11
 (`stopped: Python 3.11 or later is needed`, nothing read or printed: install Python 3.11 or later,
 then run the line again; if the same stop prints again, put `<that Python's path> -B -E -I -S` in
-place of `uv tool run --python "~=3.11" python -B -E -I -S`). The figures that can still be
+place of `python3 -B -E -I -S`). The figures that can still be
 computed are printed: an unreadable judgments or key file voids precision and the bound and leaves
 recall standing; an unreadable reference, new or mapping file leaves the problems not checked.
 

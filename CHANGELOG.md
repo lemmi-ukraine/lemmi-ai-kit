@@ -51,7 +51,7 @@ blocks.
   `uv tool run --python "~=3.11" python -B -E "<script path>"` in place of `uv run --no-project python -B`, in Core and
   Orchestration, and in Prior Art, whose lines keep their check of the skill's folder, `env -i` and `-I -S` and whose
   six test modules print the pytest run below as well, and skill-creator's guidance names that form. Six skill test
-  modules print their pytest run as
+  modules of the other packs print their pytest run as
   `uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest` in place of `uv run python -B -m pytest`; `-P`
   keeps a `pytest.py` in the current folder from running in pytest's place. The flow check starts its C#, Go and TypeScript
   parser with uv's `--directory` set to the parser's own folder and without the `PYTHON*` variables, and the flow
@@ -67,7 +67,7 @@ blocks.
 - **Why:** with `uv run`, the folder a session was in chose the Python that ran a kit script: a planted `.venv` or
   `.python-version` ran its own Python with the kit's script or with a skill's printed test run, and a `uv.toml` or
   `[tool.uv]` version request stopped it. Releases up to 1.3.0 have this.
-- **Files:** the 48 files under `plugins/` that printed `uv run --no-project python`, among them
+- **Files:** the 48 files of the other packs under `plugins/` that printed `uv run --no-project python`, among them
   `plugins/core/skills/post-task-review/scripts/mutant_run.py`,
   `plugins/core/skills/flow-mapping/scripts/code_index.py`,
   `plugins/core/skills/flow-mapping/scripts/validate_flow_map.py`,

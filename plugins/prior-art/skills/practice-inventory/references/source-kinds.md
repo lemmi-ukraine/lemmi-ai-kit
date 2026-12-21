@@ -280,7 +280,7 @@ the other, a refused harness, a link or a file where a folder goes below `<tmp>`
 lists folder that already holds files, no git listing beside it);
 nothing was acquired for the scope, so fix the cause and run it again into a fresh `<tmp>` (for
 the interpreter, install Python 3.11 or later; if the same stop prints again, put
-`<that Python's path> -B -E -I -S` in place of `uv tool run --python "~=3.11" python -B -E -I -S`). A git
+`<that Python's path> -B -E -I -S` in place of `python3 -B -E -I -S`). A git
 listing that fails prints git's own error, and the program does not run. The census counts
 `listed.txt`, so nothing left out or skipped drops from it (`host-surfaces.md`, section 4). The
 never-copy list goes by name and by the shapes above: a credential of no known shape inside a

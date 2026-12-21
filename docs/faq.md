@@ -407,6 +407,10 @@ the `allow` rules alone. When the agent offers "don't ask again" with a rule tha
 before the kit's folder, say no, for the same reason. These rules were tried in Claude
 Code 2.1.341 on macOS; how a Windows path is written in a rule was not tried.
 
+These rules do not cover the Prior Art pack's script lines, which first change into the
+skill's folder and check it before uv starts: approve those by hand, or run a headless
+session in the auto permission mode, as that pack's README says.
+
 In Codex no rule is advised. Codex matches a rule's words from the start of the command,
 so a rule for this form would either name one script of one kit version or allow any
 Python. After an update that changes Core's hooks, review them in Codex again.

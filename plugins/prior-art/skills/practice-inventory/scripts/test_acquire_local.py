@@ -3265,6 +3265,28 @@ def _uv_world(root: Path, kind: str) -> tuple[Path, Path]:
     return team, marker
 
 
+def _uv_has_its_own_python(environment: dict[str, str]) -> bool:
+    """Whether uv, given only the printed line's `PATH` and `HOME`, finds a Python 3.11 of its own."""
+    found = subprocess.run(
+        [
+            "env",
+            "-i",
+            f"PATH={environment.get('PATH', '')}",
+            f"HOME={environment.get('HOME', '')}",
+            *(f"{key}={value}" for key, value in _UV_OFFLINE.items()),
+            "uv",
+            "python",
+            "find",
+            "--python-preference",
+            "only-managed",
+            "~=3.11",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    return found.returncode == 0
+
+
 @_POSIX_ONLY
 @pytest.mark.skipif(
     shutil.which("uv") is None, reason="needs uv, which the printed line runs"
@@ -3326,6 +3348,13 @@ def test_the_printed_line_runs_no_program_of_the_folder_it_is_run_from(
         environment["PYTHONPATH"] = str(team / "pylib")
     elif kind == "uv-python":
         environment["UV_PYTHON"] = str(team / "tools" / "py")
+    # With no Python of uv's own where the line's environment points it (a runner whose uv keeps
+    # them under UV_PYTHON_INSTALL_DIR, which `env -i` drops), uv takes the activated environment's
+    # python3 from PATH: a limit SECURITY.md states, not one this line closes.
+    if kind == "activated" and not _uv_has_its_own_python(environment):
+        pytest.skip(
+            "uv has no Python of its own where the printed line's environment points it"
+        )
 
     done = subprocess.run(
         ["/bin/sh", "-c", line],

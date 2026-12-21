@@ -376,7 +376,7 @@ where the two differ plan-format.md is right and the script is the one to fix.
 - the interpreter is older than 3.11 (`stopped: Python 3.11 or later is needed` on standard error,
   before anything is read): no edit of the file fixes it; install Python 3.11 or later, then run
   the line again; if the same stop prints again, put `<that Python's path> -B -E -I -S` in place of
-  `uv tool run --python "~=3.11" python -B -E -I -S`.
+  `python3 -B -E -I -S`.
 
 ## What it does not check
 
