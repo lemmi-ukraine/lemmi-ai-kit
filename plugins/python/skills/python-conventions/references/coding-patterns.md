@@ -45,11 +45,11 @@ Each feature should have a decorator in `api/decorators.py` that eliminates boil
 @handle_your_feature_request(requires_auth_token=True, log_context_keys=['resource_id'])
 async def get_resource(
     resource_id: UUID,
-    current_user: dict = Depends(get_current_user_flexible),
+    current_user: Caller = Depends(get_current_user_flexible),  # typed: see Auth Token Flow
     service: ResourceService = Depends(get_resource_service),
     auth_token: str = None,  # Injected by decorator
 ):
-    return await service.get_resource(resource_id, current_user['id'], auth_token)
+    return await service.get_resource(resource_id, current_user.user_id, auth_token)
 ```
 
 **Reference implementation:** `backend/app/features/<feature>/api/decorators.py` in any
@@ -146,10 +146,11 @@ async def get_caller(caller: Caller) -> Caller:
 ```
 
 A structural test holds the rule for every route; it sends no request, so it needs no server or
-container. It walks the dependency tree of each route of the app, those of included routers too,
-and fails on a body parameter of the caller's type and on a dependency that builds that type. It
-trusts the empty answer on the real app only because it first finds every shape planted in a
-throwaway app:
+container (the pack's testing conventions call it a pure contract test: the project's `AGENTS.md`
+must allow those, and it still declares the narrowest profile). It walks the dependency tree of
+each route of the app, those of included routers too, and fails on a body parameter of the
+caller's type or a subclass of it and on a dependency that builds one. It trusts the empty answer
+on the real app only because it first finds every shape planted in a throwaway app:
 
 ```python
 from typing import get_args
@@ -165,12 +166,15 @@ from app.main import app
 def callers_from_request(application: FastAPI) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
 
+    def is_caller(hint: object) -> bool:  # Caller or a subclass of it, also inside `X | None`
+        # __mro__, not issubclass(): on Python 3.9 that raises on a `list[X]` annotation
+        return any(Caller in getattr(t, "__mro__", ()) for t in (hint, *get_args(hint)))
+
     def walk(path: str, dependant: Dependant) -> None:
-        if dependant.call is Caller:  # Depends() on the model builds it from query parameters
+        if is_caller(dependant.call):  # Depends() on the model builds it from query parameters
             found.append((path, "Depends()"))
         for field in dependant.body_params:
-            annotation = field.field_info.annotation
-            if annotation is Caller or Caller in get_args(annotation):
+            if is_caller(field.field_info.annotation):
                 found.append((path, field.name))
         for child in dependant.dependencies:
             walk(path, child)
@@ -180,18 +184,20 @@ def callers_from_request(application: FastAPI) -> list[tuple[str, str]]:
     for route in flatten(application.routes):
         dependant = getattr(route, "dependant", None)
         if isinstance(dependant, Dependant):
-            walk(route.path, dependant)
+            walk(getattr(route, "path", ""), dependant)
     return found
 
 
 def test_the_walk_finds_every_planted_shape() -> None:
     planted = FastAPI()
 
+    class AdminCaller(Caller): ...  # a subclass of the caller's model is the same hole
+
     async def caller_from_body(caller: Caller) -> Caller:
         return caller
 
     @planted.post("/route-param")
-    async def route_param(caller: Caller | None = None) -> None: ...
+    async def route_param(caller: AdminCaller | None = None) -> None: ...
 
     @planted.post("/dependency-param")
     async def dependency_param(caller: Caller = Depends(caller_from_body)) -> None: ...
