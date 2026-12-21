@@ -10,6 +10,17 @@
 
 ---
 
+## 2026-12-21
+
+### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true
+- **What:**
+  - `SKILL.md`, "`Request` Parameters on Depends Targets", gains one line: the binding that section describes fills a caller declared as a plain parameter of a route or a `Depends` target from the body or query, so the caller comes only from what verified the token. It points at the reference.
+  - `references/coding-patterns.md` gains "The caller's identity comes only from verified request state" under Auth Token Flow: the rule, a dependency that reads `request.state` and answers 401 when no verified caller is there, and a test that walks the dependency tree of every route and fails on a body parameter of the caller's type or a subclass of it and on a dependency that builds one, after it finds every shape planted in a throwaway app; its limits are stated. The file's Feature Route Decorators example now types the caller it takes, so the walk can see it.
+  - The same reference gains "A published default and an empty return must both be true": a default worked out at run time is published as optional with no fixed value and held by a test on `app.openapi()`, and a function returns a stand-in only when it is a true answer and raises when it could not find out.
+- **Why:** a FastAPI dependency that declares the caller as a plain parameter lets any client act as another user. On FastAPI 0.166.0, planted routes acted as the user that a request's body or query named, while a route that read `request.state` kept the verified caller and answered 401 with no token. The pack explained the same binding only as a startup failure. The walk found 5 of 5 planted shapes and none on the honest app, and each of 9 planted mutations turned a test red. The two other rules close smaller gaps: a schema that advertises a default the code does not use, and a job that reports success with an input silently missing.
+- **Files:** `plugins/python/skills/python-conventions/SKILL.md`, `plugins/python/skills/python-conventions/references/coding-patterns.md`, `docs/upstream-sync.toml`, the Python pack's two `plugin.json`s
+- **Affected workflows:** Python backend code written or reviewed with the Python pack (`python-conventions`, auto-loaded)
+
 ## 2026-12-19
 
 ### SKILL-ADDED: Prior Art, a new optional pack that analyses an outside repository, agent harness or article against the kit or project and plans what to take
