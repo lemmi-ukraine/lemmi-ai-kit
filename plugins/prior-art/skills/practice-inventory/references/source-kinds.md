@@ -161,7 +161,7 @@ section 1's "What it does not see" names.
 
 ```sh
 # acquire a harness
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/acquire_local.py" harness '<harness folder>' "<tmp>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" harness '<harness folder>' "<tmp>")
 ```
 
 The subshell moves into the skill's own folder and checks that it is there before uv starts, and the
@@ -172,8 +172,8 @@ goes in single quotes, each `'` in it written `'\''`, so the shell reads no part
 command. Where the host does not set `${CLAUDE_SKILL_DIR}` (this file is read by path, so its lines
 are never filled in), write the folder that holds this skill's `SKILL.md`: left empty, `cd "/"`
 finds no `SKILL.md` and the name check stops the line, even where the session's folder holds one
-of this skill's name. Where `uv` is absent, run the same line with `python3 -I -S -B` (3.11 or
-later; an older one stops it) in place of `uv run --no-project python -B -I -S`, keeping the
+of this skill's name. Where `uv` is absent, run the same line with `python3 -B -E -I -S` (3.11 or
+later; an older one stops it) in place of `uv tool run --python "~=3.11" python -B -E -I -S`, keeping the
 folder, the `env -i` part and the arguments. Its docstring is the full contract; in short, for
 each folder it:
 
@@ -280,7 +280,7 @@ the other, a refused harness, a link or a file where a folder goes below `<tmp>`
 lists folder that already holds files, no git listing beside it);
 nothing was acquired for the scope, so fix the cause and run it again into a fresh `<tmp>` (for
 the interpreter, install Python 3.11 or later; if the same stop prints again, put
-`<that Python's path> -I -S -B` in place of `uv run --no-project python -B -I -S`). A git
+`<that Python's path> -B -E -I -S` in place of `uv tool run --python "~=3.11" python -B -E -I -S`). A git
 listing that fails prints git's own error, and the program does not run. The census counts
 `listed.txt`, so nothing left out or skipped drops from it (`host-surfaces.md`, section 4). The
 never-copy list goes by name and by the shapes above: a credential of no known shape inside a
@@ -344,7 +344,7 @@ the host's session history, transcripts, caches, credential stores or installed 
 
 ```sh
 # acquire the project scope
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && git -C '<repository root>' -c core.fsmonitor= ls-files -z --cached --others --exclude-standard > "<tmp>/project-files.z" && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/acquire_local.py" project '<repository root>' "<tmp>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && git -C '<repository root>' -c core.fsmonitor= ls-files -z --cached --others --exclude-standard > "<tmp>/project-files.z" && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" project '<repository root>' "<tmp>")
 ```
 
 - **The user scope** (with `user` or `both`) is each path of `host-surfaces.md`'s user-level
@@ -354,7 +354,7 @@ the host's session history, transcripts, caches, credential stores or installed 
 
 ```sh
 # acquire the user scope
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/acquire_local.py" user '<home folder>' "<tmp>" --project '<repository root>')
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" user '<home folder>' "<tmp>" --project '<repository root>')
 ```
 
 - **The personal files** (with `user` or `both`) are the project's `CLAUDE.local.md` and
@@ -363,7 +363,7 @@ the host's session history, transcripts, caches, credential stores or installed 
 
 ```sh
 # acquire the personal files
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/acquire_local.py" personal '<repository root>' "<tmp>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" personal '<repository root>' "<tmp>")
 ```
 
   A scope whose `listed.txt` holds no agent-config file once the exclusions are applied stops the

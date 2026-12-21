@@ -123,19 +123,19 @@ absolute too. A relative path is `cannot measure` (exit 2), since it would name 
 skill's folder.
 
 ```text
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage inventory "<run>/areas/<letter>-<area>.md")
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md")
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>")
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/catalogue.md" --plan "<run>/plan.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>")
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/catalogue.md" --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage inventory "<run>/areas/<letter>-<area>.md")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/catalogue.md" --plan "<run>/plan.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/catalogue.md" --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>")
 ```
 
 The lines follow the run's phases: an area file at stage `inventory`, then `verdicts`, by its reader
 (phase 4), and with both roots after the claim check (phase 5); the merged catalogue with the plan
 and both roots (phase 6), with `--onboard` in onboarding.
 
-Where uv is absent, run the same line with `python3 -I -S -B` (Python 3.11 or later) in place of
-`uv run --no-project python -B -I -S`, keeping the folder, the `env -i` part and the arguments. Where
+Where uv is absent, run the same line with `python3 -B -E -I -S` (Python 3.11 or later) in place of
+`uv tool run --python "~=3.11" python -B -E -I -S`, keeping the folder, the `env -i` part and the arguments. Where
 the host does not set `${CLAUDE_SKILL_DIR}`, use this skill's installed folder; a sub-agent's brief
 names the folder. The script uses the Python 3.11 standard library only, starts no program and
 writes no file.
@@ -375,8 +375,8 @@ where the two differ plan-format.md is right and the script is the one to fix.
   never a traceback's exit 1;
 - the interpreter is older than 3.11 (`stopped: Python 3.11 or later is needed` on standard error,
   before anything is read): no edit of the file fixes it; install Python 3.11 or later, then run
-  the line again; if the same stop prints again, put `<that Python's path> -I -S -B` in place of
-  `uv run --no-project python -B -I -S`.
+  the line again; if the same stop prints again, put `<that Python's path> -B -E -I -S` in place of
+  `uv tool run --python "~=3.11" python -B -E -I -S`.
 
 ## What it does not check
 

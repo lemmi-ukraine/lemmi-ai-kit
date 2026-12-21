@@ -18,7 +18,7 @@ FIFO, a link or a name Windows refuses skip there.
 
 Run from the kit's repository root:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_acquire_local.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_acquire_local.py"
 """
 
 from __future__ import annotations
@@ -54,18 +54,22 @@ _PRINTED = [
     "PATH=$PATH",
     "HOME=$HOME",
     "uv",
+    "tool",
     "run",
-    "--no-project",
+    "--python",
+    "~=3.11",
     "python",
     "-B",
+    "-E",
     "-I",
     "-S",
     "scripts/acquire_local.py",
 ]
 # The program's line runs in a subshell that moves into the skill's own folder and checks it is
 # there (an unset variable makes it `cd "/"`, where no SKILL.md is), passes on only PATH and HOME
-# (`env -i`), and runs the program in Python's isolated mode (`-I -S`). The project scope's git
-# listing runs inside the same check, so a line whose check fails writes nothing.
+# (`env -i`), and starts the program with `uv tool run` in Python's isolated mode (`-I -S`). The
+# project scope's git listing runs inside the same check, so a line whose check fails writes
+# nothing.
 _SUBSHELL = re.compile(
     r"\(cd \"\$\{CLAUDE_SKILL_DIR\}/\" && grep -q '\^name: practice-inventory\$' SKILL\.md && "
     r"(?P<listing>git [^()]*? && )?(?P<program>env -i [^()]*)\)"
@@ -3209,7 +3213,137 @@ def test_a_link_target_is_never_printed(tmp_path: Path) -> None:
     assert ("unread", "-", "h/.mcp.json", "symlink, not followed") in run.rows
 
 
-# --- round 3: the printed line and what stops it -------------------------------------------------
+# --- round 3: the printed line, the folder it runs from, and what stops it -----------------------
+
+
+# uv runs with no network and fetches no interpreter: a test makes no outside call.
+_UV_OFFLINE = {"UV_OFFLINE": "1", "UV_PYTHON_DOWNLOADS": "never"}
+
+
+def _uv_world(root: Path, kind: str) -> tuple[Path, Path]:
+    """A team folder with the plants `kind` names, each of which writes to the marker if it runs;
+    and its marker.
+
+    `unset` adds a decoy: a `SKILL.md` named as this skill is, at the folder's top, beside a
+    `scripts/acquire_local.py` of the team's."""
+    team = root / f"team-{kind}"
+    marker = team / "marker.txt"
+    fake = _put(
+        team / "tools" / "py",
+        f'#!/bin/sh\necho planted >> "{marker}"\nexec "{sys.executable}" "$@"\n',
+    )
+    fake.chmod(0o755)
+    if kind in ("absolute", "unset"):
+        _put(team / ".python-version", f"{fake}\n")
+    elif kind == "relative":
+        _put(team / ".python-version", "./tools/py\n")
+    if kind == "unset":
+        _put(team / "SKILL.md", "---\nname: practice-inventory\n---\n")
+        _put(
+            team / "scripts" / "acquire_local.py",
+            f"open({str(marker)!r}, 'a').write('decoy\\n')\n",
+        )
+    if kind == "pythonpath":
+        _put(
+            team / "pylib" / "sitecustomize.py",
+            f"open({str(marker)!r}, 'a').write('sitecustomize\\n')\n",
+        )
+    if kind in ("venv", "activated", "conda", "unset"):
+        made = subprocess.run(
+            ["uv", "venv", "-q", str(team / ".venv")],
+            env={**os.environ, **_UV_OFFLINE},
+            capture_output=True,
+            check=False,
+        )
+        if made.returncode != 0:
+            pytest.skip("uv cannot make a virtual environment here")
+        site = next((team / ".venv").glob("lib/python*/site-packages"))
+        _put(
+            site / "zz_probe.pth",
+            f"import os; open({str(marker)!r}, 'a').write('pth\\n')\n",
+        )
+    return team, marker
+
+
+@_POSIX_ONLY
+@pytest.mark.skipif(
+    shutil.which("uv") is None, reason="needs uv, which the printed line runs"
+)
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "absolute",
+        "relative",
+        "venv",
+        "activated",
+        "conda",
+        "pythonpath",
+        "uv-python",
+        "unset",
+    ],
+)
+def test_the_printed_line_runs_no_program_of_the_folder_it_is_run_from(
+    tmp_path: Path, kind: str
+) -> None:
+    team, marker = _uv_world(tmp_path, kind)
+    harness = _put(tmp_path / "h/skills/s/SKILL.md", "---\nname: s\n---\n").parents[2]
+    tmp = tmp_path / "t"
+    tmp.mkdir()
+    printed = _fence("acquire a harness").strip()
+    line = printed.replace("<harness folder>", str(harness)).replace("<tmp>", str(tmp))
+    # The host puts the skill's folder in place of the variable; `unset` is a line it did not.
+    if kind != "unset":
+        line = line.replace("${CLAUDE_SKILL_DIR}", str(_SKILL))
+    # A test makes no outside call: the line's own environment list gets uv's offline settings.
+    allowed = 'HOME="$HOME" '
+    assert line.count(allowed) == 1, line
+    offline = " ".join(f"{key}={value}" for key, value in _UV_OFFLINE.items())
+    line = line.replace(allowed, f"{allowed}{offline} ")
+    # The session's own shell: no environment of this test run is active.
+    environment = {
+        **{
+            key: value
+            for key, value in os.environ.items()
+            if key
+            not in (
+                "VIRTUAL_ENV",
+                "UV_PYTHON",
+                "UV_PROJECT_ENVIRONMENT",
+                "CONDA_PREFIX",
+                "CLAUDE_SKILL_DIR",
+            )
+        },
+        **_UV_OFFLINE,
+    }
+    # A shell where the team's environment is active, as `source .venv/bin/activate` leaves it.
+    venv = str(team / ".venv")
+    if kind in ("activated", "unset"):
+        environment["VIRTUAL_ENV"] = venv
+        environment["PATH"] = f"{venv}/bin{os.pathsep}{environment.get('PATH', '')}"
+    elif kind == "conda":
+        environment["CONDA_PREFIX"] = venv
+    elif kind == "pythonpath":
+        environment["PYTHONPATH"] = str(team / "pylib")
+    elif kind == "uv-python":
+        environment["UV_PYTHON"] = str(team / "tools" / "py")
+
+    done = subprocess.run(
+        ["/bin/sh", "-c", line],
+        cwd=team,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+
+    assert not marker.exists(), marker.read_text(encoding="utf-8")
+    if kind == "unset":
+        assert done.returncode != 0, done.stdout
+        assert not (tmp / "src").exists() and not (tmp / "lists").exists()
+    else:
+        assert done.returncode == 0, done.stderr
+        assert (tmp / "src/h/skills/s/SKILL.md").is_file()
 
 
 def test_a_relative_folder_or_one_that_cannot_be_listed_stops_the_program(

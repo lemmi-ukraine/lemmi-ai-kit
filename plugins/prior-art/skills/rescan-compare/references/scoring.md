@@ -254,7 +254,7 @@ table: score mode's two agents are the matcher and the first judge.
 folder>` is the new run's absolute folder):
 
 ```bash
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: rescan-compare$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/score_rescan.py" \
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: rescan-compare$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/score_rescan.py" \
   --reference "<new run folder>/rescan/reference.md" --new "<new run folder>/rescan/new.md" \
   --mapping "<new run folder>/rescan/mapping.md" \
   --judgments "<new run folder>/rescan/judgments.md" --key "<new run folder>/rescan/key.md")
@@ -266,8 +266,8 @@ isolated mode (`-I -S`), with only the search path and the home folder passed on
 (`env -i PATH="$PATH" HOME="$HOME"`). This file read by path leaves `${CLAUDE_SKILL_DIR}` as written:
 put the skill's installed folder in its place; left empty, `cd "/"` lands where no `SKILL.md` is and
 the name check stops the line before uv runs, even in a folder that holds a `SKILL.md` of this
-name. Where uv is absent, run the same line with `python3 -I -S -B` (3.11 or later) in place of
-`uv run --no-project python -B -I -S`. A path given relative would name a file in the skill's
+name. Where uv is absent, run the same line with `python3 -B -E -I -S` (3.11 or later) in place of
+`uv tool run --python "~=3.11" python -B -E -I -S`. A path given relative would name a file in the skill's
 folder, so the scorer prints `cannot measure`, reads nothing and exits 2 (the exit-2 list below).
 
 - **Recall** over the items marked `yes`, then over those marked `yes` or `no`, each `m of n` with
@@ -404,8 +404,8 @@ control judged `valid` or `unsure`, or left unjudged; a judged item with no reas
 given and no new-only finding judged `valid` or `invalid`; an error the scorer did not foresee
 (`cannot measure: the scorer stopped on ...`, never a traceback); an interpreter older than 3.11
 (`stopped: Python 3.11 or later is needed`, nothing read or printed: install Python 3.11 or later,
-then run the line again; if the same stop prints again, put `<that Python's path> -I -S -B` in
-place of `uv run --no-project python -B -I -S`). The figures that can still be
+then run the line again; if the same stop prints again, put `<that Python's path> -B -E -I -S` in
+place of `uv tool run --python "~=3.11" python -B -E -I -S`). The figures that can still be
 computed are printed: an unreadable judgments or key file voids precision and the bound and leaves
 recall standing; an unreadable reference, new or mapping file leaves the problems not checked.
 

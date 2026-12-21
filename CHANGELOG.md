@@ -49,7 +49,9 @@ blocks.
 ### SECURITY: the skills' scripts no longer run a project's own Python
 - **What:** Every skill script command the packs print starts with
   `uv tool run --python "~=3.11" python -B -E "<script path>"` in place of `uv run --no-project python -B`, in Core and
-  Orchestration, and skill-creator's guidance names that form. Six skill test modules print their pytest run as
+  Orchestration, and in Prior Art, whose lines keep their check of the skill's folder, `env -i` and `-I -S` and whose
+  six test modules print the pytest run below as well, and skill-creator's guidance names that form. Six skill test
+  modules print their pytest run as
   `uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest` in place of `uv run python -B -m pytest`; `-P`
   keeps a `pytest.py` in the current folder from running in pytest's place. The flow check starts its C#, Go and TypeScript
   parser with uv's `--directory` set to the parser's own folder and without the `PYTHON*` variables, and the flow
@@ -76,7 +78,9 @@ blocks.
   `plugins/core/skills/session-retrospective/scripts/test_sweep_user_corrections.py`,
   `plugins/core/skills/test-case-review/scripts/test_check_case_review.py`,
   `plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py`,
-  `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`, `SECURITY.md`, `docs/faq.md`,
+  `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`, `plugins/prior-art/` (the pack's 15
+  files that printed `uv run --no-project python`, four test modules that printed `uv run python -B -m pytest`, and its
+  README), `SECURITY.md`, `docs/faq.md`,
   `docs/upstream-sync.toml`, `tests/script_form.py`, `tests/test_printed_commands.py`, `tests/test_interpreter_traps.py`,
   `tests/test_script_text_output.py`, `tests/test_flow_symbols.py`, `tests/test_fff.py`,
   `tests/test_branch_switch_backup.py`, `tests/test_buffer_table.py`, `tests/test_session_retrospective_text.py`, the two

@@ -191,12 +191,12 @@ depth's 0.6M.
   passed on. The scripts need Python 3.11 or later and use its standard library only.
 - **Run a headless session in the auto permission mode** (`claude -p --permission-mode auto`). In the don't-ask mode
   the guarded script lines were refused whatever the allowlist held, while the auto mode ran an earlier form of them
-  with no denial. The current form (`env -i`, `-I -S`) ran with no denial in the measured onboarding session, and
-  so did the environment check of a local folder, a loop over `PATH`, in its form before the last fixes; its current
-  form has run in the pack's tests and a plain shell only. That session, like the earlier runs in the auto mode, also
-  gave `--allowedTools` a list of Bash command patterns (`cd`, `env`, `grep`, `python3`, `uv`, `git` and others), so
-  a run in the auto mode with no such list has not been measured. A check the host refuses prints no `checked:`
-  line, and the run stops.
+  with no denial. The form before the lines started their script with `uv tool run` (`env -i`, `-I -S`) ran with no
+  denial in the measured onboarding session, and so did the environment check of a local folder, a loop over `PATH`,
+  in its form before the last fixes; the current form of each has run in the pack's tests and a plain shell only.
+  That session, like the earlier runs in the auto mode, also gave `--allowedTools` a list of Bash command patterns
+  (`cd`, `env`, `grep`, `python3`, `uv`, `git` and others), so a run in the auto mode with no such list has not been
+  measured. A check the host refuses prints no `checked:` line, and the run stops.
 - **One analysis per usage window.** Analyses started together in one usage window all stopped within 5 to 44
   minutes, twice, with millions of sub-agent tokens spent and nothing returned. Every run checks at its start for
   another run in the project and asks whether one is running on your account.

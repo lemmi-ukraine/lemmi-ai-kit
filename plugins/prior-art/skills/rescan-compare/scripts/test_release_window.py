@@ -9,7 +9,7 @@ Each shape has its control: the reading the section replaced, shown to give the 
 
 Run with:
 
-    uv run --no-project python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_release_window.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_release_window.py"
 """
 
 import os

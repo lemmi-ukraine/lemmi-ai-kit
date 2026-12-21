@@ -145,10 +145,21 @@
 - **Verify-at**: plugins/prior-art/skills/prior-art-review/references/run-protocol.md
 - **Scope**: durable
 
-### [2026-12-21] A guard script started by an older Python fails at import with exit 1, which reads as "problems found"
-- **Context**: external-lessons-plugin: the checker scripts of the pack, run from a skill folder as an adopter has it.
-- **Finding**: on an older interpreter (the macOS Command Line Tools' `python3` is 3.9.6), module-level syntax of 3.10 fails at import, outside `main`'s catch-all, and exits 1, which a guard's contract reads as "problems found". A version stop placed after `from __future__ import annotations` cannot stop 3.6, works only while every file still compiles on the old interpreter, and needs a `noqa: UP036` with its reason.
-- **Impact**: put the version stop at the top of every guard script; run a printed line from the installed plugin's folder, as an adopter does; and put a script loaded with `importlib` in `sys.modules` before `exec_module` when its dataclasses sit under `from __future__ import annotations`.
+### [2026-12-21] `uv run --no-project` is not an isolated interpreter, and `python -I` does not keep an active environment out
+- **Context**: external-lessons-plugin: the printed script lines of the pack's skills were reworked in five rounds (`env -u VIRTUAL_ENV`, `--isolated`, `--python <ver> --no-config`, `python -I`, `python -I -S` with the variables unset), each shown insufficient by the next round's readers.
+- **Finding**: uv takes the interpreter from `VIRTUAL_ENV` and `CONDA_PREFIX`, honours `UV_PYTHON`, a `.python-version` (a path there is run) and the folder's `.venv`, and runs each new interpreter once with `site`, so its `.pth` files load whatever flags the line carries. `python -I` drops environment variables and the per-user site folder but not an activated environment's `.pth` files (`-I -B -c` fired a planted one, `-I -S -B -c` did not), and `PYTHONPATH` reaches the interpreter before the standard library. `env -i PATH="$PATH"` is no allowlist either: with no uv-managed Python, uv takes the first `python3` on the path, which an activated environment puts first (25 of 25 lines fired).
+- **Impact**: read the principle, not one flag set, and plant an activated venv and a conda environment, unset each variable alone, give each plant a control with the option removed, and keep "no uv-managed Python" as its own probe world. The shipped form is whatever the Prior Art pack's SKILL.md prints at the branch tip.
+- **Category**: pitfall
+- **Entity**: LAK-S044, cc:Bash
+- **Home**: readme:plugins/prior-art/README.md
+- **Enforce-via**: test
+- **Verify-at**: plugins/prior-art/skills/practice-inventory/scripts/test_source_kinds_commands.py
+- **Scope**: durable
+
+### [2026-12-21] A printed `uv run --no-project python` line lets uv choose the interpreter, so an old `python3` fails a guard script at import with exit 1, which reads as "problems found"
+- **Context**: external-lessons-plugin: the checker scripts of the pack, run from a skill folder outside any repository.
+- **Finding**: where uv never installed a Python, uv takes the first `python3` on `PATH` (the macOS Command Line Tools one is 3.9.6), and module-level syntax of 3.10 then fails at import, outside `main`'s catch-all, and exits 1, which a guard's contract reads as "problems found". A version stop placed after `from __future__ import annotations` cannot stop 3.6, works only while every file still compiles on the old interpreter, and needs a `noqa: UP036` with its reason.
+- **Impact**: put the version stop at the top of every guard script, or ask uv for the version in the printed line; run a printed uv line from a copy of the skill outside any repository (inside the checkout uv finds the checkout's `.python-version` or venv); and put a script loaded with `importlib` in `sys.modules` before `exec_module` when its dataclasses sit under `from __future__ import annotations`.
 - **Category**: pitfall
 - **Entity**: LAK-S044
 - **Home**: skill:skill-creator
@@ -515,7 +526,7 @@
 
 ### [2026-12-21] Plan a gate run from its recorded wall time, run the right pytest mode, and clean what the run leaves
 - **Context**: external-lessons-plugin: the integrated-tree gate runs of the batch, on one Mac with parallel agents.
-- **Finding**: pytest printed "8517 passed in 728 s" while the process ran 44 m 46 s, and another full run printed 791.6 s (13.2 minutes) against 28.5 minutes of wall time; the cause is unknown (load from parallel agents, or work outside pytest's timed session). A marker-selected run (`-m whole_surface`) covers only tests carrying the marker; in a kit worktree only project mode ran the printed-command tests green (another mode failed nine); a hidden-character scan run after pytest in the same folder trips on `__pycache__`.
+- **Finding**: pytest printed "8517 passed in 728 s" while the process ran 44 m 46 s, and another full run printed 791.6 s (13.2 minutes) against 28.5 minutes of wall time; the cause is unknown (load from parallel agents, or work outside pytest's timed session). A marker-selected run (`-m whole_surface`) covers only tests carrying the marker; in a kit worktree `--no-project` imports another checkout's editable install and fails nine printed-command tests; a hidden-character scan run after pytest in the same folder trips on `__pycache__`.
 - **Impact**: give the person waiting an estimate from timestamps the gate script records, list the selection before writing "test X ran inside run Y", use project mode (`uv sync --dev`, `uv run pytest`) in a kit worktree, and clean the folder before a scan.
 - **Category**: performance
 - **Entity**: LAK-S028, cc:Bash
@@ -573,7 +584,7 @@
 ### [2026-12-21] Test a printed command like code: extract it from the shipped file and fire it at planted values from where an adopter runs it
 - **Context**: external-lessons-plugin: the fixes of the units that print commands, and the tests that were added for them.
 - **Finding**: with each fence given a first-line `# <name>` comment, a test took the fence as printed, filled only its placeholders and ran it against plants: 12 planted defects of the text each turned that test red, and two commands that no test ran regressed twice in one unit. A runner that puts each line in its own subshell creates shared temporary folders at the top level. A classifier of printed lines needs a class for documented variants and a plant one flag away from the form, or "0 mismatches" means the variants were hidden.
-- **Impact**: run the command from the shipped file after writing it, not from the probe that preceded it, from the installed plugin's folder, as an adopter runs it, in a planted layout (main checkout plus linked worktree, a record with trailing slashes and other projects), and use a scratch repository in `mktemp -d` to run every git and shell command a skill prints with no network.
+- **Impact**: run the command from the shipped file after writing it, not from the probe that preceded it, from a copy of the skill outside any repository with an empty `UV_PYTHON_INSTALL_DIR` (the kit's `.venv` hides missing pytest), in a planted layout (main checkout plus linked worktree, a record with trailing slashes and other projects), and use a scratch repository in `mktemp -d` to run every git and shell command a skill prints with no network.
 - **Category**: pattern
 - **Entity**: LAK-S020, cc:Bash
 - **Home**: skill:skill-creator
