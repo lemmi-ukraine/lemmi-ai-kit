@@ -66,6 +66,12 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   from, found as the multi-service checks find it (`workspace.find_team_map`); then each
   printed service's freshness, one line per service, and a sentence on what freshness cannot
   see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
+- `team-project` — a team member's checks of a team project: `status` compares the installed
+  kit's release with the team's, lists each service of the team map with its state and prints
+  `git clone -- <url> <folder>` for each missing one whose values pass the checks; `preflight`
+  lists the files a first commit would hold and refuses what must not be pushed. Read-only: it
+  contacts no remote and runs git only in the team project. Exit 0 ready, 1 something left or
+  refused, 2 could not measure. See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -126,6 +132,7 @@ from lemmi_ai_kit import (
     service_index,
     spec_check,
     spec_tables,
+    team_project,
     usage_check,
     usage_commands,
     usage_report,
@@ -665,6 +672,33 @@ def _build_parser() -> argparse.ArgumentParser:
             "the service whose row and freshness to print, named as its folder is; without "
             "it, the whole table and the freshness of each of its services"
         ),
+    )
+
+    team_project_p = sub.add_parser(
+        "team-project",
+        help="a team member's read-only checks of a team project: release, services, first commit",
+        description=(
+            "status compares the installed kit's release with the team's .ai/team-kit.toml, "
+            "then lists each service of the team map as present, present with another remote, "
+            "present but not a repository, missing, refused or with no clone URL, and prints "
+            "git clone -- <url> <folder> for each missing service whose values pass the checks. "
+            "preflight lists the files a first commit of the team project would hold and "
+            "refuses a file under a service folder or a local-only folder, a URL with user "
+            "information or a password, an absolute home path, and more than one branch. It "
+            "writes nothing, contacts no remote and runs git only in the team project. Exit 0 "
+            "ready, 1 something left or refused, 2 could not measure. Every path is absolute."
+        ),
+    )
+    team_project_p.add_argument(
+        "action",
+        choices=team_project.ACTIONS,
+        help="status: the release, the services and the clone plan; preflight: the first commit",
+    )
+    team_project_p.add_argument(
+        "--project",
+        required=True,
+        metavar="DIR",
+        help="the team project, absolute: the repository that holds the team map",
     )
 
     cite_check_p = sub.add_parser(
@@ -2867,6 +2901,14 @@ def _cmd_team_map(args: argparse.Namespace) -> int:
     return code
 
 
+def _cmd_team_project(args: argparse.Namespace) -> int:
+    """Print team-project's report; neither action writes."""
+    outcome = team_project.run(cast(str, args.action), Path(cast(str, args.project)))
+    for line in outcome.lines:
+        print(_printable(line))
+    return outcome.exit_code
+
+
 def _cmd_cite_check(args: argparse.Namespace) -> int:
     """Print cite-check's report. FILE and every folder a flag names are read against the
     project root when they are relative, as `lint handoffs FILE` reads its file."""
@@ -3002,6 +3044,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_service_index(args)
         if args.command == "team-map":
             return _cmd_team_map(args)
+        if args.command == "team-project":
+            return _cmd_team_project(args)
         if args.command == "cite-check":
             return _cmd_cite_check(args)
         if args.command == "board":
