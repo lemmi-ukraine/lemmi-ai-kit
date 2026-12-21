@@ -84,7 +84,7 @@ blocks.
   `docs/upstream-sync.toml`, `tests/script_form.py`, `tests/test_printed_commands.py`, `tests/test_interpreter_traps.py`,
   `tests/test_script_text_output.py`, `tests/test_flow_symbols.py`, `tests/test_fff.py`,
   `tests/test_branch_switch_backup.py`, `tests/test_buffer_table.py`, `tests/test_session_retrospective_text.py`, the two
-  `plugin.json` stamps of each of Core, Orchestration and Skill Authoring
+  `plugin.json` stamps of each of Core, Orchestration, Skill Authoring and Prior Art
 - **Affected workflows:** every skill that runs a bundled script; the flow checks for C#, Go and TypeScript; the
   retrospective's script counts
 - **Adopter action:** if you approve commands by hand and allowed `Bash(uv run *)`, add the block of the FAQ's "Can a skill
