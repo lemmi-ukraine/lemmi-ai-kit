@@ -84,8 +84,10 @@ it suggests for the kit itself is a proposal you may send. Start the session at
 the repository's root: a session started below it stops, since the run reads and
 guards that folder. This use has run end to end once, at the project scope, on
 a snapshot of one consumer project's own skills and instruction files with no
-settings file in it, so no team's hooks or settings have been read yet; its gate
-decision is pending (see the Prior Art README's
+settings file in it, so no team's hooks or settings have been read yet. That
+run named the kit with `--target` (an export of it) and loaded the packs with
+`--plugin-dir`, so the default target, the kit as installed, has not been read
+in a real run; its gate decision is pending (see the Prior Art README's
 [known limits](../plugins/prior-art/README.md#known-limits)).
 
 ### What the kit does not do

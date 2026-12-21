@@ -55,8 +55,9 @@ skill replaces, which to keep, which to merge, which conflict with a kit rule, a
 have yet. Anything it suggests for the kit itself is a proposal, never posted. Start the session at the repository's
 root: a session started below it stops, since the run reads and guards that folder. This use has run end to end
 once, at the project scope, on a snapshot of one consumer project's own skills and instruction files with no
-settings file in it, so no team's hooks or settings have been read yet; its gate decision is pending (see
-[known limits](#known-limits)).
+settings file in it, so no team's hooks or settings have been read yet. That run named the kit with `--target` (an
+export of it) and loaded the packs with `--plugin-dir`, so the default target, the kit as installed, has not been
+read in a real run; its gate decision is pending (see [known limits](#known-limits)).
 
 **Depth.** `--depth quick|standard|deep` sets how many sub-agents a run starts. Standard is the default; quick fits
 a text source or a source of at most 40 files; deep starts only after you agree to its token estimate.
@@ -192,8 +193,10 @@ depth's 0.6M.
   the guarded script lines were refused whatever the allowlist held, while the auto mode ran an earlier form of them
   with no denial. The current form (`env -i`, `-I -S`) ran with no denial in the measured onboarding session, and
   so did the environment check of a local folder, a loop over `PATH`, in its form before the last fixes; its current
-  form has run in the pack's tests and a plain shell only. A check the host refuses prints no `checked:` line, and
-  the run stops.
+  form has run in the pack's tests and a plain shell only. That session, like the earlier runs in the auto mode, also
+  gave `--allowedTools` a list of Bash command patterns (`cd`, `env`, `grep`, `python3`, `uv`, `git` and others), so
+  a run in the auto mode with no such list has not been measured. A check the host refuses prints no `checked:`
+  line, and the run stops.
 - **One analysis per usage window.** Analyses started together in one usage window all stopped within 5 to 44
   minutes, twice, with millions of sub-agent tokens spent and nothing returned. Every run checks at its start for
   another run in the project and asks whether one is running on your account.
@@ -206,8 +209,9 @@ depth's 0.6M.
 ## How well it works, measured
 
 Every figure below comes from runs on repositories. Onboarding, the use that reads a team's own skills, rules and
-hooks, has run end to end once (the last row of the table above), and no judge outside that run read its verdicts or
-its suggestions; its gate decision is pending, and no run has taken a local folder or an article.
+hooks, has run end to end once (the last row of the table above), on the kit given as `--target` rather than the kit
+as installed, and no judge outside that run read its verdicts or its suggestions; its gate decision is pending, and
+no run has taken a local folder or an article.
 
 **A blind rescan of an earlier analysis.** A source the kit had analysed by hand was analysed again by a run that
 never saw the earlier findings, at the same commits. Its suggestions were matched against the 14 earlier suggestions
@@ -251,9 +255,13 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
   one consumer project's own skills and instruction files, at the project scope, through all nine phases, exit 0,
   with every checker line at 0 problems. That is one run on one project, and it did not cover a team harness with
   hooks or settings: the snapshot had no settings file, so no hook, MCP server or plugin setting of the team was
-  read, and the personal scope (`user`) was not run. No judge outside the run read its verdicts, and its gate
-  decision is pending. The copy program that acquires a local folder or a team's configuration has run on that
-  snapshot, and otherwise only in its own tests and in planted test folders. On Windows it cannot open a file
+  read, and the personal scope (`user`) was not run. Nor did it read the default target: it named the kit with
+  `--target` (an export of it) and loaded the packs with `--plugin-dir`, so the steps that find the kit as installed
+  (its marketplace, the packs installed and enabled for the project, Core's folder) have not run for real, and as no
+  instruction file in the snapshot was seeded by kit-setup, neither has the filter that leaves out the template's
+  lines. No judge outside the run read its verdicts, and its gate decision is pending. The copy program that
+  acquires a local folder or a team's configuration has run on that snapshot in its `project` mode, and otherwise
+  only in its own tests and in planted test folders. On Windows it cannot open a file
   without following a link, so it checks the file's identity by path after opening it, which leaves a short window
   for a file swapped in between. The command lines the skills print are for a POSIX shell: on PowerShell only the
   `git` lines run as written.

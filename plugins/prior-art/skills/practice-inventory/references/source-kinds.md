@@ -278,7 +278,9 @@ Exit 2: stopped, with `stopped: <why>` on standard error (Python older than 3.11
 as a relative path, a source or temporary folder that is missing, cannot be listed or overlaps
 the other, a refused harness, a link or a file where a folder goes below `<tmp>`, a copy or
 lists folder that already holds files, no git listing beside it);
-nothing was acquired for the scope, so fix the cause and run it again into a fresh `<tmp>`. A git
+nothing was acquired for the scope, so fix the cause and run it again into a fresh `<tmp>` (for
+the interpreter, install Python 3.11 or later; if the same stop prints again, put
+`<that Python's path> -I -S -B` in place of `uv run --no-project python -B -I -S`). A git
 listing that fails prints git's own error, and the program does not run. The census counts
 `listed.txt`, so nothing left out or skipped drops from it (`host-surfaces.md`, section 4). The
 never-copy list goes by name and by the shapes above: a credential of no known shape inside a

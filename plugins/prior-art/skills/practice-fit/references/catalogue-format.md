@@ -375,7 +375,8 @@ where the two differ plan-format.md is right and the script is the one to fix.
   never a traceback's exit 1;
 - the interpreter is older than 3.11 (`stopped: Python 3.11 or later is needed` on standard error,
   before anything is read): no edit of the file fixes it; install Python 3.11 or later, then run
-  the line again.
+  the line again; if the same stop prints again, put `<that Python's path> -I -S -B` in place of
+  `uv run --no-project python -B -I -S`.
 
 ## What it does not check
 

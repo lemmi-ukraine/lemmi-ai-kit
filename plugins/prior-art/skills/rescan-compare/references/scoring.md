@@ -404,7 +404,8 @@ control judged `valid` or `unsure`, or left unjudged; a judged item with no reas
 given and no new-only finding judged `valid` or `invalid`; an error the scorer did not foresee
 (`cannot measure: the scorer stopped on ...`, never a traceback); an interpreter older than 3.11
 (`stopped: Python 3.11 or later is needed`, nothing read or printed: install Python 3.11 or later,
-then run the line again). The figures that can still be
+then run the line again; if the same stop prints again, put `<that Python's path> -I -S -B` in
+place of `uv run --no-project python -B -I -S`). The figures that can still be
 computed are printed: an unreadable judgments or key file voids precision and the bound and leaves
 recall standing; an unreadable reference, new or mapping file leaves the problems not checked.
 
