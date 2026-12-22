@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-22
+
+### [SKILL-MODIFIED] prior-art-review settles every coverage clause and catalogue row added after its claim check
+- **Category:** Quality
+- **Hypothesis:** By having the coordinator settle, at phase 6's exit and again after phase 7's fixes, each `covers:` clause and catalogue row that the printed late-work line lists, we expect far fewer of the clauses a plan ships with to be wrong than the 30 of 41 a later claim check found in two earlier runs, because those clauses now pass the claim checker's rules, where before no reader checked them.
+- **Signal:** In the next 2 `prior-art-review` runs whose coordinator loads a Prior Art build that carries this change and whose late-work line lists at least one clause, or by 2027-02-22, whichever comes first, take up to 10 of the clauses each run's `claims.md` section "Added after the claim check, settled by the coordinator" marks confirmed, and have a fresh claim checker, given a planted false claim it must refute, re-check them by `briefs.md` section 3. Confirm if at most 2 of the re-checked clauses in each run come back partly confirmed or refuted; refute if more than 2 do in either run. A re-check whose planted claim is not refuted is void; fewer than 2 such runs by the date is inconclusive.
+- **Risk:** The coordinator settles each item in its own context (27 clauses and one row on the larger measured run), and a coordinator short of budget may write `late-work check: not measured` instead: report how many runs did. The line sees only clauses that differ from the area files, so a clause the coordinator itself rewrote in an area file is outside both the step and this signal.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-22 — prior-art-review settles every coverage clause and catalogue row added after its claim check
+
 ## 2026-12-19
 
 ### [SKILL-ADDED] Prior Art, a new optional pack that analyses an outside repository, agent harness or article against the kit or project and plans what to take

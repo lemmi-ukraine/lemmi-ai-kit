@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-22
+
+### SKILL-MODIFIED: prior-art-review settles every coverage clause and catalogue row added after its claim check
+- **What:** `references/run-protocol.md` gains "Work added after the claim check": at phase 6's exit, before the `met` lessons, the coordinator runs one printed `awk` line over the run's area files and `catalogue.md`. It lists each catalogue row no area file holds and each `covers:` clause a catalogue row holds that the same row in the area files does not, then a `read:` line with its counts. The coordinator settles each item by the claim checker's rules, writes it and each run's `read:` line, led by `phase 6:` or `phase 7:`, under a heading of its own in `claims.md`, applies a verdict that is not confirmed to the row and to every plan cell that copies its clause, and runs the line again after phase 7's fixes. A line that could not read a file is never a pass: fix the path, or write `late-work check: not measured` in the plan's method and limits. In `SKILL.md` the phase 6 exit check asks for the `phase 6:` line or that plan line; the phase 7 exit check asks that each row or clause a fix added is settled, and for the `phase 7:` line or that plan line. The pack README's limit says who settles such a clause and that no planted claim tests that reading. A new test runs the printed line on planted run folders (two- and three-digit ids, a second clause after `; `, a clause borrowed from another row, a repeated row, a merge record) and on folders with a file missing.
+- **Why:** the plan's writer adds or changes `covers:` clauses on catalogue rows when a plan cell needs one, and a phase 7 fix can add a whole row; neither reached the claim check. In two earlier runs the writer added 14 and 26 clauses and a phase 7 fix one more with its row; a claim check run on those 41 afterwards, with a planted false claim, found 30 of them partly confirmed or refuted; in one of five runs a phase 7 fix added a row whose citations no check read.
+- **Files:** `plugins/prior-art/skills/prior-art-review/SKILL.md`, `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `plugins/prior-art/README.md`, `plugins/prior-art/skills/practice-fit/scripts/test_late_work_command.py` (new), `CHANGELOG.md`, `.ai/improvement-hypotheses.md`, the Prior Art pack's two `plugin.json` stamps
+- **Affected workflows:** `prior-art-review`, phases 6 and 7: the coordinator settles each listed item itself; no agent is added
+
 ## 2026-12-21
 
 ### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true

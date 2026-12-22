@@ -332,7 +332,7 @@ of the two additions under "Depth and agents". Save each run as
 or Question that needs the owner goes to the top of the owner page.
 
 Exit check: two record lines and two saved files; the checker exits 0 on the revised plan; each row or
-clause a fix added is settled and the section holds a `phase 7:` `read:` line, or the plan says
+clause a fix added is settled, and the section holds a `phase 7:` `read:` line or the plan says
 `late-work check: not measured` (run-protocol.md, "Work added after the claim check").
 
 ### Phase 8: owner decisions
