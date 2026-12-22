@@ -135,6 +135,11 @@ for where a pack goes and what this repo does and does not check, and
 Skills are managed by the plugin and update with it. Nothing is copied into your
 project by installing.
 
+**Before you install.** Core needs uv 0.5.26 or newer (it fetches Python 3.11 if
+none is installed), Git, and Claude Code or Codex. With an older uv, the hooks
+before and after tool calls and at session start exit 1; see the FAQ's
+[Every edit and shell call shows a hook error](faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry).
+
 ### Claude Code
 
 From a clone of the kit repository:
@@ -216,7 +221,9 @@ difference between an install and an error.
 
 An install from GitHub follows `main`, and one from a clone, as above, runs whatever the clone holds. On
 Claude Code you can install one numbered release instead. Pick a tag on the
-[releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) and put it in place of `<tag>`:
+[releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) and put it in place of `<tag>`.
+Pick 1.4.0 or later: tags up to 1.3.0 carry the interpreter issue in item 5 of
+[SECURITY.md's "If you install this kit"](../SECURITY.md#if-you-install-this-kit).
 
 ```sh
 claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit@<tag>
@@ -273,7 +280,8 @@ Be aware of what has and has not been proven:
   these have been proven" section says the repository is public and publishes its
   releases. On 2026-12-09, `git ls-remote --tags origin` listed the tags `1.0.0`,
   `1.1.0`, `1.2.0` and `v0.1.0-preview.1`, and `git log` dated their tagged
-  commits 2026-09-14, 2026-12-04, 2026-12-04 and 2026-07-03.
+  commits 2026-09-14, 2026-12-04, 2026-12-04 and 2026-07-03. For the tags
+  today, run `git ls-remote --tags origin` in a clone, or read the releases page.
 - **A pinned install on Claude Code — verified on 2026-12-16** with Claude Code 2.1.341 in clean
   configurations. All five packs, pinned to `1.3.0` from GitHub, matched the tag byte for byte. With a copy of
   the repository standing in for GitHub, the steps in [Stay on a numbered release](#stay-on-a-numbered-release)
@@ -932,6 +940,17 @@ reported that the existing pack was already installed. On Codex,
 `codex plugin add lemmi-ai-kit-core@lemmi` refreshes Core. Native plugin
 controls also manage each pack's enabled state.
 
+**Updating to 1.4.0.** Releases up to 1.3.0 let a project choose the Python
+that runs Core's hooks, its file-search server and the skills' scripts; item 5
+of [SECURITY.md's "If you install this kit"](../SECURITY.md#if-you-install-this-kit)
+says what changed and what can still run a project's program. When you update,
+check that `uv --version` prints 0.5.26 or newer. If you approved
+`Bash(uv run *)`, add the block from the FAQ's
+[Can a skill run commands on my machine?](faq.md#can-a-skill-run-commands-on-my-machine).
+On Codex, review Core's hooks again. On a pinned install, change the pin as
+[Stay on a numbered release](#stay-on-a-numbered-release) says. The changelog's
+[RELEASE 1.4.0 entry](../CHANGELOG.md#release-140) lists the rest.
+
 After an update that changed detection or templates, optionally re-run:
 
 ```
@@ -941,9 +960,8 @@ After an update that changed detection or templates, optionally re-run:
 which touches only marked blocks and asks before changing any block you have
 hand-edited.
 
-Because the marketplaces serve this repository directly, there is no separate
-release channel — the published state of `main` is the release.
-On Claude Code you can [install a numbered release](#stay-on-a-numbered-release) instead.
+The marketplaces serve `main` by default; each release is a tag on `main` whose
+number the packs carry. On Claude Code you can [install a numbered release](#stay-on-a-numbered-release) instead.
 
 If you installed Core before 0.2.0, read [Migrating to 0.2.0](migrating-to-0.2.0.md):
 Research, Orchestration and Skill Authoring moved out of Core, so install those

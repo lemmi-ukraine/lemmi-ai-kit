@@ -707,6 +707,25 @@ Core's installed version and lists its skills (name another pack to check that o
 covers [updating each pack](docs/faq.md#how-do-skills-get-updated) and
 [commands that stopped working after an upgrade from 0.1.x](docs/faq.md#my-lemmi-ai-kit-commands-stopped-working-what-happened).
 
+**Updating to 1.4.0.** Releases up to 1.3.0 let a project choose the Python that runs Core's
+hooks, its file-search server and the skills' scripts. Item 5 of
+[what to check before you install](SECURITY.md#if-you-install-this-kit) says what changed and what can
+still run a project's program. When you update:
+
+- check that `uv --version` prints 0.5.26 or newer;
+- if you approved `Bash(uv run *)`, add the block from the FAQ's
+  [Can a skill run commands on my machine?](docs/faq.md#can-a-skill-run-commands-on-my-machine), because the
+  skills now print their scripts in a form that rule does not cover;
+- on Codex, review Core's hooks again;
+- on a pinned install, change the pin as [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release) says;
+- read the changelog's [RELEASE 1.4.0 entry](CHANGELOG.md#release-140).
+
+Claude Code updates the kit by itself only once you turn auto-update on for the `lemmi` marketplace
+([how](docs/faq.md#how-do-skills-get-updated)). From this release each pack's version reads
+`1.4.0+codex.<stamp>`, so every pack shows an update, also one whose content did not change. With
+the drain nudge switched on, a session start can print `kit update waiting` and the commands that
+update Core.
+
 ### Claude Code
 
 Add the public GitHub marketplace, then install the packs you want:
