@@ -16,7 +16,7 @@ is synthetic and built from pieces, never a fragment of a real one.
 
 Pure stdlib, no network. Run with:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_memory_routing_join.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_memory_routing_join.py"
 """
 
 import hashlib

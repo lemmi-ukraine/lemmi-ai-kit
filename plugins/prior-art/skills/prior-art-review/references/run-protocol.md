@@ -7,8 +7,8 @@ same. Times come from `date -u +%FT%TZ`, never from a sense of elapsed time. In 
 `${CLAUDE_SKILL_DIR}` this skill's (prior-art-review's) installed folder, so
 `${CLAUDE_SKILL_DIR}/../<skill>/` is another skill's folder in this pack: this file is read by path,
 so write the folder out. Quote every path. A script runs from its own skill's folder, `(cd "<that
-folder>/" && grep -q '^name: <that skill>$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run
---no-project python -B -I -S "scripts/<script>.py" ...)`: it runs the script in Python's isolated mode
+folder>/" && grep -q '^name: <that skill>$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run
+--python "~=3.11" python -B -E -I -S "scripts/<script>.py" ...)`: it runs the script in Python's isolated mode
 with only the search path and the home folder passed on (practice-fit's catalogue-format.md, "Running
 the checker"), and a folder left unfilled stops the line before uv runs, at the `cd` or at the name
 check: every path given to it is absolute, `<run>` included. Apart from that form and
@@ -107,17 +107,17 @@ The catalogue checker belongs to practice-fit; its format and rules are in
 onboarding only), each from practice-fit's folder with every path absolute:
 
 ```text
-(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md")
-(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --source-root "<source>" --target-root "<target>" "<run>/areas/<letter>-<area>.md")
-(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")
-(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")
+(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md")
+(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --source-root "<source>" --target-root "<target>" "<run>/areas/<letter>-<area>.md")
+(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")
+(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")
 ```
 
 Exit 0 is clean; 1 lists problems, each with file, line, row id and the rule it breaks; 2 means it could
 not read what it was given, which is never a pass. Keep its `read:` line and its count lines (in
 onboarding also `local items:` and `kit skills indexed:`): the closing reply quotes them as printed.
-Where `uv` is absent, run the same line with `python3 -I -S -B` (Python 3.11 or later) in place of
-`uv run --no-project python -B -I -S`, keeping the folder, the `env -i` part and the arguments.
+Where `uv` is absent, run the same line with `python3 -B -E -I -S` (Python 3.11 or later) in place of
+`uv tool run --python "~=3.11" python -B -E -I -S`, keeping the folder, the `env -i` part and the arguments.
 
 ## CHECKPOINT.md
 
@@ -382,7 +382,7 @@ hidden-text scan (SKILL.md, phase 2, step 3), `<tmp>` and the source folder
 written out as absolute paths:
 
 ```text
-(cd "${CLAUDE_SKILL_DIR}/../practice-inventory/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/scan_hidden_text.py" --hits-file "<tmp>/scan-hits.txt" "<source folder>")
+(cd "${CLAUDE_SKILL_DIR}/../practice-inventory/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/scan_hidden_text.py" --hits-file "<tmp>/scan-hits.txt" "<source folder>")
 ```
 
 It prints at most 20 hits a file and rewrites `--hits-file "<tmp>/scan-hits.txt"` on every run with

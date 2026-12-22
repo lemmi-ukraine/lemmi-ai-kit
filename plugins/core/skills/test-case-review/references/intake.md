@@ -30,14 +30,14 @@ The requirement side of the intake is requirements-review's. Link it, never rest
   reviewed file, is under The requirement sources:
 
   ```text
-  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash "<file>"
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash "<file>"
   ```
 
   A re-check computes the piped form too, with the file's bytes passed unchanged: a redirect from the
   file, never a pipe from a command that re-encodes text, such as PowerShell's `Get-Content`:
 
   ```text
-  uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash - < "<file>"
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash - < "<file>"
   ```
 - **No copies** ([No copies](../../requirements-review/references/collection.md#no-copies)), for
   cases as for sources: a case body is read, hashed and quoted in short anchors, and never written
@@ -303,7 +303,7 @@ grammar is The Cases table in [report-format.md](report-format.md).
   cites, with the body on standard input:
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash -
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash -
 ```
 
 - **Read** says how much of the body was read:

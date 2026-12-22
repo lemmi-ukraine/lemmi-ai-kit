@@ -66,7 +66,7 @@ command is in no count, and neither is a session of another machine.
 Pure stdlib, Python 3.9+. No hardcoded paths.
 
 Usage:
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/memory_routing_join.py" --since <YYYY-MM-DD> --hook-build <stamp> [--intake-file <path>] [--intake-dir <path>] [--list <file>]
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/memory_routing_join.py" --since <YYYY-MM-DD> --hook-build <stamp> [--intake-file <path>] [--intake-dir <path>] [--list <file>]
 Exit codes: 0 measured (counts printed), 2 not checked, refused or misused.
 """
 

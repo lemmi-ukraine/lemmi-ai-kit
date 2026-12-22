@@ -102,11 +102,11 @@ The checker is practice-fit's script. Run it in this form, which moves into prac
 `<run>` is the run folder's absolute path: the checker refuses a relative path with exit 2 and reads nothing.
 
 ```sh
-(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>" "<run>/catalogue.md")
+(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>" "<run>/catalogue.md")
 ```
 
 In onboarding, add `--onboard --target-index "<run>/target-index.md"` before the catalogue's path. Where `uv` is
-absent, run the same line with `python3 -I -S -B` in place of `uv run --no-project python -B -I -S`: Python 3.11
+absent, run the same line with `python3 -B -E -I -S` in place of `uv tool run --python "~=3.11" python -B -E -I -S`: Python 3.11
 or later, the same folder, `env -i` part and arguments.
 
 `${CLAUDE_SKILL_DIR}` names this skill's folder, so `${CLAUDE_SKILL_DIR}/../practice-fit/` is practice-fit's

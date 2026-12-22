@@ -218,7 +218,7 @@ Do:
 6. A source card for each row whose action is adopt, adapt, measure, depend or recommend; the lessons
    the source learned in your area; the mechanisms you rejected; a self-challenge.
 7. Run the checker and fix every problem it lists until it exits 0:
-   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md")`
+   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md")`
 
 Return: the path and at most 10 lines: rows by action, the checker's last line, the results of any
 inherited claims above, any source text addressed to an agent.
@@ -310,7 +310,7 @@ Do:
 2. Merge the area rows by id. Where two areas hold one mechanism, keep one row and record the merge or
    the drop with its reason in a merge record.
 3. Write the header pins and run the checker until it exits 0:
-   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
+   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
 [release window] Add the header field Source window <value>.
 [release window] 4. Write delta.md in its release-window form now, before any suggestion block, every count derived by command, each row `new` or `changed` by the rule of delta.md section 6 (the mechanism read at the old pin, its Why opening with that reading): each block names the releases whose Rows cell in delta.md holds one of its row ids, as plan-format.md says.
 [delta, old run] 4. Write delta.md in the format of delta.md section 6 now, before any suggestion block, every count derived by command: a `changed` row for each row of selected.md that a reader re-judged, its old kit status and action from the old catalogue beside the new ones; a `removed` row for each lesson that reads `removed` and an old id; a `new` row for each new id. Old rows is the old catalogue's row count and Kept the old rows selected.md left out; Re-judged, Removed rows and Kept add up to Old rows. The catalogue holds only the re-judged and the new rows (delta.md section 5).
@@ -325,8 +325,8 @@ Do:
    one, or its action changes with the reason written in its row; a `plan citation` problem, a path
    shortened after its first mention most often, is written whole from its tree's root, every time,
    as the problem's message names it:
-   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
-[onboarding] Run it with the onboarding options instead, until it exits 0: `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
+   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
+[onboarding] Run it with the onboarding options instead, until it exits 0: `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
 
 Return: the paths of your output files and the checker's count lines as it printed them, at most 10
 lines in all.

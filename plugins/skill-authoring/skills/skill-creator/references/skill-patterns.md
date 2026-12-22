@@ -394,17 +394,20 @@ Key techniques:
   `sys.dont_write_bytecode = True` before its sibling import, keeps bytecode out (with neither, a run
   wrote the sibling's `.pyc` into `__pycache__` beside the script); and `-m` no longer finds a module in the
   current folder (exit 1). This kit's printed script form leaves `-I` out for the sibling-import
-  cost, and a kit script keeps to that form. Outside the kit, add it to a skill whose scripts inherit
-  an environment you do not trust, with the folder insert and `-B`.
+  cost and takes `-E`, which ignores the `PYTHON*` variables and keeps the script's own folder on
+  the path; a kit script keeps to that form. Outside the kit, add `-I` to a skill whose scripts
+  inherit an environment you do not trust, with the folder insert and `-B`.
 - **`-I` does not reach a launcher such as uv, which reads the working folder first.** Measured
   2026-12-02 (uv 0.10.12, Windows), from a folder: `uv run --no-project` ran a `.venv` there or in a
   parent folder when no environment was active, followed a `.python-version` there or in a parent
   naming an interpreter in the folder even with one active, and applied settings from a `uv.toml` or
   a `[tool.uv]` table there or in a parent. `--no-config` stopped the pin and the settings, not the
-  `.venv`; `--python <full path>` ran that interpreter. Outside the kit, from a folder you do not
-  trust or one inside it, name the interpreter by its full path and add `--no-config` under uv, which
-  also drops the person's own user-level uv settings, such as an index or a mirror. A kit script keeps
-  the printed script form (the bullet above), which the kit's printed-commands test holds to.
+  `.venv`. `uv tool run` reads none of the four: measured 2026-12-17 (uv 0.5.26 to 0.13.13, macOS),
+  each planted in front of an empty uv cache, `uv tool run --python "~=3.11" python` ran a Python
+  of uv's own or of the system and kept the person's user-level uv settings, such as an index or a
+  mirror. So a kit script keeps the printed script form, `uv tool run --python "~=3.11" python -B -E "<script path>"`,
+  which the kit's printed-commands test holds to, and the same form serves outside the kit, from a
+  folder you do not trust or one inside it. It needs uv 0.5.26 or newer.
 - **Design the script so a secret never passes through its arguments or its output.** It reads the
   secret from where the person entered it, a credential store or a prompt that does not echo (the
   credential rule in the AGENTS.md template), or from the integration's own stored login, and prints

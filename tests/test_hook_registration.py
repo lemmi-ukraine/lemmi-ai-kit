@@ -75,6 +75,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple, cast
 
 import pytest
+from script_form import HOOK_FLAGS, HOOK_FORM
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _HOOKS_DIR = _REPO_ROOT / "plugins" / "core" / "hooks"
@@ -814,16 +815,17 @@ def test_every_entry_uses_one_fail_open_launcher_and_the_exit_code_tail() -> Non
         "no check-then-run launcher"
     )
     assert "||" not in shape, "`||` is not valid in Windows PowerShell 5.1"
-    assert "python -B -P -c" in shape, (
+    assert f" {HOOK_FLAGS} " in shape, (
         "-P keeps the working directory off the import path: the behaviour is pinned by "
         "test_a_project_file_named_like_a_standard_module_is_not_run_by_the_hook"
     )
-    # Both flags before `python` are load-bearing. `--no-project` keeps uv from reading or building
-    # the consumer project's own environment, which is not the hook's to touch. `--python ">=3.11"`
-    # is the floor that makes `-P` exist: an older interpreter rejects the flag and every call
-    # would then run a launcher that failed to start.
-    assert shape.startswith('uv run --no-project --python ">=3.11" python -B -P -c '), (
-        "the launcher must run outside the consumer's project, on Python 3.11 or newer"
+    # The form is read from tests/script_form.py, which says why each word is there. `uv tool run`
+    # reads none of the project's uv settings, so the folder a session is in cannot choose the
+    # Python (tests/test_interpreter_traps.py starts the hooks in front of each such file), and
+    # `--python "~=3.11"` is the floor that makes `-P` exist: an older interpreter rejects the flag
+    # and every call would then run a launcher that failed to start.
+    assert shape.startswith(f"{HOOK_FORM} "), (
+        "the launcher must start with the form of tests/script_form.py, on Python 3.11 or newer"
     )
 
 

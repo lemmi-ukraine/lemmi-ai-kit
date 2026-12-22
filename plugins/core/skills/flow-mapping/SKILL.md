@@ -30,7 +30,7 @@ silently dropping fields or weakening a validator.
 Resolve `scripts/`, `references/` and `assets/` from this installed skill directory.
 On Claude use `${CLAUDE_SKILL_DIR}`; on Codex substitute the actual directory
 supplied by the host. All project paths belong to the consuming project, never
-the plugin cache. Quote paths. Use `uv run --no-project python -B` for these
+the plugin cache. Quote paths. Use `uv tool run --python "~=3.11" python -B -E` for these
 stdlib tools. Take task arguments from the request on hosts without `$ARGUMENTS`.
 
 Set `FLOW_SKILL` below to that resolved skill directory and `PROJECT` to the
@@ -40,11 +40,11 @@ the Python, C#, Go or TypeScript source the document cites (for example `src`,
 assignment syntax in PowerShell.
 
 ```sh
-uv run --no-project python -B "$FLOW_SKILL/scripts/validate_flow_map.py" --project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md
-uv run --no-project python -B "$FLOW_SKILL/scripts/validate_register.py" --project-root "$PROJECT" --code-root "$CODE" tasks/BUG-register-flow-<slug>.md
-uv run --no-project python -B "$FLOW_SKILL/scripts/generate_flow_projections.py" --project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md --section all
-uv run --no-project python -B "$FLOW_SKILL/scripts/generate_flow_projections.py" --project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md --certify
-uv run --no-project python -B "$FLOW_SKILL/scripts/find_absent_cross_flow_seams.py" --project-root "$PROJECT" --list-residue --registers tasks
+uv tool run --python "~=3.11" python -B -E "$FLOW_SKILL/scripts/validate_flow_map.py" --project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md
+uv tool run --python "~=3.11" python -B -E "$FLOW_SKILL/scripts/validate_register.py" --project-root "$PROJECT" --code-root "$CODE" tasks/BUG-register-flow-<slug>.md
+uv tool run --python "~=3.11" python -B -E "$FLOW_SKILL/scripts/generate_flow_projections.py" --project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md --section all
+uv tool run --python "~=3.11" python -B -E "$FLOW_SKILL/scripts/generate_flow_projections.py" --project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md --certify
+uv tool run --python "~=3.11" python -B -E "$FLOW_SKILL/scripts/find_absent_cross_flow_seams.py" --project-root "$PROJECT" --list-residue --registers tasks
 ```
 
 The default project root is the current directory; pass it explicitly when running
@@ -235,7 +235,7 @@ non-obvious intent comments. Remove narration only with a source-backed reason.
 Run the token check from the project root (paths are root-relative):
 
 ```sh
-uv run --no-project python -B "$FLOW_SKILL/scripts/verify_no_code_change.py" HEAD src/example.py
+uv tool run --python "~=3.11" python -B -E "$FLOW_SKILL/scripts/verify_no_code_change.py" HEAD src/example.py
 ```
 
 Missing-at-ref, parse errors and executable-token differences fail the check, and a
@@ -254,8 +254,8 @@ Run these self-checks from any directory; they create disposable fixture project
 and never require the original repository:
 
 ```sh
-uv run --no-project python -B "$FLOW_SKILL/scripts/validate_flow_map.py" --probe-stamps
-uv run --no-project python -B "$FLOW_SKILL/scripts/validate_register.py" --probe-stamps
+uv tool run --python "~=3.11" python -B -E "$FLOW_SKILL/scripts/validate_flow_map.py" --probe-stamps
+uv tool run --python "~=3.11" python -B -E "$FLOW_SKILL/scripts/validate_register.py" --probe-stamps
 ```
 
 Then validate the real document, register and projections. Flow validation succeeds

@@ -150,7 +150,7 @@ fresh read of its case or source, and tag it. Then run, from the project root wi
 relative to it:
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode structure "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode structure "<report>"
 ```
 
 Fix every problem it lists until it exits 0. Exit 2 means it could not measure: resolve a condition

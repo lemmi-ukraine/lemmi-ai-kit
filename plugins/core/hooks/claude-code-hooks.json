@@ -5,7 +5,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_readme_reads.py\"; exit 0",
+            "command": "uv tool run --python \"~=3.11\" python -B -E -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/remind_readme_reads.py\"; exit 0",
             "timeout": 10
           }
         ]
@@ -17,7 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "uv run --no-project --python \">=3.11\" python -B -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/reorient_after_compact.py\"; exit 0",
+            "command": "uv tool run --python \"~=3.11\" python -B -E -P -c \"import os,runpy,sys;p=sys.argv[1];sys.argv=[p];os.path.isfile(p) and (runpy.run_path(p,run_name='__main__'),sys.exit());sys.excepthook=lambda *_:os._exit(0);import hashlib,json;s=json.load(sys.stdin.buffer)['session_id'];os.mkdir(os.path.join('/',os.environ.get('TMPDIR') or os.environ.get('TEMP') or '/tmp','lemmi-ai-kit-missing-hook-'+hashlib.sha256((s+p).encode()).hexdigest()));print(json.dumps({'systemMessage':'lemmi-ai-kit-core: this hook does nothing, because its script is missing. Start a new session; if this message comes back, update or reinstall the plugin. Missing: '+p}),flush=True)\" \"${CLAUDE_PLUGIN_ROOT}/hooks/reorient_after_compact.py\"; exit 0",
             "timeout": 10
           }
         ]

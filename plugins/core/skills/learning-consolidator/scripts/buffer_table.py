@@ -8,8 +8,8 @@ of a hundred rows.
 
 Usage:
 
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>"
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>" \\
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>"
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>" \\
         --today <YYYY-MM-DD> --decisions <decisions file>
 
 The command names the project root and never a store file, so a session may run it under the rule

@@ -14,7 +14,7 @@ the folder free of literal characters a reader does not see.
 
 Run from the kit's repository root:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_scan_hidden_text.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_scan_hidden_text.py"
 """
 
 from __future__ import annotations

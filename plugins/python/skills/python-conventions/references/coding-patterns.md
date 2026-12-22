@@ -2,7 +2,7 @@
 
 Detailed implementation patterns for error handling, HTTP clients, dependency injection,
 authentication, and feature decorators. Read this file when implementing services that
-involve cross-feature communication, external API calls, or route boilerplate reduction.
+involve cross-feature communication, external API calls, route boilerplate reduction, or a published default or an empty return.
 
 ## Error Handling Architecture
 
@@ -45,11 +45,11 @@ Each feature should have a decorator in `api/decorators.py` that eliminates boil
 @handle_your_feature_request(requires_auth_token=True, log_context_keys=['resource_id'])
 async def get_resource(
     resource_id: UUID,
-    current_user: dict = Depends(get_current_user_flexible),
+    current_user: Caller = Depends(get_current_user_flexible),  # typed: see Auth Token Flow
     service: ResourceService = Depends(get_resource_service),
     auth_token: str = None,  # Injected by decorator
 ):
-    return await service.get_resource(resource_id, current_user['id'], auth_token)
+    return await service.get_resource(resource_id, current_user.user_id, auth_token)
 ```
 
 **Reference implementation:** `backend/app/features/<feature>/api/decorators.py` in any
@@ -117,6 +117,127 @@ async def get_order_task_service(
 4. Internal endpoint validates JWT and user ownership
 
 **Rules:** Never optional, fail fast, no token storage, secure logging (`[REDACTED]`).
+
+### The caller's identity comes only from verified request state
+
+The caller a handler acts for (its user id, tenant or roles) comes only from what verified the
+token: the value the auth middleware stores on `request.state` after its check (`Caller` below),
+read by a dependency that takes the bare `Request`, or a dependency that checks the token itself.
+A WebSocket route has neither a `Request` nor the HTTP middleware: its dependency takes the
+`WebSocket` and checks the token. Never let FastAPI fill the caller from the request. A parameter
+of a route or of a `Depends` target that has no special meaning to FastAPI is read from the
+request itself (a model from the JSON body, a scalar from the query string: the binding SKILL.md's
+`Request` section describes), so a client that sends `{"user_id": "<another user>"}` acts as that
+user. The honest route parameter is `caller: Caller = Depends(get_caller)`; `Depends()` with no
+argument on the caller's own model builds it from query parameters, the same hole.
+
+```python
+# GOOD: the one source of the caller
+async def get_caller(request: Request) -> Caller:
+    # the auth middleware sets request.state.caller only after it verified the token
+    caller = getattr(request.state, "caller", None)
+    if not isinstance(caller, Caller):
+        raise UnauthorizedError("no verified caller")
+    return caller
+
+# BAD: FastAPI binds `caller` from the request body
+async def get_caller(caller: Caller) -> Caller:
+    return caller
+```
+
+A structural test holds the rule for every route; it sends no request, so it needs no server or
+container (the pack's testing conventions call it a pure contract test: the project's `AGENTS.md`
+must allow those, and it still declares the narrowest profile). It walks the dependency tree of
+each route of the app, those of included routers too, and fails on a body parameter of the
+caller's type or a subclass of it and on a dependency that builds one. It trusts the empty answer
+on the real app only because it first finds every shape planted in a throwaway app:
+
+```python
+from typing import get_args
+
+import fastapi.routing
+from fastapi import APIRouter, Depends, FastAPI, WebSocket
+from fastapi.dependencies.models import Dependant
+
+from app.auth.caller import Caller
+from app.main import app
+
+
+def callers_from_request(application: FastAPI) -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+
+    def is_caller(hint: object) -> bool:  # Caller or a subclass of it, also inside `X | None`
+        # __mro__, not issubclass(): on Python 3.9 that raises on a `list[X]` annotation
+        return any(Caller in getattr(t, "__mro__", ()) for t in (hint, *get_args(hint)))
+
+    def walk(path: str, dependant: Dependant) -> None:
+        if is_caller(dependant.call):  # Depends() on the model builds it from query parameters
+            found.append((path, "Depends()"))
+        for field in dependant.body_params:
+            if is_caller(field.field_info.annotation):
+                found.append((path, field.name))
+        for child in dependant.dependencies:
+            walk(path, child)
+
+    # Recent FastAPI releases keep an included router nested; iter_route_contexts flattens it.
+    flatten = getattr(fastapi.routing, "iter_route_contexts", iter)
+    for route in flatten(application.routes):
+        dependant = getattr(route, "dependant", None)
+        if isinstance(dependant, Dependant):
+            walk(getattr(route, "path", ""), dependant)
+    return found
+
+
+def test_the_walk_finds_every_planted_shape() -> None:
+    planted = FastAPI()
+
+    class AdminCaller(Caller): ...  # a subclass of the caller's model is the same hole
+
+    async def caller_from_body(caller: Caller) -> Caller:
+        return caller
+
+    @planted.post("/route-param")
+    async def route_param(caller: AdminCaller | None = None) -> None: ...
+
+    @planted.post("/dependency-param")
+    async def dependency_param(caller: Caller = Depends(caller_from_body)) -> None: ...
+
+    @planted.get("/built-from-query")
+    async def built_from_query(caller: Caller = Depends()) -> None: ...
+
+    @planted.websocket("/socket")
+    async def socket(websocket: WebSocket, caller: Caller = Depends()) -> None: ...
+
+    router = APIRouter(dependencies=[Depends(caller_from_body)])
+
+    @router.post("/included")
+    async def included() -> None: ...
+
+    planted.include_router(router, prefix="/router")
+
+    assert sorted(callers_from_request(planted)) == [
+        ("/built-from-query", "Depends()"),
+        ("/dependency-param", "caller"),
+        ("/route-param", "caller"),
+        ("/router/included", "caller"),
+        ("/socket", "Depends()"),
+    ]
+
+
+def test_no_route_takes_the_caller_from_the_request() -> None:
+    assert callers_from_request(app) == []
+```
+
+Limits: the walk reads FastAPI's dependency model (`fastapi.dependencies.models.Dependant`) and,
+on releases that keep an included router nested, `fastapi.routing.iter_route_contexts`; the
+`fastapi` package exports neither, so the planted shapes, an included router among them, are what
+tell you that an upgrade moved them. It reads body parameters and `Depends()` only: a caller model
+declared with `Query()`, `Header()` or `Cookie()` needs its list (`query_params`, `header_params`,
+`cookie_params`) in the walk and a plant of its own. It does not look inside a body model: a
+request model with a field for the caller is the same hole and a reviewer's catch. A caller passed
+as a plain id or an untyped dict (`user_id: str`, `user: dict`) has no type to find, so a project
+that passes one adds the parameter's names to the walk and plants that shape too. The walk does
+not enter an app attached with `app.mount`: walk that app as well.
 
 ## Hot Paths: GIL-bound work and bulk rewrites
 
@@ -374,6 +495,23 @@ two you did — the caller cannot tell from the signature.
 `RuntimeError` never aborts a transaction, so it exercises the `except` branch while being
 structurally incapable of reaching the failure state that matters. Assert the caller's *next* query
 succeeds, not merely that `applied is False`.
+
+## A published default and an empty return must both be true
+
+- **A default the code works out at run time is published as optional, with no fixed value.** A
+  field declared `page_size: int = 50`, whose real value the service then takes from the caller's
+  plan, tells every client through the generated OpenAPI schema that it gets 50. Declare it
+  `page_size: int | None = Field(None, description="Defaults to the plan's page size.")`, resolve
+  it in one place, and hold it with a test that reads the field in `app.openapi()` and asserts that
+  its published `default` is absent or null, so an edit that puts a number back fails.
+- **Return a stand-in (`None`, an empty list, a default) only when it is a true answer.** "There is
+  none" is true of a record that does not exist. When the function could not find out (the store
+  failed, an input it needs was missing, a call timed out), `except StoreError: return []` lets a
+  job that called it report success with a part silently missing: raise instead, or raise the
+  feature's own error for the route to map. Two cases above stay as they are: a side effect the
+  design makes non-blocking (the Data Modifier Pattern) returns nothing the caller reads, so it is
+  logged and swallowed, and an optional read that fails (the section above) reports that it did
+  not apply (`applied=False`), which is true.
 
 ## Two standard-library traps
 

@@ -78,7 +78,7 @@ and each with that commit's own patch, tree and paths file, which the READY line
 commands give:
 
 ```bash
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/landing_gate.py" check --repo <tree> --parent <parent id> \
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/landing_gate.py" check --repo <tree> --parent <parent id> \
   --patch <patch file> --tree <tree id> --allow '<status line>' --paths <paths file>
 ```
 

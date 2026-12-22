@@ -44,6 +44,45 @@ blocks.
 - **Affected workflows:** `prior-art-review` (phase 3's role table, phase 4's verdicts) and `practice-fit` run alone; a run gains at most one `adapt` row per role of this kind that its target leaves undocumented
 - **Adopter action:** none
 
+### RELEASE: `1.4.0`
+- **What:** the release tag `1.4.0` on the merge commit of the pull request that moves this entry here, the first release whose number is also the
+  kit's version: the packs, the package and the tag all say `1.4.0`. It holds the changes since the tag `1.3.0`:
+  `git log 1.3.0..1.4.0` lists their commits and `git diff 1.3.0 1.4.0 -- CHANGELOG.md` the entries they added. An
+  entry's place in this file does not tell, because some entries dated 2026-12-14 landed after that tag and one above
+  `RELEASE: 1.3.0` shipped in it. The release owner tags that commit the same day, once CI's push run on it has passed
+  at its first attempt and no tag `1.4.0` exists yet ([the release standard](docs/working-on-the-kit.md#release-standard));
+  if the merge lands on a later day, this entry moves under that day first.
+- **Why:** an adopter installs a release, and the installed packs said `0.2.0`, a number no release on GitHub carries.
+- **Files:** none beyond this entry; the release notes link this file and the commits since `1.3.0`.
+- **Affected workflows:** all, on the next plugin update.
+- **Adopter action:** none; to move a pinned install to it, follow [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release), whose first step erases each pack's saved options and data
+
+### INFRA-MODIFIED: The README and the docs describe release 1.4.0, and Orchestration requires Core 1.4.0 or newer
+- **What:** the README and the docs describe release 1.4.0; this lands after the tag `1.4.0`, so an install pinned to that tag keeps the earlier text. The adoption guide's Install section names uv 0.5.26 or newer and what an older uv does to the hooks; README.md and the guide's section 7 carry an updating-to-1.4.0 note (check uv, add the FAQ's permission block if `Bash(uv run *)` was approved, review Core's hooks on Codex, change a pin), and the pin section asks for 1.4.0 or later. `SECURITY.md` says what an older uv does, names 1.4.0 as the first release with the interpreter fix, adds Bruno's npm download and, as item 6 and an in-scope bullet, the Prior Art pack's allowlist copy and hidden-character scan. Orchestration's Claude manifest now requires Core `>=1.4.0`, the first release with the `board` command its references print, and every doc and kit-setup table that states its minimum says so; its README prints the `board` line. CONTRIBUTING.md names the uv floor, the Adopter action and `RELEASE` entry rules and the script form, and the PR template gains two checkboxes. Smaller fixes: the flow re-read command lists prior-art-review, authoring-a-pack.md gains a `pyproject.toml` row and a heading with no count, the team-sharing guide says how to read a pinned release's commit, the FAQ says the support CLI's lines still ask and names the two registers as the project's, the README's setup table names them and the checklist template, the pack READMEs name the uv floor, the migration notes point at today's six packs, `CLAUDE.md` lists flow-mapping and `AGENTS.md` names the push gate.
+- **Why:** a read of the README, `SECURITY.md`, `CONTRIBUTING.md`, the instruction files, the PR template, the docs and the pack READMEs at the release candidate found 34 statements stale or missing for 1.4.0, one of them high: the Install section never named the uv floor, and with an older uv the hooks before and after tool calls and at session start exit 1. Orchestration declared Core `>=0.2.0` while its references print a command Core has only from 1.4.0.
+- **Files:** `README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CLAUDE.md`, `AGENTS.md`, `.github/PULL_REQUEST_TEMPLATE.md`, `docs/` (adoption-guide.md, faq.md, working-on-the-kit.md, authoring-a-pack.md, sharing-usage-with-a-team.md, syncing-from-upstream.md, migrating-to-0.2.0.md, migrating-from-0.1.0.md), the READMEs of the core, orchestration, prior-art and skill-authoring packs and of `plugins/_template/`, `plugins/core/skills/kit-setup/` (SKILL.md, references/packs-and-hosts.md), `plugins/orchestration/.claude-plugin/plugin.json` (the Core range), and the stamps of Core, Orchestration, Prior Art and Skill Authoring
+- **Affected workflows:** `kit-setup` (Orchestration's recommendation row); Orchestration on Claude Code, which now needs Core 1.4.0 or newer to load
+- **Adopter action:** update Core to 1.4.0 or newer before or with Orchestration on Claude Code, or Orchestration fails to load; for the rest, the README's "Updating to 1.4.0" note
+
+## 2026-12-21
+
+### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true
+- **What:**
+  - `SKILL.md`, "`Request` Parameters on Depends Targets", gains one line: the binding that section describes fills a caller declared as a plain parameter of a route or a `Depends` target from the body or query, so the caller comes only from what verified the token. It points at the reference.
+  - `references/coding-patterns.md` gains "The caller's identity comes only from verified request state" under Auth Token Flow: the rule, a dependency that reads `request.state` and answers 401 when no verified caller is there, and a test that walks the dependency tree of every route and fails on a body parameter of the caller's type or a subclass of it and on a dependency that builds one, after it finds every shape planted in a throwaway app; its limits are stated. The file's Feature Route Decorators example now types the caller it takes, so the walk can see it.
+  - The same reference gains "A published default and an empty return must both be true": a default worked out at run time is published as optional with no fixed value and held by a test on `app.openapi()`, and a function returns a stand-in only when it is a true answer and raises when it could not find out.
+- **Why:** a FastAPI dependency that declares the caller as a plain parameter lets any client act as another user. On FastAPI 0.166.0, planted routes acted as the user that a request's body or query named, while a route that read `request.state` kept the verified caller and answered 401 with no token. The pack explained the same binding only as a startup failure. The walk found 5 of 5 planted shapes and none on the honest app, and each of 9 planted mutations turned a test red. The two other rules close smaller gaps: a schema that advertises a default the code does not use, and a job that reports success with an input silently missing.
+- **Files:** `plugins/python/skills/python-conventions/SKILL.md`, `plugins/python/skills/python-conventions/references/coding-patterns.md`, `docs/upstream-sync.toml`, the Python pack's two `plugin.json`s
+- **Affected workflows:** Python backend code written or reviewed with the Python pack (`python-conventions`, auto-loaded)
+- **Adopter action:** none; a FastAPI service that wants the guard copies the route-walk test from the reference into its own suite
+
+### SKILL-MODIFIED: pr-review-concise's table of known false positives keeps only patterns a reviewer can use in any repository
+- **What:** Step 7's table loses the row that named one project's classes; row 1's example no longer names the runner; its rows on lint scope, type-check scope, a file kept out of git on purpose and written rules that contradict each other now say what to check in general words, and the file row still flags an absence the project does not document; its lead-in no longer labels the table as one repository's examples. Row 5 and the true positives below the table are unchanged, and no row is renumbered. Six lines elsewhere in the skill (the measured table's reviewer label, the measured failure, Lane J's depth note, the worked example's hook and its rules file, and the replies' measurement) no longer describe one reviewer or name one repository's data, files, settings or pull requests.
+- **Why:** rows written for one repository's gate scope, deployment and classes taught a reviewer in any other repository nothing it could use, and every install copies shipped skill text to adopters.
+- **Files:** `plugins/orchestration/skills/pr-review-concise/SKILL.md`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the Orchestration pack's two `plugin.json` stamps
+- **Affected workflows:** PR review (`pr-review-concise` Step 7) and the two skills that read its table: `branch-diff-review`, which inherits Step 7, and `pr-comment-resolver`, which answers a flagged known false positive with `INVALID`
+- **Adopter action:** if your reviews relied on a removed row, add that pattern to your `.ai/review-rules.md`
+
 ## 2026-12-19
 
 ### SKILL-ADDED: Prior Art, a new optional pack that analyses an outside repository, agent harness or article against the kit or project and plans what to take
@@ -54,6 +93,76 @@ blocks.
 - **Adopter action:** none; to use it, install `lemmi-ai-kit-prior-art@lemmi` (on Codex after Core 1.4.0 or newer)
 
 ## 2026-12-18
+
+### SECURITY: the skills' scripts no longer run a project's own Python
+- **What:** Every skill script command the packs print starts with
+  `uv tool run --python "~=3.11" python -B -E "<script path>"` in place of `uv run --no-project python -B`, in Core and
+  Orchestration, and in Prior Art, whose lines keep their check of the skill's folder, `env -i` and `-I -S` and whose
+  six test modules print the pytest run below as well, and skill-creator's guidance names that form. Six skill test
+  modules of the other packs print their pytest run as
+  `uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest` in place of `uv run python -B -m pytest`; `-P`
+  keeps a `pytest.py` in the current folder from running in pytest's place. The flow check starts its C#, Go and TypeScript
+  parser with uv's `--directory` set to the parser's own folder and without the `PYTHON*` variables, and the flow
+  validators start their own scripts with `-E` when they check their probes. The session extractor counts a kit script
+  started either way; a repeated kit script in the new form is no longer listed as a build or test loop. Six scripts set
+  their output to UTF-8 themselves, since `-E` also ignores `PYTHONUTF8`. `tests/test_printed_commands.py` takes the form
+  from `tests/script_form.py` and refuses the old form, and a pytest run as `uv run ... python ... -m pytest`, in any
+  text file under `plugins/`: in prose, in a JSON command's arguments, and in a script's lists, `+` chains and adjacent
+  string literals. The trap test runs a printed script in front of each plant, and the printed script, the flow
+  check's parser and the flow validators' probe runs in front of a `PYTHONPATH` that names a module, the printed script
+  and the probe runs with the form without `-E` as their control. `SECURITY.md` item 5 takes its final wording, and the FAQ prints permission rules for Claude Code that let
+  the kit's own scripts run and no other Python.
+- **Why:** with `uv run`, the folder a session was in chose the Python that ran a kit script: a planted `.venv` or
+  `.python-version` ran its own Python with the kit's script or with a skill's printed test run, and a `uv.toml` or
+  `[tool.uv]` version request stopped it. Releases up to 1.3.0 have this.
+- **Files:** the 48 files of the other packs under `plugins/` that printed `uv run --no-project python`, among them
+  `plugins/core/skills/post-task-review/scripts/mutant_run.py`,
+  `plugins/core/skills/flow-mapping/scripts/code_index.py`,
+  `plugins/core/skills/flow-mapping/scripts/validate_flow_map.py`,
+  `plugins/core/skills/flow-mapping/scripts/validate_register.py`,
+  `plugins/core/skills/release-readiness/scripts/test_check_release_readiness.py`,
+  `plugins/core/skills/requirements-review/scripts/test_check_report.py`,
+  `plugins/core/skills/session-retrospective/scripts/test_memory_routing_join.py`,
+  `plugins/core/skills/session-retrospective/scripts/test_sweep_user_corrections.py`,
+  `plugins/core/skills/test-case-review/scripts/test_check_case_review.py`,
+  `plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py`,
+  `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`, `plugins/prior-art/` (the pack's 15
+  files that printed `uv run --no-project python`, four test modules that printed `uv run python -B -m pytest`, and its
+  README), `SECURITY.md`, `docs/faq.md`,
+  `docs/upstream-sync.toml`, `tests/script_form.py`, `tests/test_printed_commands.py`, `tests/test_interpreter_traps.py`,
+  `tests/test_script_text_output.py`, `tests/test_flow_symbols.py`, `tests/test_fff.py`,
+  `tests/test_branch_switch_backup.py`, `tests/test_buffer_table.py`, `tests/test_session_retrospective_text.py`, the two
+  `plugin.json` stamps of each of Core, Orchestration, Skill Authoring and Prior Art
+- **Affected workflows:** every skill that runs a bundled script; the flow checks for C#, Go and TypeScript; the
+  retrospective's script counts
+- **Adopter action:** if you approve commands by hand and allowed `Bash(uv run *)`, add the block of the FAQ's "Can a skill
+  run commands on my machine?" to your settings file, the whole block in an unattended `claude -p` session, where the kit's
+  scripts are otherwise refused; in Codex no rule is advised. Update uv if `uv --version` prints a version older than 0.5.26.
+
+### SECURITY: Core's hooks and its file-search server no longer run a project's own Python
+- **What:** The eight hook commands and the FFF file-search server start Python with
+  `uv tool run --python "~=3.11" python -B -E` (the hooks add `-P -c`) in place of
+  `uv run --no-project --python ">=3.11" python -B`. `uv tool run` ignores a `.venv`, a `.python-version`, a `uv.toml`
+  and the `[tool.uv]` table of a `pyproject.toml` in the session's folder and every folder above it, and `-E` makes the
+  Python ignore the `PYTHON*` variables. `tests/test_interpreter_traps.py` starts the registered commands in front of each
+  of those files, each start on an empty uv cache, and requires what a folder with no such file gives, with the old form as
+  its control; it reads the server from the file both Core manifests name, and in CI it fails when uv is missing. CI's
+  portability cells run it as a step of its own before the suite. README, Core's README, `SECURITY.md` and the FAQ name
+  uv 0.5.26 as the oldest that works, and say that when uv needs more than 10 seconds to give up fetching a Python, the
+  call goes through unchecked, while on Windows without Git Bash that and an older uv's failure block the call. Measured on
+  one macOS machine as the median of paired differences between the old and the new command, a hook call takes 4.4 to
+  6.1 ms longer with a warm uv cache and 30.4 to 34.1 ms longer with an empty one. To go back: switch Core off in your
+  agent's plugin manager, or update once a release with the revert is out.
+- **Why:** with `uv run`, the folder a session was in chose the Python that ran the kit's own code: a planted `.venv` ran
+  in all eight hooks and in the server, from that folder and from a folder below it, also after a Claude Code session moved
+  with `cd` into an untrusted checkout inside a trusted folder; and a project whose uv settings asked for another uv made the
+  guards exit 2, which refused every edit and shell call there. Releases up to 1.3.0 have this.
+- **Files:** `plugins/core/hooks/hooks.json`, `plugins/core/hooks/claude-code-hooks.json`, `plugins/core/.mcp.json`,
+  `tests/script_form.py`, `tests/test_interpreter_traps.py`, `tests/test_hook_registration.py`, `tests/test_fff.py`,
+  `tests/test_gate_learnings_drain.py`, `.github/workflows/ci.yaml`, `tests/test_ci_workflow_policy.py`, `README.md`,
+  `plugins/core/README.md`, `SECURITY.md`, `docs/faq.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** every Core hook and the FFF server, in Claude Code and Codex
+- **Adopter action:** update uv if `uv --version` prints a version older than 0.5.26; in Codex, review Core's hooks again after the update
 
 ### SKILL-MODIFIED: post-task-review ships `mutant_run.py`, a runner for a fix round's planted mutants that never reads a mutant as killed from a run it cannot trust
 - **What:** a standard-library script in `post-task-review/scripts/` takes the mutants `references/fix-rounds.md` already prescribes as data, in one TOML file: a `[run]` table of the pytest node ids to run (`tests`, with optional `new_tests`, `import_roots` and `probe_module`) and one `[[mutant]]` table per mutant (`id`, `file`, `old`, `new`, `reason`, and optionally `count`, `kind = "plant"`, `expect_tests` and `expect_message`). In a copy of the project it runs the tests unchanged, then the plant, which must fail every test of the baseline that was not skipped, then each mutant, then the unchanged tests once more. Every run starts from the copy the baseline started from: what a run added is removed, the project's files are put back, and a path that still differs in its bytes, mode or link target makes the mutant unusable. It prints one verdict per mutant, read from pytest's JUnit report and never from the exit code alone: killed (with the node ids that failed), survived, killed not for its reason, or unusable (a collection error, errors and no failures, an old text found the wrong number of times, a run stopped early, a timeout, failures only of tests that were not green in the baseline, a mutated `.py` file that no longer compiles in the test interpreter, a copy that changed). When the closing run is not green again, no kill stands. It writes and deletes nothing outside its copy, its work folder and its `--json` file, which replaces only an empty file or an earlier report; `uv`, when it builds the copy's environment, writes its own cache. Exit 0 when every mutant was killed and the closing run was green, 1 when one survived or was killed for another reason, 2 when it could not measure; 2 wins. `--help` says what exit 0 still does not prove. It runs pytest only.
@@ -229,19 +338,6 @@ blocks.
 - **Affected workflows:** kit-setup (the scaffold, Step 3's printed skills index, Step 5's refresh); the support CLI's
   `scaffold`
 - **Adopter action:** none: files seeded before keep their text; a later scaffold calls an `AGENTS.md` whose text above the footer is the kit's current text unchanged and leaves it as it is
-
-### RELEASE: `1.4.0`
-- **What:** the release tag `1.4.0` on the merge commit of the entry below, the first release whose number is also the
-  kit's version: the packs, the package and the tag all say `1.4.0`. It holds the changes since the tag `1.3.0`:
-  `git log 1.3.0..1.4.0` lists their commits and `git diff 1.3.0 1.4.0 -- CHANGELOG.md` the entries they added. An
-  entry's place in this file does not tell, because some entries dated 2026-12-14 landed after that tag and one above
-  `RELEASE: 1.3.0` shipped in it. The release owner tags that commit the same day, once CI's push run on it has passed
-  at its first attempt and no tag `1.4.0` exists yet ([the release standard](docs/working-on-the-kit.md#release-standard));
-  if the merge lands on a later day, this entry moves under that day first.
-- **Why:** an adopter installs a release, and the installed packs said `0.2.0`, a number no release on GitHub carries.
-- **Files:** none beyond this entry; the release notes link this file and the commits since `1.3.0`.
-- **Affected workflows:** all, on the next plugin update.
-- **Adopter action:** none; to move a pinned install to it, follow [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release), whose first step erases each pack's saved options and data
 
 ### INFRA-MODIFIED: The installed kit reports its own version, and the kit's number becomes its release number, `1.4.0`
 - **What:**

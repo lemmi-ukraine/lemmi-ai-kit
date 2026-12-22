@@ -7,9 +7,9 @@ cross-referenced as if it existed, and manual accounting did not catch any of th
 
 Usage:
 
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> <base-ref>
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <pre-drain-snapshot.md> <base-ref>
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" --current-contents <snapshot-dir>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> <base-ref>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <pre-drain-snapshot.md> <base-ref>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" --current-contents <snapshot-dir>
 
 The pre-drain snapshot is what the restore point holds: before the first removal the operator
 commits the lessons as they stand in their own commit. Lessons live in the store: the legacy

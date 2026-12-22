@@ -1491,26 +1491,21 @@ def helper_environment() -> dict[str, str]:
 def helper_call(
     script: Path, root: Path, languages: str, *, quiet: bool = True
 ) -> subprocess.CompletedProcess[bytes]:
-    """The helper run directly with the real uv, as the code index runs it; without `quiet`, in
-    the very form the design gives."""
+    """The helper run directly with the real uv, in the command `code_index.helper_command` of
+    the script's own copy builds; without `quiet`, with uv's `--quiet` taken out, so the case
+    reads all that uv prints."""
     uv = shutil.which("uv")
     assert uv is not None, (
         "uv is not on PATH, so the helper cannot run (a case never skips)"
     )
+    with pytest.MonkeyPatch.context() as patch:
+        code_index = load_code_index(script.parent.parent, patch)
+        assert script.resolve() == code_index.HELPER, (code_index.HELPER, script)
+        command = list(code_index.helper_command(uv, root, languages.split(",")))
+    if not quiet:
+        command.remove("--quiet")
     return subprocess.run(
-        [
-            uv,
-            *(("--quiet",) if quiet else ()),
-            "run",
-            "--locked",
-            "--no-build",
-            "--script",
-            str(script),
-            "--root",
-            str(root),
-            "--languages",
-            languages,
-        ],
+        command,
         capture_output=True,
         env=helper_environment(),
         timeout=HELPER_CALL_LIMIT,
@@ -1582,21 +1577,21 @@ def flagged_for(stdout: str, reason: str) -> list[str]:
 
 
 def fake_uv(folder: Path, program: str) -> Path:
-    """A folder holding a `uv` that runs `program` with this interpreter and ignores its
+    """A folder holding a `uv` that runs `program` with this interpreter and passes it uv's
     arguments: a shell script on POSIX, `uv.cmd` on Windows. Put it on PATH to replace uv."""
     folder.mkdir(parents=True, exist_ok=True)
     script = folder / "fake_uv.py"
     script.write_text(program, encoding="utf-8", newline="\n")
     if os.name == "nt":
         (folder / "uv.cmd").write_text(
-            f'@"{sys.executable}" -B "{script}"\r\n@exit /b %ERRORLEVEL%\r\n',
+            f'@"{sys.executable}" -B "{script}" %*\r\n@exit /b %ERRORLEVEL%\r\n',
             encoding="utf-8",
             newline="",
         )
     else:
         shim = folder / "uv"
         shim.write_text(
-            f'#!/bin/sh\nexec "{sys.executable}" -B "{script}"\n',
+            f'#!/bin/sh\nexec "{sys.executable}" -B "{script}" "$@"\n',
             encoding="utf-8",
             newline="\n",
         )
@@ -1944,6 +1939,32 @@ def test_with_the_lock_the_fake_uv_runs_and_its_empty_output_is_not_checked(
     assert marker.is_file()
     did_not_load(repo, done.stdout)
     assert done.returncode == 2
+
+
+def test_uv_starts_the_helper_in_its_own_folder_with_an_absolute_root(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """script-interpreter-isolation#TC-25: uv is given `--directory` with the helper's own
+    folder, so the analysed repository's `.venv` or uv settings cannot choose the Python that
+    runs the helper, and `--root` stays absolute, since the repository is then not uv's folder."""
+    installed, _project = installation
+    repo = symbols_repo(tmp_path, "csharp")
+    said = tmp_path / "uv-arguments.json"
+    program = (
+        "import json, sys\n"
+        f"open({str(said)!r}, 'w', encoding='utf-8').write(json.dumps(sys.argv[1:]))\n"
+    )
+    monkeypatch.setenv("PATH", str(fake_uv(tmp_path / "fake-uv", program)))
+    language_run(installed, repo, CSHARP.document)
+    arguments = json.loads(said.read_text(encoding="utf-8"))
+    helper = (installed / HELPER_SCRIPT).resolve()
+    assert arguments.count("--directory") == 1, arguments
+    folder = arguments[arguments.index("--directory") + 1]
+    assert Path(folder).resolve() == helper.parent, arguments
+    assert arguments.index("--directory") < arguments.index("--script"), arguments
+    root = Path(arguments[arguments.index("--root") + 1])
+    assert root.is_absolute(), arguments
+    assert root.resolve() == (repo / "src").resolve(), arguments
 
 
 def test_with_no_uv_on_the_path_csharp_is_not_checked(

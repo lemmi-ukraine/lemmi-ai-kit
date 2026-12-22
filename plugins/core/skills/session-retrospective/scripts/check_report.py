@@ -24,12 +24,12 @@ This script FAILS (exit 1) on each, so a clean run is evidence instead of an ass
 
 USAGE
 -----
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --check sections
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --check workers --date 2026-08-29
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --check durability --proposals-only
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --journal <path to a Workflow journal.jsonl>
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --no-background-workers
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report .ai/retrospectives/{date}-retrospective.md
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --check sections
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --check workers --date 2026-08-29
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --check durability --proposals-only
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --journal <path to a Workflow journal.jsonl>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --report <path> --no-background-workers
 
 Findings go to STDOUT, one per line (so `probe_checker.py` can count them).
 The summary goes to STDERR, so stdout line count == finding count.
@@ -71,8 +71,8 @@ EXIT CODES
     2  bad invocation, or the worker check could not measure (never a pass)
 
 PROBE THIS CHECKER BEFORE QUOTING ITS ZERO (AGENTS.md, gate-verdict clause 5):
-    uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py" \
-      --cmd 'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --check sections --report {file}' \
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py" \
+      --cmd 'uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --check sections --report {file}' \
       --positive "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_missing_sections.md" \
       --negative "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_complete.md"
 """
@@ -400,6 +400,11 @@ def check_durability(root: Path, date: str, proposals_only: bool = False) -> lis
 
 
 def main(argv: list[str] | None = None) -> int:
+    # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
+    # console's character set cannot show must not stop the run.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

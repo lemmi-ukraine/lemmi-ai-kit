@@ -136,7 +136,7 @@ every quote again in a fresh read of its source and tag what you found. Then run
 root with the report's path relative to it:
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode structure "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode structure "<report>"
 ```
 
 Fix every problem it lists until it exits 0. Exit 2 means it could not measure: resolve a
