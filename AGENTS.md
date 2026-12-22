@@ -152,6 +152,9 @@ SKILL CREATION                          PERIODIC (weekly/biweekly)
                                            └─→ feeds /lemmi-ai-kit-core:learning-consolidator
 ```
 
+The diagram shows Core and Skill Authoring; the optional packs' workflows (Research, Orchestration, Prior Art)
+are in their own sections below.
+
 ### Task completion checklist (mandatory)
 When a task is complete, ALWAYS perform these steps before considering it done:
 1. **Post-task review** (every completion event: a finished task of any size, a precondition stop, a gate report, a hand-off) — Run the review, Step 0 through Step 9: blast radius (0), code review (1–6), documentation impact (7), learnings extraction (8), close self-challenge (9). A stop before the task's close whose weight prints light (`review_weight.py`, started when the task began) runs Step 9, the checkpoint and the close line, and leaves Steps 0 to 8 to the close; the task's own close runs every step. See the `post-task-review` skill; its `references/effort-weights.md` has the start command.
@@ -500,6 +503,10 @@ paths and nothing else" above is about sessions that write here.
 
 #### This repository is public
 
+- **Turn on the push gate in every clone you push from.** The opt-in `.githooks/pre-push` hook reads the
+  commits a push adds for text this repository must never hold; turn it on with
+  `git config core.hooksPath .githooks` and write the clone's deny list first, or the first push is refused
+  (CONTRIBUTING.md, "The push gate"). It is a second check, not a replacement for the scans below.
 - **No consumer project's name, internal identifier, infrastructure detail or session id goes
   into a tracked file or a commit message, whole or in fragments.** A push sends every commit, so
   a later commit that takes a name out leaves it readable in the earlier ones: 29 of 96 unpushed
