@@ -290,7 +290,7 @@ def test_every_refusal_names_a_remedy(
     out = capsys.readouterr().out
 
     assert out.count("to clear it:") == 3, "every blocking probe, not just the first"
-    assert "git add <path> && git commit" in out
+    assert "git add -- <path> && git commit -- <path>" in out
     # The destructive one is named exactly, scoped to the payload, preview before delete.
     assert "git clean -Xdn -- plugins/core plugins/python" in out
     assert "git clean -Xdf -- plugins/core plugins/python" in out
