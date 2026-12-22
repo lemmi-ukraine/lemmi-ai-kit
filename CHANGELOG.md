@@ -37,6 +37,30 @@ blocks.
 
 ## 2026-12-22
 
+### SKILL-MODIFIED: Ownership and lifecycle rules for a slice's storage, an ownership check for PR review, and a retention question for memory diagnosis
+- **What:**
+  - `vertical-slice`'s Storage Layer list gains four rules: a repository method that reads or changes a user-owned
+    record takes the owner id and filters by it, and work across owners gets a separate, named method; a unique
+    constraint on a soft-deletable table covers only the rows not deleted, unless a deleted record's key must stay
+    reserved; a status column has no default that decides an outcome; and a create guard's existence query names
+    the statuses that block a new record and settles whether a row a crash left unfinished blocks.
+  - `pr-review-concise`'s true positives in Step 7 gain a read or change of a user-owned record, on a path a user's
+    request reaches, whose signature takes no owner id, unless that path checks the verified caller's right to the
+    record (an owner filter or comparison, an admin role) before the record is used or changed: a sibling method
+    that takes the owner id proves the omission, and a code comment that describes a leak is evidence the gap is
+    still open.
+  - `analyze-logs` Step 3c gains a known pattern: for memory growth or an out-of-memory kill, ask what still points
+    at the data once the operation ends and how long that holder lives, not only how high the peak was.
+- **Why:** the review caught one ownership shape (a fast path that skips the check) and one lifecycle shape (a query
+  missing the soft-delete filter); the other shapes, and the retention question, had no line in the kit. They come
+  from the initiative's analysis; the kit holds no measured instance of these holes.
+- **Files:** `plugins/core/skills/vertical-slice/SKILL.md`, `plugins/orchestration/skills/pr-review-concise/SKILL.md`,
+  `plugins/core/skills/analyze-logs/SKILL.md`, `docs/upstream-sync.toml`, the two `plugin.json` stamps of Core and
+  of Orchestration
+- **Affected workflows:** `vertical-slice` (loads when a Python feature slice is built or reviewed),
+  `pr-review-concise` (Orchestration), `analyze-logs`
+- **Adopter action:** none; the rules reach you with the next plugin update
+
 ### RELEASE: `1.4.0`
 - **What:** the release tag `1.4.0` on the merge commit of the pull request that moves this entry here, the first release whose number is also the
   kit's version: the packs, the package and the tag all say `1.4.0`. It holds the changes since the tag `1.3.0`:
