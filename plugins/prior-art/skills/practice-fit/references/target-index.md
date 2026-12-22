@@ -56,17 +56,18 @@ A reader of this skill run alone writes it the same way before judging any row.
 release process, its install and distribution, its tests, its docs, its config files) and one more
 for each other role the source plays for its users (it writes into a user's project, it offers
 undo or uninstall), each with the target's counterpart in that role: a path in the export, or
-`none` with the two phrasings searched. In a role the source plays for its users, a target surface
-plays it only where it does that job on the users' files, events, inputs or outputs the source
-handles, never only on the target's own; where no target surface does, the cell is `users:` and
-what the target's users do for that job instead, from what was read: by hand, a target command or
-file cited at its line, or a host feature named (`users: nothing` when they have no way); then
-`documented:` and the target path that documents it, or `documented: none: searched` and two
-phrasings; or, when they never meet the job, `none: searched` and two phrasings, then `never met:`
-and why (the target writes nothing of theirs, say). The coordinator who carries a table from an
-earlier run re-fills these rows in this form before copying it here. In a full run the pilot writes
-it into `map.md` and the coordinator copies it here before any area is judged (`prior-art-review`);
-run alone, write it before judging, in the same form:
+`none` with the two phrasings searched. In such a role (a row after the six classes), a target
+surface plays it only where it does that job on the users' files, events, inputs or outputs the
+source handles, never only on the target's own; where no target surface does, the cell is `users:`
+and what the target's users do for that job instead, from what was read: by hand (naming the target
+files they touch, cited at their lines), a target command or file cited at its line, or a host
+feature named (`users: nothing` when they have no way); then `documented:` and the target path that
+documents it, or `documented: none: searched` and two phrasings; or, when they never meet the job,
+`none: searched` and two phrasings, then `never met:` and why (the target writes nothing of theirs,
+say). The coordinator who carries a table from an earlier run re-fills these rows in this form
+before copying it here. In a full run the pilot writes it into `map.md` and the coordinator copies
+it here before any area is judged (`prior-art-review`); run alone, write it before judging, in the
+same form:
 
 ```markdown
 | Source surface class | Source paths | Target's counterpart |

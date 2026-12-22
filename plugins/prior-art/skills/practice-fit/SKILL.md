@@ -169,8 +169,8 @@ Start from the status: `have` and `better` are `keep`; `n/a` is `reject` or `def
 and `absent`, argue with the five adoption attributes (relative advantage, compatibility with the
 target's hard constraints, complexity, trialability, observability) against the named target
 practice, or, in a role the source plays for its users that no target surface plays, against what
-its users do instead (verdicts.md, "Deciding the action"). They are not a score; the usual outcome
-of each answer is:
+the target's users do instead (verdicts.md, "Deciding the action"). They are not a score; the usual
+outcome of each answer is:
 
 | What the attributes show | Usual action |
 |---|---|

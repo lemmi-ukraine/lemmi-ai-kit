@@ -240,14 +240,15 @@ Forces and When not to use, and the kit evidence.
   doc, or, with no doc, `absent` with the search; a doc alone never makes it `have`. A way no target
   file documents is a gap even where it would serve: the row whose practice is the role's job as a
   whole becomes the role's doc row, `adapt`, Lands in the target's doc for its users; the role's
-  other rows keep their verdicts and name that row in Reason, and a tool row keeps its own verdict,
-  argued against the documented way, not against nothing. Where they have no way
-  (`users: nothing`), the practice is weighed against having none, and no doc row is made. Where a
-  role's rows sit in two areas, prior-art-review's writer (phase 6) keeps at most one doc row per
-  such role across the whole catalogue when it merges the areas, recording the merge in its merge
-  record. "A role the target does not play" is the `no counterpart` reason, which only the role
-  table's `none` with its `never met:` reason supports; a `no advantage` reject that rests on the
-  users' way cites the target file that documents it.
+  other rows, a tool row among them, keep their verdicts, argued against the documented way, and
+  name that row in Reason; the doc row's Reason says what its own practice would add over the
+  documented way. Where they have no way (`users: nothing`), the practice is weighed against having
+  none, and no doc row is made. Where a role's rows sit in two areas, prior-art-review's writer
+  (phase 6) keeps at most one doc row per such role across the whole catalogue when it merges the
+  areas, recording the merge in its merge record. In such a role, "a role the target does not play"
+  is the `no counterpart` reason, which only the role table's `none` with its `never met:` reason
+  supports; a `no advantage` reject that rests on the users' way cites the target file that
+  documents it.
 - **Not copying is an equal outcome.** `reject`, `defer` and `keep` bound the work: rejects and
   defers fill the plan's "Not copied", `better` keeps its "Already ahead", and `have` keeps stay in
   the catalogue. Turning every source practice into a suggestion is pro-innovation bias, a named
