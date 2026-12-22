@@ -202,6 +202,7 @@ the brief: apply each one to the brief you are about to send.
   Run the brief's other commands that neither write, bill nor need an approval, as section 9 says
   for a hand-off note's: keep each output in a file beside the brief, write "not run" and the reason
   beside each one left unrun, and give the counts run and not run on the `**Revision:**` line.
+  A command whose subject does not exist yet is marked "not run" with that reason, not counted as run.
 - **The brief's first lines say what to read before the first command.** A brief that lists its
   state commands or preconditions above the line that points at the standing rules puts the
   delegate's first shell call ahead of that read, and the first call is where a leading assignment
