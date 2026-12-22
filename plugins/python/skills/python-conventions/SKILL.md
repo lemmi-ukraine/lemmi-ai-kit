@@ -386,6 +386,7 @@ bare `Request` annotation as the special request injection; with a union it trie
 the parameter as a body/query field and the app fails at startup. Keep `Request`, and at
 manual call sites that have no HTTP request (WebSocket flows) pass `request=cast(Any, None)`.
 Plain helper functions that are never `Depends` targets may take `Request | None` freely.
+The body/query binding above also lets a client choose who it is: never declare the caller (a user id, a caller model) as a plain parameter of a route or a `Depends` target; take it only from what verified the token, such as `request.state` set by the auth middleware. Why, and a test that walks every route: [references/coding-patterns.md](references/coding-patterns.md), Auth Token Flow.
 
 ## Route Handler Examples
 
