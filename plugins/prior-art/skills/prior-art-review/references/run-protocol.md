@@ -502,9 +502,10 @@ coverage claim, a `partial` row's as written, and each such row as the claims li
 taken it, with one of its source citations read for what it says, by the claim checker's rules
 (briefs.md, section 3). Write the heading
 `## Added after the claim check, settled by the coordinator` into `claims.md` once, and each time
-you run the line its `read:` line under it, even when it lists nothing; add each item there, its
-Claim cell opening with the item as the line printed it, with its verdict and commands; the counts
-go to the plan's method and limits. Apply each verdict not confirmed to its row in `catalogue.md`
+you run the line its `read:` line under it, led by `phase 6:`, or by `phase 7:` for the run after
+phase 7's fixes, even when it lists nothing; add each item there, its Claim cell opening with the
+item as the line printed it, with its verdict and commands; the counts go to the plan's method and
+limits. Apply each verdict not confirmed to its row in `catalogue.md`
 as phase 5 step 4 applies one to an area file, copy the row's clause again into every plan cell
 that repeats it, and rerun the checker with `--plan` until it exits 0. After phase 7's fixes run
 the line again and settle each item it prints that opens no Claim cell in that section. Exit 0

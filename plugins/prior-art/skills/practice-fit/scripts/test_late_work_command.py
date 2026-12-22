@@ -86,7 +86,9 @@ def _pins(letter: str) -> str:
     )
 
 
-# The area files the claim check read: four clauses on four of the seven rows.
+# The area files the claim check read: five clauses on five of the eight rows, one row with a
+# three-digit id, which the format allows beside two digits.
+_HUNDRED = "covers: tool/ten.py:100 the surface of a three-digit row"
 _AREA_A = _pins("A") + _table(
     _row(" A.01 ", "covers: tool/one.py:10 the first synthetic surface"),
     _row(" A.02 ", "covers: `tool/two files.py:20` the  second synthetic surface"),
@@ -95,6 +97,7 @@ _AREA_A = _pins("A") + _table(
         " A.04 ",
         "tool/four.py:40; covers: tool/four.py:40 the fourth synthetic surface",
     ),
+    _row(" A.100 ", _HUNDRED),
 )
 _AREA_B = _pins("B") + _table(
     _row(" B.01 ", "covers: tool/seven.py:70 the seventh synthetic surface"),
@@ -116,10 +119,14 @@ _REWRITTEN = "covers: tool/seven.py:70 a surface the writer reworded"
 _LATE = "covers: tool/nine.py:90 the surface of the late row"
 _SECOND = "covers: tool/five.py:50 a second surface the writer added"
 _BORROWED = "covers: tool/one.py:10 the first synthetic surface"
+_THIRD_DIGIT = (
+    "covers: tool/eleven.py:110 a clause the writer added to a three-digit row"
+)
 
-# The writer's catalogue: one clause added, one rewritten, a second clause after `; `, a clause
-# another area row holds given to a row with none, a row the table repeats, and a phase 7 row no
-# area file holds, written with no space around its id; then a merge record, not a catalogue row.
+# The writer's catalogue: one clause added, one rewritten, a second clause after `; ` on a
+# two-digit row and on the three-digit row, a clause another area row holds given to a row with
+# none, a row the table repeats, and a phase 7 row no area file holds, written with no space
+# around its id; then a merge record, not a catalogue row.
 _CATALOGUE_LATE = (
     "# Catalogue\n\n"
     + _table(
@@ -135,6 +142,7 @@ _CATALOGUE_LATE = (
         _row(" B.03 ", f"tool/six.py:60; {_BORROWED}"),
         _B02,
         _row("C.01", f"tool/nine.py:90; {_LATE}"),
+        _row(" A.100 ", f"{_HUNDRED}; {_THIRD_DIGIT}"),
     )
     + _MERGE_RECORD
 )
@@ -151,6 +159,7 @@ _CATALOGUE_COPY = "# Catalogue\n\n" + _table(
     _row(" B.01 ", "covers: tool/seven.py:70 the seventh synthetic surface"),
     _B02,
     _row(" B.03 ", "tool/six.py:60", "partial"),
+    _row(" A.100 ", _HUNDRED),
 )
 
 
@@ -185,13 +194,13 @@ def _split(done: subprocess.CompletedProcess[str]) -> tuple[list[str], list[int]
 def test_it_lists_each_clause_and_row_added_after_the_claim_check(
     tmp_path: Path,
 ) -> None:
-    """The added, rewritten, second and borrowed clauses and the late row with its clause are
-    listed, each led by its id; a copied or re-quoted clause, a repeated row and the merge
-    record's id are not, and the repeated row is counted once."""
+    """The added, rewritten, second and borrowed clauses, the three-digit row's added clause and
+    the late row with its clause are listed, each led by its id; a copied or re-quoted clause, a
+    repeated row and the merge record's id are not, and the repeated row is counted once."""
     done = _fire(_run_folder(tmp_path, _CATALOGUE_LATE))
     assert done.returncode == 0, done
     items, numbers = _split(done)
-    assert len(items) == 6, items
+    assert len(items) == 7, items
     clauses = {item for item in items if ": covers: " in item}
     assert clauses == {
         f"A.03: {_ADDED}",
@@ -199,11 +208,12 @@ def test_it_lists_each_clause_and_row_added_after_the_claim_check(
         f"C.01: {_LATE}",
         f"A.04: {_SECOND}",
         f"B.03: {_BORROWED}",
+        f"A.100: {_THIRD_DIGIT}",
     }, items
     rows = [item for item in items if item not in clauses]
     assert len(rows) == 1 and rows[0].startswith("C.01: "), items
     # files, area ids, catalogue ids, catalogue clauses, items listed
-    assert numbers == [3, 7, 8, 8, 6], done.stdout
+    assert numbers == [3, 8, 9, 10, 7], done.stdout
 
 
 @_POSIX_ONLY
@@ -216,7 +226,7 @@ def test_it_lists_nothing_when_the_catalogue_copies_the_area_rows(
     assert done.returncode == 0, done
     items, numbers = _split(done)
     assert items == [], items
-    assert numbers == [3, 7, 7, 4, 0], done.stdout
+    assert numbers == [3, 8, 8, 5, 0], done.stdout
 
 
 @_POSIX_ONLY
