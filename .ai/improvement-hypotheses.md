@@ -19,6 +19,14 @@
 
 ## 2026-12-16
 
+### [INFRA-ADDED] A repository test requires an `Adopter action` line in every CHANGELOG entry from 2026-12-16 on
+- **Category:** Coverage
+- **Hypothesis:** By requiring a one-line `Adopter action` field in every `CHANGELOG.md` entry from 2026-12-16 on, we expect every change that asks something of an adopter to say so in a place a reader finds without reading the entry's prose, because a test fails an entry that lacks the line, and before this change 2 `**Upgrading:**` lines stood in 130 entries and one break was announced only inside an entry's prose.
+- **Signal:** The entries dated from the day this change is on `main` until the second release tag after it exists, or until 2027-03-31, whichever comes first (starting values). Let n be those entries, a those whose `Adopter action` value does not start with `none`, and b the breaks an adopter or a session reported in that window that no entry's field named, found by reading the issues and the retrospective reports of the window and comparing each break with the entries of the release that introduced it. Read in this order: n = 0 is DORMANT; a = 0 and b of 1 or more is REFUTED, and the layer is reverted (the plan's F-11); b = 0 and a of 1 or more is CONFIRMED; any other pair is INCONCLUSIVE. Report beside the verdict how many of the n entries say `none` and name each break counted in b.
+- **Risk:** An author may write `none` out of habit, which the test cannot see; only a reported break shows it, so a break nobody reports counts as no break. No installed reader prints the field, so a low a may mean an adopter never looked rather than that nothing asked anything of them.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-16 — A repository test requires an `Adopter action` line in every CHANGELOG entry from 2026-12-16 on
+
 ### [INFRA-ADDED] A read-only watcher tells a coordinator, from file times, which delegated worker has stalled
 - **Category:** Observability
 - **Hypothesis:** By giving a coordinator one command that reads a register written at dispatch and reports each worker's state from file times, we expect no delegated worker silent past 3 of its intervals to go unnoticed, and a stalled round to be relaunched once at most, where the one on record was launched 3 times in all, because the workers already write the files the command reads and the reference says who acts and how.
