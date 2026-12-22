@@ -60,8 +60,8 @@ on that choice; ask your client for its installed inventory as
 Core has no dependency on another family. Where a core skill needs language
 conventions it refers to the installed convention by role. The manifest and
 pack-boundary tests check which native plugin owns each skill. Claude manifests
-declare Core 0.2.0 or newer as a dependency of Orchestration and Skill
-Authoring, and Core 1.4.0 or newer as a dependency of Prior Art. Install or
+declare Core 0.2.0 or newer as a dependency of Skill Authoring, and Core 1.4.0
+or newer as a dependency of Orchestration and Prior Art. Install or
 upgrade Core before a dependent pack on both hosts. Fresh Claude installation of
 Orchestration or Skill Authoring was verified to install Core automatically;
 Prior Art has not been through that check. Update an existing Core to the version
@@ -157,7 +157,7 @@ claude plugin install lemmi-ai-kit-prior-art@lemmi
 The six install lines show every choice; run only those you want. Research and
 Python can be installed alone. Install Core when you want project setup or the
 shared learnings workflow. Install or upgrade Core to 0.2.0 or newer before
-Orchestration or Skill Authoring, and to 1.4.0 or newer before Prior Art. Their
+Skill Authoring, and to 1.4.0 or newer before Orchestration or Prior Art. Their
 Claude manifests declare that minimum version; fresh Claude installs of
 Orchestration or Skill Authoring automatically installed Core in the 2026-09-14
 check, before Prior Art existed. For an existing Core install, use `claude plugin update
@@ -175,8 +175,8 @@ codex plugin add lemmi-ai-kit-python@lemmi
 codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
-Run only the install lines you want. For Orchestration or Skill Authoring,
-install or upgrade Core to 0.2.0 or newer first, and to 1.4.0 or newer for Prior
+Run only the install lines you want. For Skill Authoring, install or upgrade
+Core to 0.2.0 or newer first, and to 1.4.0 or newer for Orchestration or Prior
 Art; Codex does not automatically install dependencies. Research
 and Python can be installed alone.
 

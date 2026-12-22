@@ -678,7 +678,7 @@ Start with Core for the development lifecycle, then add the packs your work need
 | Pack | Use it for | Requires |
 |---|---|---|
 | [Core](plugins/core/README.md) | Project setup, product briefs, specs, verification, diagnosis and learnings | — |
-| [Orchestration](plugins/orchestration/README.md) | Delegation, initiatives, stacked PRs and deeper code reviews | Core ≥ 0.2.0 |
+| [Orchestration](plugins/orchestration/README.md) | Delegation, initiatives, stacked PRs and deeper code reviews | Core ≥ 1.4.0 |
 | [Research](plugins/research/README.md) | Parallel research with explicit source ownership | — |
 | [Skill Authoring](plugins/skill-authoring/README.md) | Creating, researching and auditing reusable skills | Core ≥ 0.2.0 |
 | [Python](plugins/python/README.md) | Coding and testing conventions, loaded when relevant | — |
@@ -770,8 +770,8 @@ codex plugin add lemmi-ai-kit-python@lemmi
 codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
-Install only the packs you need. If you choose Orchestration or Skill Authoring,
-add or refresh Core to 0.2.0 or newer first, and to 1.4.0 or newer for Prior Art;
+Install only the packs you need. If you choose Skill Authoring, add or refresh
+Core to 0.2.0 or newer first, and to 1.4.0 or newer for Orchestration or Prior Art;
 Codex does not automatically install that dependency. You can also select packs from the **Lemmi**
 marketplace in Codex's plugin directory.
 

@@ -717,8 +717,8 @@ pack has changed. Once the tag is public the number only goes forward: put a rel
 next one (see [the release standard](#release-standard)).
 
 The native plugin manager handles installation, enabling, disabling, and updates
-one pack at a time. Research and Python stand alone; Orchestration and Skill
-Authoring require Core 0.2.0 or newer, and Prior Art Core 1.4.0 or newer. Their
+one pack at a time. Research and Python stand alone; Skill Authoring requires
+Core 0.2.0 or newer, and Orchestration and Prior Art Core 1.4.0 or newer. Their
 Claude manifests declare that minimum version, and fresh local installs of
 Orchestration and Skill Authoring automatically added Core in the 2026-09-14
 check, before Prior Art existed. Update an existing Claude Core with `claude plugin update

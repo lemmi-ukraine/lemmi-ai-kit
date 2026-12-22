@@ -77,7 +77,7 @@ schema — so here they are rather than a pointer to them.
 A workflow pack that requires Core also declares a versioned dependency in
 this manifest, for example
 `"dependencies": [{"name": "lemmi-ai-kit-core", "version": ">=0.2.0"}]`.
-Orchestration, Skill Authoring (both `>=0.2.0`) and Prior Art (`>=1.4.0`) are
+Skill Authoring (`>=0.2.0`), Orchestration and Prior Art (both `>=1.4.0`) are
 the current examples. Research and Python have no such dependency. Fresh Claude
 installs of Orchestration or Skill Authoring installed Core automatically in the
 2026-09-14 local check. Tell existing Core users to update to the version the

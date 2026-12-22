@@ -39,9 +39,9 @@ reason nobody needs to fork this.
 ## Does it work with Codex?
 
 Yes. All six packs carry a Codex manifest alongside the Claude Code one and
-install from the same catalog. Research and Python stand alone. Orchestration
-and Skill Authoring require Core 0.2.0 or newer, and Prior Art Core 1.4.0 or
-newer. Their Claude manifests declare that minimum version. Fresh installs of
+install from the same catalog. Research and Python stand alone. Skill
+Authoring requires Core 0.2.0 or newer, and Orchestration and Prior Art Core
+1.4.0 or newer. Their Claude manifests declare that minimum version. Fresh installs of
 Orchestration or Skill Authoring automatically added Core in the 2026-09-14
 local check; Prior Art came later and has not been through that check. Upgrade
 an existing Claude Core first. Codex users add or refresh Core explicitly.
