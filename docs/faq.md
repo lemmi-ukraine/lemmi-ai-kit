@@ -258,6 +258,11 @@ installation. `claude plugin install` alone reports an already installed pack
 without refreshing it. On Codex, `codex plugin add <plugin-id>@lemmi` refreshes
 the pack. Check your client's `plugin --help` for other scopes and versions.
 
+Claude Code does not update the kit by itself until you turn auto-update on for its
+marketplace: in a session in the terminal, run `/plugin`, go to the **Marketplaces**
+tab, select `lemmi` and turn auto-update on ([the host's
+instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)).
+
 Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, and your `.ai/` intake
 and logs, are yours and are never updated behind you. The rest of what the helper
 places under `.ai/` is kit-managed: a plain run skips a file that differs from the
