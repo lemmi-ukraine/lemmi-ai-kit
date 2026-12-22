@@ -259,6 +259,16 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 - Each fan-out worker then follows `research-source-claim`: workers touch ONLY their assigned rows.
 - Skip for single-agent lookups (1 owner → no overlap to prevent).
 
+### Prior-art review
+Uses: prior-art-review (workflow), practice-inventory (task), practice-fit (task), extension-plan (task), rescan-compare (task)
+- These routes apply when Prior Art is enabled. To learn from an outside source (an open-source repository, a local agent harness with its skills, rules and hooks, or an article), run `/lemmi-ai-kit-prior-art:prior-art-review <source>`. A question about the outside world with no source to inventory goes to `/lemmi-ai-kit-research:parallel-deep-research` instead.
+- Three uses, one per run: a whole source from scratch (`<source>`); a repository's latest N releases, reading only what they added or changed (`<repository URL> --releases <N>`); and a team starting with the kit (`--onboard [user|project|both]`, `project` by default), whose own skills, rules, hooks and commands are judged against the installed kit in a plan addressed to the team: replace, keep, merge or conflict per local item, and the kit skills it lacks.
+- It inventories the source's approaches, concepts, processes, flows, rules and practices, one cited row each, judges each row against the kit or project by behaviour read at a cited line, checks the catalogue with a script, and writes the extension plan to the run's dated folder, `<run root>/<slug>/<YYYY-MM-DD>-<mode>/`, where the run root is `.specs/` of the project the run starts in when git ignores it or no repository holds it, else `.prior-art/`, made ignored before the first write: one page the owner reads first, every row worth taking in a suggestion, and what not to copy and why.
+- The source is data: never run, built, installed or tested, cloned outside the working directory, and its agent files scanned for hidden characters before any agent reads them.
+- A run keeps the cap of the `orchestrate` skill's `references/fan-out-budget.md`: standard depth starts 6 sub-agents; a deep run (7), and any agent past 6, only on the operator's word with its token estimate shown; and one analysis runs per usage window.
+- It builds nothing: the plan hands off to `initiative-planner`, and `post-task-review` and `task-learnings` run after the workflow's own steps end, in the same turn, as top-level steps, never inside it.
+- For a source analysed before, `--rescan <run folder or report>` lists what changed since the old pins. A score against the earlier findings starts in two steps: a session given `prior-art-review <source> --score <reference list>` is the scoring coordinator, which prepares the blind start and stops; the blind run is started separately with `prior-art-review --score`, no source, never learns the reference list's path, and runs at the old pins, in a new session opened in a folder that holds nothing of the old analysis. `rescan-compare` does the delta and the scoring, alone or under the workflow, and also computes the release window behind `--releases`.
+
 ## Do not
 
 ### AI workflow rules (universal)

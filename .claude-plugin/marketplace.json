@@ -91,6 +91,22 @@
         "skill-review",
         "agents-md"
       ]
+    },
+    {
+      "name": "lemmi-ai-kit-prior-art",
+      "source": "./plugins/prior-art",
+      "description": "Learn from an outside source: inventory the approaches, concepts, processes, flows, rules and practices of a repository, a local agent harness or an article, judge each against your kit or project on cited evidence, and write the extension plan, with what not to copy and why. Requires the core pack.",
+      "category": "development",
+      "tags": [
+        "claude-code",
+        "codex",
+        "agent-skills",
+        "ai-coding-agent",
+        "prior-art",
+        "fit-gap-analysis",
+        "agent-harness",
+        "extension-plan"
+      ]
     }
   ]
 }

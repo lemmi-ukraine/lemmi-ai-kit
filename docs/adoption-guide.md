@@ -43,7 +43,7 @@ Skills come in three kinds, and the difference matters for what you will see:
 
 ### What you get
 
-The kit ships five native plugins ("packs"). Install one, several, or all of
+The kit ships six native plugins ("packs"). Install one, several, or all of
 them with your host's plugin manager. How many skills you end up with depends
 on that choice; ask your client for its installed inventory as
 **Check that it worked** below shows.
@@ -55,15 +55,40 @@ on that choice; ask your client for its installed inventory as
 | Orchestration | `lemmi-ai-kit-orchestration` | Delegation, initiative coordination and stacked-work review; requires Core |
 | Skill Authoring | `lemmi-ai-kit-skill-authoring` | Create, research and review reusable skills; requires Core |
 | Python | `lemmi-ai-kit-python` | `python-conventions` and `test-conventions`; both auto-loaded and the pack stands alone |
+| Prior Art | `lemmi-ai-kit-prior-art` | Analyse an outside repository, agent harness or article against your kit or project and plan what to take; requires Core |
 
 Core has no dependency on another family. Where a core skill needs language
 conventions it refers to the installed convention by role. The manifest and
 pack-boundary tests check which native plugin owns each skill. Claude manifests
 declare Core 0.2.0 or newer as a dependency of Orchestration and Skill
-Authoring. Install or upgrade Core before either dependent pack on both hosts.
-Fresh Claude installation of either dependent pack was verified to install Core
-automatically. Update an existing Core to 0.2.0 first; Codex uses the explicit
-Core-first installation commands.
+Authoring, and Core 1.4.0 or newer as a dependency of Prior Art. Install or
+upgrade Core before a dependent pack on both hosts. Fresh Claude installation of
+Orchestration or Skill Authoring was verified to install Core automatically;
+Prior Art has not been through that check. Update an existing Core to the version
+the pack names first; Codex uses the explicit Core-first installation commands.
+
+**A team that already keeps its own skills.** If your team starts with the kit
+while it already has skills, rules, hooks or commands of its own, Prior Art can
+compare them with the installed kit first:
+`/lemmi-ai-kit-prior-art:prior-art-review --onboard` reads the project's agent
+configuration (`--onboard user` reads your personal configuration instead, and
+`--onboard both` reads the two). It leaves out every installed plugin folder
+(each is a source of its own) and, in an instruction file kit-setup seeded, each
+line outside its marked blocks that appears character for character in the
+installed Core plugin's template; the marked blocks, which kit-setup filled in
+from your project, and every other line are read as your own. It writes a plan
+addressed to the team: which of your items a kit skill replaces, which to keep,
+which to merge, which conflict with a kit rule, and which kit skills you do not
+have yet. It changes nothing in your configuration and posts nothing; anything
+it suggests for the kit itself is a proposal you may send. Start the session at
+the repository's root: a session started below it stops, since the run reads and
+guards that folder. This use has run end to end once, at the project scope, on
+a snapshot of one consumer project's own skills and instruction files with no
+settings file in it, so no team's hooks or settings have been read yet. That
+run named the kit with `--target` (an export of it) and loaded the packs with
+`--plugin-dir`, so the default target, the kit as installed, has not been read
+in a real run; its gate decision is pending (see the Prior Art README's
+[known limits](../plugins/prior-art/README.md#known-limits)).
 
 ### What the kit does not do
 
@@ -121,14 +146,16 @@ claude plugin install lemmi-ai-kit-research@lemmi
 claude plugin install lemmi-ai-kit-orchestration@lemmi
 claude plugin install lemmi-ai-kit-skill-authoring@lemmi
 claude plugin install lemmi-ai-kit-python@lemmi
+claude plugin install lemmi-ai-kit-prior-art@lemmi
 ```
 
-The five install lines show every choice; run only those you want. Research and
+The six install lines show every choice; run only those you want. Research and
 Python can be installed alone. Install Core when you want project setup or the
 shared learnings workflow. Install or upgrade Core to 0.2.0 or newer before
-Orchestration or Skill Authoring. Their Claude manifests declare that minimum
-version; fresh Claude installs of either pack automatically installed Core in the
-2026-09-14 check. For an existing Core install, use `claude plugin update
+Orchestration or Skill Authoring, and to 1.4.0 or newer before Prior Art. Their
+Claude manifests declare that minimum version; fresh Claude installs of
+Orchestration or Skill Authoring automatically installed Core in the 2026-09-14
+check, before Prior Art existed. For an existing Core install, use `claude plugin update
 lemmi-ai-kit-core@lemmi` with its original scope before installing the new packs.
 
 ### Codex
@@ -140,11 +167,12 @@ codex plugin add lemmi-ai-kit-research@lemmi
 codex plugin add lemmi-ai-kit-orchestration@lemmi
 codex plugin add lemmi-ai-kit-skill-authoring@lemmi
 codex plugin add lemmi-ai-kit-python@lemmi
+codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
 Run only the install lines you want. For Orchestration or Skill Authoring,
-install or upgrade Core to 0.2.0 or newer first; Codex does not automatically
-install dependencies. Research
+install or upgrade Core to 0.2.0 or newer first, and to 1.4.0 or newer for Prior
+Art; Codex does not automatically install dependencies. Research
 and Python can be installed alone.
 
 You can also add the marketplace and then install from Codex's plugin directory
@@ -256,6 +284,8 @@ Be aware of what has and has not been proven:
   four; manual review found one minor error in generated project notes. See the
   [test conditions, exact results and limits](research/2026-09-14-agent-installation.md) before
   treating these times as an expectation for your project.
+- **Prior Art — not yet installed in a trial.** The pack was added after every run above; its install
+  lines follow the same form as the others and have not been run on either client.
 
 ### Check that it worked
 
@@ -799,8 +829,8 @@ Author one when **a second repository needs the same conventions**. One repo is 
 maintaining the same rules in five places by hand.
 
 The kit has two kinds of optional families: shared workflow packs (Research,
-Orchestration and Skill Authoring) and language conventions packs (currently
-Python). A `-go` pack would carry reusable Go conventions, while framework or
+Orchestration, Skill Authoring and Prior Art) and language conventions packs
+(currently Python). A `-go` pack would carry reusable Go conventions, while framework or
 team rules normally stay in each project's `### Project rules` section.
 
 **Authoring is documented, and it assumes you have cloned this repository.** There is a
@@ -893,7 +923,8 @@ beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge, an
 
 Enable, disable and update each installed pack through your host's plugin
 interface. Research and Python remain usable by themselves; if you disable
-Core, Orchestration and Skill Authoring lose their required dependency. For an
+Core, Orchestration, Skill Authoring and Prior Art lose their required
+dependency. For an
 existing project-scoped Claude install, `claude plugin update
 lemmi-ai-kit-core@lemmi --scope project` refreshed Core in the 2026-09-14
 check. Use the original installation scope; `claude plugin install` alone

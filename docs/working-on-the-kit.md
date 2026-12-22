@@ -22,7 +22,7 @@ support CLI is for, and what a version bump has to touch.
 |---|---|
 | `.claude-plugin/marketplace.json` | Claude Code marketplace catalog for the packs in `plugins/*` |
 | `.agents/plugins/marketplace.json` | Codex marketplace catalog for the same packs |
-| `plugins/core/`, `plugins/research/`, `plugins/orchestration/`, `plugins/skill-authoring/`, `plugins/python/` | the five native packs — per-host manifests plus each pack's `skills/` tree |
+| `plugins/core/`, `plugins/research/`, `plugins/orchestration/`, `plugins/skill-authoring/`, `plugins/python/`, `plugins/prior-art/` | the six native packs — per-host manifests plus each pack's `skills/` tree |
 | `plugins/_template/` | the skeleton `new-pack` copies; its placeholders are filled from `pyproject.toml` at scaffold time |
 | `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, the publish guard, the multi-service checks and indexer, the citation check, and the usage ledger and report |
 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | the skill registry — one `[[skills]]` entry per skill, carrying `name`, `id`, `aliases`, `profile`, `invocation` and `summary`; one `[[commands]]` entry per subcommand of the CLI (`name`, `id`, `aliases`); and the `[[retired]]` rows of what was removed. An `id` is `LAK-S` or `LAK-C` plus three digits, never reused; a renamed entity keeps its id and lists its old name as an alias |
@@ -42,7 +42,7 @@ directory, makes `load_manifest()` raise and takes a large part of the suite dow
 at once rather than pointing at the thing you just did.
 
 **`profile` identifies the owning pack.** The registry records a profile and
-`pack_for_profile()` resolves it to one native plugin. The current five
+`pack_for_profile()` resolves it to one native plugin. The current six
 profiles map one-to-one to their packs; unknown profiles fail validation.
 Adding a pack means registering its profile as well as its name, as described in
 [Authoring a pack](authoring-a-pack.md#2-register-it--nine-edits-new-pack-does-not-make).
@@ -688,7 +688,7 @@ Core's Claude Code manifest, `plugins/core/.claude-plugin/plugin.json`, the one 
 number that every installed copy holds, and reports `0.0.0+unknown` when it cannot read it.
 
 **A dependency range names the oldest Core a pack works with, never the current number.** A
-release bump leaves the ranges of Orchestration and Skill Authoring alone: for an adopter whose
+release bump leaves the ranges of Orchestration, Skill Authoring and Prior Art alone: for an adopter whose
 Core is older, a raised range stops the pack loading until that adopter updates Core (Claude Code
 lists it as failed to load, with the range it needs). Raise
 one only in the change that makes the pack need what a newer Core brings, to the first release
@@ -703,9 +703,10 @@ next one (see [the release standard](#release-standard)).
 
 The native plugin manager handles installation, enabling, disabling, and updates
 one pack at a time. Research and Python stand alone; Orchestration and Skill
-Authoring require Core 0.2.0 or newer. Their Claude manifests declare that
-minimum version, and fresh local installs automatically added Core in the
-2026-09-14 check. Update an existing Claude Core with `claude plugin update
+Authoring require Core 0.2.0 or newer, and Prior Art Core 1.4.0 or newer. Their
+Claude manifests declare that minimum version, and fresh local installs of
+Orchestration and Skill Authoring automatically added Core in the 2026-09-14
+check, before Prior Art existed. Update an existing Claude Core with `claude plugin update
 lemmi-ai-kit-core@lemmi --scope project` if it was installed at project scope;
 `claude plugin install` alone reports an existing plugin as already installed.
 On Codex, `codex plugin add lemmi-ai-kit-core@lemmi` refreshes Core, and Codex

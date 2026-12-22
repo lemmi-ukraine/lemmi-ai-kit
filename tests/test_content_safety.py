@@ -323,8 +323,9 @@ def test_the_scan_surface_is_every_pack_and_is_counted() -> None:
 
     Nothing here is a typed count: the numbers come from the listing git gives, and each
     is checked against a walk of the disk or against another number from the same
-    listing. The five pack surfaces and the two content surfaces (text, scripts) are
-    asserted disjoint, because a file in two of them is judged by two rules.
+    listing. The pack surfaces, one per entry of PACKS, and the two content surfaces
+    (text, scripts) are asserted disjoint, because a file in two of them is judged by
+    two rules.
     """
     folders = sorted(
         path.name
