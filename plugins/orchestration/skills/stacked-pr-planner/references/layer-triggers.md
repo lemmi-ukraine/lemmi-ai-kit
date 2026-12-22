@@ -51,3 +51,11 @@ git diff <pin> origin/<target> -- <rules file>
 Output of the first command re-opens that layer (a `D` row first); a layer with no changed path gives
 an empty pathspec and prints the whole delta, so skip it. Both compare endpoints, so a rebase of the
 target does not inflate them the way it inflates a commit count.
+
+## A claim that the target did not move lists every path class
+
+A hand-off's "main did not move under our paths" named the code folders and missed both plugin
+manifests, so two re-plan triggers fired at the first check. The claim lists every path class the
+work touches, manifests and cited prose included, and is backed by
+`git diff --name-status <pin> origin/main -- <those paths>`; run the topology's triggers and the
+`merge-tree` preview at the first dispatch round of a session, not only when the branch is forked.

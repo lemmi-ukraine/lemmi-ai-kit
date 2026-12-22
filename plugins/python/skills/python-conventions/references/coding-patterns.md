@@ -374,3 +374,13 @@ two you did — the caller cannot tell from the signature.
 `RuntimeError` never aborts a transaction, so it exercises the `except` branch while being
 structurally incapable of reaching the failure state that matters. Assert the caller's *next* query
 succeeds, not merely that `applied is False`.
+
+## Two standard-library traps
+
+- **A multiline regex ending in `\s*$` eats the newline** and the blank line after it, gluing the next
+  line on: one substitution joined 11 headings and the file's checker then parsed 1 of 12 findings.
+  For the end of one line write `[ \t]*$`, and run the file's own checker on the result.
+- **`Path.exists()` and `Path.is_dir()` raise `PermissionError` for a path inside a folder the user
+  cannot enter,** while `os.path.lexists` and `os.path.isdir` return False (measured on 3.11 to 3.13).
+  When code looks into each child of a folder the user did not choose, test entries with those, or
+  catch `OSError` per child and skip it, and plant a mode-000 sibling in the tests (skipped as root).

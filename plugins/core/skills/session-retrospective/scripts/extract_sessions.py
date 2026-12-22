@@ -2754,7 +2754,9 @@ def _derive_session_dir(cwd=None, home=None):
     """Derive the Claude session dir of the project this run was started in, from the WORKING
     DIRECTORY.
 
-    The working directory must be the project root (the directory Claude Code was launched in) and
+    The working directory must be the project root (the directory Claude Code was launched in): a
+    session whose shell has moved into a repository below that folder derives the repository's
+    folder and finds no session, so pass the launch folder's session dir as the first argument. It
     must have a session folder of its own under ~/.claude/projects/, found by _find_session_dir:
     the folder is the proof that Claude Code ran there. The script's own location is not used. An
     installed plugin sits under the home directory's .claude/, so a walk up from it ends at the home

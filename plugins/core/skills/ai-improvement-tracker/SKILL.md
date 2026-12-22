@@ -146,7 +146,9 @@ Append under the current date heading in `.ai/improvement-hypotheses.md`:
   6. When the window spans a release that touches the measured behavior, split the cases and
      the baseline at that release, read the baseline from the epoch after it, and state
      whether the release day counts in or out. A change that removes output the metric counts
-     is a relevant release too.
+     is a relevant release too. A before-and-after count over an accumulating file counts each
+     side only over entries dated in the window before it, and names any drain or bulk commit in
+     the window beside the count it touched.
   7. Never take a run's own labels of its findings as the signal rate: a run that judges its own
      findings gives a model's opinion, not a rate (a plan-critic run labelled its new-criterion
      findings signal or noise itself: 4 of 8). Count the findings an owner judged or a check

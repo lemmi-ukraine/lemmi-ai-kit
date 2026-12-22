@@ -108,9 +108,10 @@ the whole structure, so a missing or older template still yields the same file.
 
 Once a document is approved, every difference between the work and the approved text is a change
 after approval, and each one gets a CH row in the change log: its id, the date, what was and what
-is now in one line, why, the kind, who agreed and when, and what was updated (documents and
-sections, tasks, tests). The log lives in the overview because the overview exists from the first
-gate and is the file the reviewer already reads; `tasks.md` keeps only a pointer to it. Ticking a
+is now in one line, why, the kind, who agreed and when (or the delegation it went ahead under),
+and what was updated (documents and sections, tasks, tests). The log lives in the overview because
+the overview exists from the first gate and is the file the reviewer already reads; `tasks.md`
+keeps only a pointer to it. Ticking a
 task's Status, or a Done cell of the spec's Documentation Impact table, is progress, never a change
 after approval.
 
@@ -121,13 +122,19 @@ Sort every change into one kind before the work goes on:
 | Kind | Meaning | Example | What happens |
 | --- | --- | --- | --- |
 | `detail` | the approved meaning is unchanged | an extra file, a helper, a different test layout | log a CH row; approved documents are not edited; Agreed reads `none needed` |
-| `design` | how, inside the approved scope | a different approach, component or interface; a model, version or default downgraded from the design | edit the approved section in place under the line `> Changed after approval: CH-nn`; log a row; the reviewer agrees before the tasks that depend on it go on; re-reconcile the test plan if the change reaches it |
+| `design` | how, inside the approved scope | a different approach, component or interface; a model, version or default downgraded from the design | edit the approved section in place under the line `> Changed after approval: CH-nn`; log a row; the reviewer agrees before the tasks that depend on it go on, unless it falls in a class of decisions the reviewer delegated (Agreed reads `delegated (<ruling, date>)`); re-reconcile the test plan if the change reaches it |
 | `scope` | what is delivered | an AC-, UC- or NFR- id added, dropped or changed | STOP and ask the reviewer; record the answer; retire or add ids, never renumber; re-run test-planner's Step 1 (harvest) for the affected ids, then its Step 7 (reconcile); log a row |
 
 **Never a detail.** Two triggers are mechanical: a change that touches an AC-, UC- or NFR- id, or a
 "Files NOT to modify" entry, is never a `detail`. When unsure, take the higher kind: a change
 logged too low goes on without the agreement it needed, while one logged too high costs only a
-question.
+question. A row whose Updated cell names a spec document (spec, design, tasks, test plan) is
+`design` or `scope`, never `detail`, and each document it names carries a
+`Changed after approval: CH-nn` line for it: in one spec 6 of 15 `detail` rows had edited approved
+text. After writing a row, grep each document its Updated cell names for the row id. A row that
+swaps an approved rule for a record to be kept (a table, a file, a count) names who writes it and
+where, and the same step puts it into every brief that copies the old text: grep the briefs for the
+record's name before dispatch, and use `grep -E` when a pattern holds `{}` or `()`.
 
 ### The marker line and the Agreed cell
 
@@ -141,7 +148,73 @@ Agreed cell records the reviewer's answer as an event:
 | `none needed` | a `detail` |
 | `agreed <date> by <who>` | the reviewer agreed to a `design` or `scope` change |
 | `refused <date> by <who>` | the reviewer refused the change: the row stays as the record, and the work follows the approved text or stops |
-| empty | the reviewer has not answered yet: the tasks that depend on a `design` change wait, and a `scope` change has stopped the work |
+| `delegated (<ruling, date>)` | a `design` change in a class of decisions the reviewer delegated: it goes ahead as "stated, work continues", and it is not the reviewer's agreement |
+| empty | the reviewer has not answered yet and no delegation covers the change: the tasks that depend on a `design` change wait, and a `scope` change has stopped the work |
+
+**A delegation is never an agreement.** When the reviewer delegates a class of decisions, record
+it in the decision or question row it answers: their words quoted, the date, the decision and its
+reason. A `design` change inside that class goes ahead as "stated, work continues", and its Agreed
+cell reads `delegated (<ruling, date>)`, naming that ruling; never write it as `agreed` or show it
+as the reviewer's agreement. `agreed <date> by <who>` records only the reviewer's own answer, with
+its source named when it was relayed, and that answer, or a refusal, replaces the `delegated` cell
+when it comes. A `scope` change never goes ahead under a delegation: it stops the work until the
+reviewer answers. The next reply to the reviewer and the pull request text give one plain line per
+`delegated` row, saying what a user will see differ. Where a plan makes such rows a gate or close
+precondition, ask them as one question when they are stated, and have the close request name the
+record of each answer.
+
+### Re-baselines and change-row upkeep
+
+Each of these left an approved spec saying something false while every checker passed.
+
+- **When a fix adds an id,** grep every document of the spec for ranges and lists that end at the
+  previous last id (`grep -n 'CH-[0-9]* to CH-'` plus each marker line) and update them in the same
+  pass.
+- **When writing an option's exact edits,** grep the whole spec folder for each answered id and the
+  old value's key words, and list every hit as changed or deliberately kept; run the same sweep when
+  applying, change the condition table that owns a changed case in the same edit, and rebuild each
+  CH row's Updated cell from a grep of `Changed after approval: CH-nn` across the documents, not from
+  the apply's list.
+- **Before editing a passage under a marker,** search the overview and the Deviations Log for every
+  id that names that passage and reconcile them all in the one edit: an edit for one change can
+  re-assert an earlier ruling's superseded wording.
+- **Write a marker bare** (`> Changed after approval: CH-nn`) or with a dated event once it has
+  happened ("agreed by the owner <date>"), never with a pending state; when an agreement is
+  recorded, grep the spec folder for that marker and update each one.
+- **Record an answer by replacing a row's trailing `| |` with `| <answer> |`,** and count each
+  changed row's cells against its header: an answer typed after the empty cell doubles the pipe and
+  the renderer drops it.
+- **Fixes from a cold read or a route review after an approval gate are changes after approval:**
+  write the CH row in the same step as the fix, citing the finding, and before calling the table
+  complete at the close, diff the commits after the last approval against the spec's ACs and
+  decisions.
+- **Check was/now quotes whole:** run the quote check on the exact text the draft prints, a line wrap
+  read as one space, and treat 0 or more than 1 hits as a failure, with a planted control on each
+  side. A checker of "old text absent" counts the old text outside the new text's occurrences
+  (an insertion keeps it inside) and prints both counts; a log names an old phrase by paraphrase.
+  Quote a replaced passage by its first and last sentence and check that the last one ends it, and
+  re-run the quote check after every fix pass that edits a quoted document. Fire the checker's two
+  planted pairs (an absent old text with a present new one, and a present old text) in the same
+  run, and mark a pair that a later edit reshapes on purpose as superseded where the pairs are
+  listed.
+- **A change to approved documents that someone else is editing** lands as an anchored edit script
+  (each anchor must occur exactly once, all or nothing, the spec's own checkers as its verdict) with
+  a selftest, for the owner to apply between builds; one reviewer re-derives every restated count.
+- **When re-baselining,** diff the project's rule documents between the two bases
+  (`git diff <old-base>..<new-base> -- AGENTS.md CONTRIBUTING.md <maintainers' guide>`) and test each
+  added rule against every task's landing, not only against the files the spec names; rerun the
+  Documentation Impact searches and compare their hits, and sweep the files the base move changed
+  for the claims the change alters (a count, a timing, a scope).
+- **A re-baseline's "added since approval"** is checked at the approval commit
+  (`git cat-file -e <approval-base>:<path>` and a grep there) before it is written: a test that
+  changed is not a test that was added.
+- **After a re-baseline, diff each document against its `*.approved.md` copy** and require every
+  changed hunk, progress ticks aside, to sit under a marker, with each marker's CH row naming the
+  passage in its Updated cell. A hunk that only a `detail` row covers was sorted too low: raise the
+  row to `design` or `scope` and add the marker. Work from the diff, never only from the change list:
+  passes that worked from the list missed three changed passages that only the diff showed.
+- **Name a version or schema step as "the next after the base's", never a number,** and at build
+  start search every origin ref for the next number with a control hit on the current one.
 
 ### Retiring an id
 
@@ -180,7 +253,9 @@ A spec that had passed a gate before its project got this rule (its folder holds
 document and no `overview.md`) finishes under the old rule. Its changes keep going to the Deviations
 Log at the end of its `tasks.md`, and no overview is added mid-way, so that one spec's changes stay
 in one log. If its `tasks.md` is written from the new template, put the old table back under its
-Deviations Log heading, `| Task | Deviation | Rationale |`, in place of the pointer.
+Deviations Log heading, `| Task | Deviation | Rationale |`, in place of the pointer. A re-baseline
+that adds an overview anyway records the departure as a decision, and its CH rows cite the Log's
+entries.
 
 ### The close
 
