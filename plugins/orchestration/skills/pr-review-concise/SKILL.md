@@ -46,11 +46,11 @@ Measured over 21 inline comments on one real stack:
 
 | author | n | min | median | max |
 |---|---|---|---|---|
-| external human reviewer | 14 | 134 | **176** | 196 |
+| human reviewer | 14 | 134 | **176** | 196 |
 | our AI review session | 7 | 2,128 | **2,359** | 2,870 |
 
 **13.4× the human's median.** The AI comments were *correct* — they found real defects, including one
-that could destroy candidate data. They were essays in the wrong container.
+that could destroy user data. They were essays in the wrong container.
 
 **The cause was the prompt, and it is instructive:** it demanded "why it matters and what it can
 break", and the session complied by writing three labelled paragraphs per comment. It was not being
@@ -179,7 +179,7 @@ the row each file matches:
 | `TOOLING` | Normal. |
 | Test-automation code: specs, page objects, components, API clients, fixtures | Deep, as its own pass even inside a mixed change — test files draw fewer comments, not fewer defects. Read [references/reviewing-test-code.md](references/reviewing-test-code.md). |
 | Lane C (docs riding with code) | Verify it matches the diff it documents. |
-| Lane J (journal prose) | **Not on the review surface at all** — review skipped, risk accepted (this repo has no CODEOWNERS and no veto channel, so it is not Apache-style commit-then-review). If asked to review one anyway, skim and say so. |
+| Lane J (journal prose) | **Not on the review surface at all** — review skipped, risk accepted (unless a CODEOWNERS rule or a veto channel puts it in front of a reader, this is not Apache-style commit-then-review). If asked to review one anyway, skim and say so. |
 
 **Record the variance on the PR, not just to the operator.** Varying depth is legitimate only if
 stated: Google's default is "look at *every* line of code that you have been assigned to review",
@@ -267,17 +267,15 @@ review that posts no inline comments and states its coverage is a complete revie
 ## Step 7 — Known false positives in this codebase
 
 Do not flag these. Each has cost a real round-trip.
-The gate commands and paths in this table are one repository's examples.
 
 | # | Pattern | Why it is not a defect |
 |---|---|---|
-| 1 | Gate output quoted from the PR body | A gate's verdict is its log, never its exit code — the Docker runner returned exit 0 around `1 failed, 2260 passed`. Never accept "gates green". |
-| 2 | `ruff` violations under a broader scope | `ruff check backend tests` exits 1 on ~35 pre-existing violations; the gate, the project's lint command (AGENTS.md § Commands), exits 0. Name the scope. |
-| 3 | Type errors in `scripts/` | `pyproject.toml` scopes basedpyright to `include = ["backend", "tests"]` — `scripts/` was never in gate scope. |
-| 4 | "This prompt file is missing from the repo" | `prompts/**` are deployment artifacts (untracked; runtime reads GCS). `git ls-files prompts` is empty by design. |
+| 1 | Gate output quoted from the PR body | A gate's verdict is its log, never its exit code — a test runner returned exit 0 around `1 failed, 2260 passed`. Never accept "gates green". |
+| 2 | Lint violations reported under a broader scope than the gate's | A run over more paths than the project's lint command (its AGENTS.md Commands section) finds violations the gate never covered, while the gate itself exits 0. Run the project's command, and name the scope of any count you quote. |
+| 3 | Type errors in a path the type checker does not cover | The type checker's configuration (its include and exclude paths) sets that gate's scope, so an error outside it was never a gate failure. Read the configuration before you flag one, and name the scope. |
+| 4 | "A file the code reads is missing from the repository", for a path the project keeps out of git on purpose | Some projects keep deployment artifacts out of git and load them at runtime from outside the repository. Check whether git tracks the path, and what the project's ignore rules and docs say about it, before you flag its absence: an absence the project does not document is still a finding. |
 | 5 | A fake installed through the harness's sanctioned seam (a provider-leaf fake, a mock-server expectation, an emulator) | That is the testing conventions' replacement for mocks, not a mock. What IS a defect: `patch()`, `monkeypatch.setattr` on app or SDK code, or `dependency_overrides` in a test. |
-| 6 | Enum form (`StrEnum` vs `class X(str, Enum)`) | **The sources contradict each other.** AGENTS.md bans `StrEnum` under its `## Do not` heading, while another AGENTS.md bullet calls `str, Enum` "the deliberate convention" and the installed language-conventions skill may show a conflicting example. Measured in `backend/`: **79 `StrEnum` to 2 legacy**. Check the file; surface the contradiction to the operator rather than picking a side. |
-| 7 | `.value` on an enum member | **Required** for the legacy `class X(str, Enum)` form (2 survive: `CandidateLiteralKey`, `TranscriptActionType`). It is banned only at AI-parse boundaries (use `str(field)` — AI may return raw strings that bypass Pydantic coercion) and in models with `use_enum_values=True`. **Read the enum's base class before flagging.** |
+| 6 | A convention the project's written rules state both ways | When the project's written rules contradict each other, inside one file or across its AGENTS.md, an installed conventions skill and its review rules, a change that follows either one is not a defect. Measure the repository's prevailing pattern with a grep, cite both sources, and surface the contradiction to the operator rather than picking a side. |
 
 **True positives that look like these:**
 
@@ -366,13 +364,13 @@ of the lower PR and present in the one stacked above it, so merging the lower PR
 **Before — the measured shape.** *(Reconstruction of the three-labelled-paragraph template at the
 measured length; not a verbatim quote of the stored comment.)*
 
-> **What this is:** The `deny-cd-prefix.py` hook has been added to `.claude/hooks/` in this PR, and
+> **What this is:** A `cd`-guard hook has been added to `.claude/hooks/` in this PR, and
 > it implements a `PreToolUse` deny for Bash commands whose leading token is `cd` into an absolute or
 > home-anchored path…
 >
 > **Why it matters:** The 2026-08-01 retrospective counted 577 such prefixes across 12 sessions, and
 > 298 of them in the single session that started after the prose rule was added. The rule was already
-> stated in AGENTS.md and in `.cursor/rules/code-quality.md` and carried as a standing user
+> stated in AGENTS.md and in a Cursor rules file and carried as a standing user
 > preference, and none of it moved the number, which is the entire reason the enforcement was
 > escalated from prose to a hook in the first place…
 >
@@ -427,7 +425,7 @@ checkout: `parallel-session-safety` (a suite verdict over a tree other sessions 
 - `stacked-pr-planner` — assigns the lane that sets review depth
 - `pr-comment-resolver` — fixes comments in the owning layer. **Replies do NOT use this budget** —
   they are receipts, not findings, and carry a tighter one (≤120 chars for a fix, no markdown):
-  see its Step 6. Measured: 21 of 24 comments we posted on the 435→461 stack were replies, at a
+  see its Step 6. Measured: 21 of 24 comments we posted on one stack were replies, at a
   2,424-char median, because that surface had no spec of its own
 - `post-task-review` — your own tree, in-session, no length budget
 - `branch-diff-review` — committed branch vs a base, **no PR**, output is a durable

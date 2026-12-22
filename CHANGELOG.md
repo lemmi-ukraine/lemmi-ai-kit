@@ -35,6 +35,15 @@ blocks.
 
 ---
 
+## 2026-12-21
+
+### SKILL-MODIFIED: pr-review-concise's table of known false positives keeps only patterns a reviewer can use in any repository
+- **What:** Step 7's table loses the row that named one project's classes; row 1's example no longer names the runner; its rows on lint scope, type-check scope, a file kept out of git on purpose and written rules that contradict each other now say what to check in general words, and the file row still flags an absence the project does not document; its lead-in no longer labels the table as one repository's examples. Row 5 and the true positives below the table are unchanged, and no row is renumbered. Six lines elsewhere in the skill (the measured table's reviewer label, the measured failure, Lane J's depth note, the worked example's hook and its rules file, and the replies' measurement) no longer describe one reviewer or name one repository's data, files, settings or pull requests.
+- **Why:** rows written for one repository's gate scope, deployment and classes taught a reviewer in any other repository nothing it could use, and every install copies shipped skill text to adopters.
+- **Files:** `plugins/orchestration/skills/pr-review-concise/SKILL.md`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the Orchestration pack's two `plugin.json` stamps
+- **Affected workflows:** PR review (`pr-review-concise` Step 7) and the two skills that read its table: `branch-diff-review`, which inherits Step 7, and `pr-comment-resolver`, which answers a flagged known false positive with `INVALID`
+- **Adopter action:** if your reviews relied on a removed row, add that pattern to your `.ai/review-rules.md`
+
 ## 2026-12-19
 
 ### SKILL-ADDED: Prior Art, a new optional pack that analyses an outside repository, agent harness or article against the kit or project and plans what to take
