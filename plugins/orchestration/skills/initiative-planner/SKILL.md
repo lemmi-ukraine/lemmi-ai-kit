@@ -266,8 +266,8 @@ gate; a raw `git checkout` across a contended tree is where work disappears.
 **A concurrency number with no derivation is a guess wearing a table.** Three independent
 constraints produce it, and the cap is the *minimum* of the three:
 
-**1. Declared disjoint file sets.** Parallel sessions need file sets that do not overlap — **never a
-new git worktree** (standing operator rule; `parallel-session-safety` §11). Overlap means
+**1. Declared disjoint file sets.** Parallel sessions need file sets that do not overlap; where
+each one writes is set by the project's isolation rule (`parallel-session-safety` §11). Overlap means
 *sequential*, not "be careful". Read the file sets straight out of `topology.md`.
 
 **2. Chokepoint analysis — the step no other skill performs.** Find the single file or resource
@@ -491,7 +491,7 @@ filed elsewhere. Deleting is also allowed; leaving both unmarked is not.
 - `stacked-pr-planner` — deliverables, risk classes, lanes, the layer table, re-plan triggers
 - `orchestrate` — the run-time half: worker roster, brief contract, dispatch, verification, synthesis
 - `agent-delegate` — the dispatch-brief contract for one delegated task
-- `parallel-session-safety` §9–§11 — handoff schema, boundary operations, the no-worktree rule
+- `parallel-session-safety` §9–§11 — handoff schema, boundary operations, the isolation rule
 - `spec-driven-dev` — how a Spec session authors its documents
 - `branch-diff-review` · `pr-review-concise` · `pr-comment-resolver` — Review and Resolve sessions
 - `initiative-cleanup` — the Clean Up session
