@@ -19,6 +19,14 @@
 
 ## 2026-12-16
 
+### [INFRA-ADDED] `board` prints how far along a plan is, computed from its `tasks.md` files
+- **Category:** Observability
+- **Hypothesis:** By printing a plan's progress, its ready front and an estimate only from measured closing times with one command over its `tasks.md` files, we expect the operator to stop asking the sessions that run it for percent done, what is left or how long, because such a session can paste a computed line instead of a figure typed from memory.
+- **Signal:** The first session retrospective whose window opens after a Core build that holds `board` is installed (count the build the transcripts cite). Count R, the sessions of the window that ran `board` (a command holding `lemmi_ai_kit board`), and A, the sessions among R in which the operator asked for percent done, what is left or how long after the session's first `board` run; a question asked before that run is not counted, because the operator-questions reference tells a session to run the board when it is asked, so that question would be counted for the board that answered it. A question whether the work is finished belongs to the close audit and is not counted. Report beside them the window's sessions, how many of them asked such a question in all, and how many of the sessions in R asked only before their first run. Baseline: 6 sessions of the 2026-12-09 to 2026-12-15 window asked (9 messages), recounted from about 10 of 65. CONFIRMED when R is 10 or more and A is 3 or fewer; REFUTED when R is 10 or more and A is 4 or more, and the board is then narrowed or retired; INCONCLUSIVE when R is under 10 (10 is a starting value, uncalibrated), whatever A is, and the window goes to the owner, never as a pass.
+- **Risk:** A plan the board cannot read is refused (21 of 136 real plans at the third fix round: a missing `Status` or `Depends on` bullet, a note or words after a reference that name a task the field does not name, a reference that does not read, no `## Task List`), which may stop sessions running it; until two or more closed tasks of a plan carry the closing stamp its estimate reads `ETA unknown`; a session that reads neither reference never learns the command.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-16 — `board` prints how far along a plan is, computed from its `tasks.md` files
+
 ### [INFRA-MODIFIED] `lint handoffs <note>` always names a task's later notes, and the hand-off template lets one session claim a note
 - **Category:** Quality
 - **Hypothesis:** By having a receiver create the note's successor stub with a command that fails if the file exists, having its holder read the stub again after a pause and before each commit, and naming later and same-day notes on every named lint run, we expect no task to be worked by two sessions from one hand-off and no session to work from a replaced one, because the second session meets the stub or the other note's name before its first precondition.
