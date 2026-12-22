@@ -6601,8 +6601,8 @@ def test_each_service_is_walked_once_and_its_stamp_lists_that_walk(
     walks: dict[str, list[list[Path]]] = {}
     real = service_index._walk  # pyright: ignore[reportPrivateUsage]
 
-    def recorded(root: Path) -> Walk:
-        walked = real(root)
+    def recorded(root: Path, inner: Sequence[Path] = ()) -> Walk:
+        walked = real(root, inner)
         walks.setdefault(root.name, []).append(list(walked.files))
         return walked
 
@@ -14205,3 +14205,657 @@ def test_the_old_layout_names_a_linked_claude_md_that_still_holds_a_team_block(
             "write left there" in said[0]
         ), said
         assert path.read_bytes() == before, flags
+
+
+def test_a_held_cell_filled_from_two_files_names_each_file_with_its_own_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-65, its CH-29 run: W2 written while orders declared no
+    interface (its OpenAPI document removed), so its Produces cell is `-`; then two `.proto`
+    files each declare one service. Orders is held, and the line of that cell names each file
+    and line with the value read there, never one file with the whole cell."""
+    ws = w2_before_its_write(tmp_path)
+    (ws / ORDERS_OPENAPI).unlink()
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == "-"
+    proto = 'syntax = "proto3";\npackage orders.v1;\nservice {name} {{}}\n'
+    write(ws / "orders" / "api" / "a.proto", proto.format(name="OrdersApi"))
+    write(ws / "orders" / "api" / "b.proto", proto.format(name="RefundsApi"))
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    held = [line for line in held_lines(dry) if " not applied" in line]
+    assert held == [
+        "orders: Produces - -> OrdersApi@v1, RefundsApi@v1 not applied; "
+        "orders/api/a.proto:3 reads OrdersApi@v1; orders/api/b.proto:3 reads RefundsApi@v1"
+    ], dry.out
+
+
+# --- team-project-collaboration, design C2: monorepo services ----------------------------------
+#
+# A monorepo is one repository whose service folders its own declarations, or the lead's list
+# `.ai/service-folders.txt`, name. Each case builds one under `tmp_path`, `git add`s the files
+# it says are tracked, and runs the discovery or `service-index` on its top folder.
+
+SERVICE_FOLDERS_SECTION = "service folders"
+LEAD_LIST = ".ai/service-folders.txt"
+
+
+def monorepo(
+    root: Path, files: Mapping[str, str], untracked: Sequence[str] = ()
+) -> Path:
+    """A repository at `root` holding `files`, every one of them tracked by git (`git add`)
+    but those `untracked` names; returns `root`."""
+    for relative, text in files.items():
+        write(root / relative, text)
+    git_init(root)
+    tracked = [name for name in files if name not in untracked]
+    for start in range(0, len(tracked), 500):
+        done = subprocess.run(
+            ["git", "-C", str(root), "add", "--", *tracked[start : start + 500]],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+    return root
+
+
+def package(name: str, test: str | None = None) -> str:
+    """A `package.json` named `name`, with `scripts.test` when `test` is given."""
+    body: dict[str, object] = {"name": name}
+    if test is not None:
+        body["scripts"] = {"test": test}
+    return json.dumps(body, indent=2) + "\n"
+
+
+def workspaces(*patterns: str) -> str:
+    """A root `package.json` whose `workspaces` lists `patterns`."""
+    return json.dumps({"name": "shop", "workspaces": list(patterns)}, indent=2) + "\n"
+
+
+def discovered(root: Path) -> list[str]:
+    """The service folders the discovery finds at `root`, by name."""
+    repositories, _ = service_index.discover_service_folders(root)
+    return [repository.name for repository in repositories]
+
+
+def refusal(root: Path) -> str:
+    """What stops the discovery at `root`: it must stop, listing no folder."""
+    with pytest.raises(spec_tables.CouldNotMeasure) as stopped:
+        service_index.discover_service_folders(root)
+    return stopped.value.what
+
+
+def test_npm_workspaces_with_an_exclusion_find_the_declared_folders(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-03: `package.json` `"workspaces": ["apps/*",
+    "!apps/legacy"]`, and `apps/web`, `apps/admin` and `apps/legacy` each with a tracked
+    `package.json`: `apps/admin` and `apps/web` are found, `apps/legacy` is not."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*", "!apps/legacy"),
+            "apps/web/package.json": package("web"),
+            "apps/admin/package.json": package("admin"),
+            "apps/legacy/package.json": package("legacy"),
+        },
+    )
+    assert discovered(root) == ["apps/admin", "apps/web"]
+
+
+def test_yarns_packages_object_form_is_read(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-04: `"workspaces": {"packages": ["services/*"]}` finds
+    the tracked `services/api`."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": json.dumps({"workspaces": {"packages": ["services/*"]}}),
+            "services/api/package.json": package("api"),
+        },
+    )
+    assert discovered(root) == ["services/api"]
+
+
+def test_a_pnpm_block_sequence_with_a_globstar_and_an_exclusion(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-05: `pnpm-workspace.yaml` `packages:` as a block sequence
+    `- 'packages/**'` and `- '!**/test/**'`; `packages/core` and `packages/core/test` hold
+    tracked manifests: `packages/core` is found, `packages/core/test` is not."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "pnpm-workspace.yaml": "packages:\n  - 'packages/**'\n  - '!**/test/**'\n",
+            "packages/core/package.json": package("core"),
+            "packages/core/test/package.json": package("core-test"),
+        },
+    )
+    assert discovered(root) == ["packages/core"]
+
+
+def test_lerna_packages_are_read(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-06: `lerna.json` `"packages": ["libs/*"]` finds the
+    tracked `libs/a`."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "lerna.json": json.dumps({"packages": ["libs/*"]}),
+            "libs/a/package.json": package("a"),
+        },
+    )
+    assert discovered(root) == ["libs/a"]
+
+
+def test_uv_members_and_exclude_and_the_root_is_only_noted(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-07: `[tool.uv.workspace]` `members = ["packages/*"]`,
+    `exclude = ["packages/seeds"]`; `packages/billing` is found, `packages/seeds` is not, and
+    the root is noted, never a row."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "pyproject.toml": (
+                '[project]\nname = "shop"\n\n[tool.uv.workspace]\n'
+                'members = ["packages/*"]\nexclude = ["packages/seeds"]\n'
+            ),
+            "packages/billing/pyproject.toml": '[project]\nname = "billing"\n',
+            "packages/seeds/pyproject.toml": '[project]\nname = "seeds"\n',
+        },
+    )
+    repositories, lines = service_index.discover_service_folders(root)
+    assert [repository.name for repository in repositories] == ["packages/billing"]
+    assert any(
+        line.startswith("pyproject.toml: ") and "top folder" in line for line in lines
+    ), lines
+
+
+def test_cargo_members_with_a_question_mark_and_exclude(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-08: Cargo `members = ["crates/*", "tools/gen?"]`,
+    `exclude = ["crates/old"]`: `crates/orders` and `tools/gen1` are found, `crates/old` is
+    not."""
+    crate = '[package]\nname = "{name}"\nversion = "0.1.0"\n'
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "Cargo.toml": (
+                '[workspace]\nmembers = ["crates/*", "tools/gen?"]\n'
+                'exclude = ["crates/old"]\n'
+            ),
+            "crates/orders/Cargo.toml": crate.format(name="orders"),
+            "crates/old/Cargo.toml": crate.format(name="old"),
+            "tools/gen1/Cargo.toml": crate.format(name="gen1"),
+        },
+    )
+    assert discovered(root) == ["crates/orders", "tools/gen1"]
+
+
+def test_go_work_uses_and_the_root_is_noted(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-09: `go.work` `use (./services/orders ./services/billing
+    .)` with a `go.mod` in each folder: both services are found; `.` is noted as the root and
+    is no row."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "go.work": "go 1.22\n\nuse (\n\t./services/orders\n\t./services/billing\n\t.\n)\n",
+            "go.mod": "module example.test/shop\n",
+            "services/orders/go.mod": "module example.test/orders\n",
+            "services/billing/go.mod": "module example.test/billing\n",
+        },
+    )
+    repositories, lines = service_index.discover_service_folders(root)
+    assert [repository.name for repository in repositories] == [
+        "services/billing",
+        "services/orders",
+    ]
+    assert "go.work:6: . names the repository's top folder" in "\n".join(lines), lines
+
+
+def test_an_untracked_manifest_adds_no_folder(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-12: as TC-03, plus `apps/scratch/package.json` that git
+    does not track: `apps/scratch` is not found. The control, the same file tracked, is."""
+    files = {
+        "package.json": workspaces("apps/*", "!apps/legacy"),
+        "apps/web/package.json": package("web"),
+        "apps/admin/package.json": package("admin"),
+        "apps/scratch/package.json": package("scratch"),
+    }
+    root = monorepo(tmp_path / "shop", files, untracked=["apps/scratch/package.json"])
+    assert discovered(root) == ["apps/admin", "apps/web"]
+    control = monorepo(tmp_path / "control", files)
+    assert discovered(control) == ["apps/admin", "apps/scratch", "apps/web"]
+
+
+def test_a_nested_service_folder_is_skipped_by_the_outer_ones_walk(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-152: `packages/core` and `packages/core/plugin` both
+    declared, each with its own manifest and OpenAPI document: `packages/core`'s Language and
+    Produces are read without the files under `packages/core/plugin`, which its own row
+    reads."""
+    api = "openapi: 3.0.0\ninfo:\n  title: {name}\n  version: v1\n"
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("packages/core", "packages/core/plugin"),
+            "packages/core/package.json": package("core"),
+            "packages/core/openapi.yaml": api.format(name="core-api"),
+            "packages/core/plugin/package.json": package("plugin"),
+            "packages/core/plugin/pyproject.toml": '[project]\nname = "plugin"\n',
+            "packages/core/plugin/openapi.yaml": api.format(name="plugin-api"),
+        },
+    )
+    indexes = {
+        index.repository.name: index
+        for index in service_index.index_workspace(root, root)
+    }
+    assert sorted(indexes) == ["packages/core", "packages/core/plugin"]
+    core = indexes["packages/core"]
+    assert core.cell(service_index.PRODUCES) == "core-api@v1"
+    assert core.cell(service_index.LANGUAGE) == "JavaScript"
+    assert all("plugin" not in path.as_posix() for path in core_paths(core)), (
+        core_paths(core)
+    )
+    plugin = indexes["packages/core/plugin"]
+    assert plugin.cell(service_index.PRODUCES) == "plugin-api@v1"
+    assert plugin.cell(service_index.LANGUAGE) == "Python"
+
+
+def core_paths(index: service_index.RepositoryIndex) -> list[Path]:
+    """Every file `index` took a value from or listed, relative to its folder."""
+    root = index.repository.path
+    return [item.path.relative_to(root) for item in (*index.found, *index.listed)]
+
+
+def test_a_link_met_by_a_pattern_is_named_and_never_entered(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-134: `apps/linked` is a link to a folder outside the
+    repository; pattern `apps/*`, and `apps/**`: the link is named and not entered, so no
+    folder under it is listed. Skipped, and counted, where no link can be made."""
+    outside = tmp_path / "outside"
+    write(outside / "inner" / "package.json", package("inner"))
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*"),
+            "apps/web/package.json": package("web"),
+        },
+    )
+    _link_to(root / "apps" / "linked", outside)
+    skipped = frozenset({"node_modules"})
+    for parts in (("apps", "*"), ("apps", "**")):
+        expansion = workspace.expand_pattern(root, parts, skipped)
+        assert expansion.links == ("apps/linked",), parts
+        assert all(
+            "linked" not in folder.relative_to(root).as_posix()
+            for folder in expansion.folders
+        ), (parts, expansion.folders)
+    repositories, lines = service_index.discover_service_folders(root)
+    assert [repository.name for repository in repositories] == ["apps/web"]
+    assert any("meets the link apps/linked" in line for line in lines), lines
+
+
+# Each refused shape, the file that holds it, and the words of its reason.
+REFUSED_SHAPES = {
+    "TC-132": ({"package.json": workspaces("../outside/*")}, "a .. segment"),
+    "TC-133": ({"go.work": "go 1.22\n\nuse /abs/mod\n"}, "an absolute path"),
+    "TC-135": (
+        {"pnpm-workspace.yaml": "packages: &a\n  - 'apps/*'\n"},
+        "an anchor",
+    ),
+    "TC-144": ({"package.json": workspaces("apps\\web")}, "a backslash"),
+    "TC-145": ({"package.json": workspaces("apps/{a,b}")}, "braces"),
+    "TC-146": ({"package.json": workspaces("apps/[ab]")}, "a character class"),
+    "TC-147": ({"package.json": workspaces("apps/\u0007web")}, "a control character"),
+    "TC-148": ({"pnpm-workspace.yaml": "packages: |\n  apps/*\n"}, "a block scalar"),
+    "TC-149": (
+        {"pnpm-workspace.yaml": "packages:\n  - *a\n"},
+        "an anchor, an alias",
+    ),
+    "TC-150": ({"pnpm-workspace.yaml": "packages: !!str apps/*\n"}, "a tag"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(REFUSED_SHAPES))
+def test_a_refused_pattern_or_form_stops_the_discovery_naming_why(
+    tmp_path: Path, case: str
+) -> None:
+    """team-project-collaboration#TC-132, #TC-133, #TC-135 and #TC-144 to #TC-150: each refused
+    shape stops the discovery with its reason, and no folder is listed: a folder `apps/web`
+    with a tracked `package.json` and `go.mod`, which a pattern the reader accepts finds (the
+    control), is not returned. Nothing is listed outside the repository either: the `..` case's
+    target holds a manifest of its own."""
+    files, reason = REFUSED_SHAPES[case]
+    write(tmp_path / "outside" / "evil" / "package.json", package("evil"))
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            **files,
+            "apps/web/package.json": package("web"),
+            "apps/web/go.mod": "module example.test/web\n",
+        },
+    )
+    assert reason in refusal(root), refusal(root)
+    control = monorepo(
+        tmp_path / "control",
+        {
+            "package.json": workspaces("apps/*"),
+            "apps/web/package.json": package("web"),
+        },
+    )
+    assert discovered(control) == ["apps/web"]
+
+
+# TC-10's monorepo: two declared service folders, each with an `AGENTS.md` and a test script, and
+# the root lock file that names npm.
+MONOREPO_FILES: Mapping[str, str] = {
+    "package.json": workspaces("apps/*", "services/api"),
+    "package-lock.json": "{}\n",
+    "apps/web/package.json": package("web", "vitest run"),
+    "apps/web/AGENTS.md": "# web\n",
+    "services/api/package.json": package("api", "jest"),
+    "services/api/AGENTS.md": "# api\n",
+}
+
+
+def written_monorepo(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], **extra: str
+) -> Path:
+    """TC-10's monorepo, with `extra` files, written once with `--write`."""
+    root = monorepo(tmp_path / "shop", {**MONOREPO_FILES, **extra})
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 0, run.out
+    return root
+
+
+def test_a_monorepos_declared_folders_become_rows_and_the_root_claude_md_takes_the_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-10: a repository whose `package.json` declares `apps/web`
+    and `services/api`, each with an `AGENTS.md` and a test script. `--write` gives 2 rows with
+    Rules files `apps/web/AGENTS.md` and `services/api/AGENTS.md`, a test command each and
+    Clone URL `-`; the repository root's `CLAUDE.md` holds the team block, and no service
+    folder gets a `CLAUDE.md`."""
+    root = written_monorepo(tmp_path, capsys)
+    rows = rows_of(written(map_of(root)))
+    assert list(rows) == ["apps/web", "services/api"]
+    for name, row in rows.items():
+        cells = dict(row.cells)
+        assert cells["Rules file"] == f"{name}/AGENTS.md", cells
+        assert cells["Test command"] == f"`npm test` in {name}", cells
+        assert clone_cell(row) == "-", cells
+    block = team_block_of(root)
+    assert "## Team map" in block and "Services: apps/web, services/api" in block, block
+    for name in rows:
+        assert not (root / name / "CLAUDE.md").exists(), name
+
+
+def test_the_leads_list_is_the_only_source_and_names_the_declaration_left_unread(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-11: as TC-10, plus `.ai/service-folders.txt` holding
+    `apps/web`: the dry run proposes the row `apps/web` only and names `package.json` as a
+    declaration it did not read."""
+    root = monorepo(
+        tmp_path / "shop",
+        {**MONOREPO_FILES, LEAD_LIST: "# the lead's list\napps/web\n"},
+    )
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert list(rows_of(dry.out)) == ["apps/web"], dry.out
+    listed = run_section(dry, SERVICE_FOLDERS_SECTION)
+    assert f"apps/web: from {LEAD_LIST}:2 apps/web" in listed, listed
+    assert f"package.json: not read: {LEAD_LIST} is the only source" in listed, listed
+
+
+def test_the_first_dry_run_lists_every_declared_folder_with_its_source(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-13: as TC-03, plus a tracked library member `packages/ui`
+    declared by `"packages/*"`: the first dry run lists `packages/ui` among the candidates,
+    naming `package.json` as its source."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*", "!apps/legacy", "packages/*"),
+            "apps/web/package.json": package("web"),
+            "apps/admin/package.json": package("admin"),
+            "apps/legacy/package.json": package("legacy"),
+            "packages/ui/package.json": package("ui"),
+        },
+    )
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    listed = run_section(dry, SERVICE_FOLDERS_SECTION)
+    line = line_of(root / "package.json", '"workspaces"')
+    assert f"packages/ui: from package.json:{line} packages/*" in listed, listed
+    assert not any(item.startswith("apps/legacy") for item in listed), listed
+
+
+def test_a_repository_with_no_declaration_and_no_list_stops_naming_the_list_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-14: a repository with folders `a` and `b` and no
+    declaration or `.ai/service-folders.txt`: `--write` exits 2, the stop line names the list
+    file, and no file is created or changed."""
+    root = monorepo(tmp_path / "shop", {"a/main.py": "", "b/main.py": ""})
+    before = snapshot(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 2, run.out
+    stop = next(line for line in run.lines if "could not measure" in line)
+    assert LEAD_LIST in stop, stop
+    assert snapshot(root) == before
+
+
+def test_flow_style_in_pnpm_workspace_stops_the_run_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-15: `pnpm-workspace.yaml` holding `packages: [a, b]`:
+    `service-index` exits 2 with a line saying flow style is not read, and `--write` writes
+    nothing."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "pnpm-workspace.yaml": "packages: [a, b]\n",
+            "a/package.json": package("a"),
+            "b/package.json": package("b"),
+        },
+    )
+    before = snapshot(root)
+    for flags in ((), ("--write",)):
+        run = si(capsys, root, "--tracked-location", str(root), *flags)
+        assert run.code == 2, run.out
+        stop = next(line for line in run.lines if "could not measure" in line)
+        assert "pnpm-workspace.yaml:1" in stop and "flow style" in stop, stop
+        assert snapshot(root) == before
+
+
+def test_a_service_folder_with_no_lock_file_reads_the_root_one_and_names_its_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-153: a root `pnpm-lock.yaml`, and `apps/web/package.json`
+    with a `test` script and no lock file of its own: the dry run writes the row's test
+    command, naming the folder it runs from. The control, no root lock file, lists it instead."""
+    files = {
+        "package.json": workspaces("apps/*"),
+        "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+        "apps/web/package.json": package("web", "vitest run"),
+    }
+    root = monorepo(tmp_path / "shop", files)
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert dict(rows_of(dry.out)["apps/web"].cells)["Test command"] == (
+        "`pnpm test` in apps/web"
+    ), dry.out
+    control = monorepo(
+        tmp_path / "control",
+        {name: text for name, text in files.items() if name != "pnpm-lock.yaml"},
+    )
+    unlocked = si(capsys, control, "--tracked-location", str(control))
+    assert dict(rows_of(unlocked.out)["apps/web"].cells)["Test command"] == "-"
+
+
+def many_folders(root: Path, count: int, manifest: bool) -> None:
+    """`count` folders `apps/s00001` and on under `root`, each with a `package.json` when
+    `manifest`, else empty."""
+    for number in range(1, count + 1):
+        folder = root / "apps" / f"s{number:05}"
+        folder.mkdir(parents=True)
+        if manifest:
+            (folder / "package.json").write_text(package(folder.name), encoding="utf-8")
+
+
+def test_more_than_200_service_folders_stops_the_run_with_nothing_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-167: `"workspaces": ["apps/*"]` with 201 folders each
+    holding a tracked `package.json`: `--write` exits 2, its line naming the pattern `apps/*`
+    and the bound of 200 found, and every file is byte-identical. The positive precondition:
+    the same fixture with 200 folders gives 200 candidates."""
+    root = tmp_path / "shop"
+    many_folders(root, 200, manifest=True)
+    monorepo(root, {"package.json": workspaces("apps/*")})
+    git_add_all(root)
+    assert len(discovered(root)) == 200
+    write(root / "apps" / "s00201" / "package.json", package("s00201"))
+    git_add_all(root)
+    before = snapshot(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 2, run.out
+    stop = next(line for line in run.lines if "could not measure" in line)
+    assert "apps/*" in stop and "200" in stop, stop
+    assert snapshot(root) == before
+
+
+def git_add_all(root: Path) -> None:
+    done = subprocess.run(
+        ["git", "-C", str(root), "add", "-A"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_pattern_listing_more_than_20000_folders_stops_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-168: `"workspaces": ["apps/*"]`, one tracked
+    `apps/web/package.json` and 20,000 empty folders under `apps/`, so `apps/*` lists 20,001:
+    `--write` exits 2, its line naming the pattern `apps/*` and the bound of 20,000 listed,
+    every file byte-identical. The positive precondition: with 19,999 empty folders (20,000
+    listed) the run goes to the end."""
+    root = monorepo(
+        tmp_path / "shop",
+        {"package.json": workspaces("apps/*"), "apps/web/package.json": package("web")},
+    )
+    many_folders(root, 19_999, manifest=False)
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert list(rows_of(dry.out)) == ["apps/web"]
+    (root / "apps" / "s20000").mkdir()
+    before = snapshot(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 2, run.out
+    stop = next(line for line in run.lines if "could not measure" in line)
+    assert "apps/*" in stop and "20,000" in stop, stop
+    assert snapshot(root) == before
+
+
+def test_a_monorepo_service_folder_is_scaffolded_with_no_ai_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-30: a monorepo root with a folder `apps/web` holding only
+    `package.json`: `scaffold --no-ai-folder "<abs>/apps/web"` writes `apps/web/AGENTS.md` and
+    `apps/web/CLAUDE.md`, and `apps/web/.ai` does not exist. The control, the same scaffold
+    with no option, places `.ai/`; and the option with `--team-pack` is refused, nothing
+    written."""
+    root = monorepo(
+        tmp_path / "shop",
+        {"package.json": workspaces("apps/*"), "apps/web/package.json": package("web")},
+    )
+    web = root / "apps" / "web"
+    assert main(["scaffold", "--no-ai-folder", str(web)]) == 0
+    capsys.readouterr()
+    assert (web / "AGENTS.md").is_file() and (web / "CLAUDE.md").is_file()
+    assert not (web / ".ai").exists()
+    both = root / "apps" / "both"
+    both.mkdir()
+    assert main(["scaffold", "--no-ai-folder", "--team-pack", "core", str(both)]) == 2
+    capsys.readouterr()
+    assert list(both.iterdir()) == []
+    control = root / "apps" / "admin"
+    control.mkdir()
+    assert main(["scaffold", str(control)]) == 0
+    capsys.readouterr()
+    assert (control / ".ai").is_dir()
+
+
+UNTRACKED_NOTE = "not read: untracked; it changes no row"
+
+
+def test_an_untracked_lead_list_is_named_and_the_tracked_declaration_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-11, its CH-34 run (AC-31): as TC-10, plus a member's
+    `.ai/service-folders.txt` holding `apps/web` that git does not track. The dry run proposes
+    both declared rows, as `package.json` gives them, and names the list `not read: untracked`;
+    the control, the same list tracked, is TC-11's run: `apps/web` alone."""
+    files = {**MONOREPO_FILES, LEAD_LIST: "apps/web\n"}
+    root = monorepo(tmp_path / "shop", files, untracked=[LEAD_LIST])
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert list(rows_of(dry.out)) == ["apps/web", "services/api"], dry.out
+    listed = run_section(dry, SERVICE_FOLDERS_SECTION)
+    assert f"{LEAD_LIST}: {UNTRACKED_NOTE}" in listed, listed
+    control = monorepo(tmp_path / "control", files)
+    tracked = si(capsys, control, "--tracked-location", str(control))
+    assert list(rows_of(tracked.out)) == ["apps/web"], tracked.out
+
+
+def test_an_untracked_declaration_adds_no_row_and_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-12, its CH-34 run (AC-31): a repository whose only
+    declaration, a root `package.json` declaring `apps/*`, is a member's file git does not
+    track, with `apps/web` tracked. The run takes no row from it: it stops naming the list file,
+    and names `package.json` as `not read: untracked`, nothing written. The control, the same
+    file tracked, gives the row."""
+    files = {
+        "package.json": workspaces("apps/*"),
+        "apps/web/package.json": package("web"),
+    }
+    root = monorepo(tmp_path / "shop", files, untracked=["package.json"])
+    assert discovered(root) == []
+    before = snapshot(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 2, run.out
+    stop = next(line for line in run.lines if "could not measure" in line)
+    assert LEAD_LIST in stop and f"package.json: {UNTRACKED_NOTE}" in stop, stop
+    assert snapshot(root) == before
+    control = monorepo(tmp_path / "control", files)
+    assert discovered(control) == ["apps/web"]
+
+
+def test_a_lead_list_line_naming_no_tracked_folder_is_noted_with_its_spelling(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-11, its second CH-34 run: the lead's list names `apps/web`,
+    `apps/wbe`, which is no folder, and `Apps/Admin`, a folder spelled `apps/admin` on disk.
+    Only `apps/web` is a row, on every system: a literal line matches its folder's spelling
+    exactly. Each other line gets a note naming the file and line, the second with the on-disk
+    spelling; `apps/web`'s line gets none."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            LEAD_LIST: "apps/web\napps/wbe\nApps/Admin\n",
+            "apps/web/package.json": package("web"),
+            "apps/admin/package.json": package("admin"),
+        },
+    )
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert list(rows_of(dry.out)) == ["apps/web"], dry.out
+    listed = run_section(dry, SERVICE_FOLDERS_SECTION)
+    dead = [line for line in listed if "names no folder git tracks" in line]
+    assert dead == [
+        f"{LEAD_LIST}:2: apps/wbe names no folder git tracks; it adds no row",
+        f"{LEAD_LIST}:3: Apps/Admin names no folder git tracks; it adds no row; on disk "
+        "it is spelled apps/admin",
+    ], listed

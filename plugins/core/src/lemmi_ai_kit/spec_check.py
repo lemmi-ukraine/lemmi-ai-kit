@@ -2,7 +2,8 @@
 the workspace they span.
 
 The tables are the master and the Mermaid blocks are views checked against them. Without a
-spec the check runs the workspace scan alone: the team map against the child repositories, both
+spec the check runs the workspace scan alone: the team map against the child repositories (in a
+monorepo, its service folders, as `service_index.service_scan` finds them), both
 directions, and each service's freshness (below). With `--spec` it also reads the design's
 three sections (`design.md` is required), `tasks.md` when it exists (at the design gate it does
 not, and the task, stream and merge-order checks are named as not run), and every brief under
@@ -627,7 +628,8 @@ def _read(
     # the map file and the AGENTS.md of each of them.
     surface.repositories = len(workspace.scan_workspace(workspace_folder).repositories)
     block = workspace.find_team_map(workspace_folder)
-    scan = workspace.scan_workspace(workspace_folder, block.tracked_location)
+    # A monorepo's service folders, as service-index and the lookup take them.
+    scan = service_index.service_scan(workspace_folder, block.tracked_location)
     surface.repositories = len(scan.repositories)
     surface.links_skipped = scan.links_skipped
     rows = read_team_map(block.path, block.body, block.begin_line)

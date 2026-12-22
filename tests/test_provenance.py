@@ -1449,13 +1449,16 @@ def test_the_digest_check_sees_a_planted_digest() -> None:
 
 def test_the_blind_spot_sentence_is_the_approved_printed_form() -> None:
     """team-map-provenance#D-07's sentence, a printed form of the lookup and the scan
-    (team-map-provenance#TC-64's last line), as team-map-provenance#CH-39 words it: one line of
-    printable ASCII with no digest."""
+    (team-map-provenance#TC-64's last line), as team-map-provenance#CH-39 words it, with the
+    case team-project-collaboration#TC-154 adds, a monorepo service's file outside its folder:
+    one line of printable ASCII with no digest."""
     sentence = provenance.BLIND_SPOT
     assert sentence == (
         "Freshness compares only the files service-index reads to fill a row, and in a "
         "package.json or a root AGENTS.md or README.md only the parts it reads; a change "
-        "anywhere else in the service, its code included, reads as unchanged."
+        "anywhere else in the service, its code included, reads as unchanged, and so does a "
+        "change to a file outside the service's folder that a monorepo's service is read "
+        "from, its root lock file among them."
     )
     assert all(" " <= char <= "~" for char in sentence)
     assert not holds_digest(sentence)

@@ -31,6 +31,10 @@ the plugin cache. This module places only the files a project owns and edits:
   explicitly. A seed that `reseed` replaces is reported as `overwritten`, as a managed
   file `force` replaces is; `seeded` names a seed that was absent.
 
+A monorepo's service folder takes the folder-only seed (`ai_folder` False): `AGENTS.md` and
+`CLAUDE.md` alone, and nothing under `.ai/`, since a `.ai/` there would make that folder its own
+kit project instead of the repository's top folder.
+
 No mode writes through a link or outside the project. A path a run would write that is a
 symbolic link, a hard link, under a link that loops, or resolves outside the project through
 a parent folder that is a link is left alone and reported as `skipped-link` with its reason
@@ -424,22 +428,32 @@ def team_kit_text(release: str, packs: Sequence[str]) -> bytes:
     ).encode()
 
 
-def plan(manifest: Manifest, team_packs: Sequence[str] = ()) -> list[PlannedFile]:
+def plan(
+    manifest: Manifest, team_packs: Sequence[str] = (), ai_folder: bool = True
+) -> list[PlannedFile]:
     """Compute every project-owned file a scaffold would place: with `team_packs`, a team
-    setup's, the team kit file too. Raises `ValueError` for a team setup when the installed kit
-    cannot read its own release, which the file must hold."""
+    setup's, the team kit file too; without `ai_folder`, the folder-only seed of a monorepo's
+    service folder, `AGENTS.md` and `CLAUDE.md` alone, so no `.ai/` there moves the kit project
+    off the repository's top folder. Raises `ValueError` for a team setup when the installed kit
+    cannot read its own release, which the file must hold, and for a team setup with no `.ai/`
+    folder, where that file would go."""
+    if team_packs and not ai_folder:
+        raise ValueError(
+            f"a team setup seeds {team_project.TEAM_KIT_FILE}, and this scaffold places no "
+            ".ai/ folder"
+        )
     root = assets_root()
     planned: list[PlannedFile] = []
 
     ai_root = root / "ai"
-    for path in _walk_files(ai_root):
+    for path in _walk_files(ai_root) if ai_folder else ():
         rel_inside = path.relative_to(ai_root).as_posix()
         if rel_inside in _NOT_PLANNED:
             continue
         kind = _kind_inside_ai(rel_inside)
         planned.append(PlannedFile(f".ai/{rel_inside}", path.read_bytes(), kind))
 
-    for folder in _LOCAL_ONLY_FOLDERS:
+    for folder in _LOCAL_ONLY_FOLDERS if ai_folder else ():
         planned.append(
             PlannedFile(f".ai/{folder}/.gitignore", _SELF_IGNORING, "managed")
         )
@@ -827,9 +841,11 @@ def scaffold(
     reseed: bool = False,
     dry_run: bool = False,
     team_packs: Sequence[str] = (),
+    ai_folder: bool = True,
 ) -> Report:
     """Place the project-owned files into `target`. Returns a per-file report. With
-    `team_packs`, a team setup's, the team kit file is placed too (`plan`).
+    `team_packs`, a team setup's, the team kit file is placed too; without `ai_folder`, only
+    `AGENTS.md` and `CLAUDE.md` (`plan`).
 
     A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
     nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
@@ -837,7 +853,7 @@ def scaffold(
     and a linked file has none.
     """
     report = Report()
-    for item in plan(manifest, team_packs):
+    for item in plan(manifest, team_packs, ai_folder):
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)
         relative = item.relative

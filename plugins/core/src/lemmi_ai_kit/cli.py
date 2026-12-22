@@ -6,7 +6,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 
 - `scaffold` — place the project-owned files (AGENTS.md, CLAUDE.md, .ai/) into a
   project, with the CLAUDE.md skill index rendered from the shipped catalog; with
-  `--team-pack`, a team setup's, the team kit file `.ai/team-kit.toml` too.
+  `--team-pack`, a team setup's, the team kit file `.ai/team-kit.toml` too; with
+  `--no-ai-folder`, a monorepo's service folder, AGENTS.md and CLAUDE.md alone.
 - `list` — print the skill catalog (name, profile, invocation, summary).
 - `lint` — validate the project's `.ai/` pipeline data files; its `learnings` target reads
   the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`,
@@ -70,12 +71,15 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   and a pointer to it into its AGENTS.md, and write nothing else; with `--in-agents-md`, keep
   or return to the old layout, the team map and the overview in that AGENTS.md and no block.
   A service whose clone differs from the last write's is held until `--accept <service>`, and
-  once a team map exists a git folder with no row gets one only with `--add <name>`.
-  Exit 0 every declared source read, 2 could not measure or refused. See `service_index.py`.
+  once a team map exists a git folder with no row gets one only with `--add <name>`. In a
+  monorepo its services are the service folders its declarations or `.ai/service-folders.txt`
+  name. Exit 0 every declared source read, 2 could not measure or refused. See
+  `service_index.py`.
 - `team-map` — print a workspace's team map, or one service's row, and the file it was read
   from, found as the multi-service checks find it (`workspace.find_team_map`); then each
-  printed service's freshness, one line per service, and a sentence on what freshness cannot
-  see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
+  printed service's freshness, one line per service, a `not indexed: nested (<path>)` line for
+  each git repository one folder too deep to be a service, and a sentence on what freshness
+  cannot see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
 - `team-project` — a team member's checks of a team project: `status` compares the installed
   kit's release with the team's, lists each service of the team map with its state and prints
   `git clone -- <url> <folder>` for each missing one whose values pass the checks; `preflight`
@@ -222,6 +226,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "team setup in workspace mode: also seed .ai/team-kit.toml with the release part "
             "of the installed kit's version and each pack named (repeatable)"
+        ),
+    )
+    scaffold_p.add_argument(
+        "--no-ai-folder",
+        action="store_true",
+        help=(
+            "place AGENTS.md and CLAUDE.md only, and no .ai/ folder: a monorepo's service "
+            "folder, so the repository's top folder stays the kit project (not with "
+            "--team-pack, whose file is under .ai/)"
         ),
     )
     scaffold_p.add_argument(
@@ -2376,6 +2389,14 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             "--diff shows what --force or --reseed overwrites, so it needs one of them "
             "(with --dry-run, nothing is written)"
         )
+    team_packs = cast("list[str]", args.team_pack)
+    ai_folder = not cast(bool, args.no_ai_folder)
+    if team_packs and not ai_folder:
+        # The team kit file sits under .ai/, which this option never places.
+        raise _UsageError(
+            "--team-pack seeds .ai/team-kit.toml, and --no-ai-folder places no .ai/ folder; "
+            "use one of them"
+        )
     dry_run: bool = args.dry_run
     manifest = load_manifest()
     try:
@@ -2385,7 +2406,8 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             force=args.force,
             reseed=args.reseed,
             dry_run=dry_run,
-            team_packs=cast("list[str]", args.team_pack),
+            team_packs=team_packs,
+            ai_folder=ai_folder,
         )
     except ValueError as exc:  # a team setup whose kit cannot read its own release
         print(f"error: could not measure: {exc}; nothing written")
@@ -2952,8 +2974,11 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     """The lookup's lines and exit code: 0 for the table's header, delimiter and rows (or the one
     row `service` names) as the file holds them, then the file read, then a tail a reader can
     drop: one `freshness` line per printed service, in the order of its first row and once
-    however many rows name it (`service_index.verdicts`), and the sentence on what freshness
-    cannot see (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names
+    however many rows name it (`service_index.verdicts`, a monorepo's service folders taken as
+    `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for each git
+    repository one folder too deep to be a service (`service_index.nested_repositories`, which
+    lists folders and opens no file), and the sentence on what freshness cannot see
+    (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names
     `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
     `service`. Exits 1 and 2 print no freshness. A failure inside the verdicts that gives no
     reason for `unknown` is raised to `main`, which exits 2 on it. It writes nothing; it opens
@@ -3020,6 +3045,8 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     printed = list(dict.fromkeys(row.service for row in chosen))
     judged = service_index.verdicts(folder, block, printed)
     tail = [judged[name].line for name in printed]
+    # A git repository one folder too deep to be a service, named as the dry run names it.
+    tail += service_index.nested_repositories(folder)
     return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0
 
 

@@ -8,13 +8,17 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   each service of the team map with one state: `present`, `present, other remote` (or `present,
   no remote`), `present, not a repository`, `missing`, `refused` or `no clone URL`. For each
   missing service it prints the clone command `git clone -- <url> <folder>`, built only after
-  `check_clone_value` passed both values. It contacts no remote and runs no git: a service's
-  remote is read from its `.git/config` in process, and a folder in a `present, ...` state is
-  never touched. The services sit in the team project itself when the map's Spec location line
+  `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
+  service's remote is read from its `.git/config` in process, and a folder in a `present, ...`
+  state is never touched; only a team project that holds a monorepo declaration has the files
+  git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when the map's Spec location line
   names the workspace folder, and beside it when the line names a specs repository. In that
   specs layout it also says whether the workspace folder's `CLAUDE.md` holds the current team
   block, which no commit carries there; a `CLAUDE.md` that is a link never does, and is named
-  with its fix. Exit 0 when nothing is left, 1 when anything is (a release other than a match
+  with its fix. In a monorepo (`is_monorepo`), whose service folders come with the one clone,
+  it lists no service and no clone plan: only the release and whether the repository's own
+  `CLAUDE.md` holds the current team block, which `service-index --write` writes.
+  Exit 0 when nothing is left, 1 when anything is (a release other than a match
   and a team block that is not current count), 2 when it cannot measure (a team kit file, a
   service or a team block it cannot read included).
 - `parent-claude` shows, and with `--write` writes, the workspace folder's `CLAUDE.md` with the
@@ -752,8 +756,18 @@ class TeamBlockCheck:
     line: str
 
 
+# The command that writes the team block: `parent-claude` in the specs layout, where no commit
+# carries the workspace folder's `CLAUDE.md`; service-index in a monorepo, whose `CLAUDE.md` is
+# the team project's own and committed.
+SERVICE_INDEX_WRITE = "service-index --write"
+
+
 def _team_block_check(
-    folder: Path, tracked: Path, services: Sequence[str], compose: ComposeParentClaude
+    folder: Path,
+    tracked: Path,
+    services: Sequence[str],
+    compose: ComposeParentClaude,
+    writer: str = f"{PARENT_CLAUDE} --write",
 ) -> TeamBlockCheck:
     try:
         parent = compose(folder, tracked, services)
@@ -767,7 +781,7 @@ def _team_block_check(
         return TeamBlockCheck(
             TeamBlock.NOT_CURRENT,
             f"team block: not current in {parent.path}: {LINKED_CLAUDE}, then "
-            f"{PARENT_CLAUDE} --write writes it",
+            f"{writer} writes it",
         )
     if parent.current:
         return TeamBlockCheck(
@@ -775,8 +789,48 @@ def _team_block_check(
         )
     return TeamBlockCheck(
         TeamBlock.NOT_CURRENT,
-        f"team block: not current in {parent.path}; {PARENT_CLAUDE} --write writes it",
+        f"team block: not current in {parent.path}; {writer} writes it",
     )
+
+
+def is_monorepo(tracked: Path) -> bool:
+    """Whether the team project `tracked`, whose map names it as the folder its services sit in,
+    is a monorepo: no repository sits directly inside it and a file git tracks there names its
+    service folders (`workspace.declares_service_folders`), the rule service-index takes its
+    services by. Only when such a file is there does it list what git tracks, read-only, in the
+    team project alone, so a member's untracked file never makes one. A parent-layout team
+    project names none, so a member's clone with no service cloned yet is never one; the known
+    limit is one whose root commits a declaration of its own, which reads as a monorepo until a
+    service is cloned beside it. Could not measure as `workspace.scan_workspace` and that rule
+    are, and when git cannot list the tracked files."""
+    if workspace.scan_workspace(tracked, tracked).repositories:
+        return False
+    if not workspace.declares_service_folders(tracked):
+        return False
+    try:
+        listed = _git(tracked, "ls-files", "-z")
+    except _GitFailed as failed:
+        raise CouldNotMeasure(
+            tracked, None, f"the files git tracks could not be listed: {failed.line}"
+        ) from None
+    names = {
+        name for name in listed.decode("utf-8", "surrogateescape").split("\0") if name
+    }
+    return workspace.declares_service_folders(tracked, names)
+
+
+def _monorepo_status(
+    release: ReleaseCheck,
+    tracked: Path,
+    services: Sequence[str],
+    compose: ComposeParentClaude,
+) -> Outcome:
+    """`status` in a monorepo: the release and the team block of its own `CLAUDE.md` only. Its
+    service folders come with the one clone, so no service is listed and nothing is cloned."""
+    team_block = _team_block_check(
+        tracked, tracked, services, compose, SERVICE_INDEX_WRITE
+    )
+    return _status_lines(release, tracked, (), team_block, services_listed=False)
 
 
 def _status_lines(
@@ -784,8 +838,11 @@ def _status_lines(
     folder: Path,
     services: Sequence[Service],
     team_block: TeamBlockCheck | None,
+    services_listed: bool = True,
 ) -> Outcome:
-    lines = [*release.lines, f"services in {folder}:"]
+    lines = [*release.lines]
+    if services_listed:
+        lines.append(f"services in {folder}:")
     lines += [_service_line(service) for service in services]
     commands = [service.command for service in services if service.command]
     if commands:
@@ -822,6 +879,8 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         folder = services_folder(block)
         tracked = block.tracked_location
         release = release_check(tracked)
+        if workspace.same_path(folder, tracked) and is_monorepo(tracked):
+            return _monorepo_status(release, tracked, _services_of(rows), compose)
         services = _judged(folder, rows)
     except CouldNotMeasure as problem:
         release = release_check(project)

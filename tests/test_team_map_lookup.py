@@ -67,12 +67,14 @@ from test_service_index import (
     git_done,
     line_of,
     map_of,
+    monorepo,
     no_folder,
     opened_key,
     opened_under,
     opens_recorded,
     over_in,
     p_edit,
+    package,
     padded,
     parts_digest_of,
     piped,
@@ -83,8 +85,10 @@ from test_service_index import (
     specs_layout,
     w2_before_its_write,
     without_block,
+    workspaces,
     write,
     written,
+    written_monorepo,
 )
 from test_spec_check import (
     CLONE_STATE,
@@ -3264,3 +3268,70 @@ def test_the_changed_since_read_verdict_names_the_members_clone_as_a_cause(
         "uncommitted edits" in run.lines
     ), run.out
     assert "freshness billing: unchanged" in run.lines, run.out
+
+
+# --- team-project-collaboration, design C1 and C2: the nested note, monorepo freshness --------
+
+
+def test_the_lookup_names_a_nested_repository_as_the_dry_run_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-16, the lookup's run (CH-19, design C1): W2 written, then a
+    git repository at `group/billing`, one folder too deep to be a service. The lookup's notes
+    hold `not indexed: nested (group/billing)` with its fix, before the blind-spot sentence,
+    the line the dry run prints; the control, `group/notes` with no `.git`, adds no such
+    note."""
+    ws = w2(tmp_path, capsys)
+    (ws / "group" / "notes").mkdir(parents=True)
+    control = lookup(capsys, ws)
+    assert control.code == 0, control.out
+    assert not any("not indexed: nested" in line for line in control.lines), control.out
+    git_init(ws / "group" / "billing")
+    run = lookup(capsys, ws)
+    assert run.code == 0, run.out
+    note = "not indexed: nested (group/billing): move it directly into the team folder"
+    assert run.lines[-2:] == [note, provenance.BLIND_SPOT], run.out
+    dry = si(capsys, ws)
+    assert note in dry.lines, dry.out
+
+
+def test_a_monorepo_lookup_judges_each_service_folder_from_the_same_scan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-151: TC-10's monorepo written, then `apps/web`'s declared
+    `package.json` edited. The lookup reads `freshness apps/web: changed since read` with the
+    file named, and `freshness services/api: unchanged`."""
+    root = written_monorepo(tmp_path, capsys)
+    path = root / "apps" / "web" / "package.json"
+    write(path, package("web", "vitest run --coverage"))
+    run = lookup(capsys, root)
+    assert run.code == 0, run.out
+    web = next(line for line in run.lines if line.startswith("freshness apps/web: "))
+    assert web.startswith("freshness apps/web: changed since read: "), web
+    assert "apps/web/package.json (edited)" in web, web
+    assert "freshness services/api: unchanged" in run.lines, run.out
+
+
+def test_the_blind_spot_sentence_names_a_monorepo_services_root_lock_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-154: as TC-153, written; the lookup's blind-spot sentence
+    names files outside the service folder, the root lock file among them. Its control: the
+    root lock file edited, the verdict still reads `unchanged`, which is the blind spot the
+    sentence names."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*"),
+            "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+            "apps/web/package.json": package("web", "vitest run"),
+        },
+    )
+    assert si(capsys, root, "--tracked-location", str(root), "--write").code == 0
+    write(root / "pnpm-lock.yaml", "lockfileVersion: '9.1'\n")
+    run = lookup(capsys, root)
+    assert run.code == 0, run.out
+    assert "freshness apps/web: unchanged" in run.lines, run.out
+    sentence = run.lines[-1]
+    assert sentence == provenance.BLIND_SPOT, run.out
+    assert "outside the service's folder" in sentence and "root lock file" in sentence

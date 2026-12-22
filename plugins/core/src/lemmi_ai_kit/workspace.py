@@ -2,7 +2,8 @@
 guard every path a document cites passes before anything opens it.
 
 A **service** is one repository directly inside the workspace, named by its folder,
-and never the tracked location's specs repository. The **team map** is the one `team-map`
+and never the tracked location's specs repository; in a monorepo, a service folder of the one
+repository, named by its path. The **team map** is the one `team-map`
 block of the tracked location's map file, `.ai/team-map.md`: the workspace folder's own, or a
 child repository's when the specs live in a repository of their own. The `AGENTS.md` beside
 it, which sessions load, holds the **pointer**: a `team-map` block with no table, naming the
@@ -45,6 +46,12 @@ is a git merge conflict (`merge_conflict`): any in a map file, which only the ki
 the recovery that takes the file from one side; and in a file the team also writes by hand, one
 over the block, with a recovery by hand. A conflict elsewhere in such a file stops nothing.
 
+A monorepo's service folders are a service-index matter (`service_index.service_scan`); this
+module gives it what touches the file system: whether a repository names its service folders
+(`declares_service_folders`), and each declared pattern checked before any folder is listed
+(`pattern_refusal`) and expanded inside the repository one segment at a time
+(`expand_pattern`), never entering a link, within a bound on the folders listed.
+
 Nothing here follows a link out of the workspace. A child that is a symlink or a Windows
 junction is never entered, wherever it leads, and is listed as skipped for the callers to name;
 it stops no run, since a team-map service behind one is a row without a folder, which spec-check
@@ -55,15 +62,18 @@ it. Standard library only.
 
 from __future__ import annotations
 
+import fnmatch
 import itertools
+import json
 import os
 import re
 import stat
 import sys
-from collections.abc import Sequence
+import tomllib
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
 from lemmi_ai_kit.checks import find_project_root, marks_a_project
 
@@ -118,8 +128,16 @@ NOT_OPENED = "it resolves outside the workspace or cannot be resolved; not opene
 
 @dataclass(frozen=True)
 class Repository:
-    name: str  # the folder name, which is the service's name everywhere
+    """A service: a repository directly inside the workspace, named by its folder, or a service
+    folder of a monorepo, named by its path from the repository's top folder (`apps/web`).
+    A monorepo's service folder carries the folders of the other services inside it (`inner`),
+    which its walk skips, and the repository's top folder (`top`), whose lock files its test
+    command may read; a repository carries neither."""
+
+    name: str  # the folder name, or a monorepo folder's path, the service's name everywhere
     path: Path
+    inner: tuple[Path, ...] = ()
+    top: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -132,6 +150,9 @@ class WorkspaceScan:
     links_skipped: tuple[
         str, ...
     ]  # child entries that are symlinks or junctions, never entered
+    # In a monorepo, what the discovery of its service folders says: each folder with how it
+    # was found, then its notes. None outside a monorepo.
+    service_folders: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -312,6 +333,283 @@ def scan_workspace(
         )
     services = tuple(repo for repo in repositories if repo is not specs)
     return WorkspaceScan(workspace, services, specs, tuple(links))
+
+
+# --- a monorepo's service folders ------------------------------------------------------------
+
+# The lead's list of a monorepo's service folders, in the team project beside the map file: one
+# relative POSIX path or pattern per line, `#` comments and `!` exclusions. When it is there it is
+# the only source.
+SERVICE_FOLDERS_FILE = f"{MAP_FOLDER}/service-folders.txt"
+# The files at a repository's top folder that may declare its service folders, and the keys
+# that make one of the four structured ones a declaration: `package.json` `workspaces`,
+# `lerna.json` `packages`, uv's `[tool.uv.workspace]` and Cargo's `[workspace]`. The other two,
+# `pnpm-workspace.yaml` and `go.work`, declare by being there.
+PACKAGE_JSON, PNPM_WORKSPACE, LERNA_JSON = (
+    "package.json",
+    "pnpm-workspace.yaml",
+    "lerna.json",
+)
+PYPROJECT_TOML, CARGO_TOML, GO_WORK = "pyproject.toml", "Cargo.toml", "go.work"
+DECLARATION_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (PACKAGE_JSON, ("workspaces",)),
+    (LERNA_JSON, ("packages",)),
+    (PYPROJECT_TOML, ("tool", "uv", "workspace")),
+    (CARGO_TOML, ("workspace",)),
+)
+DECLARATION_FILES = (
+    PACKAGE_JSON,
+    PNPM_WORKSPACE,
+    LERNA_JSON,
+    PYPROJECT_TOML,
+    CARGO_TOML,
+    GO_WORK,
+)
+# The bounds of one discovery: the folders one pattern's expansion lists, and the folders found.
+# Past either the run stops: a list cut short would drop services silently.
+MAX_LISTED = 20_000
+MAX_FOUND = 200
+_PATTERN_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_PATTERN_DRIVE_RE = re.compile(r"[A-Za-z]:")
+GLOB = "**"
+
+
+class ListingBound(Exception):
+    """A pattern's expansion listed more than `MAX_LISTED` folders: nothing it found is used."""
+
+
+@dataclass(frozen=True)
+class Expansion:
+    """The folders a pattern names, walking from the repository's top folder, and the links it
+    met there, by their path from that folder; a link is named, never entered."""
+
+    folders: tuple[Path, ...]
+    links: tuple[str, ...]
+
+
+def pattern_refusal(pattern: str) -> str | None:
+    """Why a declared pattern may not be expanded, checked before any folder is listed; None
+    when it may. Refused: an empty pattern, a control character, an absolute path or a drive, a
+    backslash, braces, a character class and a `..` segment, any of which could name a folder
+    outside the repository or one this reader cannot match as the tool would."""
+    if not pattern or _PATTERN_CONTROL_RE.search(pattern):
+        return "it is empty or holds a control character"
+    if pattern.startswith("/") or _PATTERN_DRIVE_RE.match(pattern):
+        return "an absolute path"
+    if "\\" in pattern:
+        return "a backslash"
+    if "{" in pattern or "}" in pattern:
+        return "braces, which this reader does not expand"
+    if "[" in pattern or "]" in pattern:
+        return "a character class, which this reader does not read"
+    if ".." in pattern.split("/"):
+        return "a .. segment, which can leave the repository"
+    return None
+
+
+def pattern_parts(pattern: str) -> tuple[str, ...]:
+    """The segments of a pattern `pattern_refusal` passed, `.` and empty ones dropped: none for
+    the repository's top folder itself."""
+    return tuple(part for part in pattern.split("/") if part not in ("", "."))
+
+
+def path_matches(parts: Sequence[str], path: Sequence[str]) -> bool:
+    """Whether the folder whose path segments are `path` matches the pattern `parts`: `*` and
+    `?` within a segment, `**` across any number of them, compared as text."""
+    if not parts:
+        return not path
+    if parts[0] == GLOB:
+        return any(path_matches(parts[1:], path[at:]) for at in range(len(path) + 1))
+    return (
+        bool(path)
+        and fnmatch.fnmatchcase(path[0], parts[0])
+        and path_matches(parts[1:], path[1:])
+    )
+
+
+class _Expanding:
+    """One pattern's walk from the repository's top folder `root`: `listed` counts each folder
+    or link any of its listings saw, `links` names each link met, and `skipped` holds the folder
+    names a wildcard never enters besides the dot-folders."""
+
+    def __init__(self, root: Path, skipped: frozenset[str]) -> None:
+        self.root = root
+        self.skipped = skipped
+        self.listed = 0
+        self.links: list[str] = []
+
+    def entries(self, folder: Path) -> list[os.DirEntry[str]]:
+        try:
+            with os.scandir(folder) as found:
+                entries = sorted(found, key=lambda entry: entry.name)
+        except OSError as error:
+            raise CouldNotMeasure(
+                folder,
+                None,
+                f"the folder could not be listed ({type(error).__name__})",
+            ) from None
+        self.listed += sum(
+            entry.is_symlink() or entry.is_dir(follow_symlinks=False)
+            for entry in entries
+        )
+        if self.listed > MAX_LISTED:
+            raise ListingBound
+        return entries
+
+    def folder(self, path: Path) -> bool:
+        """Whether `path` is a folder to go on from; a link is named and never entered."""
+        if is_link(path):
+            self.links.append(path.relative_to(self.root).as_posix())
+            return False
+        try:
+            return stat.S_ISDIR(os.lstat(path).st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError as error:
+            raise CouldNotMeasure(
+                path, None, f"the folder could not be read ({type(error).__name__})"
+            ) from None
+
+    def spelled(self, folder: Path, part: str) -> bool:
+        """Whether `folder` holds an entry spelled exactly `part`, case included, so a literal
+        segment names the same folder on a system that folds case as on one that does not; a
+        listing for this is not counted toward the bound."""
+        try:
+            return part in os.listdir(folder)
+        except OSError as error:
+            raise CouldNotMeasure(
+                folder,
+                None,
+                f"the folder could not be listed ({type(error).__name__})",
+            ) from None
+
+    def wildcard(self, folder: Path, part: str) -> list[Path]:
+        return [
+            Path(entry.path)
+            for entry in self.entries(folder)
+            if fnmatch.fnmatchcase(entry.name, part)
+            and (part.startswith(".") or not entry.name.startswith("."))
+            and entry.name not in self.skipped
+            and self.folder(Path(entry.path))
+        ]
+
+    def below(self, folder: Path) -> list[Path]:
+        """`folder` and every folder below it, no link, dot-folder or skipped folder entered."""
+        found = [folder]
+        for entry in self.entries(folder):
+            if entry.name.startswith(".") or entry.name in self.skipped:
+                continue
+            if self.folder(Path(entry.path)):
+                found += self.below(Path(entry.path))
+        return found
+
+
+def expand_pattern(
+    root: Path, parts: Sequence[str], skipped: frozenset[str]
+) -> Expansion:
+    """The folders the pattern `parts` names under the repository's top folder `root`, walked
+    one segment at a time with `os.scandir`: `*` and `?` within a segment, `**` across segments,
+    a literal segment as it is spelled. No link or junction is entered and each one met is
+    named; a wildcard enters no dot-folder (unless the segment starts with `.`) and no folder of
+    `skipped`. `ListingBound` when the walk lists more than `MAX_LISTED` folders; could not
+    measure for a folder it cannot list."""
+    walk = _Expanding(root, skipped)
+    frontier = [root]
+    for part in parts:
+        reached: list[Path] = []
+        for folder in frontier:
+            if part == GLOB:
+                reached += walk.below(folder)
+            elif "*" in part or "?" in part:
+                reached += walk.wildcard(folder, part)
+            elif walk.spelled(folder, part) and walk.folder(folder / part):
+                reached.append(folder / part)
+        frontier = list(dict.fromkeys(reached))
+    return Expansion(tuple(frontier), tuple(dict.fromkeys(walk.links)))
+
+
+def _declaration_data(folder: Path, path: Path) -> dict[str, object] | None:
+    """The JSON or TOML file at `path` as a table, read through the guard; None when it is a
+    link, no regular file, outside `folder`, or does not parse."""
+    opened = guard(folder, path).path
+    if is_link(path) or opened is None or not is_file(opened, path):
+        return None
+    try:
+        data = opened.read_bytes()
+        parsed: object = (
+            json.loads(data)
+            if path.suffix == ".json"
+            else tomllib.loads(data.decode("utf-8"))
+        )
+    except (OSError, ValueError, RecursionError):
+        return None
+    return _mapping(parsed)
+
+
+def _holds_keys(table: dict[str, object], keys: Sequence[str]) -> bool:
+    value: object = table
+    for key in keys:
+        found = _mapping(value)
+        if found is None or key not in found:
+            return False
+        value = found[key]
+    return True
+
+
+def _mapping(value: object) -> dict[str, object] | None:
+    return cast("dict[str, object]", value) if isinstance(value, dict) else None
+
+
+def declares_service_folders(
+    folder: Path, tracked: Collection[str] | None = None
+) -> bool:
+    """Whether the repository whose top folder is `folder` names its service folders, as a
+    monorepo does: it holds the lead's list (`SERVICE_FOLDERS_FILE`), a `pnpm-workspace.yaml` or
+    a `go.work`, or one of the other declarations holding its key (`DECLARATION_KEYS`). A
+    declaration that is there and cannot be read counts, so the discovery names why. With
+    `tracked`, the paths git tracks under `folder`, a file git does not track counts for
+    nothing: a member's local file never makes a monorepo. A folder of the parent layout holds
+    none of them, with one known limit: its root may commit a declaration of its own, and then
+    reads as a monorepo while no service repository is cloned beside it. Could not measure when
+    the system will not say what is there."""
+    for name in (SERVICE_FOLDERS_FILE, PNPM_WORKSPACE, GO_WORK):
+        if present(folder / name) and (tracked is None or name in tracked):
+            return True
+    for name, keys in DECLARATION_KEYS:
+        path = folder / name
+        if not present(path) or (tracked is not None and name not in tracked):
+            continue
+        table = _declaration_data(folder, path)
+        if table is None or _holds_keys(table, keys):
+            return True
+    return False
+
+
+def case_spelling(root: Path, parts: Sequence[str]) -> str | None:
+    """The on-disk spelling of the literal path `parts` under `root` when a folder there
+    matches it only with its case folded, segment by segment; None when the pattern holds a
+    wildcard, no folder matches, a segment is a link, or the spelling is the pattern's own. It
+    lists folders and opens no file."""
+    if any("*" in part or "?" in part for part in parts):
+        return None
+    folder, spelled = root, list[str]()
+    for part in parts:
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return None
+        match = (
+            part
+            if part in names
+            else next(
+                (name for name in names if name.casefold() == part.casefold()), None
+            )
+        )
+        if match is None or is_link(folder / match) or not (folder / match).is_dir():
+            return None
+        folder = folder / match
+        spelled.append(match)
+    return None if spelled == list(parts) else "/".join(spelled)
 
 
 def marked_blocks(workspace: Path, path: Path, block: str) -> list[MarkedBlock]:

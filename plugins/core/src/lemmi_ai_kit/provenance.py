@@ -362,7 +362,9 @@ def _path_defect(path: str, *, folder: bool) -> str | None:
 BLIND_SPOT = (
     "Freshness compares only the files service-index reads to fill a row, and in a "
     "package.json or a root AGENTS.md or README.md only the parts it reads; a change anywhere "
-    "else in the service, its code included, reads as unchanged."
+    "else in the service, its code included, reads as unchanged, and so does a change to a "
+    "file outside the service's folder that a monorepo's service is read from, its root lock "
+    "file among them."
 )
 
 

@@ -1628,3 +1628,65 @@ def test_write_is_refused_for_an_action_that_writes_nothing(
     )
     assert run.code == 2, run.out
     assert "--write applies to parent-claude only" in run.out
+
+
+def written_shop(root: Path, capsys: pytest.CaptureFixture[str]) -> Path:
+    """A monorepo team project: a repository whose `package.json` declares `apps/*`, its one
+    service folder `apps/web` tracked, its team kit file at the installed release, and its map
+    and team block written by `service-index --write`."""
+    shop = repository(root / "shop")
+    write(shop / "package.json", '{"name": "shop", "workspaces": ["apps/*"]}\n')
+    write(shop / "apps" / "web" / "package.json", '{"name": "web"}\n')
+    write(shop / ".ai" / "team-kit.toml", kit_text(own_release()))
+    git(shop, "add", "-A")
+    run = run_cli(
+        capsys,
+        "service-index",
+        "--workspace",
+        str(shop),
+        "--tracked-location",
+        str(shop),
+        "--write",
+    )
+    assert run.code == 0, run.out
+    return shop
+
+
+def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-126: a monorepo team project, its map and its root
+    `CLAUDE.md` written by service-index. `status` prints the release and the team-block lines
+    only, no service list and no clone plan, and is ready; once the block is taken out of
+    `CLAUDE.md` it says so with service-index as its fix. The control: a parent-layout team
+    project whose root `package.json` declares no workspace, its one service not cloned yet,
+    still lists its services and its clone plan, and so it does when that `package.json`
+    declares workspaces but git does not track it (CH-34)."""
+    shop = written_shop(tmp_path, capsys)
+    run = cli(capsys, "status", shop)
+    assert run.code == 0, run.out
+    assert run.lines == [
+        f"release: match: installed {own_release()}, team {own_release()}",
+        "packs: core",
+        f"team block: current in {shop / 'CLAUDE.md'}",
+        "status: ready",
+    ], run.out
+    write(shop / "CLAUDE.md", "# CLAUDE.md\n")
+    stale = cli(capsys, "status", shop)
+    assert stale.code == 1, stale.out
+    assert stale.lines[-2:] == [
+        f"team block: not current in {shop / 'CLAUDE.md'}; service-index --write writes it",
+        "status: 1 left",
+    ], stale.out
+    project = team(tmp_path / "parent", [("orders", url("orders"))])
+    for text in (
+        '{"name": "tools"}\n',
+        # A member's own package.json declaring workspaces, which git does not track (CH-34).
+        '{"name": "tools", "workspaces": ["apps/*"]}\n',
+    ):
+        write(project / "package.json", text)
+        control = cli(capsys, "status", project)
+        assert control.code == 1, control.out
+        assert f"services in {project}:" in control.lines, control.out
+        assert "orders: missing" in control.lines, control.out
+        assert f"git clone -- {url('orders')} orders" in control.lines, control.out

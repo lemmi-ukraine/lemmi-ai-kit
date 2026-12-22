@@ -228,6 +228,32 @@ with no line of context, names what this release adds that the team project lack
 git repository one folder too deep to be a service. Every run that finds a usable tracked
 location prints the release lines `team-project status` prints, a stopped one too, report-only.
 
+**A monorepo.** Where no repository sits directly inside the tracked location, that location is
+the workspace folder, and it names its service folders (`workspace.declares_service_folders`),
+the services are folders of the one repository (`service_scan`, which the freshness verdicts,
+the lookup and `spec-check` take too). They come from the lead's list,
+`.ai/service-folders.txt`, when it is there, the only source then, every declaration named as
+not read; else from the repository's workspace declarations, each read with a parser the kit
+already has (`package.json` `workspaces`, `pnpm-workspace.yaml` `packages` as a block sequence,
+`lerna.json` `packages`, uv's and Cargo's `members` and `exclude`, `go.work` `use`), their own
+exclusions honoured. Only a list or a declaration git tracks is read: one a member keeps only in
+their clone is named `not read: untracked` and changes no row, and a line of the list that names
+no folder git tracks is noted, with the on-disk spelling when it differs only in case. A
+parent-layout team project whose root declares service folders reads as a monorepo until its
+first service is cloned beside it (`service_scan`). Every pattern is checked before any folder is listed (an absolute path, a
+backslash, `..`, braces, a character class and a control character are refused) and expanded
+inside the repository one segment at a time; a link is named and never entered, and a folder
+counts only when it holds the tool's manifest (for the list, any file) as a regular file git
+tracks, so a member's untracked folder adds no row. A declaration that cannot be read or a
+refused pattern stops the run, nothing written, naming each; so does a pattern that lists more
+than 20,000 folders or takes the folders found past 200, naming the pattern and the bound: a
+list is never cut short. A run with neither source stops naming the list file. Each folder
+becomes a row named by its path (`apps/web`), Clone URL `-`, its walk skipping the service
+folders inside it, and its `scripts.test` run by the lock file of the repository's top folder
+when it has none of its own, the command naming the folder it runs from; that lock file lies
+outside the folder, which no stamp sees (`provenance.BLIND_SPOT`). The team block goes into the
+repository's own `CLAUDE.md`, and every run lists the service folders with how each was found.
+
 Exit 0 when every declared source was read: the values left for the team are listed, not
 findings. Exit 2 when a declared source could not be read (with `--write` the files are still
 written, and outside the old layout the stamp marks what was not read), the workspace holds no
@@ -591,9 +617,12 @@ class _Walk:
     unread: list[CouldNotMeasure] = field(default_factory=list[CouldNotMeasure])
 
 
-def _walk(root: Path) -> _Walk:
-    """Every file under `root` the walk reaches, in sorted order, and the folders it entered."""
+def _walk(root: Path, inner: Collection[Path] = ()) -> _Walk:
+    """Every file under `root` the walk reaches, in sorted order, and the folders it entered.
+    It never enters a folder of `inner`, the service folders of a monorepo inside this one, so
+    no file counts for two services."""
     walked = _Walk()
+    skipped = frozenset(inner)
 
     def refused(error: OSError) -> None:
         where = Path(cast(str, error.filename)) if error.filename else root
@@ -606,13 +635,17 @@ def _walk(root: Path) -> _Walk:
     for folder, names, files in os.walk(root, onerror=refused, followlinks=False):
         walked.folders += 1
         here = Path(folder)
-        names[:] = sorted(name for name in names if _entered(here / name, walked))
+        names[:] = sorted(
+            name for name in names if _entered(here / name, walked, skipped)
+        )
         walked.files.extend(here / name for name in sorted(files))
     return walked
 
 
-def _entered(folder: Path, walked: _Walk) -> bool:
+def _entered(folder: Path, walked: _Walk, inner: Collection[Path] = ()) -> bool:
     if folder.name.startswith(".") or folder.name in SKIPPED_FOLDERS:
+        return False
+    if folder in inner:
         return False
     try:
         return not workspace.is_link(folder)
@@ -1096,7 +1129,9 @@ class _Reader:
 
     def _package_test(self) -> bool:
         """`scripts.test` of the root `package.json`, run by the one manager a lock file
-        names; True when the file declares one, written or listed."""
+        names; True when the file declares one, written or listed. A monorepo's service folder
+        with no lock file of its own reads the lock files of the repository's top folder, and
+        its command names the folder it runs from."""
         path = self._root_file(PACKAGE_JSON)
         package = None if path is None or path in self.refused else self._package(path)
         if path is None or package is None or _test_script(package) is None:
@@ -1107,13 +1142,35 @@ class _Reader:
         managers = [
             manager for lock, manager in LOCK_FILES if self._root_file(lock) is not None
         ]
+        top = self.repository.top
+        if not managers and top is not None:
+            managers = [
+                manager for lock, manager in LOCK_FILES if self._top_file(top / lock)
+            ]
         if len(managers) == 1:
-            self.found.append(Found(TEST_COMMAND, f"`{managers[0]} test`", path, line))
+            command = f"`{managers[0]} test`"
+            if top is not None:
+                command = f"{command} in {self.repository.name}"
+            self.found.append(Found(TEST_COMMAND, command, path, line))
         else:
             count = "no lock file names" if not managers else "several lock files name"
             what = f"scripts.test is declared, but {count} the package manager that runs it"
             self.listed.append(Listed(path, line, what, TEST_COMMAND))
         return True
+
+    def _top_file(self, path: Path) -> bool:
+        """Whether a lock file of the repository's top folder is there as a regular file, read
+        by its name alone and never opened: a link or a file outside the workspace does not
+        count, and one the system will not say anything of is could not read. It lies outside
+        the service's folder, so no stamp records it (`provenance.BLIND_SPOT`)."""
+        try:
+            if workspace.is_link(path) or not workspace.present(path):
+                return False
+            opened = workspace.guard(self.workspace, path).path
+            return opened is not None and workspace.is_file(opened, path)
+        except CouldNotMeasure as problem:
+            self.unread.append(problem)
+            return False
 
     def _command(self, command: str, path: Path, line: int) -> None:
         """A labelled test command: written in backticks, or listed when it cannot be."""
@@ -1321,16 +1378,16 @@ def index_repository(
     """What `repository`'s declared sources give, what is listed for the team, and what could
     not be read, from one walk of its folder; with `stamp`, also the stamp, each read file
     digested before any value is read."""
-    walked = _walk(repository.path)
+    walked = _walk(repository.path, repository.inner)
     return _Reader(workspace_folder, repository, walked).index(stamp)
 
 
 def index_workspace(
     workspace_folder: Path, tracked_location: Path | None = None, stamp: bool = False
 ) -> tuple[RepositoryIndex, ...]:
-    """Every service repository of the workspace indexed, the specs repository left out; with
-    `stamp`, each with its stamp."""
-    scan = workspace.scan_workspace(workspace_folder, tracked_location)
+    """Every service of the workspace indexed, the specs repository left out, a monorepo's
+    service folders as `service_scan` takes them; with `stamp`, each with its stamp."""
+    scan = service_scan(workspace_folder, tracked_location)
     return tuple(
         index_repository(workspace_folder, repository, stamp)
         for repository in scan.repositories
@@ -1413,6 +1470,481 @@ def nested_repositories(workspace_folder: Path) -> list[str]:
     return lines
 
 
+# --- a monorepo's service folders ------------------------------------------------------------
+
+# The manifest a folder must hold, as a regular file git tracks, to count for each declaration;
+# a folder of the lead's list counts when git tracks a file inside it.
+FOLDER_MANIFESTS: dict[str, str] = {
+    workspace.PACKAGE_JSON: PACKAGE_JSON,
+    workspace.PNPM_WORKSPACE: PACKAGE_JSON,
+    workspace.LERNA_JSON: PACKAGE_JSON,
+    workspace.PYPROJECT_TOML: PYPROJECT,
+    workspace.CARGO_TOML: workspace.CARGO_TOML,
+    workspace.GO_WORK: GO_MOD,
+}
+NO_SERVICE = (
+    "the workspace holds no service repository: no folder directly inside it holds .git, "
+    "apart from the specs repository; and as a monorepo it lists no service folder: write "
+    f"them into {workspace.SERVICE_FOLDERS_FILE}, one path or pattern per line"
+)
+TOP_FOLDER = "the repository's top folder, which is the team project and never a row"
+# The run's section of a monorepo's service folders: each with how it was found, then the notes.
+SERVICE_FOLDERS = "service folders"
+# A declaration or lead's list git does not track: a member's local file, never read.
+UNTRACKED = "not read: untracked"
+
+
+@dataclass(frozen=True)
+class _Pattern:
+    text: str
+    line: int | None
+
+
+@dataclass(frozen=True)
+class _FolderSource:
+    """One source of a monorepo's service folders: its file as the run names it, the manifest a
+    folder must hold to count (None for the lead's list), its patterns and its exclusions, and
+    whether the tool makes the top folder a member of its own (uv)."""
+
+    file: str
+    manifest: str | None
+    includes: tuple[_Pattern, ...]
+    excludes: tuple[_Pattern, ...] = ()
+    top_member: bool = False
+
+    def where(self, pattern: _Pattern) -> str:
+        return self.file if pattern.line is None else f"{self.file}:{pattern.line}"
+
+
+def _split(
+    patterns: Iterable[_Pattern],
+) -> tuple[tuple[_Pattern, ...], tuple[_Pattern, ...]]:
+    """Patterns and the exclusions a leading `!` marks, as npm, Yarn and pnpm read them."""
+    listed = list(patterns)
+    return (
+        tuple(item for item in listed if not item.text.startswith("!")),
+        tuple(
+            _Pattern(item.text[1:], item.line)
+            for item in listed
+            if item.text.startswith("!")
+        ),
+    )
+
+
+def _declaration(root: Path, name: str) -> Document | None:
+    """The declaration `name` at the repository's top folder `root`, read through the guard;
+    None when it is not there. Could not measure, never opened, for a link and a file that is
+    no regular file."""
+    path = root / name
+    if not workspace.present(path):
+        return None
+    if workspace.is_link(path):
+        raise CouldNotMeasure(path, None, "a link; it is never opened")
+    opened = workspace.guard(root, path).path
+    if opened is None:
+        raise CouldNotMeasure(path, None, OUTSIDE)
+    if not workspace.is_file(opened, path):
+        raise CouldNotMeasure(path, None, NOT_REGULAR)
+    return read_document(path, opened, markdown=False)
+
+
+def _strings(
+    document: Document, value: object, line: int | None, what: str
+) -> tuple[_Pattern, ...]:
+    """`value` as patterns, each on `line`; could not measure when it is no list of strings."""
+    if not isinstance(value, list) or not all(
+        isinstance(item, str) for item in cast("list[object]", value)
+    ):
+        raise CouldNotMeasure(document.path, line, f"{what} is not a list of strings")
+    return tuple(_Pattern(item, line) for item in cast("list[str]", value))
+
+
+def _json_source(root: Path, name: str, key: str) -> _FolderSource | None:
+    """`package.json` `workspaces`, an array or Yarn's object whose `packages` is one, or
+    `lerna.json` `packages`; None when the file or the key is not there."""
+    document = _declaration(root, name)
+    if document is None:
+        return None
+    data = _json_object(document)
+    if key not in data:
+        return None
+    line = _json_line(document, (key,))
+    value = data[key]
+    nested = _json_object_value(value)
+    if nested is not None:
+        value = nested.get("packages", [])
+    includes, excludes = _split(_strings(document, value, line, f"{name} {key}"))
+    return _FolderSource(name, FOLDER_MANIFESTS[name], includes, excludes)
+
+
+def _pnpm_source(root: Path) -> _FolderSource | None:
+    """`pnpm-workspace.yaml` `packages`, a block sequence of one-line scalars read by the
+    bounded YAML reader, which refuses every other form."""
+    document = _declaration(root, workspace.PNPM_WORKSPACE)
+    if document is None:
+        return None
+    items = _YamlReader(document).sequence("packages")
+    if items is None:
+        return None
+    includes, excludes = _split(_Pattern(text, line) for line, text in items)
+    return _FolderSource(workspace.PNPM_WORKSPACE, PACKAGE_JSON, includes, excludes)
+
+
+def _toml_source(
+    root: Path, name: str, keys: Sequence[str], top_member: bool
+) -> _FolderSource | None:
+    """uv's `[tool.uv.workspace]` or Cargo's `[workspace]`: `members` and `exclude`."""
+    document = _declaration(root, name)
+    if document is None:
+        return None
+    try:
+        table: object = tomllib.loads("\n".join(line.text for line in document.lines))
+    except tomllib.TOMLDecodeError:
+        raise CouldNotMeasure(
+            document.path, None, "the file is not valid TOML"
+        ) from None
+    for key in keys:
+        found = _json_object_value(table)
+        if found is None or key not in found:
+            return None
+        table = found[key]
+    members = _json_object_value(table)
+    if members is None:
+        raise CouldNotMeasure(document.path, None, f"[{'.'.join(keys)}] is not a table")
+    return _FolderSource(
+        name,
+        FOLDER_MANIFESTS[name],
+        _strings(document, members.get("members", []), None, "members"),
+        _strings(document, members.get("exclude", []), None, "exclude"),
+        top_member,
+    )
+
+
+def _go_source(root: Path) -> _FolderSource | None:
+    """`go.work` `use`, one path a directive, single-line and block forms."""
+    document = _declaration(root, workspace.GO_WORK)
+    if document is None:
+        return None
+    includes: list[_Pattern] = []
+    for directive in _go_directives(document):
+        if directive.verb != "use":
+            continue
+        if len(directive.words) != 1:
+            raise CouldNotMeasure(
+                document.path, directive.line, "a use line that is not one path"
+            )
+        includes.append(_Pattern(directive.words[0], directive.line))
+    return _FolderSource(workspace.GO_WORK, GO_MOD, tuple(includes))
+
+
+def _lead_source(root: Path) -> _FolderSource | None:
+    """The lead's list, `workspace.SERVICE_FOLDERS_FILE`: a path or pattern per line, blank
+    lines and `#` comments skipped, `!` an exclusion. None when it is not there."""
+    path = root / workspace.SERVICE_FOLDERS_FILE
+    if not workspace.present(path):
+        return None
+    if workspace.is_link(path) or workspace.is_link(path.parent):
+        raise CouldNotMeasure(path, None, "a link; it is never opened")
+    opened = workspace.guard(root, path).path
+    if opened is None:
+        raise CouldNotMeasure(path, None, OUTSIDE)
+    if not workspace.is_file(opened, path):
+        raise CouldNotMeasure(path, None, NOT_REGULAR)
+    document = read_document(path, opened, markdown=False)
+    patterns = [
+        _Pattern(line.text.strip(), line.number)
+        for line in document.lines
+        if line.text.strip() and not line.text.strip().startswith("#")
+    ]
+    includes, excludes = _split(patterns)
+    return _FolderSource(workspace.SERVICE_FOLDERS_FILE, None, includes, excludes)
+
+
+def _declared_sources(
+    root: Path,
+) -> list[tuple[str, Callable[[], _FolderSource | None]]]:
+    """The six declarations, each with its reader, in the order the run names them."""
+    return [
+        (
+            workspace.PACKAGE_JSON,
+            lambda: _json_source(root, workspace.PACKAGE_JSON, "workspaces"),
+        ),
+        (workspace.PNPM_WORKSPACE, lambda: _pnpm_source(root)),
+        (
+            workspace.LERNA_JSON,
+            lambda: _json_source(root, workspace.LERNA_JSON, "packages"),
+        ),
+        (
+            workspace.PYPROJECT_TOML,
+            lambda: _toml_source(
+                root, workspace.PYPROJECT_TOML, ("tool", "uv", "workspace"), True
+            ),
+        ),
+        (
+            workspace.CARGO_TOML,
+            lambda: _toml_source(root, workspace.CARGO_TOML, ("workspace",), False),
+        ),
+        (workspace.GO_WORK, lambda: _go_source(root)),
+    ]
+
+
+@dataclass
+class _Discovery:
+    """What one discovery found: each folder by its path from the top folder with how it was
+    found, the notes, and what stops it."""
+
+    root: Path
+    tracked: frozenset[str]
+    found: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
+    notes: list[str] = field(default_factory=list[str])
+    refused: list[CouldNotMeasure] = field(default_factory=list[CouldNotMeasure])
+    folders_tracked: set[str] | None = None
+
+    def holds_tracked(self, relative: str) -> bool:
+        """Whether git tracks a file inside the folder `relative`."""
+        if self.folders_tracked is None:
+            self.folders_tracked = {
+                "/".join(parts[:end])
+                for name in self.tracked
+                for parts in [name.split("/")]
+                for end in range(1, len(parts))
+            }
+        return relative in self.folders_tracked
+
+    def counts(self, folder: Path, relative: str, manifest: str | None) -> bool:
+        """Whether the folder counts: it holds the tool's manifest as a regular file git
+        tracks, or for the lead's list any file git tracks, so a member's untracked folder adds
+        no row."""
+        if manifest is None:
+            return self.holds_tracked(relative)
+        path = folder / manifest
+        return (
+            f"{relative}/{manifest}" in self.tracked
+            and not workspace.is_link(path)
+            and workspace.is_file(path)
+        )
+
+
+def _tracked_files(root: Path) -> frozenset[str]:
+    """The paths git tracks under `root`, relative to it: one `git ls-files` in the team
+    project only. Could not measure when git cannot say."""
+    try:
+        listed = _git(root, "ls-files", "-z")
+    except _Stop as stop:
+        raise CouldNotMeasure(
+            root, None, f"the files git tracks could not be listed: {stop}"
+        ) from None
+    if listed.returncode != 0:
+        raise CouldNotMeasure(
+            root,
+            None,
+            f"the files git tracks could not be listed (git ls-files exited "
+            f"{listed.returncode})",
+        )
+    return frozenset(name for name in listed.stdout.split("\0") if name)
+
+
+def _refusals(source: _FolderSource, root: Path) -> list[CouldNotMeasure]:
+    """A could-not-measure entry for each pattern of `source` the check refuses, before any
+    folder is listed."""
+    path = root / source.file
+    return [
+        CouldNotMeasure(
+            path,
+            pattern.line,
+            f"{'the exclusion' if pattern in source.excludes else 'the pattern'} "
+            f"{pattern.text} is refused: {refusal}",
+        )
+        for pattern in (*source.includes, *source.excludes)
+        if (refusal := workspace.pattern_refusal(pattern.text)) is not None
+    ]
+
+
+def _bound(path: Path, line: int | None, what: str) -> CouldNotMeasure:
+    return CouldNotMeasure(
+        path,
+        line,
+        f"{what}; nothing is written and no list is cut short: narrow the pattern, or list "
+        f"the service folders in {workspace.SERVICE_FOLDERS_FILE}",
+    )
+
+
+def _expand(found: _Discovery, source: _FolderSource) -> None:
+    """Each folder `source` names, after its exclusions, that counts; the top folder and every
+    link met are noted, and so is each line of the lead's list that names no folder git tracks,
+    with the on-disk spelling when a folder differs from it only in case. Stops at either bound
+    with could not measure naming the pattern."""
+    root = found.root
+    excluded = [workspace.pattern_parts(item.text) for item in source.excludes]
+    skipped = frozenset(name for name in SKIPPED_FOLDERS if not name.startswith("."))
+    if source.top_member:
+        found.notes.append(f"{source.file}: uv makes {TOP_FOLDER}")
+    for pattern in source.includes:
+        where = source.where(pattern)
+        parts = workspace.pattern_parts(pattern.text)
+        try:
+            expansion = workspace.expand_pattern(root, parts, skipped)
+        except workspace.ListingBound:
+            raise _bound(
+                root / source.file,
+                pattern.line,
+                f"the pattern {pattern.text} lists more than "
+                f"{workspace.MAX_LISTED:,} folders, the bound of one pattern",
+            ) from None
+        found.notes += [
+            f"{where}: {pattern.text} meets the link {link}; a link is never entered"
+            for link in expansion.links
+        ]
+        named = False
+        for folder in expansion.folders:
+            if folder == root:
+                found.notes.append(f"{where}: {pattern.text} names {TOP_FOLDER}")
+                named = True
+                continue
+            relative = folder.relative_to(root).as_posix()
+            if any(
+                workspace.path_matches(parts_out, relative.split("/"))
+                for parts_out in excluded
+            ):
+                named = True
+                continue
+            if workspace.guard(root, folder).path is None:
+                found.refused.append(
+                    CouldNotMeasure(
+                        root / source.file,
+                        pattern.line,
+                        f"{relative} resolves outside the repository; it is refused",
+                    )
+                )
+                continue
+            if not found.counts(folder, relative, source.manifest):
+                continue
+            named = True
+            found.found.setdefault(relative, []).append(f"{where} {pattern.text}")
+            if len(found.found) > workspace.MAX_FOUND:
+                raise _bound(
+                    root / source.file,
+                    pattern.line,
+                    f"the pattern {pattern.text} takes the service folders found past "
+                    f"{workspace.MAX_FOUND:,}, the bound of one discovery",
+                )
+        if source.manifest is None and not named:
+            found.notes.append(_names_no_folder(root, where, pattern.text, parts))
+
+
+def _names_no_folder(root: Path, where: str, pattern: str, parts: Sequence[str]) -> str:
+    """The note on a line of the lead's list that names no folder git tracks: so a typo, or a
+    folder named with another case, is never dropped silently."""
+    said = f"{where}: {pattern} names no folder git tracks; it adds no row"
+    spelled = workspace.case_spelling(root, parts)
+    return said if spelled is None else f"{said}; on disk it is spelled {spelled}"
+
+
+def _one_refusal(refused: Sequence[CouldNotMeasure], root: Path) -> CouldNotMeasure:
+    """The first refusal, with every later one named after it, so one stop names them all."""
+    first, *rest = refused
+    later = "".join(f"; {problem.render(root)}" for problem in rest)
+    return CouldNotMeasure(first.path, first.line, f"{first.what}{later}")
+
+
+def discover_service_folders(
+    root: Path, tracked: frozenset[str] | None = None
+) -> tuple[tuple[workspace.Repository, ...], tuple[str, ...]]:
+    """A monorepo's service folders, from the lead's list when the repository whose top folder
+    is `root` holds one, else from its workspace declarations, each read with the parser the kit
+    already has; and the lines the run prints of them: each folder with how it was found, then
+    the notes (a declaration git does not track, a declaration the lead's list left unread, the
+    top folder named, a link met, a line of the list that names no folder git tracks). Only a
+    list or a declaration git tracks is read: one a member has only in their clone is named
+    `not read: untracked` and changes no row. `tracked` is what git tracks under `root`, listed
+    here when not given. Every pattern is checked before any folder is listed, expanded inside
+    the repository, and a folder counts only when it holds the tool's manifest as a regular file
+    git tracks. Could not measure, naming each, for a declaration it cannot read, a refused
+    pattern, and either bound reached; nothing is ever cut short. Each folder carries the other
+    folders found inside it, which its walk skips, and the top folder, whose lock files its test
+    command reads."""
+    tracked = _tracked_files(root) if tracked is None else tracked
+    untracked = [
+        name
+        for name in (workspace.SERVICE_FOLDERS_FILE, *workspace.DECLARATION_FILES)
+        if workspace.present(root / name) and name not in tracked
+    ]
+    refused: list[CouldNotMeasure] = []
+    notes = [f"{name}: {UNTRACKED}; it changes no row" for name in untracked]
+    sources: list[_FolderSource] = []
+    try:
+        lead = (
+            None if workspace.SERVICE_FOLDERS_FILE in untracked else _lead_source(root)
+        )
+    except CouldNotMeasure as problem:
+        lead, refused = None, [problem]
+    if lead is not None or refused:
+        sources += [] if lead is None else [lead]
+        notes += [
+            f"{name}: not read: {workspace.SERVICE_FOLDERS_FILE} is the only source"
+            for name in workspace.DECLARATION_FILES
+            if name not in untracked and workspace.present(root / name)
+        ]
+    else:
+        for name, read in _declared_sources(root):
+            if name in untracked:
+                continue
+            try:
+                source = read()
+            except CouldNotMeasure as problem:
+                refused.append(problem)
+                continue
+            if source is not None:
+                sources.append(source)
+    for source in sources:
+        refused += _refusals(source, root)
+    if refused:
+        raise _one_refusal(refused, root)
+    found = _Discovery(root, tracked)
+    for source in sources:
+        _expand(found, source)
+    if found.refused:
+        raise _one_refusal(found.refused, root)
+    names = sorted(found.found)
+    repositories = tuple(
+        workspace.Repository(
+            name,
+            root / name,
+            tuple(root / other for other in names if other.startswith(f"{name}/")),
+            root,
+        )
+        for name in names
+    )
+    lines = [f"{name}: from {', '.join(found.found[name])}" for name in names]
+    return repositories, (*lines, *notes, *found.notes)
+
+
+def service_scan(
+    workspace_folder: Path, tracked_location: Path | None = None
+) -> workspace.WorkspaceScan:
+    """The workspace's services, as every reader takes them: its child repositories
+    (`workspace.scan_workspace`), or, where none sits directly inside the tracked location and
+    that location is the workspace folder and holds a file that may name its service folders
+    (`workspace.declares_service_folders`), a monorepo's service folders
+    (`discover_service_folders`), which reads only such files as git tracks and names the
+    others. Could not measure as either is.
+
+    Known limit: a parent-layout team project whose own root declares service folders (a
+    `workspaces` key in a `package.json` it commits, say) reads as a monorepo while no service
+    repository is cloned beside it yet, and as the parent layout once one is: the two layouts
+    are told apart by the child repositories alone."""
+    scan = workspace.scan_workspace(workspace_folder, tracked_location)
+    if (
+        scan.repositories
+        or tracked_location is None
+        or not workspace.same_path(tracked_location, workspace_folder)
+        or not workspace.declares_service_folders(workspace_folder)
+    ):
+        return scan
+    repositories, lines = discover_service_folders(workspace_folder)
+    return replace(scan, repositories=repositories, service_folders=lines)
+
+
 # --- each service's freshness ----------------------------------------------------------------
 
 # What makes a `file` record of the provenance block disagree with the source classes, which
@@ -1460,7 +1992,7 @@ def verdicts(
     folders: dict[str, workspace.Repository] = {}
     if whole_map is None and services:
         if scan is None:
-            scan = workspace.scan_workspace(workspace_folder, block.tracked_location)
+            scan = service_scan(workspace_folder, block.tracked_location)
         folders = {repository.name: repository for repository in scan.repositories}
     judged: dict[str, provenance.Verdict] = {}
     for service in dict.fromkeys(services):
@@ -1472,7 +2004,7 @@ def verdicts(
         elif entry is None:
             facts = provenance.Facts(folder_found=True)
         else:
-            facts = _facts(workspace_folder, repository.path, entry)
+            facts = _facts(workspace_folder, repository, entry)
         judged[service] = provenance.compare(service, facts)
     return judged
 
@@ -1530,17 +2062,19 @@ def _disagreement(
 
 
 def _facts(
-    workspace_folder: Path, root: Path, entry: provenance.Entry
+    workspace_folder: Path, repository: workspace.Repository, entry: provenance.Entry
 ) -> provenance.Facts:
-    """What the verdict of the service whose folder is `root` and whose block entry is `entry`
-    is computed from: the walk's source files, less a `tsconfig.json` with no `package.json`
+    """What the verdict of the service `repository`, whose block entry is `entry`, is computed
+    from: the walk's source files, a write's walk (the service folders inside it skipped, as in
+    a monorepo), less a `tsconfig.json` with no `package.json`
     beside it as a write leaves it out (`_counted`), and the folders it could not list, by
     escaped path as a stamp records them; and the digest now of each stamped file with a digest
     that the walk lists, taken by its kind as a write takes it (`digest_file`), None for one
     that cannot be read now. A content fault in a file digested by its parts gives the marker's
     digest, not None. A file under a path an `unread` record names waits for a write and is not
     opened."""
-    walked = _walk(root)
+    root = repository.path
+    walked = _walk(root, repository.inner)
     names = {(str(path.parent), path.name) for path in walked.files}
     listed = {
         _stamp_path(root, path): path
@@ -1970,6 +2504,42 @@ class _YamlReader:
                 else:
                     self._scalar(line, match["value"], start, end)
         return info or _Info(None, None, None)
+
+    def sequence(self, key: str) -> list[tuple[int, str]] | None:
+        """The items of the top-level `key` as a block sequence of one-line scalars, each with
+        its line; None when there is no such key. Could not measure for any other form of it:
+        flow style, an anchor, an alias, a tag or a block scalar on its line, an item that is
+        not one line, items not aligned, or a second such key. Every other key is skipped
+        unread."""
+        items: list[tuple[int, str]] | None = None
+        for line, match, start, end in self._top_level():
+            if _unquoted(match["key"]) != key:
+                continue
+            if items is not None:
+                raise self.broken(line, f"a second {key} key")
+            value = match["value"]
+            if value and not value.startswith("#"):
+                raise self.broken(
+                    line,
+                    f"{key} is not a block sequence: flow style, an anchor, an alias, a tag "
+                    "or a block scalar, which the reader does not read",
+                )
+            items = []
+            indent: int | None = None
+            for item in self._content(start, end):
+                text = item.text
+                depth = _depth(text)
+                indent = depth if indent is None else indent
+                body = text[depth:]
+                if depth != indent or not (
+                    body.startswith("- ") or body.rstrip() == "-"
+                ):
+                    raise self.broken(
+                        item,
+                        f"a line of {key} that is not a one-line item of its sequence",
+                    )
+                items.append((item.number, self._scalar(item, body[1:].strip(), 0, 0)))
+        return items
 
     def _top_level(self) -> Iterator[tuple[SourceLine, re.Match[str], int, int]]:
         """Each top-level key of the document: its line, its match, and the range of lines below
@@ -3984,12 +4554,11 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
                 path, overviews[1].begin_line, f"two {workspace.OVERVIEW} blocks"
             )
     recorded = {} if in_agents_md else _recorded(folder, map_file)
-    scan = workspace.scan_workspace(folder, tracked)
+    scan = service_scan(folder, tracked)
     if not scan.repositories:
-        raise _Stop(
-            "the workspace holds no service repository: no folder directly inside it holds "
-            ".git, apart from the specs repository"
-        )
+        # A monorepo whose lists name nothing says why, an untracked declaration among them.
+        said = "; ".join(scan.service_folders or ())
+        raise _Stop(f"{NO_SERVICE}; {said}" if said else NO_SERVICE)
     rows: tuple[TeamMapRow, ...] = ()
     columns: tuple[str, ...] = TEAM_MAP_COLUMNS
     if existing is not None:
@@ -4218,13 +4787,13 @@ class _Hold:
 class _Filled:
     """A cell of a held service that accepting it would change and that no rewrite, removal or
     append records, as an empty cell a source would now fill: its column, the cell as the map
-    holds it, the cell after the merge, and where the first value of it was read (None when no
-    value of the column was read)."""
+    holds it, the cell after the merge, and each value of the column read, with the file and
+    line it was read from (none when no value of the column was read)."""
 
     column: str
     old: str
     new: str
-    at: Found | None
+    at: tuple[Found, ...] = ()
 
 
 def _stamp_changes(
@@ -4299,8 +4868,7 @@ def _filled(
         old, new = kept.cells.get(column, ""), merged_row.cells.get(column, "")
         if old == new or column in recorded:
             continue
-        read = index.values(column)
-        filled.append(_Filled(column, old, new, read[0] if read else None))
+        filled.append(_Filled(column, old, new, tuple(index.values(column))))
     return tuple(filled)
 
 
@@ -4443,10 +5011,14 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
 
 
 def _filled_line(service: str, item: _Filled, root: Path) -> str:
+    """The line of a held cell a source would now fill: each file and line read, with the value
+    read there, so a cell filled from several files never cites one file for the whole cell."""
     said = f"{service}: {item.column} {item.old} -> {item.new} not applied"
-    if item.at is None:
-        return said
-    return f"{said}; {_where(item.at.path, item.at.line, root)} reads {item.new}"
+    read = "; ".join(
+        f"{_where(found.path, found.line, root)} reads {found.value}"
+        for found in item.at
+    )
+    return f"{said}; {read}" if read else said
 
 
 def _flag(option: str, name: str) -> str:
@@ -4505,8 +5077,8 @@ def _no_folder(name: str) -> str:
     """The stop for an `--add` that names no service folder of the team project."""
     return (
         f"{_flag('--add', name)}: the team project has no folder {name} that is a service "
-        "repository (a git repository directly inside it, not the specs repository); check "
-        "the name"
+        "repository (a git repository directly inside it, not the specs repository, or in a "
+        "monorepo a service folder its declarations or its list name); check the name"
     )
 
 
@@ -4664,6 +5236,8 @@ def run(
     if prepared.scan.links_skipped:
         # A link that stays inside the workspace: its target is indexed on its own.
         lines += _section("child links not entered", list(prepared.scan.links_skipped))
+    if prepared.scan.service_folders is not None:
+        lines += _section(SERVICE_FOLDERS, list(prepared.scan.service_folders))
     nested = nested_repositories(root)
     if nested:
         lines += _section("nested repositories", nested)
@@ -4726,7 +5300,9 @@ def _indexed(
             strays.append(name)
         elif _cell_safe(name):
             index = index_repository(root, repository, stamp=not in_agents_md)
-            indexes.append(with_clone_url(index, taken))
+            # A monorepo's service folder is cloned with the repository: its cell stays `-`.
+            monorepo = repository.top is not None
+            indexes.append(index if monorepo else with_clone_url(index, taken))
         else:
             what = "its folder name cannot be written into a table cell; it gets no row"
             unread.append(CouldNotMeasure(repository.path, None, what))

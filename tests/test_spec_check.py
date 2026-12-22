@@ -7254,3 +7254,61 @@ def test_a_conflict_whose_side_opens_an_unclosed_fence_is_named_as_a_conflict(
     control = scan_of(capsys, ws)
     assert control.code == 2, control.out
     assert "a code block that is never closed" in control.lines[0], control.out
+
+
+def test_spec_check_takes_a_monorepos_service_folders_as_service_index_writes_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-151, spec-check's run (design C2: `spec_check._read` takes
+    the same scan): a monorepo whose `package.json` declares `apps/*`, written by service-index.
+    spec-check counts its 2 service folders, finds no `row-without-folder` and no
+    `repo-unmapped`, and judges both `unchanged`; once `apps/web`'s `package.json` is edited it
+    judges that one changed since read. The control, a third declared folder added and tracked,
+    is a `repo-unmapped` finding: the scan is the monorepo's, not the workspace's child
+    repositories, of which it holds none."""
+    root = tmp_path / "shop"
+    files = {
+        "package.json": '{"name": "shop", "workspaces": ["apps/*"]}\n',
+        "package-lock.json": "{}\n",
+        "apps/web/package.json": '{"name": "web", "scripts": {"test": "vitest"}}\n',
+        "apps/admin/package.json": '{"name": "admin"}\n',
+    }
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    git_init(root)
+    assert (
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=False).returncode
+        == 0
+    )
+    written = main(
+        [
+            "service-index",
+            "--workspace",
+            str(root),
+            "--tracked-location",
+            str(root),
+            "--write",
+        ]
+    )
+    assert written == 0, capsys.readouterr().out
+    capsys.readouterr()
+    clean = scan_of(capsys, root)
+    assert clean.code == 0, clean.out
+    assert "row-without-folder" not in clean.out and "repo-unmapped" not in clean.out
+    assert "2 workspace repositories" in clean.scan, clean.out
+    assert "freshness: 2 unchanged, 0 changed since read" in clean.scan, clean.out
+    (root / "apps" / "web" / "package.json").write_text(
+        '{"name": "web", "scripts": {"test": "vitest run"}}\n', encoding="utf-8"
+    )
+    edited = scan_of(capsys, root)
+    assert "freshness: 1 unchanged, 1 changed since read" in edited.scan, edited.out
+    assert "apps/web" in edited.out, edited.out
+    (root / "apps" / "new").mkdir()
+    (root / "apps" / "new" / "package.json").write_text("{}\n", encoding="utf-8")
+    assert (
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=False).returncode
+        == 0
+    )
+    control = scan_of(capsys, root)
+    assert "repo-unmapped" in control.out and "apps/new" in control.out, control.out
