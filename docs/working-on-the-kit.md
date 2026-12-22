@@ -29,7 +29,7 @@ support CLI is for, and what a version bump has to touch.
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
 | `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
 | `.vscode/` | editor settings and extension recommendations, shared rather than personal |
-| `.githooks/` | the optional, check-only `pre-commit` hook: a shell wrapper that runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report); a clone turns it on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
+| `.githooks/` | the two optional, check-only hooks, each a shell wrapper that runs a checker in `tests/`: `pre-commit` runs `tests/check_staged.py` (ruff over the staged Python files and a basedpyright report), and `pre-push` runs `tests/check_pushed.py` (the added lines and messages of the pushed commits, read for text this public repository must never hold, with the hygiene tests' own patterns and a deny list that stays in the clone's git folder); a clone turns both on with `git config core.hooksPath .githooks`, as [CONTRIBUTING.md](../CONTRIBUTING.md#the-commit-hook) describes |
 
 Two things about that table are worth stating rather than leaving to be inferred.
 
