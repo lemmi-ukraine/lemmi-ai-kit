@@ -168,5 +168,5 @@ Check the pack before assuming it is gone. The Python conventions moved into
 that is not a bug — install the Python pack.
 
 To see which pack a skill is in today, check the pack's inventory with
-`plugin details` or the current manifest's profile-to-pack mapping. In 0.2.0,
-the five approved profiles map one-to-one to their native packs.
+`plugin details` or the current manifest's profile-to-pack mapping. Today the six
+profiles map one-to-one to their native packs (five at 0.2.0).
