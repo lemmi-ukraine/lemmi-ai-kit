@@ -517,12 +517,19 @@ def _every_block_project(root: Path) -> None:
 def test_the_skipped_link_block_comes_after_every_block_the_base_prints(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """scaffold-link-safe-writes#TC-19: the blocks before it are the twin's, unmoved."""
+    """scaffold-link-safe-writes#TC-19: the blocks before it are the twin's, unmoved.
+
+    The twin writes the design template, which the project's link keeps from being written,
+    so the twin's report alone opens with the block of new kit-managed files that names it
+    (scaffold-report-names-files#NFR-01, its CH-02); every block after that one is compared.
+    """
     twin = tmp_path / "twin"
     _every_block_project(twin)
     (twin / DESIGN).unlink()
     _code, twin_out = _run(twin, capsys)
     twin_blocks = twin_out.rstrip("\n").split("\n\n")[1:]
+    assert twin_blocks[0] == f"{cli.WRITTEN_HEADING.format(count=1)}\n  - {DESIGN}"
+    twin_blocks = twin_blocks[1:]
     assert len(twin_blocks) >= 4, twin_out
 
     root = tmp_path / "project"

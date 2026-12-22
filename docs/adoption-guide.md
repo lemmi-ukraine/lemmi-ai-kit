@@ -597,12 +597,22 @@ Against a project that already has an `AGENTS.md` of its own, that prints:
 [dry-run] lemmi-ai-kit <version> scaffold -> /path/to/your/project
 [dry-run] written: 13  seeded: 6  overwritten: 0  unchanged: 0
 
+[dry-run] written 13 new kit-managed file(s):
+  - .ai/git-stacked-pr-workflow.md
+  - ...
+
+[dry-run] seeded 6 new project-owned file(s):
+  - .ai/ai-changelog.md
+  - ...
+
 [dry-run] kept 1 instruction file(s) that lack the kit's sections or import, or could not be read; --reseed would overwrite them, so follow kit-setup's "Instruction files without the kit's sections" instead:
   - AGENTS.md: holds none of the kit's sections (no "### Project rules" heading, no lemmi-ai-kit:begin marker of a block kit-setup fills, no TODO(project) stub)
 ```
 
-`overwritten: 0`, and your file named explicitly as kept, with what it lacks of
-the kit's sections. Nothing was written — `--dry-run` only reports. A kept seed
+Each file the run would write is named under what would happen to it (each block
+is cut here to its first file). `overwritten: 0`, and your file named explicitly
+as kept, with what it lacks of the kit's sections. Nothing was written —
+`--dry-run` only reports. A kept seed
 that has the kit's sections, or a `CLAUDE.md` that imports `AGENTS.md`, is listed
 under `kept N project-owned seed file(s)` instead.
 
@@ -610,7 +620,9 @@ under `kept N project-owned seed file(s)` instead.
 > `CLAUDE.md`, your `.ai/` state logs, your two `.ai/` registers and a hand-off template that
 > differs from the kit's, with fresh templates. It skips a file it would write through a
 > link (a `CLAUDE.md` that links to `AGENTS.md`, say) or outside the project, and lists it in
-> the report's last block. There is no reason to pass it during adoption. (`--force` is
+> the report's last block. There is no reason to pass it during adoption. Before either flag,
+> the same command with `--dry-run --diff` added names each file it would replace and shows,
+> line by line, what it would lose. (`--force` is
 > milder — it touches only the kit-managed files, which are everything the scaffold
 > places under `.ai/` except the state logs and the registers: today `.ai/templates/`,
 > `.ai/git-stacked-pr-workflow.md` and the self-ignoring `.gitignore` in each of
@@ -832,7 +844,9 @@ updates. Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your
 helper places under `.ai/` is kit-managed, as the table in
 [section 4](#4-set-up-a-project) shows: a plain run skips a file that differs from
 the kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
-overwrites it, and `--dry-run` shows the plan first. The one exception is the
+overwrites it, and `--dry-run` shows the plan first, naming each file. `--dry-run
+--force --diff` also shows, for each file it would overwrite, what your copy would
+lose. The one exception is the
 hand-off template: once your copy differs from the kit's (edited, or an older kit
 version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
 beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge, and only
