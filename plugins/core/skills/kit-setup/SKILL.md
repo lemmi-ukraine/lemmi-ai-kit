@@ -314,9 +314,9 @@ next heading of the same or a higher level):
   `### Project skills`, written only when an item is carried: there they stay inside the
   section, before any heading that ends it, and a skill the user invokes does not read
   as one of the block's hidden internal skills. `audit-skills` reads the section on to
-  the next level-2 heading, so it still counts them, and Step 5 regenerates only the
-  text between the markers, so it never removes them. Show the replacement and
-  the carried items as one diff.
+  the next level-1 or level-2 heading outside a code block, so it still counts them, and
+  Step 5 regenerates only the text between the markers, so it never removes them. Show
+  the replacement and the carried items as one diff.
 - **It has any other `## Skills` section:** show that section beside the block and let
   the user pick: keep it and write nothing, replace it with the block, or add the block
   after it. Nothing of theirs is deleted unless they pick replace.

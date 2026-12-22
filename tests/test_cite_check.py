@@ -21,7 +21,8 @@ What each part holds:
 - resolution: each form reads where its form says, a path outside the root is never opened (lexically
   and after links resolve), a file that is no UTF-8 text is `not-text`, lines count as an editor counts
   them, a bare name that another tracked file carries is `ambiguous`, a project below its
-  repository's top reads at a commit from its own root, a `--clone` is the top of its work tree,
+  repository's top reads at a commit from its own root, a symbolic link at a commit is not checked,
+  a `--clone` is the top of its work tree,
   and a token that looks like an option is never run;
 - the report: the printed lines in their fixed order, the five exit rows with their verdict
   lines, an input that cannot be read stops the run with exit 2, and nothing is written without
@@ -1103,7 +1104,7 @@ def test_every_read_and_tree_listing_names_the_full_commit_id(
 ) -> None:
     """A path is read at the commit's 40 digits, never at the spelling the document wrote, in a
     pinned citation and in one read at `--at`; so is the listing of a commit's tree that a bare
-    file name needs. The bare names are `ambiguous` findings, which is how the listing is asked
+    file name needs, and the look at each path's entry. The bare names are `ambiguous` findings, which is how the listing is asked
     for; the reads and listings are the control that the trace sees them."""
     repo = _Fixture(tmp_path / "repo")
     short = repo.a[:9]
@@ -1123,7 +1124,8 @@ def test_every_read_and_tree_listing_names_the_full_commit_id(
 
     assert [f.kind for f in report.findings] == ["ambiguous", "ambiguous"]
     named = [c for c in calls if c.startswith(("cat-file blob", "ls-tree"))]
-    assert [c.split()[0] for c in named].count("ls-tree") == 1, named
+    assert len([c for c in named if c.startswith("ls-tree -r")]) == 1, named
+    assert len([c for c in named if c.startswith("ls-tree -z")]) == 2, named
     assert [c.split()[0] for c in named].count("cat-file") == 2, named
     assert all(repo.a in c for c in named), named
 
@@ -1935,7 +1937,8 @@ def test_a_commit_path_with_a_parent_segment_never_asks_git(
 def test_a_file_at_a_commit_is_read_once_however_often_it_is_cited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """citation-resolver#NFR-03 measured on the side git shows: one `cat-file` per commit and path."""
+    """citation-resolver#NFR-03 measured on the side git shows: one look at the entry and one
+    `cat-file` per commit and path."""
     repo = _Fixture(tmp_path / "repo")
     trace = tmp_path / "git.trace"
     _write(repo.root / "docs" / "b.md", "b\n")
@@ -1951,6 +1954,7 @@ def test_a_file_at_a_commit_is_read_once_however_often_it_is_cited(
     assert report.findings == ()
     reads = [call for call in _git_calls(trace) if call.startswith("cat-file blob")]
     assert len(reads) == 2, reads
+    assert len([c for c in _git_calls(trace) if c.startswith("ls-tree")]) == 2
 
 
 def test_the_resolved_lines_are_the_whole_range_the_citation_covers(
@@ -1959,6 +1963,151 @@ def test_the_resolved_lines_are_the_whole_range_the_citation_covers(
     report = _check(tmp_path, shared.root, "See docs/a.md:2-4.")
 
     assert _read(report) == [(_FORM.PLAIN, ("l2", "l3", "l4"))]
+
+
+# --- a symbolic link at a commit -----------------------------------------------------------------
+#
+# Git hands a link at a commit as the text of its target, so a link read as a file is one line that
+# no one wrote. A cited path that is a link is not checked at a commit, wherever it leads.
+
+
+def _commit_links(repo: Path, scratch: Path, links: Mapping[str, str]) -> str:
+    """Commit the symbolic links of `links`, each path with its target, and return the commit's
+    id. They go to the index in the form git stores and as they are spelled here, so the commit
+    holds links on a system that refuses to make one, and names that macOS would compose."""
+    for path, target in links.items():
+        text = _write(scratch / "target.txt", target)
+        blob = _git(repo, "hash-object", "-w", "--no-filters", str(text))
+        entry = f"120000,{blob},{path}"
+        as_spelled = ("-c", "core.precomposeUnicode=false")
+        _git(repo, *as_spelled, "update-index", "--add", "--cacheinfo", entry)
+    _git(repo, "commit", "-q", "-m", "links")
+    return _git(repo, "rev-parse", "HEAD")
+
+
+def _unchecked(report: "cite_check.Report") -> list[tuple[str, str]]:
+    """The citations a run could not check, as (citation, reason): it found nothing, read no
+    line of them, and does not pass."""
+    assert report.findings == () and _read(report) == []
+    assert report.exit_code == 2
+    return [(each.citation, each.reason) for each in report.not_checked]
+
+
+def test_a_link_at_a_commit_is_not_checked_and_its_target_is_not_quoted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = _Fixture(tmp_path / "repo")
+    tip = _commit_links(repo.root, tmp_path, {"docs/out.md": "../../MARKER-7f3a.md"})
+    _document(repo.root, "See docs/out.md:1.", f"See {tip}:docs/out.md:1.")
+    at = ("--project", str(repo.root), "--at", tip)
+
+    code, lines = _cli(capsys, "doc.md", *at, "--tasks", "tasks.md")
+
+    assert code == 2, lines
+    assert _verdicts(lines) == ["CITE-CHECK NOT MEASURED (2 citation(s) not checked)"]
+    said = [line for line in lines if "not checked: " in line and "docs/out.md" in line]
+    assert len(said) == 2, lines
+    assert all(f"symbolic link cannot be checked at commit {tip}" in s for s in said)
+    quoted = (repo.root / "tasks.md").read_text(encoding="utf-8")
+    assert "MARKER-7f3a" not in quoted and "MARKER-7f3a" not in "\n".join(lines)
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        "a.md",
+        "./a.md",
+        "in.md",  # itself
+        "sub",
+        "nowhere.md",
+        "../../outside.md",
+        "/outside.md",
+        "a.md\0b",
+        "cafe\u0301.md",  # decomposed: macOS composes an argument of git, not a blob
+    ],
+    ids=ascii,
+)
+def test_a_link_at_a_commit_is_not_checked_wherever_it_leads(
+    tmp_path: Path, target: str
+) -> None:
+    """Line 3 is past the link's own text and inside `docs/a.md`, so both ways of reading the
+    link's text as a file, a pass and a false `out-of-range`, show. The control is the file."""
+    repo = _Fixture(tmp_path / "repo")
+    tip = _commit_links(repo.root, tmp_path, {"docs/in.md": target})
+    clone = repo.clone(tmp_path / "clone")
+    url = f"https://github.com/o/r/blob/{tip}/docs/in.md#L1"
+    cited = [f"{tip}:docs/in.md:1", f"{tip}:docs/in.md:3", url]
+
+    links = _check(
+        tmp_path, repo.root, *[f"See {c}." for c in cited], clones={"o/r": clone}
+    )
+    file = _check(tmp_path, repo.root, f"See {tip}:docs/a.md:3.")
+
+    assert [citation for citation, _ in _unchecked(links)] == cited
+    assert all("cite the file it leads to" in reason for _, reason in _unchecked(links))
+    assert file.exit_code == 0
+    assert _read(file) == [(_FORM.COMMIT_PINNED, ("l3",))]
+
+
+_COMPOSED, _DECOMPOSED = "\uac00", "\u1100\u1161"  # one letter, in two spellings
+
+
+@pytest.mark.parametrize("stored", [_COMPOSED, _DECOMPOSED], ids=ascii)
+@pytest.mark.parametrize("cited", [_COMPOSED, _DECOMPOSED], ids=ascii)
+def test_a_link_at_a_commit_never_passes_however_its_name_is_spelled(
+    tmp_path: Path, stored: str, cited: str
+) -> None:
+    """On macOS git composes the name it is asked for, so one spelling finds a link stored in the
+    other; elsewhere it finds none. Either answer is right, and a pass is not."""
+    repo = _Fixture(tmp_path / "repo")
+    links = {f"docs/{stored}.md": "../../MARKER-7f3a.md"}
+    tip = _commit_links(repo.root, tmp_path, links)
+
+    report = _check(tmp_path, repo.root, f"See {tip}:docs/{cited}.md:1.")
+
+    assert _read(report) == [] and report.exit_code != 0
+    assert "MARKER-7f3a" not in cite_check.render_tasks(report)
+    if report.findings:
+        assert _only(report)[0] == "missing-file"
+    else:
+        assert "symbolic link" in _unchecked(report)[0][1]
+
+
+def test_a_path_through_a_folder_link_is_missing_at_a_commit(tmp_path: Path) -> None:
+    repo = _Fixture(tmp_path / "repo")
+    tip = _commit_links(repo.root, tmp_path, {"linked": "docs", "out": ".."})
+
+    for path in ("linked/a.md", "out/outside.md"):
+        kind, _, _ = _only(_check(tmp_path, repo.root, f"See {tip}:{path}:1."))
+        assert kind == "missing-file", path
+
+
+def test_a_link_of_a_project_below_the_top_is_looked_up_from_the_projects_root(
+    tmp_path: Path,
+) -> None:
+    """The top holds a file of the same name, so a look-up from the top would see no link."""
+    repo = _Monorepo(tmp_path / "repo")
+    links = {"proj/docs/top-only.md": "../../docs/top-only.md"}
+    tip = _commit_links(repo.top, tmp_path, links)
+
+    below = _check(tmp_path, repo.project, "See docs/top-only.md:1.", at=tip)
+    at_top = _check(tmp_path, repo.top, "See docs/top-only.md:1.", at=tip)
+
+    assert "symbolic link" in _unchecked(below)[0][1]
+    assert _read(at_top) == [(_FORM.PLAIN, ("TOP-ONLY-1",))]
+
+
+def test_a_commit_whose_tree_git_cannot_read_is_not_checked(tmp_path: Path) -> None:
+    """Git cannot say whether the path is a link, so the file is neither read nor missing."""
+    repo = _Fixture(tmp_path / "repo")
+    tree = _git(repo.root, "rev-parse", "HEAD:docs")
+    stored = repo.root / ".git" / "objects" / tree[:2] / tree[2:]
+    stored.chmod(0o600)
+    stored.unlink()
+
+    report = _check(tmp_path, repo.root, f"See {repo.a}:docs/a.md:1.")
+
+    assert "git ls-tree" in _unchecked(report)[0][1]
 
 
 # --- T5: the report, the exit codes and the subcommand ---------------------------------------

@@ -1528,7 +1528,9 @@ _TWO_INDENTED = "".join(f"  {line}" for line in _TWO.splitlines(keepends=True))
         (f"</details>\n```\n\n{_TWO}```\n", "```"),
         (f"- <p>\n  ```\n\n{_TWO_INDENTED}  ```\n", "  ```"),
         (f"- - ```\n    a\n    ```\n\n{_TWO}- - ```\n    b\n    ```\n", "- - ```"),
-        (f"```a``` is inline code.\n\n{_TWO}```\n", "```a```"),
+        # CommonMark reads ```a``` as inline code, so task 2 is read; the fence below it opens a
+        # block that never closes, and that is what is refused.
+        (f"```a``` is inline code.\n\n{_TWO}```text\n", "```text"),
         (f"- item\n\n  ```\n  a\n```\n\n{_TWO}```\nb\n```\n", "  ```"),
         (f"```\na\n```\u00a0\n\n{_TWO}```\nb\n```\n", "```"),
         (f"- item\n\n  ```\n  a\n\u00a0\n{_TWO_INDENTED}  ```\n", "  ```"),

@@ -17,6 +17,32 @@
 
 ---
 
+## 2026-12-17
+
+### [SKILL-MODIFIED] The review helper names changed values and changed bodies with their readers, and says what it did not search
+- **Category:** Quality
+- **Hypothesis:** By naming each changed module-level value and each function or class whose body alone changed, with the files that hold the name, we expect a review to open the readers of such a change without the reviewer first finding the names by hand, because the list no longer depends on the reviewer remembering which changes the script leaves out.
+- **Signal:** The first 10 post-task reviews of this repository, read from their transcripts, that ran `review_core.py` from an installed Core build with this change and whose `also changed:` line counts 1 name or more; or those up to 2027-02-28, whichever comes first. The sessions that made this change are left out. Count two things. A: reviews in which a changed constant or function of a code file had to be passed with `--symbol` because the first run did not name it. B: readers outside the change of a changed value or body that the review left unopened and that a later review, gate or fix of the same work showed to be broken by it. CONFIRMED when 10 reviews were read, A is 1 or less and B is 0. REFUTED when A is 3 or more, or B is 1 or more. INCONCLUSIVE in every other case. Baseline: the old script named none of these, so the checklist asked for every one by hand, and in 4 runs of 2 tasks such a change had no reader listed. 10, 1 and 3 are starting values, uncalibrated.
+- **Risk:** The reviewer must still open the files listed, which is prose a session elects to follow. The list is found by name, so a common name brings files that only share the word, and a longer output may be skimmed: on this change's own five commits it grew from 163 lines to 213. The NOTE on a line that holds only a name may lead a reader to pass over a project's own check, so a deleted check that a review read as a value counts in B too.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-17 — The review helper names changed values and changed bodies with their readers, and says what it did not search
+
+### [INFRA-MODIFIED] The guard against plan ids in shipped Python knows use-case and change-row ids, reads the hooks, and runs with the `whole_surface` tests
+- **Category:** Coverage
+- **Hypothesis:** By teaching the guard the two id shapes it did not know and putting it in the `whole_surface` run, we expect almost no commit to add a plan's `UC-<n>` or `CH-<n>` to shipped Python, because the run a builder makes before a commit now fails on the line, where before neither that run nor the full suite did.
+- **Signal:** The first 100 non-merge commits in `main`'s history that change Python under `plugins/` and whose own `tests/test_spec_check.py` knows the two shapes, or those up to 8 weeks after the merge of this change, whichever comes first. Instrument: `git log --no-merges -p -U0 -- 'plugins/*.py'`; count the commits with an added line that matches `\b(UC|CH)-[0-9]+`, leaving out `test_check_release_readiness.py`, whose report rows use `CH-`. Baseline, counted the same way over the history before this change: 18 of 318 commits, so about 6 of 100 if the change did nothing. CONFIRMED at 1 or less of 100; REFUTED at 4 or more, however few the commits; INCONCLUSIVE in between, or with fewer than 100 commits.
+- **Risk:** The marked run before a commit is a step a session must remember, and CI reads only the tip, so a commit in the middle of a branch can still hold an id. The ids come in clusters, most of the 18 from a few builds, so a window without a build from a large plan may confirm by luck: name the plans built in the window beside the verdict. Other shapes, such as `G-<n>`, are still unknown to the guard.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-17 — The guard against plan ids in shipped Python knows use-case and change-row ids, reads the hooks, and runs with the `whole_surface` tests
+
+### [INFRA-MODIFIED] `audit-skills` calls a listed skill a ghost only when this copy of the kit can tell
+- **Category:** Quality
+- **Hypothesis:** By judging a listing by the plugin its line names, we expect an installed Core to report no existing skill as a ghost, because it no longer takes a skill that its own pack does not hold for one that does not exist.
+- **Signal:** The first 5 sessions of the maintainers that run `audit-skills` from an installed Core build with this change, in a project whose `## Skills` section lists a skill of another kit pack or of another vendor; or those up to 2027-02-28, whichever comes first. The sessions that made this change are left out. Instrument: the sessions' transcripts, read at each retrospective of the window. For each MAJOR `ghost listing`, look for the skill in the kit's catalog and in the skills folder of each plugin `claude plugin list` names; a listing is false when the skill exists under the plugin its line names, or, for a bare name, in any of them. CONFIRMED at 0 false listings in 5 sessions over 2 projects or more; REFUTED at 1 or more, however few the sessions; INCONCLUSIVE in every other case. Baseline, 2026-12-17: the build before this change gave 20 false listings on an index of the whole catalog.
+- **Risk:** A bare name of another vendor's skill is still reported as a ghost, and is the likeliest false listing. A listing that is wrong can now pass as unchecked: a kit plugin misspelled so that it no longer starts with `lemmi-ai-kit` reads as another vendor's, and a project's own deleted skill that shares a kit skill's name is only in the NOTE. Report beside the verdict how many names in the NOTEs existed nowhere.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-17 — `audit-skills` calls a listed skill a ghost only when this copy of the kit can tell
+
 ## 2026-12-16
 
 ### [INFRA-ADDED] `board` prints how far along a plan is, computed from its `tasks.md` files
