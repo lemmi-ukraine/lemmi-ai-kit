@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-22
+
+### SKILL-MODIFIED: The catalogue checker's tests fail when its row-pipe count or its quoted-fence closer is weakened
+- **What:** five cases in practice-fit's `test_check_catalogue.py`, each a row of an existing parametrized test: a line behind a list marker holding two pipes is named as a table row in no table; one that opens with a single pipe, and one whose second pipe is escaped, raise no problem; and in a quote, a fence-like line four columns past the markers does not close a fence opened one column in, while one three columns past does, so the quoted table after the real closer is named in both. The checker's module docstring and `catalogue-format.md` also name the fourth shape of the known limit on odd HTML in a quote, a `> >` line inside an HTML block. No code line of `check_catalogue.py` changed.
+- **Why:** six edits to the checker passed its whole test file: the number of pipes that makes a line a table row set to 1, 3 or 4 instead of 2, every pipe counted and not only the unescaped ones, and a quoted fence closed by a fence-like line at any column, or no longer by one three columns past the markers. Setting the count to 1, or counting every pipe, turns a one-pipe line into a false alarm; the other four let a row, or a quoted table, that a renderer shows go unread with exit 0, so a later edit to either rule would have shipped green. Each new case fails on one of those edits and passes on the checker as it stands.
+- **Files:** `plugins/prior-art/skills/practice-fit/scripts/test_check_catalogue.py`, `plugins/prior-art/skills/practice-fit/scripts/check_catalogue.py` (module docstring only), `plugins/prior-art/skills/practice-fit/references/catalogue-format.md`, the Prior Art pack's two `plugin.json`s
+- **Affected workflows:** none at run time; the `prior-art-review` workflow's catalogue checker gains test cases and one phrase in its docstring and reference
+
 ## 2026-12-21
 
 ### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true
