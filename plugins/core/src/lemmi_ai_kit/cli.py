@@ -16,13 +16,14 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   exit 0, or 2 for the root's instruction file or a config it cannot read (a global file it
   cannot read is a NOTE, and a budget of 0 puts the whole file past the cut).
   Its `body` target reads a pull request's text before it is posted (`lint body FILE`, never part
-  of `lint all`): a literal backslash-n outside code (a fence or an indented block), a line of the
-  clone's body deny list
+  of `lint all`): a literal backslash-n outside code (a fence, an indented block or an inline code
+  span), a line of the clone's body deny list
   (`info/pr-body-deny-list` in its git folder), a role or relationship word beside a feedback
   verb and, with `--no-attribution`, an attribution line. Report-only: exit 0 with findings,
-  1 with `--strict`, 2 when it could not read the body, the list or git's folder; with no list it
-  says names were not checked and exits 0, or 2 under `--strict` when there is no finding (see
-  `body_lint.py`).
+  1 with `--strict`; 2 when it could not read the body, and when it could not read the list or
+  git's folder unless `--strict` and a finding make it 1, `names: NOT CHECKED` printed either
+  way; with no list it says names were not checked and exits 0, or 2 under `--strict` when there
+  is no finding (see `body_lint.py`).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
