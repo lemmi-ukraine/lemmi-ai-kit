@@ -69,6 +69,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   digest); with `--write`, put the three blocks into the tracked location's `.ai/team-map.md`
   and a pointer to it into its AGENTS.md, and write nothing else; with `--in-agents-md`, keep
   or return to the old layout, the team map and the overview in that AGENTS.md and no block.
+  A service whose clone differs from the last write's is held until `--accept <service>`, and
+  once a team map exists a git folder with no row gets one only with `--add <name>`.
   Exit 0 every declared source read, 2 could not measure or refused. See `service_index.py`.
 - `team-map` — print a workspace's team map, or one service's row, and the file it was read
   from, found as the multi-service checks find it (`workspace.find_team_map`); then each
@@ -670,6 +672,27 @@ def _build_parser() -> argparse.ArgumentParser:
             "keep or return to the old layout: the team map and the overview in the tracked "
             "location's AGENTS.md, and with --write its .ai/team-map.md removed, and .ai/ "
             "with it when nothing else is in it"
+        ),
+    )
+    service_index_p.add_argument(
+        "--accept",
+        action="append",
+        default=[],
+        metavar="SERVICE",
+        help=(
+            "apply the held values of SERVICE, a service whose clone differs from the last "
+            "write's, and record its clone's stamp (repeatable; names a service, never a "
+            "column); a name that is no service of the team map is refused"
+        ),
+    )
+    service_index_p.add_argument(
+        "--add",
+        action="append",
+        default=[],
+        metavar="SERVICE",
+        help=(
+            "give SERVICE, a git folder directly inside the team project that the team map "
+            "has no row for, a row (repeatable); a name that is no such folder is refused"
         ),
     )
 
@@ -2912,6 +2935,8 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
         None if tracked is None else Path(tracked),
         write=cast(bool, args.write),
         in_agents_md=cast(bool, args.in_agents_md),
+        accept=tuple(cast("list[str]", args.accept)),
+        add=tuple(cast("list[str]", args.add)),
     )
     for line in report.lines:
         print(line)

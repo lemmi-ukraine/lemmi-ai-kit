@@ -40,7 +40,10 @@ the blocks it is told to remove, and keeping every other byte, line endings incl
 `write_file` writes them through the guard, `make_folder` makes the map file's folder through
 it, and `remove_file` removes the map file through it on the way back to the old layout, after
 which `remove_empty_folder` removes the folder when the map file was all it held. A broken or
-repeated marker is could not measure, so nothing is written over a block it cannot find.
+repeated marker is could not measure, so nothing is written over a block it cannot find, and so
+is a git merge conflict (`merge_conflict`): any in a map file, which only the kit writes, with
+the recovery that takes the file from one side; and in a file the team also writes by hand, one
+over the block, with a recovery by hand. A conflict elsewhere in such a file stops nothing.
 
 Nothing here follows a link out of the workspace. A child that is a symlink or a Windows
 junction is never entered, wherever it leads, and is listed as skipped for the callers to name;
@@ -79,6 +82,10 @@ from lemmi_ai_kit.spec_tables import (
     TeamMapRow,
     _cells,  # pyright: ignore[reportPrivateUsage]
     _is_row,  # pyright: ignore[reportPrivateUsage]
+    # The refusal of a code block that never closes, which `read_document` makes; a kit
+    # block's reader makes it after looking for a merge conflict (`read_kit_document`).
+    _refuse_open_fences,  # pyright: ignore[reportPrivateUsage]
+    fences,
     read_document,
     read_team_map_table,
     shown,
@@ -311,7 +318,8 @@ def marked_blocks(workspace: Path, path: Path, block: str) -> list[MarkedBlock]:
     """Every `block` block of the file at `path`; none when the file is absent.
 
     A file that resolves outside the workspace or cannot be resolved is could not measure and
-    never opened; the file read is the path the guard returned. The markers are read as
+    never opened; the file read is the path the guard returned, through `read_kit_document`,
+    so a merge conflict is named before a code block it leaves open. The markers are read as
     `blocks_in` reads them.
     """
     if not present(path):
@@ -321,16 +329,22 @@ def marked_blocks(workspace: Path, path: Path, block: str) -> list[MarkedBlock]:
         raise CouldNotMeasure(path, None, NOT_OPENED)
     if not is_file(guarded, path):
         return []
-    return blocks_in(read_document(path, guarded), block)
+    return blocks_in(read_kit_document(path, guarded, block), block)
 
 
 def blocks_in(document: Document, block: str) -> list[MarkedBlock]:
     """Every `block` block of `document`.
 
-    Markers inside a code fence are examples, not blocks. A begin marker with no end, a second
-    begin before the end and an end with no begin are each could not measure.
+    Markers inside a code fence are examples, not blocks. A git merge conflict that stops a
+    reader of `block` (`merge_conflict`: any conflict in a map file, one over the block in any
+    other file) is could not measure, before any marker is read, so the lookup, the write and
+    spec-check all name it. A begin marker with no end, a second begin before the end and an end
+    with no begin are each could not measure.
     """
     path = document.path
+    conflict = merge_conflict(document, block)
+    if conflict is not None:
+        raise conflict
     found: list[MarkedBlock] = []
     opened: SourceLine | None = None
     for line in document.lines:
@@ -358,6 +372,152 @@ def blocks_in(document: Document, block: str) -> list[MarkedBlock]:
             path, opened.number, f"a begin marker of {block} with no end marker"
         )
     return found
+
+
+# The lines git writes around the two sides of a conflict it could not merge.
+CONFLICT_OPEN = "<<<<<<<"
+CONFLICT_CLOSE = ">>>>>>>"
+
+
+def _in_closed_fences(document: Document) -> set[int]:
+    """The numbers of the lines inside a code block that closes, its fence lines included: an
+    example there is text. A block that never closes is left out, since one side of a conflict
+    may open it and hide the rest of the conflict behind it."""
+    return {
+        number
+        for fence in fences(document)
+        if fence.close_line is not None
+        for number in range(fence.open_line, fence.close_line + 1)
+    }
+
+
+def _conflict_hunks(document: Document) -> list[tuple[int, int]]:
+    """Each git merge conflict of `document` as the numbers of its first and last lines: a line
+    that opens with `CONFLICT_OPEN` outside every code block that closes, and the next line
+    after it that opens with `CONFLICT_CLOSE`, found on the raw lines, so a side that opens a
+    code fence it never closes still ends at its marker. A lone `=======` is text."""
+    examples = _in_closed_fences(document)
+    hunks: list[tuple[int, int]] = []
+    after = 0
+    for line in document.lines:
+        if line.number <= after or line.number in examples:
+            continue
+        if not line.text.startswith(CONFLICT_OPEN):
+            continue
+        end = next(
+            (
+                later.number
+                for later in document.lines[line.number :]
+                if later.text.startswith(CONFLICT_CLOSE)
+            ),
+            None,
+        )
+        if end is None:
+            break
+        hunks.append((line.number, end))
+        after = end
+    return hunks
+
+
+def _marker_lines(document: Document, block: str) -> list[tuple[int, str]]:
+    """The `block` marker lines of `document` outside every code block that closes, each with
+    its edge, `begin` or `end`, read on the raw lines as `_conflict_hunks` reads them."""
+    examples = _in_closed_fences(document)
+    found: list[tuple[int, str]] = []
+    for line in document.lines:
+        match = None if line.number in examples else MARKER_RE.fullmatch(line.text)
+        if match is not None and match["id"] == block:
+            found.append((line.number, match["edge"]))
+    return found
+
+
+def _overlaps_block(hunk: tuple[int, int], markers: Sequence[tuple[int, str]]) -> bool:
+    """Whether the conflict `hunk` touches a `block` block: a marker line inside it, or the
+    hunk inside a block's begin and end markers."""
+    first, last = hunk
+    if any(first <= number <= last for number, _ in markers):
+        return True
+    begin: int | None = None
+    for number, edge in markers:
+        if edge == "begin":
+            begin = number
+        elif begin is not None:
+            if begin < first and last < number:
+                return True
+            begin = None
+    return False
+
+
+def _map_file_conflict(path: Path, first: int, last: int) -> CouldNotMeasure:
+    """The stop on a conflict in a map file, which only the kit writes: take the whole file from
+    the side the team pushed and write again."""
+    name = f"{MAP_FOLDER}/{path.name}"
+    return CouldNotMeasure(
+        path,
+        first,
+        f"a git merge conflict, lines {first} to {last}; nothing is read from this file "
+        "until it is resolved. Keep the version the team pushed: during a merge "
+        f"`git checkout --theirs -- {name}`, during a rebase `git checkout --ours -- {name}`; "
+        "then run the team-map write again, read its dry run, redo any cell you had edited "
+        f"by hand, `git add {name}` and finish the merge or rebase",
+    )
+
+
+def _hand_written_conflict(
+    path: Path, block: str, first: int, last: int
+) -> CouldNotMeasure:
+    """The stop on a conflict over a kit block of a file the team also writes by hand: taking
+    the whole file from one side would drop the member's own edits, so it is resolved there by
+    hand."""
+    return CouldNotMeasure(
+        path,
+        first,
+        f"a git merge conflict, lines {first} to {last}, over its {block} block; nothing is "
+        f"read from this file until it is resolved. Resolve this conflict in {path.name} by "
+        "hand, keeping your own edits to the file; then run the team-map write again, read "
+        f"its dry run, `git add {path.name}` and finish the merge or rebase",
+    )
+
+
+def merge_conflict(document: Document, block: str) -> CouldNotMeasure | None:
+    """The git merge conflict of `document` that stops a reader of its `block` block, named at
+    its first line with its line range and the recovery; None when there is none.
+
+    Conflicts are found on the raw lines (`_conflict_hunks`), so an example inside a code block
+    that closes is text and a side that opens a fence it never closes is still a conflict. Only
+    a file that holds a `block` marker is this reader's, so a service's own `AGENTS.md` in the
+    middle of a merge stops no lookup. In a map file, which only the kit writes, any conflict
+    stops the reader, from its first line to the last conflict's end, and the recovery takes the
+    whole file from one side. In any other file (the tracked `AGENTS.md`, a `CLAUDE.md` holding
+    the team block), which the team also writes by hand, a conflict stops the reader only when
+    it overlaps a `block` block (`_overlaps_block`), and the recovery is by hand; a conflict
+    outside every kit block stops nothing. The text quotes nothing of the file's lines."""
+    markers = _marker_lines(document, block)
+    if not markers:
+        return None
+    hunks = _conflict_hunks(document)
+    if not hunks:
+        return None
+    path = document.path
+    if path.name == MAP_NAME and path.parent.name == MAP_FOLDER:
+        return _map_file_conflict(path, hunks[0][0], hunks[-1][1])
+    for first, last in hunks:
+        if _overlaps_block((first, last), markers):
+            return _hand_written_conflict(path, block, first, last)
+    return None
+
+
+def read_kit_document(path: Path, opened: Path, block: str) -> Document:
+    """The Markdown document at `path`, read at `opened`, for a reader of its `block` block: a
+    git merge conflict that stops that reader (`merge_conflict`) is could not measure first,
+    then a code block that never closes, as `read_document` refuses it. So a conflict whose
+    one side opens a fence it never closes is named as the conflict it is."""
+    document = read_document(path, opened, markdown=False)
+    conflict = merge_conflict(document, block)
+    if conflict is not None:
+        raise conflict
+    _refuse_open_fences(document)
+    return document
 
 
 def map_path(folder: Path) -> Path:
@@ -1041,9 +1201,10 @@ def placed_blocks(
     order mark included, and the new lines take the file's first line ending. A file that does
     not exist yet is `header`, then the blocks.
 
-    Could not measure, before anything is written: a block with broken markers, two of one
-    block, two blocks that overlap, and a file that resolves outside the workspace, which is
-    never opened.
+    Could not measure, before anything is written: a git merge conflict that stops a reader of
+    one of the blocks (`merge_conflict`), named before a code block it leaves open, a block with
+    broken markers, two of one block, two blocks that overlap, and a file that resolves outside
+    the workspace, which is never opened.
     """
     if not present(path):
         created = [*header]
@@ -1055,7 +1216,12 @@ def placed_blocks(
         raise CouldNotMeasure(path, None, NOT_OPENED)
     if not is_file(opened, path):
         raise CouldNotMeasure(path, None, "it is not a file")
-    document = read_document(path, opened)
+    document = read_document(path, opened, markdown=False)
+    for block in (*(block for block, _ in blocks), *remove):
+        conflict = merge_conflict(document, block)
+        if conflict is not None:
+            raise conflict
+    _refuse_open_fences(document)
     try:
         data = opened.read_bytes()
         text = data.removeprefix(BYTE_ORDER_MARK).decode("utf-8")

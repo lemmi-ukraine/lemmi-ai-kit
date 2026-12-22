@@ -1566,7 +1566,10 @@ def orders_accepted_then_written(
     assert wrote.code == 0, wrote.out
     assert accepted_findings.read(ws, place) == {EXEMPT_ORDERS: 1}
     write_entries(place, EXEMPT_ORDERS, OTHER_GHOST)
-    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    # Accepted: the edit changed orders' stamp, which a write follows only when it names the
+    # service (team-project-collaboration design C3).
+    written = ["service-index", "--workspace", str(ws), "--write", "--accept", "orders"]
+    assert main(written) == 0
     capsys.readouterr()
     return ws
 
@@ -1615,7 +1618,9 @@ def test_a_stale_changed_since_read_entry_accepts_the_next_finding_until_a_write
     assert [(p.kind, p.subject) for p in pre_existing(again)] == [finding], again.out
     assert again.findings == [], again.out
     assert not [line for line in opened_with(again, "stale") if "orders" in line]
-    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    # Accepted, as in `orders_accepted_then_written` (team-project-collaboration design C3).
+    written = ["service-index", "--workspace", str(ws), "--write", "--accept", "orders"]
+    assert main(written) == 0
     capsys.readouterr()
     wrote = spec_run(capsys, ws, "--write-baseline")
     assert wrote.code == 0, wrote.out

@@ -178,7 +178,9 @@ class Finding:
     quotes when it was read elsewhere than `path:line` (a task's Repository bullet below its
     heading); a subject holding a control character prints as that place instead. `keyed_by`
     is the subject the accepted-findings file keys the finding by when that is not `subject`:
-    one that carries a line number, which moves with every edit above it.
+    one that carries a line number, which moves with every edit above it. `note` is text
+    printed on its own indented line under the finding, never part of the subject, so an
+    accepted-findings file that matches the subject keeps matching.
     """
 
     path: Path
@@ -188,6 +190,7 @@ class Finding:
     subject: str
     value_at: tuple[Path, int] | None = None
     keyed_by: str | None = field(default=None, compare=False)
+    note: str | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.kind not in KINDS:
@@ -953,9 +956,14 @@ def _repo_unmapped(context: Context) -> Iterator[Finding]:
             )
 
 
+# What a row with no folder can mean on a team, where a member need not clone every service.
+NOT_CLONED = "this can mean the service is not cloned on this machine"
+
+
 def _row_without_folder(context: Context) -> Iterator[Finding]:
     """A team-map row whose Service names no repository of the scan: no service repository
-    directly inside the workspace has that exact name."""
+    directly inside the workspace has that exact name. Its subject is the service, the key an
+    accepted-findings file matches on, as before; `NOT_CLONED` is its note."""
     folders = {repository.name for repository in context.scan.repositories}
     for row in context.team_rows:
         if row.service not in folders:
@@ -965,6 +973,7 @@ def _row_without_folder(context: Context) -> Iterator[Finding]:
                 context.by_touch(row.service),
                 "row-without-folder",
                 row.service,
+                note=NOT_CLONED,
             )
 
 
@@ -993,14 +1002,15 @@ def _changed_since_read(context: Context) -> Iterator[Finding]:
     first row: its subject the service and the text its verdict prints after the state, every
     path masked as the lookup prints it, so a file whose name holds a control character is
     named rather than printed as an unprintable value. The accepted-findings file keys it by
-    the service alone, which no later edit moves. Major: only a run that names no spec judges
-    freshness, and such a run touches no service."""
+    the service alone, which no later edit moves. The clone-state sentence
+    (`provenance.clone_state`) is its note, never its subject. Major: only a run that names
+    no spec judges freshness, and such a run touches no service."""
     freshness = context.freshness
     if freshness is None:
         return
     for line, verdict in freshness.judged:
         if verdict.state is provenance.State.CHANGED:
-            subject = f"{provenance.masked(verdict.service)}: {verdict.detail}"
+            subject = f"{provenance.masked(verdict.service)}: {verdict.measured}"
             yield Finding(
                 context.team_map.path,
                 line,
@@ -1008,6 +1018,7 @@ def _changed_since_read(context: Context) -> Iterator[Finding]:
                 "changed-since-read",
                 subject,
                 keyed_by=verdict.service,
+                note=provenance.clone_state(verdict.service),
             )
 
 
@@ -1630,6 +1641,16 @@ def _finding_line(finding: Finding, root: Path) -> str:
     return f"{where}: {finding.severity} {finding.kind}: {subject}"
 
 
+# How a finding's note stands under its line: indented, so no reader takes it for a finding.
+NOTE_INDENT = "  "
+
+
+def _finding_lines(finding: Finding, root: Path, prefix: str = "") -> list[str]:
+    """The finding's line, after `prefix`, and its note on the next line when it has one."""
+    line = prefix + _finding_line(finding, root)
+    return [line] if finding.note is None else [line, NOTE_INDENT + finding.note]
+
+
 def _scan_line(report: Report) -> str:
     surface = report.surface
     blockers = sum(finding.severity == BLOCKER for finding in report.findings)
@@ -1680,8 +1701,8 @@ def _unmeasured_freshness(freshness: Freshness, root: Path) -> list[str]:
 def render(report: Report) -> list[str]:
     """The lines spec-check prints: the could-not-measure or no-verdict line; then, when a
     service's freshness could not be measured, the line that names it and why; then one line
-    per finding, then each finding the accepted-findings file accepts after the word
-    `pre-existing:`, then the file's stale or dropped entries; then the scan surface, on every
+    per finding, its note indented on the next line when it has one, then each finding the
+    accepted-findings file accepts after the word `pre-existing:`, with its note too, then the file's stale or dropped entries; then the scan surface, on every
     run, with the freshness counts in a run that judged a service, and below it that run's
     blind-spot sentence; then, only when the run could measure and reached a verdict, the line
     below it: that the workspace scan ran alone when no spec was given, else the flows'
@@ -1695,11 +1716,12 @@ def render(report: Report) -> list[str]:
     freshness = report.freshness
     if freshness is not None:
         lines += _unmeasured_freshness(freshness, report.workspace)
-    lines += [_finding_line(finding, report.workspace) for finding in report.findings]
-    lines += [
-        accepted_findings.PRE_EXISTING + _finding_line(finding, report.workspace)
-        for finding in report.pre_existing
-    ]
+    for finding in report.findings:
+        lines += _finding_lines(finding, report.workspace)
+    for finding in report.pre_existing:
+        lines += _finding_lines(
+            finding, report.workspace, accepted_findings.PRE_EXISTING
+        )
     if report.baseline is not None and report.unmeasured is None:
         lines += report.baseline.lines
     lines.append(_scan_line(report))

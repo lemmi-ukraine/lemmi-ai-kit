@@ -7,7 +7,9 @@ files each service was read from; a pointer to the map file into the tracked loc
 the only files it writes.
 
 **The walk.** Every child git repository of the workspace is a service, except the tracked
-location when that is a child (the specs repository, which gets no row). Each service is walked
+location when that is a child (the specs repository, which gets no row), on the first write, on
+the move of an old-layout table and in the old layout; once a team map exists, only a child with
+a row or one `--add` names is (see "Several writers"). Each service is walked
 with `os.walk(followlinks=False)`, skipping dot-folders, the build and dependency folders of
 `SKIPPED_FOLDERS`, and any folder entry that is a symlink or a Windows junction. Only files whose
 names match a declared source below are looked at. A file is opened only through the workspace
@@ -105,6 +107,32 @@ from no value recorded as the kit's. A new repository gets a new row, all of it 
 and a row whose folder is gone is kept and reported as `row-without-folder`, never deleted. A
 row no cell of which changed keeps its line byte for byte.
 
+**Several writers.** Each member writes the map from their own clones, so a write never takes
+a clone's state for the team's. A service whose clone's stamp (its source files and digests)
+differs from the entry the last write recorded is held: its row and its entry are kept byte for
+byte, and the run lists, under `held, your clone differs from the last write's`, the files that
+differ, that this can mean the clone is at another commit than the last writer's or holds
+uncommitted edits, each cell accepting it would change (`<service>: <column> <old> -> <new>
+not applied` with the file and line read, an empty cell a source would now fill included, so
+`no value differs` means accepting changes no cell), and the flag that applies it,
+`--accept "<service>"`: the stamp is per service, so the flag names a service, never a column;
+every name a printed flag carries is in double quotes, so it runs as printed. An `--accept`
+that names no service of the map stops the run, nothing written, and one that names a service
+with nothing held gets a line saying so while the run goes on. Where the stamps are equal the
+merge runs as above, so a hand edit of a cell still takes over a value. A row whose
+folder this workspace lacks keeps its row and its entry, listed under `kept without a folder`;
+an entry goes only when its row is deleted. Once a team map exists, a git folder with no row is
+listed as `not in the team map: <name>` and indexed only when `--add <name>` names it; an
+`--add` that names no service folder of the team project stops the run, nothing written. The
+first write, the move of an old-layout table, and every run in the old layout take every
+child. The Clone URL is no declared file, so no stamp records it. A git merge conflict stops
+every reader of the file with the conflict's lines and its recovery
+(`workspace.merge_conflict`): any conflict in the map file, which the recovery takes whole from
+one side; in the tracked `AGENTS.md` or a `CLAUDE.md`, which the team also writes by hand, only
+one over a kit block, which the recovery resolves by hand. The dry run ends with one `<file>: no
+change` or `<file>: changes` line per file it composes, so a write from complete clones at the
+last write's commits shows that it changes nothing.
+
 **The run.** `--tracked-location` is required until the team map records the spec location (the
 folder holding the map file, or the `AGENTS.md` that holds the table in the old layout); it must
 be the workspace folder or a folder directly inside it, the top folder of a git repository, and
@@ -118,7 +146,8 @@ records are the values the merge takes as the kit's; a map file with none is mer
 write, which takes as the kit's each cell equal to its source. A block the parser cannot read
 stops the run before anything is written, its dry run too, naming the map file and the line and
 saying that deleting the block lets the next write start over. The run then composes the block
-anew and whole: an entry for each service repository it indexed, by the first row of its
+anew and whole: the entry of each held service and of each row with no folder, as it was
+recorded, and an entry for each other service repository it indexed, by the first row of its
 Service, with the kit's values after the merge and the stamp of the run's walk (every source
 file but a `tsconfig.json` with no `package.json` beside it, a digest of each file a value is read
 from, which covers only the parts the readers take of a `package.json` and of the root `AGENTS.md`
@@ -190,7 +219,11 @@ nothing written, the dry run too, naming the part that is over. A team kit file 
 and cannot be read stops the run too, so the `Team kit:` line it gave is never dropped. The old
 layout writes no team block and says so, and its way back, reading `CLAUDE.md` as a write does,
 takes out the one an earlier write left with the blank lines that write put beside it, every
-other byte kept. The dry run shows that file's change as a diff
+other byte kept; a `CLAUDE.md` that is a link and still holds one is named as a link left as it
+is, with its block. The way back has two limits: where a blank line of the team's already stood
+beside the block, the write left the same bytes as when none did, so that one line may not come
+back; and a `CLAUDE.md` the write created comes back as its title line. The dry run shows that
+file's change as a diff
 with no line of context, names what this release adds that the team project lacks, and names a
 git repository one folder too deep to be a service. Every run that finds a usable tracked
 location prints the release lines `team-project status` prints, a stopped one too, report-only.
@@ -3559,13 +3592,14 @@ def taken_out_team_block(folder: Path, path: Path) -> tuple[bytes, bytes] | None
     a person moved the block, the blank line before it goes when a blank line or the end of the
     file follows, as `workspace.placed_blocks` takes a block out. Every other byte is kept, line
     endings and a byte order mark included. None when there is no such file or it holds no team
-    block. Could not measure as a write's `read_document` is (not UTF-8 text, a code fence that
-    never closes, which would hide a block below it), for a file that is no file or cannot be
-    read, and for a team block with broken markers or a second one."""
+    block. Could not measure as a write's reading is (`workspace.read_kit_document`: a merge
+    conflict over the team block, then not UTF-8 text, a code fence that never closes, which
+    would hide a block below it), for a file that is no file or cannot be read, and for a team
+    block with broken markers or a second one."""
     opened = _opened(folder, path)
     if opened is None:
         return None
-    document = read_document(path, opened)
+    document = workspace.read_kit_document(path, opened, scaffold.TEAM_BLOCK)
     found = workspace.blocks_in(document, scaffold.TEAM_BLOCK)
     if not found:
         return None
@@ -4057,7 +4091,8 @@ class _Composed:
     which writes no map file; and the parent `CLAUDE.md`'s with the team block in place, its
     bytes now (None when absent), the block itself and why it may not be written (None when it
     fits). The old layout writes no team block: its `CLAUDE.md` bytes, when there are any, are
-    the file with the block an earlier write left taken out (`team_block_removed`)."""
+    the file with the block an earlier write left taken out (`team_block_removed`); a
+    `CLAUDE.md` that is a link and still holds such a block is left as it is (`linked_block`)."""
 
     agents: bytes
     map_file: bytes | None
@@ -4066,6 +4101,7 @@ class _Composed:
     team_block: tuple[str, ...] = ()
     team_block_over: str | None = None
     team_block_removed: bool = False
+    linked_block: bool = False
 
 
 def _composed(
@@ -4111,13 +4147,21 @@ def _fill_only(
     return {index.repository.name for index in indexes if index.unread}
 
 
-def _provenance_block(merged: Merge, indexes: Sequence[RepositoryIndex]) -> list[str]:
+def _provenance_block(
+    merged: Merge,
+    indexes: Sequence[RepositoryIndex],
+    kept: Mapping[str, provenance.Entry] | None = None,
+) -> list[str]:
     """The provenance block, written whole: an entry for each service the merge gives the kit's
     values of, which is each indexed repository, by the first row of its Service, with those
-    values and the stamp of this run's walk. A name comes from the indexed repository, whose
-    folder name a cell can hold, never from a row's text."""
+    values and the stamp of this run's walk; and each entry of `kept` as the block held it,
+    values and stamp: a held service's, and a row's whose folder this workspace lacks. A name
+    comes from the indexed repository, whose folder name a cell can hold, or from the block,
+    never from a row's text."""
+    kept = {} if kept is None else kept
     stamps = {index.repository.name: index.stamp for index in indexes}
-    entries = [
+    entries = [*kept.values()]
+    entries += [
         provenance.Entry(
             name,
             values,
@@ -4131,8 +4175,366 @@ def _provenance_block(merged: Merge, indexes: Sequence[RepositoryIndex]) -> list
             ),
         )
         for name, values in merged.kit_values.items()
+        if name not in kept
     ]
     return provenance.compose(entries)
+
+
+# --- several writers: hold, accept, keep, name -------------------------------------------------
+
+# The sections of a run that a team map with several writers needs, each printed only when it
+# lists something.
+HELD = "held, your clone differs from the last write's"
+KEPT_WITHOUT_FOLDER = "kept without a folder"
+NOT_IN_MAP_SECTION = "git folders with no row"
+# The line naming such a folder, and the dry run's last lines, one per file it composes.
+NOT_IN_MAP = "not in the team map"
+NOTHING_HELD = "nothing is held for"
+NO_CHANGE, CHANGES = "no change", "changes"
+# How a held service's stamp differs from its recorded one, file by file, beside
+# `provenance.Change`'s three.
+UNREAD_NOW, READ_NOW = "unread now", "read now"
+
+
+@dataclass(frozen=True)
+class _Hold:
+    """A service whose clone's stamp differs from the entry the last write recorded, and that
+    the writer did not name with `--accept`: its row and its entry are kept byte for byte, and
+    what accepting it would change is only listed. `files` holds each file whose record differs,
+    by escaped path, with how it differs; the rest is what the merge would have done, `filled`
+    the cells it changes that no rewrite, removal or append records (an empty cell a source
+    would now fill)."""
+
+    service: str
+    files: tuple[tuple[str, str], ...]
+    rewrites: tuple[Rewrite, ...]
+    removals: tuple[Removal, ...]
+    appends: tuple[Append, ...]
+    differences: tuple[Difference, ...]
+    filled: tuple[_Filled, ...] = ()
+
+
+@dataclass(frozen=True)
+class _Filled:
+    """A cell of a held service that accepting it would change and that no rewrite, removal or
+    append records, as an empty cell a source would now fill: its column, the cell as the map
+    holds it, the cell after the merge, and where the first value of it was read (None when no
+    value of the column was read)."""
+
+    column: str
+    old: str
+    new: str
+    at: Found | None
+
+
+def _stamp_changes(
+    recorded: provenance.Entry, index: RepositoryIndex
+) -> tuple[tuple[str, str], ...]:
+    """The files whose records differ between the entry the last write recorded and this run's
+    stamp of the same service, by escaped path: gone, appeared, edited (a digest that differs),
+    and a path read by one and not by the other. None when the stamps are equal."""
+    now = {
+        record.path: record.digest
+        for record in index.stamp
+        if record.kind == FILE_RECORD
+    }
+    unread_now = {record.path for record in index.stamp if record.kind == UNREAD_RECORD}
+    then = {path: stamped.digest for path, stamped in recorded.files.items()}
+    changes = [(path, provenance.Change.GONE.value) for path in then if path not in now]
+    changes += [
+        (path, provenance.Change.APPEARED.value) for path in now if path not in then
+    ]
+    changes += [
+        (path, provenance.Change.EDITED.value)
+        for path in now
+        if path in then and now[path] != then[path]
+    ]
+    changes += [
+        (path, UNREAD_NOW if path in unread_now else READ_NOW)
+        for path in unread_now ^ set(recorded.unread)
+    ]
+    return tuple(sorted(changes))
+
+
+def _differing(
+    prepared: _Prepared, indexes: Sequence[RepositoryIndex]
+) -> dict[str, tuple[tuple[str, str], ...]]:
+    """Per service that has a row and a recorded entry and whose clone's stamp differs from
+    that entry, the files whose records differ (`_stamp_changes`). A provenance block written
+    before release 1.3.0's format (the parts digests) differs for every service, which each
+    write then holds until it is accepted once: a known limit no released map meets."""
+    rows = {row.service for row in prepared.rows}
+    differing: dict[str, tuple[tuple[str, str], ...]] = {}
+    for index in indexes:
+        name = index.repository.name
+        entry = prepared.recorded.get(name)
+        if entry is None or name not in rows:
+            continue
+        files = _stamp_changes(entry, index)
+        if files:
+            differing[name] = files
+    return differing
+
+
+def _filled(
+    service: str,
+    kept: MapRow,
+    merged_row: MapRow,
+    merged: Merge,
+    index: RepositoryIndex,
+) -> tuple[_Filled, ...]:
+    """The cells of `service` that the merge changes (`merged_row` against `kept`, the row the
+    map holds) and that no rewrite, removal or append of `merged` records: an empty cell a
+    source would now fill. The merge fills one without a record, so a hold that listed the
+    records alone would say no value differs and `--accept` would then change the cell."""
+    recorded = {
+        item.column
+        for item in (*merged.rewrites, *merged.removals)
+        if item.service == service
+    }
+    if any(item.service == service for item in merged.appends):
+        recorded.add(PRODUCES)
+    filled: list[_Filled] = []
+    for column in merged.columns:
+        old, new = kept.cells.get(column, ""), merged_row.cells.get(column, "")
+        if old == new or column in recorded:
+            continue
+        read = index.values(column)
+        filled.append(_Filled(column, old, new, read[0] if read else None))
+    return tuple(filled)
+
+
+def _held(
+    prepared: _Prepared,
+    merged: Merge,
+    indexes: Sequence[RepositoryIndex],
+    differing: Mapping[str, tuple[tuple[str, str], ...]],
+    accept: Collection[str],
+) -> tuple[Merge, dict[str, _Hold]]:
+    """The merge with every service of `differing` held that `accept` does not name; and the
+    holds. A held service's first row is put back as the map holds it (`_appended`: a column
+    this release adds gets `-`), its kit values are the recorded ones, and its rewrites,
+    removals, appends and differences move into its hold, to be listed, with every other cell
+    the merge changed (`_filled`). A service whose stamps are equal is merged as `merge` merged
+    it, so a hand edit of a cell still takes over a value. The flag names a service, never a
+    column: the stamp is per service."""
+    held = [name for name in differing if name not in accept]
+    if not held:
+        return merged, {}
+    by_name = {index.repository.name: index for index in indexes}
+    merged_rows: dict[str, MapRow] = {}
+    for row in merged.rows:
+        merged_rows.setdefault(row.service, row)
+    kept_rows: dict[str, MapRow] = {}
+    for row in prepared.rows:
+        if row.service in held and row.service not in kept_rows:
+            cells = _cells_of(row)
+            kept_rows[row.service] = MapRow(
+                cells, _appended(row, cells, merged.columns)
+            )
+    holds = {
+        name: _Hold(
+            name,
+            differing[name],
+            tuple(item for item in merged.rewrites if item.service == name),
+            tuple(item for item in merged.removals if item.service == name),
+            tuple(item for item in merged.appends if item.service == name),
+            tuple(item for item in merged.differences if item.service == name),
+            _filled(name, kept_rows[name], merged_rows[name], merged, by_name[name]),
+        )
+        for name in held
+    }
+    rows: list[MapRow] = []
+    put_back: set[str] = set()
+    for row in merged.rows:
+        if row.service in holds and row.service not in put_back:
+            put_back.add(row.service)
+            rows.append(kept_rows[row.service])
+        else:
+            rows.append(row)
+    kit_values = dict(merged.kit_values)
+    kit_values.update({name: prepared.recorded[name].values for name in holds})
+    return (
+        replace(
+            merged,
+            rows=tuple(rows),
+            differences=tuple(
+                item for item in merged.differences if item.service not in holds
+            ),
+            rewrites=tuple(
+                item for item in merged.rewrites if item.service not in holds
+            ),
+            removals=tuple(
+                item for item in merged.removals if item.service not in holds
+            ),
+            appends=tuple(item for item in merged.appends if item.service not in holds),
+            kit_values=kit_values,
+        ),
+        holds,
+    )
+
+
+def _kept_entries(
+    prepared: _Prepared, merged: Merge, holds: Mapping[str, _Hold]
+) -> dict[str, provenance.Entry]:
+    """The recorded entries a write keeps as they stand: each held service's, and each of a row
+    whose folder this workspace lacks. An entry goes only when its row is deleted."""
+    names = [*holds, *merged.without_folder]
+    return {
+        name: prepared.recorded[name]
+        for name in dict.fromkeys(names)
+        if name in prepared.recorded
+    }
+
+
+def _changed_file(service: str, path: str, change: str) -> str:
+    name = provenance.unescape(path).decode("utf-8", "replace")
+    return f"{service}/{name} ({change})"
+
+
+def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
+    """Per held service: why it is held, with each file whose record differs and the
+    clone-state sentence; each value accepting it would change, with the file and line read;
+    and the flag that applies it."""
+    lines: list[str] = []
+    for name, hold in holds.items():
+        files = ", ".join(
+            _changed_file(name, path, change) for path, change in hold.files
+        )
+        lines.append(
+            f"{name}: your clone differs from the last write's: {files}; "
+            f"{provenance.clone_state(name)}; its row and recorded values are kept"
+        )
+        lines += [
+            f"{name}: {item.column} {item.old} -> {item.new} not applied; "
+            f"{_where(item.at.path, item.at.line, root)} reads {item.new}"
+            for item in hold.rewrites
+        ]
+        lines += [
+            f"{name}: {item.column} {item.value} not removed, though no source in your "
+            "clone declares it"
+            for item in hold.removals
+        ]
+        lines += [
+            f"{name}: {PRODUCES} {item.interface} not added; "
+            f"{_where(item.at.path, item.at.line, root)} reads it"
+            for item in hold.appends
+        ]
+        lines += [
+            f"{name}: {item.column} kept as {item.kept}; "
+            f"{_where(item.at.path, item.at.line, root)} reads {item.read}"
+            for item in hold.differences
+        ]
+        lines += [_filled_line(name, item, root) for item in hold.filled]
+        changes = (
+            hold.rewrites,
+            hold.removals,
+            hold.appends,
+            hold.differences,
+            hold.filled,
+        )
+        if not any(changes):
+            lines.append(f"{name}: no value differs; only the stamp would change")
+        lines.append(
+            f"{name}: to apply this and record your clone's stamp, write again with "
+            f"{_flag('--accept', name)}"
+        )
+    return lines
+
+
+def _filled_line(service: str, item: _Filled, root: Path) -> str:
+    said = f"{service}: {item.column} {item.old} -> {item.new} not applied"
+    if item.at is None:
+        return said
+    return f"{said}; {_where(item.at.path, item.at.line, root)} reads {item.new}"
+
+
+def _flag(option: str, name: str) -> str:
+    """`option` and `name` as the kit prints a value in a command, in double quotes, so a name
+    with a space runs as printed; a backslash, a double quote, `$` and a backtick, which a
+    shell reads inside double quotes, are escaped."""
+    escaped = "".join(f"\\{char}" if char in '\\"$`' else char for char in name)
+    return f'{option} "{escaped}"'
+
+
+def _kept_lines(prepared: _Prepared, merged: Merge) -> list[str]:
+    """Per row whose folder this workspace lacks and whose entry the block records: that its
+    row, its recorded values and its stamp are kept."""
+    lines: list[str] = []
+    for name in dict.fromkeys(merged.without_folder):
+        entry = prepared.recorded.get(name)
+        if entry is None:
+            continue
+        count = sum(len(values) for values in entry.values.values())
+        lines.append(
+            f"{name}: no {name} folder in this workspace; its row and its {count} recorded "
+            f"{'value' if count == 1 else 'values'} and stamp are kept; clone it to check "
+            "them"
+        )
+    return lines
+
+
+def _not_in_map(strays: Sequence[str]) -> list[str]:
+    return [
+        f"{NOT_IN_MAP}: {name}: it gets a row only when a write names it: "
+        f"{_flag('--add', name)}"
+        for name in strays
+    ]
+
+
+def _no_service(name: str) -> str:
+    """The stop for an `--accept` that names no service of the team map (nor one `--add` gives
+    a row in this run): it could only be a typo, and the service meant would stay held."""
+    return (
+        f"{_flag('--accept', name)}: the team map has no service {name}, so nothing of it can "
+        "be held; check the name"
+    )
+
+
+def _nothing_held(names: Sequence[str]) -> list[str]:
+    """A line per service `--accept` names that this run holds nothing of: its stamp is the one
+    recorded, or it has no entry or no folder to compare. The run goes on."""
+    return [
+        f"{_flag('--accept', name)}: {NOTHING_HELD} {name}, so the flag changes nothing; the "
+        "run goes on"
+        for name in names
+    ]
+
+
+def _no_folder(name: str) -> str:
+    """The stop for an `--add` that names no service folder of the team project."""
+    return (
+        f"{_flag('--add', name)}: the team project has no folder {name} that is a service "
+        "repository (a git repository directly inside it, not the specs repository); check "
+        "the name"
+    )
+
+
+def _bytes_now(root: Path, path: Path) -> bytes | None:
+    """The bytes of the file at `path` through the guard, None when there is none or it cannot
+    be read: the run has already read it, so such a file only says that it changes."""
+    try:
+        return _current(root, path)
+    except CouldNotMeasure:
+        return None
+
+
+def _unchanged(prepared: _Prepared, composed: _Composed) -> list[str]:
+    """The dry run's last lines: one per file the run composes, the parent `CLAUDE.md`'s, the
+    map file's and `AGENTS.md`'s, saying whether a write would change its bytes. A map file the
+    way back would remove changes."""
+    root = prepared.workspace
+    pairs: list[tuple[Path, bytes | None]] = []
+    if composed.claude is not None:
+        pairs.append((root / CLAUDE_FILE, composed.claude))
+    if composed.map_file is not None or prepared.found.map_file is not None:
+        pairs.append((prepared.map_file, composed.map_file))
+    pairs.append((prepared.agents, composed.agents))
+    return [
+        f"{shown(path, root)}: "
+        f"{NO_CHANGE if data is not None and _bytes_now(root, path) == data else CHANGES}"
+        for path, data in pairs
+    ]
 
 
 def run(
@@ -4140,20 +4542,29 @@ def run(
     tracked_location: Path | None = None,
     write: bool = False,
     in_agents_md: bool = False,
+    accept: Collection[str] = (),
+    add: Collection[str] = (),
 ) -> Report:
     """Index the workspace, merge into the team map, and with `write` put the table, the
     overview and the provenance block into the tracked location's map file and the pointer into
     its `AGENTS.md`. The map file's provenance block is read first, and its `kit` records are
     the values the merge takes as the kit's; a block it cannot read stops the run and the dry
     run alike. The merge is fill-only for every service in the move, and for each service with
-    something the run could not read. The dry run prints the block it would write after the
-    overview; a write prints no block and no digest. With `in_agents_md`, the old layout: the
-    team map and the overview in `AGENTS.md`, no block's records read, and none written, the
-    merge fill-only for every service and no `kit values changed` section, no team block and a
-    line saying so, and with `write` a map file removed once `AGENTS.md` is written (the way
-    back) and the team block an earlier write left in `CLAUDE.md` taken out. Every run whose
-    tracked location is usable prints the release lines, a stopped one too. Every path must be
-    absolute."""
+    something the run could not read. Once a team map exists, outside the move of an old-layout
+    table and the old layout, only a folder with a row or one `add` names is indexed; every
+    other is listed as not in the team map, and an `add` that names no service folder stops the
+    run, nothing written. A service whose clone's stamp differs from its recorded entry is held
+    (`_held`) unless `accept` names it, and a row with no folder keeps its entry; an `accept`
+    that names no service of the map (nor one `add` gives a row) stops the run, nothing
+    written, and one that names a service with nothing held gets a line saying so. The dry run
+    prints the block it would write after the overview, and ends with one line per file saying
+    whether a write would change it; a write prints no block and no digest. With
+    `in_agents_md`, the old layout: the team map and the overview in `AGENTS.md`, no block's
+    records read, and none written, the merge fill-only for every service and no `kit values
+    changed` section, nothing held, no team block and a line saying so, and with `write` a map
+    file removed once `AGENTS.md` is written (the way back) and the team block an earlier write
+    left in `CLAUDE.md` taken out. Every run whose tracked location is usable prints the release
+    lines, a stopped one too. Every path must be absolute."""
     try:
         located = _located(workspace_folder, tracked_location, in_agents_md)
     except CouldNotMeasure as problem:
@@ -4170,16 +4581,15 @@ def run(
     except _Stop as stop:
         return _stopped(f"could not measure: {stop}", release=release)
     root = prepared.workspace
-    taken = _entries(root)
-    indexes: list[RepositoryIndex] = []
-    unread: list[CouldNotMeasure] = []
-    for repository in prepared.scan.repositories:
-        if _cell_safe(repository.name):
-            index = index_repository(root, repository, stamp=not in_agents_md)
-            indexes.append(with_clone_url(index, taken))
-        else:
-            what = "its folder name cannot be written into a table cell; it gets no row"
-            unread.append(CouldNotMeasure(repository.path, None, what))
+    folders = {repository.name for repository in prepared.scan.repositories}
+    missing = next((name for name in add if name not in folders), None)
+    if missing is not None:
+        return _stopped(f"could not measure: {_no_folder(missing)}", release=release)
+    in_map = {row.service for row in prepared.rows} | set(add)
+    unknown = next((name for name in accept if name not in in_map), None)
+    if unknown is not None:
+        return _stopped(f"could not measure: {_no_service(unknown)}", release=release)
+    indexes, unread, strays = _indexed(prepared, add, in_agents_md)
     columns = with_kit_columns(prepared.columns)
     if in_agents_md:
         merged = merge(prepared.rows, indexes, columns)
@@ -4191,7 +4601,12 @@ def run(
             recorded={name: entry.values for name, entry in prepared.recorded.items()},
             fill_only=_fill_only(prepared, indexes),
         )
+    holds: dict[str, _Hold] = {}
+    # The old layout records no stamp, so nothing differs there and nothing is held.
+    differing = {} if in_agents_md else _differing(prepared, indexes)
+    nothing_held = [name for name in dict.fromkeys(accept) if name not in differing]
     if not in_agents_md:
+        merged, holds = _held(prepared, merged, indexes, differing, accept)
         held = next((row.service for row in merged.rows if "|" in row.service), None)
         if held is not None:
             return _stopped(
@@ -4214,7 +4629,9 @@ def run(
         pointer = pointer_block(
             location, map_location(root, prepared.tracked), services, kit_line
         )
-        block = _provenance_block(merged, indexes)
+        block = _provenance_block(
+            merged, indexes, _kept_entries(prepared, merged, holds)
+        )
     try:
         composed = _composed(prepared, team, overview, pointer, block)
         composed = _with_claude(prepared, composed, services, kit)
@@ -4234,6 +4651,16 @@ def run(
         lines += _section(KIT_VALUES_CHANGED, _kit_changes(merged, root))
     lines += _section("listed for the team", _listings(indexes, merged, root))
     lines += _section("could not read", [problem.render(root) for problem in unread])
+    # The sections of several writers stand after these, so `listed for the team` keeps its
+    # place right after `kit values changed`, where every reader of the run looks for it.
+    if holds:
+        lines += _section(HELD, _held_lines(holds, root))
+    lines += _nothing_held(nothing_held)
+    kept = _kept_lines(prepared, merged)
+    if kept:
+        lines += _section(KEPT_WITHOUT_FOLDER, kept)
+    if strays:
+        lines += _section(NOT_IN_MAP_SECTION, _not_in_map(strays))
     if prepared.scan.links_skipped:
         # A link that stays inside the workspace: its target is indexed on its own.
         lines += _section("child links not entered", list(prepared.scan.links_skipped))
@@ -4256,6 +4683,7 @@ def run(
     refused = write and (len(composed.agents) >= SIZE_LIMIT or over is not None)
     if not write:
         lines += _proposed(prepared, composed)
+        lines += _unchanged(prepared, composed)
     elif refused:
         lines += _refused(prepared, composed)
     else:
@@ -4270,6 +4698,39 @@ def run(
 # The dry run's section naming what this release adds to a team project: the Clone URL column,
 # the team block, the `Team kit:` line and the team kit file.
 RELEASE_ADDS = "this release adds"
+
+
+def _indexed(
+    prepared: _Prepared, add: Collection[str], in_agents_md: bool
+) -> tuple[list[RepositoryIndex], list[CouldNotMeasure], list[str]]:
+    """The run's indexes, the folders it could not index, and the folders it leaves out. The
+    first write (no team map yet), the move of a table found in `AGENTS.md`, and every run in
+    the old layout (`in_agents_md`, the way back included) index every child repository, as
+    before. Once a team map exists every other run indexes only a folder that has a row or that
+    `add` names: a git folder the team map has no row for (a member's own clone, say) is left
+    out and listed, so no member's checkout adds a service the team never named."""
+    root = prepared.workspace
+    taken = _entries(root)
+    every_child = (
+        in_agents_md
+        or prepared.found.block is None
+        or prepared.found.old_table is not None
+    )
+    in_map = {row.service for row in prepared.rows}
+    indexes: list[RepositoryIndex] = []
+    unread: list[CouldNotMeasure] = []
+    strays: list[str] = []
+    for repository in prepared.scan.repositories:
+        name = repository.name
+        if not (every_child or name in in_map or name in add):
+            strays.append(name)
+        elif _cell_safe(name):
+            index = index_repository(root, repository, stamp=not in_agents_md)
+            indexes.append(with_clone_url(index, taken))
+        else:
+            what = "its folder name cannot be written into a table cell; it gets no row"
+            unread.append(CouldNotMeasure(repository.path, None, what))
+    return indexes, unread, strays
 
 
 def _entries(folder: Path) -> tuple[str, ...]:
@@ -4290,12 +4751,19 @@ def _with_claude(
     """`composed` with the parent `CLAUDE.md`'s change: the team block of `services` and `kit`
     in place; or, in the old layout (`kit` None), the team block an earlier write left there
     taken out, and no change when it holds none. A `CLAUDE.md` that is a link (`_linked_file`:
-    a symlink, a junction or a hard link), as one to `AGENTS.md` is, is never read or written
-    through: a write would land in the file it links to, so the run goes on without it. Could
-    not measure as `composed_team_block`, `placed_team_block` and `taken_out_team_block` are."""
+    a symlink, a junction or a hard link), as one to `AGENTS.md` is, is never written through:
+    a write would land in the file it links to, so the run goes on without it. In the old
+    layout such a file is read through the guard only to say whether it still holds a team
+    block, which stays (`linked_block`); one the guard refuses or that cannot be read never
+    stops the run. Could not measure as `composed_team_block`, `placed_team_block` and
+    `taken_out_team_block` are."""
     root = prepared.workspace
     path = root / CLAUDE_FILE
     if _linked_file(path):
+        if kit is None and _holds_block(
+            path, _bytes_now(root, path), scaffold.TEAM_BLOCK
+        ):
+            return replace(composed, linked_block=True)
         return composed
     if kit is None:
         taken = taken_out_team_block(root, path)
@@ -4318,14 +4786,19 @@ def _with_claude(
 
 def _old_layout(prepared: _Prepared, composed: _Composed) -> str:
     """The old layout's line on the parent `CLAUDE.md`: it gets no team block, and the one an
-    earlier write left there is taken out."""
+    earlier write left there is taken out; or, when the file is a link that still holds one,
+    that it is left as it is with its block, since no write goes through a link."""
     root = prepared.workspace
-    said = (
-        f"{shown(root / CLAUDE_FILE, root)}: no {scaffold.TEAM_BLOCK} block: the old layout "
-        "(--in-agents-md) gets none"
-    )
+    claude = shown(root / CLAUDE_FILE, root)
+    said = f"{claude}: no {scaffold.TEAM_BLOCK} block: the old layout (--in-agents-md) gets none"
     if composed.team_block_removed:
         return f"{said}, so the one an earlier write left there is taken out"
+    if composed.linked_block:
+        return (
+            f"{said}; {claude} is a link, left as it is with the {scaffold.TEAM_BLOCK} block "
+            "an earlier write left there: no write goes through a link, so take that block "
+            "out by hand"
+        )
     return said
 
 
