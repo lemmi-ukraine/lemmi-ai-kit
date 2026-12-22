@@ -34,6 +34,7 @@ from types import FrameType, ModuleType
 from typing import NoReturn, cast
 
 import pytest
+from test_kit_project import specs_team_layout, team_layout
 
 from lemmi_ai_kit import (
     __version__,
@@ -6586,3 +6587,189 @@ def test_a_refused_span_or_model_key_costs_only_its_session_and_is_counted_never
         "usage: sessions measured 3, not measured 0; records not counted 2; "
         "names unmapped 0",
     ]
+
+
+# --- team-project-collaboration#TC-54, #TC-55 and #TC-164: a listed service records in its team
+# project's ledger -----------------------------------------------------------------------------
+
+_TEAM_TASK = "demo-task"
+# The scaffold's self-ignoring `.ai/usage/.gitignore`: a star, then the file itself.
+_SELF_IGNORING = "*\n!.gitignore\n"
+
+
+def _entries_under(folder: Path) -> set[str]:
+    """Every file and folder under `folder` outside `.git`, by relative path."""
+    return {
+        path.relative_to(folder).as_posix()
+        for path in folder.rglob("*")
+        if ".git" not in path.relative_to(folder).parts
+    }
+
+
+def _team(root: Path, *, ignores_usage: bool) -> Path:
+    """The parent layout (`test_kit_project.team_layout`): the team folder, whose `.gitignore`
+    re-includes `.ai/`, with the scaffold's `.ai/usage/.gitignore` or none, so git ignores the
+    ledger there or would track it. `orders` is listed and holds no `.ai/`."""
+    team = team_layout(root)
+    if ignores_usage:
+        _write(team / ".ai" / "usage" / ".gitignore", _SELF_IGNORING)
+    verdict = check_ignore(team).verdict
+    assert verdict is (
+        IgnoreVerdict.IGNORED if ignores_usage else IgnoreVerdict.TRACKABLE
+    ), verdict
+    return team
+
+
+def test_a_listed_services_usage_is_recorded_in_the_team_projects_ledger(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-54: the parent layout, the team folder holding
+    `.ai/usage/.gitignore`; `usage append --project <team>/orders`: the record lands in
+    `<team>/.ai/usage/ledger.jsonl`, and nothing appears under `<team>/orders`."""
+    team = _team(tmp_path / "team", ignores_usage=True)
+    orders = team / "orders"
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    before = _entries_under(orders)
+
+    code, out = _run(capsys, _append_argv(aggregate, orders, slug=_TEAM_TASK))
+
+    assert code == 0
+    assert out == [
+        "usage: appended 1, already present 0, not measured 0",
+        "usage: sessions measured 1, not measured 0; records not counted 0; "
+        "names unmapped 0",
+    ]
+    assert [(r["session"], r["slug"]) for r in _records(team)] == [
+        (_SESSION_A, _TEAM_TASK)
+    ]
+    assert _entries_under(orders) == before
+    assert not (orders / ".ai").exists()
+
+
+def test_a_team_ledger_git_would_track_is_refused_naming_the_team_project_and_the_fix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-55: the team folder without `.ai/usage/.gitignore`, whose
+    `.gitignore` re-includes `.ai/`, so git would track `.ai/usage/`: exit 0, the one `usage not
+    recorded` line names the team folder and the fix, `.ai/usage/.gitignore`, and nothing is
+    written in the team folder's `.ai/usage/` or under `<team>/orders`."""
+    team = _team(tmp_path / "team", ignores_usage=False)
+    orders = team / "orders"
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    before = _entries_under(orders)
+
+    code, out = _run(capsys, _append_argv(aggregate, orders, slug=_TEAM_TASK))
+
+    assert code == 0
+    (line,) = out
+    assert line.startswith(f"{_NOT_RECORDED}git would track "), line
+    assert f"{LEDGER_RELATIVE_PATH} in {team};" in line, line
+    assert ".ai/usage/.gitignore" in line, line
+    assert not (team / ".ai" / "usage").exists()
+    assert _entries_under(orders) == before
+
+
+def test_a_listed_services_lessons_are_recorded_in_the_team_projects_ledger(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-164: the layout of #TC-54, with one entry in the team
+    project's store file `demo-task.md` and a hand-off naming `demo-task`; `usage lessons
+    --project <team>/orders`: the lesson record, its slug `demo-task`, lands in the team project's
+    ledger, and nothing appears under `<team>/orders`."""
+    team = _team(tmp_path / "team", ignores_usage=True)
+    orders = team / "orders"
+    _write(team / ".ai" / "handoffs" / "2026-12-21-demo-task.md", "Task: demo-task\n")
+    context = {"Context": "a session in orders for demo-task", "Entity": "none"}
+    _store_file(
+        team, f"{_TEAM_TASK}.md", _entry("[2026-12-21] zz from orders", context)
+    )
+    before = _entries_under(orders)
+
+    code, out = _run(capsys, _lessons_argv(orders))
+
+    assert code == 0
+    assert out == ["usage lessons: recorded 1, already recorded 0"]
+    (record,) = _records(team)
+    assert (record["type"], record["slug"], record["entryDate"]) == (
+        "lesson",
+        _TEAM_TASK,
+        "2026-12-21",
+    )
+    assert record["key"] == entry_key("2026-12-21", "[2026-12-21] zz from orders")
+    assert _entries_under(orders) == before
+
+
+def _hashes_under(folder: Path) -> dict[str, str]:
+    """Every file under `folder`, `.git` included, by relative path and SHA-256."""
+    return {
+        path.relative_to(folder).as_posix(): _sha(path)
+        for path in sorted(folder.rglob("*"))
+        if path.is_file()
+    }
+
+
+@_NOT_ROOT
+def test_a_team_map_nobody_may_read_leaves_the_usage_commands_at_exit_0_with_the_reason(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-171: the layout of #TC-54, a lesson in the team store, and the
+    team map at mode 000. `usage append` and then `usage lessons` from `<team>/orders` each exit
+    0 with one `usage not recorded:` line naming the map, and record nothing; no file under
+    `<team>/orders` changes. Positive precondition, run once the map is readable again: the same
+    two commands record the session and the lesson in the team project's ledger."""
+    team = _team(tmp_path / "team", ignores_usage=True)
+    orders = team / "orders"
+    aggregate = _one_session(tmp_path / "aggregate.json")
+    context = {"Context": "a session in orders for demo-task", "Entity": "none"}
+    _store_file(team, f"{_TEAM_TASK}.md", _entry("[2026-12-21] zz unread", context))
+    argvs = (
+        _append_argv(aggregate, orders, slug=_TEAM_TASK),
+        _lessons_argv(orders),
+    )
+    team_map = team / ".ai" / "team-map.md"
+    before = _hashes_under(orders)
+    mode = team_map.stat().st_mode
+    team_map.chmod(0)
+    try:
+        refused = [_run(capsys, argv) for argv in argvs]
+    finally:
+        team_map.chmod(mode)
+
+    for code, out in refused:
+        assert code == 0, out
+        (line,) = out
+        assert line.startswith(
+            f"{_NOT_RECORDED}the kit project could not be resolved: "
+        ), line
+        assert str(team / ".ai") in line and "team-map.md" in line, line
+    assert not ledger_path(team).exists()
+    assert _hashes_under(orders) == before
+    recorded = [_run(capsys, argv) for argv in argvs]
+    assert [(code, out[0]) for code, out in recorded] == [
+        (0, "usage: appended 1, already present 0, not measured 0"),
+        (0, "usage lessons: recorded 1, already recorded 0"),
+    ]
+    assert [record["type"] for record in _records(team)] == ["session", "lesson"]
+    assert _hashes_under(orders) == before
+
+
+def test_a_listed_services_usage_is_recorded_in_the_specs_repositorys_ledger(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-174, the `usage append` half: the specs layout, where
+    `checks.find_project_root(<ws>/orders)` answers `orders`, so only rule 2 picks `specs`, with
+    `<ws>/specs/.ai/usage/.gitignore`: the record lands in `<ws>/specs/.ai/usage/ledger.jsonl`, and
+    `<ws>/orders/.ai` never exists."""
+    ws = specs_team_layout(tmp_path / "team")
+    orders, specs = ws / "orders", ws / "specs"
+    _write(specs / ".ai" / "usage" / ".gitignore", _SELF_IGNORING)
+    aggregate = _one_session(tmp_path / "aggregate.json")
+
+    code, out = _run(capsys, _append_argv(aggregate, orders, slug=_TEAM_TASK))
+
+    assert code == 0
+    assert out[0] == "usage: appended 1, already present 0, not measured 0", out
+    assert [(r["session"], r["slug"]) for r in _records(specs)] == [
+        (_SESSION_A, _TEAM_TASK)
+    ]
+    assert not (orders / ".ai").exists()

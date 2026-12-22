@@ -52,11 +52,18 @@ line, and `/.ai/usage/` too in a folder that has no `.ai/usage/.gitignore`:
 /.ai/usage/
 ```
 
+In a team workspace this holds before sharing is on, too. A session in a service the team map lists
+that has no `.ai/` folder of its own records its usage in the team project's ledger (see [Where the
+records come from](#where-the-records-come-from)), so until git ignores `.ai/usage/` in the team
+project, those sessions record nothing: each run prints `usage not recorded:` with the team
+project's folder and the fix, its `.ai/usage/.gitignore`.
+
 A team repository of any other layout needs `/.ai/usage/` too, if neither its `.gitignore` nor an
-`.ai/usage/.gitignore` ignores that folder yet. So does every other repository whose sessions count,
-each service among them: its ledger records nothing until git ignores it, and a run of the kit's
-scaffold there places the folder's own file. To check a repository, run this in its top folder. It
-prints one line, for the ledger, and nothing for the team file:
+`.ai/usage/.gitignore` ignores that folder yet. So does every other repository whose sessions count
+in its own ledger, a service set up with its own `.ai/` folder among them: its ledger records
+nothing until git ignores it, and a run of the kit's scaffold there places the folder's own file.
+To check a repository, run this in its top folder. It prints one line, for the ledger, and nothing
+for the team file:
 
 ```bash
 git check-ignore -v .ai/usage/ledger.jsonl .ai/team-usage/2026-01/x.jsonl
@@ -90,6 +97,33 @@ looks for one team repository from the folder it runs in:
 | a workspace folder that is no git repository (the specs layout) | the specs repository, the team map's tracked location |
 | a service repository directly inside the workspace folder, in either layout | the team map's tracked location, when the map lists that service |
 
+**A session in a service.** `usage append` and `usage lessons` record in the session's kit project,
+`learnings-file` picks the lessons file there and `lint learnings` checks that store: the
+nearest folder holding `.ai/` from the folder they are given up to the top of its repository.
+A service the team map lists that has no `.ai/` folder of its own has none, so its kit project
+is the team project, the team map's tracked location. Every team map that counts for the folder
+holding the service is read: the folder's own map, and the map of each repository in it whose
+services sit in that folder, as in the specs layout. So two team repositories side by side each
+serve the services they list, and the map of a team folder whose services sit inside it (the
+parent layout, a monorepo) does not count from beside it. Such a session's usage goes to the team
+project's ledger and its lessons to the team project's `.ai/learnings/`, the run shares from
+there, and nothing is written in the service. A service set up with its own `.ai/` folder keeps
+its own ledger and lessons, and shares as the table says.
+
+`learnings-file` and `lint learnings` stop with exit 2, naming what stopped them, and the `usage`
+runs print `usage not recorded:` naming it and exit 0, writing nothing, when:
+
+- two team maps that count for the folder holding the service both list it;
+- the kit refuses such a map (a broken marker, a malformed table). A map the kit refuses is still
+  read row by row for its service names, to tell whether it counts for that folder;
+- a folder beside the service, its `.ai/` or its team map cannot be read, or the kit refuses a team
+  map there whose service names cannot be read either (its bytes are not UTF-8, or it has no
+  `Service` column), and the folder holding the service shows a team: it holds `.ai/`, a readable
+  team map that counts for it, or a `CLAUDE.md` with the kit's team block.
+
+In a folder that shows no team, a folder you cannot read stops nothing, and a folder whose name
+starts with `.` (such as a desktop's trash) is never looked at.
+
 Keep `share = true` in one of them. When two of them hold it for the folder a run works in, the run
 shares nothing and prints a line that names them:
 
@@ -109,14 +143,19 @@ These share nothing, and print nothing:
 
 - A repository nested deeper than directly inside the workspace folder, such as a worktree in a
   subfolder of it. A task closed there can also read `Safe to close: yes` while a team file waits
-  uncommitted, because its close line does not look that far up.
+  uncommitted, because its close line does not look that far up. In the parent layout this holds
+  only for one with its own `.ai/` folder, as a worktree of the team repository has: the kit project
+  of one without is the team project, which holds `.ai/` above it, and its `usage` runs record and
+  share there.
 - In the specs layout, the workspace folder itself when no service is cloned beside the specs
   repository: a member who cloned only the specs repository shares nothing from there.
 - The folder that holds a team workspace kept inside it, such as a personal code folder, and a
   repository there named like one of the workspace's services. In the parent layout this holds once
   at least one service is cloned inside the workspace folder.
 - A repository the team map does not list: a personal one in the workspace folder, or a service not
-  indexed yet.
+  indexed yet. In the parent layout this too holds only for one with its own `.ai/` folder: the kit
+  project of one without is the team project, and its usage and lessons are recorded there, its
+  usage shared as the team project's own is.
 - Every folder but the team repository itself while the team map is still kept in `AGENTS.md` (the
   old layout), until `service-index --write` moves the map into `.ai/team-map.md`.
 
@@ -126,7 +165,9 @@ holds counts what stayed behind.
 ## Committing the files
 
 A run that shares prints one line per team repository after its own lines, naming the repository
-relative to the folder the run worked in (`.` for that folder itself, `..` for the one above it):
+relative to the folder the run records in, its kit project (`.` for that folder itself, `..` for the
+one above it; a session in a listed service with no `.ai/` of its own records in the team project,
+so its line names `.`):
 
 ```text
 usage share: <folder>: wrote <N> record(s) to .ai/team-usage/<YYYY-MM>/<file>.jsonl, to be committed there

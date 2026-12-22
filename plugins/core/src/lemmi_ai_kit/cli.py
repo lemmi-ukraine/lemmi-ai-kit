@@ -8,7 +8,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   project, with the CLAUDE.md skill index rendered from the shipped catalog.
 - `list` — print the skill catalog (name, profile, invocation, summary).
 - `lint` — validate the project's `.ai/` pipeline data files; its `learnings` target reads
-  the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`.
+  the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`,
+  of the kit project as `learnings-file` resolves it (a `kit project:` note on stderr when that
+  is not `--project`; exit 2 when the kit project cannot be resolved).
   Its `instructions` target measures the instruction file Codex loads at the project root (its
   `AGENTS.override.md`, else `AGENTS.md`) against the byte budget, `project_doc_max_bytes` from
   `.codex/config.toml` or 32,768, and reports the bytes of the global one in `$CODEX_HOME` or
@@ -36,8 +38,13 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
   `<slug>--9.md`. Its only write is the one file it prints, created empty and exclusively when
-  it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent. Exit 0 printed,
-  1 the part files 2 to 9 all taken, 2 a usage error or a folder it cannot read or create.
+  it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent. The store is the
+  kit project's (`workspace.kit_project`), for a service the team map lists its team project's;
+  when that is not `--project`, the path is printed absolute, with a `kit project:` note on
+  stderr. Exit 0 printed, 1 the part files 2 to 9 all taken, 2 a usage error, a folder it cannot
+  read or create, a kit project that cannot be resolved (a team project beside the
+  service that cannot be read, two team maps that list it) or whose path stdout cannot
+  print.
 - `audit-skills` — audit a project's `.claude/skills/` (in a checkout of this kit,
   its bundled skills when that folder is absent) against the mechanical subset of
   the skill-review checklist; under `--fail-on`, a finding at the threshold exits 1,
@@ -218,7 +225,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="print the learnings store file a session writes its lessons to",
         description=(
             "Picks the one file under .ai/learnings/ a session writes its lessons to, and "
-            "prints its path from the project root. Run it once, at the first lesson, and "
+            "prints its path from the project root. The store is the kit project's: for a "
+            "service the team map lists and that holds no .ai/ of its own, its team project's. "
+            "When that is not the project root, the path printed is absolute, with a 'kit "
+            "project:' line on stderr first; a kit project that cannot be resolved (a team "
+            "project beside the service that cannot be read, two team maps that list it) or "
+            "whose path stdout cannot print exits 2, writing nothing. Run it once, at the "
+            "first lesson, and "
             "write only to that path. It picks <slug>.md when that file is absent or holds no "
             "change a commit does not hold (an untracked or ignored file holds one, and a file "
             "git cannot answer for is taken as held); otherwise the first free part file "
@@ -264,7 +277,10 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Structural and format lint for the .ai/ data files. Structural checks "
             "(heading order, append damage) always run file-wide; --since gates only "
-            "the per-entry format checks. The 'body' target, never part of 'all', reads "
+            "the per-entry format checks. The 'learnings' target reads the store of the kit "
+            "project, as learnings-file picks it: for a service the team map lists that holds "
+            "no .ai/ of its own, its team project's, named on stderr; every other target "
+            "reads --project. The 'body' target, never part of 'all', reads "
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'instructions' target, part of 'all', "
@@ -1458,6 +1474,13 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         return _lint_blocks(root)
 
     targets = checks.LINT_TARGETS if target == "all" else (target,)
+    # The learnings store is the kit project's, as `learnings-file` picks it; every other target
+    # reads `root` itself.
+    store_root = root
+    if "learnings" in targets:
+        store_root, note = _learnings_root(root)
+        if note:
+            print(checks.ascii_safe(note), file=sys.stderr)
     total = 0
     not_checked: tuple[str, ...] = ()
     for name in targets:
@@ -1468,7 +1491,7 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             if named_file is not None:
                 _print_same_task_notes(root, named_file, changed=False)
         elif name == "learnings":
-            run = _lint_learnings(root, target != "all", since, inventory_only)
+            run = _lint_learnings(store_root, target != "all", since, inventory_only)
         elif name == checks.INSTRUCTIONS_TARGET:
             if inventory_only:
                 continue
@@ -1757,15 +1780,66 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     )
 
 
+def _learnings_root(given: Path) -> tuple[Path, str]:
+    """The folder whose learnings store a run at the project root `given` uses (`learnings-file`
+    picks a file there, `lint learnings` reads it), and the note to print on stderr when that is
+    not `given` ("" otherwise): its kit project (`workspace.resolve_kit_project`), a listed
+    service's team project among them, else `given` when no folder holds `.ai/` or `.git`. What
+    keeps the kit project unknown (an entry beside the repository, its `.ai/` or a map file that
+    cannot be read, a map refused, two maps that list the service) stops the run with exit 2,
+    naming it, before anything is read or written."""
+    try:
+        found = workspace.resolve_kit_project(given)
+    except spec_tables.CouldNotMeasure as problem:
+        folder = problem.path.parent
+        raise _UsageError(
+            checks.ascii_safe(
+                f"the kit project of {given} could not be resolved: "
+                f"in {folder}, {problem.render(folder)}"
+            )
+        ) from None
+    root = found.path or given
+    if workspace.same_path(root, given):
+        return given, ""
+    service = f" (team project of service {found.service})" if found.service else ""
+    return root, f"kit project: {root}{service}"
+
+
+def _printable_root(root: Path) -> None:
+    """Refuse, before anything is created, a kit project whose absolute path stdout cannot
+    write in its encoding (`sys.stdout.encoding`, UTF-8 when it names none): the path printed
+    would not be the file picked. The rest of a printed path is ASCII by the store's name rule."""
+    encoding = sys.stdout.encoding or "utf-8"
+    try:
+        str(root).encode(encoding)
+    except UnicodeEncodeError:
+        raise _UsageError(
+            checks.ascii_safe(
+                f"the kit project's path {root} cannot be printed in stdout's encoding "
+                f"{encoding}, so no file was picked; run it where stdout writes UTF-8 "
+                "(python -X utf8)"
+            )
+        ) from None
+
+
 def _cmd_learnings_file(args: argparse.Namespace) -> int:
-    """`learnings-file`: print the store file a session writes its lessons to."""
+    """`learnings-file`: print the store file a session writes its lessons to, in the kit project
+    of its project root (`_learnings_root`). Stdout is one line: the path from the project root
+    when the kit project is that root, else the absolute path, which a relative one would not
+    name. The `kit project:` note goes to stderr first, so a pick that fails is read against the
+    folder it was made in."""
     stem = _learnings_stem(args.task, args.topic, date.today())
-    root = _project_root(args.project)
+    root, note = _learnings_root(_project_root(args.project))
+    if note:
+        print(checks.ascii_safe(note), file=sys.stderr)
+        _printable_root(root)
     picked, why, code = _pick_learnings_file(root, stem)
     if picked is None:
         prefix = "no file picked" if code == 1 else "error"
         print(checks.ascii_safe(f"{prefix}: {why}"))
         return code
+    if note:
+        picked = str(root.joinpath(*picked.split("/")))
     print(picked)
     return 0
 
