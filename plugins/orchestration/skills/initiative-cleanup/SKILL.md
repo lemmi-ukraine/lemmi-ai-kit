@@ -99,7 +99,7 @@ Both are intent that is nowhere in the tree, and either one wrong invalidates th
 squash-merge it reports "not merged" for work that is in `dev`, and three consecutive passes in this
 repo drew exactly that wrong conclusion.
 
-> Live proof: a requirements brief named `services/conduct/` as the comment-pass target at 45 %
+> Live proof: a requirements brief named a service package as the comment-pass target at 45 %
 > comment share. By cleanup time the package was **gone** — reverted, 14 files, 1,609 deletions. A
 > cleanup that trusted the doc would have planned a pass over files that no longer exist.
 
@@ -111,7 +111,7 @@ Every board row reaches a **terminal state**. No row is left mid-sentence.
 `tasks/BACKLOG-sample-initiative.md`; `tasks/BACKLOG.md` is the repo-wide index that points to it.
 Resolve it before step 1 and name it in the plan — do not assume.
 
-Whatever board it is, **it already owns its status vocabulary. Do not redefine it.** The realism board
+Whatever board it is, **it already owns its status vocabulary. Do not redefine it.** One initiative's board
 uses `open · in progress · spec ready · on a branch · parked · delegated · deployed—verify · done`.
 Add only the two retirement states this workflow needs:
 
@@ -290,12 +290,12 @@ named in code did not ship, whatever the board says.
 **Three rules the script enforces, each from a measured failure** (cases:
 [references/self-review-gate.md](references/self-review-gate.md)):
 
-1. **A `.md` hit is DOC-ONLY, never implemented.** `ConductGovernor` appears in two specs and a task
+1. **A `.md` hit is DOC-ONLY, never implemented.** One class name appears in two specs and a task
    doc and in **no** code — the package had been reverted. An unscoped grep would have
    called it shipped and deleted the record of a deliberate removal.
-2. **A symbol shared across spec dirs proves nothing about any one.** `shared_scoring_rules` is
-   real landed code belonging to the *eligibility* work, and it also matched
-   `stt-coverage-collapse-handling`, whose own header reads *"no code written"*. On SHARED: find a
+2. **A symbol shared across spec dirs proves nothing about any one.** One shared helper is
+   real landed code belonging to a single spec's work, and it also matched
+   a second spec whose own header reads *"no code written"*. On SHARED: find a
    unique symbol, or **record no verdict**.
 3. **A spec's self-reported status is inadmissible — in both directions.** Measured across all 55
    spec dirs, tick-counts of 6/70, 0/14 **and** 42/42 all described **shipped** work, so neither a
@@ -347,7 +347,7 @@ Only once 4a and 4b both pass:
 
 | Artifact | Disposition |
 |---|---|
-| Spec for work that **shipped** | **Read the project's recorded choice first**: a line `Shipped specs: <label>` below `### Project rules` in its AGENTS.md; the plan and the report name the choice that decided. How to read it: [references/retirement-sweep.md](references/retirement-sweep.md#shipped-specs-the-recorded-choice); what to copy out before a delete, its D and CH rows and any diagram or domain table that exists only in the spec: [the next section](references/retirement-sweep.md#before-a-shipped-spec-is-deleted). `commit with the code` or `keep untracked`: **KEEP it**. `separate specs repository`: **delete nothing** and report the spec. Any other text after `Shipped specs:`, or two such lines: **ask the operator and delete nothing**. `delete`, or no such line: **DELETE it** after relocating anything durable to the **code-adjacent home** — feature README, test name, code comment — and leaving a changelog pointer to the landing commit (`git log --diff-filter=D` recovers it only if it was ever committed; an untracked spec is preserved first, Step 3). Once code ships, the code + tests are the truth and a retained spec is a second source that drifts. *Measured:* a shipped fold-split spec was 242 lines, of which ~10 (alternatives-rejected) were not already in the code, its 19 tests, the README or the task doc. Relocate those 10, delete the file. |
+| Spec for work that **shipped** | **Read the project's recorded choice first**: a line `Shipped specs: <label>` below `### Project rules` in its AGENTS.md; the plan and the report name the choice that decided. How to read it: [references/retirement-sweep.md](references/retirement-sweep.md#shipped-specs-the-recorded-choice); what to copy out before a delete, its D and CH rows and any diagram or domain table that exists only in the spec: [the next section](references/retirement-sweep.md#before-a-shipped-spec-is-deleted). `commit with the code` or `keep untracked`: **KEEP it**. `separate specs repository`: **delete nothing** and report the spec. Any other text after `Shipped specs:`, or two such lines: **ask the operator and delete nothing**. `delete`, or no such line: **DELETE it** after relocating anything durable to the **code-adjacent home** — feature README, test name, code comment — and leaving a changelog pointer to the landing commit (`git log --diff-filter=D` recovers it only if it was ever committed; an untracked spec is preserved first, Step 3). Once code ships, the code + tests are the truth and a retained spec is a second source that drifts. *Measured:* a shipped spec was 242 lines, of which ~10 (alternatives-rejected) were not already in the code, its 19 tests, the README or the task doc. Relocate those 10, delete the file. |
 | Spec for work that was **parked** | **Keeps its revival trigger.** Deleting it destroys the decision *not* to build — exactly what stops the next initiative re-deriving it |
 | Genuine scratch under `.ai/tmp/` | Go — **only after 4c below**. Gate captures, one-off scripts, intermediate JSON. Never the folder's own `.gitignore`: kit-setup manages it |
 | **Anything under `.ai/tmp/` that is an INPUT, not an output** | **KEEP — never swept.** See 4c: `.ai/tmp/` is not one class |

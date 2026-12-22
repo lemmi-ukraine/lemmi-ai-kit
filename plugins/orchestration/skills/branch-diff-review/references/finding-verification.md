@@ -29,7 +29,7 @@ worthless — it is just not verification, and it must not move a number.
 
 ## Provenance and blind spot
 
-**Every item comes from one review** (2026-08-13, `tasks/TECH-release-stabilization-review.md`).
+**Every item comes from one review** (2026-08-13, a review of one release branch).
 
 That provenance is also the limitation, and it is a documented failure mode of checklist inspection: a
 checklist inherits the defect distribution it was built from, so **it is structurally blind to failure
@@ -38,7 +38,7 @@ new mode, add it here with its instance and its class.
 
 **On the 19→7 figure — do not cite it as proof.** It is one self-assessed sample: the same agent raised
 the 19 and reduced them to 7. This repo measured the *opposite* architecture once —
-`tasks/TECH-pr394-jobs-sse-review.md` used an independent adversarial verifier and changed **1 of 40**.
+another review's task document used an independent adversarial verifier and changed **1 of 40**.
 Two readings, and n=1 each cannot distinguish them: either the checklist overcame self-preference bias,
 **or** the self-review over-corrected while the independent verifier rubber-stamped. Which is better
 calibrated is **UNKNOWN**. What justifies this pass is the *mechanism* — Part A checks with outputs —
@@ -121,7 +121,7 @@ Where a test asserts the behaviour your finding disputes, invert the assertion a
 (`pytest -k <test>`), or run the test against the fix. Record pass/fail.
 
 - **Why this is Part A:** the runner is the oracle. Reasoning about what a test *would* do is B2.
-- **Instance:** an eviction test asserted `cleanup_calls == 1`, encoding the very finalize-on-eviction
+- **Instance:** an eviction test asserted that cleanup ran exactly once, encoding the very finalize-on-eviction
   behaviour that became the run's top finding. It passed, and the behaviour was wrong.
 
 ---
@@ -133,8 +133,8 @@ them — but do not let them move a number, and never label their output `CONFIR
 
 ## B1. For a claim spanning two changes, trace both
 
-The source run's top-severity finding existed in **neither** diff: it emerged from parking deferring
-teardown *and* delivery rerouting by interview id. Each change was correct alone.
+The source run's top-severity finding existed in **neither** diff: it emerged from one change deferring
+teardown *and* another rerouting delivery by session id. Each change was correct alone.
 
 - **Do:** when two workstreams touched one lifecycle, enumerate the **state pairs**, not the file lists.
 - **Record:** both anchors (grep-able — that part is Part A evidence) and the specific pair that
