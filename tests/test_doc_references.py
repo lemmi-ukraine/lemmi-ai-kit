@@ -317,6 +317,12 @@ _HEADING_LINK = re.compile(r"\[(?P<text>[^\]]*)\]\([^)]*\)")
 # only end-to-end-executed install path, so the shorthand rule must not govern it.
 _LOCAL_MARKETPLACE_SOURCE = re.compile(r"^(?:\.{1,2}$|[.~/]|[A-Za-z]:[\\/])")
 
+# A release pin after the shorthand, written as a placeholder: `owner/repo@<tag>`. A
+# release NUMBER is refused on purpose, because it names an old release once the next one
+# is tagged. The host also takes `#<ref>`, and that is refused too: unquoted, `#` is a
+# pattern character in a zsh with `extended_glob`, and the command never starts.
+_RELEASE_PIN = re.compile(r"@<[a-z][a-z-]*>$")
+
 # `new-pack <name>`, read back out of a document to learn which pack it invents for the
 # sake of the example. Derived, so the exemption follows the example if it is renamed.
 _NEW_PACK = re.compile(r"new-pack\s+(?P<name>[a-z][a-z0-9-]*)")
@@ -781,11 +787,12 @@ def _scan(relative: str, text: str, *, rules: frozenset[str] | None = None) -> _
                 # verified install actually used, and this client rejects a bare `.`;
                 # demanding `owner/repo` here would call a working command broken.
                 continue
-            if argument != _repository_shorthand():
+            if _RELEASE_PIN.sub("", argument) != _repository_shorthand():
                 install_problems.append(
                     f"{where(offset)}: `marketplace add {argument}` does not "
                     f"name this repository, which is {_repository_shorthand()!r} "
-                    "according to pyproject.toml's Repository URL."
+                    "according to pyproject.toml's Repository URL. A release pin is "
+                    "written after it as `@<tag>`, never as a number or after a `#`."
                 )
 
     # -- paths and fragments: link destinations, then repository paths as code ----
@@ -1523,6 +1530,32 @@ def test_the_marketplace_rule_accepts_a_local_clone_and_still_rejects_another_re
     assert any("some-other-repo" in p for p in elsewhere.install_problems), (
         "widening the rule for local paths also let another repository through"
     )
+
+
+def test_the_marketplace_rule_accepts_a_release_pin_only_as_a_placeholder() -> None:
+    """Negative then positive control for the pinned form of `marketplace add`.
+
+    Each refused spelling is one that a person could plausibly write, and each costs an
+    adopter something: an old release, another repository, or a command that fails.
+    """
+
+    def problems(argument: str) -> tuple[str, ...]:
+        text = f"```sh\nclaude plugin marketplace add {argument}\n```"
+        return _scan("README.md", text).install_problems
+
+    shorthand = _repository_shorthand()
+    assert problems(f"{shorthand}@<tag>") == (), "the documented pin was flagged"
+    for argument in (
+        f"{shorthand}@1.3.0",
+        f"{shorthand}#1.3.0",
+        f"{shorthand}#<tag>",
+        f"{shorthand}@",
+        f"{shorthand}@<>",
+        f"{shorthand}@<tag>/plugins",
+        f"{shorthand}@<tag>@<tag>",
+        "someone-else/some-other-repo@<tag>",
+    ):
+        assert len(problems(argument)) == 1, f"{argument} was let through"
 
 
 def test_the_retired_plugin_id_is_allowed_only_where_it_is_the_subject() -> None:
