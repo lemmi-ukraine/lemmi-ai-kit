@@ -9,9 +9,9 @@ coordinator can settle each. The line reads this skill's catalogue format, so it
 The line is taken from the reference as printed (the fenced block whose first line is its
 `# work added after the claim check` comment), only `<run>` is filled with a planted run folder
 under pytest's temporary folder, and it is fired at synthetic area files and catalogues. The shell
-cases need a POSIX shell and awk; they are skipped on Windows, where the reference names Git Bash.
-The check that the fence is one command holding both inputs runs everywhere, so a run on Windows
-still passes a test.
+cases need a POSIX shell and awk; they are skipped on Windows, as practice-inventory's tests of its
+printed commands are. The check that the fence is one command holding both inputs runs everywhere,
+so a run on Windows still passes a test.
 
 Run from the kit's repository root:
 
