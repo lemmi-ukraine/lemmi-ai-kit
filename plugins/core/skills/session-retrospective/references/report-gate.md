@@ -5,7 +5,7 @@
 in `SKILL.md` and all three were violated by the session that had just read them.
 
 ```
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" \
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" \
   --report .ai/retrospectives/{date}-retrospective.md [--check sections|workers|durability|all] \
   [--journal <path to a Workflow journal.jsonl> ... | --no-background-workers]
 ```
@@ -97,8 +97,8 @@ with empty stdout, which a caller reads as "no findings". Re-probe after any cha
 `REQUIRED_SECTIONS`:
 
 ```
-uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py" \
-  --cmd 'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --check sections --report {file}' \
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py" \
+  --cmd 'uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --check sections --report {file}' \
   --positive "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_missing_sections.md" \
   --negative "${CLAUDE_SKILL_DIR}/scripts/fixtures/report_complete.md"
 ```

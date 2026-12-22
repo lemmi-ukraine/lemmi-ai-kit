@@ -860,8 +860,9 @@ _PYTHON_PLANTS: dict[str, tuple[str, str, str]] = {
         r"\1version:\2",
         "no job names its Python in a matrix, so nothing was checked",
     ),
+    # Every `uv run` of the job goes, the suite's and the trap test's own step's.
     "no-uv-run-in-the-job": (
-        r"^(\s+run:) uv run --locked --python \$\{\{ matrix\.python \}\} (pytest)$",
+        r"^(\s+run:) uv run --locked --python \$\{\{ matrix\.python \}\} (pytest.*)$",
         r"\1 \2",
         "runs no `uv run`, so nothing was checked",
     ),

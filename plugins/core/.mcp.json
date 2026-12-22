@@ -4,12 +4,13 @@
       "type": "stdio",
       "command": "uv",
       "args": [
+        "tool",
         "run",
-        "--no-project",
         "--python",
-        ">=3.11",
+        "~=3.11",
         "python",
         "-B",
+        "-E",
         "${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/fff.py"
       ]
     }

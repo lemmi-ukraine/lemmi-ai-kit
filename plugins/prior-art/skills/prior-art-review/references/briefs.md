@@ -116,9 +116,17 @@ Do:
    more for each other role the source plays for its users (it writes into a user's project, it
    offers undo or uninstall), named in its first cell. Source paths: its paths, or `none: searched`
    and what you searched. Target's counterpart: the path in the target export that plays the same
-   role for the target, read there, or `none: searched` and the two phrasings you searched. The
-   target's own CI, release and tooling are counterparts too, whatever the target ships; the readers
-   judge each practice of a class against its counterpart.
+   role for the target, read there, or `none: searched` and the two phrasings you searched. In such
+   a role (a row after the six classes), a target surface plays it only where it does that job on
+   the users' files, events, inputs or outputs the source handles, never only on the target's own;
+   where no target surface does, write `users:` and what the target's users do for that job instead,
+   from what you read: by hand (naming the target files they touch, cited at their lines), a target
+   command or file cited at its line, or a host feature named (`users: nothing` when they have no
+   way); then `documented:` and the target path that documents it, or `documented: none: searched`
+   and two phrasings; or, when they never meet the job, `none: searched` and two phrasings, then
+   `never met:` and why (the target writes nothing of theirs, say). The target's own CI, release and
+   tooling are counterparts too, whatever the target ships; the readers judge each practice of a
+   class against its counterpart.
 
    ## Target in the source's role
 
@@ -210,7 +218,7 @@ Do:
 6. A source card for each row whose action is adopt, adapt, measure, depend or recommend; the lessons
    the source learned in your area; the mechanisms you rejected; a self-challenge.
 7. Run the checker and fix every problem it lists until it exits 0:
-   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md")`
+   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md")`
 
 Return: the path and at most 10 lines: rows by action, the checker's last line, the results of any
 inherited claims above, any source text addressed to an agent.
@@ -302,7 +310,7 @@ Do:
 2. Merge the area rows by id. Where two areas hold one mechanism, keep one row and record the merge or
    the drop with its reason in a merge record.
 3. Write the header pins and run the checker until it exits 0:
-   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
+   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
 [release window] Add the header field Source window <value>.
 [release window] 4. Write delta.md in its release-window form now, before any suggestion block, every count derived by command, each row `new` or `changed` by the rule of delta.md section 6 (the mechanism read at the old pin, its Why opening with that reading): each block names the releases whose Rows cell in delta.md holds one of its row ids, as plan-format.md says.
 [delta, old run] 4. Write delta.md in the format of delta.md section 6 now, before any suggestion block, every count derived by command: a `changed` row for each row of selected.md that a reader re-judged, its old kit status and action from the old catalogue beside the new ones; a `removed` row for each lesson that reads `removed` and an old id; a `new` row for each new id. Old rows is the old catalogue's row count and Kept the old rows selected.md left out; Re-judged, Removed rows and Kept add up to Old rows. The catalogue holds only the re-judged and the new rows (delta.md section 5).
@@ -317,8 +325,8 @@ Do:
    one, or its action changes with the reason written in its row; a `plan citation` problem, a path
    shortened after its first mention most often, is written whole from its tree's root, every time,
    as the problem's message names it:
-   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
-[onboarding] Run it with the onboarding options instead, until it exits 0: `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
+   `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
+[onboarding] Run it with the onboarding options instead, until it exits 0: `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
 
 Return: the paths of your output files and the checker's count lines as it printed them, at most 10
 lines in all.

@@ -184,6 +184,11 @@ three-way merge will attribute it to you.
    never installs the package. The reachable form sets nothing before the command and
    names the project (a skill of another pack prints `${KIT_CORE_PLUGIN_ROOT}`):
    `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit <sub> ... --project "<absolute project root>"`.
+   A skill's own script line carried from upstream is rewritten to the form
+   `tests/script_form.py` holds, `uv tool run --python "~=3.11" python -B -E "<script path>"`,
+   and its tests' pytest line to
+   `uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest "<test path>"`;
+   the support-CLI line above keeps its form.
    `tests/test_printed_commands.py` parses every line a shipped file prints. This defect
    reached 16 call sites across 10 skills once, and it resolved in testing only because
    the development environment had the package installed. **When a skill names a command,

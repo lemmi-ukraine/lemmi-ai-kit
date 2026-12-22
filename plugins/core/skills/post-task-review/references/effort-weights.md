@@ -69,7 +69,7 @@ The weight is computed by `scripts/review_weight.py`, never chosen by the sessio
 session picks for itself becomes the default.
 
 1. At the task's start, before its first edit, run
-   `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" start --slug <task slug>`.
+   `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" start --slug <task slug>`.
    Add `--repo <dir>` for each other repository the task touches (this one is always recorded) and
    `--workspace <dir>` for a folder with no commit of its own. It writes one record per task, in the main
    worktree of the repository (`.ai/tmp/review-starts/<slug>.json`); a session that resumes the task

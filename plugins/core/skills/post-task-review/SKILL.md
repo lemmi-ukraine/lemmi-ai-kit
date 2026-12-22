@@ -31,7 +31,7 @@ that counts for any step a gate left out.
 
 The review consists of 10 steps, executed in order. Step 0 establishes the blast radius. Steps 1–6
 cover code review and convention compliance. Steps 7–8 are documentation and learnings extensions.
-Step 9 is the close self-challenge, and it runs last. Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/review_core.py" --base <ref> --plan <file-list> --matrix <project-matrix>`
+Step 9 is the close self-challenge, and it runs last. Run `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/review_core.py" --base <ref> --plan <file-list> --matrix <project-matrix>`
 first: it prints Step 0's lists, the diff stat, the test changes (Steps 1 and 2), line endings, lint scope and Step 7b's matrix lookups, each ending with what it did not check
 (exit 2 means a check could not run, never a pass). It reads nothing for you: every UNKNOWN it prints is still yours to open. A session short of context runs the review in a fresh context instead: [references/fresh-context-review.md](references/fresh-context-review.md).
 
@@ -151,7 +151,7 @@ the three commands above are the minimum.
    number (including your own) search the whole artifact set, not the document you happen to have
    open — and read the staged-but-uncommitted diff, which is where the last session's findings sit
    unindexed. (j) **Before acting on a checker you wrote during this task, certify it with the seam** —
-   `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --cmd '<check with {file}>' --positive <must-match>
+   `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --cmd '<check with {file}>' --positive <must-match>
    --negative <must-not-match>` (exit 1 = blind or over-matching; paste its stamp beside the number). `--cmd`
    runs in cmd.exe on Windows, where single quotes are ordinary characters and `|`, `&`, `<`, `>`, `^` and
    parentheses are shell syntax: write the check as a Python script that takes the file path;
@@ -388,7 +388,7 @@ Present the review results using this structure:
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
 
-{the line `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line sits beside the Step Inventory or one sentence naming which mandated steps ran and which did not, and never stands for the review}
+{the line `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line sits beside the Step Inventory or one sentence naming which mandated steps ran and which did not, and never stands for the review}
 ```
 
 ## Important Notes

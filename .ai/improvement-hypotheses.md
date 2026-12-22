@@ -27,6 +27,14 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-22 — prior-art-review settles every coverage clause and catalogue row added after its claim check
 
+### [SKILL-MODIFIED] Prior Art weighs a job a source does for its users against what your users do instead
+- **Category:** Coverage
+- **Hypothesis:** By making each role-table row after the six surface classes name what the target's users do instead and which target file documents it, and by arguing each row of such a role against that way, we expect a blind rescan to match the scored findings about a job the source does for its users that the second scored rescan of an earlier analysis lost, because no rule asked what the target's users do instead, which is how both were lost.
+- **Signal:** In the first scored blind rescan of that earlier analysis (`rescan-compare` in score mode) whose run loads a Prior Art build that carries this change, or by 2027-02-22, whichever comes first, read the scorer's verdicts for the two reference items about a job the source does for its users that the second scored rescan left unmatched. Confirm if both are matched; refute if either is unmatched; inconclusive if no such rescan runs by the date.
+- **Risk:** The rule adds at most one `adapt` doc row per such role, which lowers precision if the judge counts it unmatched: report those rows beside the figure. The rule relies on the pilot writing the `users:` cell, which phase 3's exit check does not look at, and the writer's bound of one doc row per role across areas is not yet in the writer's brief; read both in the same rescan.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-22 — Prior Art weighs a job a source does for its users against what your users do instead
+
 ## 2026-12-19
 
 ### [SKILL-ADDED] Prior Art, a new optional pack that analyses an outside repository, agent harness or article against the kit or project and plans what to take
@@ -38,6 +46,22 @@
 - **Changelog ref:** 2026-12-19 — Prior Art, a new optional pack that analyses an outside repository, agent harness or article against the kit or project and plans what to take
 
 ## 2026-12-18
+
+### [INFRA-MODIFIED] printed skill scripts start with `uv tool run`, so a project cannot choose their Python
+- **Category:** Quality
+- **Hypothesis:** By starting every printed skill script with `uv tool run --python "~=3.11" python -B -E` and refusing the old form in every text file under `plugins/`, we expect no `.venv`, `.python-version`, `uv.toml` or `[tool.uv]` version request planted in a project, and no `PYTHONPATH` set for its sessions, to run its own code with a kit script or to stop one, because `uv tool run` reads none of those files and `-E` ignores the variables.
+- **Signal:** Over the first 3 releases from 1.4.0 on, or up to 2027-03-31, whichever comes first: the trap test's step in CI's Linux, macOS and Windows cells on each release's tagged commit, and every issue, review or retrospective finding that reports a kit script run by a project's Python or stopped by a project's uv setting. Confirm if every such step passed with its controls firing and no report names a printed form of 1.4.0 or later; refute on one such report, or one trap step that failed for a plant rather than for a missing tool; inconclusive if fewer than 3 releases' steps ran on all three systems by the date.
+- **Risk:** CI runs the uv it installs, not every uv a person has. The paths `SECURITY.md` item 5 still names (an activated environment, a `.` on PATH, the project's git settings, the agent's own trust) stay open, so a report through one of them does not refute this entry. A script the kit adds later in another form is caught only by the raw scan's shapes, which its docstring lists.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-18 — printed skill scripts start with `uv tool run`, so a project cannot choose their Python
+
+### [INFRA-MODIFIED] Core's hooks and FFF server start with `uv tool run`, so a project cannot choose their Python
+- **Category:** Quality
+- **Hypothesis:** By starting the 8 hook commands and the file-search server with `uv tool run --python "~=3.11" python -B -E`, we expect no project's uv settings to make a guard hook refuse an edit or shell call, and no planted `.venv` to run in a hook or the server, while hooks that fail because uv is too old or finds no Python 3.11 stay rare, because the form reads no project file and its two failure modes are named in the README and the FAQ.
+- **Signal:** The session retrospectives that cover sessions with a Core build of 1.4.0 or later installed: the first two, or those up to 2027-03-31, whichever comes first. Count hook failures whose message names a `required-version` or a project's Python (the hole), and hook failures with uv's message about a missing Python 3.11 or with an older uv reading `python` as a package (the cost). Confirm if the first count is 0 and the second is at most 1 session in 50; refute if the first is 1 or more, or the second is more than 1 in 50; inconclusive with fewer than 50 sessions on such a build.
+- **Risk:** A hook that fails without blocking shows only a notice, which a retrospective may not see, so the cost count is a floor. 1 in 50 is a starting value, uncalibrated. The trap test on each release's CI is the hole's other evidence and is read by the entry above.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-18 — Core's hooks and FFF server start with `uv tool run`, so a project cannot choose their Python
 
 ### [SKILL-MODIFIED] `mutant_run.py` lets no kill stand unless the copy and the unchanged tests are as the baseline found them, and writes nothing outside the copy
 - **Category:** Quality

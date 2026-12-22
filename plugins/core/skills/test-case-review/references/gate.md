@@ -80,7 +80,7 @@ Write the `## Recheck` section (grammar under The Recheck in [report-format.md](
 then run gate mode from the project root, both paths relative to it:
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode gate --export "<export file>" "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode gate --export "<export file>" "<report>"
 ```
 
 The export file is the report's name with `-export.json` in place of `.md`, in the same `reviews/`
@@ -245,7 +245,7 @@ writes now is still the one they were posted from, without overwriting it:
    not count ([The hash](checker.md#the-hash)):
 
    ```text
-   uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash - < "<export file>"
+   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash - < "<export file>"
    ```
 
 2. Run gate mode as Step 8 does, from the project root with the same report path, but with
@@ -254,7 +254,7 @@ writes now is still the one they were posted from, without overwriting it:
    holds the bytes the posted one would:
 
    ```text
-   uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode gate --export "<temporary folder>/export.json" "<report>"
+   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode gate --export "<temporary folder>/export.json" "<report>"
    ```
 
    On exit 1 or 2, show no export as current, quote what the gate printed, and handle it as Step 8

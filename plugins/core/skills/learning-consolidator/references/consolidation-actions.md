@@ -457,14 +457,14 @@ committed yet — this is the step's sharpest edge:**
 
 ```bash
 # Promotions still UNCOMMITTED (drain and promote in one session): HEAD is the pre-promotion state.
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> HEAD
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> HEAD
 
 # Promotions ALREADY COMMITTED (the mandated promote -> commit -> delete order, or a later
 # session finishing the drain): pass the commit BEFORE the promotion commit, never HEAD.
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> <promo-commit>~1
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> <promo-commit>~1
 
 # Either case, with a home outside the default globs: one quoted --surface per glob.
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> HEAD --surface 'notes/**/*.md'
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot-dir> HEAD --surface 'notes/**/*.md'
 ```
 
 Passing `HEAD` after the promotions are committed makes the haystack ("lines ADDED since ref")
@@ -863,8 +863,8 @@ day), `home` (the `Home:` field), `anchor` (the `Verify-at:` field), `committed`
 title.
 
 ```bash
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>"
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>" --decisions <decisions file>
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/buffer_table.py" --project "<absolute project root>" --decisions <decisions file>
 ```
 
 The decisions are the only typed part: a scratch file with one JSON object per line, holding the

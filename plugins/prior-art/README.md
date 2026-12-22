@@ -191,12 +191,14 @@ depth's 0.6M.
   passed on. The scripts need Python 3.11 or later and use its standard library only.
 - **Run a headless session in the auto permission mode** (`claude -p --permission-mode auto`). In the don't-ask mode
   the guarded script lines were refused whatever the allowlist held, while the auto mode ran an earlier form of them
-  with no denial. The current form (`env -i`, `-I -S`) ran with no denial in the measured onboarding session, and
-  so did the environment check of a local folder, a loop over `PATH`, in its form before the last fixes; its current
-  form has run in the pack's tests and a plain shell only. That session, like the earlier runs in the auto mode, also
-  gave `--allowedTools` a list of Bash command patterns (`cd`, `env`, `grep`, `python3`, `uv`, `git` and others), so
-  a run in the auto mode with no such list has not been measured. A check the host refuses prints no `checked:`
-  line, and the run stops.
+  with no denial. The lines' earlier form (`env -i`, `-I -S`, before they started their script with `uv tool run`)
+  ran with no denial in the measured onboarding session, and so did the environment check of a local folder, a loop
+  over `PATH`, in its form before the last fixes. The current script lines have run in the pack's tests only (the
+  harness line through `uv tool run`, the other scripts started by the tests' own Python), and the current
+  environment check in those tests and a plain shell.
+  That session, like the earlier runs in the auto mode, also gave `--allowedTools` a list of Bash command patterns
+  (`cd`, `env`, `grep`, `python3`, `uv`, `git` and others), so a run in the auto mode with no such list has not been
+  measured. A check the host refuses prints no `checked:` line, and the run stops.
 - **One analysis per usage window.** Analyses started together in one usage window all stopped within 5 to 44
   minutes, twice, with millions of sub-agent tokens spent and nothing returned. Every run checks at its start for
   another run in the project and asks whether one is running on your account.
@@ -319,8 +321,8 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
 Claude declares core 1.4.0 or newer as a native plugin dependency. On Codex, install and enable
 `lemmi-ai-kit-core@lemmi` before this pack; Codex does not install dependencies. No custom dependency resolver runs.
 The run uses core's `plan-critic` at its review gate. Check the host inventory before a run; if core is missing,
-report the prerequisite rather than skipping its required steps. The scripts need `git`, and `uv` or Python 3.11 or
-newer; they use the Python standard library only.
+report the prerequisite rather than skipping its required steps. The scripts need `git`, and uv 0.5.26 or newer
+(or, with no uv at all, Python 3.11 or newer); they use the Python standard library only.
 
 Research, Orchestration and Skill Authoring stay optional, and each place that would use one says what happens
 without it. With Orchestration, the next-session prompt runs `initiative-planner`; without it, the prompt says to

@@ -2,7 +2,7 @@
 
 Usage:
 
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/pre_switch_backup.py" <target-branch>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/pre_switch_backup.py" <target-branch>
 
 Writes ONE new folder, `<git dir>/pre-switch-backups/<UTC stamp>-<target-branch>/`, and prints its
 absolute path as the LAST line of stdout so the caller can quote it to the user before switching.

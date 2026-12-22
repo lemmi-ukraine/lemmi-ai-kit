@@ -75,11 +75,11 @@ project with a store, a snapshot of one file exits 2:
 
 ```bash
 # Promotions still UNCOMMITTED: HEAD is the pre-promotion state.
-uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
   <snapshot-dir> HEAD
 
 # Promotions ALREADY COMMITTED: the commit before the promotion commit, never HEAD.
-uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/learning-consolidator/scripts/drain_audit.py" \
   <snapshot-dir> <promo-commit>~1
 ```
 

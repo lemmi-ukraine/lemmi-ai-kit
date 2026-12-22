@@ -12,7 +12,7 @@ wording.
 
 Run with:
 
-    uv run --no-project python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_score_rescan.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_score_rescan.py"
 """
 
 import ast

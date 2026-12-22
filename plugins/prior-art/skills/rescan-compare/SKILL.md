@@ -188,7 +188,7 @@ are in `prior-art-review`'s [briefs.md](../prior-art-review/references/briefs.md
 ## The scorer
 
 ```bash
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: rescan-compare$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/score_rescan.py" \
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: rescan-compare$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/score_rescan.py" \
   --reference "<new run folder>/rescan/reference.md" --new "<new run folder>/rescan/new.md" \
   --mapping "<new run folder>/rescan/mapping.md" \
   --judgments "<new run folder>/rescan/judgments.md" --key "<new run folder>/rescan/key.md")
@@ -198,8 +198,8 @@ The line moves into this skill's folder and starts the scorer in Python's isolat
 with only `PATH` and `HOME` passed on ([scoring.md](references/scoring.md), section 7). Where the
 host did not fill in
 `${CLAUDE_SKILL_DIR}`, write this skill's installed folder; left empty, `cd "/"` stops the line
-before uv runs. Where uv is absent, put `python3 -I -S -B` (3.11 or later) in place of `uv run
---no-project python -B -I -S`. Give every path whole (`<new run folder>` is the new run's absolute
+before uv runs. Where uv is absent, put `python3 -B -E -I -S` (3.11 or later) in place of `uv tool
+run --python "~=3.11" python -B -E -I -S`. Give every path whole (`<new run folder>` is the new run's absolute
 folder): the scorer refuses a relative path with exit 2 and reads nothing.
 It needs only the Python standard library, reads the five files and writes none. `--judgments`
 and `--key` go together; without them it prints recall and the counts, and says precision was not

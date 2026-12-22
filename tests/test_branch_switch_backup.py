@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from script_form import FORM
+
 _SKILL = (
     Path(__file__).resolve().parents[1]
     / "plugins"
@@ -198,7 +200,7 @@ def test_the_skill_prints_one_command_that_starts_with_the_script() -> None:
     assert len(naming) == 1, f"{len(naming)} fenced blocks name the backup script"
     first = next(line for line in naming[0].splitlines() if line.strip())
     assert first.startswith(
-        'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/pre_switch_backup.py" '
+        f'{FORM} "${{CLAUDE_SKILL_DIR}}/scripts/pre_switch_backup.py" '
     )
     assert _SCRIPT.is_file(), "the printed command points at a script that is not there"
     offenders = [line for block in blocks for line in _assignment_led(block)]

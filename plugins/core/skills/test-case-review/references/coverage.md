@@ -196,7 +196,7 @@ Run the check on the folder, without `--show-text`, so that its output holds no 
 delete the folder at once, whatever the exit code. It is never kept:
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir "<temporary folder>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir "<temporary folder>"
 ```
 
 Then compare the `scanned:` line it prints last with the case register: `cases` equals the
@@ -216,7 +216,7 @@ prints after the part. It counts words and tokens as the leak check does
 ([The leak check](checker.md#the-leak-check) in checker.md) and prints the words or the token:
 
 ```text
-<slicing command> | uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --locate "words 3 to 11"
+<slicing command> | uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --locate "words 3 to 11"
 ```
 
 Exit 2 with C12 means the text piped is not the part the check read: pipe the right part. When you

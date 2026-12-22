@@ -3,7 +3,7 @@
 Pure stdlib, no DB / service / migration dependencies, so this does NOT require the project's
 Docker/CI test harness. Run with:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_extract_sessions.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_extract_sessions.py"
 """
 
 import errno
@@ -23,6 +23,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 import extract_sessions as ex  # noqa: E402
+
+# The support CLI's package, which two tests import. Run as the usage text above prints, no
+# environment holds it, so those tests put the plugin's own `src/` folder on the import path.
+_CORE_SRC = Path(__file__).resolve().parents[3] / "src"
 
 
 # --- redaction ------------------------------------------------------------------------------
@@ -9871,7 +9875,7 @@ _TC23_ROWS = [
         id="d-skill-script",
     ),
     pytest.param(
-        r"uv run --no-project python -B ..\skills\task-learnings\scripts\sample.py",
+        r'uv tool run --python "~=3.11" python -B -E ..\skills\task-learnings\scripts\sample.py',
         [(_KIT_SCRIPT, "task-learnings/sample.py", None)],
         id="e-skill-script-with-backslashes",
     ),
@@ -10049,6 +10053,72 @@ def test_tc24_each_uv_option_that_takes_a_value_consumes_it():
     assert _uses("uv run --no-project pytest") == [(_KIT_PROGRAM, "pytest", None)]
     # 47 options (4 of them hidden), 6 of them with a short form too
     assert len(ex.UV_VALUE_OPTIONS) == 53
+
+
+# The form the kit prints for its skill scripts, and the form it printed before.
+_PRINTED_FORM = 'uv tool run --python "~=3.11" python -B -E'
+_OLD_PRINTED_FORM = "uv run --no-project python -B"
+_A_SKILL_SCRIPT = "plugins/core/skills/post-task-review/scripts/close_state.py"
+_ITS_USE = [(_KIT_SCRIPT, "post-task-review/close_state.py", None)]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        f'{_PRINTED_FORM} "{_A_SKILL_SCRIPT}" --json',
+        f'{_OLD_PRINTED_FORM} "{_A_SKILL_SCRIPT}" --json',
+        f"uv --cache-dir c tool --quiet run --with x python -B {_A_SKILL_SCRIPT}",
+    ],
+    ids=["printed-form", "old-form", "uv-options-around-tool"],
+)
+def test_a_skill_script_counts_however_uv_started_it(command):
+    """`uv tool run [options] python … <skill script>` is a run of that script, as the old
+    printed form (_OLD_PRINTED_FORM) is: the retrospective counts kit scripts in both forms.
+    uv's own options may stand before `tool` and between `tool` and `run`."""
+    assert _uses(command) == _ITS_USE
+
+
+def test_uv_tool_run_counts_the_tool_it_runs():
+    """`uv tool run` of another tool counts that tool, so `python` is not assumed; `uv tool`
+    with another command, and `uv tool run` with nothing to run, is uv itself (the control)."""
+    assert _uses("uv tool run ruff check") == [(_KIT_PROGRAM, "ruff", None)]
+    assert _uses("uv tool run --from ruff==0.1 ruff check") == [
+        (_KIT_PROGRAM, "ruff", None)
+    ]
+    assert _uses("uv tool list") == [(_KIT_PROGRAM, "uv", None)]
+    assert _uses("uv tool run") == [(_KIT_PROGRAM, "uv", None)]
+
+
+def test_each_uv_tool_run_option_that_takes_a_value_consumes_it():
+    """Every option UV_TOOL_RUN_VALUE_OPTIONS names takes the next word as its value, so the
+    script after `python` is counted; an option it does not name takes none, so the word after
+    it is the program: the control that shows the table is what reads the value. The table is
+    UV_VALUE_OPTIONS and the seven that `uv tool run --help` (uv 0.13.13) adds."""
+    for option in sorted(ex.UV_TOOL_RUN_VALUE_OPTIONS):
+        command = f"uv tool run {option} value-word python -B {_A_SKILL_SCRIPT}"
+        assert _uses(command) == _ITS_USE, option
+    assert _uses(
+        f"uv tool run --zz-not-an-option value-word python -B {_A_SKILL_SCRIPT}"
+    ) == [(_KIT_PROGRAM, "value-word", None)]
+    added = ex.UV_TOOL_RUN_VALUE_OPTIONS - ex.UV_VALUE_OPTIONS
+    assert added == {
+        "--from",
+        "--constraints",
+        "-c",
+        "--overrides",
+        "--build-constraints",
+        "-b",
+        "--torch-backend",
+    }
+    assert ex.UV_VALUE_OPTIONS <= ex.UV_TOOL_RUN_VALUE_OPTIONS
+
+
+def test_a_kit_script_in_the_printed_form_is_no_build_or_test_loop():
+    """TEST_BUILD_RE lists `uv run`, so a repeated kit script in the old printed form counted as a
+    build or test loop (the control); the printed form names `uv tool run`, which it does not
+    list, as the schema page says."""
+    assert ex.TEST_BUILD_RE.search(f'{_OLD_PRINTED_FORM} "{_A_SKILL_SCRIPT}"')
+    assert not ex.TEST_BUILD_RE.search(f'{_PRINTED_FORM} "{_A_SKILL_SCRIPT}"')
 
 
 def test_tc25_an_error_result_counts_for_every_kit_command_of_the_call(
@@ -10777,6 +10847,7 @@ def test_kit_lint_options_are_the_cli_parsers_own(monkeypatch):
     of each whether it takes a value, as cli._build_parser() builds them."""
     # Sets an input the import reads: the package sits inside the plugin payload.
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.syspath_prepend(str(_CORE_SRC))
     cli = importlib.import_module("lemmi_ai_kit.cli")
     subcommands = cli._build_parser()._subparsers._group_actions[0].choices
     actions = subcommands["lint"]._actions
@@ -10903,6 +10974,7 @@ def test_kit_usage_of_a_hostile_session_passes_the_ledgers_gate_and_loses_no_use
     # extractor, a skill script, cannot import. Sets an input the import reads: the package sits
     # inside the plugin payload.
     monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    monkeypatch.syspath_prepend(str(_CORE_SRC))
     ledger = importlib.import_module("lemmi_ai_kit.usage_ledger")
     counts = {k: v for k, v in usage.items() if k not in ("ccVersions", "notCounted")}
     assert ledger.counts_problem(counts) is None

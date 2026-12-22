@@ -10,10 +10,10 @@ this script. The checker reads the report and never writes to it.
 
 USAGE
 -----
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode structure <report>
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode gate --export <export.json> <report>
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode structure --vocabulary <vocabulary.json> <report>
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --hash <file>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode structure <report>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode gate --export <export.json> <report>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode structure --vocabulary <vocabulary.json> <report>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --hash <file>
 
 Structure mode checks the grammar and prints the derived counts and a provisional
 verdict; empty decisions are allowed. Gate mode adds the gate checks (every finding

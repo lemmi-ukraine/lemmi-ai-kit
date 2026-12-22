@@ -39,7 +39,7 @@ that names none means the project has none.
   expression or tens of lines ("a short one-off" became a 560-line transcription of that code)>
 - Budget: <how many sessions this work needs and how it splits, written before phase 1>
 - Stop line: <unit, number, and the command that measures it; for context size the command can be
-  `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`, which
+  `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`, which
   only reads and never stops or advises>
 - Ledgers: your task's own file in `.ai/learnings/` (the path `learnings-file` prints), `.ai/ai-changelog.md` and, for appends only,
   `.ai/improvement-hypotheses.md` stay open to your appends whatever the file set says (a Status or

@@ -157,6 +157,19 @@ jobs:
       - name: Sync dependencies
         run: uv sync --dev --locked --python ${{ matrix.python }}
 
+      # The interpreter trap test on its own, before the suite: it starts the hooks, the search
+      # server, the form the skills print for their scripts and the flow check's helper in front of
+      # files a project could plant to choose their Python, and the last two also with a
+      # `PYTHONPATH` set; inside a long suite with known failures its result would be easy to miss. A person reads this step on
+      # Windows and macOS before merging a change to how the kit starts Python
+      # (docs/working-on-the-kit.md, "The portability report"). In `checks` it runs inside the
+      # suite and blocks.
+      - name: Interpreter trap test
+        timeout-minutes: 10
+        run: uv run --locked --python ${{ matrix.python }} pytest tests/test_interpreter_traps.py
+
+      # `!cancelled()`: the suite still reports when the trap step above failed.
       - name: Tests (pytest)
+        if: ${{ !cancelled() }}
         timeout-minutes: 45
         run: uv run --locked --python ${{ matrix.python }} pytest

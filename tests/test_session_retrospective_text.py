@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
+from script_form import FORM
 from test_printed_commands import (
     _load,  # pyright: ignore[reportPrivateUsage]
     _printed_elements,  # pyright: ignore[reportPrivateUsage]
@@ -77,7 +78,7 @@ def test_the_schema_invocation_prints_the_command_in_the_skill_dir_form() -> Non
     assert commands, "the Invocation section prints no extractor command"
     first = commands[0].text
     assert first.startswith(
-        'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/extract_sessions.py"'
+        f'{FORM} "${{CLAUDE_SKILL_DIR}}/scripts/extract_sessions.py"'
     ), first
 
 
