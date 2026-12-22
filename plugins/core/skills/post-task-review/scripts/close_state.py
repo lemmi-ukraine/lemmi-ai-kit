@@ -81,17 +81,40 @@ usage files could not be checked in <folder>", never a pass. A folder the user m
 list is skipped silently, and with no team usage folder found the line is what it was before this
 check.
 
+SEVERAL REPOSITORIES
+--------------------
+    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <task slug>
+        --repo <dir> --paths <path> [<path> ...] [--repo <dir> --paths <path> ...] [--running "..."]
+
+A task that changed the team project and services gives each repository its own group: `--repo`
+names the repository's top folder, and the `--paths` right after it are that repository's task
+paths, relative to it. With no `--repo` the script behaves as described above. With groups, no
+`--paths` may stand before the first `--repo`, and each `--repo` takes exactly one `--paths`.
+
+The line names every repository by its folder name: "<name>: N uncommitted task path(s): <paths>"
+is a reason, and "<name>: N commit(s) not pushed (cached, not fetched)" or "<name>: pushed (cached,
+not fetched)" a note. No fetch runs for a group, so its push note reads the remote-tracking refs as
+they are. In a group's folder git runs only as `git --no-optional-locks status` and as `git
+rev-list`, with the folder's parent a ceiling, so a folder that is no repository's top is never read
+as the repository around it. A repository git cannot read is the reason "<name>: state unknown:
+<git's first error line>", and a path that matches nothing there is the reason "<name>: task path
+matches nothing: <paths>": an unknown is never a `yes`. The lessons note counts the store of the
+kit project of the working folder, and the team usage check looks around that folder.
+
 EXIT CODES
     0  the line was printed
     2  could not measure: not a git repository, no --paths, a task path that matches nothing, git
        missing, failing or slower than its limit (nothing is printed); in a team usage folder's
-       repository, git failing or passing its limit is a reason on the line instead
+       repository, git failing or passing its limit is a reason on the line instead; with --repo
+       groups, only git missing or groups given wrongly, and every repository's own failure is a
+       reason on the line
 """
 
 from __future__ import annotations
 
 import argparse
 import errno
+import glob
 import ntpath
 import os
 import posixpath
@@ -99,6 +122,7 @@ import re
 import stat
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 FETCH_SECONDS = 30
@@ -164,8 +188,17 @@ def find_program(name: str) -> str:
     raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), name)
 
 
-def git(root: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
-    """Run git with prompts off, so a fetch that needs credentials fails instead of waiting."""
+def git(
+    root: Path, *args: str, timeout: int = 60, ceiling: str | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run git with prompts off, so a fetch that needs credentials fails instead of waiting.
+    `ceiling`, a folder git must not look for a repository in, is added to any the caller set."""
+    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    if ceiling is not None:
+        held = os.environ.get("GIT_CEILING_DIRECTORIES")
+        env["GIT_CEILING_DIRECTORIES"] = (
+            f"{held}{os.pathsep}{ceiling}" if held else ceiling
+        )
     try:
         return subprocess.run(
             [find_program("git"), *args],
@@ -175,7 +208,7 @@ def git(root: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProces
             encoding="utf-8",
             errors="replace",
             timeout=timeout,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
+            env=env,
             check=False,
         )
     except FileNotFoundError as exc:
@@ -1035,6 +1068,217 @@ def team_reasons(root: Path) -> list[str]:
     return reasons
 
 
+# --- several repositories: one `--repo <dir> --paths ...` group each ------------------------------
+
+
+class InOrder(argparse.Action):
+    """Keeps every `--repo` and `--paths` in the order given, as (option, values) under one dest,
+    so each `--paths` pairs with the `--repo` before it: two lists of their own lose that order."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: str | Sequence[str] | None,
+        option_string: str | None = None,
+    ) -> None:
+        given: list[tuple[str, str | Sequence[str] | None]] = [
+            *getattr(namespace, self.dest),
+            (str(self.const), values),
+        ]
+        setattr(namespace, self.dest, given)
+
+
+Group = tuple[str, list[str]]
+
+
+def split_groups(
+    given: list[tuple[str, str | Sequence[str] | None]],
+) -> tuple[list[str] | None, list[Group]]:
+    """The task paths given before any `--repo` (the last `--paths`, as argparse kept them before
+    groups existed), and each `--repo` with the `--paths` right after it. ValueError, naming what
+    is wrong, for a `--repo` with no `--paths`, a second `--paths` for one `--repo`, or paths given
+    both before the first `--repo` and in groups: which repository they belong to is unknown."""
+    top: list[str] | None = None
+    groups: list[tuple[str, list[str] | None]] = []
+    for option, values in given:
+        if option == "--repo":
+            groups.append((str(values), None))
+            continue
+        paths = [values] if isinstance(values, str) else list(values or [])
+        if not groups:
+            top = paths
+        elif groups[-1][1] is None:
+            groups[-1] = (groups[-1][0], paths)
+        else:
+            raise ValueError(f"--repo {groups[-1][0]} has a second --paths")
+    if groups and top is not None:
+        raise ValueError(
+            "--paths before the first --repo: with --repo groups, give each repository its own"
+        )
+    complete: list[Group] = []
+    for folder, paths in groups:
+        if paths is None:
+            raise ValueError(f"--repo {folder} has no --paths after it")
+        complete.append((folder, paths))
+    return top, complete
+
+
+def first_error_line(done: subprocess.CompletedProcess[str]) -> str:
+    """Git's first non-empty error line, or its exit code when it wrote none."""
+    lines = [line.strip() for line in done.stderr.splitlines() if line.strip()]
+    return lines[0] if lines else f"git exited {done.returncode}"
+
+
+def names_path(entry: str, path: str) -> bool:
+    """Whether a status entry, `old -> new` for a rename, lies at or under the task path."""
+    wanted = posixpath.normpath(path.replace("\\", "/")).rstrip("/")
+    return any(
+        side == wanted or side.startswith(f"{wanted}/") or wanted == "."
+        for side in entry.split(" -> ")
+    )
+
+
+def on_disk(root: Path, path: str) -> bool:
+    """Whether anything at `root` answers the task path: the path itself, a link not followed, or
+    a file its pattern matches. Only the file system is read: no other git runs in a service."""
+    return os.path.lexists(root / path) or bool(glob.glob(path, root_dir=root))
+
+
+def group_status(
+    folder: str, ceiling: str, paths: list[str]
+) -> subprocess.CompletedProcess[str]:
+    """`git --no-optional-locks status` over `paths` in `folder`: the flag, not the environment,
+    keeps git from rewriting the index of a repository the task may not own. `-C` lets git itself
+    fail on a folder that is gone, where a missing working directory would make `subprocess` raise."""
+    return git(
+        Path.cwd(),
+        "-C",
+        folder,
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+        "--",
+        *paths,
+        ceiling=ceiling,
+    )
+
+
+def group_push_note(name: str, folder: str, ceiling: str) -> str:
+    """The commits on HEAD no remote-tracking ref holds, read with no fetch, so the note says the
+    refs are cached; `git rev-list` is the only other git that runs in the folder."""
+    counted = git(
+        Path.cwd(),
+        "-C",
+        folder,
+        "rev-list",
+        "--count",
+        "HEAD",
+        "--not",
+        "--remotes",
+        ceiling=ceiling,
+    )
+    unpushed = counted.stdout.strip() if counted.returncode == 0 else ""
+    if not unpushed.isdigit():
+        return f"{name}: push state unknown (rev-list failed)"
+    note = "pushed" if unpushed == "0" else f"{unpushed} commit(s) not pushed"
+    return f"{name}: {note} (cached, not fetched)"
+
+
+def group_state(folder: str, paths: list[str]) -> tuple[list[str], str | None]:
+    """One group's reasons, and its push note when git could read the repository.
+
+    The repository is named by its folder name. A lessons path is left out as `report` leaves it
+    out; with only lessons paths, status still runs over them, unread, so a repository git cannot
+    read is still named. A repository git cannot read, or one whose status passes its limit, is
+    `state unknown` and gives no push note: an unknown is never a `yes`."""
+    real = os.path.realpath(folder)
+    name = os.path.basename(real) or folder
+    ceiling = os.path.dirname(real)
+    task_paths = [path for path in paths if not is_lessons_path(Path(real), path)]
+    try:
+        status = group_status(
+            folder, ceiling, [*task_paths, *LESSONS_EXCLUDED] if task_paths else paths
+        )
+    except subprocess.TimeoutExpired:
+        return [f"{name}: state unknown: git status passed its limit"], None
+    if status.returncode != 0:
+        return [f"{name}: state unknown: {first_error_line(status)}"], None
+    dirty = (
+        [line[3:] for line in status.stdout.splitlines() if line.strip()]
+        if task_paths
+        else []
+    )
+    reasons: list[str] = []
+    if dirty:
+        shown = ", ".join(dirty[:3]) + (
+            f" and {len(dirty) - 3} more" if len(dirty) > 3 else ""
+        )
+        reasons.append(f"{name}: {len(dirty)} uncommitted task path(s): {shown}")
+    unmatched = [
+        path
+        for path in task_paths
+        if not on_disk(Path(real), path)
+        and not any(names_path(entry, path) for entry in dirty)
+    ]
+    if unmatched:
+        reasons.append(f"{name}: task path matches nothing: {', '.join(unmatched)}")
+    try:
+        note = group_push_note(name, folder, ceiling)
+    except subprocess.TimeoutExpired:
+        note = f"{name}: push state unknown (rev-list passed its limit)"
+    return reasons, note
+
+
+def group_kit(slug: str) -> tuple[Path, str, str | None]:
+    """For groups: the kit project of the working folder (the working folder itself when it has
+    none or it cannot be measured), the lessons note counted in its store, and the reason when it
+    cannot be measured. Only files are read here: no git."""
+    try:
+        found = kit_project(str(Path.cwd()))
+    except KitProjectUnknown as exc:
+        unknown = (
+            f"lesson count for {slug} unknown: the kit project could not be measured"
+        )
+        return Path.cwd(), unknown, f"kit project unknown: {exc}"
+    kit = Path(found) if found is not None else Path.cwd()
+    try:
+        count = lessons_for(kit, slug)
+    except Unreadable as exc:
+        return (
+            kit,
+            f"lesson count for {slug} unknown: {exc} in the kit project {kit}",
+            None,
+        )
+    note = f"{count} lesson(s) for {slug} in {LEGACY} and {STORE}/ of the kit project {kit}"
+    return kit, note, None
+
+
+def report_groups(slug: str, groups: list[Group], running: list[str]) -> int:
+    """The line over several repositories: each group's reasons first, then the declared running
+    work, the team usage check and the kit project, as `report` orders them; then each group's
+    push note and the lessons note."""
+    reasons: list[str] = []
+    notes: list[str] = []
+    for folder, paths in groups:
+        found, note = group_state(folder, paths)
+        reasons += found
+        if note is not None:
+            notes.append(note)
+    reasons += [f"still running: {what}" for what in running]
+    kit, lessons, unknown = group_kit(slug)
+    reasons += team_reasons(kit)
+    if unknown is not None:
+        reasons.append(unknown)
+    notes.append(lessons)
+    if reasons:
+        print(f"Safe to close: no - {'; '.join(reasons)}; {'; '.join(notes)}")
+    else:
+        print(f"Safe to close: yes - {'; '.join(notes)}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
     # console's character set cannot show must not stop the run.
@@ -1050,7 +1294,20 @@ def main(argv: list[str] | None = None) -> int:
         help="the task's slug; a session with no task passes its lessons file's stem",
     )
     parser.add_argument(
-        "--paths", nargs="+", required=True, help="the task's own files, repository-relative"
+        "--paths",
+        nargs="+",
+        action=InOrder,
+        const="--paths",
+        dest="given",
+        default=[],
+        help="the task's own files, repository-relative; after a --repo, that repository's",
+    )
+    parser.add_argument(
+        "--repo",
+        action=InOrder,
+        const="--repo",
+        dest="given",
+        help="a repository's top folder; the --paths after it are its task paths; repeatable",
     )
     parser.add_argument(
         "--running",
@@ -1060,8 +1317,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--no-fetch", action="store_true", help="skip the fetch before the push note")
     args = parser.parse_args(argv)
+    try:
+        args.paths, groups = split_groups(args.given)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if not groups and args.paths is None:
+        parser.error("the following arguments are required: --paths")
 
     try:
+        if groups:
+            return report_groups(args.slug, groups, args.running)
         return report(args)
     except (Unmeasured, subprocess.TimeoutExpired) as exc:
         print(f"close_state: could not measure: {exc}", file=sys.stderr)
