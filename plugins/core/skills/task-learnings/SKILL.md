@@ -167,7 +167,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    State that the measurement failed and move on.
 
    **Counts — usage append, at a hand-off and at the task's close, whatever the gate decided.** The
-   extractor's `aggregate.json` (in `.ai/tmp/task-learnings/<SESSION-ID>/` under the project root) holds
+   extractor's `aggregate.json` (in `.ai/tmp/task-learnings/<SESSION-ID>/` under the kit project the extractor names on stderr as `kit project: <path>`, else under the project root) holds
    what its measured sessions used: kit skills and commands, Claude Code tools, shell programs. One run
    of the command below records them in the project's usage ledger, which git ignores: at a close the
    sessions are this one and those the received hand-offs list, at a hand-off this one alone. A
@@ -194,7 +194,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    put that line in your report. Its failure never stops this step: run it as its own command, never
    joined to another with &&, and go on whatever it prints (to item 6, or to Step 1 when the gate held).
 
-6. **Read `.ai/tmp/task-learnings/<SESSION-ID>/interaction-digest.md`** and derive candidates from it.
+6. **Read `.ai/tmp/task-learnings/<SESSION-ID>/interaction-digest.md`** (under the kit project the extractor named, else the project root) and derive candidates from it.
    A task digest opens with the task, its ids, the totals across the measured sessions and the
    unmeasured ids, then gives each session a section of what a one-session digest holds:
    - *counted repetition signals* — already filtered to the re-read threshold (default 6, tunable

@@ -429,8 +429,10 @@ from the note and are not the hook's own words; a character that is not printabl
 that would take it past the cap, so a shorter line after it may still be kept; a Not done line and
 the item quoted with it are kept or skipped together. A last line says how many lines were left out.
 
-It reads the project folder (`CLAUDE_PROJECT_DIR`, else the payload's `cwd`) and then, when that
-folder is a linked worktree, the main worktree: a file git does not track is in its own worktree
+It reads the project folder (`CLAUDE_PROJECT_DIR`, else the payload's `cwd`; outside a linked
+worktree, the kit project of `CLAUDE_PROJECT_DIR`, which for a service a team map lists, with no
+`.ai/` of its own, is its team project) and then, when that folder is a linked worktree, the main
+worktree: a file git does not track is in its own worktree
 alone, and the kit's skills expect `.ai/handoffs/` and `.ai/tmp/` to be ignored, so notes and
 records written in the main worktree are not in a linked one. Of two notes the session wrote, or
 of two that only list it, the project folder's wins over a newer one in the main worktree; a note
@@ -445,7 +447,9 @@ It is off by default. Except for the missing-script message (see [Registration](
 it prints nothing until the project holds `.ai/compaction-card.json` with
 `{"enabled": true}`, in the project folder or, for a linked worktree, in the main worktree. Switched
 off it starts no process and reads that file alone, and in a linked worktree also its `.git` file,
-the `commondir` file and the main worktree's switch file. The file is read at every compaction, so a
+the `commondir` file and the main worktree's switch file; outside one, where no folder up to the git
+top holds `.ai/`, finding the kit project also lists the folder above the git top and reads the team
+map files there. The file is read at every compaction, so a
 change takes effect at the next one and deleting the file switches the hook off. A file the hook
 cannot use (not a regular file of at most 4 KiB, not UTF-8 JSON, not an object, a key other than
 `enabled`, a value that is not a boolean) never blocks and never passes in silence: no card is

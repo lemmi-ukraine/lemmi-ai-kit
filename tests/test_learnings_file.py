@@ -26,6 +26,9 @@ from pathlib import Path
 
 import pytest
 from test_kit_project import (
+    NO_BLOCK,
+    TEAM_BLOCK_CLAUDE,
+    refuse,
     specs_team_layout,
     team_folder_inside,
     team_layout,
@@ -36,7 +39,6 @@ from test_lint_learnings_store import commit_all, write_files
 from lemmi_ai_kit import cli
 from lemmi_ai_kit.checks import find_project_root
 from lemmi_ai_kit.cli import main
-from lemmi_ai_kit.spec_tables import CouldNotMeasure, read_team_map_table
 from lemmi_ai_kit.workspace import find_team_map
 
 _SLUG = "alpha-task"
@@ -641,15 +643,6 @@ def test_a_team_map_nobody_may_read_stops_with_exit_2_and_writes_nothing(
     assert (twin, picked) == (0, [str(team / ".ai" / "learnings" / f"{_TEAM_TASK}.md")])
 
 
-# A team folder's `CLAUDE.md` after `parent-claude --write`: the kit's `team-block` block in it.
-_TEAM_BLOCK_CLAUDE = (
-    "# Team\n\n"
-    "<!-- lemmi-ai-kit:begin team-block (parent-claude writes this block) -->\n"
-    "This folder is a team workspace.\n"
-    "<!-- lemmi-ai-kit:end team-block -->\n"
-)
-
-
 def _everything(root: Path) -> set[str]:
     """Every file and folder under `root`, `.git` included, by relative path."""
     return {path.relative_to(root).as_posix() for path in root.rglob("*")}
@@ -695,7 +688,7 @@ def test_a_specs_repository_nobody_may_read_stops_with_exit_2_and_writes_nothing
 
     for locked in (extra, specs, specs / ".ai"):
         if locked == specs:
-            (ws / "CLAUDE.md").write_bytes(_TEAM_BLOCK_CLAUDE.encode("utf-8"))
+            (ws / "CLAUDE.md").write_bytes(TEAM_BLOCK_CLAUDE.encode("utf-8"))
             before = _everything(ws)
         mode = locked.stat().st_mode
         locked.chmod(0)
@@ -713,31 +706,6 @@ def test_a_specs_repository_nobody_may_read_stops_with_exit_2_and_writes_nothing
         assert not (orders / ".ai").exists()
 
 
-# Each way a map's bytes change so that the kit refuses the map, as the old bytes and the new; the
-# fixture's map holds each old string once (the fixture's own map, tests/fixtures/three-service).
-_REFUSALS = {
-    "end marker removed": (b"<!-- lemmi-ai-kit:end team-map -->", b""),
-    "Service column renamed": (b"| Service |", b"| Name |"),
-    "bytes not UTF-8": (b"| orders | team-orders |", b"| orders | team-\xff-orders |"),
-    "a stray cell in the orders row": (
-        b"| orders-events@v1 | - |",
-        b"| orders-events@v1 | - | stray |",
-    ),
-}
-
-
-def _refuse(team_map: Path, refusal: str) -> None:
-    """Change `team_map`'s bytes as `_REFUSALS[refusal]` says, and show that the kit refuses the
-    map now: its search or its table reader raises could not measure."""
-    old, new = _REFUSALS[refusal]
-    data = team_map.read_bytes()
-    assert data.count(old) == 1, refusal
-    team_map.write_bytes(data.replace(old, new))
-    with pytest.raises(CouldNotMeasure):
-        block = find_team_map(team_map.parent.parent)
-        read_team_map_table(block.path, block.body, block.begin_line)
-
-
 @pytest.mark.parametrize(
     ("refusal", "team_block"),
     [
@@ -745,6 +713,7 @@ def _refuse(team_map: Path, refusal: str) -> None:
         ("Service column renamed", True),
         ("bytes not UTF-8", True),
         ("a stray cell in the orders row", False),
+        (NO_BLOCK, True),
     ],
 )
 def test_a_specs_map_the_kit_refuses_stops_with_exit_2_and_writes_nothing(
@@ -757,18 +726,19 @@ def test_a_specs_map_the_kit_refuses_stops_with_exit_2_and_writes_nothing(
     its map readable but refused by the kit, with its end marker removed, its `Service` column
     renamed or its bytes not UTF-8, each with `<ws>/CLAUDE.md` holding the `team-block` block;
     and with a stray cell in its `orders` row and no `CLAUDE.md` and no `.ai/` at `<ws>`, where
-    only the map's rows, read leniently, show that it counts at `<ws>`. Every run exits 2, its
-    stop line names the map, and nothing is written. Positive precondition: with the map as
-    written, the same run answers under `<ws>/specs`."""
+    only the map's rows, read leniently, show that it counts at `<ws>`; and with both marker lines
+    of its `team-map` block removed and the `team-block` block present, a map file that holds no
+    such block at all. Every run exits 2, its stop line names the map, and nothing is written.
+    Positive precondition: with the map as written, the same run answers under `<ws>/specs`."""
     ws = specs_team_layout(tmp_path)
     orders, specs = ws / "orders", ws / "specs"
     team_map = specs / ".ai" / "team-map.md"
     code, out, _ = _team_pick(capsys, orders)
     assert (code, out) == (0, [str(specs / ".ai" / "learnings" / f"{_TEAM_TASK}.md")])
     if team_block:
-        (ws / "CLAUDE.md").write_bytes(_TEAM_BLOCK_CLAUDE.encode("utf-8"))
+        (ws / "CLAUDE.md").write_bytes(TEAM_BLOCK_CLAUDE.encode("utf-8"))
     assert not (ws / ".ai").exists() and (ws / "CLAUDE.md").exists() == team_block
-    _refuse(team_map, refusal)
+    refuse(team_map, refusal)
     before = _everything(ws)
 
     code, out, err = _team_pick(capsys, orders)
@@ -794,7 +764,7 @@ def test_a_team_folders_own_map_the_kit_refuses_stops_with_exit_2_and_writes_not
     team_map = team / ".ai" / "team-map.md"
     code, out, _ = _team_pick(capsys, orders)
     assert (code, out) == (0, [str(team / ".ai" / "learnings" / f"{_TEAM_TASK}.md")])
-    _refuse(team_map, "end marker removed")
+    refuse(team_map, "end marker removed")
     before = _everything(team)
 
     code, out, err = _team_pick(capsys, orders)
@@ -868,7 +838,7 @@ def test_a_folder_nobody_may_read_beside_a_repository_of_no_team_stops_nothing(
     for refusal in (None, "a stray cell in the orders row", "end marker removed"):
         if refusal is not None:
             team_map.write_bytes(as_written)
-            _refuse(team_map, refusal)
+            refuse(team_map, refusal)
         locked.chmod(0)
         try:
             code, out, err = _team_pick(capsys, notes)
@@ -893,6 +863,42 @@ def test_a_folder_nobody_may_read_beside_a_repository_of_no_team_stops_nothing(
         locked.chmod(mode)
 
     assert (code, out, err) == (0, readable, "")
+
+
+@_MODES
+@pytest.mark.parametrize("refusal", ["bytes not UTF-8", "Service column renamed"])
+def test_a_lone_team_repositorys_map_with_no_readable_name_stops_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], refusal: str
+) -> None:
+    """team-project-collaboration#TC-189, the runs with a map of which nothing can be read: a
+    parent folder with no sign of a team, holding the repository `notes`, with no `.ai/`, the
+    folder `locked` at mode 000, and a team repository cloned alone, its map listing services
+    cloned nowhere near; its map's bytes not UTF-8, and separately its `Service` column renamed.
+    No service name of the map reads leniently, so the map counts as an entry that cannot be
+    read, which stops nothing where the parent shows no team: exit 0 and the answer
+    `checks.find_project_root` gives, as before this work. Positive precondition: with the map
+    as written, the same answer."""
+    parent = (tmp_path / "parent").resolve()
+    notes = _repo(parent / "notes", {})
+    locked = parent / "locked"
+    locked.mkdir()
+    team = team_repository(parent / "team", ["orders", "billing"])
+    team_map = team / ".ai" / "team-map.md"
+    assert find_project_root(notes) == notes, "a folder above holds .ai/ or .git"
+    mode = locked.stat().st_mode
+
+    answers: list[tuple[int, list[str], str]] = []
+    for change in (None, refusal):
+        if change is not None:
+            refuse(team_map, change)
+        locked.chmod(0)
+        try:
+            answers.append(_team_pick(capsys, notes))
+        finally:
+            locked.chmod(mode)
+        shutil.rmtree(notes / ".ai", ignore_errors=True)
+
+    assert answers == [(0, [_TEAM_FILE], "")] * 2
 
 
 # Runs the CLI in a process of its own whose stdout and stderr write `sys.argv[1]`'s encoding:

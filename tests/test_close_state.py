@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_kit_project import team_layout
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = (
@@ -1117,3 +1118,55 @@ def test_a_task_path_spelled_through_the_store_is_still_a_task_path(
         _run(root, "--paths", ".ai/learnings/../../task.py", "--no-fetch"),
         f"Safe to close: no - 1 uncommitted task path(s): task.py; {_THREE_LESSONS}\n",
     )
+
+
+# --- the kit project: a listed service's close counts its team project's lessons -----------------
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_listed_services_close_counts_the_team_projects_lessons(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-52: the parent layout of #TC-43, the session in
+    `<team>/orders`, a listed service with no `.ai/`, its task path committed. Control: before the
+    lesson is written, the line is `yes` and counts 0 lessons for `demo-task`. With one entry in
+    `<team>/.ai/learnings/demo-task.md`, it counts 1 and names the team folder. With
+    `<team>/.ai/team-map.md` not UTF-8, which project the lessons belong in is unknown: the line
+    answers `no` and names the map. The service gains no `.ai/`."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    _git(orders, "config", "user.name", "fixture")
+    _git(orders, "config", "user.email", "fixture@example.invalid")
+    _git(orders, "add", "--", "AGENTS.md")
+    _git(orders, "commit", "-q", "-m", "base", "--", "AGENTS.md")
+
+    def close() -> str:
+        done = _run(orders, "--paths", "AGENTS.md", "--no-fetch", slug="demo-task")
+        assert (done.returncode, done.stderr) == (0, ""), (done.returncode, done.stderr)
+        return done.stdout
+
+    control = close()
+    store = team / ".ai" / "learnings"
+    store.mkdir()
+    (store / "demo-task.md").write_text(
+        _entry("A team lesson", "demo-task: a finding", "pitfall"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    counted = close()
+    team_map = team / ".ai" / "team-map.md"
+    data = team_map.read_bytes()
+    assert data.count(b"| orders | team-orders |") == 1
+    team_map.write_bytes(
+        data.replace(b"| orders | team-orders |", b"| orders | team-\xff-orders |")
+    )
+    refused = close()
+
+    assert control.startswith("Safe to close: yes - "), control
+    assert "0 lesson(s) for demo-task" in control, control
+    assert counted.startswith("Safe to close: yes - "), counted
+    assert "1 lesson(s) for demo-task" in counted and str(team) in counted, counted
+    assert refused.startswith("Safe to close: no - "), refused
+    assert str(team_map) in refused, refused
+    assert re.search(r"\d+ lesson", refused) is None, refused
+    assert not (orders / ".ai").exists()

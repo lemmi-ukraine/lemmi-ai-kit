@@ -575,6 +575,10 @@ GIT_ENTRY = ".git"
 # its `CLAUDE.md`, by the kit's marker syntax (`MARKER_RE`).
 CLAUDE_FILE = "CLAUDE.md"
 TEAM_BLOCK = "team-block"
+# The most bytes rule 2 reads of a map file at a repository's parent: a hook runs it on every
+# call, and the hooks' own reads are capped (`read_capped`); a map larger than this is a file
+# that cannot be read.
+MAP_BYTES = 4 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -712,11 +716,27 @@ def _folders_in(parent: Path) -> list[Path]:
         ) from None
 
 
+def _regular_within(path: Path, limit: int) -> bool:
+    """Whether the file at `path` is a regular file of at most `limit` bytes, found by reading it:
+    opened without waiting and statted open, so a named pipe or a device never holds the run,
+    and read no further than one byte past `limit`. OSError when it cannot be opened or read."""
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return False
+        with open(descriptor, "rb", closefd=False) as handle:
+            return len(handle.read(limit + 1)) <= limit
+    finally:
+        os.close(descriptor)
+
+
 def _map_file_of(parent: Path, folder: Path) -> Path | None:
     """The map file of `folder` (`parent` itself, or a folder directly inside it), read whole
     through the guard, or None when `folder` is no repository (`parent` excepted) or holds no
     map file. Could not measure, naming it, for the entry, its `.ai/` or its map file when it
-    cannot be read: any of them may be the team project."""
+    cannot be read: any of them may be the team project. A map file that is no regular file (a
+    named pipe, a device) or holds more than `MAP_BYTES` is one that cannot be read."""
     if folder != parent and not _seen(folder / GIT_ENTRY, folder):
         return None
     if not _seen(folder / KIT_FOLDER, folder) or not _seen(
@@ -727,13 +747,19 @@ def _map_file_of(parent: Path, folder: Path) -> Path | None:
     if guarded is None:
         raise CouldNotMeasure(map_path(folder), None, NOT_OPENED)
     try:
-        guarded.read_bytes()
+        regular = _regular_within(guarded, MAP_BYTES)
     except OSError as error:
         raise CouldNotMeasure(
             map_path(folder),
             None,
             f"the file could not be read ({type(error).__name__})",
         ) from None
+    if not regular:
+        raise CouldNotMeasure(
+            map_path(folder),
+            None,
+            f"the file is no regular file of at most {MAP_BYTES} bytes; not read",
+        )
     return map_path(folder)
 
 
@@ -817,14 +843,15 @@ def _counts_at(parent: Path, tracked: Path, services: frozenset[str]) -> bool:
     return _has_repository(parent, services) and not _has_repository(tracked, services)
 
 
-def _map_read_whole(parent: Path, map_file: Path) -> TeamMapAt | None:
+def _map_read_whole(parent: Path, map_file: Path) -> TeamMapAt:
     """The map of `map_file`, a map file at `parent`, read with every refusal of the kit: its
-    one `team-map` block and that block's table. None when the file holds no such block. Could
-    not measure for a broken marker, two `team-map` blocks, bytes that are not UTF-8 or a table
-    the reader refuses (no `Service` column, a row with a stray cell)."""
+    one `team-map` block and that block's table. Could not measure for a broken marker, no
+    `team-map` block at all (both its marker lines gone, which the kit's search refuses too),
+    two `team-map` blocks, bytes that are not UTF-8 or a table the reader refuses (no `Service`
+    column, a row with a stray cell)."""
     blocks = marked_blocks(parent, map_file, TEAM_MAP)
     if not blocks:
-        return None
+        raise CouldNotMeasure(map_file, None, f"the map file holds no {TEAM_MAP} block")
     if len(blocks) > 1:
         raise _copies(parent, blocks)
     block = blocks[0]
@@ -876,7 +903,7 @@ def _judged_map(parent: Path, map_file: Path) -> _MapJudged:
         if _counts_at(parent, tracked, names):
             raise
         return _MapJudged() if names else _MapJudged(unread=refusal)
-    if found is None or not _counts_at(parent, tracked, found.services):
+    if not _counts_at(parent, tracked, found.services):
         return _MapJudged()
     return _MapJudged(counting=found)
 

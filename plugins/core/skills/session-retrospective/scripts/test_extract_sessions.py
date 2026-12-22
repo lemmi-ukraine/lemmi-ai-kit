@@ -498,6 +498,62 @@ def test_an_installed_copy_refuses_and_asks_for_the_session_dir(where, short_tmp
     assert not (cwd / "out").exists(), "nothing is written when the run is refused"
 
 
+# A team folder's map file: its team-map block lists the one service `orders`.
+_TEAM_MAP = (
+    "# Team map\n\n"
+    "<!-- lemmi-ai-kit:begin team-map (service-index writes this block) -->\n"
+    "| Service | Owner | Language | Rules file | Test command | Produces | Consumes |\n"
+    "|---|---|---|---|---|---|---|\n"
+    "| orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` | - | - |\n"
+    "<!-- lemmi-ai-kit:end team-map -->\n"
+)
+
+
+def test_a_relative_output_of_a_listed_service_lands_in_its_team_folder(short_tmp):
+    """A team folder holding `.ai/` and the map file, whose map lists the repository `orders`
+    inside it, which holds no `.ai/`: run from `orders`, over a window and again scoped to a
+    session as task-learnings runs it, the extractor reads the session folder of `orders` and
+    writes each relative output folder under the team folder, the kit project, and nothing in
+    the service; the rule-action file it reads is the team folder's, which the service lacks.
+    With the map's bytes not UTF-8, which project the output belongs in is unknown: exit 2,
+    naming the map, and no output anywhere."""
+    home = short_tmp / "home"
+    team = short_tmp / "team"
+    team_map = team / ".ai" / "team-map.md"
+    team_map.parent.mkdir(parents=True)
+    team_map.write_bytes(_TEAM_MAP.encode("utf-8"))
+    rule = {"id": "no-zz", "source": "a rule", "match": "zz", "rootOnly": False}
+    (team / ".ai" / "rule-actions.json").write_text(
+        json.dumps({"rules": [rule]}), encoding="utf-8"
+    )
+    orders = team / "orders"
+    orders.mkdir()
+    subprocess.run(["git", "init", "-q", str(orders)], check=True, capture_output=True)
+    folders = _fake_store(home, orders)
+    # The one transcript _fake_store writes.
+    session = "s0000001-0000-0000-0000-000000000000"
+    out = f".ai/tmp/task-learnings/{session}"
+    runs = {".ai/tmp/retro": (), out: ("--session", session)}
+
+    for output, scope in runs.items():
+        done = _run_installed_copy(home, orders, output, *scope)
+        assert done.returncode == 0, (output, done.stderr)
+        agg = json.loads((team / output / "aggregate.json").read_text(encoding="utf-8"))
+        assert Path(agg["generatedFor"]["sessionDir"]).samefile(folders[orders])
+        rules = agg["sessions"][0]["knowledgeUse"]["ruleActions"]["main"]
+        assert rules["status"] == "counted", rules
+    assert not (orders / ".ai").exists()
+
+    shutil.rmtree(team / ".ai" / "tmp")
+    team_map.write_bytes(
+        _TEAM_MAP.replace("team-orders", "team-\xff").encode("latin-1")
+    )
+    done = _run_installed_copy(home, orders, out, "--session", session)
+    assert done.returncode == 2, (done.returncode, done.stderr)
+    assert str(team_map) in done.stderr, done.stderr
+    assert not (team / ".ai" / "tmp").exists() and not (orders / ".ai").exists()
+
+
 def test_the_help_and_the_docstring_say_the_working_directory_decides(
     monkeypatch, capsys
 ):

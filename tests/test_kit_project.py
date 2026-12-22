@@ -11,19 +11,33 @@ case cannot pass by rule 3; an `.ai/` above every git top holds rule 1 to its bo
 team repositories side by side hold rule 2 to judging every map. The planted folders come from one function, `plant_kit_projects`, each
 layout in a folder of its own so no map of one layout is near another, and it returns each folder
 with the answer it must give: the standalone copies of the rule are held to the same folders.
+Each copy is loaded from its own file, as it runs, and asked about those folders and about the maps
+the kit refuses (`plant_refused_maps`) beside `kit_project`, a could not measure included; the eight
+blocks are compared byte for byte, and the files found holding one are compared to the eight
+recorded, so a scan that finds none fails.
 """
 
 from __future__ import annotations
 
+import datetime
+import importlib.util
+import json
+import os
 import shutil
-from collections.abc import Mapping, Sequence
+import subprocess
+import sys
+from collections import Counter
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 from test_spec_check import (
     CHILDREN,
     MAP_FILE,
+    TEAM_MAP_BEGIN,
+    TEAM_MAP_END,
     THREE_SERVICE,
     copy_three_service,
     git_init,
@@ -32,7 +46,7 @@ from test_spec_check import (
 )
 
 from lemmi_ai_kit.checks import find_project_root
-from lemmi_ai_kit.spec_tables import CouldNotMeasure
+from lemmi_ai_kit.spec_tables import CouldNotMeasure, read_team_map_table
 from lemmi_ai_kit.workspace import find_team_map, kit_project
 
 # The planted folders, by what each is (team-project-collaboration#TC-43 to #TC-47, #TC-137,
@@ -371,3 +385,402 @@ def test_two_team_repositories_side_by_side_each_serve_the_services_they_list(
         find_team_map(team_map.parent.parent)
     assert find_project_root(beside) == shows.resolve()
     assert kit_project(beside) == shows.resolve()
+
+
+# --- maps the kit refuses ------------------------------------------------------------------------
+
+# A map file that holds no `team-map` block at all: both of its marker lines removed.
+NO_BLOCK = "both marker lines removed"
+# Each way a map's bytes change so that the kit refuses the map, as pairs of the old bytes and the
+# new, each pair applied once; the fixture's own map (tests/fixtures/three-service) holds each old
+# string once.
+REFUSALS: dict[str, tuple[tuple[bytes, bytes], ...]] = {
+    "end marker removed": ((TEAM_MAP_END.encode("utf-8"), b""),),
+    "Service column renamed": ((b"| Service |", b"| Name |"),),
+    "bytes not UTF-8": (
+        (b"| orders | team-orders |", b"| orders | team-\xff-orders |"),
+    ),
+    "a stray cell in the orders row": (
+        (b"| orders-events@v1 | - |", b"| orders-events@v1 | - | stray |"),
+    ),
+    NO_BLOCK: (
+        (TEAM_MAP_BEGIN.encode("utf-8") + b"\n", b""),
+        (TEAM_MAP_END.encode("utf-8") + b"\n", b""),
+    ),
+}
+
+
+def refuse(team_map: Path, refusal: str) -> None:
+    """Change `team_map`'s bytes as `REFUSALS[refusal]` says, and show that the kit refuses the
+    map now: its search or its table reader raises could not measure."""
+    data = team_map.read_bytes()
+    for old, new in REFUSALS[refusal]:
+        assert data.count(old) == 1, refusal
+        data = data.replace(old, new)
+    team_map.write_bytes(data)
+    with pytest.raises(CouldNotMeasure):
+        block = find_team_map(team_map.parent.parent)
+        read_team_map_table(block.path, block.body, block.begin_line)
+
+
+# A team folder's `CLAUDE.md` after `parent-claude --write`: the kit's `team-block` block in it.
+TEAM_BLOCK_CLAUDE = (
+    "# Team\n\n"
+    "<!-- lemmi-ai-kit:begin team-block (parent-claude writes this block) -->\n"
+    "This folder is a team workspace.\n"
+    "<!-- lemmi-ai-kit:end team-block -->\n"
+)
+
+
+def plant_refused_maps(root: Path) -> dict[str, Path]:
+    """The folders asked about where a map is refused or two maps list one service, each layout in
+    a folder of its own under `root`, by what each is:
+
+    - the specs layout with `<ws>/CLAUDE.md` holding the `team-block` block and the specs map
+      refused in each way of `REFUSALS` but the stray cell (team-project-collaboration#TC-172):
+      `kit_project` stops, naming the map;
+    - the specs layout with no `CLAUDE.md` and no `.ai/` at `<ws>`, its map's `orders` row holding
+      a stray cell, where only the map's rows, read leniently, show that it counts: it stops;
+    - the parent layout with the team folder's own map refused (its end marker removed): it stops;
+    - three team repositories side by side whose maps list `orders` twice (#TC-175): it stops,
+      naming both maps;
+    - a lone team repository beside `notes`, its map listing services cloned nowhere near, not
+      UTF-8 or with no `Service` column, in a folder with no sign of a team (#TC-189): rule 3's
+      answer, `notes`.
+    """
+    root = root.resolve()
+    asked: dict[str, Path] = {}
+    for refusal in REFUSALS:
+        ws = specs_team_layout(root / f"specs, {refusal}")
+        if refusal != "a stray cell in the orders row":
+            (ws / "CLAUDE.md").write_bytes(TEAM_BLOCK_CLAUDE.encode("utf-8"))
+        refuse(ws / "specs" / MAP_FILE, refusal)
+        asked[f"the specs map refused, {refusal}"] = ws / "orders" / "src"
+    team = team_layout(root / "parent, end marker removed")
+    refuse(team / MAP_FILE, "end marker removed")
+    asked["the team folder's own map refused"] = team / "orders" / "src"
+    asked["two maps that list one service"] = (
+        two_teams_layout(root / "three-teams", third=True) / "orders"
+    )
+    for refusal in ("bytes not UTF-8", "Service column renamed"):
+        parent = root / f"lone, {refusal}"
+        notes = _repository(parent / "notes")
+        lone = team_repository(parent / "team", ["orders", "billing"])
+        refuse(lone / MAP_FILE, refusal)
+        asked[f"a lone team repository's map refused, {refusal}"] = notes
+    return asked
+
+
+@pytest.fixture(scope="module")
+def refused(tmp_path_factory: pytest.TempPathFactory) -> Mapping[str, Path]:
+    """The folders of `plant_refused_maps`, built once for the module: no case here writes to
+    them."""
+    return plant_refused_maps(tmp_path_factory.mktemp("refused-maps"))
+
+
+# --- the standalone copies of the rule --------------------------------------------------------
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+# Every file that carries a copy of the rule, by its path from the repository root: the two skill
+# scripts and the six hooks that read a file under the project's `.ai/`
+# (team-project-collaboration#T2).
+COPIES = (
+    "plugins/core/hooks/gate_learnings_drain.py",
+    "plugins/core/hooks/gate_shell_prefix.py",
+    "plugins/core/hooks/nudge_learnings_drain.py",
+    "plugins/core/hooks/remind_memory_lessons.py",
+    "plugins/core/hooks/remind_readme_reads.py",
+    "plugins/core/hooks/reorient_after_compact.py",
+    "plugins/core/skills/post-task-review/scripts/close_state.py",
+    "plugins/core/skills/session-retrospective/scripts/extract_sessions.py",
+)
+# The block's first and last lines start with these.
+BLOCK_BEGIN = b"# --- kit project: begin "
+BLOCK_END = b"# --- kit project: end "
+ANSWER, UNKNOWN = "answer", "could not measure"
+
+
+def blocks_found() -> dict[str, bytes]:
+    """Every Python file under `plugins/` that holds a line starting with `BLOCK_BEGIN`, by its
+    path from the repository root, with its block's bytes: the begin line through the end line.
+    Lines are cut at LF alone, so a CR or a CRLF inside a block stays in its bytes and one copy's
+    line ending cannot pass for another's. Each such file holds one begin line and one end line
+    after it."""
+    found: dict[str, bytes] = {}
+    for path in sorted((REPO_ROOT / "plugins").rglob("*.py")):
+        lines = path.read_bytes().split(b"\n")
+        begins = [n for n, line in enumerate(lines) if line.startswith(BLOCK_BEGIN)]
+        if not begins:
+            continue
+        ends = [n for n, line in enumerate(lines) if line.startswith(BLOCK_END)]
+        relative = path.relative_to(REPO_ROOT).as_posix()
+        assert len(begins) == len(ends) == 1 and begins[0] < ends[0], relative
+        found[relative] = b"\n".join(lines[begins[0] : ends[0] + 1])
+    return found
+
+
+def load_copy(relative: str) -> ModuleType:
+    """The file at `relative` loaded from its path as a module of its own, as it runs: nothing is
+    imported from beside it."""
+    path = REPO_ROOT / relative
+    name = f"kit_project_copy_{path.stem}"
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None, relative
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def answer_of(folder: Path) -> tuple[str, Path | None]:
+    """What `workspace.kit_project` answers for `folder`, or the path its could not measure names."""
+    try:
+        return ANSWER, kit_project(folder)
+    except CouldNotMeasure as stopped:
+        return UNKNOWN, stopped.path
+
+
+def copy_answer_of(module: ModuleType, folder: Path) -> tuple[str, Path | None]:
+    """What the copy in `module` answers for `folder`, as `answer_of` gives it."""
+    resolve: Callable[[str], str | None] = module.kit_project
+    unknown: type[Exception] = module.KitProjectUnknown
+    try:
+        found = resolve(str(folder))
+    except unknown as stopped:
+        return UNKNOWN, Path(vars(stopped)["path"])
+    return ANSWER, None if found is None else Path(found)
+
+
+def test_the_rule_is_copied_into_the_eight_standalone_files_byte_for_byte() -> None:
+    """team-project-collaboration#TC-51, its guard: the files under `plugins/` that hold the
+    block are the eight T2 records, two skill scripts and six hooks, none missing (a scan that finds
+    nothing fails here) and none more; and the eight blocks are byte for byte one text."""
+    found = blocks_found()
+
+    assert sorted(found) == sorted(COPIES)
+    assert len(set(found.values())) == 1, "the copies of the block differ"
+
+
+def test_every_standalone_copy_answers_as_kit_project_does(
+    planted: Mapping[str, Planted], refused: Mapping[str, Path]
+) -> None:
+    """team-project-collaboration#TC-51: each copy, loaded from its own file, is asked about the
+    planted folders of #TC-43 to #TC-47, #TC-137, #TC-138, #TC-173 and #TC-175, and about the
+    refused maps of #TC-172 and #TC-189 and the two maps of #TC-175 that list one service
+    (`plant_refused_maps`), beside `workspace.kit_project`: every copy gives the same answer for
+    every folder, a could not measure included, naming the same path. The answers include both
+    kinds, and the copies loaded are the eight recorded."""
+    folders = {
+        **{name: case.asked for name, case in planted.items()},
+        **refused,
+    }
+    expected = {name: answer_of(folder) for name, folder in folders.items()}
+    copies = {relative: load_copy(relative) for relative in COPIES}
+
+    assert Counter(kind for kind, _ in expected.values()) == {
+        ANSWER: len(planted) + 2,
+        UNKNOWN: len(refused) - 2,
+    }
+    assert sorted(copies) == sorted(blocks_found())
+    assert [
+        (relative, name, expected[name], answer)
+        for relative, module in copies.items()
+        for name, folder in folders.items()
+        if (answer := copy_answer_of(module, folder)) != expected[name]
+    ] == []
+
+
+# --- a map that is a named pipe --------------------------------------------------------------------
+
+# Asks one resolver about one folder in a process of its own and prints its answer: `workspace`
+# for the support CLI's, else the path of a file that carries a copy, loaded from that path.
+_ASK = """\
+import importlib.util
+import sys
+from pathlib import Path
+
+source, folder = sys.argv[1], sys.argv[2]
+if source == "workspace":
+    from lemmi_ai_kit.spec_tables import CouldNotMeasure as Unknown
+    from lemmi_ai_kit.workspace import kit_project
+else:
+    spec = importlib.util.spec_from_file_location("kit_copy", source)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["kit_copy"] = module
+    spec.loader.exec_module(module)
+    kit_project, Unknown = module.kit_project, module.KitProjectUnknown
+try:
+    print("answer", kit_project(folder if source != "workspace" else Path(folder)))
+except Unknown as stopped:
+    print("could not measure", stopped.path)
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a named pipe is POSIX only")
+def test_a_map_that_is_a_named_pipe_is_an_entry_that_cannot_be_read_and_nothing_waits(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-51, its named-pipe run: a team repository `alpha` whose
+    `.ai/team-map.md` is a named pipe no one writes to, beside the repository `orders`. Asked
+    about `orders` in a process of its own with a time limit, `workspace.kit_project` and every
+    copy answer at once: with no sign of a team at the parent, the pipe is passed over and the
+    answer is `orders` (rule 3); with `.ai/` at the parent, a sign, it is an entry that cannot be
+    read, and every one stops naming it. None waits for a writer."""
+    parent = (tmp_path / "pipe").resolve()
+    alpha = _repository(parent / "alpha")
+    (alpha / ".ai").mkdir()
+    os.mkfifo(alpha / MAP_FILE)
+    orders = _repository(parent / "orders")
+    script = tmp_path / "ask.py"
+    script.write_text(_ASK, encoding="utf-8")
+    sources = ["workspace", *(str(REPO_ROOT / relative) for relative in COPIES)]
+
+    def answers() -> list[str]:
+        found: list[str] = []
+        for source in sources:
+            done = subprocess.run(
+                [sys.executable, "-B", str(script), source, str(orders)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+            assert done.returncode == 0, (source, done.stderr)
+            found.append(done.stdout.strip())
+        return found
+
+    passed_over = answers()
+    (parent / ".ai").mkdir()
+    stopped = answers()
+
+    assert passed_over == [f"answer {orders}"] * len(sources)
+    assert stopped == [f"could not measure {alpha / MAP_FILE}"] * len(sources)
+
+
+# --- the hooks run through the rule --------------------------------------------------------------
+
+HOOKS = REPO_ROOT / "plugins" / "core" / "hooks"
+# A switch file every hook refuses (`enabled` must be a boolean), so a hook that reads it says so
+# in a `systemMessage`, and one that reads no switch file prints nothing.
+_BAD_SWITCH = '{"enabled": "yes"}'
+
+
+@dataclass(frozen=True)
+class HookCase:
+    """One hook: its script, its switch file under `.ai/` (None for the drain gate, which reads
+    its gate record instead) and the payload that reaches the read, the `cwd` added per run."""
+
+    script: str
+    switch: str | None
+    payload: Mapping[str, object]
+
+
+HOOK_CASES = {
+    case.script: case
+    for case in (
+        HookCase(
+            "gate_learnings_drain.py",
+            None,
+            {"tool_name": "Bash", "tool_input": {"command": "rm .ai/learnings.md"}},
+        ),
+        HookCase(
+            "gate_shell_prefix.py",
+            "shell-prefix-hook.json",
+            {"tool_name": "Bash", "tool_input": {"command": "ls"}},
+        ),
+        HookCase(
+            "nudge_learnings_drain.py",
+            "drain-nudge-hook.json",
+            {"hook_event_name": "SessionStart", "source": "startup"},
+        ),
+        HookCase(
+            "remind_memory_lessons.py",
+            "memory-lesson-hook.json",
+            {"tool_name": "Write", "tool_input": {}},
+        ),
+        HookCase(
+            "remind_readme_reads.py",
+            "readme-reminder-hook.json",
+            {"hook_event_name": "UserPromptSubmit", "prompt": "zz"},
+        ),
+        HookCase(
+            "reorient_after_compact.py",
+            "compaction-card.json",
+            {
+                "hook_event_name": "SessionStart",
+                "source": "compact",
+                "session_id": "zz",
+            },
+        ),
+    )
+}
+
+
+def _hook_reply(case: HookCase, folder: Path, config: Path, launched: bool) -> str:
+    """What the hook prints for a call in `folder`, its payload's `cwd`, run in a process of its
+    own there; `CLAUDE_PROJECT_DIR` names `folder` when `launched`, and is unset otherwise. The
+    memory-note hook's note lies under `config`, the host's configuration folder."""
+    env = {
+        key: value for key, value in os.environ.items() if key != "CLAUDE_PROJECT_DIR"
+    }
+    env["CLAUDE_CONFIG_DIR"] = str(config)
+    if launched:
+        env["CLAUDE_PROJECT_DIR"] = str(folder)
+    payload = {**case.payload, "cwd": str(folder)}
+    if case.script == "remind_memory_lessons.py":
+        note = config / "projects" / "zz" / "memory" / "note.md"
+        payload["tool_input"] = {"file_path": str(note)}
+    done = subprocess.run(
+        [sys.executable, "-B", str(HOOKS / case.script)],
+        input=json.dumps(payload).encode("utf-8"),
+        cwd=folder,
+        env=env,
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return done.stdout.decode("utf-8")
+
+
+def _read_the_team_projects(case: HookCase, reply: str) -> bool:
+    """Whether the reply shows the hook read the team project's file: the refused switch file's
+    warning, or for the drain gate the gate record that lets the call through."""
+    return reply == "" if case.switch is None else "systemMessage" in reply
+
+
+@pytest.mark.parametrize("script", sorted(HOOK_CASES))
+def test_each_hook_reads_the_kit_project_of_the_folder_its_session_started_in(
+    tmp_path: Path, script: str
+) -> None:
+    """team-project-collaboration#TC-51, its hook runs: the parent layout of #TC-43, the hook's
+    switch file (for the drain gate, today's gate record) only in `<team>/.ai/`, the session in
+    `<team>/orders`. With `CLAUDE_PROJECT_DIR=<team>/orders` the hook reads the team's file;
+    with only a payload `cwd`, it reads the folder as before and resolves nothing; with
+    `<team>/.ai/team-map.md` not UTF-8 it falls back to `<team>/orders`, as before. A hook that
+    reads `orders`' own `.ai/` finds no switch (prints nothing) and no gate record (denies)."""
+    case = HOOK_CASES[script]
+    team = team_layout(tmp_path / "layout")
+    orders = team / "orders"
+    config = tmp_path / "config"
+    if case.switch is None:
+        today = datetime.date.today().isoformat()
+        record = team / ".ai" / "consolidation-gates" / f"{today}-plan-approved.md"
+        record.parent.mkdir(parents=True)
+        record.write_text("an approved plan for the drain. " * 10, encoding="utf-8")
+    else:
+        (team / ".ai" / case.switch).write_text(_BAD_SWITCH, encoding="utf-8")
+
+    launched = _hook_reply(case, orders, config, launched=True)
+    payload_cwd = _hook_reply(case, orders, config, launched=False)
+    refuse(team / MAP_FILE, "bytes not UTF-8")
+    fallen_back = _hook_reply(case, orders, config, launched=True)
+
+    assert _read_the_team_projects(case, launched), launched
+    assert not _read_the_team_projects(case, payload_cwd), payload_cwd
+    assert not _read_the_team_projects(case, fallen_back), fallen_back
+    if case.switch is None:
+        assert '"deny"' in payload_cwd and '"deny"' in fallen_back
+    else:
+        assert (payload_cwd, fallen_back) == ("", "")
+    assert not (orders / ".ai").exists()
