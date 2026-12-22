@@ -19,6 +19,14 @@
 
 ## 2026-12-16
 
+### [INFRA-ADDED] An opt-in card that re-orients a session after a compaction
+- **Category:** Knowledge Retention
+- **Hypothesis:** By adding, after each compaction, a card with the hand-off path, status, open items and next step of the note the session wrote, we expect a session with 3 or more compactions to read any one hand-off note or plan fewer than 5 times, where one session read one hand-off 12 or more times across 8 compactions (window 2026-12-09 to 12-15), because the card puts back after the compaction what the session went to the file to recover.
+- **Signal:** The first session retrospective of this repository after a Core build carrying the hook is installed with `.ai/compaction-card.json` switched on. Q is the number of its sessions that have 3 or more compactions and in whose transcript the card was printed at least once (a `SessionStart:compact` hook output that begins `Compaction card:`); M is the largest number of Read calls of one file by one of those sessions, over the files under `.ai/handoffs/` and the files named `plan.md`. Q = 0: INCONCLUSIVE, and the next retrospective is read once more. Q of 1 or more and M of 5 or more: REFUTED, F-10 holds and the card is retired. Q = 1 and M of 4 or less: INCONCLUSIVE, as for Q = 0. Q of 2 or more and M of 4 or less: CONFIRMED.
+- **Risk:** a session may re-read a note for what the card cannot carry: the card quotes one physical line of each kind, two for a Not done label that is empty or ends in `:`, and of the 119 real notes read on 2026-12-16, the `Next step:` line goes on on the next line in 21 of the 104 that have one, and the `**Status:**` line in 7 of the 115 that have one, so the card carries the first part of that sentence only. A quiet window gives no qualifying session.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-16 — An opt-in card that re-orients a session after a compaction
+
 ### [WORKFLOW-MODIFIED] A closing coordinator names who removes what it leaves on disk, and the next coordinator removes it
 - **Category:** Quality
 - **Hypothesis:** By having each coordinator list at its close every scratch path and worktree it leaves, with who removes it, and having the coordinator that starts or takes over the initiative remove what is listed for it, we expect no closed coordinator's leftover to stay on disk unlisted, or listed and still there 7 days after the event its list names, because the 88 GB area of a closed planning session stayed only because no rule asked its session to name a remover, and was found by chance. The entry below measures a scratch area at its close and leaves worktrees and later removal out; this one measures what stays after the close.
