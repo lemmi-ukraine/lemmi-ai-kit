@@ -805,8 +805,9 @@ than plausible guesses.
 | `AGENTS.md` | AI-workflow rules, with the commands / conventions / restart / project-rules sections detected from your project | you — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | you — edit freely |
 | `.ai/learnings/README.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | the learnings store's README, beside which sessions write one lesson file per task, and the empty log files the workflow writes to | your project's state — never overwritten |
-| `.ai/templates/` | spec templates (overview, requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
+| `.ai/templates/` | spec templates (overview, requirements, design, tasks, test cases, test plan, and the checklist for a single ticket) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | reference note for the stacked-PR workflow | kit-managed |
+| `.ai/critical-journeys.md`, `.ai/review-rules.md` | two registers whose structure the kit ships and whose rows your project fills: its critical journeys, which `test-planner` reads, and the team's own review rules | yours — seeded once, never overwritten |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports and usage ledger kept there | kit-managed |
 
 Your own rules go in the `### Project rules` section of `AGENTS.md`. It sits last in
