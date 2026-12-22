@@ -503,10 +503,6 @@ paths and nothing else" above is about sessions that write here.
 
 #### This repository is public
 
-- **Turn on the push gate in every clone you push from.** The opt-in `.githooks/pre-push` hook reads the
-  commits a push adds for text this repository must never hold; turn it on with
-  `git config core.hooksPath .githooks` and write the clone's deny list first, or the first push is refused
-  (CONTRIBUTING.md, "The push gate"). It is a second check, not a replacement for the scans below.
 - **No consumer project's name, internal identifier, infrastructure detail or session id goes
   into a tracked file or a commit message, whole or in fragments.** A push sends every commit, so
   a later commit that takes a name out leaves it readable in the earlier ones: 29 of 96 unpushed
@@ -515,7 +511,8 @@ paths and nothing else" above is about sessions that write here.
   "a consumer project", build a plant from a synthetic value of the right shape, and scan the
   added lines with their fragments joined before a commit, taking them from `git diff <base>` and
   from every file `git ls-files --others --exclude-standard` lists, both surfaces printed: a scan of
-  `git diff` alone once read 919 lines and skipped two new files.
+  `git diff` alone once read 919 lines and skipped two new files. The opt-in pre-push hook in
+  `.githooks/` checks a push for such text as a second check (CONTRIBUTING.md, "The push gate").
 - **No one who gave feedback, a review or source material is named or described in a tracked
   file, a commit message or a pull request: no name, role, company or relationship.** They work
   at other companies and the exchange is private, not public. The operator ruled on 2026-12-02
