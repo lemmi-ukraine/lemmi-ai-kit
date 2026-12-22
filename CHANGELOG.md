@@ -34,6 +34,20 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### SKILL-MODIFIED: The close line never says no for the task's lessons
+- **What:** `post-task-review`'s `close_state.py` leaves a lessons path out of the task's paths before git is asked: the legacy buffer
+  `.ai/learnings.md`, the store `.ai/learnings/` or any path in it, read from the repository root. Passed in `--paths`, such a path is
+  never named as uncommitted and never makes the line `no`, and one not written yet is no refusal; a folder passed whole, such as `.ai`
+  or `.`, is measured without the lessons in it. A path that only looks like one (`docs/learnings.md`, `.ai/learnings.md.bak`) still
+  counts. The line's format and its lessons note are unchanged, and the skill's close step says a session need not pass a lessons path.
+  Adopter action: none.
+- **Why:** the script's own text says the task's lessons are never a reason to keep a session open, yet a session that listed the lessons
+  file got "Safe to close: no" whenever the file held uncommitted lessons: in the kit's 2026-12-15 retrospective 213 of 281 runs listed
+  it, and 98 of 115 `no` lines named it.
+- **Files:** `plugins/core/skills/post-task-review/scripts/close_state.py`, `plugins/core/skills/post-task-review/SKILL.md`,
+  `tests/test_close_state.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps
+- **Affected workflows:** `post-task-review`'s close line, and the `Safe to close:` line of every hand-off
+
 ### INFRA-MODIFIED: The usage counts leave out what a forked session copied from the session it was forked from
 - **What:** the session extractor's kit-usage pass skips each user and assistant record that carries Claude Code's `forkedFrom` marker, the copies a fork's transcript starts with. A fork's `kitUsage` (tokens, tool calls, skill loads and their spans, commands and load versions) now holds only what the fork did, and `usage append`, `usage sweep`, `usage table` and the table over a team's files count each copied response, call and load once, in the session it came from. A copy is skipped whether or not the source's transcript is still on disk, so a fork's figures never depend on which other transcripts are left. A copied skill listing still counts as the fork's exposure. The session's other figures, which the retrospective reads (`counts`, `toolsUsed`, `errorsByCategory`), still count the copies. The schema stays 11 and no key changes. Adopter action: none for new records; a fork recorded by an older build keeps its double count until the extractor and `usage append` run on it again under the same task while its transcript is left.
 - **Why:** each session is measured from its own file and the table adds sessions up, so every copied response was counted twice. Measured on 2026-12-15 over one maintainer machine's transcripts: 514 counted responses were copies, which put main-thread output 3.39% too high over all transcripts and 12.03% too high for that day alone, and skill loads 2.21% and tool calls 0.73% too high.
