@@ -35,6 +35,15 @@ blocks.
 
 ---
 
+## 2026-12-22
+
+### SKILL-MODIFIED: prior-art-review settles every coverage clause and catalogue row added after its claim check
+- **What:** at phase 6's exit, before the `met` lessons, the coordinator runs one printed line (`references/run-protocol.md`, "Work added after the claim check") that lists each catalogue row no area file holds and each `covers:` clause the catalogue holds that the same row in the area files does not, settles each by the claim checker's rules, logs it in `claims.md` under a heading of its own with the counts in the plan's method and limits, and applies a verdict that is not confirmed to the catalogue row and to every plan cell that copies its clause. The line runs again after phase 7's fixes. The phase 6 and phase 7 exit checks name the step (`SKILL.md`), the pack README's limit says who settles such a clause and that no planted claim tests that reading, and a test runs the printed line on planted run folders.
+- **Why:** the plan's writer adds or changes `covers:` clauses on catalogue rows when a plan cell needs one, and a phase 7 fix can add a whole row; neither reached the claim check. In two earlier runs the writer added 14 and 26 clauses and a phase 7 fix one more with its row; a claim check run on those 41 afterwards, with a planted false claim, found 30 of them partly confirmed or refuted; in one of five runs a phase 7 fix added a row whose citations no check read.
+- **Files:** `plugins/prior-art/skills/prior-art-review/SKILL.md`, `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `plugins/prior-art/README.md`, `plugins/prior-art/skills/practice-fit/scripts/test_late_work_command.py` (new)
+- **Affected workflows:** `prior-art-review`, phases 6 and 7: the coordinator settles each listed item itself (14 and 27 clauses in the two measured runs); no agent is added
+- **Adopter action:** none
+
 ## 2026-12-21
 
 ### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true
