@@ -168,9 +168,9 @@ with the ruling in Reason; a source area the owner cut is not inventoried at all
 Start from the status: `have` and `better` are `keep`; `n/a` is `reject` or `defer`. For `partial`
 and `absent`, argue with the five adoption attributes (relative advantage, compatibility with the
 target's hard constraints, complexity, trialability, observability) against the named target
-practice, or, in a role the source plays for its users that no target surface plays, against what
-the target's users do instead (verdicts.md, "Deciding the action"). They are not a score; the usual
-outcome of each answer is:
+practice, or, in a role the source plays for its users (a role-table row after the six classes) that
+no target surface plays, against what the target's users do instead (verdicts.md, "Deciding the
+action"). They are not a score; the usual outcome of each answer is:
 
 | What the attributes show | Usual action |
 |---|---|

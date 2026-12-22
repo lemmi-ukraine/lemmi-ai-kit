@@ -74,7 +74,7 @@ same form:
 |---|---|---|
 | its CI | .github/workflows/ci.yml | .github/workflows/test.yaml |
 | its release process | .github/workflows/release.yml; package.json | none: searched release tag; version bump |
-| formats the files it writes into a project | src/format.js | users: run their own formatter; documented: docs/formatting.md |
+| formats the files it writes into a project | src/format.js | users: by hand (templates/seed.md:1-20, run through their own formatter); documented: docs/formatting.md |
 ```
 
 The paths above are synthetic. The target's own CI, release and tooling are counterparts whatever
