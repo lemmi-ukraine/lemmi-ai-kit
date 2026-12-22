@@ -796,8 +796,9 @@ def classify_error(origin, is_error, text):
     """Return an error category, 'user-rejected', or None. Classifies by ORIGIN tool.
 
     Content tools are never errors unless is_error is set. Shell tools may also error via a
-    non-zero exit code surfaced in the result body. 'user-rejected' is USER_REJECTED_SENTENCE at
-    the start of an is_error result and nothing looser; leading whitespace is tolerated because
+    non-zero exit code that OPENS the result body, never one quoted further in. 'user-rejected'
+    is USER_REJECTED_SENTENCE at the start of an is_error result and nothing looser; leading
+    whitespace (but nothing else) is tolerated at either opening because
     a list-of-blocks result joins an empty first block into a leading newline. 'environment' is
     an is_error result that opens with one of the shapes environment_shape names, read before
     every behavioural rule: a refused sleep put in front of a test run is no test failure.
@@ -809,7 +810,12 @@ def classify_error(origin, is_error, text):
 
     low = text.lower()
     is_shell = origin in SHELL_TOOLS
-    nonzero_exit = bool(re.search(r"exit code:?\s*[1-9]", low))
+    # The harness writes a failed call's code as the result's first line, "Exit code N", and marks
+    # the result is_error, so the code is read at the opening and nowhere else: further in, the
+    # words are output (a search of a test file, a digest's error line) and the result is data.
+    # Matched anywhere, 111 unmarked results were counted as errors (2026-12-15 retrospective);
+    # in the store measured on 2026-12-16 every result that opened so was marked as well.
+    nonzero_exit = re.match(r"exit code:?\s*[1-9]", low.lstrip()) is not None
     if not (is_error or (is_shell and nonzero_exit)):
         return None
 
