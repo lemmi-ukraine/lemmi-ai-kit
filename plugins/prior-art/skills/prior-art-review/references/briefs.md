@@ -116,9 +116,16 @@ Do:
    more for each other role the source plays for its users (it writes into a user's project, it
    offers undo or uninstall), named in its first cell. Source paths: its paths, or `none: searched`
    and what you searched. Target's counterpart: the path in the target export that plays the same
-   role for the target, read there, or `none: searched` and the two phrasings you searched. The
-   target's own CI, release and tooling are counterparts too, whatever the target ships; the readers
-   judge each practice of a class against its counterpart.
+   role for the target, read there, or `none: searched` and the two phrasings you searched. In a
+   role the source plays for its users, a target surface plays it only where it does that job on
+   the users' files, events, inputs or outputs the source handles, never only on the target's own;
+   where no target surface does, write `users:` and what the target's users do for that job
+   instead, from what you read: by hand, a target command or file cited at its line, or a host
+   feature named (`users: nothing` when they have no way); then `documented:` and the target path
+   that documents it, or `documented: none: searched` and two phrasings; or, when they never meet
+   the job, `none: searched` and two phrasings, then `never met:` and why (the target writes
+   nothing of theirs, say). The target's own CI, release and tooling are counterparts too, whatever
+   the target ships; the readers judge each practice of a class against its counterpart.
 
    ## Target in the source's role
 

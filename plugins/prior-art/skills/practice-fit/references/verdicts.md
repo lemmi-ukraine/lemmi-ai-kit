@@ -232,6 +232,22 @@ Forces and When not to use, and the kit evidence.
 
   A defer names its event as its Reopen trigger already; a reject's trigger is the event that would
   void its reason.
+- **What the target's users do instead.** A row in a role the source plays for its users that no
+  target surface plays is argued against what the target's users do for that job, from the role
+  table's row: Reason names that way and whether it serves them (the role alone does not make it
+  `n/a` while they meet the job), and the five attributes weigh the practice against it. Where
+  nothing of the target but the way's doc does any of the job, the row is `partial`, citing that
+  doc, or, with no doc, `absent` with the search; a doc alone never makes it `have`. A way no target
+  file documents is a gap even where it would serve: the row whose practice is the role's job as a
+  whole becomes the role's doc row, `adapt`, Lands in the target's doc for its users; the role's
+  other rows keep their verdicts and name that row in Reason, and a tool row keeps its own verdict,
+  argued against the documented way, not against nothing. Where they have no way
+  (`users: nothing`), the practice is weighed against having none, and no doc row is made. Where a
+  role's rows sit in two areas, prior-art-review's writer (phase 6) keeps at most one doc row per
+  such role across the whole catalogue when it merges the areas, recording the merge in its merge
+  record. "A role the target does not play" is the `no counterpart` reason, which only the role
+  table's `none` with its `never met:` reason supports; a `no advantage` reject that rests on the
+  users' way cites the target file that documents it.
 - **Not copying is an equal outcome.** `reject`, `defer` and `keep` bound the work: rejects and
   defers fill the plan's "Not copied", `better` keeps its "Already ahead", and `have` keeps stay in
   the catalogue. Turning every source practice into a suggestion is pro-innovation bias, a named
