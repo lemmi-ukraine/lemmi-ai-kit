@@ -109,9 +109,10 @@ announce itself:
 because the failure mode is editing them later — by hand, from memory of the other
 host's shape.
 
-## 2. Register it — nine edits `new-pack` does not make
+## 2. Register it — the edits `new-pack` does not make
 
-The command prints this list and performs none of it. That is deliberate: adding a
+The command prints steps 1 to 9 of this list and performs none of them; step 10 is one it
+does not print. That is deliberate: adding a
 plugin to a published marketplace listing is a decision somebody reviews, not a side
 effect of scaffolding. The pack's own `README.md`, which the suite also requires, is
 not on the list because `new-pack` writes that one itself (§1). **A pack is not real
@@ -129,6 +130,7 @@ tooling cannot see.
 | 7 | `tests/test_upstream_sync.py` | each `kit-origin` skill: one line in the pinned set of `test_the_kit_origin_set_is_the_measured_one` |
 | 8 | `plugins/<pack>/.claude-plugin/plugin.json` and `tests/test_plugin.py` | only for a pack that needs Core: its `dependencies` entry, as skill-authoring's manifest has it, and the pack in the set of `test_claude_native_pack_dependencies` |
 | 9 | `plugins/core/.claude-plugin/plugin.json` and `plugins/core/.codex-plugin/plugin.json` | a restamp: steps 3 and 4 change Core's payload, and `publish-check` blocks until both manifests carry one new version |
+| 10 | `pyproject.toml` | only for a pack that ships Python scripts: `plugins/<pack>/skills` in `[tool.basedpyright] include`, as `plugins/prior-art/skills` is; `tests/test_type_check_surface.py` fails on a tracked Python file that no list covers. It is outside every pack's payload, so it needs no restamp |
 
 Five of these have a trap that costs a debugging cycle if you meet it cold, and
 each was met rather than imagined:
@@ -226,6 +228,10 @@ name.
 The reverse direction is fine for packs that require Core: their skills may
 name core skills. Keep a standalone Research or Python skill independent of
 Core unless you deliberately add and document a Core dependency.
+
+A script a skill ships is printed in the form `tests/script_form.py` holds,
+`uv tool run --python "~=3.11" python -B -E "<script path>"`; see "Adding a skill" in
+[CONTRIBUTING.md](../CONTRIBUTING.md#adding-a-skill) for its tests' pytest line.
 
 ### The `SKILL.md` frontmatter contract
 

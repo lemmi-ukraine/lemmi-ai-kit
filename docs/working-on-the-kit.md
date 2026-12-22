@@ -45,7 +45,7 @@ at once rather than pointing at the thing you just did.
 `pack_for_profile()` resolves it to one native plugin. The current six
 profiles map one-to-one to their packs; unknown profiles fail validation.
 Adding a pack means registering its profile as well as its name, as described in
-[Authoring a pack](authoring-a-pack.md#2-register-it--nine-edits-new-pack-does-not-make).
+[Authoring a pack](authoring-a-pack.md#2-register-it--the-edits-new-pack-does-not-make).
 
 **A measurement record holds what it names,** in `docs/research/` or in a spec's `research/` folder.
 Before a measurement closes, copy every
