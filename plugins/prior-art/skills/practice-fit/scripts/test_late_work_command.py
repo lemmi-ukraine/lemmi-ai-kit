@@ -15,7 +15,7 @@ so a run on Windows still passes a test.
 
 Run from the kit's repository root:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_late_work_command.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_late_work_command.py"
 """
 
 from __future__ import annotations
