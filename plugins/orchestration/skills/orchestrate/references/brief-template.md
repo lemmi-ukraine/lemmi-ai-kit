@@ -199,6 +199,9 @@ the brief: apply each one to the brief you are about to send.
   section 9); a listing of 0 means the note has no Preconditions or Verification section, not that
   it has nothing to run. A replay rule that passed every edited file to a pin checker that refuses
   unpinned paths would have stopped on 6 of 8 files (observed once, 2026-12-02).
+  Run the brief's other commands that neither write, bill nor need an approval, as section 9 says
+  for a hand-off note's: keep each output in a file beside the brief, write "not run" and the reason
+  beside each one left unrun, and give the counts run and not run on the `**Revision:**` line.
 - **The brief's first lines say what to read before the first command.** A brief that lists its
   state commands or preconditions above the line that points at the standing rules puts the
   delegate's first shell call ahead of that read, and the first call is where a leading assignment

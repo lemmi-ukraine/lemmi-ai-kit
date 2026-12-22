@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-22
 
+### SKILL-MODIFIED: orchestrate's brief template has the writer run the brief's other commands before it ships and say which ran
+- **What:** `references/brief-template.md`, "Rules a dispatch brief carries", ends its rule on preconditions with one sentence: the writer runs those of the brief's other commands that neither write, bill nor need an approval, as the hand-off contract's section 9 says for a hand-off note's, keeps each output in a file beside the brief, writes "not run" and the reason beside each command left unrun, and gives the counts run and not run on the brief's `**Revision:**` line.
+- **Why:** the template had the writer run only a brief's preconditions and the instruments it hands over; the rule to run a brief's commands before it ships covered hand-off notes, and `SKILL.md` has the writer run each zero-hit definition-of-done grep before dispatch, and nothing wider. A dispatch brief could carry a gate, report or other definition-of-done command nobody had run, and its receiver could not tell it from one its writer saw work. No failure of this exact shape is recorded; the kit's rule for its own documents, run every command before writing it in, came from a shipped guide whose command the CLI rejected.
+- **Files:** `plugins/orchestration/skills/orchestrate/references/brief-template.md`; `docs/upstream-sync.toml`; the Orchestration pack's two `plugin.json`s; `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** writing a delegation brief with `orchestrate` and `agent-delegate`, which both use this template
+- **Adopter action:** none
+
 ### RELEASE: `1.4.0`
 - **What:** the release tag `1.4.0` on the merge commit of the pull request that moves this entry here, the first release whose number is also the
   kit's version: the packs, the package and the tag all say `1.4.0`. It holds the changes since the tag `1.3.0`:
