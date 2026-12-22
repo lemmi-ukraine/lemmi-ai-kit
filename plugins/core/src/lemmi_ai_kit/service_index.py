@@ -2,8 +2,9 @@
 team map and overview from what each service repository declares, and with `--write` puts them
 into the tracked location's map file, `.ai/team-map.md`, which no instruction file loads, with a
 third block below them, the provenance block, which records the kit's own values and the source
-files each service was read from; and a pointer to the map file into the tracked location's
-`AGENTS.md`: the only files it writes.
+files each service was read from; a pointer to the map file into the tracked location's
+`AGENTS.md`; and, outside the old layout, the team block into the workspace folder's `CLAUDE.md`:
+the only files it writes.
 
 **The walk.** Every child git repository of the workspace is a service, except the tracked
 location when that is a child (the specs repository, which gets no row). Each service is walked
@@ -172,37 +173,63 @@ then takes no digest and writes no block; a plain `--write` moves the table once
 pair left by a way back that stopped before the removal is finished by the next run with the
 option, or moved again from the fuller copy without it.
 
+**A team project.** The table's last column is Clone URL, after Consumes and any column the team
+added, so the positions an earlier release reads never shift: each service's `origin` remote, or
+its only one, read from its `.git/config` in process and cleaned of user information
+(`with_clone_url`); a service with none, or one `team_project.check_clone_value` refuses, gets
+`-` and is listed, and a `.git/config` that cannot be read is a source the run could not read.
+A row of an earlier map gains the cell after its last, its bytes kept only while the cell stays
+`-`: once the merge fills it, the row is written again from its cells, as any row whose cells
+change is, so the values the team wrote are kept, not the row's bytes. The team block
+(`team_block`), composed only from what the team project commits (the pointer's lines, the
+lookup, the `Team kit:` line of `.ai/team-kit.toml` once its values pass their checks, and
+`.ai/team-rules.md` verbatim), goes into the workspace folder's `CLAUDE.md`, beside its import,
+never through a link (a symlink, a junction or a hard link). Over 40 lines or 4,000 bytes, its
+`Services:` line first gives the count of services alone; still over, it stops the write,
+nothing written, the dry run too, naming the part that is over. A team kit file that is there
+and cannot be read stops the run too, so the `Team kit:` line it gave is never dropped. The old
+layout writes no team block and says so, and its way back, reading `CLAUDE.md` as a write does,
+takes out the one an earlier write left with the blank lines that write put beside it, every
+other byte kept. The dry run shows that file's change as a diff
+with no line of context, names what this release adds that the team project lacks, and names a
+git repository one folder too deep to be a service. Every run that finds a usable tracked
+location prints the release lines `team-project status` prints, a stopped one too, report-only.
+
 Exit 0 when every declared source was read: the values left for the team are listed, not
 findings. Exit 2 when a declared source could not be read (with `--write` the files are still
 written, and outside the old layout the stamp marks what was not read), the workspace holds no
-service repository, the tracked location is unusable, the map file's provenance block cannot be
-read, or the write was refused. The listed-only sources change neither answer. Standard library
-only.
+service repository, the tracked location is unusable, the map file's provenance block or the
+team kit file cannot be read, the team block is over its limit, or the write was refused. The
+listed-only sources change neither answer. Standard library only.
 """
 
 from __future__ import annotations
 
 import bisect
+import difflib
 import fnmatch
 import hashlib
 import itertools
 import json
 import os
 import re
+import stat
 import string
 import subprocess
 import tomllib
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
 from typing import cast
 from xml.parsers import expat
 
-from lemmi_ai_kit import checks, provenance, workspace
+from lemmi_ai_kit import checks, provenance, scaffold, team_project, workspace
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
+    BYTE_ORDER_MARK,
     CONTRACT_REF_RE,
     DELIMITER_ROW_RE,
+    HEADING_RE,
     TEAM_MAP_COLUMNS,
     UNESCAPED_PIPE_RE,
     UNPRINTABLE_RE,
@@ -211,6 +238,7 @@ from lemmi_ai_kit.spec_tables import (
     Section,
     SourceLine,
     TeamMapRow,
+    parse_document,
     read_document,
     read_team_map_table,
     sections,
@@ -286,6 +314,18 @@ SIZE_LIMIT = 32768
 
 SERVICE, OWNER, LANGUAGE, RULES, TEST_COMMAND, PRODUCES, CONSUMES = TEAM_MAP_COLUMNS
 INDEXED = (LANGUAGE, RULES, TEST_COMMAND, PRODUCES)
+# The Clone URL column, appended after Consumes: a column at the end is the form every earlier
+# release reads as a team's own column, so the positions it expects never shift. Its value is
+# the service's `origin` remote, or its only one, read from `.git/config` in process and cleaned
+# (`team_project.clean_clone_url`), and written only when `team_project.check_clone_value`
+# passes it.
+CLONE_URL = team_project.CLONE_URL_COLUMN
+KIT_COLUMNS = (*TEAM_MAP_COLUMNS, CLONE_URL)
+# The cells the merge decides by whose value they hold. Clone URL is merged as the indexed ones
+# are, but the provenance block records no value of it, so a Clone URL cell is the kit's only
+# while it equals what the service's remote gives, and one that differs is kept and reported.
+MERGED = (*INDEXED, CLONE_URL)
+NO_CLONE_URL = team_project.ServiceState.NO_CLONE_URL.value
 # Listed for every service on every run: no declared source holds them.
 ALWAYS_LISTED = (OWNER, CONSUMES)
 CONTRACT_FIELDS = ("event contracts", "shared-library contracts")
@@ -1262,6 +1302,82 @@ def index_workspace(
         index_repository(workspace_folder, repository, stamp)
         for repository in scan.repositories
     )
+
+
+def with_clone_url(index: RepositoryIndex, taken: Collection[str]) -> RepositoryIndex:
+    """`index` with its service's clone URL: a value for the Clone URL column when the remote
+    `team_project.remote_url` picks, cleaned by `team_project.clean_clone_url`, passes
+    `team_project.check_clone_value` with the folder's name against `taken`, the entries of the
+    folder the services sit in. Otherwise the cell stays `-` and the service is listed as having
+    no clone URL, with the rule a refused value broke and never the value: a local path, a
+    `file://` URL, no remote, two or more and none named `origin`, and a `.git` that is no
+    folder, as a worktree's is. A `.git/config` that cannot be read or does not parse is a
+    source the run could not read. The file is read in process and no git runs."""
+    folder = index.repository.path
+    config = folder / ".git" / "config"
+    listed = Listed(config, None, NO_CLONE_URL, CLONE_URL)
+    try:
+        if not workspace.is_folder(folder / ".git") or not workspace.present(config):
+            return replace(index, listed=(*index.listed, listed))
+        raw = team_project.remote_url(folder)
+    except CouldNotMeasure as problem:
+        return replace(index, unread=(*index.unread, problem))
+    cleaned = None if raw is None else team_project.clean_clone_url(raw)
+    if cleaned is None:
+        return replace(index, listed=(*index.listed, listed))
+    refusal = team_project.check_clone_value(cleaned, index.repository.name, taken)
+    if refusal is not None:
+        refused = replace(listed, what=f"{NO_CLONE_URL}: {refusal}")
+        return replace(index, listed=(*index.listed, refused))
+    found = Found(CLONE_URL, cleaned, config, None)
+    return replace(index, found=(*index.found, found))
+
+
+# The line naming a git repository one folder too deep to be a service, with its fix.
+NESTED = "not indexed: nested"
+NESTED_FIX = "move it directly into the team folder"
+
+
+def nested_repositories(workspace_folder: Path) -> list[str]:
+    """A line for each git repository one level below a folder of the workspace that is no
+    repository, no link and no dot-folder: `workspace._children` reads one level only, so such
+    a repository is no service and would otherwise go unnamed. It lists folders and opens no
+    file; a folder it may not list is named, never read as holding nothing."""
+    lines: list[str] = []
+    try:
+        children = sorted(os.scandir(workspace_folder), key=lambda entry: entry.name)
+    except OSError:
+        return lines  # the scan of the services has already stopped the run on this
+    for child in children:
+        path = Path(child.path)
+        try:
+            if child.name.startswith(".") or workspace.is_link(path):
+                continue
+            if not child.is_dir(follow_symlinks=False) or workspace.present(
+                path / ".git"
+            ):
+                continue
+            inner = sorted(os.scandir(path), key=lambda entry: entry.name)
+        except (OSError, CouldNotMeasure) as error:
+            lines.append(f"not looked into: {child.name} ({type(error).__name__})")
+            continue
+        for entry in inner:
+            nested = Path(entry.path)
+            try:
+                if (
+                    entry.name.startswith(".")
+                    or workspace.is_link(nested)
+                    or not entry.is_dir(follow_symlinks=False)
+                    or not workspace.present(nested / ".git")
+                ):
+                    continue
+            except (OSError, CouldNotMeasure) as error:
+                lines.append(
+                    f"not looked into: {child.name}/{entry.name} ({type(error).__name__})"
+                )
+                continue
+            lines.append(f"{NESTED} ({child.name}/{entry.name}): {NESTED_FIX}")
+    return lines
 
 
 # --- each service's freshness ----------------------------------------------------------------
@@ -2808,12 +2924,38 @@ def _row_text(cells: Mapping[str, str], columns: Sequence[str]) -> str:
     """A row in `columns`' order: an empty cell of the kit's columns is written `-`, and a
     column the team added keeps what the team wrote, empty in a row the kit adds."""
     written = (
-        (cells.get(column) or (EMPTY if column in TEAM_MAP_COLUMNS else "")).replace(
+        (cells.get(column) or (EMPTY if column in KIT_COLUMNS else "")).replace(
             "|", "\\|"
         )
         for column in columns
     )
     return "| " + " | ".join(written) + " |"
+
+
+def _appended(row: TeamMapRow, cells: dict[str, str], columns: Sequence[str]) -> str:
+    """The text of `row` in `columns`, which may name kit columns its table lacks, as Clone URL
+    in a map an earlier release wrote: each such column joins `cells` empty, and its cell is
+    appended after the row's last, every byte before it kept. A row its own table holds in full
+    is its text as written."""
+    added = [column for column in columns if column not in cells]
+    if not added:
+        return row.text
+    if any(column not in KIT_COLUMNS for column in added):
+        cells.update(dict.fromkeys(added, ""))
+        cells.update({column: EMPTY for column in added if column in KIT_COLUMNS})
+        return _row_text(cells, columns)
+    cells.update(dict.fromkeys(added, EMPTY))
+    kept = row.text.rstrip()
+    if not kept.endswith("|") or kept.endswith("\\|"):
+        kept += " |"
+    return kept + f" {EMPTY} |" * len(added)
+
+
+def with_kit_columns(columns: Sequence[str]) -> tuple[str, ...]:
+    """The header a run writes: the team map's, with Clone URL appended last when it lacks it,
+    so a map an earlier release wrote gains the column after Consumes and keeps every other
+    column where it stands."""
+    return tuple(columns) if CLONE_URL in columns else (*columns, CLONE_URL)
 
 
 # The Produces and Consumes cells come back joined with ", ", already normalised, so a cell is no
@@ -2878,15 +3020,16 @@ def merge(
     kit_values: dict[str, Mapping[str, tuple[str, ...]]] = {}
     for row in existing:
         cells = _cells_of(row)
+        text = _appended(row, cells, columns)
         index = by_service.get(row.service)
         if index is None:
             if row.service not in without_folder:
                 without_folder.append(row.service)
-            rows.append(MapRow(cells, row.text))
+            rows.append(MapRow(cells, text))
             continue
         # A row the map repeats is kept as the team wrote it; the first copy is merged.
         if row.service in kit_values:
-            rows.append(MapRow(cells, row.text))
+            rows.append(MapRow(cells, text))
             continue
         record: Mapping[str, tuple[str, ...]] = (
             {} if recorded is None else recorded.get(row.service, {})
@@ -2895,12 +3038,12 @@ def merge(
         updated, kit_values[row.service] = _merged_cells(
             row.service, cells, index, record, only, changes
         )
-        text = row.text if updated == cells else _row_text(updated, columns)
+        text = text if updated == cells else _row_text(updated, columns)
         rows.append(MapRow(updated, text))
     for name in sorted(by_service):
         if name in kit_values:
             continue
-        cells = {column: EMPTY for column in TEAM_MAP_COLUMNS}
+        cells = {column: EMPTY for column in KIT_COLUMNS}
         cells[SERVICE] = name
         cells, kit_values[name] = _merged_cells(
             name, cells, by_service[name], {}, True, changes
@@ -2930,8 +3073,11 @@ def _merged_cells(
     with none left out."""
     updated = dict(cells)
     kit: dict[str, tuple[str, ...]] = {}
-    for column in INDEXED:
+    for column in MERGED:
         held = recorded.get(column, ())
+        # A merge handed columns without Clone URL keeps no such cell: there is none to fill.
+        if column not in cells:
+            continue
         if column == PRODUCES:
             updated[column], values = _merged_produces(
                 service, cells[column], index, held, fill_only, changes
@@ -3118,10 +3264,14 @@ def team_map_block(
 
 
 def pointer_block(
-    location: str, map_location: str, services: Sequence[str]
+    location: str,
+    map_location: str,
+    services: Sequence[str],
+    team_kit: str | None = None,
 ) -> list[str]:
     """The pointer, begin marker to end marker: the `## Team map` heading, the map's Spec
-    location line, a `Services:` line naming each service once, and `POINTER_SENTENCE` with
+    location line, a `Services:` line naming each service once, with the `Team kit:` line
+    (`team_kit_line`) below it in its paragraph when there is one, and `POINTER_SENTENCE` with
     `map_location`, the map file as `map_location()` names it, in its slot. It holds no table
     and no absolute path: the file is shared through git, and each reader knows its own kit
     folder."""
@@ -3131,11 +3281,371 @@ def pointer_block(
         "",
         location,
         "",
-        f"Services: {', '.join(dict.fromkeys(services))}",
+        services_line(services),
+        *([] if team_kit is None else [team_kit]),
         "",
         POINTER_SENTENCE.replace("{map_location}", map_location),
         TEAM_MAP_END,
     ]
+
+
+def services_line(services: Sequence[str]) -> str:
+    """The pointer's `Services:` line, naming each service once in the order given."""
+    return f"Services: {', '.join(dict.fromkeys(services))}"
+
+
+# --- the team block --------------------------------------------------------------------------
+
+# The block service-index writes into the parent `CLAUDE.md`, which every session started at or
+# below the workspace folder loads with no import to approve. It is composed only from what the
+# team project commits, so two members writing from the same commits write the same bytes.
+TEAM_BLOCK_BEGIN = (
+    f"<!-- lemmi-ai-kit:begin {scaffold.TEAM_BLOCK} (service-index writes this block from "
+    "the team project's committed files; edits are overwritten) -->"
+)
+TEAM_BLOCK_END = f"<!-- lemmi-ai-kit:end {scaffold.TEAM_BLOCK} -->"
+# The block's limit, begin marker to end marker, each line ended by a line feed: it is loaded
+# into every session's context.
+TEAM_BLOCK_LINES = 40
+TEAM_BLOCK_BYTES = 4000
+# A file the lead writes and commits in the team project; the block quotes it line for line.
+TEAM_RULES_FILE = ".ai/team-rules.md"
+# The block's `Services:` line once the names would put it over its limit: the count alone, so
+# the size of a team never stops its map's write; the lookup prints every service.
+SERVICES_COUNTED = "Services: {count} services; the lookup lists them"
+# The lookup as an instruction the reader fills in: the kit's own command, run as the kit's
+# skills print it. A `CLAUDE.md` is loaded as it stands and never substituted, so the line names
+# no `${...}` variable, and it is shared through git, so it names no folder of this machine.
+LOOKUP_LINE = (
+    "Print it with the kit's command `team-map --workspace "
+    '"<the absolute path of the folder that holds this file>"`, run as the kit\'s skills '
+    "print it."
+)
+# A parent `CLAUDE.md` the run creates; the team's own text, and the import kit-setup's
+# workspace mode puts there, stay as they are when there is one.
+CLAUDE_FILE = scaffold.CLAUDE_MD
+CLAUDE_HEADER = ("# CLAUDE.md",)
+# The marked block that holds the import in a parent `CLAUDE.md` the team wrote: the team block
+# goes beside it.
+WORKSPACE_IMPORT = "workspace-import"
+
+
+def team_kit_line(kit: team_project.TeamKit) -> str | None:
+    """`Team kit: <release>, packs <list>`, from the team kit file's values once both passed
+    their checks; None otherwise, and no value that failed is ever copied."""
+    if kit.release is None or kit.packs is None:
+        return None
+    return f"Team kit: {kit.release}, packs {', '.join(kit.packs) or 'none'}"
+
+
+def measured_team_kit(tracked: Path) -> team_project.TeamKit:
+    """The team kit file of the team project `tracked`, as `team_project.read_team_kit` reads
+    it. Could not measure for a file that is there and cannot be read (a folder at its path, a
+    read the system refuses): composed without its values, the team block and the pointer would
+    lose the `Team kit:` line an earlier write gave them. A file that is not there gives no
+    values and stops nothing."""
+    kit = team_project.read_team_kit(tracked)
+    if not kit.measured:
+        raise CouldNotMeasure(
+            tracked / team_project.TEAM_KIT_FILE,
+            None,
+            f"the team kit file cannot be read ({kit.problem}), so the Team kit: line of the "
+            f"{scaffold.TEAM_BLOCK} block and of the pointer cannot be composed",
+        )
+    return kit
+
+
+def team_rules(folder: Path, tracked: Path) -> list[str]:
+    """The lines of the team project's `TEAM_RULES_FILE`, verbatim; none when there is no such
+    file. Could not measure, as `read_document` reads a Markdown file (not UTF-8, a code fence
+    that never closes), for a path that is no file, and for a kit marker outside a fence, which
+    would end or nest a block inside the one that quotes it."""
+    path = tracked / TEAM_RULES_FILE
+    if not workspace.present(path):
+        return []
+    opened = workspace.guard(folder, path).path
+    if opened is None:
+        raise CouldNotMeasure(path, None, workspace.NOT_OPENED)
+    if not workspace.is_file(opened, path):
+        raise CouldNotMeasure(path, None, "it is not a file")
+    document = read_document(path, opened)
+    for line in document.lines:
+        if not line.fenced and workspace.MARKER_RE.fullmatch(line.text):
+            raise CouldNotMeasure(
+                path,
+                line.number,
+                f"a kit block marker, which would break the {scaffold.TEAM_BLOCK} block "
+                "that quotes this file",
+            )
+    return [line.text for line in document.lines]
+
+
+def team_block(
+    pointer: Sequence[str], team_kit: str | None, rules: Sequence[str]
+) -> list[str]:
+    """The team block, begin marker to end marker: the lines `pointer` holds between its
+    markers (a pointer composed with no `Team kit:` line), the lookup command, the `Team kit:`
+    line when there is one, and the team's rules, each part a paragraph of its own."""
+    lines = [TEAM_BLOCK_BEGIN, *pointer[1:-1], "", LOOKUP_LINE]
+    if team_kit is not None:
+        lines += ["", team_kit]
+    if rules:
+        lines += ["", *rules]
+    return [*lines, TEAM_BLOCK_END]
+
+
+def _size(lines: Sequence[str]) -> int:
+    """The bytes of `lines`, each ended by a line feed."""
+    return sum(len(line.encode("utf-8")) + 1 for line in lines)
+
+
+def team_block_over(block: Sequence[str], rules: Sequence[str]) -> str | None:
+    """Why the block may not be written, naming its size, the limit and the part that is over,
+    the team's rules `rules` quotes: with its `Services:` line giving a count, no other part
+    grows with the team. None when it fits both `TEAM_BLOCK_LINES` lines and
+    `TEAM_BLOCK_BYTES` bytes."""
+    lines = len(block)
+    size = _size(block)
+    if lines <= TEAM_BLOCK_LINES and size <= TEAM_BLOCK_BYTES:
+        return None
+    return (
+        f"the {scaffold.TEAM_BLOCK} block would be {lines:,} lines and {size:,} bytes, over "
+        f"its limit of {TEAM_BLOCK_LINES:,} lines and {TEAM_BLOCK_BYTES:,} bytes; the part "
+        f"over it is {TEAM_RULES_FILE}, {len(rules):,} lines and {_size(rules):,} bytes of "
+        "it: shorten that file"
+    )
+
+
+@dataclass(frozen=True)
+class TeamBlockText:
+    """The team block, begin marker to end marker, and why it may not be written: None when
+    it fits its limit."""
+
+    lines: tuple[str, ...]
+    over: str | None
+
+
+def _opened(folder: Path, path: Path) -> Path | None:
+    """The path to open for the file at `path`, the one the guard returns; None when there is
+    none. Could not measure for a path that resolves outside `folder` or is no file."""
+    if not workspace.present(path):
+        return None
+    opened = workspace.guard(folder, path).path
+    if opened is None:
+        raise CouldNotMeasure(path, None, workspace.NOT_OPENED)
+    if not workspace.is_file(opened, path):
+        raise CouldNotMeasure(path, None, "it is not a file")
+    return opened
+
+
+def _read(opened: Path, path: Path) -> bytes:
+    """The bytes of the file `path`, read at `opened`; could not measure when the system
+    refuses the read."""
+    try:
+        return opened.read_bytes()
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"the file could not be read ({type(error).__name__})"
+        ) from None
+
+
+def _current(folder: Path, path: Path) -> bytes | None:
+    """The bytes of the file at `path`, None when there is none; could not measure for a path
+    that resolves outside `folder`, is no file, or cannot be read."""
+    opened = _opened(folder, path)
+    return None if opened is None else _read(opened, path)
+
+
+def _linked_file(path: Path) -> bool:
+    """Whether the file at `path` is a link, which the team block is never written through: a
+    symlink or a junction (`workspace.is_link`), or a hard link, a regular file with a second
+    name, which the scaffold counts as a link too: a write would land in the file it links to.
+    False when nothing is there; could not measure when the system refuses to say."""
+    if workspace.is_link(path):
+        return True
+    try:
+        status = os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"the file could not be looked at ({type(error).__name__})"
+        ) from None
+    return stat.S_ISREG(status.st_mode) and status.st_nlink > 1
+
+
+def _import_block(path: Path, data: bytes | None) -> list[str] | None:
+    """The workspace-import block of the `CLAUDE.md` whose bytes are `data`, begin marker to
+    end marker as it stands, so the team block can go beside it; None when it holds none."""
+    if data is None:
+        return None
+    document = parse_document(path, data.removeprefix(BYTE_ORDER_MARK).decode("utf-8"))
+    found = workspace.blocks_in(document, WORKSPACE_IMPORT)
+    if len(found) != 1:
+        return None
+    block = found[0]
+    return [line.text for line in document.lines[block.begin_line - 1 : block.end_line]]
+
+
+def _file_diff(shown_path: str, before: bytes | None, after: bytes) -> list[str]:
+    """A unified diff of a file's text before and after, line endings and a byte order mark
+    aside, the file's absence being no lines. It shows no line of context: the lines it adds or
+    takes out are the team block's, composed from committed files, and a line of the team's own
+    text beside them is never printed."""
+    old = (
+        [] if before is None else split_lines(before.decode("utf-8", errors="replace"))
+    )
+    new = split_lines(after.decode("utf-8", errors="replace"))
+    return list(
+        difflib.unified_diff(
+            old, new, f"{shown_path} (now)", f"{shown_path} (after)", n=0, lineterm=""
+        )
+    )
+
+
+def placed_team_block(folder: Path, block: Sequence[str]) -> tuple[bytes | None, bytes]:
+    """The parent `CLAUDE.md` of the workspace folder `folder`, now (None when absent) and with
+    `block` in place: a block it holds is replaced where it stands, else the block goes right
+    after its workspace-import block, else under its title, beside the import a seeded file
+    holds on its next line; every other byte is kept. A new file is `CLAUDE_HEADER` and the
+    block. Could not measure as `workspace.placed_blocks` is."""
+    path = folder / CLAUDE_FILE
+    before = _current(folder, path)
+    blocks: list[tuple[str, Sequence[str]]] = [(scaffold.TEAM_BLOCK, block)]
+    try:
+        beside = _import_block(path, before)
+    except (UnicodeDecodeError, CouldNotMeasure):
+        beside = (
+            None  # placed_blocks reads the file again and names what it cannot read
+        )
+    if beside is not None:
+        blocks.insert(0, (WORKSPACE_IMPORT, beside))
+    return before, workspace.placed_blocks(folder, path, blocks, CLAUDE_HEADER)
+
+
+# One line of a text with the ending it had, as `split_lines` cuts it: CRLF, CR or LF, and none
+# for a last line that ends the file without one.
+LINE_WITH_END_RE = re.compile(r"[^\r\n]*(?:\r\n|\r|\n)|[^\r\n]+\Z")
+
+
+def _placed_by_a_write(document: Document, block: workspace.MarkedBlock) -> bool:
+    """Whether the team block `block` stands where a write puts a new one
+    (`workspace.placed_blocks`): at the top of the file, or a blank line below the `#` title on
+    its first line or below its workspace-import block."""
+    begin = block.begin_line
+    if begin == 1:
+        return True
+    if begin < 3 or document.lines[begin - 2].text.strip():
+        return False
+    above = document.lines[begin - 3]
+    heading = None if above.fenced else HEADING_RE.fullmatch(above.text)
+    if above.number == 1 and heading is not None and len(heading[1]) == 1:
+        return True
+    try:
+        imports = workspace.blocks_in(document, WORKSPACE_IMPORT)
+    except CouldNotMeasure:
+        # A write puts the team block beside no broken workspace-import block.
+        return False
+    return any(found.end_line == above.number for found in imports)
+
+
+def taken_out_team_block(folder: Path, path: Path) -> tuple[bytes, bytes] | None:
+    """The `CLAUDE.md` at `path` now and with its team block taken out, which the old layout
+    keeps none of, read as a write reads it, so a write and then the way back give the file back
+    byte for byte. The blank lines a write put beside the block go with it: where a write puts
+    one (`_placed_by_a_write`), the blank line before it and the one after it, which the write
+    adds unless a blank line is already there. A file that had a blank line there reads the same
+    once written as one that had none, so it comes back without that line. Anywhere else, where
+    a person moved the block, the blank line before it goes when a blank line or the end of the
+    file follows, as `workspace.placed_blocks` takes a block out. Every other byte is kept, line
+    endings and a byte order mark included. None when there is no such file or it holds no team
+    block. Could not measure as a write's `read_document` is (not UTF-8 text, a code fence that
+    never closes, which would hide a block below it), for a file that is no file or cannot be
+    read, and for a team block with broken markers or a second one."""
+    opened = _opened(folder, path)
+    if opened is None:
+        return None
+    document = read_document(path, opened)
+    found = workspace.blocks_in(document, scaffold.TEAM_BLOCK)
+    if not found:
+        return None
+    if len(found) > 1:
+        raise CouldNotMeasure(
+            path,
+            found[1].begin_line,
+            f"a second {scaffold.TEAM_BLOCK} block; the first begins at line "
+            f"{found[0].begin_line}",
+        )
+    before = _read(opened, path)
+    changed = CouldNotMeasure(path, None, "the file changed while it was read")
+    try:
+        text = before.removeprefix(BYTE_ORDER_MARK).decode("utf-8")
+    except UnicodeDecodeError:
+        raise changed from None
+    lines = [line.group() for line in LINE_WITH_END_RE.finditer(text)]
+    if len(lines) != len(document.lines):
+        raise changed
+    head, tail = lines[: found[0].begin_line - 1], lines[found[0].end_line :]
+    if _placed_by_a_write(document, found[0]):
+        if head:
+            head.pop()
+        if tail and not tail[0].strip():
+            tail.pop(0)
+    elif head and not head[-1].strip() and (not tail or not tail[0].strip()):
+        head.pop()
+    mark = BYTE_ORDER_MARK if before.startswith(BYTE_ORDER_MARK) else b""
+    return before, mark + "".join([*head, *tail]).encode("utf-8")
+
+
+def composed_team_block(
+    workspace_folder: Path,
+    tracked: Path,
+    services: Sequence[str],
+    kit: team_project.TeamKit,
+) -> TeamBlockText:
+    """The team block of the team project `tracked`, whose services sit in `workspace_folder`:
+    the pointer's lines for `services`, the lookup, the team kit's line and the team's rules.
+    Over its limit, the `Services:` line gives the count of services alone
+    (`SERVICES_COUNTED`) when that is shorter than the names, and `over` says why a block
+    still over may not be written. Could not measure as `team_rules` is."""
+    pointer = pointer_block(
+        spec_location(workspace_folder, tracked),
+        map_location(workspace_folder, tracked),
+        services,
+    )
+    kit_line = team_kit_line(kit)
+    rules = team_rules(workspace_folder, tracked)
+    block = team_block(pointer, kit_line, rules)
+    listed = services_line(services)
+    counted = SERVICES_COUNTED.format(count=len(dict.fromkeys(services)))
+    if team_block_over(block, rules) is not None and len(counted.encode()) < len(
+        listed.encode()
+    ):
+        shortened = [counted if line == listed else line for line in pointer]
+        block = team_block(shortened, kit_line, rules)
+    return TeamBlockText(tuple(block), team_block_over(block, rules))
+
+
+def parent_claude(
+    workspace_folder: Path, tracked: Path, services: Sequence[str]
+) -> team_project.ParentClaude:
+    """`team_project.ComposeParentClaude`: the workspace folder's `CLAUDE.md` with the team block
+    of the team project `tracked` in place, composed as a write of the map composes it. A
+    `CLAUDE.md` that is a link, a hard link included (`_linked_file`), is never written
+    through: it comes back marked `link`, with no bytes. Could not measure when the block cannot
+    be composed (the team kit file, as `measured_team_kit` reads it, included), and when it is
+    over its limit."""
+    block = composed_team_block(
+        workspace_folder, tracked, services, measured_team_kit(tracked)
+    )
+    if block.over is not None:
+        raise CouldNotMeasure(tracked / TEAM_RULES_FILE, None, block.over)
+    path = workspace_folder / CLAUDE_FILE
+    if _linked_file(path):
+        return team_project.ParentClaude(path, False, b"", (), link=True)
+    before, after = placed_team_block(workspace_folder, block.lines)
+    diff = _file_diff(shown(path, workspace_folder), before, after)
+    return team_project.ParentClaude(path, before == after, after, tuple(diff))
 
 
 def _interface_name(value: str) -> str:
@@ -3384,14 +3894,29 @@ def _recorded(folder: Path, map_file: Path) -> dict[str, provenance.Entry]:
         ) from None
 
 
-def _prepare(
+@dataclass(frozen=True)
+class _Located:
+    """What a run knows once its tracked location is usable: the workspace folder, the tracked
+    location, the team project, and where the search found the team's table."""
+
+    workspace: Path
+    tracked: Path
+    found: workspace.TeamMapSearch
+
+
+def _located(
     workspace_folder: Path, tracked_location: Path | None, in_agents_md: bool
-) -> _Prepared:
+) -> _Located:
     folder, given = _arguments(workspace_folder, tracked_location)
     found = workspace.search_team_map(folder)
-    existing = found.block
-    tracked = _tracked(folder, given, existing)
+    tracked = _tracked(folder, given, found.block)
     _usable(folder, tracked, map_file=not in_agents_md)
+    return _Located(folder, tracked, found)
+
+
+def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
+    folder, tracked, found = located.workspace, located.tracked, located.found
+    existing = found.block
     held_block = False
     if in_agents_md and found.map_file is not None:
         kept = _team_text(folder, found.map_file.path)
@@ -3529,10 +4054,18 @@ def _section(title: str, lines: Sequence[str]) -> list[str]:
 @dataclass(frozen=True)
 class _Composed:
     """What a run would write: `AGENTS.md`'s bytes, and the map file's, None in the old layout,
-    which writes no map file."""
+    which writes no map file; and the parent `CLAUDE.md`'s with the team block in place, its
+    bytes now (None when absent), the block itself and why it may not be written (None when it
+    fits). The old layout writes no team block: its `CLAUDE.md` bytes, when there are any, are
+    the file with the block an earlier write left taken out (`team_block_removed`)."""
 
     agents: bytes
     map_file: bytes | None
+    claude: bytes | None = None
+    claude_before: bytes | None = None
+    team_block: tuple[str, ...] = ()
+    team_block_over: str | None = None
+    team_block_removed: bool = False
 
 
 def _composed(
@@ -3616,53 +4149,77 @@ def run(
     something the run could not read. The dry run prints the block it would write after the
     overview; a write prints no block and no digest. With `in_agents_md`, the old layout: the
     team map and the overview in `AGENTS.md`, no block's records read, and none written, the
-    merge fill-only for every service and no `kit values changed` section, and with `write` a
-    map file removed once `AGENTS.md` is written (the way back). Every path must be absolute."""
+    merge fill-only for every service and no `kit values changed` section, no team block and a
+    line saying so, and with `write` a map file removed once `AGENTS.md` is written (the way
+    back) and the team block an earlier write left in `CLAUDE.md` taken out. Every run whose
+    tracked location is usable prints the release lines, a stopped one too. Every path must be
+    absolute."""
     try:
-        prepared = _prepare(workspace_folder, tracked_location, in_agents_md)
+        located = _located(workspace_folder, tracked_location, in_agents_md)
     except CouldNotMeasure as problem:
         return _stopped(problem.render(Path(os.path.normpath(workspace_folder))))
     except _Stop as stop:
         return _stopped(f"could not measure: {stop}")
+    # The team's release against the installed kit's, as team-project status prints it:
+    # report-only, so it never changes the exit code, and printed by a run that stops too.
+    release = team_project.release_check(located.tracked).lines
+    try:
+        prepared = _prepare(located, in_agents_md)
+    except CouldNotMeasure as problem:
+        return _stopped(problem.render(located.workspace), release=release)
+    except _Stop as stop:
+        return _stopped(f"could not measure: {stop}", release=release)
     root = prepared.workspace
+    taken = _entries(root)
     indexes: list[RepositoryIndex] = []
     unread: list[CouldNotMeasure] = []
     for repository in prepared.scan.repositories:
         if _cell_safe(repository.name):
-            indexes.append(index_repository(root, repository, stamp=not in_agents_md))
+            index = index_repository(root, repository, stamp=not in_agents_md)
+            indexes.append(with_clone_url(index, taken))
         else:
             what = "its folder name cannot be written into a table cell; it gets no row"
             unread.append(CouldNotMeasure(repository.path, None, what))
+    columns = with_kit_columns(prepared.columns)
     if in_agents_md:
-        merged = merge(prepared.rows, indexes, prepared.columns)
+        merged = merge(prepared.rows, indexes, columns)
     else:
         merged = merge(
             prepared.rows,
             indexes,
-            prepared.columns,
+            columns,
             recorded={name: entry.values for name, entry in prepared.recorded.items()},
             fill_only=_fill_only(prepared, indexes),
         )
     if not in_agents_md:
         held = next((row.service for row in merged.rows if "|" in row.service), None)
         if held is not None:
-            return _stopped(f"could not measure: {_held_pipe(prepared, held)}")
+            return _stopped(
+                f"could not measure: {_held_pipe(prepared, held)}", release=release
+            )
+    try:
+        # The old layout writes no team block and no `Team kit:` line, so it reads no value of
+        # the team kit file and is never stopped by one.
+        kit = None if in_agents_md else measured_team_kit(prepared.tracked)
+    except CouldNotMeasure as problem:
+        return _stopped(problem.render(root), release=release)
+    kit_line = None if kit is None else team_kit_line(kit)
     location = spec_location(root, prepared.tracked)
+    services = [row.service for row in merged.rows]
     team = team_map_block(merged.rows, location, merged.columns)
     overview = overview_block(merged.rows)
     pointer = None
     block: list[str] = []
     if not in_agents_md:
         pointer = pointer_block(
-            location,
-            map_location(root, prepared.tracked),
-            [row.service for row in merged.rows],
+            location, map_location(root, prepared.tracked), services, kit_line
         )
         block = _provenance_block(merged, indexes)
     try:
         composed = _composed(prepared, team, overview, pointer, block)
+        composed = _with_claude(prepared, composed, services, kit)
     except CouldNotMeasure as problem:
-        return _stopped(problem.render(root))
+        return _stopped(problem.render(root), release=release)
     unread = [problem for index in indexes for problem in index.unread] + unread
     lines = [*team, "", *overview, ""]
     if block and not write:
@@ -3670,6 +4227,8 @@ def run(
         lines += [*block, ""]
     if pointer is not None:
         lines += [*pointer, ""]
+    if not write and not in_agents_md:
+        lines += _claude_change(prepared, composed)
     lines += _section("values read", _values_read(indexes, root))
     if not in_agents_md:
         lines += _section(KIT_VALUES_CHANGED, _kit_changes(merged, root))
@@ -3678,9 +4237,23 @@ def run(
     if prepared.scan.links_skipped:
         # A link that stays inside the workspace: its target is indexed on its own.
         lines += _section("child links not entered", list(prepared.scan.links_skipped))
+    nested = nested_repositories(root)
+    if nested:
+        lines += _section("nested repositories", nested)
+    added = _release_adds(prepared, composed, kit_line)
+    if added:
+        lines += _section(RELEASE_ADDS, added)
     lines += _warnings(prepared)
+    lines += release
     lines += _surface(indexes, not in_agents_md)
-    refused = write and len(composed.agents) >= SIZE_LIMIT
+    if in_agents_md:
+        # The old layout's `CLAUDE.md`, said beside its proposal: no team block, and the diff
+        # of taking out the one an earlier write left, when there is one.
+        lines.append(_old_layout(prepared, composed))
+        if not write:
+            lines += _claude_change(prepared, composed)
+    over = composed.team_block_over
+    refused = write and (len(composed.agents) >= SIZE_LIMIT or over is not None)
     if not write:
         lines += _proposed(prepared, composed)
     elif refused:
@@ -3688,10 +4261,140 @@ def run(
     else:
         done, problem = _written(prepared, composed)
         if problem is not None:
-            return _stopped(problem.render(root), done)
+            return _stopped(problem.render(root), done, release)
         lines += done
-    code = 2 if unread or refused else 0
+    code = 2 if unread or refused or over is not None else 0
     return Report(tuple(_printable(line) for line in lines), code)
+
+
+# The dry run's section naming what this release adds to a team project: the Clone URL column,
+# the team block, the `Team kit:` line and the team kit file.
+RELEASE_ADDS = "this release adds"
+
+
+def _entries(folder: Path) -> tuple[str, ...]:
+    """The names in the folder the services sit in, for the folder-name check of a clone URL;
+    the scan of the services has listed it already, so a refusal here reads as none."""
+    try:
+        return tuple(os.listdir(folder))
+    except OSError:
+        return ()
+
+
+def _with_claude(
+    prepared: _Prepared,
+    composed: _Composed,
+    services: Sequence[str],
+    kit: team_project.TeamKit | None,
+) -> _Composed:
+    """`composed` with the parent `CLAUDE.md`'s change: the team block of `services` and `kit`
+    in place; or, in the old layout (`kit` None), the team block an earlier write left there
+    taken out, and no change when it holds none. A `CLAUDE.md` that is a link (`_linked_file`:
+    a symlink, a junction or a hard link), as one to `AGENTS.md` is, is never read or written
+    through: a write would land in the file it links to, so the run goes on without it. Could
+    not measure as `composed_team_block`, `placed_team_block` and `taken_out_team_block` are."""
+    root = prepared.workspace
+    path = root / CLAUDE_FILE
+    if _linked_file(path):
+        return composed
+    if kit is None:
+        taken = taken_out_team_block(root, path)
+        if taken is None:
+            return composed
+        before, after = taken
+        return replace(
+            composed, claude=after, claude_before=before, team_block_removed=True
+        )
+    block = composed_team_block(root, prepared.tracked, services, kit)
+    before, after = placed_team_block(root, block.lines)
+    return replace(
+        composed,
+        claude=after,
+        claude_before=before,
+        team_block=block.lines,
+        team_block_over=block.over,
+    )
+
+
+def _old_layout(prepared: _Prepared, composed: _Composed) -> str:
+    """The old layout's line on the parent `CLAUDE.md`: it gets no team block, and the one an
+    earlier write left there is taken out."""
+    root = prepared.workspace
+    said = (
+        f"{shown(root / CLAUDE_FILE, root)}: no {scaffold.TEAM_BLOCK} block: the old layout "
+        "(--in-agents-md) gets none"
+    )
+    if composed.team_block_removed:
+        return f"{said}, so the one an earlier write left there is taken out"
+    return said
+
+
+def _claude_change(prepared: _Prepared, composed: _Composed) -> list[str]:
+    """The dry run's diff of the parent `CLAUDE.md`, which a write puts the team block into, or
+    in the old layout takes it out of; a line saying it holds the current block when the write
+    changes nothing there."""
+    if composed.claude is None:
+        return []
+    root = prepared.workspace
+    claude = shown(root / CLAUDE_FILE, root)
+    if composed.claude == composed.claude_before:
+        return [
+            f"{claude}: no change: it holds the current {scaffold.TEAM_BLOCK} block",
+            "",
+        ]
+    diff = _file_diff(claude, composed.claude_before, composed.claude)
+    return [f"{claude}: the change a write makes:", *diff, ""]
+
+
+def _holds_block(path: Path, data: bytes | None, block: str) -> bool:
+    if data is None:
+        return False
+    try:
+        text = data.removeprefix(BYTE_ORDER_MARK).decode("utf-8")
+        return bool(workspace.blocks_in(parse_document(path, text), block))
+    except (UnicodeDecodeError, CouldNotMeasure):
+        return False
+
+
+def _release_adds(
+    prepared: _Prepared, composed: _Composed, kit_line: str | None
+) -> list[str]:
+    """What this release adds that the team project does not hold yet, each named before any
+    write: the Clone URL column, the team block in the parent `CLAUDE.md`, the `Team kit:` line
+    in the pointer, and the team kit file, which kit-setup's team setup seeds."""
+    root = prepared.workspace
+    table = prepared.map_file if composed.map_file is not None else prepared.agents
+    lines: list[str] = []
+    if CLONE_URL not in prepared.columns:
+        lines.append(f"{shown(table, root)}: the {CLONE_URL} column, after {CONSUMES}")
+    claude = root / CLAUDE_FILE
+    if composed.team_block and not _holds_block(
+        claude, composed.claude_before, scaffold.TEAM_BLOCK
+    ):
+        lines.append(f"{shown(claude, root)}: the {scaffold.TEAM_BLOCK} block")
+    if composed.map_file is not None and composed.claude is None:
+        lines.append(
+            f"{shown(claude, root)}: the {scaffold.TEAM_BLOCK} block, which is not written: "
+            "the file is a link; make it a file of its own to take the block"
+        )
+    pointer = prepared.found.pointer
+    body = () if pointer is None else pointer.body
+    kit_shown = any(line.text.startswith("Team kit:") for line in body)
+    if composed.map_file is not None and not kit_shown:
+        agents = shown(prepared.agents, root)
+        lines.append(
+            f"{agents}: the line {kit_line} in the pointer"
+            if kit_line is not None
+            else f"{agents}: a Team kit: line in the pointer, once "
+            f"{team_project.TEAM_KIT_FILE} holds a release and packs that pass their checks"
+        )
+    kit_file = prepared.tracked / team_project.TEAM_KIT_FILE
+    if not workspace.present(kit_file):
+        lines.append(
+            f"{shown(kit_file, root)}: none yet; kit-setup's team setup seeds it with the "
+            "kit's release and the team's packs"
+        )
+    return lines
 
 
 def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[str]:
@@ -3776,11 +4479,26 @@ def _older_header(
 
 
 def _proposed(prepared: _Prepared, composed: _Composed) -> list[str]:
-    """The dry run's size lines, the map file's first, if the run writes one, and `AGENTS.md`'s
-    last, with the move between them when the run would make one, and after it the line
-    naming an older kit's line 3 of `AGENTS.md` when that line is still there."""
+    """The dry run's size lines: the parent `CLAUDE.md`'s first, naming the team block it would
+    lose in the old layout, or why the team block, over its limit, would refuse the write; then
+    the map file's, if the run writes one, and `AGENTS.md`'s last, with the move between them
+    when the run would make one, and after it the line naming an older kit's line 3 of
+    `AGENTS.md` when that line is still there."""
     root = prepared.workspace
     lines: list[str] = []
+    if composed.claude is not None:
+        claude = shown(root / CLAUDE_FILE, root)
+        if composed.team_block_over is not None:
+            lines.append(
+                f"{claude}: a write would be refused: {composed.team_block_over}"
+            )
+        elif composed.team_block_removed:
+            lines.append(
+                f"{claude}: would be {len(composed.claude)} bytes, its "
+                f"{scaffold.TEAM_BLOCK} block taken out"
+            )
+        else:
+            lines.append(f"{claude}: would be {len(composed.claude)} bytes")
     if composed.map_file is not None:
         size = len(composed.map_file)
         lines.append(f"{shown(prepared.map_file, root)}: would be {size} bytes")
@@ -3793,37 +4511,53 @@ def _proposed(prepared: _Prepared, composed: _Composed) -> list[str]:
 
 
 def _refused(prepared: _Prepared, composed: _Composed) -> list[str]:
-    """A refused write's lines: nothing is written or removed, and the `AGENTS.md` line, the
-    last, gives its would-be size first and then the bytes over 32,767, the bytes to cut."""
+    """A refused write's lines: nothing is written or removed. The parent `CLAUDE.md`'s, first,
+    says so, with why when the team block, over its limit, refused the write; the `AGENTS.md`
+    line, the last, gives its would-be size first and then, when that is what refused the
+    write, the bytes over 32,767, the bytes to cut."""
     root = prepared.workspace
     lines: list[str] = []
+    if composed.claude is not None:
+        claude = f"{shown(root / CLAUDE_FILE, root)}: not written"
+        over = composed.team_block_over
+        lines.append(claude if over is None else f"{claude}: {over}")
     if composed.map_file is not None:
         lines.append(
             f"{shown(prepared.map_file, root)}: not written: it would be "
             f"{len(composed.map_file)} bytes"
         )
     size = len(composed.agents)
-    over = size - (SIZE_LIMIT - 1)
-    lines.append(
-        f"{shown(prepared.agents, root)}: not written: it would be {size} bytes, at or "
-        f"over the {SIZE_LIMIT}-byte limit; {over} {'byte' if over == 1 else 'bytes'} over"
-    )
+    said = f"{shown(prepared.agents, root)}: not written: it would be {size} bytes"
+    if size >= SIZE_LIMIT:
+        bytes_over = size - (SIZE_LIMIT - 1)
+        said += (
+            f", at or over the {SIZE_LIMIT}-byte limit; {bytes_over} "
+            f"{'byte' if bytes_over == 1 else 'bytes'} over"
+        )
+    lines.append(said)
     return lines
 
 
 def _written(
     prepared: _Prepared, composed: _Composed
 ) -> tuple[list[str], CouldNotMeasure | None]:
-    """Write the map file, after making its folder when it is missing, then `AGENTS.md`; on the
-    way back, `AGENTS.md`, then remove the map file, and then its folder when nothing else is in
-    it. Either way a run stopped between the two files leaves a pair the next run finishes; a way
-    back stopped at the folder has done both files, and its lines say so before the reason. The
-    lines of what was done, the move when there was one, then the line naming an older kit's
-    line 3 of `AGENTS.md` when that line is still there, `AGENTS.md`'s last; and what stopped
-    it, if anything did."""
+    """Write the parent `CLAUDE.md` with the team block, in a run that writes the map file, then
+    the map file, after making its folder when it is missing, then `AGENTS.md`. In the old
+    layout, `AGENTS.md`; on the way back then remove the map file; then take the team block an
+    earlier write left out of `CLAUDE.md`, and on the way back remove the map file's folder when
+    nothing else is in it. Either way a run stopped between the two files leaves a pair the next
+    run finishes, and a block left in `CLAUDE.md` is taken out by the next run in the old
+    layout; a way back stopped at the folder has done both files, and its lines say so before
+    the reason. The lines of what was done (`CLAUDE.md`'s first), the move when there was one,
+    then the line naming an older kit's line 3 of `AGENTS.md` when that line is still there,
+    `AGENTS.md`'s last; and what stopped it, if anything did."""
     root = prepared.workspace
+    claude = root / CLAUDE_FILE
     done: list[str] = []
     try:
+        if composed.claude is not None and not composed.team_block_removed:
+            size = workspace.write_file(root, claude, composed.claude)
+            done.append(f"{shown(claude, root)}: {size} bytes after writing")
         if composed.map_file is not None:
             folder = prepared.map_file.parent
             if workspace.make_folder(root, folder):
@@ -3842,6 +4576,18 @@ def _written(
             return [*done, agents], problem
     moved = _moving(prepared, composed, finished=True)
     older = _older_header(prepared, composed, finished=True)
+    if composed.claude is not None and composed.team_block_removed:
+        # After the table's own files, so a `CLAUDE.md` that cannot be written leaves the way
+        # back done and only the block for the next run in the old layout to take out.
+        try:
+            size = workspace.write_file(root, claude, composed.claude)
+        except CouldNotMeasure as problem:
+            return [*done, *moved, agents], problem
+        done.insert(
+            0,
+            f"{shown(claude, root)}: its {scaffold.TEAM_BLOCK} block taken out; {size} "
+            "bytes after writing",
+        )
     if composed.map_file is None and prepared.found.map_file is not None:
         # Both files are done: a folder the system will not remove is said after them.
         folder = prepared.map_file.parent
@@ -3855,11 +4601,15 @@ def _written(
     return [*done, *moved, *older, *emptied, agents], None
 
 
-def _stopped(line: str, done: Sequence[str] = ()) -> Report:
-    """A run that cannot go on: `line` says why, after the lines of whatever it had already
-    written; nothing written, or a write the next run finishes."""
+def _stopped(
+    line: str, done: Sequence[str] = (), release: Sequence[str] = ()
+) -> Report:
+    """A run that cannot go on: the release lines first, when the run knew its team project,
+    report-only as in every run; then the lines of whatever it had already written, and `line`
+    saying why; nothing written, or a write the next run finishes."""
     last = STOPPED_PARTWAY if done else STOPPED
-    return Report((*(_printable(item) for item in done), _printable(line), last), 2)
+    printed = (_printable(item) for item in (*release, *done, line))
+    return Report((*printed, last), 2)
 
 
 def _values_read(indexes: Sequence[RepositoryIndex], root: Path) -> list[str]:

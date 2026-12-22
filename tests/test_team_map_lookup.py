@@ -1666,8 +1666,11 @@ def ledger_row(ws: Path) -> None:
     (b)), the row last in the table."""
     plant_repository(ws, "ledger", {"AGENTS.md": "# ledger\n"})
     last = table_lines(map_of(ws))[-1]
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
     replace_line(
-        map_of(ws), last, [last, "| ledger | - | Go | ledger/AGENTS.md | - | - | - |"]
+        map_of(ws),
+        last,
+        [last, "| ledger | - | Go | ledger/AGENTS.md | - | - | - | - |"],
     )
 
 
@@ -2017,7 +2020,8 @@ def test_a_service_name_outside_ascii_is_masked_in_its_verdict_as_in_its_row(
     ws = w2(tmp_path, capsys)
     name = f"ord{chr(0xEB)}rs"
     last = table_lines(map_of(ws))[-1]
-    replace_line(map_of(ws), last, [last, f"| {name} | - | Go | - | - | - | - |"])
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
+    replace_line(map_of(ws), last, [last, f"| {name} | - | Go | - | - | - | - | - |"])
     table = [line.replace(name, "ord?rs") for line in table_lines(map_of(ws))]
     run = lookup(capsys, ws)
     assert (run.code, run.err) == (0, ""), run
@@ -2163,8 +2167,9 @@ def test_a_row_names_a_folder_only_through_the_scan(
     write(outside / "openapi.yaml", _openapi("outside-api", "v1"))
     git_init(outside)
     last = table_lines(map_of(ws))[-1]
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
     added = [
-        f"| {name} | - | Go | - | - | - | - |" for name in ("../outside", "Orders")
+        f"| {name} | - | Go | - | - | - | - | - |" for name in ("../outside", "Orders")
     ]
     replace_line(map_of(ws), last, [last, *added])
     seen = opens_recorded(monkeypatch)
@@ -2193,7 +2198,8 @@ def test_a_row_named_for_the_specs_repository_prints_unknown_its_folder_named(
     assert si(capsys, ws, "--tracked-location", str(specs), "--write").code == 0
     path = map_of(specs)
     last = table_lines(path)[-1]
-    replace_line(path, last, [last, "| specs | - | Go | - | - | - | - |"])
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
+    replace_line(path, last, [last, "| specs | - | Go | - | - | - | - | - |"])
     run = lookup(capsys, ws, "--service", "specs")
     expected = {"specs": unknown("specs", provenance.Reason.NO_FOLDER)}
     assert_tail(run, ws, expected, service="specs", read=path)

@@ -6397,7 +6397,8 @@ def test_a_service_with_nothing_to_compare_keeps_the_scan_at_exit_2(
     same run with `--baseline`."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     ledger_repository(ws, {"notes.txt": "notes\n"})
-    insert_lines(ws / MAP_FILE, TEAM_MAP_END, [LEDGER_ROW])
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
+    insert_lines(ws / MAP_FILE, TEAM_MAP_END, [LEDGER_ROW + " - |"])
     assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
     capsys.readouterr()
     reason = "no source file of ledger to compare: neither the block nor the folder lists one"
@@ -6547,7 +6548,8 @@ def test_one_service_whose_freshness_cannot_be_measured_stops_a_write(
     naming ledger alone."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     ledger_repository(ws, {"notes.txt": "notes\n"})
-    insert_lines(ws / MAP_FILE, TEAM_MAP_END, [LEDGER_ROW])
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
+    insert_lines(ws / MAP_FILE, TEAM_MAP_END, [LEDGER_ROW + " - |"])
     assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
     capsys.readouterr()
     reason = "no source file of ledger to compare: neither the block nor the folder lists one"

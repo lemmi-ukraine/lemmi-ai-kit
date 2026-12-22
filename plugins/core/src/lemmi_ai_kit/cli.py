@@ -5,7 +5,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 `kit-setup` skill shells out to (and a dev tool for this repo):
 
 - `scaffold` — place the project-owned files (AGENTS.md, CLAUDE.md, .ai/) into a
-  project, with the CLAUDE.md skill index rendered from the shipped catalog.
+  project, with the CLAUDE.md skill index rendered from the shipped catalog; with
+  `--team-pack`, a team setup's, the team kit file `.ai/team-kit.toml` too.
 - `list` — print the skill catalog (name, profile, invocation, summary).
 - `lint` — validate the project's `.ai/` pipeline data files; its `learnings` target reads
   the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`,
@@ -76,9 +77,11 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `team-project` — a team member's checks of a team project: `status` compares the installed
   kit's release with the team's, lists each service of the team map with its state and prints
   `git clone -- <url> <folder>` for each missing one whose values pass the checks; `preflight`
-  lists the files a first commit would hold and refuses what must not be pushed. Read-only: it
-  contacts no remote and runs git only in the team project. Exit 0 ready, 1 something left or
-  refused, 2 could not measure. See `team_project.py`.
+  lists the files a first commit would hold and refuses what must not be pushed;
+  `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
+  team block in the specs layout. Read-only but for that write: it contacts no remote and runs
+  git only in the team project. Exit 0 ready, 1 something left or refused, 2 could not measure.
+  See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -206,6 +209,17 @@ def _build_parser() -> argparse.ArgumentParser:
             "file the run overwrites (with --dry-run, would overwrite), before and after, in "
             "UTF-8. It prints the files' own text, never cut; line endings, a byte-order mark "
             "and the last newline are not compared"
+        ),
+    )
+    scaffold_p.add_argument(
+        "--team-pack",
+        action="append",
+        default=[],
+        choices=PACKS,
+        metavar="PACK",
+        help=(
+            "team setup in workspace mode: also seed .ai/team-kit.toml with the release part "
+            "of the installed kit's version and each pack named (repeatable)"
         ),
     )
     scaffold_p.add_argument(
@@ -692,7 +706,10 @@ def _build_parser() -> argparse.ArgumentParser:
 
     team_project_p = sub.add_parser(
         "team-project",
-        help="a team member's read-only checks of a team project: release, services, first commit",
+        help=(
+            "a team member's checks of a team project: release, services, first commit, and "
+            "the parent CLAUDE.md of the specs layout"
+        ),
         description=(
             "status compares the installed kit's release with the team's .ai/team-kit.toml, "
             "then lists each service of the team map as present, present with another remote, "
@@ -700,21 +717,32 @@ def _build_parser() -> argparse.ArgumentParser:
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
             "preflight lists the files a first commit of the team project would hold and "
             "refuses a file under a service folder or a local-only folder, a URL with user "
-            "information or a password, an absolute home path, and more than one branch. It "
-            "writes nothing, contacts no remote and runs git only in the team project. Exit 0 "
-            "ready, 1 something left or refused, 2 could not measure. Every path is absolute."
+            "information or a password, an absolute home path, and more than one branch. "
+            "parent-claude shows the workspace folder's CLAUDE.md with the current team block "
+            "in the specs layout, and with --write writes it; it refuses in any other layout. "
+            "Nothing else writes, nothing contacts a remote, and git runs only in the team "
+            "project. Exit 0 ready, 1 something left or refused, 2 could not measure. Every "
+            "path is absolute."
         ),
     )
     team_project_p.add_argument(
         "action",
         choices=team_project.ACTIONS,
-        help="status: the release, the services and the clone plan; preflight: the first commit",
+        help=(
+            "status: the release, the services and the clone plan; preflight: the first "
+            "commit; parent-claude: the workspace folder's CLAUDE.md in the specs layout"
+        ),
     )
     team_project_p.add_argument(
         "--project",
         required=True,
         metavar="DIR",
         help="the team project, absolute: the repository that holds the team map",
+    )
+    team_project_p.add_argument(
+        "--write",
+        action="store_true",
+        help="parent-claude only: write the CLAUDE.md it shows",
     )
 
     cite_check_p = sub.add_parser(
@@ -2327,13 +2355,18 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
         )
     dry_run: bool = args.dry_run
     manifest = load_manifest()
-    report = scaffold.scaffold(
-        target,
-        manifest,
-        force=args.force,
-        reseed=args.reseed,
-        dry_run=dry_run,
-    )
+    try:
+        report = scaffold.scaffold(
+            target,
+            manifest,
+            force=args.force,
+            reseed=args.reseed,
+            dry_run=dry_run,
+            team_packs=cast("list[str]", args.team_pack),
+        )
+    except ValueError as exc:  # a team setup whose kit cannot read its own release
+        print(f"error: could not measure: {exc}; nothing written")
+        return 2
 
     prefix = "[dry-run] " if dry_run else ""
     print(f"{prefix}lemmi-ai-kit {__version__} scaffold -> {target}")
@@ -2976,8 +3009,14 @@ def _cmd_team_map(args: argparse.Namespace) -> int:
 
 
 def _cmd_team_project(args: argparse.Namespace) -> int:
-    """Print team-project's report; neither action writes."""
-    outcome = team_project.run(cast(str, args.action), Path(cast(str, args.project)))
+    """Print team-project's report; only `parent-claude --write` writes, with service-index's
+    composition of the team block, which team_project cannot import."""
+    outcome = team_project.run(
+        cast(str, args.action),
+        Path(cast(str, args.project)),
+        service_index.parent_claude,
+        write=cast(bool, args.write),
+    )
     for line in outcome.lines:
         print(_printable(line))
     return outcome.exit_code

@@ -22,13 +22,16 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import pytest
 
-from lemmi_ai_kit import scaffold, spec_tables, team_project
+import lemmi_ai_kit
+from lemmi_ai_kit import scaffold, spec_tables, team_project, workspace
 from lemmi_ai_kit.cli import main
 
 TEAM_URL = "https://example.test/team/"
@@ -1322,3 +1325,306 @@ def test_preflight_judges_only_what_the_push_would_send(
     after = cli(capsys, "preflight", project)
     assert refused(after) == ["refused: new.md: holds an absolute home path"], after.out
     assert after.code == 1, after.out
+
+
+# --- the team kit file a team setup seeds, and the team block (team-project-collaboration T5) ---
+
+SPECS_LOCATION = "Spec location: the specs repository `specs`, `specs/.specs/`"
+TEAM_BLOCK = "team-block"
+# TC-01's two remotes, one of each form; the clone plan's URLs are compared with these, never
+# with what the map holds.
+ORDERS_REMOTE = "https://example.test/team/orders.git"
+BILLING_REMOTE = "git@example.test:team/billing.git"
+
+
+def team_block_body(folder: Path) -> list[str]:
+    """The lines between the markers of the one team block in `folder`'s `CLAUDE.md`."""
+    (block,) = workspace.marked_blocks(folder, folder / "CLAUDE.md", TEAM_BLOCK)
+    return [line.text for line in block.body]
+
+
+def run_cli(capsys: pytest.CaptureFixture[str], *words: str) -> Run:
+    code = main(list(words))
+    captured = capsys.readouterr()
+    return Run(code, captured.out, captured.err)
+
+
+def specs_team(root: Path, services: Sequence[str] = SERVICES) -> tuple[Path, Path]:
+    """The specs layout as a member's clone leaves it: a workspace folder holding the specs
+    repository `specs`, with its map and team kit file committed, and no `CLAUDE.md`."""
+    workspace_folder = root / "ws"
+    specs = repository(workspace_folder / "specs")
+    write(
+        specs / ".ai" / "team-map.md",
+        map_text([(name, url(name)) for name in services], SPECS_LOCATION),
+    )
+    write(specs / ".ai" / "team-kit.toml", kit_text(own_release()))
+    git(specs, "add", "-A")
+    git(specs, "commit", "-q", "-m", "team files")
+    return workspace_folder, specs
+
+
+def test_the_scaffold_step_of_a_team_setup_seeds_the_release_part_and_the_packs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-84: the scaffold step with the team's packs writes
+    `.ai/team-kit.toml` holding the release part of `__version__`, the part before any `+`,
+    taken here from the version itself. Control: a scaffold that names no pack writes none."""
+    project = tmp_path / "team"
+    project.mkdir()
+    run = run_cli(
+        capsys,
+        "scaffold",
+        "--team-pack",
+        "core",
+        "--team-pack",
+        "research",
+        str(project),
+    )
+    assert run.code == 0, run.out
+    data = tomllib.loads(
+        (project / ".ai" / "team-kit.toml").read_text(encoding="utf-8")
+    )
+    expected = lemmi_ai_kit.__version__.partition("+")[0]
+    assert data == {"release": expected, "packs": ["core", "research"]}, data
+    assert "+" not in cast(str, data["release"])
+    assert team_project.read_team_kit(project).release == expected
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert run_cli(capsys, "scaffold", str(plain)).code == 0
+    assert (plain / ".ai").is_dir()
+    assert not (plain / ".ai" / "team-kit.toml").exists()
+
+
+def test_status_reads_the_map_the_writer_wrote_in_a_fresh_clone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-169: TC-01's team folder after its `git init`, the scaffold
+    step that seeds the team kit file and `service-index --write`, committed and cloned with
+    `--no-local` where no service folder stands beside it. The writer and the reader agree:
+    both services are missing, and the clone plan carries the remotes the test set."""
+    lead = tmp_path / "lead" / "team"
+    lead.mkdir(parents=True)
+    for name, origin in (("orders", ORDERS_REMOTE), ("billing", BILLING_REMOTE)):
+        repository(lead / name, origin=origin, commit=True)
+    git(lead, "init", "-q", "-b", "main")
+    write(lead / ".gitignore", WORKSPACE_IGNORE)
+    assert run_cli(capsys, "scaffold", "--team-pack", "core", str(lead)).code == 0
+    written = run_cli(
+        capsys,
+        "service-index",
+        "--workspace",
+        str(lead),
+        "--tracked-location",
+        str(lead),
+        "--write",
+    )
+    assert written.code == 0, written.out
+    git(lead, "add", "-A")
+    git(lead, "commit", "-q", "-m", "team project")
+    member = tmp_path / "member" / "team"
+    member.parent.mkdir()
+    git(tmp_path, "clone", "-q", "--no-local", str(lead), str(member))
+    block = workspace.find_team_map(member)
+    _, rows = spec_tables.read_team_map_table(block.path, block.body, block.begin_line)
+    assert [row.service for row in rows] == ["billing", "orders"]
+    assert (member / ".ai" / "team-kit.toml").is_file()
+    run = cli(capsys, "status", member)
+    assert release_line(run).startswith("release: match"), run.out
+    assert "orders: missing" in run.lines, run.out
+    assert "billing: missing" in run.lines, run.out
+    assert sorted(clone_commands(run)) == sorted(
+        [
+            ["git", "clone", "--", ORDERS_REMOTE, "orders"],
+            ["git", "clone", "--", BILLING_REMOTE, "billing"],
+        ]
+    ), run.out
+    assert run.code == 1, run.out
+
+
+def test_a_commit_pinned_release_is_accepted_and_reaches_the_team_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-162: a 40-hex `release` passes the value check, so
+    `status` gives no `release not a version`, and a write puts it in the team block."""
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    project = ready_team(tmp_path, release=commit)
+    run = cli(capsys, "status", project)
+    assert "release not a version" not in run.out, run.out
+    written = run_cli(capsys, "service-index", "--workspace", str(project), "--write")
+    assert written.code == 0, written.out
+    assert f"Team kit: {commit}, packs core" in team_block_body(project)
+
+
+def test_a_release_that_is_no_version_reaches_no_printed_command_and_no_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-87: `release = "1.4.0; curl x"` reads `unknown: release
+    not a version` in `status` and in a `service-index` dry run, never `match`, and `curl`
+    reaches neither output nor, after a write, the team block."""
+    project = ready_team(tmp_path, release="1.4.0; curl x")
+    status = cli(capsys, "status", project)
+    dry = run_cli(capsys, "service-index", "--workspace", str(project))
+    for run in (status, dry):
+        assert "release: unknown: release not a version" in run.lines, run.out
+        assert "release: match" not in run.out
+        assert "curl" not in run.out, run.out
+    assert (
+        run_cli(capsys, "service-index", "--workspace", str(project), "--write").code
+        == 0
+    )
+    body = team_block_body(project)
+    assert body, "the write put no team block"
+    assert not any("curl" in line for line in body), body
+
+
+def test_parent_claude_writes_the_block_in_the_specs_layout_and_refuses_elsewhere(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-127: in the specs layout the dry run shows the change and
+    writes nothing, and `--write` writes the workspace folder's `CLAUDE.md` with the team block.
+    A parent-layout team project, and a monorepo, whose map's Spec location line names the
+    workspace folder too, are refused with exit 2 and nothing written."""
+    workspace_folder, specs = specs_team(tmp_path / "specs-layout")
+    shown = run_cli(capsys, "team-project", "parent-claude", "--project", str(specs))
+    assert shown.code == 0, shown.out
+    assert any(
+        line.startswith("+<!-- lemmi-ai-kit:begin team-block") for line in shown.lines
+    )
+    assert not (workspace_folder / "CLAUDE.md").exists()
+    run = run_cli(
+        capsys, "team-project", "parent-claude", "--project", str(specs), "--write"
+    )
+    assert run.code == 0, run.out
+    body = team_block_body(workspace_folder)
+    assert body[0] == "## Team map", body
+    assert SPECS_LOCATION in body and "Services: orders, billing" in body, body
+    parent = ready_team(tmp_path / "parent-layout")
+    monorepo = repository(tmp_path / "monorepo" / "shop")
+    write(monorepo / ".ai" / "team-map.md", map_text([("apps/web", "-")]))
+    for project in (parent, monorepo):
+        before = snapshot(project)
+        refused_run = run_cli(
+            capsys,
+            "team-project",
+            "parent-claude",
+            "--project",
+            str(project),
+            "--write",
+        )
+        assert refused_run.code == 2, refused_run.out
+        assert "is not in the specs layout" in refused_run.out, refused_run.out
+        assert snapshot(project) == before
+
+
+def test_status_names_a_team_block_that_is_not_current_until_parent_claude_writes_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-128: the workspace folder's `CLAUDE.md` holds the block
+    of an older map, one service fewer. `status` says it is not current and counts it as left;
+    after `parent-claude --write` it holds the current block and `status` says so."""
+    workspace_folder, specs = specs_team(tmp_path, services=("orders",))
+    for name in SERVICES:
+        repository(workspace_folder / name, origin=url(name))
+    assert (
+        run_cli(
+            capsys, "team-project", "parent-claude", "--project", str(specs), "--write"
+        ).code
+        == 0
+    )
+    write(
+        specs / ".ai" / "team-map.md",
+        map_text([(name, url(name)) for name in SERVICES], SPECS_LOCATION),
+    )
+    git(specs, "commit", "-q", "-am", "billing joins")
+    older = cli(capsys, "status", specs)
+    assert any(
+        line.startswith("team block: not current in ") for line in older.lines
+    ), older.out
+    assert older.lines[-1] == "status: 1 left", older.out
+    assert older.code == 1, older.out
+    run = run_cli(
+        capsys, "team-project", "parent-claude", "--project", str(specs), "--write"
+    )
+    assert run.code == 0, run.out
+    assert "Services: orders, billing" in team_block_body(workspace_folder)
+    current = cli(capsys, "status", specs)
+    assert f"team block: current in {workspace_folder / 'CLAUDE.md'}" in current.lines
+    assert current.code == 0, current.out
+
+
+# The two forms of a `CLAUDE.md` linked to its `AGENTS.md` that the scaffold keeps.
+LINK_KINDS = ("symlink", "hard link")
+
+
+def linked_claude(workspace_folder: Path, kind: str) -> Path:
+    """The workspace folder's `CLAUDE.md` made a link of `kind` to its `AGENTS.md`, a form the
+    scaffold keeps: a symlink, or a hard link, the one file under two names; returns
+    `AGENTS.md`. Skipped, and counted, where the system makes no such link."""
+    agents = workspace_folder / "AGENTS.md"
+    write(agents, "# AGENTS.md\n\nThe workspace's own line.\n")
+    claude = workspace_folder / "CLAUDE.md"
+    try:
+        if kind == "symlink":
+            claude.symlink_to("AGENTS.md")
+        else:
+            os.link(agents, claude)
+    except OSError as error:
+        pytest.skip(f"no file {kind} here ({type(error).__name__}): counted")
+    assert os.path.samefile(claude, agents)  # positive precondition: one file
+    return agents
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_parent_claude_never_writes_through_a_claude_md_that_is_a_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """team-project-collaboration#TC-127, its runs on a link: in the specs layout the workspace
+    folder's `CLAUDE.md` is a link to its `AGENTS.md`, a symlink and then a hard link.
+    `parent-claude --write` refuses with exit 2, and so does the run that only shows;
+    `AGENTS.md` is byte for byte as it was and the link is still a link."""
+    workspace_folder, specs = specs_team(tmp_path)
+    agents = linked_claude(workspace_folder, kind)
+    before = agents.read_bytes()
+    for flags in ((), ("--write",)):
+        run = run_cli(
+            capsys, "team-project", "parent-claude", "--project", str(specs), *flags
+        )
+        assert run.code == 2, (flags, run.out)
+        assert run.lines[-1] == "parent-claude: refused; nothing written", run.out
+        assert agents.read_bytes() == before, flags
+        assert os.path.samefile(workspace_folder / "CLAUDE.md", agents), flags
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_status_names_a_claude_md_that_is_a_link_as_left_with_its_fix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """team-project-collaboration#TC-198: in the specs layout, with every service present and
+    the release a match, the workspace folder's `CLAUDE.md` is a link to its `AGENTS.md`, a
+    symlink and then a hard link. `status` says `team block: not current`, with the reason (a
+    link) and the fix, and counts it as the one thing left: exit 1, never 2."""
+    workspace_folder, specs = specs_team(tmp_path)
+    for name in SERVICES:
+        repository(workspace_folder / name, origin=url(name))
+    linked_claude(workspace_folder, kind)
+    run = cli(capsys, "status", specs)
+    said = [line for line in run.lines if line.startswith("team block: ")]
+    assert len(said) == 1, run.out
+    assert said[0].startswith("team block: not current"), said
+    assert "link" in said[0] and "a file of its own" in said[0], said
+    assert run.lines[-1] == "status: 1 left", run.out
+    assert run.code == 1, run.out
+
+
+def test_write_is_refused_for_an_action_that_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-127's flag: `--write` belongs to `parent-claude` alone, so
+    `status --write` stops with exit 2 rather than reading as a write."""
+    project = ready_team(tmp_path)
+    run = run_cli(
+        capsys, "team-project", "status", "--project", str(project), "--write"
+    )
+    assert run.code == 2, run.out
+    assert "--write applies to parent-claude only" in run.out

@@ -2,7 +2,7 @@
 a team map hands to a printed command passes.
 
 A team project is the repository that holds a team's map file (`.ai/team-map.md`) and its team
-kit file (`.ai/team-kit.toml`). Neither action writes a file:
+kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
 
 - `status` compares the installed kit's release with the team's (`release_check`), then lists
   each service of the team map with one state: `present`, `present, other remote` (or `present,
@@ -11,9 +11,17 @@ kit file (`.ai/team-kit.toml`). Neither action writes a file:
   `check_clone_value` passed both values. It contacts no remote and runs no git: a service's
   remote is read from its `.git/config` in process, and a folder in a `present, ...` state is
   never touched. The services sit in the team project itself when the map's Spec location line
-  names the workspace folder, and beside it when the line names a specs repository. Exit 0 when
-  nothing is left, 1 when anything is (a release other than a match counts), 2 when it cannot
-  measure (a team kit file or a service it cannot read included).
+  names the workspace folder, and beside it when the line names a specs repository. In that
+  specs layout it also says whether the workspace folder's `CLAUDE.md` holds the current team
+  block, which no commit carries there; a `CLAUDE.md` that is a link never does, and is named
+  with its fix. Exit 0 when nothing is left, 1 when anything is (a release other than a match
+  and a team block that is not current count), 2 when it cannot measure (a team kit file, a
+  service or a team block it cannot read included).
+- `parent-claude` shows, and with `--write` writes, the workspace folder's `CLAUDE.md` with the
+  current team block, composed from the specs repository's committed files. It refuses with
+  exit 2 where the team project is no specs repository, since there the parent `CLAUDE.md` is
+  the team project's own, committed with the team block that service-index writes, and where
+  that `CLAUDE.md` is a link, which it never writes through.
 - `preflight` lists the files a first commit of the team project would hold, the staged ones and
   every file git does not ignore, and checks every copy that could be sent: both copies of each
   index entry (the index copy and the working copy `git add` would stage), the working copy of an
@@ -45,14 +53,15 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path, PurePosixPath
-from typing import cast
+from typing import Protocol, cast
 
 from lemmi_ai_kit import UNKNOWN_VERSION, __version__, checks, spec_tables, workspace
 from lemmi_ai_kit.manifest import PACK_PLUGIN_NAMES, PACKS
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
 
-ACTIONS = ("status", "preflight")
+ACTIONS = ("status", "preflight", "parent-claude")
+PARENT_CLAUDE = "parent-claude"
 
 TEAM_KIT_FILE = ".ai/team-kit.toml"
 CLONE_URL_COLUMN = "Clone URL"
@@ -200,6 +209,40 @@ class Service:
     state: ServiceState
     detail: str = ""
     command: str = ""
+
+
+@dataclass(frozen=True)
+class ParentClaude:
+    """The workspace folder's `CLAUDE.md` as the current team block leaves it: where it is,
+    whether it already holds that block byte for byte, its bytes with the block in place, and
+    the diff from what it holds now. `link` marks a file that is a link, which the block is
+    never written through: it is not current, and holds no bytes and no diff."""
+
+    path: Path
+    current: bool
+    after: bytes
+    diff: tuple[str, ...]
+    link: bool = False
+
+
+# Why a `CLAUDE.md` that is a link (a symlink, a junction, or a hard link: a file with a second
+# name) takes no team block, and the way out.
+LINKED_CLAUDE = (
+    "it is a link (a symlink, a junction or a hard link), and the team block is written into "
+    "no link: a write would land in the file it links to; replace it with a file of its own"
+)
+
+
+class ComposeParentClaude(Protocol):
+    """Composes the team block of the team project `tracked`, whose services sit in
+    `workspace_folder` and are named `services`, and places it in that folder's `CLAUDE.md`
+    (service-index's composition, handed in by the caller, since service-index imports this
+    module). Raises `CouldNotMeasure` when the block cannot be composed or is over its size
+    limit; a `CLAUDE.md` that is a link comes back marked `link`."""
+
+    def __call__(
+        self, workspace_folder: Path, tracked: Path, services: Sequence[str]
+    ) -> ParentClaude: ...
 
 
 class _GitFailed(Exception):
@@ -695,8 +738,52 @@ def _service_line(service: Service) -> str:
     return line
 
 
+class TeamBlock(Enum):
+    CURRENT = "current"
+    NOT_CURRENT = "not current"
+    NOT_MEASURED = "could not measure"
+
+
+@dataclass(frozen=True)
+class TeamBlockCheck:
+    """`status`'s line on the workspace folder's `CLAUDE.md` in the specs layout."""
+
+    state: TeamBlock
+    line: str
+
+
+def _team_block_check(
+    folder: Path, tracked: Path, services: Sequence[str], compose: ComposeParentClaude
+) -> TeamBlockCheck:
+    try:
+        parent = compose(folder, tracked, services)
+    except CouldNotMeasure as problem:
+        return TeamBlockCheck(
+            TeamBlock.NOT_MEASURED,
+            f"team block: could not measure: {_where(problem, folder)}",
+        )
+    if parent.link:
+        # Left for the member, as any block that is not current is: the run measured it.
+        return TeamBlockCheck(
+            TeamBlock.NOT_CURRENT,
+            f"team block: not current in {parent.path}: {LINKED_CLAUDE}, then "
+            f"{PARENT_CLAUDE} --write writes it",
+        )
+    if parent.current:
+        return TeamBlockCheck(
+            TeamBlock.CURRENT, f"team block: current in {parent.path}"
+        )
+    return TeamBlockCheck(
+        TeamBlock.NOT_CURRENT,
+        f"team block: not current in {parent.path}; {PARENT_CLAUDE} --write writes it",
+    )
+
+
 def _status_lines(
-    release: ReleaseCheck, folder: Path, services: Sequence[Service]
+    release: ReleaseCheck,
+    folder: Path,
+    services: Sequence[Service],
+    team_block: TeamBlockCheck | None,
 ) -> Outcome:
     lines = [*release.lines, f"services in {folder}:"]
     lines += [_service_line(service) for service in services]
@@ -704,10 +791,15 @@ def _status_lines(
     if commands:
         lines.append(f"clone plan, to run in {folder}:")
         lines += commands
+    if team_block is not None:
+        lines.append(team_block.line)
     left = sum(service.state is not ServiceState.PRESENT for service in services)
     left += release.state is not Release.MATCH
-    if release.state is Release.NOT_MEASURED or any(
-        service.state is ServiceState.NOT_MEASURED for service in services
+    left += team_block is not None and team_block.state is not TeamBlock.CURRENT
+    if (
+        release.state is Release.NOT_MEASURED
+        or any(service.state is ServiceState.NOT_MEASURED for service in services)
+        or (team_block is not None and team_block.state is TeamBlock.NOT_MEASURED)
     ):
         return Outcome((*lines, "status: could not measure"), 2)
     if left:
@@ -715,22 +807,102 @@ def _status_lines(
     return Outcome((*lines, "status: ready"), 0)
 
 
-def status(project: Path) -> Outcome:
-    """`team-project status` on the absolute folder `project`: see the module docstring."""
+def _services_of(rows: Sequence[spec_tables.TeamMapRow]) -> list[str]:
+    return list(dict.fromkeys(row.service for row in rows))
+
+
+def status(project: Path, compose: ComposeParentClaude) -> Outcome:
+    """`team-project status` on the absolute folder `project`: see the module docstring.
+    `compose` gives the current team block, read in the specs layout only."""
     try:
         block = workspace.find_team_map(project)
         _, rows = spec_tables.read_team_map_table(
             block.path, block.body, block.begin_line
         )
         folder = services_folder(block)
-        release = release_check(block.tracked_location)
+        tracked = block.tracked_location
+        release = release_check(tracked)
         services = _judged(folder, rows)
     except CouldNotMeasure as problem:
         release = release_check(project)
         return Outcome(
             (*release.lines, problem.render(project), "status: could not measure"), 2
         )
-    return _status_lines(release, folder, services)
+    team_block = None
+    if not workspace.same_path(folder, tracked):
+        team_block = _team_block_check(folder, tracked, _services_of(rows), compose)
+    return _status_lines(release, folder, services, team_block)
+
+
+def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> Outcome:
+    """`team-project parent-claude [--write]` on the absolute folder `project`: the workspace
+    folder's `CLAUDE.md` with the current team block, shown as a diff, and written only with
+    `write`. Refused with exit 2 outside the specs layout and where that `CLAUDE.md` is a link,
+    and nothing written."""
+    try:
+        block = workspace.find_team_map(project)
+        _, rows = spec_tables.read_team_map_table(
+            block.path, block.body, block.begin_line
+        )
+        folder = services_folder(block)
+        tracked = block.tracked_location
+        if workspace.same_path(folder, tracked):
+            return Outcome(
+                (
+                    f"refused: the team project {tracked} is not in the specs layout: its "
+                    "CLAUDE.md is its own and committed with it, and service-index --write "
+                    "keeps the team block there",
+                    f"{PARENT_CLAUDE}: refused; nothing written",
+                ),
+                2,
+            )
+        parent = compose(folder, tracked, _services_of(rows))
+    except CouldNotMeasure as problem:
+        return Outcome(
+            (
+                problem.render(project),
+                f"{PARENT_CLAUDE}: could not measure; nothing written",
+            ),
+            2,
+        )
+    if parent.link:
+        return Outcome(
+            (
+                f"refused: {parent.path}: {LINKED_CLAUDE}",
+                f"{PARENT_CLAUDE}: refused; nothing written",
+            ),
+            2,
+        )
+    if parent.current:
+        return Outcome(
+            (
+                f"{parent.path}: holds the current team block",
+                f"{PARENT_CLAUDE}: current",
+            ),
+            0,
+        )
+    if not write:
+        return Outcome(
+            (
+                *parent.diff,
+                f"{parent.path}: would be {len(parent.after)} bytes",
+                f"{PARENT_CLAUDE}: not written; run it again with --write to write it",
+            ),
+            0,
+        )
+    try:
+        size = workspace.write_file(folder, parent.path, parent.after)
+    except CouldNotMeasure as problem:
+        return Outcome(
+            (
+                problem.render(folder),
+                f"{PARENT_CLAUDE}: could not measure; nothing written",
+            ),
+            2,
+        )
+    return Outcome(
+        (f"{parent.path}: {size} bytes after writing", f"{PARENT_CLAUDE}: written"), 0
+    )
 
 
 # --- preflight ------------------------------------------------------------------------------
@@ -1114,8 +1286,18 @@ def preflight(project: Path) -> Outcome:
     return Outcome((*lines, "preflight: ready"), 0)
 
 
-def run(action: str, project: Path) -> Outcome:
-    """The action named by `action` on the team project `project`, which must be absolute."""
+def run(
+    action: str, project: Path, compose: ComposeParentClaude, write: bool = False
+) -> Outcome:
+    """The action named by `action` on the team project `project`, which must be absolute;
+    `write` applies to `parent-claude` alone."""
+    if write and action != PARENT_CLAUDE:
+        return Outcome(
+            (
+                f"could not measure: --write applies to {PARENT_CLAUDE} only; nothing written",
+            ),
+            2,
+        )
     if not project.is_absolute():
         return Outcome(
             (
@@ -1135,4 +1317,6 @@ def run(action: str, project: Path) -> Outcome:
             )
     except CouldNotMeasure as problem:
         return Outcome((problem.render(folder),), 2)
-    return status(folder) if action == "status" else preflight(folder)
+    if action == PARENT_CLAUDE:
+        return parent_claude(folder, write, compose)
+    return status(folder, compose) if action == "status" else preflight(folder)
