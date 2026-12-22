@@ -37,6 +37,17 @@ blocks.
 
 ## 2026-12-16
 
+### INFRA-ADDED: `lint blocks` checks the kit's marked blocks in `AGENTS.md` and `CLAUDE.md`, and `kit-setup refresh` runs it first
+- **What:**
+  - A new `lint` target, `lint blocks`, never part of `lint all`, reads `AGENTS.md` and `CLAUDE.md` at the project root and reports, each with its file and line, a second block of one id, a begin marker with no end, an end with no begin, a second begin before the end, a block that begins inside another (a workspace block inside `commands` included), and marker text that is no whole marker alone on its line: behind a list number, two markers on one line, text after the marker, a marker cut by a line break, a capital letter or a space after the colon, a begin with no id. It reads the blocks through the reader workspace mode already uses, asked for every id the file names. A marker in a fenced code block or a code span is an example, not a marker. It lists each whole block with its first and last line, writes nothing, never quotes a file's text, and follows a link as the host does, reading one file under two names once.
+  - It is report-only: its last line is `BLOCKS OK` or `BLOCKS BROKEN` with exit 0, or `BLOCKS NOT CHECKED` with exit 2 when a file that is there cannot be read (not UTF-8, a code block that never closes, a folder, a link to nothing), with the counts. Neither file is a usage error, exit 2. `lint` with no target and `lint all` are unchanged.
+  - `kit-setup refresh` runs it before anything else and goes on only on `BLOCKS OK`; otherwise it writes nothing, shows the report, asks the user to fix the marker, runs it again after the fix, and never repairs a marker itself. The user may tell it to go on with a file the check read and found nothing wrong in, never with one it did not read. The FAQ and the adoption guide no longer say that no code reads the markers, and the working guide's `lint` row names the target.
+  - **Upgrading:** nothing to do; `kit-setup refresh` runs the check by itself.
+- **Why:** refresh replaces what stands between two markers, from prose, and nothing checked first that the markers were whole: an `AGENTS.md` with two `commands` blocks passed `lint` (`LINT PASSED (0 finding(s))`), and the one reader of blocks in code returned both without a word, and read two markers on one line as one block that held the user's next line. No broken file is known (none of 1,988 `AGENTS.md` and `CLAUDE.md` files read on one machine on 2026-12-16, 670 of them with a block); refresh is the one write path with no check before it.
+- **Files:** `plugins/core/src/lemmi_ai_kit/block_check.py` (new), `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_block_check.py` (new), `plugins/core/skills/kit-setup/SKILL.md`, `docs/faq.md`, `docs/adoption-guide.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** `kit-setup refresh`; `lint blocks`, a new target; `lint` and `lint all` are unchanged
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: CI's portability report also runs the suite on Linux with Python 3.15
 - **What:** the `portability` job gains a third cell, `ubuntu-latest` with Python `3.15`, shown as `Portability report
   (ubuntu-latest, Python 3.15)`. It changes only its Python from `checks`, and takes the job's `--python` on both uv commands,

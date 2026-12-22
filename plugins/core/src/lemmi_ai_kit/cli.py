@@ -24,6 +24,14 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   git's folder unless `--strict` and a finding make it 1, `names: NOT CHECKED` printed either
   way; with no list it says names were not checked and exits 0, or 2 under `--strict` when there
   is no finding (see `body_lint.py`).
+  Its `blocks` target, never part of `lint all`, checks that the kit's marked blocks in
+  `AGENTS.md` and `CLAUDE.md` are whole before kit-setup's refresh replaces one: each begin marker
+  with its end, each id once, no block inside another, each marker alone on its line. It writes
+  nothing and is report-only: its last line is `BLOCKS OK` or `BLOCKS BROKEN` with exit 0, or
+  `BLOCKS NOT CHECKED` with exit 2 for a file that is there and cannot be read. Neither file, a
+  FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`,
+  `--strict` or `--no-attribution` is an `error:` line with exit 2; it ignores a `--since` date
+  (one that is no date is that `error:` line) and `--resolve-anchors` (see `block_check.py`).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
@@ -101,6 +109,7 @@ from typing import cast
 from lemmi_ai_kit import (
     __version__,
     accepted_findings,
+    block_check,
     body_lint,
     brief_check,
     checks,
@@ -243,7 +252,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "Structural and format lint for the .ai/ data files. Structural checks "
             "(heading order, append damage) always run file-wide; --since gates only "
             "the per-entry format checks. The 'body' target, never part of 'all', reads "
-            "a pull request's text before it is posted. The 'instructions' target, part of 'all', "
+            "a pull request's text before it is posted. The 'blocks' target, never part of "
+            "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
+            "refresh. The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
             "measures the root's file against the byte budget."
         ),
@@ -252,11 +263,19 @@ def _build_parser() -> argparse.ArgumentParser:
         "target",
         nargs="?",
         default="all",
-        choices=("all", *checks.LINT_TARGETS, body_lint.TARGET),
+        choices=(
+            "all",
+            *checks.LINT_TARGETS,
+            body_lint.TARGET,
+            block_check.BLOCKS_TARGET,
+        ),
         help=(
             "which data file to lint, or 'instructions' to measure the instruction file "
             "Codex loads at the root against its byte budget, or 'body' to read a pull "
-            "request's text before it is posted (default: all; 'body' is never part of it)"
+            "request's text before it is posted, or 'blocks' to check that the kit's "
+            "marked blocks in AGENTS.md and CLAUDE.md are whole (report-only: exit 0 with "
+            "findings, 2 for a file it cannot read) (default: all; 'body' and 'blocks' are "
+            "never part of it)"
         ),
     )
     lint_p.add_argument(
@@ -1297,7 +1316,11 @@ def _cmd_lint(args: argparse.Namespace) -> int:
     check_digests: bool = args.check_digests
     print_digest: str | None = args.print_digest
 
-    if inventory_only and target in ("handoffs", checks.INSTRUCTIONS_TARGET):
+    if inventory_only and target in (
+        "handoffs",
+        checks.INSTRUCTIONS_TARGET,
+        block_check.BLOCKS_TARGET,
+    ):
         raise _UsageError(f"--list-entries needs a data file target, not '{target}'")
     # `body` reads one file it is handed and needs a git folder, so it is a parser choice and
     # this branch, and no member of `checks.LINT_TARGETS`: `lint all` runs every member of that.
@@ -1343,6 +1366,10 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         return _check_handoff_digests(root, named_file, args.resolve_anchors)
     if list_commands:
         return _list_handoff_commands(root, named_file, stand_ins)
+    # `blocks` is a parser choice and this branch, never a member of `checks.LINT_TARGETS`, so
+    # neither `lint` with no target nor `lint all` runs it, and it ends with a verdict of its own.
+    if target == block_check.BLOCKS_TARGET:
+        return _lint_blocks(root)
 
     targets = checks.LINT_TARGETS if target == "all" else (target,)
     total = 0
@@ -1365,6 +1392,45 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         total += run.failing
         not_checked += run.not_checked
     return _lint_exit(total, not_checked, inventory_only)
+
+
+def _lint_blocks(root: Path) -> int:
+    """`lint blocks`: the kit's marked blocks in AGENTS.md and CLAUDE.md, read by `block_check`.
+
+    It ends with a verdict of its own and not with `_lint_exit`'s, whose last line over a
+    report-only finding reads LINT PASSED (0 finding(s)), the opposite of what kit-setup's
+    refresh must see. A finding exits 0 under BLOCKS BROKEN; a file that is there and was not
+    read exits 2 under BLOCKS NOT CHECKED, whatever the other file holds; neither file is a
+    usage error. Each printed line is ASCII and names files and lines, never their text."""
+    report = block_check.read_blocks(root)
+    if not report.files and not report.unread:
+        names = " and no ".join(block_check.BLOCK_FILES)
+        raise _UsageError(f"no such file: no {names} (run `scaffold` to create them)")
+    for name in report.absent:
+        print(f"{name}: not found, skipped")
+    for name in report.linked:
+        print(f"{name}: the same file as {block_check.BLOCK_FILES[0]}, read once")
+    for file in report.files:
+        listed = ", ".join(
+            f"{block.id} {block.begin_line}-{block.end_line}" for block in file.blocks
+        )
+        print(
+            checks.ascii_safe(f"blocks: {file.where}: {listed or 'no whole kit block'}")
+        )
+        for finding in file.findings:
+            print(
+                checks.ascii_safe(f"{finding.where}:{finding.line}: {finding.message}")
+            )
+    for error in report.unread:
+        print(checks.ascii_safe(f"NOT CHECKED: {error.render(root)}"))
+    found = sum(len(file.findings) for file in report.files)
+    blocks = sum(len(file.blocks) for file in report.files)
+    counted = f"{found} finding(s), {blocks} block(s) in {len(report.files)} file(s)"
+    if report.unread:
+        print(f"BLOCKS NOT CHECKED: {counted}, {len(report.unread)} file(s) not read")
+        return 2
+    print(f"BLOCKS {'BROKEN' if found else 'OK'}: {counted}")
+    return 0
 
 
 def _lint_body(root: Path, args: argparse.Namespace) -> int:
