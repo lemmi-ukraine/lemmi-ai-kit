@@ -283,9 +283,15 @@ example, `/lemmi-ai-kit-core:kit-setup` or
 it cannot be reinstalled and will never be updated again.
 
 The original single-plugin-to-pack split kept version `0.1.0` on both sides.
-The current base release is `0.2.0`; a local Core payload may have a SemVer
-build suffix. Check the plugin name and base release when deciding which
-migration applies.
+A pack's version now reads `<release>+codex.<stamp>`: the part before `+` is the
+kit's release, the same number as its tag on the
+[releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases), and the
+stamp is the UTC time of the build, which tells two builds of one release apart
+(the packs follow `main`, so most builds come between two releases). Packs from
+`0.2.0` until release `1.4.0` show `0.2.0`, most of them with a stamp after it,
+and older packs `0.1.0`. `claude plugin list` prints
+the version of each installed pack. Check the plugin name, then the release,
+when deciding which migration applies.
 
 **And your own repository does not fix itself.** The `CLAUDE.md` in your project
 still carries the old prefixes, and re-running scaffolding will not touch it: seed

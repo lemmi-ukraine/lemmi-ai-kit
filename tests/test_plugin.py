@@ -6,6 +6,8 @@ import tomllib
 from pathlib import Path
 from typing import Any, cast
 
+import pytest
+
 from lemmi_ai_kit.manifest import (
     PACK_PLUGIN_NAMES,
     PACKS,
@@ -98,20 +100,57 @@ def test_claude_and_codex_pack_manifests_share_identity_and_skills() -> None:
             assert json.loads(mcp_path.read_text(encoding="utf-8"))["mcpServers"]
 
 
+def _release(version: str) -> tuple[int, int, int]:
+    """`MAJOR.MINOR.PATCH` of a version, its build suffix dropped; anything else raises."""
+    found = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:\+[0-9A-Za-z.-]+)?", version)
+    assert found is not None, f"cannot read the version {version!r}"
+    return int(found[1]), int(found[2]), int(found[3])
+
+
+def _satisfies(version: str, wanted: str) -> bool:
+    """Whether `version` is in the range `wanted`, compared as numbers. Only `>=X.Y.Z` is
+    read: any other range raises, so a range nobody can read never passes as satisfied."""
+    found = re.fullmatch(r">=(\d+\.\d+\.\d+)", wanted)
+    assert found is not None, f"cannot read the range {wanted!r}"
+    return _release(version) >= _release(found[1])
+
+
 def test_claude_native_pack_dependencies() -> None:
+    # A pack's dependency names the oldest Core it works with, not the current number, so an
+    # adopter whose Core is older than the pack's own build still resolves it (D10 of
+    # kit-safety-and-host-hardening): the range holds when Core's version satisfies it.
     core = _claude_plugin_json("core")
-    project = cast(dict[str, Any], _pyproject()["project"])
-    assert cast(str, core["version"]).partition("+")[0] == project["version"]
-    core_dependency = {
-        "name": PACK_PLUGIN_NAMES["core"],
-        "version": f">={project['version']}",
-    }
     for pack in PACKS:
         claude = _claude_plugin_json(pack)
-        if pack in {"skill-authoring", "orchestration"}:
-            assert claude["dependencies"] == [core_dependency], pack
-        else:
+        if pack not in {"skill-authoring", "orchestration"}:
             assert "dependencies" not in claude, pack
+            continue
+        (dependency,) = cast(list[dict[str, str]], claude["dependencies"])
+        assert set(dependency) == {"name", "version"}, pack
+        assert dependency["name"] == PACK_PLUGIN_NAMES["core"], pack
+        assert _satisfies(cast(str, core["version"]), dependency["version"]), pack
+
+
+@pytest.mark.parametrize(
+    ("version", "wanted", "expected"),
+    [
+        ("1.4.0+codex.20261216101500", ">=0.2.0", True),
+        ("1.4.0+codex.20261216101500", ">=1.4.0", True),
+        ("0.2.0+codex.20261216101500", ">=1.4.0", False),
+        ("1.4.0", ">=1.10.0", False),
+    ],
+    ids=["newer", "equal", "older", "compared-as-numbers"],
+)
+def test_a_range_is_compared_by_number(
+    version: str, wanted: str, expected: bool
+) -> None:
+    assert _satisfies(version, wanted) is expected
+
+
+@pytest.mark.parametrize("wanted", ["^1.4", ">=1.4", "1.4.0", ">=latest"])
+def test_a_range_it_cannot_read_is_never_satisfied(wanted: str) -> None:
+    with pytest.raises(AssertionError, match="cannot read the range"):
+        _satisfies("1.4.0+codex.20261216101500", wanted)
 
 
 def test_pack_skill_dirs_match_the_asset_manifest() -> None:
