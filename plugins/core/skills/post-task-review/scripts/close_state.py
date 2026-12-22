@@ -10,7 +10,7 @@ line computed from the task's own paths cannot claim a commit that did not happe
 
 USAGE
 -----
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <task slug> --paths <path> [<path> ...]
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <task slug> --paths <path> [<path> ...]
         [--running "<work you started that still runs>"] [--no-fetch]
 
 `--paths` are the task's own files, relative to the repository root. The script prints one line in
@@ -426,6 +426,11 @@ def team_reasons(root: Path) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
+    # console's character set cannot show must not stop the run.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

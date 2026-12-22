@@ -9,7 +9,7 @@ anything stays with metric-validity-check and the owner.
 USAGE (the line moves into the skill's folder first, so every path is absolute; the two
 `--judgments` and `--key` arguments go together or not at all. The lines that run as printed are
 in the skill's SKILL.md, "The scorer", and references/scoring.md)
-    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: rescan-compare$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/score_rescan.py" \\
+    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: rescan-compare$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/score_rescan.py" \\
         --reference "<reference.md>" --new "<new.md>" --mapping "<mapping.md>" \\
         --judgments "<judgments.md>" --key "<key.md>")
 

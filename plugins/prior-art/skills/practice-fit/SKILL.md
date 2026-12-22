@@ -122,7 +122,7 @@ role` (each surface class of the source and the target's counterpart) is copied 
 ### Step 2 — Check the inventory
 
 ```text
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage inventory "<absolute file>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage inventory "<absolute file>")
 ```
 
 The line runs in this skill's folder, passes on only the search path and the home folder
@@ -134,7 +134,7 @@ Exit 0: go on. Exit 1 on an inventory cell (kind, carrier, citation, grade) or a
 reader who wrote the row fixes it; inside an area reader's single pass, that is you. Exit 2: read
 the `cannot measure:` line (missing pin, no table with the exact header, a fence never closed, no
 rows) and fix the file before any verdict. Where uv is absent, run the same line with
-`python3 -I -S -B` (3.11 or later) in place of `uv run --no-project python -B -I -S`; where the host does not set `${CLAUDE_SKILL_DIR}`,
+`python3 -B -E -I -S` (3.11 or later) in place of `uv tool run --python "~=3.11" python -B -E -I -S`; where the host does not set `${CLAUDE_SKILL_DIR}`,
 use this skill's installed folder, or the folder your brief names.
 
 ### Step 3 — Kit status, by behaviour, row by row
@@ -200,7 +200,7 @@ ends with `confirmed by: <URL, or the record's path:line>`); indirectness
 ### Step 5 — Check the verdicts
 
 ```text
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<absolute file>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<absolute file>")
 ```
 
 Fix every problem it prints and run it again until it exits 0. A row the rules refuse is a row whose
@@ -213,7 +213,7 @@ After the claim check, the coordinator runs the checker with both roots on each 
 5, and on the merged `catalogue.md` in phase 6, there with the plan (Step 7):
 
 ```text
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md" --source-root "<source clone>" --target-root "<target export>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/areas/<letter>-<area>.md" --source-root "<source clone>" --target-root "<target export>")
 ```
 
 `<run>` is the run folder's absolute path, here and below.
@@ -236,7 +236,7 @@ claims is the claim check's reading, never this checker's.
 After `extension-plan` wrote `plan.md`:
 
 ```text
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/catalogue.md" --plan "<run>/plan.md" --source-root "<source clone>" --target-root "<target export>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/catalogue.md" --plan "<run>/plan.md" --source-root "<source clone>" --target-root "<target export>")
 ```
 
 Every planning row (`adopt`, `adapt`, `measure`, `depend`, `recommend`) must sit in a suggestion's
@@ -250,7 +250,7 @@ outcomes" sets out), its kit counterpart and its upstream proposals, then the ki
 lacks. Check it against the target index's Skills table:
 
 ```text
-(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/catalogue.md" --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source clone>" --target-root "<target export>")
+(cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts "<run>/catalogue.md" --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source clone>" --target-root "<target export>")
 ```
 
 It prints `local items: <n> (replace <a>, merge <b>, keep <c>, conflict <d>)` and

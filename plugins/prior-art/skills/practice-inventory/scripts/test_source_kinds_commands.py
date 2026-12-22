@@ -15,7 +15,7 @@ names Git Bash. The template filter runs under this interpreter everywhere.
 
 Run from the kit's repository root:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_source_kinds_commands.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_source_kinds_commands.py"
 """
 
 from __future__ import annotations

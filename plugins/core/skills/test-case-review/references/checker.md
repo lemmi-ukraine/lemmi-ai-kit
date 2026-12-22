@@ -38,14 +38,14 @@ it, so that no folder of the machine, such as a home folder that names a person,
 export:
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode structure "<report>"
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode gate --export "<export file>" "<report>"
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash "<file>"
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash -
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input "<input file>"
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir "<input folder>"
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --locate "<location>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode structure "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --mode gate --export "<export file>" "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash "<file>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --hash -
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input "<input file>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --leak-check --input-dir "<input folder>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_case_review.py" --locate "<location>"
 ```
 
 - `--mode` is required unless `--hash`, `--leak-check` or `--locate` is given. `--export` is

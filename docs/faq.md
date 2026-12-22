@@ -315,6 +315,26 @@ nothing. A find-and-replace of the old prefix works too.
 plugin, including four renamed skills and one removed skill. Then use
 [Migrating to 0.2.0](migrating-to-0.2.0.md) to retain the skills moved out of Core.
 
+## Every edit and shell call shows a hook error: "python was not found in the package registry"
+
+Your uv is too old: Core's hooks need uv 0.5.26 or newer. They start Python with
+`uv tool run --python "~=3.11" python`, and an older uv reads `python` there as the name of a
+package to install, finds none and exits 1. Claude Code reports that as a hook that failed
+without blocking, at each edit and shell call and when a session starts, with uv's message
+under it:
+
+```text
+  × No solution found when resolving tool dependencies:
+  ╰─▶ Because python was not found in the package registry and you require
+      python, we can conclude that your requirements are unsatisfiable.
+```
+
+Offline the message says "was not found in the cache" instead. The calls still run, so until you
+update uv the hooks guard nothing: the learnings guard does not stop a call that would remove
+lessons. On Windows without Git Bash, where only exit code 0 or 2 counts as a hook's verdict, the
+exit 1 blocks every edit and shell call instead, until you update uv. Update uv the way you installed it ([uv's installation page](https://docs.astral.sh/uv/getting-started/installation/)),
+check that `uv --version` prints 0.5.26 or newer, and start a new session.
+
 ## What happens if I run setup again later?
 
 `/lemmi-ai-kit-core:kit-setup refresh` re-runs project detection and compares each
@@ -353,6 +373,47 @@ repository. There is no sandbox between a skill and your working tree.
 That is the premise of the tool rather than a defect in it, but it is the reason
 [SECURITY.md](../SECURITY.md) exists and is worth reading before you install. It
 states what is in scope for a report and how to send one privately.
+
+The skills print their own scripts as
+`uv tool run --python "~=3.11" python -B -E "<script path>"`. If you approve commands
+by hand in Claude Code, a rule such as `Bash(uv run *)` does not cover that form, so
+each script asks. These rules let the kit's own scripts run without a question and
+nothing else. Put the whole block in your settings file, with your home folder written
+out in place of `<your home>`:
+
+```json
+{
+  "permissions": {
+    "allow": [
+      "Bash(uv tool run --python \"~=3.11\" python -B -E \"<your home>/.claude/plugins/cache/lemmi/*)",
+      "Bash(uv tool run --python \"~=3.11\" python -B -E <your home>/.claude/plugins/cache/lemmi/*)"
+    ],
+    "ask": [
+      "Bash(uv tool run *..*)",
+      "Bash(uv tool run *probe_checker.py*)",
+      "Bash(uv tool run *launch_session.py*)"
+    ]
+  }
+}
+```
+
+The two `allow` rules are one rule, with the script path quoted and without, because
+the agent writes it both ways. Each stops at the kit's own folder: never shorten one to
+end at `-E *` or `python *`, which lets the agent run any Python. The `ask` rules keep
+three cases asking: a path with `..`, which can leave the kit's folder, and the two kit
+scripts that run a program they are given. An `ask` rule wins over an `allow` rule, and
+where nobody can answer, as in `claude -p`, it refuses, so keep the whole block, never
+the `allow` rules alone. When the agent offers "don't ask again" with a rule that ends
+before the kit's folder, say no, for the same reason. These rules were tried in Claude
+Code 2.1.341 on macOS; how a Windows path is written in a rule was not tried.
+
+These rules do not cover the Prior Art pack's script lines, which first change into the
+skill's folder and check it before uv starts: approve those by hand, or run a headless
+session in the auto permission mode, as that pack's README says.
+
+In Codex no rule is advised. Codex matches a rule's words from the start of the command,
+so a rule for this form would either name one script of one kit version or allow any
+Python. After an update that changes Core's hooks, review them in Codex again.
 
 ## What is "spec-driven development" here, exactly?
 

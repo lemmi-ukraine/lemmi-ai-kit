@@ -29,9 +29,9 @@ to it, so that no folder of the machine, such as a home folder that names a pers
 export (The export file):
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode structure "<report>"
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode gate --export "<export file>" "<report>"
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --hash "<file>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode structure "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --mode gate --export "<export file>" "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_report.py" --hash "<file>"
 ```
 
 `--mode` is required unless `--hash` is given. `--export` is required in gate mode, refused in

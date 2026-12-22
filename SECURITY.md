@@ -96,7 +96,9 @@ Worth knowing, none of it a vulnerability report:
    the start, and the others do nothing until a project switches them on
    ([what each hook does](plugins/core/README.md#hooks)). If
    `uv` starts but cannot find or fetch Python 3.11 or newer, the hooks block
-   every edit and shell call until it can. The commands of the prompt hook and
+   every edit and shell call until it can, unless uv needs more than 10 seconds
+   to give up: then the call goes through unchecked (on Windows without Git Bash
+   it is blocked). The commands of the prompt hook and
    the compaction hook exit 0 whatever `uv` does, so a `uv` in that state
    blocks no prompt and costs a compaction only its card, switched on or off;
    a test runs each with a stand-in `uv` that exits 2. Core also
@@ -107,3 +109,30 @@ Worth knowing, none of it a vulnerability report:
    ([FFF file search](plugins/core/README.md#fff-file-search)). Orchestration's
    delegation skills start other agent command-line tools, such as a headless
    `claude -p` session, when you ask them to delegate.
+5. **A project does not choose the Python that runs the kit's own code.** The
+   kit starts its hooks, its file-search server and its skill scripts with
+   `uv tool run`, which ignores a `.venv`, a `.python-version`, a `uv.toml` and
+   a `pyproject.toml` in the project or in a folder above it. This needs
+   uv 0.5.26 or newer. Up to release 1.3.0 the hooks, the server and the skill
+   scripts used `uv run`: a project could make them run a program of its own.
+   Update if you have one of those. What can still run a project's program:
+   - **Your agent itself.** A folder you trust, or one where your agent asks no
+     trust question, can run its own hooks and settings.
+   - **A relative entry such as `.` on your PATH.** A `uv` in the project can
+     then start instead of yours, and when uv has installed no Python of its
+     own, so can a `python`, `python3` or `python3.N` in the project.
+   - **The project's virtual environment, activated** before you start your
+     agent. The support CLI's commands then run its Python; everything else
+     does too when uv has installed no Python of its own. An activated conda
+     environment runs everything else even then. The Prior Art pack's script
+     lines pass uv only `PATH` and `HOME`, so for them the Pythons uv keeps in
+     a folder that `UV_PYTHON_INSTALL_DIR` or `XDG_DATA_HOME` names count as
+     none.
+   - **Environment variables set by the project**, through your agent's
+     settings or a tool such as direnv.
+   - **Git settings inside the project.** A `.git` folder that came in an
+     archive, not through `git clone`, can name programs that git starts. The
+     kit's scripts run git, and so does the README-reminder hook, at each
+     prompt, in a project whose `.ai/readme-reminder-hook.json` switches it on.
+   - **Commands that run the project's code on purpose**: its tests, its build,
+     and the app import in the Bruno steps.

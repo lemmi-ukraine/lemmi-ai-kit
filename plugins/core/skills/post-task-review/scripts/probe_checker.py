@@ -18,11 +18,11 @@ Real instances this would have caught:
 
 USAGE
 -----
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --cmd '<shell command with {file}>' \
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --cmd '<shell command with {file}>' \
         --positive <file-that-MUST-match> \
         --negative <file-that-MUST-NOT-match> \
         [--expect-positive N | --expect-positive-exact N] [--label "what this checks"]
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --script <checker.py> --positive ... --negative ...
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --script <checker.py> --positive ... --negative ...
 
 `{file}` in --cmd is substituted with each fixture path. The checker's own output is
 read as the count when it is ONE bare integer (what `grep -c` prints) and counted by
@@ -39,7 +39,7 @@ EXIT CODES
     2  bad invocation
 
 Self-test (this script obeys the rule it enforces):
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --self-test
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/probe_checker.py" --self-test
 """
 
 from __future__ import annotations
@@ -269,6 +269,11 @@ def _self_test() -> int:
 
 
 def main(argv: list[str]) -> int:
+    # The kit prints this script with `python -E`, which ignores PYTHONUTF8: text that the
+    # console's character set cannot show must not stop the run.
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(
         description="Prove an ad-hoc checker can see before quoting its verdict."
     )

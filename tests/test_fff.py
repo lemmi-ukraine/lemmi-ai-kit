@@ -1,14 +1,16 @@
 """Bundled FFF selection, integrity and launch without a system FFF install."""
 
 import hashlib
+import json
 import os
 import platform
 import shutil
 import subprocess
-import sys
 from pathlib import Path
+from typing import Any, cast
 
 import pytest
+from script_form import server_file
 
 from lemmi_ai_kit.fff import binary_name, verified_binary
 
@@ -65,6 +67,9 @@ def test_missing_and_corrupt_payloads_fail_before_execution(tmp_path: Path) -> N
 
 
 def test_copied_launcher_runs_without_fff_on_path(tmp_path: Path) -> None:
+    """The server starts with the command and arguments of the file both Core manifests name,
+    which is the one the hosts load, from a copied plugin folder whose path holds spaces, offline
+    and with nothing on PATH, so no system FFF can answer: the bundled one does."""
     try:
         name = binary_name(platform.system(), platform.machine())
     except ValueError:
@@ -79,26 +84,27 @@ def test_copied_launcher_runs_without_fff_on_path(tmp_path: Path) -> None:
     shutil.copy2(_VENDOR / "SHA256SUMS", vendor / "SHA256SUMS")
     environment = os.environ.copy()
     environment["PATH"] = ""
-    uv = shutil.which("uv")
-    assert uv is not None
-    result = subprocess.run(
-        [
-            uv,
-            "run",
-            "--offline",
-            "--no-project",
-            "--python",
-            sys.executable,
-            "python",
-            "-B",
-            str(launcher),
-            "--version",
+    environment["UV_OFFLINE"] = "1"
+    declared = cast(
+        dict[str, Any],
+        json.loads(server_file(_PLUGIN).read_text(encoding="utf-8"))["mcpServers"][
+            "fff"
         ],
+    )
+    uv = shutil.which(str(declared["command"]))
+    assert uv is not None
+    arguments = [
+        str(word).replace("${CLAUDE_PLUGIN_ROOT}", str(copied))
+        for word in cast(list[Any], declared["args"])
+    ]
+    assert str(launcher) in arguments, arguments
+    result = subprocess.run(
+        [uv, *arguments, "--version"],
         cwd=tmp_path,
         env=environment,
         check=True,
         capture_output=True,
         text=True,
-        timeout=15,
+        timeout=60,
     )
     assert result.stdout.startswith("fff-mcp 0.10.6"), result.stdout

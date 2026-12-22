@@ -113,7 +113,7 @@ otherwise it runs items 1 to 8 and appends no counts.
 2. **Run the extractor from the project root, scoped by session id:**
 
    ```bash
-   uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/session-retrospective/scripts/extract_sessions.py" \
+   uv tool run --python "~=3.11" python -B -E "${CLAUDE_PLUGIN_ROOT}/skills/session-retrospective/scripts/extract_sessions.py" \
      .ai/tmp/task-learnings/<SESSION-ID>/ --session <SESSION-ID> \
      [--sessions-from <HAND-OFF>] --digest --self-check
    ```

@@ -13,12 +13,12 @@ USAGE
 -----
 At the task's start, before its first edit:
 
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" start --slug <task slug>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" start --slug <task slug>
         [--repo <dir> ...] [--workspace <dir> ...] [--record <file>] [--force]
 
 At each stop, from the repository where `start` ran, with only the slug:
 
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" check --slug <task slug>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/review_weight.py" check --slug <task slug>
         [--record <file>]
 
 `start` always records the repository it runs in, plus each `--repo` (the top folder of a repository),

@@ -462,8 +462,8 @@ The page's "Your steps" and "Kit skills worth starting with" come from these two
 ## The checker, and what it does not check
 
 ```sh
-(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>" "<run>/catalogue.md")
-(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>" "<run>/catalogue.md")
+(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>" "<run>/catalogue.md")
+(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --plan "<run>/plan.md" --onboard --target-index "<run>/target-index.md" --source-root "<source tree at its pin>" --target-root "<target tree at its pin>" "<run>/catalogue.md")
 ```
 
 The second line is the onboarding form; it adds the count lines `local items: <n> (replace <a>, merge <b>, keep

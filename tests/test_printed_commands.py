@@ -19,14 +19,19 @@ in any other pack, which locates core through its kit-setup skill. `KIT_PLUGIN_R
 only in a file that assigns it, which is kit-setup. The one other form is the checkout form of
 `new-pack`, printed in the pack template, which never installs.
 
-THE SCRIPT FORM, for a command that runs a skill's own script:
+THE SCRIPT FORM, for a command that runs a skill's own script, held in `tests/script_form.py`:
 
-    uv run --no-project python -B "<script path>" <args> ...
+    uv tool run --python "~=3.11" python -B -E "<script path>" <args> ...
 
-with nothing before it and the path in double quotes. `--no-project` keeps uv off the consuming
-project's environment and `-B` keeps bytecode out of the plugin. It takes no `--directory`,
-because a script reads the working directory as the project root, and no `-P` or `-I`, which hide
-a script's own folder from a script that imports a sibling module. A call from one core skill to
+with nothing before it and the path in double quotes. `uv tool run` reads no `.venv`,
+`.python-version`, `uv.toml` or `[tool.uv]` table of the consuming project or a folder above it, so
+the project cannot choose the Python that runs the kit's code; `~=3.11` is the floor, and it
+survives a shell that drops the quotes, where `>=` would become a redirect. `-B` keeps bytecode out
+of the plugin, and `-E` makes Python ignore the `PYTHON*` variables, so a `PYTHONPATH` set for
+the session cannot load a project's module first. It takes no
+`--directory`, because a script reads the working directory as the project root, and no `-I`: `-I`
+also takes the script's own folder off the import path, and a script that imports a module beside
+it (`validate_register.py`, `validate_flow_map.py`) would fail. A call from one core skill to
 another's script goes through `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/scripts/`. A python call that
 runs no script (`python -c`, `python -m`, a bare `python`) is not read by this rule, and the hooks
 keep their own launcher form in the hooks files under `plugins/core/hooks/`, which this scan does
@@ -54,8 +59,26 @@ THE USAGE TEXT. A skill script's module docstring is what `--help` prints for so
 what a session copies from all of them, so every python run of a script in it is held to the
 script form as well, no line of it opens a command with a `NAME=value`, and a pytest run in it
 carries `-B` before `-m pytest` and `-p no:cacheprovider` after it, which keep `__pycache__` and
-`.pytest_cache` out of the plugin. Its surface is every `.py` file under a skill's `scripts/`
-folder, git's list cross-checked by a walk.
+`.pytest_cache` out of the plugin. A line that ends in a backslash is read with the next, as a
+shell reads it, so a run wrapped to fit a help's width is held to the form whole. Its surface is
+every `.py` file under a skill's `scripts/` folder, git's list cross-checked by a walk.
+
+THE RAW SCAN. A command can print the old script form where no element above holds a script
+path: in prose (`Use uv run --no-project python -B for these tools`), in a script's usage text, in
+a hook's command or in a server's argument list. So a second scan reads every text file under
+`plugins/` as raw text, each JSON object's `command` and `args` joined into one line, and in a
+`.py` file each list, tuple and `+` chain joined (a string as its text, a variable as its name,
+since one named `uv` holds the uv to run, a list or tuple in a chain as its parts) and each string
+whose value holds the form where its source lines do not (adjacent literals, as in wrapped usage
+text). It refuses `uv`, `run`, `--no-project` and `python`, `python3` or `python3.N`, in that
+order with only options between, and `uv`, `run`, such a python and `-m pytest`, which runs a
+skill's tests on the project's Python and pytest, unless `--directory` is one of the options: that
+is the support CLI's form, which stays. Not read: a command built any other way, such as a format
+string filled at run time, a list built up by `append`, or a Python list in a markdown file; and a
+skill's tests run through `uv run` in another shape, such as `uv run pytest "<path>"`,
+`uv run -m pytest` or `uv run python -B -mpytest`, none of which is in the tree. Its exceptions
+are a file and a number each. The files it reads are git's list,
+cross-checked by a walk of the tree less what git ignores.
 
 NOT SCANNED, and a decision for the operator: `docs/` and `AGENTS.md` print commands that run
 from a clone of this repository (some behind an environment prefix), not from an installed
@@ -68,6 +91,7 @@ import contextlib
 import functools
 import importlib.util
 import io
+import json
 import re
 import shlex
 import subprocess
@@ -78,6 +102,7 @@ from types import ModuleType
 from typing import NamedTuple, cast
 
 import pytest
+from script_form import FORM
 
 from lemmi_ai_kit.cli import _build_parser  # pyright: ignore[reportPrivateUsage]
 from lemmi_ai_kit.manifest import PACKS, assets_root
@@ -287,7 +312,11 @@ _SHELL_CONTROL = re.compile(r"^(?:\||\|\||&&|;|&|\d?>.*)$")
 _PYTHON_RUN = re.compile(
     r"""(?<![\w./-])python3?(?P<flags>(?:\s+-[A-Za-z]+)*)\s+["']?(?P<target>\$\{?\w+\}?[^\s"']*|[^\s"']*\.py\b)"""
 )
-_SCRIPT_FORM = "uv run --no-project "
+# THE SCRIPT FORM from its one source: what stands before `python`, and python's first flags.
+_SCRIPT_LAUNCHER, _PYTHON_WORD, _SCRIPT_FLAG_TEXT = FORM.partition(" python ")
+assert _PYTHON_WORD, f"no ` python ` in the form {FORM!r}"
+_SCRIPT_FORM = f"{_SCRIPT_LAUNCHER} "
+_SCRIPT_FLAGS = _SCRIPT_FLAG_TEXT.split()
 
 
 def _dummy(name: str) -> str:
@@ -713,16 +742,19 @@ def _script_problems(text: str) -> list[tuple[str, str]]:
             problems.append(
                 (
                     "bare-script",
-                    "runs a script without `uv run --no-project` in front of `python -B`, the "
-                    "one form that runs a skill script where it is read",
+                    f"runs a script without `{_SCRIPT_LAUNCHER}` in front of `python "
+                    f"{' '.join(_SCRIPT_FLAGS)}`, the one form that runs a skill script where "
+                    "it is read and lets no project choose its Python",
                 )
             )
-        elif run["flags"].split()[:1] != ["-B"]:
+        elif run["flags"].split()[: len(_SCRIPT_FLAGS)] != _SCRIPT_FLAGS:
             problems.append(
                 (
                     "script-form",
-                    "runs a script under `uv run --no-project` without `-B` as the first flag; "
-                    "`-B` is what keeps bytecode out of the plugin",
+                    f"runs a script under `{_SCRIPT_LAUNCHER}` without "
+                    f"`{' '.join(_SCRIPT_FLAGS)}` as the first flags; `-B` keeps bytecode out "
+                    "of the plugin and `-E` keeps the `PYTHON*` variables from choosing what "
+                    "the script imports",
                 )
             )
         if text[run.start("target") - 1] != '"':
@@ -1061,19 +1093,31 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
         "bare-script",
         _CORE,
         _fence(
-            'uv run --no-project python -B "${CLAUDE_PLUGIN_ROOT}/skills/demo/scripts/probe.py" \\',
+            f'{FORM} "${{CLAUDE_PLUGIN_ROOT}}/skills/demo/scripts/probe.py" \\',
             "  --cmd 'python \"${CLAUDE_SKILL_DIR}/scripts/x.py\" --report {file}'",
+        ),
+    ),
+    (
+        "bare-script",
+        _CORE,
+        _fence(
+            'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/x.py" <file>'
         ),
     ),
     (
         "script-form",
         _CORE,
-        _fence('uv run --no-project python "${CLAUDE_SKILL_DIR}/scripts/x.py" <file>'),
+        _fence(f'{_SCRIPT_FORM}python "${{CLAUDE_SKILL_DIR}}/scripts/x.py" <file>'),
+    ),
+    (
+        "script-form",
+        _CORE,
+        _fence(f'{_SCRIPT_FORM}python -B "${{CLAUDE_SKILL_DIR}}/scripts/x.py" <file>'),
     ),
     (
         "unquoted-path",
         _CORE,
-        _fence("uv run --no-project python -B ${CLAUDE_SKILL_DIR}/scripts/x.py <file>"),
+        _fence(f"{FORM} ${{CLAUDE_SKILL_DIR}}/scripts/x.py <file>"),
     ),
 )
 
@@ -1129,7 +1173,7 @@ _CLEAN: tuple[tuple[str, str], ...] = (
     (_CORE, _fence(f'{_UV} lint all --project "<absolute project root>" | tail -3')),
     (
         _CORE,
-        "Run `uv run --no-project python -B "
+        f"Run `{FORM} "
         '"${CLAUDE_SKILL_DIR}/scripts/drain_audit.py" <snapshot>.md HEAD`.\n',
     ),
     (
@@ -1154,7 +1198,7 @@ _CLEAN: tuple[tuple[str, str], ...] = (
     (
         "plugins/core/skills/flow-mapping/SKILL.md",
         _fence(
-            'uv run --no-project python -B "$FLOW_SKILL/scripts/validate_flow_map.py" '
+            f'{FORM} "$FLOW_SKILL/scripts/validate_flow_map.py" '
             '--project-root "$PROJECT" --code-root "$CODE" docs/flows/<slug>.md'
         ),
     ),
@@ -2106,8 +2150,10 @@ def test_the_lint_learnings_check_fails_on_each_use_it_guards() -> None:
 
 _SCRIPT_SOURCE = re.compile(r"^plugins/[^/]+/skills/[^/]+/scripts/.+\.py$")
 # Scripts whose usage text prints a run of the script itself today. The scan must keep reading a
-# run out of each, or it has gone blind on the file it is named for.
+# run out of each, or it has gone blind on the file it is named for. `mutant_run.py` wraps its run
+# over backslash-continued lines to fit its help in 80 columns.
 _USAGE_PRINTS_A_RUN: tuple[str, ...] = (
+    "plugins/core/skills/post-task-review/scripts/mutant_run.py",
     "plugins/core/skills/post-task-review/scripts/review_core.py",
     "plugins/core/skills/test-case-review/scripts/check_case_review.py",
     "plugins/orchestration/skills/parallel-session-safety/scripts/landing_gate.py",
@@ -2142,10 +2188,30 @@ def _usage_text(source: str) -> tuple[int, str]:
     return 0, ""
 
 
+def _usage_commands(source: str) -> list[tuple[int, str]]:
+    """The usage text's lines as (file line, words), a line that ends in a backslash read with the
+    next as a shell reads a continued command, so a run wrapped to fit a help's width is read
+    whole. In the source such a line ends in `\\\\` (a printed backslash) or `\\` (the string's
+    own line continuation); the command goes on either way."""
+    start, text = _usage_text(source)
+    lines = text.splitlines()
+    commands: list[tuple[int, str]] = []
+    index = 0
+    while index < len(lines):
+        number, parts = start + index, [lines[index].strip()]
+        while parts[-1].endswith("\\") and index + 1 < len(lines):
+            parts[-1] = parts[-1].rstrip("\\").rstrip()
+            index += 1
+            parts.append(lines[index].strip())
+        commands.append((number, " ".join(part for part in parts if part)))
+        index += 1
+    return commands
+
+
 def _usage_problems(source: str) -> list[tuple[int, str]]:
-    """Each line of a script's usage text that runs a script outside THE SCRIPT FORM, opens a
-    command with a `NAME=value`, or runs pytest without `-B` or `-p no:cacheprovider`, as (file
-    line, rule)."""
+    """Each line of a script's usage text that opens a command with a `NAME=value`, and each
+    command of it (continued lines joined, at its first line) that runs a script outside THE
+    SCRIPT FORM or runs pytest without `-B` or `-p no:cacheprovider`, as (file line, rule)."""
     start, text = _usage_text(source)
     problems: list[tuple[int, str]] = []
     for offset, line in enumerate(text.splitlines()):
@@ -2153,13 +2219,14 @@ def _usage_problems(source: str) -> list[tuple[int, str]]:
         lead = _ENV_PREFIX.match(words)
         if lead and _LEADS_A_COMMAND.match(words[lead.end() :]):
             problems.append((start + offset, "assignment-led"))
-        problems += [(start + offset, rule) for rule, _ in _script_problems(words)]
+    for number, words in _usage_commands(source):
+        problems += [(number, rule) for rule, _ in _script_problems(words)]
         for run in _PYTEST_RUN.finditer(words):
             if "-B" not in run["flags"].split():
-                problems.append((start + offset, "pytest-bytecode"))
+                problems.append((number, "pytest-bytecode"))
             if not _NO_CACHE_PROVIDER.search(run["args"]):
-                problems.append((start + offset, "pytest-cache"))
-    return problems
+                problems.append((number, "pytest-cache"))
+    return sorted(problems, key=lambda problem: problem[0])
 
 
 def test_the_usage_text_scan_reads_every_skill_script() -> None:
@@ -2190,9 +2257,9 @@ def test_the_usage_text_scan_reads_every_skill_script() -> None:
         "`-m pytest` in the usage text"
     )
     for name in _USAGE_PRINTS_A_RUN:
-        assert _PYTHON_RUN.search(_usage_text(_read(name))[1]), (
-            f"the scan reads no run of a script out of {name}'s usage text"
-        )
+        assert any(
+            _PYTHON_RUN.search(words) for _, words in _usage_commands(_read(name))
+        ), f"the scan reads no run of a script out of {name}'s usage text"
 
 
 _PLANTED_USAGE = (
@@ -2201,22 +2268,27 @@ _PLANTED_USAGE = (
     "USAGE\n"
     "    python demo.py --flag\n"
     '    python -B "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
-    "    uv run --no-project python -B ${CLAUDE_SKILL_DIR}/scripts/demo.py --flag\n"
+    f"    {FORM} ${{CLAUDE_SKILL_DIR}}/scripts/demo.py --flag\n"
     "    PYTHONDONTWRITEBYTECODE=1 python -B -m pytest -p no:cacheprovider -q scripts/test_demo.py\n"
-    '    MODE=fast uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
-    '    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
+    f'    MODE=fast {FORM} "${{CLAUDE_SKILL_DIR}}/scripts/demo.py" --flag\n'
+    f'    {FORM} "${{CLAUDE_SKILL_DIR}}/scripts/demo.py" --flag\n'
     '    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n'
     '    python -c "import demo"\n'
     "    LIMIT=30 is the default cap.\n"
     '    uv run python -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n'
     '    uv run python -B -m pytest -q "${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n'
+    "    python -B -E \\\\\n"
+    '        "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
+    f"    {FORM} \\\\\n"
+    '        "${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n'
     '"""\n'
 )
 
 
 def test_each_usage_text_rule_fires_on_its_planted_line() -> None:
     """Planted: two bare runs, an unquoted path, two assignment-led lines; then five clean; then a
-    pytest run without `-B` and one without `-p no:cacheprovider`."""
+    pytest run without `-B` and one without `-p no:cacheprovider`; then a bare run wrapped after
+    its flags, and a run in the form wrapped the same way, which is clean."""
     assert _usage_problems(_PLANTED_USAGE) == [
         (4, "bare-script"),
         (4, "unquoted-path"),
@@ -2226,6 +2298,7 @@ def test_each_usage_text_rule_fires_on_its_planted_line() -> None:
         (8, "assignment-led"),
         (13, "pytest-bytecode"),
         (14, "pytest-cache"),
+        (15, "bare-script"),
     ]
     assert _usage_problems("VALUE = 1\n") == [], (
         "a script with no docstring reads clean"
@@ -2244,3 +2317,505 @@ def test_every_skill_script_prints_its_usage_in_the_script_form() -> None:
         f"with a NAME=value or run pytest without -B or -p no:cacheprovider "
         f"({len(problems)} problems):\n" + "\n".join(problems)
     )
+
+
+# --- the raw scan: the old script form anywhere under plugins/ ------------------------------
+
+# Blanks, line ends and a backslash that continues a line; an option's value, quoted (with the
+# quotes escaped, as in a JSON string) or bare; options, each with at most one value.
+_GAP = r"(?:\s|\\(?=\r?\n))+"
+_VALUE = r"""(?:"[^"\n]*"|'[^'\n]*'|\\"[^"\n]*?\\"|[^\s`'"\\-][^\s`]*)"""
+_OPTIONS = rf"(?:{_GAP}-[\w-]+(?:=\S+)?(?:{_GAP}{_VALUE})?)*"
+# `uv`, `run`, `--no-project` and `python`, `python3` or `python3.N`, with only options between
+# any two of them; or `uv`, `run`, such a python and `-m pytest`, which lets the project choose the
+# Python and the pytest that run a skill's own tests.
+_PYTHON_NAME = r"python(?:3(?:\.\d+)?)?(?:\.exe)?"
+_OLD_RUN = re.compile(
+    rf"(?<![\w-])uv(?P<uv>{_OPTIONS}){_GAP}run(?P<run>{_OPTIONS})(?:{_GAP}--no-project(?![\w-])"
+    rf"(?P<options>{_OPTIONS}){_GAP}{_PYTHON_NAME}(?![\w.-])"
+    rf"|{_GAP}{_PYTHON_NAME}{_OPTIONS}{_GAP}-m{_GAP}pytest(?![\w.-]))"
+)
+_SUPPORT_CLI = re.compile(r"(?<![\w-])--directory(?![\w-])")
+# Old forms that stay, as a file and their number. The Bruno step imports the project's own app
+# with the project's Python on purpose; the extractor's test keeps the old printed form as a sample
+# it must still count as a script run.
+_RAW_EXCEPTIONS: dict[str, int] = {
+    "plugins/core/skills/spec-driven-dev/references/bruno-collection.md": 1,
+    "plugins/core/skills/session-retrospective/scripts/test_extract_sessions.py": 1,
+}
+_VENDOR_BINARY = re.compile(r"^plugins/core/vendor/fff/fff-mcp-[\w.-]+$")
+
+
+class _RawFinding(NamedTuple):
+    line: int  # 0 for a JSON object's command and arguments, which have no one line
+    text: str
+
+
+def _as_text(data: bytes) -> str | None:
+    """The file's text, or None for a file that is not text: a NUL byte or no UTF-8."""
+    if b"\0" in data:
+        return None
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+
+
+def _json_commands(node: object, where: str = "") -> list[tuple[str, str]]:
+    """Each JSON object's `command` with its `args` joined into one line, with where it is."""
+    found: list[tuple[str, str]] = []
+    if isinstance(node, dict):
+        mapping = cast(dict[str, object], node)
+        command, args = mapping.get("command"), mapping.get("args")
+        if isinstance(command, str) and isinstance(args, list):
+            words = [str(word) for word in cast(list[object], args)]
+            found.append((where or "the top", " ".join([command, *words])))
+        for key, value in mapping.items():
+            found += _json_commands(value, f"{where}/{key}")
+    elif isinstance(node, list):
+        for index, item in enumerate(cast(list[object], node)):
+            found += _json_commands(item, f"{where}/{index}")
+    return found
+
+
+def _old_runs(text: str) -> list[tuple[int, str]]:
+    """Each old-form start in `text` that is not the support CLI's, as (line, its text)."""
+    return [
+        (text.count("\n", 0, run.start()) + 1, " ".join(run.group(0).split()))
+        for run in _OLD_RUN.finditer(text)
+        if not _SUPPORT_CLI.search(run["uv"] + run["run"] + (run["options"] or ""))
+    ]
+
+
+def _python_part(node: ast.expr) -> str:
+    """A part of a Python list or `+` chain as the scan reads it: a string's text, a name's
+    identifier (a variable named `uv` holds the uv to run), a list or tuple as its parts joined,
+    anything else one placeholder word."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.List | ast.Tuple):
+        return f" {' '.join(_python_part(part) for part in node.elts)} "
+    return node.id if isinstance(node, ast.Name) else " X "
+
+
+def _added(node: ast.expr) -> list[ast.expr]:
+    """The parts of a `+` chain, left to right; any other expression is one part."""
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        return [*_added(node.left), *_added(node.right)]
+    return [node]
+
+
+def _python_tree(text: str) -> ast.Module | None:
+    """The source parsed, or None for one that does not parse, which the surface test refuses."""
+    try:
+        return ast.parse(text)
+    except SyntaxError:
+        return None
+
+
+def _python_joins(text: str) -> list[tuple[int, str]]:
+    """Each list or tuple, and each whole `+` chain, of Python source whose parts joined hold the
+    old form where no part alone does, and each string whose value holds it more often than its
+    source lines do, as adjacent literals joined (`"uv run --no-project " "python"`): its line. A
+    part or a string whose source lines hold it is the raw text scan's."""
+    tree = _python_tree(text)
+    if tree is None:
+        return []
+    lines = text.splitlines()
+    found: list[tuple[int, str]] = []
+    joins: list[tuple[ast.expr, list[ast.expr], str]] = []
+    inner: set[int] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            runs = _old_runs(node.value)
+            source = lines[node.lineno - 1 : node.end_lineno or node.lineno]
+            if runs and len(runs) > len(_old_runs("\n".join(source))):
+                found += [(node.lineno, run) for _, run in runs]
+        elif isinstance(node, ast.List | ast.Tuple):
+            joins.append((node, node.elts, " "))
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            inner.update(id(side) for side in (node.left, node.right))
+            joins.append((node, _added(node), ""))
+    for node, parts, glue in joins:
+        if isinstance(node, ast.BinOp) and id(node) in inner:
+            continue  # a part of a longer chain, read whole there
+        words = [_python_part(part) for part in parts]
+        if not any(_old_runs(word) for word in words):
+            found += [(node.lineno, run) for _, run in _old_runs(glue.join(words))]
+    return found
+
+
+def _raw_findings(relative: str, text: str) -> list[_RawFinding]:
+    """The old script form in one file's raw text; for JSON, in each command's arguments; for
+    Python, in each list and `+` chain joined."""
+    found = [_RawFinding(line, run) for line, run in _old_runs(text)]
+    if relative.endswith(".json"):
+        try:
+            data: object = json.loads(text)
+        except ValueError:
+            data = None
+        for where, line in _json_commands(data):
+            found += [_RawFinding(0, f"{where}: {run}") for _, run in _old_runs(line)]
+    if relative.endswith(".py"):
+        found += [_RawFinding(line, run) for line, run in _python_joins(text)]
+    return found
+
+
+@functools.cache
+def _raw_surface() -> tuple[dict[str, str], tuple[str, ...]]:
+    """(the text of every text file git lists under plugins/, the files that are not text)."""
+    texts: dict[str, str] = {}
+    others: list[str] = []
+    for relative in _published():
+        text = _as_text((_REPO_ROOT / relative).read_bytes())
+        if text is None:
+            others.append(relative)
+        else:
+            texts[relative] = text
+    return texts, tuple(others)
+
+
+def _not_ignored(paths: set[str]) -> set[str]:
+    """`paths` less the files git ignores, such as the `.DS_Store` that Finder writes: git's list
+    leaves them out, and `publish-check` refuses any in the payload."""
+    result = subprocess.run(
+        ["git", "check-ignore", "-z", "--stdin"],
+        cwd=_REPO_ROOT,
+        input="".join(f"{path}\0" for path in sorted(paths)).encode("utf-8"),
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode not in (0, 1):  # 1: none is ignored
+        pytest.fail(f"git check-ignore could not run: {result.stderr!r}")
+    return paths - set(result.stdout.decode("utf-8").split("\0"))
+
+
+def test_the_raw_scan_reads_every_text_file_under_plugins() -> None:
+    """The surface in numbers: git's list equals a walk of the tree less what git ignores, and
+    every file the scan does not read is one of the bundled search server's binaries."""
+    texts, others = _raw_surface()
+    walked = _not_ignored(
+        {
+            path.relative_to(_REPO_ROOT).as_posix()
+            for path in (_REPO_ROOT / "plugins").rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts
+        }
+    )
+    listed = set(texts) | set(others)
+    assert listed == walked, (
+        f"git lists {len(listed)} files under plugins/ and a walk finds {len(walked)}; only one "
+        f"sees {sorted(listed ^ walked)}"
+    )
+    not_binary = [name for name in others if not _VENDOR_BINARY.match(name)]
+    assert not not_binary, f"files the raw scan cannot read as text: {not_binary}"
+    assert len(texts) > 300, f"the raw scan reads only {len(texts)} text files"
+    unparsed = [
+        name
+        for name, text in texts.items()
+        if name.endswith(".py") and _python_tree(text) is None
+    ]
+    assert not unparsed, (
+        f"Python files whose lists the raw scan cannot read: {unparsed}"
+    )
+    assert {name for name, text in texts.items() if _old_runs(text)} >= set(
+        _RAW_EXCEPTIONS
+    ), "an exception names a file in which the scan finds nothing"
+
+
+def test_no_shipped_file_starts_a_script_in_the_old_form() -> None:
+    """script-interpreter-isolation#TC-18: no text file under plugins/ holds the old form outside
+    its exceptions, and each exception holds exactly its number."""
+    texts, _others = _raw_surface()
+    problems: list[str] = []
+    for relative, text in sorted(texts.items()):
+        found = _raw_findings(relative, text)
+        if len(found) == _RAW_EXCEPTIONS.get(relative, 0):
+            continue
+        problems += [
+            f"{relative}:{finding.line}: {finding.text[:110]}" for finding in found
+        ]
+        if relative in _RAW_EXCEPTIONS:
+            problems.append(
+                f"{relative}: {len(found)} old-form start(s), its exception allows "
+                f"{_RAW_EXCEPTIONS[relative]}"
+            )
+    lines = sum(
+        1 for problem in problems if ": " in problem and problem.split(":")[1].isdigit()
+    )
+    assert not problems, (
+        f"{lines} line(s) start a script in the old form, `uv run --no-project ... python`, or "
+        f"pytest as `uv run ... python -m pytest`, which lets the project choose the Python (in "
+        f"{len(texts)} text files read; print `{FORM}` instead, with `--with pytest` before "
+        f"`python` and `-P` after `-E` for pytest):\n" + "\n".join(problems)
+    )
+
+
+# One planted text for each place the old form can stand, with the line it must be named at.
+_RAW_PLANTED: tuple[tuple[str, str, str, int], ...] = (
+    (
+        "a fenced command",
+        "plugins/core/skills/demo/SKILL.md",
+        "Run:\n\n"
+        + _fence(
+            'uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/x.py" --flag'
+        ),
+        4,
+    ),
+    (
+        "an inline command with a script path",
+        "plugins/core/skills/demo/SKILL.md",
+        'Then run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/x.py"` once.\n',
+        1,
+    ),
+    (
+        "prose that gives the form with no script path",
+        "plugins/core/skills/demo/SKILL.md",
+        "Quote paths. Use `uv run --no-project python -B` for these\nstdlib tools.\n",
+        1,
+    ),
+    (
+        "prose wrapped inside the form",
+        "plugins/core/skills/demo/SKILL.md",
+        "Quote paths. Use uv run --no-project\npython -B for these stdlib tools.\n",
+        1,
+    ),
+    (
+        "the usage text of a script",
+        "plugins/core/skills/demo/scripts/demo.py",
+        '"""A demo.\n\nUSAGE\n    uv run --no-project python -B '
+        '"${CLAUDE_SKILL_DIR}/scripts/demo.py" --flag\n"""\n',
+        4,
+    ),
+    (
+        "a hook command with an option between",
+        "plugins/core/hooks/hooks.json",
+        '{"hooks": {"PreToolUse": [{"hooks": [{"command": '
+        '"uv run --no-project --python \\">=3.11\\" python -B -P -c \\"x\\""}]}]}}\n',
+        1,
+    ),
+    (
+        "a server's argument list",
+        "plugins/core/.mcp.json",
+        '{"mcpServers": {"fff": {"command": "uv", "args": '
+        '["run", "--no-project", "python", "-B", "server.py"]}}}\n',
+        0,
+    ),
+    (
+        "an option before --no-project",
+        "plugins/core/skills/demo/SKILL.md",
+        'Run `uv run --python 3.12 --no-project python -B "x.py"` once.\n',
+        1,
+    ),
+    (
+        "a uv option before run",
+        "plugins/core/skills/demo/SKILL.md",
+        'Run `uv --quiet run --no-project python -B "x.py"` once.\n',
+        1,
+    ),
+    (
+        "python3",
+        "plugins/core/skills/demo/SKILL.md",
+        'Run `uv run --no-project python3 -B "x.py"` once.\n',
+        1,
+    ),
+    (
+        "python3.N",
+        "plugins/core/skills/demo/SKILL.md",
+        'Run `uv run --no-project python3.12 -B "x.py"` once.\n',
+        1,
+    ),
+    (
+        "a server's argument list with an option before --no-project",
+        "plugins/core/.mcp.json",
+        '{"mcpServers": {"fff": {"command": "uv", "args": '
+        '["run", "--python", "3.12", "--no-project", "python", "server.py"]}}}\n',
+        0,
+    ),
+    (
+        "a Python list in a script",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'import sys\nCOMMAND = ["uv", "run", "--no-project", "python", "-B", sys.argv[1]]\n',
+        2,
+    ),
+    (
+        "a Python list that starts with a variable named uv",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'COMMAND = (uv, "run", "--no-project", "python3", "-B", script)\n',
+        1,
+    ),
+    (
+        "concatenated strings in a script",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'print("uv run --no-project " + "python -B " + script)\n',
+        1,
+    ),
+    (
+        "a Python list whose one string holds the form, named once",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'COMMANDS = ["uv run --no-project python -B x.py", "ls"]\n',
+        1,
+    ),
+    (
+        "adjacent strings in wrapped usage text",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'USAGE = (\n    "Usage: uv run --no-project "\n    "python -B demo.py <file>"\n)\n',
+        2,
+    ),
+    (
+        "adjacent strings in a list",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'COMMANDS = ["uv run --no-project " "python -B x.py", "ls"]\n',
+        1,
+    ),
+    (
+        "a list inside a + chain",
+        "plugins/core/skills/demo/scripts/demo.py",
+        'COMMAND = ["uv", "run"] + ["--no-project", "python", "-B", script]\n',
+        1,
+    ),
+    (
+        "a pytest run through uv run, in a test module's usage text",
+        "plugins/core/skills/demo/scripts/test_demo.py",
+        '"""Tests.\n\nRun with:\n\n    uv run python -B -m pytest -p no:cacheprovider -q '
+        '"${CLAUDE_SKILL_DIR}/scripts/test_demo.py"\n"""\n',
+        5,
+    ),
+)
+_RAW_CLEAN: tuple[tuple[str, str], ...] = (
+    (
+        "plugins/core/skills/demo/SKILL.md",
+        _fence(f'{FORM} "${{CLAUDE_SKILL_DIR}}/scripts/x.py"'),
+    ),
+    ("plugins/core/skills/demo/SKILL.md", _fence(f"{_UV} lint all --project PROJECT")),
+    (
+        "plugins/core/skills/demo/SKILL.md",
+        "Run it as printed: `uv run --no-project` does not sync the\nproject, and python is fine.\n",
+    ),
+    (
+        "plugins/core/skills/demo/SKILL.md",
+        "Run `uv run --no-project pytest -q` there.\n",
+    ),
+    (
+        "plugins/core/.mcp.json",
+        '{"mcpServers": {"fff": {"command": "uv", "args": ["run", "--no-project", "--directory", '
+        '"src", "python", "-B", "-m", "x"]}}}\n',
+    ),
+    (
+        "plugins/core/.mcp.json",
+        '{"mcpServers": {"fff": {"command": "uv", "args": '
+        + json.dumps(list(shlex.split(FORM))[1:] + ["server.py"])
+        + "}}}\n",
+    ),
+    (
+        "plugins/core/skills/demo/SKILL.md",
+        "Run `uv --quiet run --directory src --no-project python -B -m x` there.\n",
+    ),
+    (
+        "plugins/core/skills/demo/scripts/demo.py",
+        f"COMMAND = [uv, {', '.join(map(repr, shlex.split(FORM)[1:]))}, script]\n"
+        'HELPER = [uv, "--quiet", "run", "--locked", "--script", helper]\n'
+        'print("uv run " + "--no-project pytest -q")\n',
+    ),
+    (
+        "plugins/core/skills/demo/scripts/test_demo.py",
+        '"""Run with:\n\n    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest '
+        '-q "x.py"\n\nand the project\'s own suite with `uv run pytest -q`.\n"""\n',
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("place", "relative", "text", "line"),
+    _RAW_PLANTED,
+    ids=[place for place, *_ in _RAW_PLANTED],
+)
+def test_the_raw_scan_names_the_old_form_where_it_stands(
+    place: str, relative: str, text: str, line: int
+) -> None:
+    """script-interpreter-isolation#TC-14 to TC-17: the old form in each place is named once, at
+    its line (0 for a JSON command's arguments, which name the object instead)."""
+    found = _raw_findings(relative, text)
+    assert [finding.line for finding in found] == [line], (place, found)
+
+
+@pytest.mark.parametrize(("relative", "text"), _RAW_CLEAN)
+def test_the_raw_scan_passes_the_forms_that_stay(relative: str, text: str) -> None:
+    """The negative half: the printed form, with pytest too, the support CLI's `--directory` form,
+    prose that names `uv run --no-project` alone, and `uv run` of another program raise nothing."""
+    assert _raw_findings(relative, text) == []
+
+
+# --- the permission rules the FAQ prints ----------------------------------------------------
+
+_FAQ = _REPO_ROOT / "docs" / "faq.md"
+_FAQ_HEADING = "## Can a skill run commands on my machine?"
+_KIT_FOLDER = "<your home>/.claude/plugins/cache/lemmi/"
+# What an `allow` rule may hold before its first `*`: the form, then the kit's folder, the path
+# quoted or not. Anything shorter lets the agent run another Python.
+_ALLOW_HEADS = frozenset({f'Bash({FORM} "{_KIT_FOLDER}', f"Bash({FORM} {_KIT_FOLDER}"})
+_ASK_RULES = frozenset(
+    {
+        "Bash(uv tool run *..*)",
+        "Bash(uv tool run *probe_checker.py*)",
+        "Bash(uv tool run *launch_session.py*)",
+    }
+)
+
+
+def _faq_permissions() -> dict[str, list[str]]:
+    """The `permissions` of the one JSON block under the FAQ's answer on running commands."""
+    text = _FAQ.read_text(encoding="utf-8")
+    assert text.count(_FAQ_HEADING) == 1, (
+        f"{_FAQ_HEADING!r} is not one heading of the FAQ"
+    )
+    section = text.split(_FAQ_HEADING, 1)[1].split("\n## ", 1)[0]
+    blocks = re.findall(r"^```json\n(.*?)^```", section, re.MULTILINE | re.DOTALL)
+    assert len(blocks) == 1, f"{len(blocks)} JSON blocks under {_FAQ_HEADING!r}"
+    loaded = cast(dict[str, dict[str, list[str]]], json.loads(blocks[0]))
+    return loaded["permissions"]
+
+
+def _permission_problems(permissions: Mapping[str, list[str]]) -> list[str]:
+    """Each `allow` rule that does not stop at the kit's folder, and each `ask` rule missing."""
+    allow = permissions.get("allow", [])
+    problems = [
+        f"an allow rule does not stop at the kit's folder before its first `*`: {rule}"
+        for rule in allow
+        if rule.split("*", 1)[0] not in _ALLOW_HEADS
+    ]
+    if not allow:
+        problems.append("no allow rule, so nothing was checked")
+    problems += [
+        f"the ask rule {rule} is missing"
+        for rule in sorted(_ASK_RULES - set(permissions.get("ask", [])))
+    ]
+    return problems
+
+
+def test_the_faq_s_permission_rules_allow_the_kit_s_scripts_and_no_other_python() -> (
+    None
+):
+    """script-interpreter-isolation#TC-44: the block the FAQ prints parses as JSON, each `allow`
+    rule holds the form and the kit's folder before its first `*`, both spellings are there, and
+    the three `ask` rules are there."""
+    permissions = _faq_permissions()
+    assert {rule.split("*", 1)[0] for rule in permissions["allow"]} == _ALLOW_HEADS
+    assert _permission_problems(permissions) == []
+
+
+def test_a_rule_that_lets_the_agent_run_any_python_is_found() -> None:
+    """The check fires: a rule that ends at `-E *`, one that ends at the home folder, and a
+    block with one `ask` rule dropped are each named."""
+    permissions = _faq_permissions()
+    for planted in (
+        f"Bash({FORM} *)",
+        f'Bash({FORM} "<your home>/*)',
+        "Bash(uv tool run *)",
+    ):
+        found = _permission_problems({**permissions, "allow": [planted]})
+        assert found and planted in found[0], (planted, found)
+    dropped = sorted(_ASK_RULES)[0]
+    ask = [rule for rule in permissions["ask"] if rule != dropped]
+    assert _permission_problems({**permissions, "ask": ask}) == [
+        f"the ask rule {dropped} is missing"
+    ]

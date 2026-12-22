@@ -38,8 +38,8 @@ Run it from the project root, with every path relative to it, so that no folder 
 such as a home folder that names a person, reaches the export:
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode structure "<report>"
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode gate --export "<export file>" "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode structure "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode gate --export "<export file>" "<report>"
 ```
 
 - `--mode` is required. `--export` is required in gate mode, refused in structure mode, and may not

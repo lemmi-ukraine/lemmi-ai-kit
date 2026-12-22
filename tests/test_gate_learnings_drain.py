@@ -39,6 +39,7 @@ from typing import Any, cast
 from unittest import mock
 
 import pytest
+from script_form import FORM, OLD_FORM
 
 from lemmi_ai_kit import checks
 
@@ -972,6 +973,19 @@ def test_the_table_holds_the_27_probe_shapes_and_both_controls() -> None:
         assert {"ALLOW", "DENY"} <= decisions, f"{tool} has no row of both decisions"
     controls = {row[0]: row[3] for row in _PROBE_SHAPES[:2]}
     assert set(controls.values()) == {"ALLOW", "DENY"}, controls
+
+
+@pytest.mark.parametrize("form", [FORM, OLD_FORM], ids=["the form", "the old form"])
+def test_the_kit_s_own_start_of_python_is_read_as_before(
+    form: str, project: Path
+) -> None:
+    """The kit starts its scripts with `uv tool run ... python`: the guard reads past the launcher
+    to `python` as it did for `uv run`, so a script that only reads the file runs, and an inline
+    write to the file is refused, with either form."""
+    script = f'{form} "${{CLAUDE_SKILL_DIR}}/scripts/drain_audit.py" snapshot HEAD'
+    inline = f"{form} -c \"open('.ai/learnings.md', 'w').close()\""
+    assert _decision(_run(_shell("Bash", script), project)) == "ALLOW", script
+    assert _decision(_run(_shell("Bash", inline), project)) == "DENY", inline
 
 
 # -------------------------------------------------------- the Edit, Write and other arms

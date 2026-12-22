@@ -6,10 +6,10 @@ arguments, token files, a home folder's credential files. This one program does 
 acquisition, so no list of paths passes between tools that split a line differently, and no
 value from the folder's configuration reaches a file the readers or the model read.
 
-    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/acquire_local.py" harness '<harness folder>' "<tmp>")
-    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && git -C '<repository root>' -c core.fsmonitor= ls-files -z --cached --others --exclude-standard > "<tmp>/project-files.z" && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/acquire_local.py" project '<repository root>' "<tmp>")
-    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/acquire_local.py" user '<home folder>' "<tmp>" --project '<repository root>')
-    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv run --no-project python -B -I -S "scripts/acquire_local.py" personal '<repository root>' "<tmp>")
+    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" harness '<harness folder>' "<tmp>")
+    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && git -C '<repository root>' -c core.fsmonitor= ls-files -z --cached --others --exclude-standard > "<tmp>/project-files.z" && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" project '<repository root>' "<tmp>")
+    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" user '<home folder>' "<tmp>" --project '<repository root>')
+    (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" personal '<repository root>' "<tmp>")
 
 The line runs in a subshell that moves into the skill's own folder and checks that it is there
 (with the variable unset, `cd "/"` finds no SKILL.md, and the name check stops the line before uv
@@ -126,7 +126,7 @@ The standard library only; it imports nothing from the source and starts no prog
 project's one git listing is the printed command's, run before it. Its tests, from the kit's
 repository root:
 
-    uv run python -B -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_acquire_local.py"
+    uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_acquire_local.py"
 """
 
 from __future__ import annotations

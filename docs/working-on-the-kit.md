@@ -515,6 +515,21 @@ fails when the flag moves from the job to a step, where the cell would show gree
 fails, and when a cell changes both its system and its Python from `checks`, or neither: a cell that
 changes one of the two names its cause when it turns red.
 
+Before the suite, each cell runs `tests/test_interpreter_traps.py` as a step of its own, `Interpreter
+trap test`, with a 10-minute limit. That test starts the hooks, the search server, the form the skills
+print for their scripts and the flow check's helper in front of files a project could plant to choose
+the Python that runs the kit's own code, and the last two also with a `PYTHONPATH` set that names a
+module. Inside the suite its result would be easy to miss, since the Windows suite has known failures
+and runs close to its time limit, so it gets its own step; the suite step still runs after it,
+whatever it shows. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
+the suite and blocks. Before merging a change to how the kit starts Python (the hook commands, the
+server's declaration in `plugins/core/.mcp.json`, `helper_command` and `_bounded_run` in flow-mapping's
+`scripts/code_index.py`, the probe starts of `validate_flow_map.py` and `validate_register.py` there, or
+`tests/script_form.py`), a person reads that step's log on Windows and on
+macOS with the log command below, whose first `platform` line and first verdict are the step's. If a
+plant shows its effect there with the new form, the change does not merge, and the form goes back to
+the owner as a design change. A step whose log has no verdict was not measured.
+
 Read a run in two steps, with the run's id from `gh run list --workflow ci.yaml`:
 
 ```bash

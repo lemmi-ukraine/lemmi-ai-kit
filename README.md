@@ -41,13 +41,18 @@ run with your agent's permissions.
 |---|---|
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
-| [uv](https://docs.astral.sh/uv/) | Core's hooks and scripts; it fetches Python 3.11 or newer when none is installed |
+| [uv](https://docs.astral.sh/uv/) 0.5.26 or newer | Core's hooks and scripts; it fetches Python 3.11 or newer when none is installed |
 | GitHub CLI (`gh`), signed in | only Orchestration's pull-request work: reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup |
 | Node.js with `npx` | only an API request collection kept with Bruno |
 | Network on first use | flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and Bruno's CLI (through npx), each fetched once |
 
 If uv cannot find or fetch Python 3.11 or newer, Core's hooks block every edit and shell call
-until it can. Core's hooks and its bundled file-search binary run on your machine too;
+until it can, unless uv needs more than 10 seconds to give up: then the call goes through
+unchecked (on Windows without Git Bash it is blocked). With an older uv the hooks fail at each
+edit and shell call and guard nothing; on Windows without Git Bash, where only exit code 0 or 2
+counts as a hook's verdict, they block every edit and shell call instead
+([what that looks like](docs/faq.md#every-edit-and-shell-call-shows-a-hook-error-python-was-not-found-in-the-package-registry)).
+Core's hooks and its bundled file-search binary run on your machine too;
 [what to check before you install](SECURITY.md#if-you-install-this-kit) lists them.
 
 ### 2. Install and set up

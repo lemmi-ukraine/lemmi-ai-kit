@@ -55,7 +55,7 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 ## Plan the next wave from your own measured context
 
 - **Read your own context at your first call and after every wave, and write each reading into
-  your checkpoint.** Run `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`,
+  your checkpoint.** Run `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/context_meter.py" TRANSCRIPT --window TOKENS`,
   where TRANSCRIPT is `<session id>.jsonl` in this project's folder under `~/.claude/projects/` and
   the session id comes from this session's transcript file name, a task-output path or a workflow
   journal's `sessionId`, never from the scratchpad path. The meter reads a main
@@ -190,7 +190,7 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   start-up when that is longer (a starting value, uncalibrated: replace it with your own
   measurement).
 - **Wait on the watcher with one Monitor.** From it, re-run
-  `uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/watch_workers.py" --register WORKERS_TOML`
+  `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/watch_workers.py" --register WORKERS_TOML`
   at an interval well under the shortest `interval_minutes`, on a ceiling you state, and stop
   waiting when it exits non-zero or prints a line that starts with `all done` (every worker is
   DONE). Try that pattern as the waiter bullet above says, and keep each report as the snapshot of

@@ -165,7 +165,7 @@ Complete the report from the template, fill-in comment included, with the declar
 entries. Then run, from the project root with the report's path relative to it:
 
 ```text
-uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode structure "<report>"
+uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/check_release_readiness.py" --mode structure "<report>"
 ```
 
 Fix every problem it lists until it exits 0, copy its outcome line into `## Outcome`, and run it
