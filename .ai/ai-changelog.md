@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-22
+
+### SKILL-MODIFIED: Prior Art weighs a job a source does for its users against what your users do instead
+- **What:** in a role the source plays for its users beyond the six surface classes of the pilot's role table (CI, release, install, tests, docs, config), a surface of the target counts as playing it only where it does the job on the users' files, events, inputs or outputs the source handles, never only on the target's own, and where none does the pilot's role table says what the target's users do instead (`users:`, by hand naming the target files they touch at their lines, a target command or file cited at its line, or a host feature named) and which target file documents that (`documented:`), or why they never meet the job (`never met:`) (`prior-art-review`, `references/briefs.md`, the pilot's step 4; `practice-fit`, `references/target-index.md`, with one synthetic example row, where the coordinator who carries a table from an earlier run re-fills it that way first). A row in such a role is argued against that way, and its Reason says whether the way serves the users; a way no target file documents makes the role's job-as-a-whole row an `adapt` doc row that lands in the target's doc for users, the role's other rows, a tool row among them, keep their verdicts argued against the documented way, and "a role the target does not play" counts as the `no counterpart` reason in such a role only where the role table gives its `never met:` reason (`practice-fit`, `references/verdicts.md`, "Deciding the action", and `SKILL.md` Step 4).
+- **Why:** in the second scored rescan of an earlier analysis, two scored findings about a job the source does for its users were lost this way. The rule was the fourth fix of the first miss analysis and had not been built.
+- **Files:** `plugins/prior-art/skills/prior-art-review/references/briefs.md`, `plugins/prior-art/skills/practice-fit/references/target-index.md`, `plugins/prior-art/skills/practice-fit/references/verdicts.md`, `plugins/prior-art/skills/practice-fit/SKILL.md`, `CHANGELOG.md`
+- **Affected workflows:** `prior-art-review` (phase 3's role table, phase 4's verdicts) and `practice-fit` run alone; a run gains at most one `adapt` row per role of this kind that its target leaves undocumented
+
 ## 2026-12-19
 
 ### SKILL-ADDED: Prior Art, a new optional pack that analyses an outside repository, agent harness or article against the kit or project and plans what to take
