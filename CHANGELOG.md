@@ -34,6 +34,17 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-MODIFIED: The scaffold makes `.ai/usage/` ignore itself, so the usage ledger records with no line typed by hand
+- **What:**
+  - `scaffold` places a fourth self-ignoring `.gitignore` (`*`, then `!.gitignore`), in `.ai/usage/`, the usage ledger's folder, beside those of `.ai/tmp/`, `.ai/handoffs/` and `.ai/retrospectives/`. It is a kit-managed file like them: written when absent, left alone when edited, restored only with `--force`. The project's root `.gitignore` is still never touched. A first run now reports `written: 13` where it reported 12.
+  - When git would track the ledger or its lock, the ledger's refusal names both ways out: run the kit's scaffold, which places `.ai/usage/.gitignore` (with `--force` where that file already exists, because a plain run keeps a project's own copy; `--force` also overwrites the other managed files the project edited, which a run with only `--dry-run` lists first), or add the line `.ai/usage/` to the project's `.gitignore`. The refusal for a ledger git already tracks still says only `git rm --cached`. The ledger's check itself is unchanged: it writes nothing until git ignores both paths.
+  - `kit-setup`, the README, the adoption guide, the FAQ, the working guide and the team-sharing guide name the fourth folder, and the team-sharing guide asks for the `/.ai/usage/` line only where the folder has no ignore file of its own.
+  - **Upgrading:** a project gets `.ai/usage/.gitignore` on its next scaffold run; until then the ledger still asks for that run or for the line. Ignoring the folder is not consent to share: the records stay on the machine that made them, and a team shares them only through `share = true` in its team repository.
+- **Why:** the ledger records nothing in a git project until git ignores `.ai/usage/`, and that took a line typed by hand into the root `.gitignore`. The kit's own rollout skipped it: in an earlier analysis of four local repositories, not re-run for this change, three lacked the line, so every ledger write there was refused. The other three local-only folders already carried their own ignore file, which travels with the folder.
+- **Files:** `plugins/core/src/lemmi_ai_kit/scaffold.py`, `plugins/core/src/lemmi_ai_kit/usage_ledger.py` (the refusal's text only), `tests/test_scaffold_local_only_folders.py`, `tests/test_usage_ledger.py`, `plugins/core/skills/kit-setup/SKILL.md`, `README.md`, `docs/adoption-guide.md`, `docs/faq.md`, `docs/sharing-usage-with-a-team.md`, `docs/working-on-the-kit.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** `kit-setup` and every run of `scaffold`, workspace mode included; every write of the usage ledger (`usage append`, `usage lessons` and `usage sweep`, which `task-learnings` and `session-retrospective` run) in a project scaffolded from this change on
+- **Adopter action:** run `kit-setup` (or the scaffold) once more in each project whose `.gitignore` does not ignore `.ai/usage/`, so its usage ledger can record
+
 ### INFRA-MODIFIED: The FAQ says how to remove the kit from a project, and the adoption guide where a project's own skills go
 - **What:** `docs/faq.md` has a new entry, "How do I remove the kit from a project?": one uninstall line per pack with Core last, the
   scope each command reads and which of them edits the `.claude/settings.json` a team shares, what to keep of `CLAUDE.md`, `AGENTS.md`

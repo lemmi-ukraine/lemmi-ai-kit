@@ -89,12 +89,12 @@ resolves outside the project is left alone and listed, with that reason, in the 
 last block, `skipped N file(s) the scaffold would have written through a link ...`. Report
 each to the user to resolve by hand; never retry with `--force` or `--reseed`.
 
-The `.ai/` scaffolding includes three local-only folders, `.ai/tmp/`,
-`.ai/handoffs/` and `.ai/retrospectives/`, each with one self-ignoring
-`.gitignore` (`*`, then `!.gitignore`): git ignores every note in them but
-not that file, unless the project's own ignore rules already cover the folder
-(harmless: the notes stay ignored). The script edits no other ignore file, so
-the project's root `.gitignore` stays exactly as it was.
+The `.ai/` scaffolding includes four local-only folders, `.ai/tmp/`,
+`.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/` (the usage ledger's), each
+with one self-ignoring `.gitignore` (`*`, then `!.gitignore`): git ignores every
+note in them but not that file, unless the project's own ignore rules already cover
+the folder (harmless: the notes stay ignored). The script edits no other ignore
+file, so the project's root `.gitignore` stays exactly as it was.
 
 - A root rule that covers such a folder only partly (say `.ai/handoffs/*` with
   `!.ai/handoffs/README.md`) is overridden by the seeded `*`, because a folder's

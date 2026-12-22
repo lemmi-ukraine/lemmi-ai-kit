@@ -556,7 +556,9 @@ stay in the plugin. [What each language gets](plugins/core/README.md#flow-mappin
 sweeps in the sessions no hand-off covered, to `.ai/usage/ledger.jsonl`. The ledger holds counts,
 dates, kit ids, tool and program names, task slugs, session ids, version strings and each
 session's tokens by model and skill, never message text or a path. In a git project it records
-nothing until git ignores `.ai/usage/` (add it to your `.gitignore`). A day with no data reads "not
+nothing until git ignores `.ai/usage/`. The scaffold places a self-ignoring `.ai/usage/.gitignore`
+that does so; a scaffold from an earlier kit release did not place it, so in a project set up by
+one, run the scaffold again or add the line `.ai/usage/` to your `.gitignore`. A day with no data reads "not
 measured", never 0, and low use alone is never a reason to retire a skill. A team can share these
 records in one of its repositories, with a CI check that keeps them append-only:
 [Sharing usage with a team](docs/sharing-usage-with-a-team.md).
@@ -728,7 +730,7 @@ than plausible guesses.
 | `.ai/learnings/README.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | the learnings store's README, beside which sessions write one lesson file per task, and the empty log files the workflow writes to | your project's state — never overwritten |
 | `.ai/templates/` | spec templates (overview, requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | reference note for the stacked-PR workflow | kit-managed |
-| `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs and retrospective reports kept there | kit-managed |
+| `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports and usage ledger kept there | kit-managed |
 
 Your own rules go in the `### Project rules` section of `AGENTS.md`. It sits last in
 the file, so where your rules and the kit's disagree, yours win. That seam is why
@@ -790,7 +792,7 @@ flowchart LR
 | Your conventions and the library's collide, so you fork and then maintain the fork | Yours attach at a documented seam and come last, so they win without editing anything of the kit's |
 | The whole text is pasted into the context window | Each skill is a short `SKILL.md`; its `references/` are loaded only when that depth is actually needed |
 | Every check costs the same, whatever the change | Review effort follows risk: a script decides whether a stop gets the full review or a light close, a large code patch gets two blind readers, and a research fan-out asks before it goes past its cap of owners and agents |
-| Nobody knows which prompts get used | The kit counts its own use per task in a local ledger, kept out of git by your `.gitignore` and holding no message text, so which skills get used is read from evidence; low use alone is never a reason to retire one |
+| Nobody knows which prompts get used | The kit counts its own use per task in a local ledger, kept out of git by its folder's own `.gitignore` and holding no message text, so which skills get used is read from evidence; low use alone is never a reason to retire one |
 | The claims are prose | The claims are tests. Pack boundaries, the path and portability contract, and the skill counts on this page are checked in CI |
 
 That last row is the one to check first, because it is the cheapest to verify and it
