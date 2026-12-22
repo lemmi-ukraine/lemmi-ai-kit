@@ -35,6 +35,21 @@ blocks.
 
 ---
 
+## 2026-12-22
+
+### RELEASE: `1.4.0`
+- **What:** the release tag `1.4.0` on the merge commit of the pull request that moves this entry here, the first release whose number is also the
+  kit's version: the packs, the package and the tag all say `1.4.0`. It holds the changes since the tag `1.3.0`:
+  `git log 1.3.0..1.4.0` lists their commits and `git diff 1.3.0 1.4.0 -- CHANGELOG.md` the entries they added. An
+  entry's place in this file does not tell, because some entries dated 2026-12-14 landed after that tag and one above
+  `RELEASE: 1.3.0` shipped in it. The release owner tags that commit the same day, once CI's push run on it has passed
+  at its first attempt and no tag `1.4.0` exists yet ([the release standard](docs/working-on-the-kit.md#release-standard));
+  if the merge lands on a later day, this entry moves under that day first.
+- **Why:** an adopter installs a release, and the installed packs said `0.2.0`, a number no release on GitHub carries.
+- **Files:** none beyond this entry; the release notes link this file and the commits since `1.3.0`.
+- **Affected workflows:** all, on the next plugin update.
+- **Adopter action:** none; to move a pinned install to it, follow [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release), whose first step erases each pack's saved options and data
+
 ## 2026-12-21
 
 ### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true
@@ -309,19 +324,6 @@ blocks.
 - **Affected workflows:** kit-setup (the scaffold, Step 3's printed skills index, Step 5's refresh); the support CLI's
   `scaffold`
 - **Adopter action:** none: files seeded before keep their text; a later scaffold calls an `AGENTS.md` whose text above the footer is the kit's current text unchanged and leaves it as it is
-
-### RELEASE: `1.4.0`
-- **What:** the release tag `1.4.0` on the merge commit of the entry below, the first release whose number is also the
-  kit's version: the packs, the package and the tag all say `1.4.0`. It holds the changes since the tag `1.3.0`:
-  `git log 1.3.0..1.4.0` lists their commits and `git diff 1.3.0 1.4.0 -- CHANGELOG.md` the entries they added. An
-  entry's place in this file does not tell, because some entries dated 2026-12-14 landed after that tag and one above
-  `RELEASE: 1.3.0` shipped in it. The release owner tags that commit the same day, once CI's push run on it has passed
-  at its first attempt and no tag `1.4.0` exists yet ([the release standard](docs/working-on-the-kit.md#release-standard));
-  if the merge lands on a later day, this entry moves under that day first.
-- **Why:** an adopter installs a release, and the installed packs said `0.2.0`, a number no release on GitHub carries.
-- **Files:** none beyond this entry; the release notes link this file and the commits since `1.3.0`.
-- **Affected workflows:** all, on the next plugin update.
-- **Adopter action:** none; to move a pinned install to it, follow [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release), whose first step erases each pack's saved options and data
 
 ### INFRA-MODIFIED: The installed kit reports its own version, and the kit's number becomes its release number, `1.4.0`
 - **What:**
