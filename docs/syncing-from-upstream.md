@@ -234,7 +234,8 @@ They are **correct** diffs:
   `parents[N]` depth breaks from a plugin install, so each walks up for a marker and
   falls back to the current directory.
 - **Upstream's `.cursor/` and `.kiro/` thin references** are out of scope for a Claude
-  Code plus Codex plugin.
+  Code plus Codex plugin, and the kit's learning-consolidator and consolidation-critic no
+  longer tell a project to create them (local overrides in `docs/upstream-sync.toml`).
 - **Only the kit's own hooks.** Upstream enforces some rules with a `PreToolUse` hook; the
   kit ships just the hooks registered in the hooks files under `plugins/core/hooks/`
   (Core's README lists each and what it does), so a rule whose enforcement is any other
