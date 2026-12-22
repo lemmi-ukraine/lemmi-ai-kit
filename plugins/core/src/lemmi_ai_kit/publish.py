@@ -405,9 +405,11 @@ def _probes(
             remedy=(
                 "decide per file, then re-run:",
                 "  keep it:    git add <path> && git commit",
-                "  discard it: git restore <path>   (tracked)   git clean -i (untracked)",
-                "a dirty TRACKED file ships MODIFIED -- leaving it uncommitted is not a",
-                "third option, it publishes the edit without publishing the decision",
+                "  not yours, or not ready: leave it, and install or publish only from a fresh",
+                "  clone of the commit (git clone --no-local . <dir>), never from this checkout:",
+                "  an install copies this working tree, edit included",
+                "a dirty TRACKED file ships MODIFIED from this checkout -- leaving it is safe",
+                "only if nothing is installed or published from here",
             ),
         ),
         Probe(
@@ -416,7 +418,9 @@ def _probes(
             consequence="reaches every adopter, in no commit, reviewed by no one",
             remedy=(
                 "should ship:     git add <path> && git commit",
-                "should not ship: delete it, or move it outside " + spec,
+                "should not ship: if you wrote it, move it outside " + spec + ";",
+                "                 if not, leave it and install or publish only from a fresh clone",
+                "                 (git clone --no-local . <dir>)",
                 "adding it to .gitignore does NOT stop it shipping -- it only moves it",
                 "into the next probe, which is the whole reason that probe exists",
             ),
