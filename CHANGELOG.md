@@ -34,6 +34,27 @@ rewritten except inside `kit-setup`'s own marked blocks.
 
 ## 2026-12-16
 
+### INFRA-ADDED: CI's supply-chain policy is a test, and CI's dependency sync refuses a stale lock
+- **What:** `tests/test_ci_workflow_policy.py` (new) reads every workflow under `.github/workflows/` and fails on a
+  `pull_request_target` trigger; on top-level permissions other than `contents: read`, or none; on any job-level `permissions:` its
+  allowlist (empty) does not name; on an action not pinned as `<action>@<40-hex commit SHA> # v<version>`, the form Dependabot writes;
+  and on a `uv sync` without `--locked`. It also fails when `.github/dependabot.yml` drops the `github-actions` or `uv` ecosystem, when
+  a `uses:` line of the sample workflow in `docs/sharing-usage-with-a-team.md` loses that pin shape, when it finds no workflow file,
+  and on each shape outside its reader that has been tried, a job's steps written as a flow list, an anchor or an alias among them;
+  the legal shapes it does not support yet (a local action, a quoted pin, inline permissions, among others) fail too, and the module's
+  docstring lists them. One shape passes unseen, and the docstring names it: a `run:` command continued on the lines below is read as
+  its first line only, so a `uv sync` written that way escapes the `--locked` check; keep each command on one line. Each check is
+  fired at a planted violation: the live file with one change, the live file as its control, or a short input of the test's own where
+  no live line reaches the branch (a job that calls a reusable workflow, an unreadable shape, the allowlist).
+  CI's sync step is now `uv sync --dev --locked`, so a `uv.lock` that no longer matches `pyproject.toml` fails
+  CI instead of being rewritten inside the runner; a local `uv sync --dev` still updates the lock for the contributor to commit.
+- **Why:** these rules held by comment only. On 2026-12-15, `pull_request_target`, `actions/checkout@v7` and `permissions: write-all`
+  planted in ci.yaml together passed all 17 cases of `tests/test_ci_gates_documented.py`, the only test that read the workflow, and
+  on a stale lock CI's `uv sync --dev` exited 0 and rewrote it, where `--locked` exits 1.
+- **Files:** `.github/workflows/ci.yaml`, `tests/test_ci_workflow_policy.py` (new), `tests/test_ci_gates_documented.py`, `CHANGELOG.md`
+- **Affected workflows:** every CI run, and any change to a workflow, to `.github/dependabot.yml` or to the docs' sample workflow
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: learning-consolidator no longer creates `.cursor` or `.kiro` rule copies
 - **What:** learning-consolidator's PROMOTE_TO_SKILL creates no editor-specific rule file: where the project's AGENTS.md names one as a
   home and the file exists, the consolidator updates it with a pointer of one or two lines to the skill or rule, never a summary.
