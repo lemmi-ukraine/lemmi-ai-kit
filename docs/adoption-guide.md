@@ -732,9 +732,12 @@ marked `skills-index` block rather than replacing your file.
 
 ```sh
 # 1. See exactly what would be touched. Writes nothing.
-PYTHONPATH=plugins/core/src PYTHONDONTWRITEBYTECODE=1 uv run --no-project python -m lemmi_ai_kit scaffold . --dry-run
+# from a clone of lemmi-ai-kit
+PYTHONPATH=plugins/core/src PYTHONDONTWRITEBYTECODE=1 uv run --no-project python -m lemmi_ai_kit scaffold /path/to/your/project --dry-run
+```
 
-# 2. Make sure your existing files are committed, so any change is reviewable.
+```sh
+# 2. In your project: make sure your existing files are committed, so any change is reviewable.
 git add -A && git commit -m "checkpoint before lemmi-ai-kit adoption"
 ```
 
