@@ -10,6 +10,17 @@
 
 ---
 
+## 2026-12-23
+
+### SKILL-MODIFIED: test-conventions says how to prove a test can fail when it cannot be red first, and to reproduce a production-only failure on production's versions
+- **What:**
+  - `SKILL.md`, "When a test fails", gains item 7: a test that passes here while production fails is reproduced on production's Python, locked libraries and service images before the bug is called not reproducible, and the bug's test runs on those versions too.
+  - `SKILL.md`, "Tests that pass for the wrong reason", gains a paragraph: a test of behaviour that existed before the change is proven by breaking only the behaviour it names, seeing the test fail on its assertion, undoing the break by hand and seeing the file's `git diff HEAD` and `git diff --cached` read as saved before the break; it points at the reference's new section for a known defect the change does not fix.
+  - `references/vacuous-coverage.md` gains a paragraph under its filter section (a test that scans a collection trusts its empty answer only after it finds a planted bad member and asserts that the real scan read something, with python-conventions' route walk as the example of the plant) and the section "Proving a test can fail": `xfail(strict=True, raises=..., reason=...)` with the reason citing the defect, one assertion per marked test, `pytest.fail` in place of `assert` in the fixtures it uses, `xfail_strict` (the name pytest 8 and 9 both take), and where the Core pack, when installed, keeps planned mutants.
+- **Why:** the skill asked for every test to be seen red first and said nothing for a test of behaviour that existed before the change, which cannot be, or for a known defect kept as a test, and nothing named a behaviour that exists only on production's older versions. On pytest 9.1.1, a plain `xfail` whose defect was fixed reported XPASS and the run passed, a strict mark with no `raises` counted an unrelated error and a fixture's setup error as the expected failure, and `raises=AssertionError` counted an unrelated failed assertion, a fixture's own at setup or teardown among them, as the defect.
+- **Files:** `plugins/python/skills/test-conventions/SKILL.md`, `plugins/python/skills/test-conventions/references/vacuous-coverage.md`, `docs/upstream-sync.toml`, the Python pack's two `plugin.json`s
+- **Affected workflows:** Python tests written, debugged or reviewed with the Python pack (`test-conventions`, auto-loaded)
+
 ## 2026-12-21
 
 ### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true
