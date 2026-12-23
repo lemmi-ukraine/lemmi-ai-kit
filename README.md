@@ -678,7 +678,7 @@ Start with Core for the development lifecycle, then add the packs your work need
 | Pack | Use it for | Requires |
 |---|---|---|
 | [Core](plugins/core/README.md) | Project setup, product briefs, specs, verification, diagnosis and learnings | — |
-| [Orchestration](plugins/orchestration/README.md) | Delegation, initiatives, stacked PRs and deeper code reviews | Core ≥ 0.2.0 |
+| [Orchestration](plugins/orchestration/README.md) | Delegation, initiatives, stacked PRs and deeper code reviews | Core ≥ 1.4.0 |
 | [Research](plugins/research/README.md) | Parallel research with explicit source ownership | — |
 | [Skill Authoring](plugins/skill-authoring/README.md) | Creating, researching and auditing reusable skills | Core ≥ 0.2.0 |
 | [Python](plugins/python/README.md) | Coding and testing conventions, loaded when relevant | — |
@@ -706,6 +706,25 @@ client loads the skills; in Claude Code, `claude plugin details lemmi-ai-kit-cor
 Core's installed version and lists its skills (name another pack to check that one). The FAQ
 covers [updating each pack](docs/faq.md#how-do-skills-get-updated) and
 [commands that stopped working after an upgrade from 0.1.x](docs/faq.md#my-lemmi-ai-kit-commands-stopped-working-what-happened).
+
+**Updating to 1.4.0.** Releases up to 1.3.0 let a project choose the Python that runs Core's
+hooks, its file-search server and the skills' scripts. Item 5 of
+[what to check before you install](SECURITY.md#if-you-install-this-kit) says what changed and what can
+still run a project's program. When you update:
+
+- check that `uv --version` prints 0.5.26 or newer;
+- if you approved `Bash(uv run *)`, add the block from the FAQ's
+  [Can a skill run commands on my machine?](docs/faq.md#can-a-skill-run-commands-on-my-machine), because the
+  skills now print their scripts in a form that rule does not cover;
+- on Codex, review Core's hooks again;
+- on a pinned install, change the pin as [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release) says;
+- read the changelog's [RELEASE 1.4.0 entry](CHANGELOG.md#release-140).
+
+Claude Code updates the kit by itself only once you turn auto-update on for the `lemmi` marketplace
+([how](docs/faq.md#how-do-skills-get-updated)). From this release each pack's version reads
+`1.4.0+codex.<stamp>`, so every pack shows an update, also one whose content did not change. With
+the drain nudge switched on, a session start can print `kit update waiting` and the commands that
+update Core.
 
 ### Claude Code
 
@@ -751,8 +770,8 @@ codex plugin add lemmi-ai-kit-python@lemmi
 codex plugin add lemmi-ai-kit-prior-art@lemmi
 ```
 
-Install only the packs you need. If you choose Orchestration or Skill Authoring,
-add or refresh Core to 0.2.0 or newer first, and to 1.4.0 or newer for Prior Art;
+Install only the packs you need. If you choose Skill Authoring, add or refresh
+Core to 0.2.0 or newer first, and to 1.4.0 or newer for Orchestration or Prior Art;
 Codex does not automatically install that dependency. You can also select packs from the **Lemmi**
 marketplace in Codex's plugin directory.
 
@@ -786,8 +805,9 @@ than plausible guesses.
 | `AGENTS.md` | AI-workflow rules, with the commands / conventions / restart / project-rules sections detected from your project | you — edit freely |
 | `CLAUDE.md` | `@AGENTS.md` plus the skill index, pre-rendered | you — edit freely |
 | `.ai/learnings/README.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md` | the learnings store's README, beside which sessions write one lesson file per task, and the empty log files the workflow writes to | your project's state — never overwritten |
-| `.ai/templates/` | spec templates (overview, requirements, design, tasks, test cases, test plan) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
+| `.ai/templates/` | spec templates (overview, requirements, design, tasks, test cases, test plan, and the checklist for a single ticket) and a hand-off template | kit-managed, except the hand-off template: once your copy differs from the kit's (edited, or an older kit version kept on purpose), a forced refresh keeps it and writes the kit's copy beside it as `handoff.md.kit-new` |
 | `.ai/git-stacked-pr-workflow.md` | reference note for the stacked-PR workflow | kit-managed |
+| `.ai/critical-journeys.md`, `.ai/review-rules.md` | two registers whose structure the kit ships and whose rows your project fills: its critical journeys, which `test-planner` reads, and the team's own review rules | yours — seeded once, never overwritten |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports and usage ledger kept there | kit-managed |
 
 Your own rules go in the `### Project rules` section of `AGENTS.md`. It sits last in

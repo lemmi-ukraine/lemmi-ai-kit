@@ -28,8 +28,8 @@ exactly what caused the failure below. For your own uncommitted diff, use `post-
 built-in `/code-review`.
 
 **Versus the built-in `/review`.** That command reviews a GitHub PR too, and answers the same request
-— but with no length budget, no lane-based depth allocation, and no false-positive list for this
-codebase. Use this skill for any PR in this repo; `/review` is the fallback elsewhere.
+— but with no length budget, no lane-based depth allocation, and no list of known false
+positives. Use this skill wherever the pack is installed; `/review` is the fallback where it is not.
 
 **Not `context: fork`,** deliberately: posting is an outward action that needs an operator approval
 loop in the main session (step 8). Finding-generation is read-only by instruction — do not edit files
@@ -111,15 +111,15 @@ Every inline comment is one line of grammar, borrowed from Conventional Comments
 > 176-char baseline is n=14, one reviewer, one stack. This budget is *this project's chosen budget
 > derived from one local measurement* — not an industry standard. Say so if challenged.
 
-**Three beats, two sentences: defect → mechanism → fix.** Not three headed sections. The human
-baseline, annotated:
+**Three beats, two sentences: defect → mechanism → fix.** Not three headed sections. A comment in
+that shape, written for this page:
 
-> "This only validates string shape, so nonexistent `deadbee` / `does/not/exist` anchors pass.
-> Resolve SHAs, refs …"
+> "This checks only the string's shape, so an anchor that names no commit still passes.
+> Resolve each anchor before accepting it."
 
-defect (*validates shape only*) → mechanism (*bad anchors pass*) → fix (*resolve SHAs*). One sentence
-plus a fragment. **The full comment measured 176 characters — the excerpt above is elided**, so do
-not calibrate against the visible string's length.
+defect (*checks shape only*) → mechanism (*bad anchors pass*) → fix (*resolve them*). Two short
+sentences, 125 characters. The human baseline's median was **176 characters** (the table
+above), so calibrate against that figure, never against one example's length.
 
 **Self-test before you write anything:** *would my wording here produce 176 characters, or 2,400?* If
 what you are about to write has more than one heading, more than two sentences, or a newline, it
@@ -223,7 +223,7 @@ Comments' `question` for "a potential concern but not quite sure".)
 **Severity is the LAST field of each finding's report row, emitted in the same pass. Never run a
 second-pass LLM judge over your own comments** — a vendor that tried it reported "the LLMs judgment of its own output
 was nearly random." *(That the last-field placement helps is an inference from two sources, not a
-tested claim in this repo. Falsification test: compare address rates over the next stack.)*
+tested claim yet. Falsification test: compare address rates over the next stack.)*
 
 ## Step 6 — The summary body (every review posts one)
 
@@ -271,8 +271,8 @@ Do not flag these. Each has cost a real round-trip.
 | # | Pattern | Why it is not a defect |
 |---|---|---|
 | 1 | Gate output quoted from the PR body | A gate's verdict is its log, never its exit code — a test runner returned exit 0 around `1 failed, 2260 passed`. Never accept "gates green". |
-| 2 | Lint violations reported under a broader scope than the gate's | A run over more paths than the project's lint command (its AGENTS.md Commands section) finds violations the gate never covered, while the gate itself exits 0. Run the project's command, and name the scope of any count you quote. |
-| 3 | Type errors in a path the type checker does not cover | The type checker's configuration (its include and exclude paths) sets that gate's scope, so an error outside it was never a gate failure. Read the configuration before you flag one, and name the scope. |
+| 2 | Lint violations reported under a broader scope than the gate's | A run over more paths than the project's lint command (its AGENTS.md Commands section) finds violations the gate never covered, while the gate itself exits 0. Run the project's command, and name the scope of any count you quote. A defect the change introduces there is still a finding on its own evidence. |
+| 3 | Type errors in a path the type checker does not cover | The type checker's configuration (its include and exclude paths) sets that gate's scope, so an error outside it was never a gate failure. Read the configuration before you flag one, and name the scope. A defect the change introduces there is still a finding on its own evidence. |
 | 4 | "A file the code reads is missing from the repository", for a path the project keeps out of git on purpose | Some projects keep deployment artifacts out of git and load them at runtime from outside the repository. Check whether git tracks the path, and what the project's ignore rules and docs say about it, before you flag its absence: an absence the project does not document is still a finding. |
 | 5 | A fake installed through the harness's sanctioned seam (a provider-leaf fake, a mock-server expectation, an emulator) | That is the testing conventions' replacement for mocks, not a mock. What IS a defect: `patch()`, `monkeypatch.setattr` on app or SDK code, or `dependency_overrides` in a test. |
 | 6 | A convention the project's written rules state both ways | When the project's written rules contradict each other, inside one file or across its AGENTS.md, an installed conventions skill and its review rules, a change that follows either one is not a defect. Measure the repository's prevailing pattern with a grep, cite both sources, and surface the contradiction to the operator rather than picking a side. |
@@ -281,6 +281,8 @@ Do not flag these. Each has cost a real round-trip.
 
 - A repository query or partial unique index missing `deleted_at.is_(None)`.
 - A cached/existing-data fast path that skips the ownership check the generation path enforces.
+- A read or change of a user-owned record, on a path a user's request reaches, whose signature takes no owner id, or whose caller passes one the request supplies rather than the verified caller's, unless that path checks the verified caller's right to the record (an owner filter or comparison on the verified caller's id, an admin role) before the record is used or changed.
+  A sibling method that takes the owner id shows the omission is not deliberate, and a code comment that describes a leak is evidence the gap is still open; both count only where that check is missing.
 
 **Meta-rule, learned the hard way while building this list: a rules file is a claim.** Re-grep the
 tree before flagging a convention violation. **What outranks what:** a written rule (the project's
