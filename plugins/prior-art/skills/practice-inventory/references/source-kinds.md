@@ -253,11 +253,11 @@ each folder it:
    command rule's words are printed (each a plain word, else `-`): they name the command the rule
    governs, as a matcher names a tool, where a hook's command is the program it runs. A word holds
    no path or URL, but a host name or a short password still passes. The person's own rules (the
-   user scope's, or those of a source whose `.codex/rules` is the same folder as `~/.codex/rules`,
-   links followed) are only counted; a dotfiles repository whose `.codex/rules` is not that folder
-   prints the words of the rules it keeps, because the engineer named that folder. It reads
-   Claude Code's matcher groups, an entry that carries its own `command` (or `bash`,
-   `powershell`), and a hook file of `when` and `then`. Per MCP server it prints the name, the
+   user scope's, and in any scope a file that is the same file as one below `~/.codex/rules`, links
+   followed) are only counted; a dotfiles repository the home folder does not link to, one it
+   holds copies of among them, prints the words of the rules it keeps, because the engineer named
+   that folder. It reads Claude Code's matcher groups, an entry that carries its own `command` (or
+   `bash`, `powershell`), and a hook file of `when` and `then`. Per MCP server it prints the name, the
    transport, the program only when it is a known launcher (`npx`, `uvx`, `node`, `docker` and
    the like; else `-`), and the names of its environment variables; per settings file the names
    of its `env` entries and its `enabledPlugins` keys with true or false; per Codex command rule,
@@ -272,9 +272,13 @@ each folder it:
    repository root in onboarding), never another project's; a line on standard error,
    `left out: ...`, gives their count for `scope.md`. Never a value, an argument (a command rule's
    words aside), a URL, a header or a link's
-   target: a name that is not a plain string, or looks like a key (a known key prefix, a JSON web
-   token, a run of 12 or more letters and digits; a flag is read without its dashes too, and a
-   short one without its letter, as in `-p<password>`), prints `-`. A file it cannot open or parse
+   target: a name that is not a plain string, or looks like a key, prints `-`. A name looks like a
+   key when it starts with a known key prefix or as a JSON web token does, when it is one run of 12
+   or more letters and digits, both in it (a script's extension aside), or when it is 20 or more
+   characters with a digit and no dot. A command rule's word is checked further: without its
+   dashes, without a short flag's letter (`-p<password>`), and in each piece between `.`, `_`, `+`
+   and `-`, so such a run prints `-` wherever it stands in the word. In any other name a run behind
+   a dot or a dash can still print. A file it cannot open or parse
    (YAML included), an entry of a shape it does not know (a `prefix_rule()` call with an argument
    the rules page does not name, or with one given twice), a file it finds nothing in, a rules file
    over 32 KiB and a statement in one that is no `prefix_rule()` call are

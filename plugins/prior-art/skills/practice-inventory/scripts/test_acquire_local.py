@@ -974,14 +974,25 @@ def test_the_user_file_prints_the_servers_of_the_analysed_project_only(
 _RULES_CAP = 32 * 1024
 
 
+def _own_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+    """The home folder the program asks for the person's own rules, never this machine's."""
+    for name in ("HOME", "USERPROFILE"):
+        monkeypatch.setenv(name, str(home))
+
+
 def test_a_projects_command_rules_give_words_and_decisions_and_are_never_copied(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _own_home(monkeypatch, tmp_path / "home")
     project = tmp_path / "team"
     path = ".codex/rules/default.rules"
     # A key behind a flag's dashes, and one behind a short flag's letter, as `-p<password>` is.
     dashed = ["--" + "sk-" + "FAKEword", "-p" + "ghp_" + "FAKEword"]
-    bad = [_plant(973), "zz;qq", "w" * 43, "zz/qq", "zz=qq", *dashed]
+    # A run of letters and digits behind, before and between the marks a plain word may hold.
+    run_of = "deadbeef" + "01234567"
+    pieces = [f"zz{mark}{run_of}" for mark in "._+-"]
+    pieces += [f"--zz.{run_of}", f"{run_of}.zz", f"zz.{run_of}.zz"]
+    bad = [_plant(973), "zz;qq", "w" * 43, "zz/qq", "zz=qq", *dashed, *pieces]
     # Each the second element of a rule of its own, a word or a union, so the rule's Name is `-`.
     refused = [f'"{word}"' for word in bad]
     refused += [f'["view", "{word}"]' for word in (_plant(974), "zz;qq")]
@@ -1002,7 +1013,7 @@ def test_a_projects_command_rules_give_words_and_decisions_and_are_never_copied(
     not_match = ["gh pr merge {_plant(972)}"],
 )
 prefix_rule(pattern = ["git", "push", "--force"], decision = "forbidden")
-prefix_rule(pattern = ["codex", "--ask-for-approval", "-rf"])
+prefix_rule(pattern = ["codex", "--ask-for-approval", "-rf", "python3.11"])
 prefix_rule(pattern = ["curl"], decision = "deny")
 LIMIT = 3
 """
@@ -1014,7 +1025,9 @@ LIMIT = 3
     copied = {".claude/rules/style.md": "05", ".codex/rules/AGENTS.md": "04"}
     for file in copied:
         _put(project / file, "# Style\n\nShort names.\n")
-    _put(project / ".codex/config.toml", '[mcp_servers.docs]\ncommand = "npx"\n')
+    # A server's name is checked whole, never by its pieces as a rule's word is.
+    server = "docs.build20261223"
+    _put(project / ".codex/config.toml", f'[mcp_servers."{server}"]\ncommand = "npx"\n')
     _git("init", "-q", str(project))
 
     run = _acquire("project", project, tmp_path / "t")
@@ -1033,7 +1046,7 @@ LIMIT = 3
     rows = [
         ("command rule", "gh pr view\\|list", "prompt"),
         ("command rule", "git push --force", "forbidden"),
-        ("command rule", "codex --ask-for-approval -rf", "allow"),
+        ("command rule", "codex --ask-for-approval -rf python3.11", "allow"),
         ("command rule", "curl", "-"),
         *[("command rule", "-", "allow")] * len(refused),
         *[("unread", "-", "prefix_rule call of an unknown shape")] * len(unknown),
@@ -1042,7 +1055,7 @@ LIMIT = 3
     assert [line for line in run.bindings.splitlines() if path in line] == [
         f"| {kind} | {name} | {path} | {detail} |" for kind, name, detail in rows
     ]
-    assert ("mcp", "docs", ".codex/config.toml", "stdio, program npx") in run.rows
+    assert ("mcp", server, ".codex/config.toml", "stdio, program npx") in run.rows
     assert _leaks(run) == []
     for word in (*bad, "zz-call"):
         assert not [text for text in _written(run) if word in text], word
@@ -1053,62 +1066,90 @@ def test_the_users_command_rules_are_counted_and_no_word_is_printed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = ".codex/rules/default.rules"
-    host = "db-prod-01.internal.example"
-    rules = f"""prefix_rule(pattern = ["rm", "-rf"], decision = "forbidden")
-prefix_rule(pattern = ["ssh", "{host}"], decision = "prompt")
-prefix_rule(pattern = ["zebra-tool"])
+    package = "codex/.codex/rules/default.rules"
+    home, team, dots = (tmp_path / name for name in ("home", "team", "dots"))
+    # Each file, by its folder's name and its path there, with a word and a host name of its own.
+    beasts = {
+        ("home", path): "zebra",
+        ("home", package): "kudu",
+        ("team", path): "okapi",
+        ("dots", path): "ibex",
+        ("dots", package): "tapir",
+    }
+    for (where, name), beast in beasts.items():
+        rules = f"""prefix_rule(pattern = ["rm", "-rf"], decision = "forbidden")
+prefix_rule(pattern = ["ssh", "{beast}-01.internal.example"], decision = "prompt")
+prefix_rule(pattern = ["{beast}-tool"])
 prefix_rule(pattern = ["curl"], decision = "deny")
 LIMIT = 3
 """
-    home, team, dotfiles = (tmp_path / name for name in ("home", "team", "dotfiles"))
-    for folder in (home, team, dotfiles):
-        _put(folder / path, rules)
+        _put(tmp_path / where / name, rules)
     # Codex reads no such file there, so the user scope does not list it.
     _put(home / ".codex/rules/AGENTS.md", "# Notes\n")
-    _put(tmp_path / "other/.Codex/rules/default.rules", rules)
-    _link(tmp_path / "linked/.codex", dotfiles / ".codex")
-    for repository in (home, team):
+    _put(tmp_path / "other/.Codex/rules/default.rules", "")
+    # Home folders whose rules live in the dotfiles repository: the host's folder is a link, or the
+    # rules folder into a package, or one file alone, beside links that lead back.
+    _link(tmp_path / "whole/.codex", dots / ".codex")
+    _link(tmp_path / "stowed/.codex/rules", dots / "codex/.codex/rules")
+    _link(tmp_path / "single" / path, dots / package)
+    for name in ("back", "again"):
+        _link(tmp_path / "single/.codex/rules" / name, tmp_path / "single/.codex/rules")
+    for repository in (home, team, dots):
         _git("init", "-q", str(repository))
-    # The scope, its folder and the home folder the system names: first the ways to the person's own
-    # rules, where the user scope counts them whatever that folder is.
+    # The scope, its folder, the home folder the system names and the one file there that is the
+    # person's own; the user scope counts whatever that home folder holds.
     ways = [
-        ("user", home, team),
-        ("project", home, home),
-        ("harness", dotfiles, tmp_path / "linked"),
+        ("user", home, team, path),
+        ("project", home, home, path),
+        ("harness", dots, tmp_path / "whole", path),
+        ("harness", dots, tmp_path / "stowed", package),
+        ("project", dots, tmp_path / "stowed", package),
+        ("harness", dots, tmp_path / "single", package),
+        ("project", dots, tmp_path / "single", package),
+        ("project", team, home, None),
     ]
     if (tmp_path / "HOME").exists():  # a disk blind to letter case
-        ways.append(("project", tmp_path / "HOME", home))
-    ways.append(("project", team, home))
-    ways.append(("harness", tmp_path / "other/.Codex", home))
+        ways.append(("project", tmp_path / "HOME", home, path))
 
-    runs: list[_Run] = []
-    for number, (scope, folder, own) in enumerate(ways):
-        for name in ("HOME", "USERPROFILE"):
-            monkeypatch.setenv(name, str(own))
-        runs.append(_acquire(scope, folder, tmp_path / f"t{number}"))
-
-    *mine, others, refused = runs
-    assert mine[0].lines("listed.txt") == {path}
     counts = "4 rules: 1 allow, 1 prompt, 1 forbidden, 1 other"
-    for run in mine:
+    for number, (scope, folder, system, own) in enumerate(ways):
+        _own_home(monkeypatch, system)
+        run = _acquire(scope, folder, tmp_path / f"t{number}")
+
         _ok(run)
-        assert {(kind, name, detail) for kind, name, _, detail in run.rows} == {
-            ("command rules", "-", counts),
-            ("unread", "-", "1 statement other than a prefix_rule call"),
-        }
-        for word in (host, "zebra-tool"):
-            assert not [text for text in _written(run) if word in text], word
         _assert_partition(run)
-    # Control: the same rules in a project that is not the person's own print their words.
-    _ok(others)
-    assert ("command rule", "zebra-tool", path, "allow") in others.rows
+        shown = {
+            f"{folder.name}/{name}" if scope == "harness" else name: (name, beast)
+            for (where, name), beast in beasts.items()
+            if where == folder.name.lower() and (scope, name) != ("user", package)
+        }
+        assert shown.keys() == run.lines("settings.txt")
+        for file, (name, beast) in shown.items():
+            at = f"way {number}, {file}"
+            rows = {(kind, word, d) for kind, word, f, d in run.rows if f == file}
+            if name == own:
+                assert rows == {
+                    ("command rules", "-", counts),
+                    ("unread", "-", "1 statement other than a prefix_rule call"),
+                }, at
+                assert not [text for text in _written(run) if beast in text], at
+            else:
+                # The same rules in a file that is not the person's own print their words.
+                assert ("command rule", f"{beast}-tool", "allow") in rows, at
+        if scope == "user":
+            assert run.lines("listed.txt") == {path}
+
+    _own_home(monkeypatch, home)
+    refused = _acquire("harness", tmp_path / "other/.Codex", tmp_path / "refused")
     assert refused.done.returncode == 2
     assert ".Codex is a host's user-level folder" in refused.done.stderr
 
 
 def test_a_rules_file_that_cannot_be_read_is_unread_and_the_next_one_is_read(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _own_home(monkeypatch, tmp_path / "home")
+
     def padded(rule: str, size: int) -> bytes:
         return (rule + "#" * (size - len(rule))).encode("ascii")
 

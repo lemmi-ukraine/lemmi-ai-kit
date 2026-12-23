@@ -101,16 +101,17 @@ environment variables; per settings file the names of its `env` entries and its
 of a `.rules` file under `.codex/rules/`, parsed by `ast.parse` with its warnings silenced and
 never run) its command words, each a plain word (`WORD`) or `-`, the whole name `-` when any word
 or alternative is, and its decision, `allow` when it names none, never its justification or
-examples, and of the person's own rules (the user scope, or a source whose `.codex/rules` is the
-home folder's, links followed) only the count of a file's rules and of their decisions, never a
-word; from `.claude.json` the user's servers and those of
+examples, and of the person's own rules (the user scope's, and in any scope a file that is the
+same file as one below `~/.codex/rules`, links followed) only the count of a file's rules and of
+their decisions, never a word; from `.claude.json` the user's servers and those of
 `--project`, never another project's (a line `left out: ...` on standard error gives their
 count). Never a value, an argument (a command rule's words aside), a URL, a header or a link's
-target: a name that is not a plain string or looks like a key, a flag's also without its dashes
-and its letter (`-p<password>`), prints `-`. A file it cannot read or parse, an entry of a shape
-it does not know (a `prefix_rule` call with an argument Codex does not document, or one given
-twice), a file it finds nothing in, a rules file over `RULES_CAP` and a statement in one that is
-no `prefix_rule` call get an `unread` row with the reason.
+target: a name that is not a plain string or looks like a key prints `-`, and so does a command
+rule's word that looks like one without its dashes, without a short flag's letter
+(`-p<password>`) or in a piece between `.`, `_`, `+` and `-`. A file it cannot read or parse, an
+entry of a shape it does not know (a `prefix_rule` call with an argument Codex does not document,
+or one given twice), a file it finds nothing in, a rules file over `RULES_CAP` and a statement in
+one that is no `prefix_rule` call get an `unread` row with the reason.
 
 **Writes** `<tmp>/lists/<scope>/` (`listed.txt`, `copy.txt`, `settings.txt`, `left-out.txt`:
 one path a line, each listed path in exactly one of the last three; `skipped.txt`: a path, a
@@ -1037,11 +1038,8 @@ def keyish(name: str) -> bool:
 
 
 def label(value: object, shape: re.Pattern[str] = NAME) -> str:
-    if isinstance(value, str) and shape.fullmatch(value):
-        # A flag may carry a value: look behind its dashes, and behind a short one's letter too.
-        forms = (value, value.lstrip("-"), re.sub(r"^-[^-]", "", value))
-        if not any(map(keyish, forms)):
-            return value.replace("|", "\\|")
+    if isinstance(value, str) and shape.fullmatch(value) and not keyish(value):
+        return value.replace("|", "\\|")
     return "-"
 
 
@@ -1136,17 +1134,35 @@ def named(path: str, key: str, value: object, files: set[str]) -> Iterator[Row]:
             yield "unread", key, "names a file outside the settings list"
 
 
+def own_rules() -> set[tuple[int, int]]:
+    """The device and inode of all that `~/.codex/rules` holds, links followed, each folder once."""
+    found: set[tuple[int, int]] = set()
+    waiting = [os.path.join(os.path.expanduser("~"), ".codex", "rules")]
+    while waiting:
+        path = waiting.pop()
+        with contextlib.suppress(OSError):  # not there, or a link that leads nowhere
+            info = os.stat(path)
+            if (info.st_dev, info.st_ino) not in found:
+                found.add((info.st_dev, info.st_ino))
+                if stat.S_ISDIR(info.st_mode):
+                    waiting += [os.path.join(path, name) for name in os.listdir(path)]
+    return found
+
+
+def plain_word(node: ast.expr) -> str:
+    """One word, or `-`. A word may carry a value, so it is checked for a key without its dashes,
+    without a short flag's letter (`-p<password>`) and piece by piece too."""
+    word = label(node.value, WORD) if isinstance(node, ast.Constant) else "-"
+    forms = [word.lstrip("-"), re.sub(r"^-[^-]", "", word), *re.split(r"[._+-]", word)]
+    return "-" if any(map(keyish, forms)) else word
+
+
 def rule_word(node: ast.expr) -> str:
     """A pattern element: its word, or a union's words joined by `\\|`; `-` when any is not plain."""
-    if isinstance(node, ast.Constant):
-        return label(node.value, WORD)
     if isinstance(node, ast.List) and node.elts:
-        words = [
-            label(item.value, WORD) if isinstance(item, ast.Constant) else "-"
-            for item in node.elts
-        ]
+        words = [plain_word(item) for item in node.elts]
         return "-" if "-" in words else "\\|".join(words)
-    return "-"
+    return plain_word(node)
 
 
 def command_rule(call: ast.Call) -> Row:
@@ -1227,8 +1243,8 @@ class Bindings:
     files: set[str]
     rows: list[tuple[str, str, str, str]] = field(default_factory=lambda: [])
     notes: list[str] = field(default_factory=lambda: [])
-    # The person's own command rules are a log of what they allowed in any repository, so they are
-    # counted and no word of them is printed.
+    # The user scope. The person's own command rules are a log of what they allowed in any
+    # repository, so in every scope they are counted and no word of them is printed.
     counts_only: bool = False
 
     def add(self, path: str, found: list[Row]) -> None:
@@ -1237,10 +1253,13 @@ class Bindings:
         ]:
             self.rows.append((kind, name, cell(path), detail))
 
-    def read(self, path: str, data: bytes) -> None:
+    def read(self, path: str, data: bytes, file: tuple[int, int]) -> None:
+        """The rows of a settings file: its listed path, its bytes, and the device and inode they
+        were read from."""
         name = without_backup_suffix(path)
         if RULES.search(name):
-            self.add(path, command_rules(data, self.counts_only))
+            own = self.counts_only or file in own_rules()
+            self.add(path, command_rules(data, own))
             return
         try:
             if YAML_NAME.search(name):
@@ -1976,7 +1995,7 @@ def sort_and_copy(
         except (OSError, Unread) as error:
             bindings.add(entry.shown, [("unread", "-", describe(error))])
             continue
-        bindings.read(entry.shown, data)
+        bindings.read(entry.shown, data, (entry.device, entry.inode))
     for path, rows in frontmatter:
         bindings.add(path, rows)
     return lists
@@ -2101,12 +2120,7 @@ def acquire(arguments: argparse.Namespace) -> int:
     kept: frozenset[str] = frozenset({"project"} if scope == "user" else ())
     copy_folder = empty_folder(tmp, copy_parts, kept)
     lists_folder = empty_folder(tmp, ("lists", scope_label))
-    # The person's own rules by any way that leads to them: a repository rooted at the home folder,
-    # a checkout the home folder links to, another letter case.
-    homes = (root, os.path.expanduser("~"))
-    rules = [os.path.join(top, ".codex", "rules") for top in homes]
-    own = all(map(os.path.isdir, rules)) and os.path.samefile(*rules)
-    bindings = Bindings(arguments.project, set(), counts_only=scope == "user" or own)
+    bindings = Bindings(arguments.project, set(), counts_only=scope == "user")
     copy = Copy(copy_folder, FD_SAFE)
     lists = sort_and_copy(scope, tree, entries, copy, bindings)
     copy.write((BINDINGS,), bindings.text().encode("utf-8", "backslashreplace"))
