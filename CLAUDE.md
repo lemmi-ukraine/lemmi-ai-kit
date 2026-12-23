@@ -40,6 +40,7 @@ manager when its workflow is needed; this file does not activate it.
 - `/lemmi-ai-kit-orchestration:pr-review-concise` — Adversarially review a pull request under an enforced comment-length budget: severity-labelled inline findings routed to the PR that owns the code, posted in one atomic call
 - `/lemmi-ai-kit-orchestration:initiative-planner` — Plan an initiative of several slices before work starts: level-1 charter (PDR or ADR), typed slice decomposition, derived concurrency, capability-tier routing, and the operator-only blockers
 - `/lemmi-ai-kit-orchestration:stacked-pr-planner` — Plan branch/PR topology before the first commit: classify each deliverable by risk class and review lane, assign it to exactly one layer, emit a checkable layer table with re-plan triggers
+- `/lemmi-ai-kit-core:flow-mapping` — Map runtime scenarios, callers and invariants; validate flow documents against the code and reconcile cross-flow findings
 - `/lemmi-ai-kit-core:analyze-logs` — Root-cause analysis from structured or plain application logs — platform examples are GCP and Docker, the method is not — with task file creation
 - `/lemmi-ai-kit-core:metric-validity-check` — Test whether a metric, score or judge tracks a user-visible outcome before its number drives a decision: join the label to the artifact, report the seven linkage diagnostics, run a known-groups test over every metric, and return SEPARATES / DOES NOT SEPARATE / UNDERPOWERED / SUSPECT
 

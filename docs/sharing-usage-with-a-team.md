@@ -294,6 +294,18 @@ and have every member update once it is merged:
 git ls-remote https://github.com/lemmi-ukraine/lemmi-ai-kit refs/heads/main
 ```
 
+If the team [pins a numbered release](adoption-guide.md#stay-on-a-numbered-release) instead, set
+`ref` to the commit of that release's tag, and move it in the same change that moves the pin. Read it
+with the tag's name, such as `1.4.0`, in place of `<tag>`:
+
+```bash
+git ls-remote --exit-code https://github.com/lemmi-ukraine/lemmi-ai-kit 'refs/tags/<tag>' 'refs/tags/<tag>^{}'
+```
+
+When two lines print, the tag is annotated: take the commit on the `^{}` line. When one line prints,
+take that one. When the tag does not exist, nothing prints and the command exits 2; without
+`--exit-code` it would exit 0.
+
 A member reads the Core version installed as [the README's Install section](../README.md#install)
 says. It should be the `version` in `plugins/core/.claude-plugin/plugin.json` at the pinned commit.
 

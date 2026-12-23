@@ -20,6 +20,8 @@ which would go stale.
 - [ ] No absolute paths — no `/Users/…`, `/home/…`, or drive-letter paths in **any** file you touched, not only under `plugins/core/src/lemmi_ai_kit/assets/`
 - [ ] No reference to a private source project or to dated history that does not ship
 - [ ] If this changes files under `plugins/<pack>/`: both host manifests of each such pack carry one new version, or the publish check blocks
+- [ ] Each new `CHANGELOG.md` entry has exactly one `- **Adopter action:**` line (`none` is valid)
+- [ ] If this changes how the kit starts Python: the `Interpreter trap test` step's log was read on Windows and macOS ([the portability report](https://github.com/lemmi-ukraine/lemmi-ai-kit/blob/main/docs/working-on-the-kit.md#the-portability-report))
 
 **If this adds or renames a skill:**
 
