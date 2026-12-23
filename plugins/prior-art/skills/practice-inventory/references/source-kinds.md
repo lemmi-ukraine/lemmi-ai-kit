@@ -106,9 +106,12 @@ session was started in, whatever folder the session or a sub-agent reports as it
 `<tmp>` and read only there, never in place. If no such folder can be made, stop and say so.
 
 The operating system may empty its temporary area at a restart. A run that outlives one
-acquires the source again at the same pin and checks the pin before any reader resumes. Keep the
-folder until the close's last read: a clone deleted early leaves claims that can no longer be
-checked.
+acquires the source again at the same pin and checks the pin before any reader resumes; a clone
+that is still there is moved aside (`mv "<tmp>/src" "<tmp>/src-stopped-<UTC time>"`) and cloned
+again into `<tmp>/src` unless `git -C "<tmp>/src" rev-parse HEAD` prints the pin and
+`git -C "<tmp>/src" status --porcelain` prints nothing, since a stop during its checkout can leave
+the pin with some or none of its files: every path a reader was given still holds. Keep the folder
+until the close's last read: a clone deleted early leaves claims that can no longer be checked.
 
 ## 2. Repository
 
