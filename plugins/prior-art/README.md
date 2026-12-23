@@ -294,8 +294,9 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
   read, and their text still gets the credential-shape checks and the warnings by line.
 - **The checker holds the coverage clause's form, not its truth.** Whether a `covers:` clause names the right surface
   is the claim check's and plan-critic's to catch, and the blind rescan showed wrong `have` rows still getting through.
-  A clause the plan's writer adds after the claim check is held to its form and its path only, and no reader checks
-  it.
+  A clause the plan's writer adds after the claim check, or a row a phase 7 fix adds, is settled by the coordinator
+  by the claim checker's rules, a phase 7 row by the coordinator that wrote it, with no planted claim to show that
+  reading can fail.
 - **Unusual Markdown can hide a table row from the scripts.** The catalogue checker and the scorer read tables by
   their own rules: an HTML tag line right under a table, HTML inside a quote, or a fence opened on a list item's
   marker line can make them skip a row a renderer shows, or refuse a valid file. Keep catalogues and reference lists
