@@ -119,7 +119,7 @@ print the pattern used; keep the order and the last row.
 | 07 | commands | `(^\|/)\.(claude\|gemini\|codex)/(commands\|prompts)/\|(^\|/)\.github/prompts/\|(^\|/)commands/[^/]+\.(md\|toml)$` | `command` | yes |
 | 08 | hooks | `(^\|/)hooks/\|(^\|/)hooks\.json$` | `hook` | yes |
 | 09 | MCP and LSP | `(^\|/)\.?mcp\.json$\|(^\|/)\.lsp\.json$` | `mcp` | yes (*settings*) |
-| 10 | host settings and plugin manifests | `(^\|/)\.claude/settings(\.local)?\.json$\|(^\|/)\.claude\.json$\|(^\|/)\.codex/config\.toml$\|(^\|/)\.gemini/settings\.json$\|(^\|/)\.kiro/settings/\|(^\|/)\.[a-z]+-plugin/` | `config` | yes (*settings*) |
+| 10 | host settings and plugin manifests | `(^\|/)\.claude/settings(\.local)?\.json$\|(^\|/)\.claude\.json$\|(^\|/)\.codex/config\.toml$\|(^\|/)\.codex/rules/\|(^\|/)\.gemini/settings\.json$\|(^\|/)\.kiro/settings/\|(^\|/)\.[a-z]+-plugin/` | `config` | yes (*settings*) |
 | 11 | CI | `(^\|/)\.github/workflows/\|(^\|/)\.gitlab-ci\.yml$\|(^\|/)\.circleci/\|(^\|/)Jenkinsfile$` | `ci` | |
 | 12 | history | `(^\|/)(CHANGELOG\|CHANGES\|HISTORY\|RELEASE[-_]?NOTES)[^/]*$` | `history` | |
 | 13 | tests and evals | `(^\|/)(tests?\|evals?\|__tests__)/\|(^\|/)test_[^/]+$\|(^\|/)[^/]+(_test\|\.test\|\.spec)\.[^/]+$` | `test` | |

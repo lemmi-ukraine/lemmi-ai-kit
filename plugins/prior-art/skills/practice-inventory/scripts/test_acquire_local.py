@@ -34,6 +34,7 @@ import shutil
 import subprocess
 import sys
 import time
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -608,6 +609,7 @@ _ALLOWED_IMPORTS = frozenset(
     {
         "__future__",
         "argparse",
+        "ast",
         "collections.abc",
         "contextlib",
         "dataclasses",
@@ -623,6 +625,7 @@ _ALLOWED_IMPORTS = frozenset(
         "tomllib",
         "typing",
         "unicodedata",
+        "warnings",
     }
 )
 _STARTS = re.compile(
@@ -963,6 +966,173 @@ def test_the_user_file_prints_the_servers_of_the_analysed_project_only(
     assert alone.done.stderr.splitlines() == [
         f"{_LEFT_OUT}the MCP servers of 2 other projects in h/.claude.json"
     ]
+
+
+# --- Codex command rules ------------------------------------------------------------------------
+
+# The largest rules file the program reads, spelled here so a test never takes it from the program.
+_RULES_CAP = 256 * 1024
+
+
+def test_a_projects_command_rules_give_words_and_decisions_and_are_never_copied(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "team"
+    path = ".codex/rules/default.rules"
+    long_word = "w" * 43
+    _put(
+        project / path,
+        f"""prefix_rule(
+    pattern = ["gh", "pr", ["view", "list"]],
+    decision = "prompt",
+    justification = "Ask first {_plant(970)}",
+    match = ["gh pr view {_plant(971)}"],
+    not_match = ["gh pr merge {_plant(972)}"],
+)
+prefix_rule(pattern = ["git", "push", "--force"], decision = "forbidden")
+prefix_rule(pattern = ["npm", "{_plant(973)}"])
+prefix_rule(pattern = ["curl"], decision = "deny")
+prefix_rule(pattern = ["tool", "zz;qq"], decision = "prompt")
+prefix_rule(pattern = ["tool", "{long_word}"], decision = "forbidden")
+LIMIT = 3
+""",
+    )
+    # Controls: a rule file another row copies, and the settings file row 10 already took.
+    _put(project / ".claude/rules/style.md", "# Style\n\nShort names.\n")
+    _put(project / ".codex/config.toml", '[mcp_servers.docs]\ncommand = "npx"\n')
+    _git("init", "-q", str(project))
+
+    run = _acquire("project", project, tmp_path / "t")
+
+    _ok(run)
+    assert path in run.lines("listed.txt")
+    assert {path, ".codex/config.toml"} <= run.lines("settings.txt")
+    assert run.lines("copy.txt") == {".claude/rules/style.md"}
+    assert _files(run.copy) == {".claude/rules/style.md", "bindings.md"}
+    # The census takes the first row that matches, in the reference table's order.
+    census = {
+        file: next(n for n, pattern in _rows().items() if re.search(pattern, file))
+        for file in (path, ".claude/rules/style.md")
+    }
+    assert census == {path: "10", ".claude/rules/style.md": "05"}
+    found = [
+        (kind, name, detail) for kind, name, file, detail in run.rows if file == path
+    ]
+    assert {row for row in found if row[0] == "command rule"} == {
+        ("command rule", "gh pr view\\|list", "prompt"),
+        ("command rule", "git push --force", "forbidden"),
+        ("command rule", "-", "allow"),
+        ("command rule", "curl", "-"),
+        ("command rule", "-", "prompt"),
+        ("command rule", "-", "forbidden"),
+    }
+    assert [row[0] for row in found if row[0] != "command rule"] == ["unread"]
+    assert ("mcp", "docs", ".codex/config.toml", "stdio, program npx") in run.rows
+    assert _leaks(run) == []
+    for word in ("zz;qq", long_word):
+        assert not [text for text in _written(run) if word in text], word
+    _assert_partition(run)
+
+
+def test_the_users_command_rules_are_counted_and_no_word_is_printed(
+    tmp_path: Path,
+) -> None:
+    home = tmp_path / "home"
+    path = ".codex/rules/default.rules"
+    host = "db-prod-01.internal.example"
+    _put(
+        home / path,
+        f"""prefix_rule(pattern = ["rm", "-rf"], decision = "forbidden")
+prefix_rule(pattern = ["ssh", "{host}"], decision = "prompt")
+prefix_rule(pattern = ["zebra-tool"])
+prefix_rule(pattern = ["curl"], decision = "deny")
+""",
+    )
+
+    run = _acquire("user", home, tmp_path / "t")
+
+    _ok(run)
+    assert path in run.lines("listed.txt") and path in run.lines("settings.txt")
+    counts = "4 rules: 1 allow, 1 prompt, 1 forbidden, 1 other"
+    assert run.rows == {("command rules", "-", path, counts)}
+    for word in (host, "zebra-tool"):
+        assert not [text for text in _written(run) if word in text], word
+    _assert_partition(run)
+
+
+def test_a_rules_file_that_cannot_be_read_is_unread_and_the_next_one_is_read(
+    tmp_path: Path,
+) -> None:
+    def padded(rule: str, size: int) -> bytes:
+        return (rule + "#" * (size - len(rule))).encode("ascii")
+
+    over = padded(
+        'prefix_rule(pattern = ["make", "over"], decision = "prompt")\n', _RULES_CAP + 1
+    )
+    exact = padded('prefix_rule(pattern = ["make"], decision = "prompt")\n', _RULES_CAP)
+    assert (len(over), len(exact)) == (_RULES_CAP + 1, _RULES_CAP)
+    unread = {
+        "a.rules": b"[" * 100_000,
+        "b.rules": b"x = " + b"+".join([b"1"] * 100_000) + b"\n",
+        "c.rules": b"-" * 200_000 + b"1\n",
+        "d.rules": b"prefix_rule(pattern =",
+        "e.rules": b"\xff\xfe",
+        "f.rules": b"prefix_rule(pattern = WORDS)\n",
+        "g.rules": over,
+        "h.rules": b"prefix_rule(pattern = [])\n",
+        "notes.md": b"# Notes on the rules\n",
+    }
+    read = {
+        "cap.rules": exact,
+        # An escape Python's parser warns about, on standard error from Python 3.12 on.
+        "w.rules": b'prefix_rule(pattern = ["make", "lint"], justification = "\\In \\Go")\n',
+        "z.rules": b'prefix_rule(pattern = ["make", "test"], decision = "allow")\n',
+    }
+    rules = tmp_path / "h/.codex/rules"
+    rules.mkdir(parents=True)
+    for name, data in {**unread, **read}.items():
+        (rules / name).write_bytes(data)
+
+    run = _acquire("harness", tmp_path / "h", tmp_path / "t")
+
+    _ok(run)
+    found: dict[str, set[tuple[str, ...]]] = {
+        name: set() for name in {**unread, **read}
+    }
+    for kind, name, file, detail in run.rows:
+        found[file.removeprefix("h/.codex/rules/")].add((kind, name, detail))
+    for name in unread:
+        assert {row[:2] for row in found[name]} == {("unread", "-")}, name
+    # The error's type alone, never its message, which quotes the file.
+    for name, detail in {
+        "a.rules": "SyntaxError",
+        "b.rules": "RecursionError",
+        "c.rules": "MemoryError",
+        "d.rules": "SyntaxError",
+        "g.rules": "larger than 262144 bytes",
+    }.items():
+        assert found[name] == {("unread", "-", detail)}, name
+    assert {name: found[name] for name in read} == {
+        "cap.rules": {("command rule", "make", "prompt")},
+        "w.rules": {("command rule", "make lint", "allow")},
+        "z.rules": {("command rule", "make test", "allow")},
+    }
+    _assert_partition(run)
+
+
+def test_a_rules_file_that_makes_the_parser_warn_shows_no_warning() -> None:
+    data = b'prefix_rule(pattern = ["make"], justification = "\\In")\n'
+    with warnings.catch_warnings(record=True) as control:
+        warnings.simplefilter("always")
+        ast.parse(data.decode("utf-8"))
+    assert control, "the text no longer makes this Python's parser warn"
+
+    with warnings.catch_warnings(record=True) as shown:
+        warnings.simplefilter("always")
+        rows = _MODULE.command_rules(data)
+
+    assert shown == []
+    assert rows == [("command rule", "make", "allow")]
 
 
 # --- the copies --------------------------------------------------------------------------------

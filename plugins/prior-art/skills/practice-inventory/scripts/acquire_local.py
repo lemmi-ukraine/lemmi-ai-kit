@@ -4,7 +4,8 @@ A local agent harness, or one scope of a team's own configuration (onboarding), 
 credentials beside the files a reader may see: settings `env`, hook commands, MCP server
 arguments, token files, a home folder's credential files. This one program does the whole
 acquisition, so no list of paths passes between tools that split a line differently, and no
-value from the folder's configuration reaches a file the readers or the model read.
+value from the folder's configuration reaches a file the readers or the model read, but the
+words of a project's or a harness's Codex command rules, each a plain word.
 
     (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" harness '<harness folder>' "<tmp>")
     (cd "${CLAUDE_SKILL_DIR}/" && grep -q '^name: practice-inventory$' SKILL.md && git -C '<repository root>' -c core.fsmonitor= ls-files -z --cached --others --exclude-standard > "<tmp>/project-files.z" && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/acquire_local.py" project '<repository root>' "<tmp>")
@@ -42,7 +43,8 @@ and listed with that part (a credential word's from the word to the end of that 
 whole name, as `[redacted N]`.
 
 **Sorting,** each listed path once, in this order: a settings or hook or MCP definition file
-(census rows 09 and 10 and `DEFINITIONS`, also under a backup or example suffix such as
+(census rows 09 and 10, Codex's command rules under `.codex/rules/` among them, and
+`DEFINITIONS`, also under a backup or example suffix such as
 `.bak`, `~` or `.example`, and each listed file a plugin manifest names as its hooks, MCP or
 LSP servers, the manifest's path in any letter case), matched in any letter case, is read by
 name only; a path on one of the scope's copy rows (a harness: rows 03 to 08, 11 to 15 and 17;
@@ -93,11 +95,18 @@ its real path is not inside that folder.
 Detail |`: per hook the event and the matcher, never its program; per MCP server its name,
 transport, the program only when it is a known launcher (`LAUNCHERS`), and the names of its
 environment variables; per settings file the names of its `env` entries and its
-`enabledPlugins` keys with true or false; from `.claude.json` the user's servers and those of
+`enabledPlugins` keys with true or false; per Codex command rule (each `prefix_rule(...)` call
+of a `.rules` file under `.codex/rules/`, parsed by `ast.parse` with its warnings silenced and
+never run) its command words, each a plain word (`WORD`) or `-`, the whole name `-` when any word
+or alternative is, and its decision, `allow` when it names none, never its justification or
+examples, and in the user scope only the count of a file's rules and of their decisions, never a
+word; from `.claude.json` the user's servers and those of
 `--project`, never another project's (a line `left out: ...` on standard error gives their
-count). Never a value, an argument, a URL, a header or a link's target: a name that is not a
-plain string or looks like a key prints `-`. A file it cannot read or parse, an entry of a
-shape it does not know, and a file it finds nothing in get an `unread` row with the reason.
+count). Never a value, an argument (a command rule's words aside), a URL, a header or a link's
+target: a name that is not a plain string or looks like a key prints `-`. A file it cannot read
+or parse, an entry of a shape it does not know, a file it finds nothing in, and a rules file over
+`RULES_CAP`, a statement other than a `prefix_rule` call or a file in that folder that is not a
+`.rules` file get an `unread` row with the reason.
 
 **Writes** `<tmp>/lists/<scope>/` (`listed.txt`, `copy.txt`, `settings.txt`, `left-out.txt`:
 one path a line, each listed path in exactly one of the last three; `skipped.txt`: a path, a
@@ -132,6 +141,7 @@ repository root:
 from __future__ import annotations
 
 import argparse
+import ast
 import contextlib
 import errno
 import json
@@ -142,6 +152,7 @@ import shlex
 import stat
 import sys
 import unicodedata
+import warnings
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field
 from pathlib import PurePath
@@ -181,6 +192,7 @@ USER_PATHS = (
     ".claude/settings.json",
     ".claude.json",
     ".codex/config.toml",
+    ".codex/rules",
     ".gemini/settings.json",
     ".kiro/settings/mcp.json",
 )
@@ -194,7 +206,7 @@ ROWS = {
     "07": r"(^|/)\.(claude|gemini|codex)/(commands|prompts)/|(^|/)\.github/prompts/|(^|/)commands/[^/]+\.(md|toml)$",
     "08": r"(^|/)hooks/|(^|/)hooks\.json$",
     "09": r"(^|/)\.?mcp\.json$|(^|/)\.lsp\.json$",
-    "10": r"(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.claude\.json$|(^|/)\.codex/config\.toml$|(^|/)\.gemini/settings\.json$|(^|/)\.kiro/settings/|(^|/)\.[a-z]+-plugin/",
+    "10": r"(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.claude\.json$|(^|/)\.codex/config\.toml$|(^|/)\.codex/rules/|(^|/)\.gemini/settings\.json$|(^|/)\.kiro/settings/|(^|/)\.[a-z]+-plugin/",
     "11": r"(^|/)\.github/workflows/|(^|/)\.gitlab-ci\.yml$|(^|/)\.circleci/|(^|/)Jenkinsfile$",
     "12": r"(^|/)(CHANGELOG|CHANGES|HISTORY|RELEASE[-_]?NOTES)[^/]*$",
     "13": r"(^|/)(tests?|evals?|__tests__)/|(^|/)test_[^/]+$|(^|/)[^/]+(_test|\.test|\.spec)\.[^/]+$",
@@ -225,6 +237,16 @@ BACKUP_SUFFIX = re.compile(
 )
 # The only files ever copied: instruction and skill text (Markdown and plain text).
 TEXT_NAME = re.compile(r"\.(md|mdc|markdown|txt)$|(^|/)\.cursorrules$", re.I)
+# Codex's command rules: the folder is on census row 10, so every file in it is named or unread.
+RULES_FOLDER = re.compile(r"(^|/)\.codex/rules/", re.I)
+# The files Codex reads in that folder; any other is unread, never parsed.
+RULES_NAME = re.compile(r"\.rules$", re.I)
+# Bounds the parse's time and memory: a real rules file is tens of lines.
+RULES_CAP = 256 * 1024
+# The decisions Codex documents; any other string is whatever the file's author wrote.
+DECISIONS = frozenset({"allow", "prompt", "forbidden"})
+# A command rule's word: a plain program, subcommand or flag name, so no path, URL or value.
+WORD = re.compile(r"-{0,2}[A-Za-z0-9][A-Za-z0-9._+-]{0,39}")
 # Never copied, whatever row the path is on: credential, token, history and cache files.
 NEVER_COPY = (
     r"(^|/)\.env[^/]*$",
@@ -436,7 +458,8 @@ SERVER_KEYS = frozenset({"mcpservers", "mcp_servers", "mcp-servers"})
 KEY_ROW = "a frontmatter key, its value left out of the copy"
 BLOCK_ROW = "in frontmatter, its values left out of the copy"
 
-# Names in the bindings file: a plain shape, never a value.
+# Names in the bindings file: a plain shape, never a value (a command rule's words aside, each a
+# plain word).
 TRANSPORTS = frozenset({"stdio", "http", "sse", "streamable-http", "ws"})
 # A hook entry's type, printed only from this list; its command never.
 HOOK_TYPES = frozenset({"command", "prompt", "agent", "http", "askAgent", "runCommand"})
@@ -1103,12 +1126,99 @@ def named(path: str, key: str, value: object, files: set[str]) -> Iterator[Row]:
             yield "unread", key, "names a file outside the settings list"
 
 
+def rule_word(node: ast.expr) -> str:
+    """A pattern element: its word, or a union's words joined by `\\|`; `-` when any is not plain."""
+    if isinstance(node, ast.Constant):
+        return label(node.value, WORD)
+    if isinstance(node, ast.List) and node.elts:
+        words = [
+            label(item.value, WORD) if isinstance(item, ast.Constant) else "-"
+            for item in node.elts
+        ]
+        return "-" if "-" in words else "\\|".join(words)
+    return "-"
+
+
+def command_rule(call: ast.Call) -> Row:
+    """A `prefix_rule` call's row: its words and its decision; its other arguments are never read."""
+    given = {keyword.arg: keyword.value for keyword in call.keywords}
+    pattern = given.get("pattern")
+    if (
+        call.args
+        or None in given  # a `**` argument
+        or not isinstance(pattern, ast.List)
+        or not pattern.elts
+    ):
+        return "unread", "-", "prefix_rule call of an unknown shape"
+    words = [rule_word(node) for node in pattern.elts]
+    named = given.get("decision")
+    value = named.value if isinstance(named, ast.Constant) else None
+    decision = value if isinstance(value, str) and value in DECISIONS else "-"
+    return (
+        "command rule",
+        "-" if "-" in words else " ".join(words),
+        "allow" if named is None else decision,
+    )
+
+
+def command_rules(data: bytes, counts_only: bool = False) -> list[Row]:
+    """The rows of a Codex rules file, which is parsed and never run: one per `prefix_rule` call,
+    or with `counts_only` one that counts them; then an `unread` row for what it cannot name."""
+    if len(data) > RULES_CAP:
+        return [("unread", "-", f"larger than {RULES_CAP} bytes")]
+    try:
+        # Decoded here: given bytes, the parser would take the codec the file's own text names.
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return [("unread", "-", "not UTF-8 text")]
+    try:
+        # A parse warning would print the file's own text on standard error.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            body = ast.parse(text).body
+    except (SyntaxError, ValueError, RecursionError, MemoryError) as error:
+        # The type alone: the message quotes the file.
+        return [("unread", "-", type(error).__name__)]
+    calls = [
+        statement.value
+        for statement in body
+        if isinstance(statement, ast.Expr)
+        and isinstance(statement.value, ast.Call)
+        and isinstance(statement.value.func, ast.Name)
+        and statement.value.func.id == "prefix_rule"
+    ]
+    rows = [command_rule(call) for call in calls]
+    rules = [row for row in rows if row[0] != "unread"]
+    unread = [row for row in rows if row[0] == "unread"]
+    others = len(body) - len(calls)
+    if others:
+        plural = "s" if others > 1 else ""
+        unread.append(
+            ("unread", "-", f"{others} statement{plural} other than a prefix_rule call")
+        )
+    if not calls:
+        unread.append(("unread", "-", "no prefix_rule call"))
+    if counts_only and rules:
+        decisions = [row[2] for row in rules]
+        plural = "s" if len(rules) > 1 else ""
+        counts = (
+            f"{len(rules)} rule{plural}: {decisions.count('allow')} allow, "
+            f"{decisions.count('prompt')} prompt, {decisions.count('forbidden')} forbidden, "
+            f"{decisions.count('-')} other"
+        )
+        rules = [("command rules", "-", counts)]
+    return rules + unread
+
+
 @dataclass
 class Bindings:
     project: str
     files: set[str]
     rows: list[tuple[str, str, str, str]] = field(default_factory=lambda: [])
     notes: list[str] = field(default_factory=lambda: [])
+    # The user scope: its command rules are a log of what the person allowed in any repository,
+    # so they are counted and no word of them is printed.
+    counts_only: bool = False
 
     def add(self, path: str, found: list[Row]) -> None:
         for kind, name, detail in found or [
@@ -1118,6 +1228,14 @@ class Bindings:
 
     def read(self, path: str, data: bytes) -> None:
         name = without_backup_suffix(path)
+        if RULES_FOLDER.search(name):
+            self.add(
+                path,
+                command_rules(data, self.counts_only)
+                if RULES_NAME.search(name)
+                else [("unread", "-", "not a .rules file")],
+            )
+            return
         try:
             if YAML_NAME.search(name):
                 parsed: object = None
@@ -1969,7 +2087,7 @@ def acquire(arguments: argparse.Namespace) -> int:
     kept: frozenset[str] = frozenset({"project"} if scope == "user" else ())
     copy_folder = empty_folder(tmp, copy_parts, kept)
     lists_folder = empty_folder(tmp, ("lists", scope_label))
-    bindings = Bindings(arguments.project, set())
+    bindings = Bindings(arguments.project, set(), counts_only=scope == "user")
     copy = Copy(copy_folder, FD_SAFE)
     lists = sort_and_copy(scope, tree, entries, copy, bindings)
     copy.write((BINDINGS,), bindings.text().encode("utf-8", "backslashreplace"))
