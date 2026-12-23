@@ -209,8 +209,10 @@ in which the filter actually rejects — a zero from a detector nobody has seen 
 
 A test that scans a collection (every route, every stored object, every row) and asserts that none
 is bad is such a filter: it trusts its empty answer only after it finds a bad member planted in a
-throwaway copy. python-conventions' `references/coding-patterns.md` shows the form, in "The
-caller's identity comes only from verified request state".
+throwaway copy, and only when it also asserts that the real scan read at least one member, because
+a harness that empties its stores between tests leaves none. python-conventions'
+`references/coding-patterns.md` shows the plant, in "The caller's identity comes only from
+verified request state".
 
 ## Three assertions that pass for the wrong reason
 
@@ -240,16 +242,18 @@ All three were live in one service's suite for months.
 ## Proving a test can fail
 
 Red first is the proof SKILL.md asks for, and breaking the guarded code once is the proof for
-behaviour that already exists. A known defect that the change does not fix is pinned by
+behaviour that existed before the change. A known defect that the change does not fix is pinned by
 `@pytest.mark.xfail(strict=True, raises=<the defect's error>, reason="<its ticket>: ...")`,
 never skipped or deleted. Strict turns the run red the day the defect stops showing, where a
-plain `xfail` reports XPASS and the run stays green. `raises` keeps a fixture's setup error (a
-container that did not start) from counting as the expected failure, which a strict mark without
-it does count. It cannot tell two assertions apart: where the defect shows as a wrong value, its
-error is `AssertionError`, so keep the marked test to the one assertion that shows the defect, or
-another failed assertion reads as the defect. `xfail_strict = true` in the pytest configuration
-makes strict the default for every mark (pytest 9 also takes `strict_xfail`; pytest 8 only warns
-about that name, and a bare mark stays plain). Planned mutants, one small break per guarded
+plain `xfail` reports XPASS and the run stays green. `raises` keeps a fixture's error of another
+type (a container that did not start) from counting as the expected failure, which a strict mark
+without it does count. It cannot tell two assertions apart: where the defect shows as a wrong
+value, its error is `AssertionError`, so keep the marked test to the one assertion that shows the
+defect, or another failed assertion reads as the defect. A fixture that checks with `assert`, at
+setup or teardown, counts as the defect too: let it call `pytest.fail`, which stays an error under
+that mark. `xfail_strict = true` in the pytest configuration makes strict the default for every
+mark (pytest 9 also takes `strict_xfail`; pytest 8 only warns about that name, and a bare mark
+stays plain). Planned mutants, one small break per guarded
 behaviour, kept as data and run by a script, belong to the Core pack where it is installed:
 test-planner's `references/design-techniques.md` ("A family of inputs tested by its first
 member") and post-task-review's `references/fix-rounds.md` ("A reader cannot show that a test can
