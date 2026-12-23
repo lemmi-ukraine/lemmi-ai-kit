@@ -256,8 +256,8 @@ A test of behaviour that existed before this change cannot be red first. Save wh
 and `git diff --cached` print for the guarded file (a copy of it, if git does not track it yet),
 then break only the behaviour the test names (drop the one call, flip the comparison) and see the
 test fail on its assertion. Undo the break by hand, never with a git command that also drops the
-file's other edits, see both diffs read as saved, report both runs. A known defect not fixed here:
-[references/vacuous-coverage.md](references/vacuous-coverage.md#proving-a-test-can-fail).
+file's other edits, see both diffs (and the copy) read as saved, report both runs. A known defect
+not fixed here: [references/vacuous-coverage.md](references/vacuous-coverage.md#proving-a-test-can-fail).
 
 ## Review checklist
 
