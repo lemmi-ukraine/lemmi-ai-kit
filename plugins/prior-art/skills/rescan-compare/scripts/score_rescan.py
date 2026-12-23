@@ -1830,14 +1830,15 @@ def inputs_beside(reference: str) -> str | None:
 
 def read_inputs(table: Table, reference: Reference, found: Found) -> set[str]:
     """The items marked yes that the file lists, each with an input named. A row with a problem
-    leaves out no item: until it is repaired, its item counts as one the run could reach."""
+    leaves out no item: until it is repaired, its item counts as one the run could reach. Of a
+    repeated id the first row counts."""
     # One cause, one problem: rows lost to another problem of this file are named there.
     if not table.rows and all(p.path != table.path for p in found.problems):
         found.problem(
             table,
             table.line,
-            f"the {ROLE_INPUTS} table holds no row: list the items it is for, or take the "
-            "file out of the folder",
+            f"the {ROLE_INPUTS} table holds no row: take the file out of the folder, or "
+            "restore its rows as scoring.md, section 1, says",
         )
     listed: set[str] = set()
     for ref, row in index_ids(table, COLUMN_REF, found).items():

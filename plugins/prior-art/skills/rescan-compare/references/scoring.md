@@ -51,8 +51,8 @@ change a figure in silence.
   its reason, never counted as a miss.
 - **Every other input the old analysis read**: issue and pull-request threads, hosted pages,
   projects that use the target. Before the blind run starts, list each in `score-scope.md`, say
-  whether the run will get it (by default it gets the source's clone, the target export and the
-  work-in-flight file, nothing else), and name the items that rest only on what it will not get. In
+  whether the run will get it (by default it gets the source's clone or copy, the target export and
+  the work-in-flight file, nothing else), and name the items that rest only on what it will not get. In
   doubt, count an item as reachable: each one listed that the run then misses raises the figure.
   Write the `yes` items among them to `inputs.md`, beside the reference list, one row an item, the
   Input cell naming everything out of the run's reach that the item rests on. They stay in the
@@ -398,8 +398,10 @@ holds it, and otherwise prints nothing about it.
   so an item listed there that the run found all the same is in neither of its numbers: the line
   names it, and the headline, here 4 of 6, counts it. Then read what that finding cites and say so in
   `score.md`: the item did not rest only on that input, or the run read something it was not given:
-  look in its transcripts for the call that read it. A listed item the run missed is no miss of the
-  pack: give the next blind run that input, and do not look for the item in the new run's catalogue.
+  look in its transcripts for the call that read it. If the run did read a listed input, that way or
+  because the engineer allowed it, every item that rests on it was in reach: say in `score.md` that
+  this line does not hold. Otherwise a listed item the run missed is no miss of the pack: only a run
+  that is given that input can find it, so do not look for the item in the new run's catalogue.
 - **Rejected items matched**, `m of n` with their ids, outside every recall figure.
 - **New findings**: all, matched, new-only, judged, unjudged. A new-only finding without a verdict
   is unjudged and never counted false. When the key gives it an item and the scorer read no
@@ -490,9 +492,10 @@ a blank line, and a table, a draft of one or a reason line out of every shape na
 Problems, exit 1, each printed as `<file>:<line>: <message>`, with the figures above them marked
 `figures provisional: <n> problems below`: an id that the file it points into does not hold (a
 mapping's New or Ref, a key's New, a judgment's Item, a Ref of `inputs.md`); in `inputs.md` also an
-item not marked `yes`, an Input that is empty or `-` (a word such as `none`, or an HTML comment, is
-not caught: read the cells), and a table with no row (a faulty row leaves its item among the
-reachable ones); a duplicate or empty id; a `Confirmed` or
+item not marked `yes`, an Input that is empty or `-` (a word such as `none`, another dash, `&nbsp;`
+or an HTML comment is not caught: read the cells), and a table with no row (a faulty row leaves its
+item among the reachable ones, but of a repeated id the first row counts); a duplicate or empty id; a
+`Confirmed` or
 `Verdict` value outside its vocabulary; a new finding missing from the mapping; an empty Ref cell,
 `-` among ids, or one id twice in a Ref list; a row whose cell count differs from its header; an id
 that holds a comma or is a reserved mark; a key item that names a finding the mapping matches to a
@@ -537,7 +540,8 @@ problem.
 
 An unknown Ref id in the mapping or in `inputs.md` can be a row the reference table lost: look for a
 problem in `reference.md` first; if it has none, the id is mistyped, and is corrected from the
-reference list. Never remove a mapping entry to make the scorer pass.
+reference list (for `inputs.md`, from `score-scope.md`, as section 1 says). Never remove a mapping
+entry to make the scorer pass.
 
 Cannot measure, exit 2, which takes precedence: a path argument given relative (each is named,
 nothing is read, no figure is printed); an input that is missing, a folder, a symlink loop,
@@ -597,7 +601,7 @@ table pass behind a fence a renderer closes elsewhere.
 
 - <recall: valid, an upper figure, or void with the hits listed>
 - Same gap, another remedy: <the count from the command below this format, and each such missed item with its finding, then "these items stay missed"; or none; or not looked for; or void with recall>. Never add this count to recall.
-- <recall over reachable yes, beside the headline: each item found anyway, and how the run reached it; or no inputs.md>
+- <recall over reachable yes, beside the headline: each item found anyway, and how the run reached it; or no inputs.md; or void with recall>
 - <rejected items matched: proposed again with the same evidence, or with a new reason>
 - <unjudged new-only findings: how many, and why they were not judged>
 - <the bound: rough and likely low, beside the counts it came from>
@@ -617,8 +621,9 @@ took out the last one. Where the matcher looked, an item that a later correction
 of a `Confirmed` mark made a miss gets its line now, if a new finding names its gap. A 0 comes with
 exit 1, and means none only when the file holds `Same gap: none`; with neither, write "not looked
 for": a miss then says nothing about its gap. For an item with a line, compare the two changes. For
-any other item of that list, once the matcher looked, no new finding names the gap: look in the new
-run's `catalogue.md` for the row that judged it away, or for no row at all.
+any other item of that list, but for one that `rescan/inputs.md` lists (section 7), once the matcher
+looked, no new finding names the gap: look in the new run's `catalogue.md` for the row that judged it
+away, or for no row at all.
 
 ## 9. Three worked examples (synthetic)
 

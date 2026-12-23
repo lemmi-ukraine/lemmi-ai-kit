@@ -223,7 +223,7 @@ that had since been built or partly built, and a blind judge read the suggestion
 
 | Figure | First build of the pack | After the calibration |
 |---|---|---|
-| Built suggestions found again | 2 of 14 | 5 of 14, and 5 of the 11 a run could reach (the scorer's `recall over reachable yes`, computed afterwards): the other 3, which a review of the first run had named before this run started, rested on material outside the source's repository, such as issue threads or a host's documentation page, which a run does not read by default |
+| Built suggestions found again | 2 of 14 | 5 of 14, and 5 of the 11 a run could reach (the scorer's `recall over reachable yes`, computed afterwards; neither run was scored with an `inputs.md`): the other 3, which a review of the first run had named before this run started, rested on material outside the source's repository, such as issue threads or a host's documentation page, which a run does not read by default |
 | New suggestions the judge found valid | 0 of 1 | 3 of 3, and 1 unsure |
 | Suggestions the earlier analysis rejected, proposed again | 5 of 34 | 4 of 34 |
 | Planted false finding | rejected by the judge | rejected by the judge |
