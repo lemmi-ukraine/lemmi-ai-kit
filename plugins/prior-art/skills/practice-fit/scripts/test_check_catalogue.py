@@ -1909,6 +1909,32 @@ def after_lines(text: str, after: Sequence[str], indexes: Sequence[int]) -> list
             at("> ", ["  ```", "x", "  ```", *at("  ", HIDDEN_TABLE), "", "Done."]),
             [3, 4, 5],
         ),
+        # In a quote, a fence-like line three columns past the markers still closes the fence,
+        # so the quoted table after it shows; were it no closer, the fence would run on to the
+        # line at 0 and hide the table.
+        (
+            "a closer at 3 inside a quoted fence opened at 1, after a line at 4",
+            at(
+                "> ",
+                [
+                    " ```",
+                    "    ```",
+                    "   ```",
+                    *at("   ", HIDDEN_TABLE),
+                    "   ```",
+                    "```",
+                ],
+            ),
+            [3, 4, 5],
+        ),
+        # In a quote, a fence-like line four columns past the markers closes no fence, so the
+        # real closer follows and the quoted table after it shows; were the line at 4 a
+        # closer, the real one would open a fence hiding the table.
+        (
+            "a closer-shaped line at 4 inside a quoted fence opened at 1",
+            at("> ", [" ```", "    ```", "```", *HIDDEN_TABLE, "```"]),
+            [3, 4, 5],
+        ),
         (
             "the first shape in a list item, the fence at 5 holding a line at 4",
             [
@@ -1944,6 +1970,8 @@ def after_lines(text: str, after: Sequence[str], indexes: Sequence[int]) -> list
             [0, 1, 2],
         ),
         ("a row behind a list marker", ["- " + EXAMPLE_ROW], [0]),
+        # Two unescaped pipes make a row: a pin line behind a list marker is one.
+        ("a two-pipe row behind a list marker", ["- | Source pin | def5678"], [0]),
         # A table as GFM builds one needs no outer pipes, and its rows of two columns hold one.
         (
             "a two-column table without its outer pipes",
@@ -2060,6 +2088,12 @@ def test_a_table_line_no_reading_places_is_named(
             ["1. **Weak evidence:** its line:", "", '       docs/c.md:2: "a | b | c"'],
         ),
         ("a block tag then text", ["<div>B.09 | b | rule | hook |</div>"]),
+        (
+            "a list item whose second pipe is escaped",
+            ["- | one pipe \\| and an escaped one"],
+        ),
+        # Behind a list marker, a line holding a single pipe reads as no table row.
+        ("a list item that opens with one pipe", ["- | one pipe, no row"]),
         (
             "a comment closed on its line, then a fenced example",
             ["<!-- generated -->", "", "```", "| a | b | c |", "```"],
@@ -2814,6 +2848,109 @@ def test_every_whole_plan_citation_resolves_and_no_other_text_reads_as_one(
     dashed = pc_plan(replace_with=(SCAFFOLD, SCAFFOLD.replace("-", "\u2013", 1)))
     assert "\u2013" in dashed
     assert check_pc(capsys, in_tmp, dashed, *roots).code == 0
+
+
+# Both trees hold AGENTS.md (40 lines in the source, 520 in the target), so PC_PROSE's
+# AGENTS.md:323-329 resolves in the target alone and is counted: which tree a citation of a path
+# both trees hold means is counted, never judged, and the count changes no exit code.
+PC_SHARED = "plan citations of a path both trees hold: "
+
+
+@pytest.mark.parametrize(
+    ("extra", "replace_with", "shared", "code"),
+    [
+        ((), None, 1, 0),
+        ((), ("AGENTS.md:323-329", "src/kitcli/checks.py:323-329"), 0, 0),
+        (("- **Also:** AGENTS.md:3, a line both trees have.",), None, 2, 0),
+        (("- **Also:** AGENTS.md:600, a line neither has.",), None, 1, 1),
+    ],
+)
+def test_a_resolved_citation_of_a_path_both_trees_hold_is_counted(
+    in_tmp: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: tuple[str, ...],
+    replace_with: tuple[str, str] | None,
+    shared: int,
+    code: int,
+) -> None:
+    source, target = pc_trees(in_tmp)
+    plan_text = pc_plan(*extra, replace_with=replace_with)
+    roots = ("--source-root", source, "--target-root", target)
+    result = check_pc(capsys, in_tmp, plan_text, *roots)
+    assert result.code == code, result.out
+    line = f"{PC_SHARED}{shared}; which tree each means is not checked"
+    assert line in result.out.splitlines(), result.out
+
+
+# A path only the plan's own folder resolves means neither tree, though both hold a shorter file of
+# its name; and a tree that holds a folder at the path, or the name in another case, does not hold it.
+@pytest.mark.parametrize(
+    ("source_file", "target_file", "run_file"),
+    [
+        ("notes.md", "notes.md", "notes.md"),
+        ("notes.md/inner.txt", "notes.md", None),
+        ("Notes.md", "notes.md", None),
+        ("Guides/a.md", "guides/a.md", None),
+    ],
+)
+def test_a_citation_only_one_tree_or_the_plans_folder_can_mean_is_not_counted(
+    in_tmp: Path,
+    capsys: pytest.CaptureFixture[str],
+    source_file: str,
+    target_file: str,
+    run_file: str | None,
+) -> None:
+    source, target = pc_trees(in_tmp)
+    cited = 5 if run_file is None else 50
+    write(in_tmp / source, source_file, "line\n" * 5)
+    write(in_tmp / target, target_file, "line\n" * 5)
+    if run_file is not None:
+        write(in_tmp, run_file, "line\n" * 100)
+    plan_text = pc_plan(
+        f"- **Also:** {target_file}:{cited}, one tree's line or the run's."
+    )
+    roots = ("--source-root", source, "--target-root", target)
+    result = check_pc(capsys, in_tmp, plan_text, *roots)
+    assert result.code == 0, result.out
+    line = f"{PC_SHARED}1; which tree each means is not checked"
+    assert line in result.out.splitlines(), result.out
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs a folder this user can enter but not list",
+)
+def test_a_tree_folder_that_cannot_be_listed_is_not_counted_and_stops_nothing(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, target = pc_trees(in_tmp)
+    for tree in (source, target):
+        write(in_tmp / tree, "locked/notes.md", "line\n" * 5)
+    plan_text = pc_plan("- **Also:** locked/notes.md:3, a line both trees have.")
+    roots = ("--source-root", source, "--target-root", target)
+    folder = in_tmp / source / "locked"
+    folder.chmod(0o111)
+    try:
+        result = check_pc(capsys, in_tmp, plan_text, *roots)
+    finally:
+        folder.chmod(0o755)
+    assert result.code == 0, result.out
+    line = f"{PC_SHARED}1; which tree each means is not checked"
+    assert line in result.out.splitlines(), result.out
+
+
+# With a repository source the source root is missing; with a text source no root is, so a count
+# gated on nothing missing would print here.
+@pytest.mark.parametrize("source", [REPOSITORY, "text: an article"])
+def test_with_one_root_no_citation_of_a_shared_path_is_counted(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    _, target = pc_trees(in_tmp)
+    plan_text = pc_plan()
+    cat = f_cat(source=source)
+    result = check_pc(capsys, in_tmp, plan_text, "--target-root", target, cat=cat)
+    assert "plan path citations: " in result.out, result.out
+    assert PC_SHARED not in result.out, result.out
 
 
 @pytest.mark.parametrize(

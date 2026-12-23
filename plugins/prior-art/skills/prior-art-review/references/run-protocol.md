@@ -20,9 +20,9 @@ root is typed once for each, and an exit code is read from what the host reports
 Contents: the run folder (the slug, the run root, the run's temp area); the checker lines;
 CHECKPOINT.md; phase 1 (the one-run check, pins, a plain-folder target, the target export,
 `work-in-flight.md`, earlier runs, `scope.md`); phase 2; phases 3 to 6 (starting an agent, the facts
-and inherited claims, the target in the source's role, the claims list, the `met` lessons); phase 7;
-phase 9 (the close in the same turn); run modes (releases, onboard, delta, score); when something
-goes wrong; resuming a stopped run; without a sub-agent tool; the budget.
+and inherited claims, the target in the source's role, the claims list, the `met` lessons, work added
+after the claim check); phase 7; phase 9 (the close in the same turn); run modes (releases, onboard,
+delta, score); when something goes wrong; resuming a stopped run; without a sub-agent tool; the budget.
 
 ## The run folder
 
@@ -356,7 +356,10 @@ A hidden-text hit's Code point is written as the scan prints it, `U+XXXX <NAME>`
 a control character, `U+E00xx TAG CHARACTER` for a tag character, never which one, "Phase 2"). A section with nothing to list says `none` and the scan or search that
 found nothing, with its count. A release window adds `## Releases` (release, every tag on it, date,
 commit, where the notes were read, and the date order beside the version order); onboarding adds
-`## Copied and left out` (each surface with its scope label, and each surface left out with its reason).
+`## Copied and left out` (each surface with its scope label, and each surface left out with its reason;
+a count of skills or files in it comes from a command that counts those items in that surface (for skills,
+its `SKILL.md` files), the command beside it, since another printed number, such as the acquisition's summary,
+counts something else).
 
 ## Phase 2
 
@@ -491,6 +494,33 @@ step 2): read the cited lines, search the target with two phrasings of the lesso
 source's own tokens, and add each to `claims.md` under `## Met lessons, settled by the coordinator`
 with its verdict and commands. A `met:` not confirmed is a Major for phase 7: the cell becomes a gap,
 which needs its catalogue row, as extension-plan's plan-format.md says under its Lessons table.
+
+**Work added after the claim check (phases 6 and 7).** The claims list never held a `covers:` clause
+that the writer adds to a catalogue row, or changes there, for a plan cell (extension-plan's
+plan-format.md), nor a row that a phase 7 fix adds; in two measured runs a claim check found 30 of
+41 such clauses partly confirmed or refuted. The line below lists each catalogue row no area file
+holds and each clause that the same row in the area files does not hold, backticks and spacing
+aside. Before the `met` lessons above, whose cells copy these clauses, settle each clause as a
+coverage claim, a `partial` row's as written, and each such row as the claims list would have
+taken it, with one of its source citations read for what it says, by the claim checker's rules
+(briefs.md, section 3). Write the heading
+`## Added after the claim check, settled by the coordinator` into `claims.md` once, and each time
+you run the line its `read:` line under it, led by `phase 6:`, or by `phase 7:` for the run after
+phase 7's fixes, even when it lists nothing; add each item there, its Claim cell opening with the
+item as the line printed it, with its verdict and commands; the counts go to the plan's method and
+limits. Apply each verdict not confirmed to its row in `catalogue.md`
+as phase 5 step 4 applies one to an area file, copy the row's clause again into every plan cell
+that repeats it, and rerun the checker with `--plan` until it exits 0. After phase 7's fixes run
+the line again and settle each item it prints that opens no Claim cell in that section. Exit 0
+ends with its `read:` line, the count of what it compared, and fewer catalogue ids there than the
+rows the checker's `read:` line counts in `catalogue.md` mean rows it skipped, to settle by hand;
+any other exit could not read a file, which is never a pass: fix the path and run it again, or
+write `late-work check: not measured` in the plan's method and limits.
+
+```sh
+# work added after the claim check
+awk 'FNR==1{f++; t=0} /^ *[|] *Id *[|]/{t=1} !/^ *[|]/{t=0} t && /^ *[|] *[A-Z][.][0-9][0-9][0-9]? *[|]/{split($0,p,"[|]"); id=p[2]; gsub(/ /,"",id); cat=(FILENAME==ARGV[ARGC-1]); if(!cat){if(!(id in a))m++; a[id]=1} else if(!(id in r)){r[id]=1; n++; if(!(id in a)){print id ": a row no area file holds"; l++}} s=$0; while(match(s,/covers:[^;|]*/)){c=substr(s,RSTART,RLENGTH); s=substr(s,RSTART+RLENGTH); gsub(/`/,"",c); gsub(/  */," ",c); sub(/ $/,"",c); if(!cat){b[id,c]=1} else {k++; if(!((id,c) in b)){print id ": " c; l++}}}} END{print "read: " f+0 " files, " m+0 " area ids, " n+0 " catalogue ids, " k+0 " covers clauses in the catalogue; added after the claim check: " l+0}' "<run>/areas/"*.md "<run>/catalogue.md"
+```
 
 ## Phase 7
 

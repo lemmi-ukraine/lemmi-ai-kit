@@ -44,7 +44,7 @@ loudly instead of shipping a literal brace into a marketplace listing.
 | `{{PLUGIN_NAME}}` | `--plugin-name`, default `lemmi-ai-kit-<pack>` | `lemmi-ai-kit-rust` |
 | `{{DISPLAY_NAME}}` | `--display-name`, default derived from the plugin name | `Lemmi AI Kit Rust` |
 | `{{DESCRIPTION}}` | `--description` | `Rust conventions for projects using Lemmi AI Kit Core.` |
-| `{{VERSION}}` | `pyproject.toml` `project.version` | `0.1.0` |
+| `{{VERSION}}` | `pyproject.toml` `project.version` | `1.4.0` |
 | `{{REPOSITORY}}` | `pyproject.toml` `project.urls.Repository` | — |
 | `{{LICENSE}}` | `pyproject.toml` `project.license` | `MIT` |
 | `{{AUTHOR_NAME}}` | `pyproject.toml` `project.authors[0].name` | — |

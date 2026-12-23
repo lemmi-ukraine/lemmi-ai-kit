@@ -152,6 +152,9 @@ SKILL CREATION                          PERIODIC (weekly/biweekly)
                                            └─→ feeds /lemmi-ai-kit-core:learning-consolidator
 ```
 
+The diagram shows Core and Skill Authoring; the optional packs' workflows (Research, Orchestration, Prior Art)
+are in their own sections below.
+
 ### Task completion checklist (mandatory)
 When a task is complete, ALWAYS perform these steps before considering it done:
 1. **Post-task review** (every completion event: a finished task of any size, a precondition stop, a gate report, a hand-off) — Run the review, Step 0 through Step 9: blast radius (0), code review (1–6), documentation impact (7), learnings extraction (8), close self-challenge (9). A stop before the task's close whose weight prints light (`review_weight.py`, started when the task began) runs Step 9, the checkpoint and the close line, and leaves Steps 0 to 8 to the close; the task's own close runs every step. See the `post-task-review` skill; its `references/effort-weights.md` has the start command.
@@ -508,7 +511,8 @@ paths and nothing else" above is about sessions that write here.
   "a consumer project", build a plant from a synthetic value of the right shape, and scan the
   added lines with their fragments joined before a commit, taking them from `git diff <base>` and
   from every file `git ls-files --others --exclude-standard` lists, both surfaces printed: a scan of
-  `git diff` alone once read 919 lines and skipped two new files.
+  `git diff` alone once read 919 lines and skipped two new files. The opt-in pre-push hook in
+  `.githooks/` checks a push for such text as a second check (CONTRIBUTING.md, "The push gate").
 - **No one who gave feedback, a review or source material is named or described in a tracked
   file, a commit message or a pull request: no name, role, company or relationship.** They work
   at other companies and the exchange is private, not public. The operator ruled on 2026-12-02

@@ -202,17 +202,17 @@ with pytest.raises(ValidationError):
 ### Aliased Pydantic Model Construction
 
 ```python
-# Model with Field(alias=...) + populate_by_name (Core API camelCase contract):
-class FeatureAvailability(BaseModel):
-    feature_type: int = Field(alias="featureType")
+# Model with Field(alias=...) + populate_by_name (another service's camelCase contract):
+class PlanLimit(BaseModel):
+    limit_type: int = Field(alias="limitType")
     model_config = {"populate_by_name": True}
 
 # GOOD: construct with the ALIAS kwargs — basedpyright synthesizes __init__
 # from aliases, not field names
-FeatureAvailability(featureType=11)
+PlanLimit(limitType=11)
 
 # BAD: valid at runtime (populate_by_name), but basedpyright reports an unknown argument
-FeatureAvailability(feature_type=11)
+PlanLimit(limit_type=11)
 ```
 
 ### Partial DI Test Doubles — Double-Cast
@@ -232,7 +232,7 @@ tightened config unchanged.
 ```python
 results = await asyncio.gather(*tasks, return_exceptions=True)  # list[T | BaseException]
 for result in results:
-    if isinstance(result, QuestionAnalysis):  # narrow on the success type
+    if isinstance(result, AnalysisResult):  # narrow on the success type
         successful.append(result)
     elif isinstance(result, Exception):       # narrow failures on Exception
         log_exception(self.logger, result, ...)
