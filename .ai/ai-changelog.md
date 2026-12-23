@@ -10,6 +10,33 @@
 
 ---
 
+## 2026-12-22
+
+### SKILL-MODIFIED: Ownership and lifecycle rules for a slice's storage, an ownership check for PR review, and a retention question for memory diagnosis
+- **What:**
+  - `vertical-slice`'s Storage Layer list gains four rules: a repository method that reads or changes a user-owned
+    record takes the owner id and filters by it, and work across owners gets a separate, named method; a unique
+    constraint on a soft-deletable table covers only the rows not deleted, unless a deleted record's key must stay
+    reserved; a status column has no default that decides an outcome; and a create guard's existence query names
+    the statuses that block a new record and settles whether a row a crash left unfinished blocks.
+  - `pr-review-concise`'s true positives in Step 7 gain a read or change of a user-owned record, on a path a user's
+    request reaches, whose signature takes no owner id, or whose caller passes one the request supplies rather than
+    the verified caller's, unless that path checks the verified caller's right to the record (an owner filter or
+    comparison on the verified caller's id, an admin role) before the record is used or changed: a sibling method
+    that takes the owner id shows the omission is not deliberate, and a code comment that describes a leak is
+    evidence the gap is still open, both only where that check is missing.
+  - `analyze-logs` Step 3c gains a known pattern: for memory growth or an out-of-memory kill, ask what still points
+    at the data once the operation ends and how long that holder lives, not only how high the peak was.
+- **Why:** the review caught one ownership shape (a fast path that skips the check) and one lifecycle shape (a query
+  missing the soft-delete filter); the other shapes, and the retention question, had no line in the kit. They come
+  from the initiative's analysis; the kit holds no measured instance of these holes.
+- **Files:** `plugins/core/skills/vertical-slice/SKILL.md`, `plugins/orchestration/skills/pr-review-concise/SKILL.md`,
+  `plugins/core/skills/analyze-logs/SKILL.md`, `docs/upstream-sync.toml`, the two `plugin.json` stamps of Core and
+  of Orchestration
+- **Affected workflows:** `vertical-slice` (loads when a Python feature slice is built or reviewed),
+  `pr-review-concise` (Orchestration), `branch-diff-review` (Orchestration; it inherits pr-review-concise's Step 7),
+  `analyze-logs`
+
 ## 2026-12-21
 
 ### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true
