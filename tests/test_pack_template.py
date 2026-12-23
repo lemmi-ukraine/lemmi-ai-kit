@@ -282,7 +282,7 @@ _KNOWN_BAD: tuple[str, ...] = (
     "then `python scripts/audit_skills.py --strict`",
     "install the package, then run `lemmi-ai-kit audit-skills`",
     "branch layout is in `docs/git-stacked-pr-workflow.md`",
-    "keep `.ai/interview-prompt-changelog.md` current",
+    "keep `.ai/widget-prompt-changelog.md` current",
 )
 
 

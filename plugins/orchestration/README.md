@@ -4,11 +4,14 @@ Delegation, initiative coordination, branch reviews and stacked-work workflows. 
 
 Install `lemmi-ai-kit-orchestration@lemmi` with the host plugin manager. Skills are
 canonical under this pack's `skills/`; do not copy them into a consuming project.
+The skills' script lines start with `uv tool run`, which needs uv 0.5.26 or newer (`uv --version`).
 
 ## Core prerequisite and shared checks
 
-Claude declares core as a native plugin dependency. On Codex, install and enable
-`lemmi-ai-kit-core@lemmi` before this pack. No custom dependency resolver runs.
+Claude declares core 1.4.0 or newer as a native plugin dependency: 1.4.0 is the first release
+with the plan board (`board`) that `orchestrate` and `initiative-planner` print. On Codex, install
+and enable `lemmi-ai-kit-core@lemmi` 1.4.0 or newer before this pack. No custom dependency
+resolver runs.
 Check the host inventory before a core-dependent workflow; if core is missing,
 report the prerequisite rather than skipping its required steps.
 
@@ -21,7 +24,11 @@ absolute consuming-project directory and `KIT_SKILLS_DIR` as the skill tree unde
 ```sh
 uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit audit-skills --project "${KIT_PROJECT_ROOT}" --skills-dir "${KIT_SKILLS_DIR}" --fail-on major
 uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint all --project "${KIT_PROJECT_ROOT}"
+uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit board "<tasks.md or spec folder>" --project "${KIT_PROJECT_ROOT}"
 ```
+
+The third line prints each plan's closed, ready and blocked tasks and a `Progress:` line, and
+writes nothing.
 
 Run each command as printed, with nothing set in front of it. `--project` names the consuming
 project: under `uv --directory` the working directory is core's `src/`, so without it discovery

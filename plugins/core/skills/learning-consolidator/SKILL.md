@@ -383,8 +383,8 @@ After all changes are made, verify consistency across the project's AI infrastru
    - Verify references are linked and accessible
 
 3. **Emit the per-row verification table** — "verify consistency" without a deterministic
-   checklist produces silent misses (the 2026-06-23 redistribution updated `code-quality.md` +
-   kiro but missed `.cursor/rules/learnings.md` even though the mapping file listed it). For
+   checklist produces silent misses (the 2026-06-23 redistribution updated one Cursor rules file +
+   kiro but missed a second Cursor rules file even though the mapping file listed it). For
    EVERY row of [references/cross-reference-targets.md](references/cross-reference-targets.md)
    whose trigger fired this run, output:
 
