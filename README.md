@@ -177,7 +177,7 @@ Ask for a change of medium size:
 ## How it works
 
 The work moves through five stages. You start a stage's skill, or the agent loads it when
-the stage comes up; a small change skips the spec and goes straight to building.
+the stage comes up; a small change skips the spec and is built when you ask for the change.
 
 ```mermaid
 flowchart LR
@@ -348,7 +348,7 @@ Specs sized to the change, approval gates and a verification plan; [test-planner
 
 ```mermaid
 flowchart TB
-    a["sizing, which you can override"] -- "small: build it directly" --> f["build"]
+    a["sizing, which you can override"] -- "small: you asked for the change, or say yes to a short plan" --> f["build"]
     a -- "medium: you answer any blocking questions" --> b["spec, tasks, test plan"]
     b -- "you approve" --> f
     a -- "large: you answer any blocking questions" --> c["requirements"]

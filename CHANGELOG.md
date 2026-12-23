@@ -37,6 +37,31 @@ blocks.
 
 ## 2026-12-23
 
+### SKILL-MODIFIED: A Small task starts on a go-ahead, and two pull request skills say they work with GitHub only
+- **What:**
+  - `spec-driven-dev`'s Small path says what starts the work. A request to make the change is the go-ahead; a ticket link or
+    a task file alone is not, and neither is the answer to a clarifying question. Without one the agent shows a plan of two or
+    three lines and stops, and a run with nobody to ask ends with that plan. The repository and the branch are named before
+    the first edit, and a branch is created or switched only when the user or a project rule asks for it or the user agreed.
+    With a go-ahead and `main` checked out, the agent names `main` and edits there.
+    A project rule that asks for more, such as the template's plan before a bug fix, still holds.
+    `references/size-detection.md`, the `Small tasks` line of the seeded `AGENTS.md` and the README follow it.
+  - `pr-review-concise` and `pr-comment-resolver` name GitHub in their descriptions and stop on a pull or merge request on
+    another host, where a `gh` login does not help. A GitHub Enterprise host counts as GitHub, and when the name does not show
+    whether it is GitHub, they ask first.
+- **Why:** the Small path said "Proceed to implementation" with no word on permission, while Medium and Large wait for
+  approval. Three agents given the old line and an answer to their own question said they would create a branch and edit
+  files; three given an earlier, longer draft of the new line said they would show a plan and wait. With a request to make
+  the change, all six would start. That is what six agents of one model said to one short prompt, not a run, and the shipped
+  wording was not tried. `gh` suggests a login for every remote it does not know, whatever the host.
+- **Files:** `plugins/core/skills/spec-driven-dev/SKILL.md`, `plugins/core/skills/spec-driven-dev/references/size-detection.md`,
+  `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `plugins/orchestration/skills/pr-review-concise/SKILL.md`,
+  `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `AGENTS.md`, `README.md`, `docs/upstream-sync.toml`; Core's
+  and Orchestration's `plugin.json` stamps
+- **Affected workflows:** spec-driven development of Small tasks, kit-setup's seeding of `AGENTS.md`, pull request review,
+  comment resolution
+- **Adopter action:** in an `AGENTS.md` seeded earlier, which a release never changes, replace `implement directly.` in the `Small tasks` line with `no spec; implement once the user has asked for the change. A ticket link alone, or the answer to a clarifying question, is not that request.` A project that wants a branch for each task says so in its `AGENTS.md`, below `### Project rules`, for example `Never edit on the main branch: make a branch for each task first, so that two tasks do not mix.`
+
 ### SKILL-MODIFIED: worked examples in thirteen skills use names any project could hold
 - **What:** Worked examples and lessons that named one project's code, files, hooks, commands, branches, settings
   or data now use generic names, and each keeps its lesson: Orchestration's `pr-comment-resolver`,

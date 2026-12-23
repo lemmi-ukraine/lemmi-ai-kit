@@ -128,7 +128,7 @@ If no triggers fire, proceed directly to the pipeline without asking anything.
 
 ### Small Tasks — Direct Implementation
 
-Skip spec creation entirely. Proceed to implementation following existing project conventions.
+Skip spec creation entirely. A request to make the change ("fix it", "implement this ticket", a ticket link with "please do this one") is the go-ahead; a ticket link or a task file alone is not, and neither is the answer to a clarifying question you asked. Without a go-ahead, show a plan of two or three lines (what changes, in which repository, on which branch) and stop until the user says yes, with no edit and no branch change; with nobody to ask, that plan is the result. Before the first edit, name the repository and the branch. Create or switch a branch only when the user or a project rule asks for it or the user agreed to that branch; when the checked-out branch belongs to other work and no branch was asked for or agreed, ask which one to use. A stricter project rule, such as a plan before a bug fix, still holds. Then implement, following existing project conventions.
 
 ### Medium Tasks — Lightweight Spec
 

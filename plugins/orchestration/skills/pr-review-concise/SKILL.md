@@ -1,7 +1,7 @@
 ---
 name: pr-review-concise
 description: >
-  Adversarially review a pull request and produce inline comments under an enforced length budget —
+  Adversarially review a GitHub pull request and produce inline comments under an enforced length budget —
   two sentences, defect then mechanism then fix, 300 characters target. Long-form reasoning goes to
   the operator report, never on the diff line. Posts only findings that would change a merge decision
   or a production outcome; "found nothing" is a valid result. Use when the user says "review this
@@ -20,6 +20,12 @@ metadata:
 - Reviewing a pull request or a stacked chain whose comments will be **posted for another human**
 - Re-reviewing a PR after a push (read the existing threads first — see step 7)
 - Closing the loop on a review this skill posted, once the human has submitted it (read-only — step 8)
+
+**GitHub only** (github.com or a GitHub Enterprise host): this skill reads and posts through `gh`.
+Take the host from the pull request's link or, with none, from `git remote -v`. On another host,
+such as GitLab or Bitbucket, say so and stop: a login does not help there. When the name does not
+show whether it is GitHub (a company's own address, an ssh alias), ask before you stop or suggest a
+login.
 
 **This is not `post-task-review`.** That skill reviews your own working tree, in-session, writing to
 the operator with no length budget. This one reviews a *diff on a remote PR* and writes to *a third

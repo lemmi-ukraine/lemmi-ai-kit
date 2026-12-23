@@ -1,7 +1,7 @@
 ---
 name: pr-comment-resolver
 description: >
-  Resolve PR review comments by fixing in the branch that OWNS the commented code and cascading
+  Resolve GitHub PR review comments by fixing in the branch that OWNS the commented code and cascading
   bottom-to-top — never by collecting fixes into a new top-of-stack PR, which creates a silent
   merge-train dependency. Gives every comment a verdict with evidence before any edit, and stops at
   the cascade because force-pushes are user-authorized. Use when the user says "address the review
@@ -95,7 +95,7 @@ Rules:
 - Known false positives for the codebase under review are listed in `pr-review-concise` § "Known false positives
   in this codebase". A reviewer flagging one of those gets an `INVALID` with the anchor, not a change.
 
-**Getting the comments, and posting replies.** `gh` must be authenticated first — probe
+**Getting the comments, and posting replies.** This skill works with GitHub only (github.com or a GitHub Enterprise host). Take the host from the pull request's link or, with none, from `git remote -v`. On another host, such as GitLab or Bitbucket, say so and stop: a login does not help there. When the name does not show whether it is GitHub (a company's own address, an ssh alias), ask before you stop or suggest a login. On GitHub, `gh` must be authenticated first — probe
 `gh auth status`; if it fails, **report UNKNOWN and ask the operator for `gh auth login`** rather than
 inferring PR state from local refs.
 
