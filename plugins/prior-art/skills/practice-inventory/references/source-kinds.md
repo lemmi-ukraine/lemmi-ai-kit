@@ -280,8 +280,9 @@ each folder it:
    characters with a digit and no dot. A command rule's word is checked further: without its
    dashes, without a short flag's letter (`-p<password>`), in each piece between `.`, `_`, `+` and
    `-`, and for a token of a known shape, so such a run prints `-` wherever it stands in the word (a
-   token straight behind two or more other letters aside). In any other name a run behind a dot or a
-   dash can still print. A file it cannot open or parse (YAML included), an entry of a shape it does
+   token straight behind another letter or digit can still print, a short flag's letter aside). In
+   any other name a run behind a dot or a dash can still print. A file it cannot open or parse (YAML
+   included), an entry of a shape it does
    not know (a `prefix_rule()` call with an argument the rules page does not name, or with one given
    twice), a file it finds nothing in, a rules file over 32 KiB and a statement in one that is no
    `prefix_rule()` call are printed `unread` with the reason, listed unread in `scope.md` and counted
