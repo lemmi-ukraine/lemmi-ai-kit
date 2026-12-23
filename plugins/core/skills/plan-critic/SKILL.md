@@ -229,7 +229,7 @@ Each question must produce either a confident answer or a finding:
    (2026-08-15): this skill ran on an initiative plan and passed it, and the operator then found
    **three** scope gaps it had missed — prior shipped work, a substance-vs-delivery mis-framing, and
    an already-fixed row — each an unexamined inheritance rather than an inconsistency. One of them
-   was a single sentence carried in from the source document ("behavioural feedback genuinely goes
+   was a single sentence carried in from the source document ("one category of output genuinely goes
    deep") that had narrowed a whole-rubric defect to a 12.7%-of-rows defect across **five**
    downstream sections; one measurement refuted it, 48/48 versus 0/48.
    - List the claims that **scope** the plan — what is in, what is out, how big the problem is — and

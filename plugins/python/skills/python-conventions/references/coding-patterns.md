@@ -6,7 +6,7 @@ involve cross-feature communication, external API calls, route boilerplate reduc
 
 ## Error Handling Architecture
 
-The application uses **centralized error handling** via `UnifiedMiddleware`.
+The application uses **centralized error handling** via one error-handling middleware.
 
 **Shared exceptions** (from `app.services.utils.errors`):
 - `BadRequestError` (400), `UnauthorizedError` (401), `NotFoundError` (404),
@@ -45,7 +45,7 @@ Each feature should have a decorator in `api/decorators.py` that eliminates boil
 @handle_your_feature_request(requires_auth_token=True, log_context_keys=['resource_id'])
 async def get_resource(
     resource_id: UUID,
-    current_user: Caller = Depends(get_current_user_flexible),  # typed: see Auth Token Flow
+    current_user: Caller = Depends(get_current_user),  # typed: see Auth Token Flow
     service: ResourceService = Depends(get_resource_service),
     auth_token: str = None,  # Injected by decorator
 ):
@@ -263,7 +263,7 @@ Prefer stdlib extended slicing over `numpy` (pinned `1.26.4`, will not build on 
 (removed in 3.13) — no version coupling.
 
 **Keeping such a routine synchronous is often deliberate.** Adding an `await` inside
-`StereoBatcher._create_batch` would race `_append` / `_evict_batched_audio`, which mutate the buffers
+a batcher's batch-building method would race its append and evict methods, which mutate the buffers
 outside the dispatch lock. Note that in the same subsystem, and for the same reason.
 
 **Guard the rewrite with the old implementation as an oracle.** An "obviously equivalent"
@@ -271,7 +271,7 @@ outside the dispatch lock. Note that in the same subsystem, and for the same rea
 against the current implementation. The cause: `AudioSegment.silent(duration=ms)` defaults to
 `frame_rate=11025`, so concatenating it onto a 24 kHz segment makes pydub `_sync()` resample the
 silence and the stored gap is not `int(ms * 24000/1000)` frames. **Always pass an explicit
-`frame_rate` to `AudioSegment.silent()` in this codebase.**
+`frame_rate` to `AudioSegment.silent()`.**
 
 ## Timeouts That Must Bound a Response
 
@@ -427,7 +427,7 @@ if raw_limit > 0:
 Two defects that a reviewer reading one function cannot see — only the call site reveals them.
 
 - **A function that grows a parameter its only caller never passes is dead code with a passing
-  gate.** `check_synthesis_pressure` gained a `findings` parameter that `lint_hypotheses` never
+  gate.** A ledger check gained a `findings` parameter that its only caller, `lint_hypotheses`, never
   passed, so the corruption check it guarded (`covered > terminal` ⇒ verdicts were lost) simply never
   ran — gated behind `if findings is not None`, with its unit test failing in a suite nobody ran.
   A sibling `NameError` in the same file crashed every run and was fixed immediately; this one was

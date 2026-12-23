@@ -131,13 +131,17 @@ api_router.include_router({feature}_router, prefix="", tags=["{Feature}"])
 - SQLAlchemy entities, repositories, Alembic migrations.
 - Repositories encapsulate all DB access; services never write raw SQL.
 - Enums in `storage/enums/` are persisted and used in ORM columns.
+- A repository method that reads or changes a user-owned record takes the owner id and filters by it; on a user's request that id is the verified caller's, and work across owners (a batch job, an admin path) gets a separate, named method.
+- A unique constraint on a soft-deletable table covers only the rows not deleted (a partial index): a plain one blocks re-creating a deleted record, which is right only where a deleted record's key must stay reserved (a public handle).
+- A status column has no default that decides an outcome (approved, completed): a row created without a status must not read as decided.
+- A create guard's existence query names the statuses that block a new record and settles whether a row a crash left unfinished blocks: a guard blind to status refuses every retry after a crash.
 
 ## Enum Placement
 
 | Enum Type | Location | Example |
 |-----------|----------|---------|
 | Persisted (DB columns) | `storage/enums/` | e.g., `ItemCategory`, `RecordStatus` |
-| Business-only | `services/enums/` | e.g., `ScoreDelta`, `WeightLevel` |
+| Business-only | `services/enums/` | e.g., `ScoreDelta`, `PriorityLevel` |
 | OpenAPI contract | `api/enums.py` or `api/models/` | Response status enums |
 | WebSocket events | `core/websocket/models/` | `RealtimeOutboundEvent`, `RealtimeInboundEvent` |
 
@@ -210,7 +214,7 @@ These are vertical-slice-specific anti-patterns:
 - **Before MOVING a file into a feature**, grep every consumer across `backend` AND `tests`. If any
   consumer is in `core/` or another feature, it must stay shared (`app/services/`) — moving it inverts
   the import direction. (Run plan-critic to catch these.)
-- **Before DELETING "dormant/unused" infra**, grep `backend` + `tests` for the symbol — a spec's
+- **Before DELETING "dormant/unused" infra**, grep the code and test folders for the symbol — a spec's
   "this is unused" is frequently one call site stale (a guarded no-op consumer). The grep, not the
   design doc, is the source of truth.
 - **Removing a system that consumed a JWT claim / request attribute**: audit the whole life cycle —
@@ -252,20 +256,20 @@ When a component lacks a discriminator, the reflex is a new channel — a protoc
 hook, a no-op for the sibling strategy, plus wiring. Inventory the fields on the objects it is
 **already handed** first. The stereo assembler could not distinguish "a pause inside one spoken
 turn" from "two distinct turns", and the discriminator was already in its own input:
-`StereoBatcher` records a `TurnBoundary` at every `response.created` and `_create_batch` attaches
-them to `TranscriptionBatch.turn_boundaries` — a field the stereo assembler received on every batch
+the batcher records a boundary at every `response.created`, and its batch builder attaches
+them to each batch's boundary list — a field the stereo assembler received on every batch
 and never read (only the mono assembler consumed it). Reading it made the fix one file with no
 plumbing.
 
 The cheaper design was also the **more correct** one, which is the usual shape: an existing field
 is already in the producer's native units. The boundary is a buffer-length watermark — the same
 coordinate frame as utterance times — so it needs no wall clock and no provider event-ordering
-assumption, whereas the `current_position_seconds()` stamp it replaced would have reintroduced
+assumption, whereas the wall-clock position stamp it replaced would have reintroduced
 clock skew. Watch especially for **two-implementation seams**, where one strategy routinely
 populates a shared model field the other ignores: grep the shared dataclass's fields against each
-consumer. At the time of the fix `batch.turn_boundaries` was read only by the MONO assembler —
-that asymmetry was the whole finding. It now has readers in both (`dual_channel_assembly.py`
-and `single_channel_assembly.py`), so grepping it today shows a healthy seam; the lesson is the
+consumer. At the time of the fix the batch's boundary list was read only by the MONO assembler —
+that asymmetry was the whole finding. It now has readers in both assemblers' modules, so grepping
+it today shows a healthy seam; the lesson is the
 diagnostic, not the current count.
 
 ## Composition-Root Facades Are Exempt from Line-Count NFRs
