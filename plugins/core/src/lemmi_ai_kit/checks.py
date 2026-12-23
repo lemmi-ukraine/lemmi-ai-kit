@@ -4915,7 +4915,7 @@ def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
             "kit pack that ships it is enabled, Claude Code loads both, and the bare "
             "/name reaches the project copy, which no kit update reaches. Delete an old "
             "copy of a kit skill only where that pack is enabled for everyone who works "
-            "in this project (`claude plugin list`, run in it, must say enabled) and no "
+            "in this project (`claude plugin list`, run at its root, must say enabled) and no "
             "edit of yours is in the copy; elsewhere it is the only copy. For a "
             "link, delete the folder it points to only if nothing else reads it (Codex, "
             "another project). A skill of your own may keep the name. Shared names: "
