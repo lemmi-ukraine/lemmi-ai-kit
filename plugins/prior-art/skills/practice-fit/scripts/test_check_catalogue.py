@@ -2856,6 +2856,7 @@ def test_a_resolved_citation_of_a_path_both_trees_hold_is_counted(
         ("notes.md", "notes.md", "notes.md"),
         ("notes.md/inner.txt", "notes.md", None),
         ("Notes.md", "notes.md", None),
+        ("Guides/a.md", "guides/a.md", None),
     ],
 )
 def test_a_citation_only_one_tree_or_the_plans_folder_can_mean_is_not_counted(
@@ -2871,9 +2872,34 @@ def test_a_citation_only_one_tree_or_the_plans_folder_can_mean_is_not_counted(
     write(in_tmp / target, target_file, "line\n" * 5)
     if run_file is not None:
         write(in_tmp, run_file, "line\n" * 100)
-    plan_text = pc_plan(f"- **Also:** notes.md:{cited}, one tree's line or the run's.")
+    plan_text = pc_plan(
+        f"- **Also:** {target_file}:{cited}, one tree's line or the run's."
+    )
     roots = ("--source-root", source, "--target-root", target)
     result = check_pc(capsys, in_tmp, plan_text, *roots)
+    assert result.code == 0, result.out
+    line = f"{PC_SHARED}1; which tree each means is not checked"
+    assert line in result.out.splitlines(), result.out
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs a folder this user can enter but not list",
+)
+def test_a_tree_folder_that_cannot_be_listed_is_not_counted_and_stops_nothing(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, target = pc_trees(in_tmp)
+    for tree in (source, target):
+        write(in_tmp / tree, "locked/notes.md", "line\n" * 5)
+    plan_text = pc_plan("- **Also:** locked/notes.md:3, a line both trees have.")
+    roots = ("--source-root", source, "--target-root", target)
+    folder = in_tmp / source / "locked"
+    folder.chmod(0o111)
+    try:
+        result = check_pc(capsys, in_tmp, plan_text, *roots)
+    finally:
+        folder.chmod(0o755)
     assert result.code == 0, result.out
     line = f"{PC_SHARED}1; which tree each means is not checked"
     assert line in result.out.splitlines(), result.out
