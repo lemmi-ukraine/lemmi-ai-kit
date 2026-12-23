@@ -1312,6 +1312,112 @@ def test_tc56_groups_given_wrongly_cannot_be_measured(
 
 
 @pytest.mark.usefixtures("isolated_git")
+def test_tc56_an_ignored_task_path_in_a_group_gets_the_note_it_gets_alone(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-56, git-ignored paths: the team project ignores `.specs/`,
+    and the task's spec file there is on disk. In a group it reads as clean with the same
+    git-ignored note the close without groups prints (control: that close, run first), never as
+    an uncommitted path; the folder `.specs` given whole is named too. `notes`, which holds only
+    files git ignores by a rule that matches their names one by one, is no ignored folder, so it
+    is measured and not named, as `check-ignore` does not name it either."""
+    team = _three_repositories(tmp_path)
+    _git(team, "commit", "-q", "-m", "a", "--", "a.md")
+    (team / ".git" / "info" / "exclude").write_text(
+        ".specs/\n*.log\n", encoding="utf-8"
+    )
+    (team / ".specs" / "s").mkdir(parents=True)
+    (team / ".specs" / "s" / "a.md").write_text("a spec\n", encoding="utf-8")
+    (team / "notes" / "run.log").write_text("log\n", encoding="utf-8")
+    note = "1 task path(s) git-ignored (kept on disk, never committed): .specs/s/a.md"
+
+    alone = _team_close(team, "--paths", ".specs/s/a.md", "--no-fetch")
+    assert alone.returncode == 0, alone.stderr
+    assert alone.stdout.startswith(f"Safe to close: yes - {note}; "), alone.stdout
+
+    pushed = (
+        f"team: 1 commit(s) not pushed (cached, not fetched); {_lessons_of(team)}\n"
+    )
+    _assert_line(
+        _team_close(team, "--repo", str(team), "--paths", ".specs/s/a.md", "notes"),
+        f"Safe to close: yes - team: {note}; {pushed}",
+    )
+    _assert_line(
+        _team_close(team, "--repo", str(team), "--paths", ".specs", "a.md"),
+        "Safe to close: yes - team: 1 task path(s) git-ignored "
+        f"(kept on disk, never committed): .specs; {pushed}",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc56_a_task_path_with_a_space_is_read_as_named_in_a_group(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-56, a space in a path: git status quotes such a path unless
+    it runs with `-z`. The ignored `my run.log` gets the git-ignored note, the changed `a b.md` is
+    named as uncommitted, and `c d.md`, renamed to `e f.md`, is named by both of its paths, never
+    as a path that matches nothing."""
+    team = _three_repositories(tmp_path)
+    for name in ("a b.md", "c d.md"):
+        (team / name).write_text("text\n", encoding="utf-8")
+    _git(team, "add", "--", "a.md", "a b.md", "c d.md")
+    _git(team, "commit", "-q", "-m", "spaces", "--", "a.md", "a b.md", "c d.md")
+    (team / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    (team / "my run.log").write_text("log\n", encoding="utf-8")
+    (team / "a b.md").write_text("changed\n", encoding="utf-8")
+    _git(team, "mv", "--", "c d.md", "e f.md")
+    _assert_line(
+        _team_close(
+            team,
+            *(
+                "--repo",
+                str(team),
+                "--paths",
+                "my run.log",
+                "a b.md",
+                "c d.md",
+                "e f.md",
+            ),
+        ),
+        "Safe to close: no - team: 2 uncommitted task path(s): a b.md, c d.md -> e f.md; "
+        "team: 1 task path(s) git-ignored (kept on disk, never committed): my run.log; "
+        f"team: 1 commit(s) not pushed (cached, not fetched); {_lessons_of(team)}\n",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc56_two_groups_whose_folders_share_a_name_are_told_apart(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-56, one folder name twice: `team/orders` and
+    `elsewhere/orders` are two repositories. Each is named by its path from the working folder,
+    the team project, so their states cannot be confused; `billing`, whose name no other group
+    shares, keeps its folder name."""
+    team = _three_repositories(tmp_path)
+    _git(team, "commit", "-q", "-m", "a", "--", "a.md")
+    _seeded_clone(
+        tmp_path,
+        "orders-elsewhere",
+        {"z.py": "z = 1\n"},
+        tmp_path / "elsewhere" / "orders",
+    )
+    other = os.path.join("..", "elsewhere", "orders")
+    flags = [
+        *("--repo", str(team / "orders"), "--paths", "x.py"),
+        *("--repo", str(tmp_path / "elsewhere" / "orders"), "--paths", "z.py"),
+        *("--repo", str(team / "billing"), "--paths", "y.py"),
+    ]
+    _assert_line(
+        _team_close(team, *flags),
+        "Safe to close: yes - "
+        "orders: 1 commit(s) not pushed (cached, not fetched); "
+        f"{other}: pushed (cached, not fetched); "
+        "billing: pushed (cached, not fetched); "
+        f"{_lessons_of(team)}\n",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
 def test_tc57_no_fetch_runs_for_a_group(tmp_path: Path) -> None:
     """team-project-collaboration#TC-57: after the clone, a new commit reaches `orders`' bare
     remote from elsewhere (positive precondition: `git ls-remote` shows it). The close reads the

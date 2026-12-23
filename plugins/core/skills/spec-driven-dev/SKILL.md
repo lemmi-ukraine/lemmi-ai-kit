@@ -65,7 +65,7 @@ Evaluate each dimension and score:
 - Total score 7+ → **Large** — full spec (requirements + design + tasks + verification plan)
 
 See [references/size-detection.md](references/size-detection.md) for detailed examples.
-When a team map is among your loaded instructions (a `## Team map` block from an `AGENTS.md`), or the task's files lie in more than one git repository, read [references/multi-service.md](references/multi-service.md) before you present the classification: it says when the multi-service sections apply and when to stop.
+When a team map is among your loaded instructions (a `## Team map` block from an `AGENTS.md` or `CLAUDE.md`), or the task's files lie in more than one git repository, read [references/multi-service.md](references/multi-service.md) before you present the classification: it says when the multi-service sections apply and when to stop.
 
 ### Present Classification
 

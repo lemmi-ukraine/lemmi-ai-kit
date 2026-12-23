@@ -189,11 +189,18 @@ change, so read the page again before you rely on a quote.
 - **Claude Code** ("How Claude remembers your project", <https://code.claude.com/docs/en/memory>):
   "CLAUDE.md and CLAUDE.local.md files in the directory hierarchy above the working directory are
   loaded at launch." and "CLAUDE.md files can import additional files using `@path/to/import`
-  syntax." So a session started in the workspace folder, or in a service below it, gets the pointer
-  through the workspace `CLAUDE.md` and its import. The import costs context in every such session
-  ("imported files load together with the CLAUDE.md that imports them"), so keep that `AGENTS.md`
-  short: it holds the pointer and not the table, which sits in the map file that no file imports and
-  is read on demand.
+  syntax." So a session started in the workspace folder gets the pointer through the workspace
+  `CLAUDE.md` and its import. A session started in a service below it loads that `CLAUDE.md` too,
+  but its import is external there, so it loads only after the person approves it. The same page,
+  read again on 2026-12-21: "An import in a project-level memory file is external when its path
+  resolves outside your working directory" and "If you decline, the imports stay disabled and the
+  dialog doesn't appear again"; the page names that approval dialog only for an interactive
+  terminal session. So `service-index` with `--write` also writes the pointer's lines as text into
+  that `CLAUDE.md`, in the kit's marked block `team-block`, and a service session gets the
+  `## Team map` heading from there. The old layout (`--in-agents-md`) writes no such block. The
+  import and the block cost context in every such session ("imported files load together with the
+  CLAUDE.md that imports them"), so keep that `AGENTS.md` short: it holds the pointer and not the
+  table, which sits in the map file that no file imports and is read on demand.
 - **Claude Code, same page:** "By default, Claude reads `AGENTS.md` only when you have no
   `CLAUDE.md` in your working directory or above it." Under a workspace `CLAUDE.md`, a service's
   own `AGENTS.md` is therefore not read by default. The page's remedy: "you can still keep it as
@@ -214,22 +221,57 @@ change, so read the page again before you rely on a quote.
 - **Once, in the tracked location:** `<tracked location>/.specs/<slug>/`, the spec location the
   team map names, written from the templates in that location's `.ai/templates/`. No service
   repository holds a copy.
-- **Tracked by git, checked before the first document.**
+- **Tracked by git, checked before the first document,** when the tracked location's `AGENTS.md`
+  records no `Shipped specs:` line, or records `commit with the code`.
   `git -C "<absolute tracked location>" rev-parse --show-toplevel` must print that folder, and
   `git -C "<absolute tracked location>" check-ignore -q .specs/probe` must exit 1: exit 0 means
   the repository ignores `.specs/`. If either check fails, stop, write no document, and report
-  that the spec would be a single untracked copy, naming the location.
-- **Committed once, before development starts.** The spec stays uncommitted while its documents
-  are written and approved. When all of them are approved (requirements, design, tasks and the
-  verification plan) and the user asks for the commit, the whole folder goes into one commit in
-  the tracked location, and development starts only after it. The skill's usual timing, the spec
-  committed together with the implementing code, cannot hold here: the code lands in other
-  repositories, and a worker's brief names a committed spec revision. The risk that timing guards
-  against cannot arise either: no service code lives in the tracked location, and the overview's
-  Documents table, whose Approval column carries the approval events, says what the spec is. The
-  cost: until that commit the spec is a single uncommitted copy.
+  that the spec would be a single untracked copy, naming the location. Under `keep untracked`, or
+  `delete` in a repository that ignores `.specs/`, an untracked spec is the team's choice: write
+  it there, and say that it is a single uncommitted copy that no commit will hold. Under
+  `separate specs repository`, the team's own mechanics decide, in the repository its next line
+  names.
+- **Committed once, before development starts,** unless the team keeps it untracked (the bullet
+  above); under `commit with the code` and `delete` it is still committed here, once, and the
+  label decides only what cleanup does once the work ships. The spec stays uncommitted while its
+  documents are written and approved. When all of them are approved (requirements, design, tasks
+  and the verification plan) and the user asks for the commit, the whole folder goes into one
+  commit in the tracked location, and development starts only after it. The skill's usual
+  timing, the spec committed together with the implementing code, cannot hold here: the code
+  lands in other repositories, and a worker's brief names a committed spec revision. The risk that
+  timing guards against cannot arise either: no service code lives in the tracked location, and
+  the overview's Documents table, whose Approval column carries the approval events, says what the
+  spec is. The cost: until that commit the spec is a single uncommitted copy.
 - **Afterwards** a change to the spec is a new commit. Anything else kept under the same
   `.specs/`, such as an initiative's `topology.md`, follows the same timing.
+
+### A team project's specs
+
+A team project is the tracked location once the team shares it as a git repository that every
+member clones. It has one of three layouts. In the parent layout the workspace folder is the team
+project, and the services are repositories inside it. In the specs layout a specs repository inside
+the workspace is the team project. In the monorepo layout one repository holds the services as
+folders, and that repository is the team project.
+
+Every spec started in a team project lives in the team project's `.specs/<slug>/`, the spec
+location every session there reads. That holds for a spec whose code lands in one service too, not
+only for a multi-service spec. When it is committed depends on the layout:
+
+- **Parent and specs layouts: once all its documents are approved.** A one-service spec is committed
+  as a multi-service spec is (above): in one commit in the team project, once every document is
+  approved and the person asks. The skill's default, the spec committed with its implementing code,
+  cannot hold here, because that code lands in the service's own repository.
+- **Monorepo layout: with the implementing code.** The code lands in the team project itself, so
+  the skill's default applies: the spec is committed together with the code it specifies, or after
+  it.
+- **A `Shipped specs:` line the team records wins over both.** When the team project's `AGENTS.md`
+  holds one below its `### Project rules` heading, that choice decides where the spec is kept and
+  when it is committed ([spec-folder.md](spec-folder.md#shipped-specs-the-teams-choice) lists the
+  labels). Under `keep untracked`, for example, the spec is written in the same folder, even one
+  git ignores, and never committed (the "Tracked by git" bullet above).
+
+When you write the spec's first document, say which of these rules applies, so the person knows
+when the spec will be committed.
 
 ## The three sections of `design.md`
 

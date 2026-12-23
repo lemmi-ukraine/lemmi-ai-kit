@@ -91,12 +91,16 @@ names the repository's top folder, and the `--paths` right after it are that rep
 paths, relative to it. With no `--repo` the script behaves as described above. With groups, no
 `--paths` may stand before the first `--repo`, and each `--repo` takes exactly one `--paths`.
 
-The line names every repository by its folder name: "<name>: N uncommitted task path(s): <paths>"
-is a reason, and "<name>: N commit(s) not pushed (cached, not fetched)" or "<name>: pushed (cached,
-not fetched)" a note. No fetch runs for a group, so its push note reads the remote-tracking refs as
-they are. In a group's folder git runs only as `git --no-optional-locks status` and as `git
-rev-list`, with the folder's parent a ceiling, so a folder that is no repository's top is never read
-as the repository around it. A repository git cannot read is the reason "<name>: state unknown:
+The line names every repository by its folder name, or, where two groups' folders share a name, by
+its path from the working folder: "<name>: N uncommitted task path(s): <paths>" is a reason, and
+"<name>: N task path(s) git-ignored (kept on disk, never committed): <paths>", "<name>: N commit(s)
+not pushed (cached, not fetched)" or "<name>: pushed (cached, not fetched)" a note. The ignored
+paths are the ones git status lists as ignored, a folder whole, so a task folder that holds tracked
+files is measured but not named. No fetch runs for a group, so its push note reads the
+remote-tracking refs as they are. In a group's folder git runs only as `git --no-optional-locks
+status` and as `git rev-list`, with the folder's parent a ceiling, so a folder that is no
+repository's top is never read as the repository around it. A repository git cannot read is the
+reason "<name>: state unknown:
 <git's first error line>", and a path that matches nothing there is the reason "<name>: task path
 matches nothing: <paths>": an unknown is never a `yes`. The lessons note counts the store of the
 kit project of the working folder, and the team usage check looks around that folder.
@@ -1150,7 +1154,10 @@ def group_status(
 ) -> subprocess.CompletedProcess[str]:
     """`git --no-optional-locks status` over `paths` in `folder`: the flag, not the environment,
     keeps git from rewriting the index of a repository the task may not own. `-C` lets git itself
-    fail on a folder that is gone, where a missing working directory would make `subprocess` raise."""
+    fail on a folder that is gone, where a missing working directory would make `subprocess` raise.
+    `--ignored=matching` adds a `!!` entry for each path an ignore rule matches, a folder whole,
+    so the ignored task paths are found by the one status `report` reads with `check-ignore`.
+    `-z` keeps every path as it is: without it git quotes a path holding a space."""
     return git(
         Path.cwd(),
         "-C",
@@ -1158,11 +1165,62 @@ def group_status(
         "--no-optional-locks",
         "status",
         "--porcelain",
+        "-z",
         "--untracked-files=all",
+        "--ignored=matching",
         "--",
         *paths,
         ceiling=ceiling,
     )
+
+
+def status_entries(output: str) -> list[str]:
+    """`git status --porcelain -z` output as one `XY path` entry each, a rename or a copy as
+    `XY old -> new`: with `-z`, its new path comes first and the old one is the next field."""
+    fields = output.split("\0")
+    found: list[str] = []
+    while fields:
+        field = fields.pop(0)
+        if len(field) < 4:
+            continue
+        if "R" in field[:2] or "C" in field[:2]:
+            old = fields.pop(0) if fields else ""
+            found.append(f"{field[:3]}{old} -> {field[3:]}")
+        else:
+            found.append(field)
+    return found
+
+
+def ignored_by(entry: str, path: str) -> bool:
+    """Whether a `!!` entry, a folder ending in `/`, is the task path or a folder holding it: the
+    paths `check-ignore` calls ignored. A task folder that only holds ignored files is not one."""
+    wanted = posixpath.normpath(path.replace("\\", "/")).rstrip("/")
+    matched = entry.rstrip("/")
+    return wanted == matched or wanted.startswith(f"{matched}/")
+
+
+def group_names(folders: list[str]) -> list[str]:
+    """Each group's name in the line: its folder's name, or, where two groups' folders share a
+    name, its path from the working folder, so the two are told apart."""
+    reals = [os.path.realpath(folder) for folder in folders]
+    names = [
+        os.path.basename(real) or folder
+        for real, folder in zip(reals, folders, strict=True)
+    ]
+    here = os.path.realpath(os.getcwd())
+    return [
+        shown_path(real, here) if names.count(name) > 1 else name
+        for real, name in zip(reals, names, strict=True)
+    ]
+
+
+def shown_path(real: str, here: str) -> str:
+    """`real` from the working folder `here`; whole where no relative path joins them (two
+    drives on Windows)."""
+    try:
+        return os.path.relpath(real, here)
+    except ValueError:
+        return real
 
 
 def group_push_note(name: str, folder: str, ceiling: str) -> str:
@@ -1186,15 +1244,24 @@ def group_push_note(name: str, folder: str, ceiling: str) -> str:
     return f"{name}: {note} (cached, not fetched)"
 
 
-def group_state(folder: str, paths: list[str]) -> tuple[list[str], str | None]:
-    """One group's reasons, and its push note when git could read the repository.
+def listed(paths: list[str]) -> str:
+    """Up to three paths, then how many more."""
+    return ", ".join(paths[:3]) + (
+        f" and {len(paths) - 3} more" if len(paths) > 3 else ""
+    )
 
-    The repository is named by its folder name. A lessons path is left out as `report` leaves it
-    out; with only lessons paths, status still runs over them, unread, so a repository git cannot
-    read is still named. A repository git cannot read, or one whose status passes its limit, is
-    `state unknown` and gives no push note: an unknown is never a `yes`."""
+
+def group_state(
+    folder: str, name: str, paths: list[str]
+) -> tuple[list[str], list[str]]:
+    """One group's reasons and notes: its git-ignored task paths, as `report` names them, and its
+    push note when git could read the repository.
+
+    The repository is named `name`. A lessons path is left out as `report` leaves it out; with
+    only lessons paths, status still runs over them, unread, so a repository git cannot read is
+    still named. A repository git cannot read, or one whose status passes its limit, is
+    `state unknown` and gives no note: an unknown is never a `yes`."""
     real = os.path.realpath(folder)
-    name = os.path.basename(real) or folder
     ceiling = os.path.dirname(real)
     task_paths = [path for path in paths if not is_lessons_path(Path(real), path)]
     try:
@@ -1202,20 +1269,17 @@ def group_state(folder: str, paths: list[str]) -> tuple[list[str], str | None]:
             folder, ceiling, [*task_paths, *LESSONS_EXCLUDED] if task_paths else paths
         )
     except subprocess.TimeoutExpired:
-        return [f"{name}: state unknown: git status passed its limit"], None
+        return [f"{name}: state unknown: git status passed its limit"], []
     if status.returncode != 0:
-        return [f"{name}: state unknown: {first_error_line(status)}"], None
-    dirty = (
-        [line[3:] for line in status.stdout.splitlines() if line.strip()]
-        if task_paths
-        else []
-    )
+        return [f"{name}: state unknown: {first_error_line(status)}"], []
+    found = status_entries(status.stdout) if task_paths else []
+    dirty = [line[3:] for line in found if not line.startswith("!! ")]
+    ignored_entries = [line[3:] for line in found if line.startswith("!! ")]
     reasons: list[str] = []
     if dirty:
-        shown = ", ".join(dirty[:3]) + (
-            f" and {len(dirty) - 3} more" if len(dirty) > 3 else ""
+        reasons.append(
+            f"{name}: {len(dirty)} uncommitted task path(s): {listed(dirty)}"
         )
-        reasons.append(f"{name}: {len(dirty)} uncommitted task path(s): {shown}")
     unmatched = [
         path
         for path in task_paths
@@ -1224,11 +1288,25 @@ def group_state(folder: str, paths: list[str]) -> tuple[list[str], str | None]:
     ]
     if unmatched:
         reasons.append(f"{name}: task path matches nothing: {', '.join(unmatched)}")
+    ignored = [
+        path
+        for path in task_paths
+        if on_disk(Path(real), path)
+        and any(ignored_by(entry, path) for entry in ignored_entries)
+    ]
+    notes = (
+        [
+            f"{name}: {len(ignored)} task path(s) git-ignored "
+            f"(kept on disk, never committed): {listed(ignored)}"
+        ]
+        if ignored
+        else []
+    )
     try:
-        note = group_push_note(name, folder, ceiling)
+        notes.append(group_push_note(name, folder, ceiling))
     except subprocess.TimeoutExpired:
-        note = f"{name}: push state unknown (rev-list passed its limit)"
-    return reasons, note
+        notes.append(f"{name}: push state unknown (rev-list passed its limit)")
+    return reasons, notes
 
 
 def group_kit(slug: str) -> tuple[Path, str, str | None]:
@@ -1261,11 +1339,11 @@ def report_groups(slug: str, groups: list[Group], running: list[str]) -> int:
     push note and the lessons note."""
     reasons: list[str] = []
     notes: list[str] = []
-    for folder, paths in groups:
-        found, note = group_state(folder, paths)
+    names = group_names([folder for folder, _ in groups])
+    for (folder, paths), name in zip(groups, names, strict=True):
+        found, noted = group_state(folder, name, paths)
         reasons += found
-        if note is not None:
-            notes.append(note)
+        notes += noted
     reasons += [f"still running: {what}" for what in running]
     kit, lessons, unknown = group_kit(slug)
     reasons += team_reasons(kit)
