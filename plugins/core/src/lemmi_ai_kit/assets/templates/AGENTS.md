@@ -110,7 +110,7 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 ### Replying to the user
 - End each turn with a reply that carries the status lines `Done:`, `Left:` and `Needed from you:` (or "nothing"). When the user asked a direct question, answer it first and put these lines after it. When a skill prescribes the shape of a report or a STOP (post-task-review's final report, spec-driven-dev's overview and document), that shape comes first and these lines follow it.
 - Keep the reply to 150 words, not counting a report or STOP that a skill prescribes, unless the user asked for detail; put the rest in a file the reply links.
-- Ask only what you cannot settle, at most three at once, each standalone: what goes wrong first, the options named, every id defined. A bare go-ahead after a stop at a user-only step (push, merge, deletion) is not its yes: re-check the gate, ask for it once; at a spec or plan approval it approves the documents shown, not an open question.
+- Ask only what you cannot settle, at most three at once, each standalone: what goes wrong first, the options named, every id defined. A bare go-ahead after a stop at a user-only step (push, merge, deletion) is never its yes: re-check the gate, ask for it once; at a spec or plan approval it approves the documents shown, not an open question.
 - At every completion event, add the `Safe to close:` line that post-task-review's `scripts/close_state.py` prints, run as that skill's Output Format shows, unless the report shown already ends with it. When the script prints no line, write `Close state unknown:` and the first line of its error output. Never write a `Safe to close:` line, or call the work safe to close, yourself.
 
 ### Learnings system
