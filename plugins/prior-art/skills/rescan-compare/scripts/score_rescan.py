@@ -1288,8 +1288,8 @@ def unread_table_lines(lines: Sequence[str], scan: Scan) -> list[tuple[int, int]
     holds one `|` a line, so in a block quote, or in a list item four or more columns in below a
     blank line, it is neither read nor reported; and a draft that is the file's only table can be
     read as data inside an HTML block other than a comment, in a fence with no blank line between
-    it and a line above that is only a tag, or in a comment opened four or more columns in or on
-    a list item's marker line."""
+    it and a line above that is only a tag, or in a fence or a comment opened four or more
+    columns in or on a list item's marker line."""
     placed = fenced_at_margin(lines)
     for table in scan.tables:
         placed.update((table.line, table.line + 1))

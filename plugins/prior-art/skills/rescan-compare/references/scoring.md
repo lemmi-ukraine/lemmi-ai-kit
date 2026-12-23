@@ -280,10 +280,11 @@ folder, so the scorer prints `cannot measure`, reads nothing and exits 2 (the ex
   precision then rests on fewer findings than the sheet asked about. Read the problem and
   cannot-measure lines first: one may name the cause (a third cell, a mistyped item), and a failed
   control needs a second round (section 6), not this judge. Then, if the judge wrote the row, repair
-  it or move it into the table; if not, send the file back to the judge for that item, once (still
-  short of its reason line, precision is void, whatever the scorer prints); then score again. With
-  both files read, an unjudged finding that neither this line nor a problem accounts for has no item
-  in the key that the scorer read.
+  it or move it into the table; if not, send the file back to the judge, once, for every sheet item
+  short of its row or its reason line, by label alone, the planted one too (this line leaves it out;
+  `control: not judged` shows it has no row). Still short of a reason line, precision is void,
+  whatever the scorer prints. Then score again. With both files read, an unjudged finding that
+  neither this line nor a problem accounts for has no item in the key that the scorer read.
 - **Precision** over the judged new-only findings, `valid of valid+invalid`, with the `unsure` count
   beside it; `not computed (0 new findings)` when the new findings list is empty, which may be a run
   that found nothing or a `new.md` never filled, so an empty list is a cannot-measure line too (exit
@@ -353,10 +354,10 @@ block quote, or in a list item four or more columns in below a blank line, it is
 reported. A draft that is the file's only table can be read as data, though a renderer shows no
 table, inside an HTML block other than a comment (`<details>` with no blank line above the table),
 or in a fence with no blank line between it and a line above that is only a tag (`<br>`). The scorer
-can miss a comment opened four or more columns in, on a list item's marker line or after text on its
-line: a reason line in it counts, and in the first two places a draft can be read as data. Keep a
-fence unindented, off a list item's marker line and below a blank line, and a table, a draft of one
-or a reason line out of every shape named here.
+can miss a fence or a comment opened four or more columns in or on a list item's marker line, and a
+comment opened after text on its line: a reason line in any of them counts, and in the first two
+places a draft can be read as data. Keep a fence unindented, off a list item's marker line and below
+a blank line, and a table, a draft of one or a reason line out of every shape named here.
 
 Problems, exit 1, each printed as `<file>:<line>: <message>`, with the figures above them marked
 `figures provisional: <n> problems below`: an id that the file it points into does not hold (a
