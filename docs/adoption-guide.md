@@ -469,18 +469,20 @@ The skill asks before it writes, in this order:
    that equals what its source declares becomes the kit's; a value of the kit's follows its source,
    and a cell you clear is filled again. In the old layout, on the run that moves a map (below) and
    for a service with a source the run could not read, they keep every value and only fill empty
-   cells. The same write puts the team block, a kit-marked block, into the `CLAUDE.md` of the
-   folder that holds the services, beside its import. It holds the pointer's lines, the kit's
-   `team-map` command to print the table, a sentence that asks each session to say when a task has
-   made a service's row out of date, a `Team kit: <release>, packs <list>` line from
-   `.ai/team-kit.toml`, and the text of `.ai/team-rules.md` word for word. It is written only
-   from files the team project commits, so two members writing from the same commits write the
-   same bytes. It never holds a machine path. Its limit is 40 lines and 4,000 bytes: over that,
-   the Services line first shrinks to a count, and if it is still over, the write stops and
-   names the part that is too long. The kit never writes through a `CLAUDE.md` that is a link.
-   The pointer in `AGENTS.md` gets the same `Team kit:` line. Every run that finds its team
-   project prints the release check that `team-project status` prints, and only reports a
-   difference.
+   cells. A service whose source files read differently from what the map last recorded is held,
+   before any of these rules: its row stays as it is until a write names it with
+   `--accept "<service>"`. The same write puts the team block, a kit-marked block,
+   into the `CLAUDE.md` of the folder that holds the services, beside its import. It holds the
+   pointer's lines, the kit's `team-map` command to print the table, a sentence that asks each
+   session to say when a task has made a service's row out of date, a
+   `Team kit: <release>, packs <list>` line from `.ai/team-kit.toml`, and the text of
+   `.ai/team-rules.md` word for word. It is written only from files the team project commits, so two
+   members writing from the same commits write the same bytes. It never holds a machine path. Its
+   limit is 40 lines and 4,000 bytes: over that, the Services line first shrinks to a count, and if
+   it is still over, the write stops and names the part that is too long. The kit never writes
+   through a `CLAUDE.md` that is a link. The pointer in `AGENTS.md` gets the same `Team kit:` line.
+   Every run that finds its team project prints the release check that `team-project status` prints,
+   and only reports a difference.
 6. **The services.** Nothing is written into a service you do not approve. For each one whose
    `AGENTS.md` nothing imports, it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps it
    loading. A service already set up gets its refresh command, and one never set up gets an
@@ -500,19 +502,19 @@ service's root `AGENTS.md` or `README.md` only the command on the first `Test co
 gives one and the sections whose heading holds `Routes` count, and in a `package.json` only
 whether it parses as a JSON object, whether it declares `typescript` in `dependencies` or
 `devDependencies` and the root one's `scripts.test`: an edit of any of these, such as a row added
-to a Routes table, reads `changed since read` until the next `service-index` with `--write`, and
-so does every edit of an OpenAPI document, a `.proto` file or the root `Makefile` that changes
-more than its line endings (a CRLF reads as LF), and a root `README.md` left with a code block
-that never closes or with bytes that are not UTF-8 text; a root `AGENTS.md` left so gives no
-verdict: the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A Routes
-section runs to the next heading of its level or above, so a line added at its end, even the blank
-line above a new heading placed directly below it, counts. A prose-only edit of a service's root
-`AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one and its Routes
-sections, reads `unchanged`. The cost of keeping the table out of every session is that a session
-which does not look may plan without facts the table holds, which is why spec-driven-dev's
-multi-service reference tells a session to print the whole table before it classifies a task under
-the workspace. If the tracked
-location has no `.ai/` folder yet, the write creates it and says so.
+to a Routes table, reads `changed since read` until a `service-index` run with
+`--write --accept "<service>"`, and so does every edit of an OpenAPI document, a `.proto` file or
+the root `Makefile` that changes more than its line endings (a CRLF reads as LF), and a root
+`README.md` left with a code block that never closes or with bytes that are not UTF-8 text; a root
+`AGENTS.md` left so gives no verdict: the lookup, the workspace scan and `service-index` stop with
+exit 2 at its line. A Routes section runs to the next heading of its level or above, so a line added
+at its end, even the blank line above a new heading placed directly below it, counts. A prose-only
+edit of a service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that
+gives one and its Routes sections, reads `unchanged`. The cost of keeping the table out of every
+session is that a session which does not look may plan without facts the table holds, which is why
+spec-driven-dev's multi-service reference tells a session to print the whole table before it
+classifies a task under the workspace. If the tracked location has no `.ai/` folder yet, the write
+creates it and says so.
 
 A team map that an earlier version of the kit wrote into `AGENTS.md` moves into the file, with
 every value your team wrote, on the next write, and the proposal shows the move first. Adding

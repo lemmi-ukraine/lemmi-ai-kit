@@ -14,7 +14,7 @@ does not change, and payments is not touched.
 |---|---|
 | workspace | the parent folder that holds a team's service repositories; never a worker's sandbox |
 | tracked location | the one git repository that holds the team map and the specs: the workspace folder itself, or a specs repository directly inside it |
-| service | one repository directly inside the workspace, named by its folder; the specs repository is not a service |
+| service | one repository directly inside the workspace, or one service folder of a monorepo, named as its team-map row names it; the specs repository is not a service |
 | contract | an interface between services as one spec uses it, with an id and a version |
 | stream | a group of tasks that one session runs |
 
@@ -63,11 +63,11 @@ rows name it, then one sentence on what freshness cannot see. Each line gives on
   `could not read:` each file or folder that the last write could not read or that cannot be listed
   or read now. It means that a file the kit read to fill the row has changed, not that a value has.
   Every edit of an OpenAPI document, a `.proto` file or the root `Makefile` that changes more
-  than its line endings (a CRLF reads as LF) reads `changed since read` until the next
-  `service-index` with `--write`, and so does an edit of the command on the first
-  `Test command:` line that gives one, or of a section whose heading holds `Routes`, in the root
-  `AGENTS.md` or `README.md`, or of what the kit reads from a `package.json`: whether it parses as
-  a JSON object, whether it declares `typescript` in `dependencies` or `devDependencies` and, in
+  than its line endings (a CRLF reads as LF) reads `changed since read` until a
+  `service-index` run with `--write --accept "<service>"`, and so does an edit of the command on the
+  first `Test command:` line that gives one, or of a section whose heading holds `Routes`, in the
+  root `AGENTS.md` or `README.md`, or of what the kit reads from a `package.json`: whether it parses
+  as a JSON object, whether it declares `typescript` in `dependencies` or `devDependencies` and, in
   the root one, its `scripts.test`; so does a root `README.md` left with a code block that never
   closes or with bytes that are not UTF-8 text, while a root `AGENTS.md` left so gives no verdict:
   the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A row added to
@@ -77,11 +77,11 @@ rows name it, then one sentence on what freshness cannot see. Each line gives on
   service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one
   and its Routes sections, reads `unchanged`, and so does a dependency's new version in a
   `package.json`. Read the named files before you rely on that row;
-  the dry run of `service-index` lists under `kit values changed` each of the kit's own values that
-  a write would rewrite or remove, and each interface it would add to a Produces cell that holds
-  others; a value that only fills an empty cell shows in the table. When a value differs, tell the
-  person and offer the update (kit-setup's
-  [workspace mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)).
+  the dry run of `service-index` lists the service under
+  `held, your clone differs from the last write's`, with each value that accepting it would change,
+  or `no value differs`. A write without `--accept "<service>"` keeps the row as it is. When a value
+  differs, tell the person and offer the update (kit-setup's [workspace
+  mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)).
 - `unknown`, then the reason the kit could not compare: the table is still in `AGENTS.md`, the old
   layout, which records nothing to compare; the map file holds no provenance block yet, until the
   next write the team lead approves; the block cannot be read, at the line it names: if
@@ -113,7 +113,8 @@ Services touched: N (<names>); parties to changed contracts: <names or none>; mu
 Services touched: 3 (orders, billing, shipping); parties to changed contracts: billing, shipping; multi-service sections apply
 ```
 
-- **Services touched:** the repositories that hold the task's files to modify.
+- **Services touched:** the repositories, or in a monorepo the service folders, that hold the task's
+  files to modify.
 - **Parties to changed contracts:** the other services that produce or consume a contract this
   change changes, which is every party except the service that changes it. Read them from the
   team map's Produces and Consumes cells.
@@ -158,9 +159,11 @@ each value the team put in a cell, though one that equals what
 its source declares becomes the kit's; a value of the kit's follows its source, and a cell the team
 clears is filled again. In the old layout, on the write that moves the table into the map file, and
 for a service with a source the write could not read, the write keeps every value in the table and
-only fills an empty cell. Workspace mode also puts a pointer into the tracked location's `AGENTS.md`: a
-block with the same id and the same heading, the `Spec location` line, a `Services:` line and one
-sentence, and no table. The languages and commands below are only examples.
+only fills an empty cell. A service whose source files read differently from what the map last
+recorded is held, before any of these rules: its row stays as it is until a write names it with
+`--accept`. Workspace mode also puts a pointer into the tracked
+location's `AGENTS.md`: a block with the same id and the same heading, the `Spec location` line, a
+`Services:` line and one sentence, and no table. The languages and commands below are only examples.
 
 ```markdown
 <!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps every value the team wrote) -->
@@ -168,18 +171,20 @@ sentence, and no table. The languages and commands below are only examples.
 
 Spec location: the workspace folder, `.specs/`
 
-| Service | Owner | Language | Rules file | Test command | Produces | Consumes |
-|---|---|---|---|---|---|---|
-| orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` | orders-events@v1 | - |
-| billing | - | C# | billing/AGENTS.md | `dotnet test` | billing-api@v1 | orders-events@v1 |
-| shipping | team-shipping | Go | shipping/AGENTS.md | `go test ./...` | - | orders-events@v1, billing-api@v1 |
-| payments | team-payments | Python | payments/AGENTS.md | `uv run pytest` | payments-api@v1 | - |
+| Service | Owner | Language | Rules file | Test command | Produces | Consumes | Clone URL |
+|---|---|---|---|---|---|---|---|
+| orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` | orders-events@v1 | - | https://git.example.com/shop/orders.git |
+| billing | - | C# | billing/AGENTS.md | `dotnet test` | billing-api@v1 | orders-events@v1 | https://git.example.com/shop/billing.git |
+| shipping | team-shipping | Go | shipping/AGENTS.md | `go test ./...` | - | orders-events@v1, billing-api@v1 | https://git.example.com/shop/shipping.git |
+| payments | team-payments | Python | payments/AGENTS.md | `uv run pytest` | payments-api@v1 | - | - |
 <!-- lemmi-ai-kit:end team-map -->
 ```
 
-- **One row per service, seven fields:** Service (the repository's folder name, spelled exactly),
-  Owner, Language, Rules file (a path that starts with the repository folder), Test command,
-  Produces and Consumes (interface names, each with `@<version>`). Several values in one cell are
+- **One row per service, eight fields:** Service (the repository's folder name, spelled exactly, or
+  in a monorepo the service folder's path, `apps/web`), Owner, Language, Rules file (a path that
+  starts with that folder), Test command, Produces and Consumes (interface names, each with
+  `@<version>`), and Clone URL (where a new member clones the service from). A map an older kit
+  wrote has no Clone URL column until the next write adds it. Several values in one cell are
   separated by a comma and a space (the checks ignore spaces around the comma), and an empty cell
   is `-`.
 - **One block.** The checks look for exactly one `team-map` block with a table, between its two
@@ -193,15 +198,19 @@ Spec location: the workspace folder, `.specs/`
   the map file's when both hold the same. None, a pointer with no map file, two map files, two
   tables, any other pair of a map file and a table, or a marker without its pair is "could not
   measure", and the line names each file.
-- **Two layouts.** Either the workspace folder is itself a git repository, one that ignores the
+- **Three layouts.** Either the workspace folder is itself a git repository, one that ignores the
   service folders: the team map sits in its `.ai/team-map.md`, its `AGENTS.md` holds the pointer, its
   `CLAUDE.md` imports `@AGENTS.md`, and specs live in `.specs/`. Or the team keeps a specs repository
   directly inside the workspace (say `specs`): the team map sits in `specs/.ai/team-map.md`,
   `specs/AGENTS.md` holds the pointer, the workspace folder's `CLAUDE.md` imports
   `@specs/AGENTS.md`, the block's Spec location line names that repository, and specs live in
   `specs/.specs/`. The specs repository is not a service: it has no row, and the checks skip it.
+  Or one repository, a monorepo, holds the services as folders: its own `.ai/team-map.md`,
+  `AGENTS.md`, `CLAUDE.md` and `.specs/` play the same parts, and each service folder has a row
+  (kit-setup's [workspace mode](../../kit-setup/references/workspace-mode.md#a-monorepo)).
 - **Kept true by the check.** Every `spec-check` run compares the team map with the git
-  repositories directly inside the workspace, in both directions: a repository with no row is
+  repositories directly inside the workspace, or with a monorepo's service folders, in both
+  directions: a repository with no row is
   `repo-unmapped`, and a row that names no service repository directly inside the workspace is
   `row-without-folder`. Each is a Blocker when the change touches that service (it is on the
   spec's service dependency graph) and a Major otherwise. A run that names no spec has no change

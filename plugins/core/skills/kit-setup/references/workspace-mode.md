@@ -26,8 +26,10 @@ Every write waits for the yes of the member who runs it. Any member the team lea
 the map, by the rules under [Several writers](#several-writers). Only the `service-index` command
 writes the map file and the pointer; it keeps the values the team wrote; in the map file, one equal to what its source
 declares becomes the kit's, and the ones it recorded as its own follow their sources, except in the
-run that moves the table there and for a service with a source it could not read (the merge rule,
-below); every path it takes is absolute. The fields it leaves empty are filled on the team lead's
+run that moves the table there, for a service with a source it could not read (the merge rule,
+below), and for a held service, one whose source files read differently from what the map
+last recorded, until a write names it with `--accept` ([Several writers](#several-writers)); every
+path it takes is absolute. The fields it leaves empty are filled on the team lead's
 yes, from what the team has already written about its services (step 2) or from the lead's answer,
 never from a guess.
 
@@ -75,7 +77,8 @@ size each file would have; every command a row would carry, because sessions wil
 it read, with its file and line; each value of the kit's that the write would rewrite or remove, and
 each interface it would add to a Produces cell that already holds one, listed under
 `kit values changed`, because a yes approves those changes too (a value that only fills an empty
-cell shows in the proposed table); the fields left for
+cell shows in the proposed table); each held service, with the values `--accept` would apply
+([Several writers](#several-writers)); the fields left for
 the team, each with its row's owner (the Owner and Consumes cells, and the event and
 shared-library interfaces, of every service are always there, because no file declares them); and
 every source it could not read. When the tracked location's `AGENTS.md` already holds the table,
@@ -225,8 +228,9 @@ tracked location, holds a short header, the `team-map` block with the table, the
 there is replaced where it stands. In the team map the values the team wrote are kept, and so
 is the table's header: a team that reorders its columns or adds one keeps them, and a row the
 indexer fills is written in that header's order with the team's added cells; the values the
-kit recorded as its own follow their sources, except in the run that moves the table and for a
-service with a source the run could not read (the merge rule, below). The overview is
+kit recorded as its own follow their sources, except in the run that moves the table, for a
+service with a source the run could not read (the merge rule, below) and for a held service
+([Several writers](#several-writers)). The overview is
 generated from the team map's rows, one line per service with what it produces and who
 consumes it, so an edit inside it is overwritten: the team's own edits belong in the team map.
 `AGENTS.md` gets the pointer where the team map block stood, or, on a first write,
@@ -374,20 +378,21 @@ A verdict is one of three:
   value has. It names each such file with `(edited)`, `(appeared)` or `(gone)`, then, after
   `could not read:`, each file or folder that the last write could not read or that cannot be
   listed or read now. Any edit of an OpenAPI document, a `.proto` file or the root `Makefile` that
-  changes more than its line endings (a CRLF reads as LF) reads `changed since read` until the
-  next `service-index` with `--write`; in a root rules file or `README.md` only an edit of the
-  command on the first `Test command:` line that gives one, or of a Routes section, does, and in a
-  `package.json` only one that changes whether the file parses as a JSON object or declares
-  `typescript` in `dependencies` or `devDependencies`, or the root one's `scripts.test`; so does a
-  root `README.md` left with a code block that never closes or with bytes that are not UTF-8 text,
-  while a root rules file left so gives no verdict: the lookup, the workspace scan and
+  changes more than its line endings (a CRLF reads as LF) reads `changed since read` until a
+  `service-index` run with `--write --accept "<service>"`; in a root rules file or `README.md` only
+  an edit of the command on the first `Test command:` line that gives one, or of a Routes section,
+  does, and in a `package.json` only one that changes whether the file parses as a JSON object or
+  declares `typescript` in `dependencies` or `devDependencies`, or the root one's `scripts.test`; so
+  does a root `README.md` left with a code block that never closes or with bytes that are not UTF-8
+  text, while a root rules file left so gives no verdict: the lookup, the workspace scan and
   `service-index` stop with exit 2 at its line. A Routes section runs to the next heading of its
   level or above, so a line added at its end, even the blank line above a new heading placed
   directly below it, counts. A prose-only edit of a root rules file or `README.md`, outside the
   first `Test command:` line that gives one and its Routes sections, reads `unchanged`. An edit
   inside a Routes section or to the root `scripts.test` string still reads `changed since read`,
-  though its dry run lists no change of that service under `kit values changed`; the write
-  records the new digests, and the lookup reads `unchanged` again.
+  though its dry run says `no value differs` for that service under `held`, unless a cell already
+  differs from its source; the write with `--accept "<service>"` records the new
+  digests, and the lookup reads `unchanged` again.
 - `unknown`, with its reason: the table is in `AGENTS.md`, the old layout, which keeps no digests;
   the map file holds no provenance block yet, which the next approved `--write` records; the block
   cannot be read, at the line it names, and deleting the whole block lets the next write start over
@@ -611,15 +616,18 @@ the first `--write` moves it. Rows are keyed by Service. A value the indexer rea
 cell. A new repository gets a new row. A row whose folder is gone is kept and reported as
 `row-without-folder`, never deleted. In the map-file layout the provenance block records which values
 of the Language, Rules file, Test command and Produces cells are the kit's: one it wrote, or one it
-found equal to what a source declares. A kit value follows its source: when the declaration changes,
-the write rewrites it, and when no source declares it any more, the write removes it; an interface a
+found equal to what a source declares. A kit value follows its source. A changed source file holds
+the service first ([Several writers](#several-writers)), so its values follow on the write that names
+it with `--accept`: when the declaration changed, that write rewrites the value, and when no source
+declares it any more, it removes it; an interface a
 source declares that the cell lacks is added to Produces, unless the cell holds a team interface of
 that name, so the first write after the move, or the first with this kit over a map file an older
 kit wrote, can add one beside the team's value. The dry run lists each of these under
-`kit values changed`, and a yes approves them with the rest. Every other value is the team's, Owner
-and Consumes always: it stays, because the team map is the master, and the run reports the
-difference as `kept as`. A cell the team clears is handed back: the next write fills it from its
-source and records the value as the kit's.
+`kit values changed`, and a yes approves them with the rest; until a run names a held service with
+`--accept`, it lists that service's values under `held` instead. Every other value is the team's,
+Owner and Consumes always: it stays, because the team map is the master, and the run reports the
+difference as `kept as`. A cell the team clears is handed back: the next write, or for a held
+service the next one that accepts it, fills it from its source and records the value as the kit's.
 
 The old layout, the run that moves the table into the map file, and a service with a source the run
 could not read keep the rule from before the provenance block: a cell that holds a value keeps it,
@@ -627,8 +635,9 @@ and the run reports the difference. The cost in the old layout and the move: a v
 wrote earlier looks like the team's on the next run, so a changed declaration, a version bump,
 is reported and not written; the team accepts it by clearing the cell. A value the move kept
 because it differed from its source stays the team's on later runs too. A service with a source
-the run could not read keeps its kit values as the kit's, and the first write that reads every
-source again rewrites them.
+the run could not read keeps its kit values as the kit's. If that source was readable when the map
+last recorded the service and is not now, or the reverse, the service is held as well. To update its
+values, make every source readable, then write with `--accept "<service>"`.
 
 ## Instruction files another tool wrote
 
