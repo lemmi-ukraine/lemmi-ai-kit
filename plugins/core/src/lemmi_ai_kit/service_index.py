@@ -213,8 +213,11 @@ change is, so the values the team wrote are kept, not the row's bytes. The team 
 (`team_block`), composed only from what the team project commits (the pointer's lines, the
 lookup, the `Team kit:` line of `.ai/team-kit.toml` once its values pass their checks, and
 `.ai/team-rules.md` verbatim), goes into the workspace folder's `CLAUDE.md`, beside its import,
-never through a link (a symlink, a junction or a hard link). Over 40 lines or 4,000 bytes, its
-`Services:` line first gives the count of services alone; still over, it stops the write,
+never through a link (a symlink, a junction or a hard link). In the specs layout, a `CLAUDE.md`
+the write creates also holds, above the team block, the `workspace-import` block that imports the
+specs repository's `AGENTS.md`; one that is there gets no import from this command, and
+`team-project parent-claude --write` adds a missing one. Over 40 lines or 4,000 bytes, the team
+block's `Services:` line first gives the count of services alone; still over, it stops the write,
 nothing written, the dry run too, naming the part that is over. A team kit file that is there
 and cannot be read stops the run too, so the `Team kit:` line it gave is never dropped. The old
 layout writes no team block and says so, and its way back, reading `CLAUDE.md` as a write does,
@@ -222,8 +225,9 @@ takes out the one an earlier write left with the blank lines that write put besi
 other byte kept; a `CLAUDE.md` that is a link and still holds one is named as a link left as it
 is, with its block. The way back has two limits: where a blank line of the team's already stood
 beside the block, the write left the same bytes as when none did, so that one line may not come
-back; and a `CLAUDE.md` the write created comes back as its title line. The dry run shows that
-file's change as a diff
+back; and a `CLAUDE.md` the write created comes back as its title line, in the specs layout with
+its `workspace-import` block, whose import still names the `AGENTS.md` that then holds the map.
+The dry run shows that file's change as a diff
 with no line of context, names what this release adds that the team project lacks, and names a
 git repository one folder too deep to be a service. Every run that finds a usable tracked
 location prints the release lines `team-project status` prints, a stopped one too, report-only.
@@ -3916,21 +3920,121 @@ TEAM_RULES_FILE = ".ai/team-rules.md"
 # The block's `Services:` line once the names would put it over its limit: the count alone, so
 # the size of a team never stops its map's write; the lookup prints every service.
 SERVICES_COUNTED = "Services: {count} services; the lookup lists them"
-# The lookup as an instruction the reader fills in: the kit's own command, run as the kit's
-# skills print it. A `CLAUDE.md` is loaded as it stands and never substituted, so the line names
-# no `${...}` variable, and it is shared through git, so it names no folder of this machine.
+# The lookup as an instruction the reader fills in. It opens with the way that needs no kit, the
+# file itself, and says what `team-map` is: read as a program on PATH, it was run bare and failed.
+# A `CLAUDE.md` is loaded as it stands and never substituted, so the line names no `${...}`
+# variable, and it is shared through git, so it names no folder of this machine.
 LOOKUP_LINE = (
-    "Print it with the kit's command `team-map --workspace "
-    '"<the absolute path of the folder that holds this file>"`, run as the kit\'s skills '
-    "print it."
+    "The direct way to read the map is to open the map file named above. The kit's `team-map` "
+    "is no program on PATH but a subcommand of the kit's Python module: `python -m lemmi_ai_kit "
+    'team-map --workspace "<the absolute path of the folder that holds this file>"`, run with '
+    "the `uv run` prefix the kit's skills print."
 )
 # A parent `CLAUDE.md` the run creates; the team's own text, and the import kit-setup's
 # workspace mode puts there, stay as they are when there is one.
 CLAUDE_FILE = scaffold.CLAUDE_MD
 CLAUDE_HEADER = ("# CLAUDE.md",)
-# The marked block that holds the import in a parent `CLAUDE.md` the team wrote: the team block
-# goes beside it.
+# The marked block that holds the import in a parent `CLAUDE.md`, in the marker form kit-setup's
+# workspace mode writes: the team block goes beside it.
 WORKSPACE_IMPORT = "workspace-import"
+WORKSPACE_IMPORT_BEGIN = (
+    f"<!-- lemmi-ai-kit:begin {WORKSPACE_IMPORT} (workspace mode writes this block; refresh "
+    "leaves it alone) -->"
+)
+WORKSPACE_IMPORT_END = f"<!-- lemmi-ai-kit:end {WORKSPACE_IMPORT} -->"
+# A folder name whose import Claude Code reads with nothing before it; any other first character
+# needs `./` before the name (measured on Claude Code 2.1.357, as every rule here is).
+BARE_NAME_RE = re.compile(r"[A-Za-z0-9._-]")
+# A code span of one line: a run of backticks up to the next run of the same length. `CUT_OUT`,
+# no white space and no sign `HIDES_RE` looks for, stands where one was.
+CODE_SPAN_RE = re.compile(r"(?<!`)(?P<ticks>`++).+?(?<!`)(?P=ticks)(?!`)")
+CUT_OUT = "x"
+# What no import path can hold in any form, each with the words that name it. Of the Markdown
+# pairs, a star opens one unless it follows a letter or a digit and an ASCII sign or a space
+# follows it, and a tag or a link with a space in it is none, since the import line writes that
+# space with a backslash.
+FORMATTING = "a pair of signs Markdown reads as formatting, such as *a* or _a_"
+UNIMPORTABLE: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"#"), "a #"),
+    (re.compile(r"\\"), "a backslash"),
+    (re.compile(r"[^\S ]|\ufeff"), "a white-space character other than a space"),
+    (
+        re.compile(r"(?<![^\W_])\*[^*]+\*|\*(?![ -/:-@\[-`{-~])[^*]+\*"),
+        FORMATTING,
+    ),
+    (re.compile(r"(?:^|\W)_+[^_].*_(?:$|\W)"), FORMATTING),
+    (re.compile(r"<[A-Za-z/][^ >]*>|<[!?].*>"), FORMATTING),
+    (re.compile(r"\[.*\]\((?:[^ ]*|.*[\"'(<].*)\)"), FORMATTING),
+    (CODE_SPAN_RE, FORMATTING),
+)
+# One such sign alone in a name, an underscore only at the edge of a word: a second one elsewhere
+# in the paragraph would make the pair, so the import of such a name counts only on its own.
+LONE_SIGN_RE = re.compile(r"[*`<>\[\]]|(?:^|\W)_|_(?:$|\W)")
+# A link definition, which makes a link of the same words in brackets anywhere in the file. Claude
+# Code reads its label, its address and its title over line ends, blank lines and code fences
+# included, so where one that begins a line ends is not certain.
+DEFINITION_SIGN = "]:"
+# Why a file whose kit blocks stand below something still open gets no import, and the way out.
+NO_READABLE_PLACE = (
+    "Claude Code may read no import where the kit's blocks stand in this file, most often "
+    "because an HTML tag or an indented code block above them may still be open; move them "
+    "to the first line of the file, or right under the title when the title is the first line, "
+    "then parent-claude --write adds it"
+)
+# The same for a specs folder with a bracket in its name (`_may_be_a_link`).
+NAME_MAY_BE_A_LINK = (
+    "the specs folder's name holds a bracket, and a link definition in this file (a line with "
+    "`]:`) may make a link of it, which Claude Code imports nothing from; rename the folder, for "
+    "the whole team, or take the definition out, then parent-claude --write adds it"
+)
+# Why no import is of use while the file it names is not there to load, and the way out.
+RULES_ELSEWHERE = (
+    "the specs folder is a link that leads outside the workspace folder, and Claude Code loads "
+    "no import from there; put the specs repository itself in the link's place, then run "
+    "parent-claude --write"
+)
+NO_RULES_FILE = (
+    f"the specs folder holds no file {RULES_FILE}, so there is nothing to import; take away a "
+    "link or a folder of that name first, then bring the file back from the specs repository's "
+    "commits or, when none holds it, let service-index --write create it, which it does only "
+    "with a service cloned, then run parent-claude --write"
+)
+# A sign before an import, in the lines of its paragraph, that could hide it: a code span or a
+# tag over several lines, a link definition, a table cell, a backslash that escapes one of
+# these. A backslash before a space is a space in an earlier import's path.
+HIDES_RE = re.compile(r"[`<\[|]|\\(?! )")
+# The parts of a Markdown line that open a block: the marks of a quote or a list item, a code
+# fence at the start of the line, a comment that ends on its line (an indented one can be text
+# of the paragraph above it), a tag, and what may open a block whose end the reader cannot tell
+# for certain (a fence that is indented or inside a list or a quote, any other `<!` or `<?`, and
+# the tags whose block runs past a blank line). Below front matter Claude Code drops any white
+# space before the text, so any may stand before them.
+MARK = r"(?:>|[-+*]|[0-9]{1,9}[.)])"
+AT_MARKS = rf"[\s\ufeff]*(?:{MARK}[\s\ufeff]*)*"
+FENCE_OPEN_RE = re.compile(r"(?P<run>`{3,})[^`]*|(?P<tildes>~{3,}).*")
+ONE_LINE_COMMENT_RE = re.compile(r" {0,3}<!--(?!-?>).*?-->.*")
+COMMENT_OPEN_RE = re.compile(r"<!--(?!-?>)")
+COMMENT_CLOSE_RE = re.compile(r"-->")
+BLANK_RE = re.compile(r"^[ \t]*$")
+TAG_RE = re.compile(rf"{AT_MARKS}</?[A-Za-z]")
+# A line that is the start of a tag, its name and no more: a blank line right below it does not end
+# its block.
+UNFINISHED_TAG_RE = re.compile(rf"{AT_MARKS}</?[A-Za-z][^\s>]*")
+UNSURE_RE = re.compile(
+    rf"{AT_MARKS}(?:```|~~~|<[!?]|<(?:script|pre|style|textarea))", re.IGNORECASE
+)
+BRACKET_RE = re.compile(rf"{AT_MARKS}\[")
+FRONT_MATTER_RE = re.compile(r"---[ \t]*")
+# An opening line of front matter that ends in a carriage return alone, which opens none.
+CR_FRONT_MATTER_RE = re.compile(rb"(?:\xef\xbb\xbf)?---[ \t]*\r(?!\n)")
+MARKDOWN_HEADING_RE = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+# The line that makes a heading of the text above it, an unfinished `<!--` right below that text
+# included, which then opens no comment.
+UNDERLINE_RE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
+# Where a line's text begins: after at most three spaces and the marks of a quote or a list, each
+# with at most three spaces after it. More, or a tab, can make it indented code (`INDENTED_RE`).
+TEXT_START_RE = re.compile(r" {0,3}(?:> {0,3}|(?:[-+*]|[0-9]{1,9}[.)]) {1,3})*")
+INDENTED_RE = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])?[ \t]")
 
 
 def team_kit_line(kit: team_project.TeamKit) -> str | None:
@@ -4077,24 +4181,225 @@ def _linked_file(path: Path) -> bool:
     return stat.S_ISREG(status.st_mode) and status.st_nlink > 1
 
 
-def _import_block(path: Path, data: bytes | None) -> list[str] | None:
-    """The workspace-import block of the `CLAUDE.md` whose bytes are `data`, begin marker to
-    end marker as it stands, so the team block can go beside it; None when it holds none."""
-    if data is None:
+def _claude_document(path: Path, data: bytes) -> Document | None:
+    """The `CLAUDE.md` whose bytes are `data`; None when it is not UTF-8 text or holds a code
+    fence that never closes, which `workspace.placed_blocks`, reading the file again, names."""
+    try:
+        return parse_document(path, data.removeprefix(BYTE_ORDER_MARK).decode("utf-8"))
+    except (UnicodeDecodeError, CouldNotMeasure):
         return None
-    document = parse_document(path, data.removeprefix(BYTE_ORDER_MARK).decode("utf-8"))
-    found = workspace.blocks_in(document, WORKSPACE_IMPORT)
+
+
+def _import_block(document: Document) -> list[str] | None:
+    """The workspace-import block of `document`, a `CLAUDE.md`, begin marker to end marker as
+    it stands, so the team block can go beside it; None when it holds none, or none that is
+    whole and the only one."""
+    try:
+        found = workspace.blocks_in(document, WORKSPACE_IMPORT)
+    except CouldNotMeasure:
+        return None
     if len(found) != 1:
         return None
     block = found[0]
     return [line.text for line in document.lines[block.begin_line - 1 : block.end_line]]
 
 
+def rules_import_line(folder: Path, tracked: Path) -> str | None:
+    """The line of the `CLAUDE.md` in the workspace folder `folder` that imports the rules of
+    the team project `tracked`, a specs repository inside it: `@<specs folder>/AGENTS.md`, each
+    space of the name written as `\\ `, and `./` before a name Claude Code reads only so
+    (`BARE_NAME_RE`). None where the two are one folder (the parent layout and a monorepo),
+    whose `CLAUDE.md` is the team project's own and imports the `AGENTS.md` beside it."""
+    if workspace.same_path(folder, tracked):
+        return None
+    return f"@{_needed_prefix(tracked)}{_import_name(tracked)}/{RULES_FILE}"
+
+
+def _import_name(tracked: Path) -> str:
+    return tracked.name.replace(" ", "\\ ")
+
+
+def _needed_prefix(tracked: Path) -> str:
+    return "" if BARE_NAME_RE.match(tracked.name) else "./"
+
+
+def _name_refusal(tracked: Path) -> str:
+    """Why no line can import a file of the folder `tracked`, with the way out; empty when one
+    can."""
+    for pattern, what in UNIMPORTABLE:
+        if pattern.search(tracked.name) is not None:
+            return (
+                f"the specs folder's name holds {what}, and Claude Code loads no import of "
+                "such a path; rename the folder, for the whole team"
+            )
+    return ""
+
+
+def _below_front_matter(lines: Sequence[str]) -> int | None:
+    """The index of the first line below the front matter, 0 when there is none. Claude Code ends
+    it at the first `---` after its opening line, wherever on a line that stands; None when that
+    is not a line of its own, or other white space follows the opening one, so where the text
+    begins is not certain."""
+    if not lines or lines[0].rstrip() != "---":
+        return 0
+    for index in range(1, len(lines)):
+        if "---" in lines[index]:
+            certain = FRONT_MATTER_RE.fullmatch(lines[0]) and FRONT_MATTER_RE.fullmatch(
+                lines[index]
+            )
+            return index + 1 if certain else None
+    return 0
+
+
+def _line_with(
+    lines: Sequence[str], start: int, pattern: re.Pattern[str]
+) -> int | None:
+    """The index of the first of `lines` from `start` on that holds `pattern`, None for none."""
+    return next(
+        (at for at in range(start, len(lines)) if pattern.search(lines[at])), None
+    )
+
+
+def _end_unsure(lines: Sequence[str], at: int, marked: bool) -> bool:
+    """Whether line `at` of `lines` may open a block whose end is not certain: one of
+    `UNSURE_RE`, a link definition (`DEFINITION_SIGN`), an unfinished tag above a blank line
+    (`UNFINISHED_TAG_RE`), and, in a file `marked` with a byte order mark, a code fence or a
+    longer comment on its first line, which then opens none."""
+    text = lines[at]
+    if BRACKET_RE.match(text) and any(DEFINITION_SIGN in line for line in lines[at:]):
+        return True
+    below = lines[at + 1] if at + 1 < len(lines) else text
+    if UNFINISHED_TAG_RE.fullmatch(text) and BLANK_RE.match(below):
+        return True
+    if ONE_LINE_COMMENT_RE.fullmatch(text):
+        return False
+    opens = FENCE_OPEN_RE.fullmatch(text) or COMMENT_OPEN_RE.match(text)
+    return marked and at == 0 if opens else UNSURE_RE.match(text) is not None
+
+
+def _text_runs(lines: Sequence[str], marked: bool) -> Iterator[list[str]]:
+    """The runs of lines of a `CLAUDE.md` that Claude Code was measured to read as text, each of
+    them one paragraph or several that touch, a heading being a run of its own. Left out are the
+    front matter, a code fence, an HTML comment that begins a line, and a tag that begins a line,
+    up to the next blank line. The reading stops for good, with nothing yielded below, at the
+    first line that may open a block whose end is not certain (`_end_unsure`, which `marked` is
+    for), and at a fence or a comment that never closes."""
+    run: list[str] = []
+    at = _below_front_matter(lines)
+    while at is not None and at < len(lines):
+        text = lines[at]
+        end: int | None = at
+        fence = FENCE_OPEN_RE.fullmatch(text)
+        if _end_unsure(lines, at, marked):
+            end = None
+        elif fence is not None:
+            close = rf"^ {{0,3}}{fence['run'] or fence['tildes']}[`~]* *$"
+            end = _line_with(lines, at + 1, re.compile(close))
+        elif COMMENT_OPEN_RE.match(text):
+            if not ONE_LINE_COMMENT_RE.fullmatch(text):
+                end = _line_with(lines, at + 1, COMMENT_CLOSE_RE)
+                if run and any(map(UNDERLINE_RE.fullmatch, lines[at + 1 : end])):
+                    end = None
+        elif TAG_RE.match(text):
+            blank = _line_with(lines, at + 1, BLANK_RE)
+            end = len(lines) if blank is None else blank
+            # The tag may open no block, and then what its lines open is read.
+            if any(
+                UNSURE_RE.match(lines[within]) or _end_unsure(lines, within, marked)
+                for within in range(at + 1, end)
+            ):
+                end = None
+        elif not BLANK_RE.search(text) and not MARKDOWN_HEADING_RE.match(text):
+            run.append(text)
+            at += 1
+            continue
+        if run and (end is None or TAG_RE.match(text)):
+            # This line may be text of the paragraph above it, which is then no line alone.
+            run.append("")
+        yield run
+        run = []
+        if MARKDOWN_HEADING_RE.match(text):
+            yield [text]
+        at = None if end is None else end + 1
+    yield run
+
+
+def _may_be_a_link(data: bytes, tracked: Path) -> bool:
+    """Whether a link definition in the file whose bytes are `data` could make a link of the
+    brackets in the specs folder's name, wherever in the file each of the two stands."""
+    return "]" in tracked.name and DEFINITION_SIGN.encode() in data
+
+
+def _imports_rules(path: Path, data: bytes, tracked: Path) -> bool:
+    """Whether the workspace folder's `CLAUDE.md` at `path`, whose bytes are `data`, imports the
+    `AGENTS.md` of the specs repository `tracked`, whose name an import can hold; not when it
+    cannot be read as text. In doubt the answer is no: that costs one more import line, which
+    Claude Code loads once, and a wrong yes costs the team's rules.
+
+    The import is the path as `rules_import_line` writes it, or the same with `./` before a name
+    that does not need it, with a space, a tab or the line's edge on both sides, but no space a
+    backslash makes part of an earlier path. It counts only in the text `_text_runs` yields, on a
+    line that is not indented like code, and with none of the signs of `HIDES_RE` before it in
+    its run, code spans that open and close on one line aside. For a name with a `LONE_SIGN_RE`
+    sign it counts only alone in its run, and for one with a bracket only in a file with no link
+    definition. So some imports Claude Code loads read as missing, such as one with a full stop
+    after it, one in bold, one below a stray backtick, and one of the `CLAUDE.md` there, since
+    what that file imports is not known. That the imported file is there is
+    `_no_import_reason`'s to say."""
+    document = _claude_document(path, data)
+    if document is None or CR_FRONT_MATTER_RE.match(data):
+        return False
+    if _may_be_a_link(data, tracked):
+        return False
+    lines = [line.text for line in document.lines]
+    alone = LONE_SIGN_RE.search(tracked.name) is not None
+    prefix = re.escape(_needed_prefix(tracked)) or r"(?:\./)?"
+    imported = re.compile(
+        rf"(?<![^ \t])(?<!\\ )@{prefix}{re.escape(_import_name(tracked))}/"
+        rf"{re.escape(RULES_FILE)}(?![^ \t])"
+    )
+    for run in _text_runs(lines, data.startswith(BYTE_ORDER_MARK)):
+        hidden = False
+        for line in run:
+            text = CODE_SPAN_RE.sub(CUT_OUT, line)
+            start = TEXT_START_RE.match(text)
+            begin = 0 if start is None else start.end()
+            found = imported.search(text)
+            if (
+                found is not None
+                and not hidden
+                and not INDENTED_RE.match(text, begin)
+                and not HIDES_RE.search(text[: found.start()])
+                and (
+                    not alone or (len(run) == 1 and found.span() == (begin, len(text)))
+                )
+            ):
+                return True
+            hidden = hidden or HIDES_RE.search(text) is not None
+    return False
+
+
+def _with_import(
+    folder: Path, tracked: Path, beside: list[str] | None
+) -> list[str] | None:
+    """`beside`, the workspace-import block of the `CLAUDE.md` of the workspace folder `folder`
+    (None when there is none), with the import of the specs repository `tracked` in it: a new
+    block of that one line, or the line and a blank line added first in the block that is there,
+    so that none of its own lines, which stay, can hide it. `beside` itself in the other layouts,
+    and for a name no import can hold (`UNIMPORTABLE`)."""
+    line = rules_import_line(folder, tracked)
+    if line is None or _name_refusal(tracked):
+        return beside
+    if beside is None:
+        return [WORKSPACE_IMPORT_BEGIN, line, WORKSPACE_IMPORT_END]
+    return [beside[0], line, "", *beside[1:]]
+
+
 def _file_diff(shown_path: str, before: bytes | None, after: bytes) -> list[str]:
     """A unified diff of a file's text before and after, line endings and a byte order mark
     aside, the file's absence being no lines. It shows no line of context: the lines it adds or
-    takes out are the team block's, composed from committed files, and a line of the team's own
-    text beside them is never printed."""
+    takes out are the team block's, composed from committed files, and the title and the import
+    the kit writes, and a line of the team's own text beside them is never printed."""
     old = (
         [] if before is None else split_lines(before.decode("utf-8", errors="replace"))
     )
@@ -4106,21 +4411,25 @@ def _file_diff(shown_path: str, before: bytes | None, after: bytes) -> list[str]
     )
 
 
-def placed_team_block(folder: Path, block: Sequence[str]) -> tuple[bytes | None, bytes]:
+def placed_team_block(
+    folder: Path, block: Sequence[str], tracked: Path, add_import: bool
+) -> tuple[bytes | None, bytes]:
     """The parent `CLAUDE.md` of the workspace folder `folder`, now (None when absent) and with
     `block` in place: a block it holds is replaced where it stands, else the block goes right
     after its workspace-import block, else under its title, beside the import a seeded file
     holds on its next line; every other byte is kept. A new file is `CLAUDE_HEADER` and the
-    block. Could not measure as `workspace.placed_blocks` is."""
+    block. With `add_import`, in the specs layout, a file with no import of the rules of the team
+    project `tracked` gets it, in the workspace-import block above the team block
+    (`_with_import`). Could not measure as
+    `workspace.placed_blocks` is, so for a broken or a second workspace-import block too when
+    the import has to go in."""
     path = folder / CLAUDE_FILE
     before = _current(folder, path)
     blocks: list[tuple[str, Sequence[str]]] = [(scaffold.TEAM_BLOCK, block)]
-    try:
-        beside = _import_block(path, before)
-    except (UnicodeDecodeError, CouldNotMeasure):
-        beside = (
-            None  # placed_blocks reads the file again and names what it cannot read
-        )
+    document = None if before is None else _claude_document(path, before)
+    beside = None if document is None else _import_block(document)
+    if add_import and (before is None or not _imports_rules(path, before, tracked)):
+        beside = _with_import(folder, tracked, beside)
     if beside is not None:
         blocks.insert(0, (WORKSPACE_IMPORT, beside))
     return before, workspace.placed_blocks(folder, path, blocks, CLAUDE_HEADER)
@@ -4230,15 +4539,31 @@ def composed_team_block(
     return TeamBlockText(tuple(block), team_block_over(block, rules))
 
 
+def _no_import_reason(folder: Path, tracked: Path) -> str:
+    """Why no line of the `CLAUDE.md` in the workspace folder `folder` can load the `AGENTS.md`
+    of the specs repository `tracked`, with the way out: its name (`_name_refusal`), or no such
+    file inside the workspace folder, links followed as Claude Code follows them. Empty when one
+    can."""
+    refusal = _name_refusal(tracked)
+    if refusal:
+        return refusal
+    if workspace.guard(folder, tracked).path is None:
+        return RULES_ELSEWHERE
+    return "" if workspace.is_file(tracked / RULES_FILE) else NO_RULES_FILE
+
+
 def parent_claude(
     workspace_folder: Path, tracked: Path, services: Sequence[str]
 ) -> team_project.ParentClaude:
     """`team_project.ComposeParentClaude`: the workspace folder's `CLAUDE.md` with the team block
-    of the team project `tracked` in place, composed as a write of the map composes it. A
+    of the team project `tracked` in place, composed as a write of the map composes it, and in
+    the specs layout with the import of its rules, added when the file has none. A
     `CLAUDE.md` that is a link, a hard link included (`_linked_file`), is never written
     through: it comes back marked `link`, with no bytes. Could not measure when the block cannot
     be composed (the team kit file, as `measured_team_kit` reads it, included), and when it is
-    over its limit."""
+    over its limit. An import that would load nothing (`_no_import_reason`), or that would not be
+    read where the file's own kit blocks stand (`NO_READABLE_PLACE`, `NAME_MAY_BE_A_LINK`), is not
+    written, and the answer says why."""
     block = composed_team_block(
         workspace_folder, tracked, services, measured_team_kit(tracked)
     )
@@ -4247,9 +4572,34 @@ def parent_claude(
     path = workspace_folder / CLAUDE_FILE
     if _linked_file(path):
         return team_project.ParentClaude(path, False, b"", (), link=True)
-    before, after = placed_team_block(workspace_folder, block.lines)
+    before, alone = placed_team_block(
+        workspace_folder, block.lines, tracked, add_import=False
+    )
+    after, rules = alone, None
+    line = rules_import_line(workspace_folder, tracked)
+    if line is not None:
+        refusal = _no_import_reason(workspace_folder, tracked)
+        present = False
+        if not refusal:
+            present = before is not None and _imports_rules(path, before, tracked)
+            _, after = placed_team_block(
+                workspace_folder, block.lines, tracked, add_import=True
+            )
+            if not _imports_rules(path, after, tracked):
+                linked = _may_be_a_link(after, tracked)
+                refusal = NAME_MAY_BE_A_LINK if linked else NO_READABLE_PLACE
+                after = alone
+        rules = team_project.RulesImport(line, present, refusal)
     diff = _file_diff(shown(path, workspace_folder), before, after)
-    return team_project.ParentClaude(path, before == after, after, tuple(diff))
+    return team_project.ParentClaude(
+        path,
+        before == after,
+        after,
+        tuple(diff),
+        absent=before is None,
+        block_current=before == alone,
+        rules_import=rules,
+    )
 
 
 def _interface_name(value: str) -> str:
@@ -5325,9 +5675,11 @@ def _with_claude(
     kit: team_project.TeamKit | None,
 ) -> _Composed:
     """`composed` with the parent `CLAUDE.md`'s change: the team block of `services` and `kit`
-    in place; or, in the old layout (`kit` None), the team block an earlier write left there
-    taken out, and no change when it holds none. A `CLAUDE.md` that is a link (`_linked_file`:
-    a symlink, a junction or a hard link), as one to `AGENTS.md` is, is never written through:
+    in place, below the import of the rules in a file the write creates in the specs layout
+    (`placed_team_block`; an existing file's imports stay as they are); or, in the old layout
+    (`kit` None), the team block an earlier write left there taken out, and no change when it
+    holds none. A `CLAUDE.md` that is a link (`_linked_file`: a symlink, a junction or a hard
+    link), as one to `AGENTS.md` is, is never written through:
     a write would land in the file it links to, so the run goes on without it. In the old
     layout such a file is read through the guard only to say whether it still holds a team
     block, which stays (`linked_block`); one the guard refuses or that cannot be read never
@@ -5350,7 +5702,9 @@ def _with_claude(
             composed, claude=after, claude_before=before, team_block_removed=True
         )
     block = composed_team_block(root, prepared.tracked, services, kit)
-    before, after = placed_team_block(root, block.lines)
+    before, after = placed_team_block(
+        root, block.lines, prepared.tracked, add_import=not workspace.present(path)
+    )
     return replace(
         composed,
         claude=after,
@@ -5409,7 +5763,8 @@ def _release_adds(
     prepared: _Prepared, composed: _Composed, kit_line: str | None
 ) -> list[str]:
     """What this release adds that the team project does not hold yet, each named before any
-    write: the Clone URL column, the team block in the parent `CLAUDE.md`, the `Team kit:` line
+    write: the Clone URL column, the team block in the parent `CLAUDE.md`, the
+    `workspace-import` block of one the write creates in the specs layout, the `Team kit:` line
     in the pointer, and the team kit file, which kit-setup's team setup seeds."""
     root = prepared.workspace
     table = prepared.map_file if composed.map_file is not None else prepared.agents
@@ -5421,6 +5776,14 @@ def _release_adds(
         claude, composed.claude_before, scaffold.TEAM_BLOCK
     ):
         lines.append(f"{shown(claude, root)}: the {scaffold.TEAM_BLOCK} block")
+    if _holds_block(claude, composed.claude, WORKSPACE_IMPORT) and not _holds_block(
+        claude, composed.claude_before, WORKSPACE_IMPORT
+    ):
+        rules = prepared.tracked / RULES_FILE
+        lines.append(
+            f"{shown(claude, root)}: the {WORKSPACE_IMPORT} block, which imports "
+            f"{shown(rules, root)}"
+        )
     if composed.map_file is not None and composed.claude is None:
         lines.append(
             f"{shown(claude, root)}: the {scaffold.TEAM_BLOCK} block, which is not written: "

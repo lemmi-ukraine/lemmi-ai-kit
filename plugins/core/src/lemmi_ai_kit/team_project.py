@@ -15,31 +15,49 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   names the workspace folder, and beside it when the line names a specs repository. In that
   specs layout it also says whether the workspace folder's `CLAUDE.md` holds the current team
   block, which no commit carries there; a `CLAUDE.md` that is a link never does, and is named
-  with its fix. In a monorepo (`is_monorepo`), whose service folders come with the one clone,
-  it lists no service and no clone plan: only the release and whether the repository's own
-  `CLAUDE.md` holds the current team block, which `service-index --write` writes.
-  Exit 0 when nothing is left, 1 when anything is (a release other than a match
-  and a team block that is not current count), 2 when it cannot measure (a team kit file, a
-  service or a team block it cannot read included).
+  with its fix. A second line, `rules import:`, says whether that `CLAUDE.md` imports the specs
+  repository's `AGENTS.md`, without which a session at the workspace folder loads none of the
+  team's rules, or why no line can import it (that `AGENTS.md` not there included); a file that
+  is absent or a link gets the team block's line alone. In a monorepo
+  (`is_monorepo`), whose service folders come with the one clone, it lists no service and no
+  clone plan: only the release and whether the repository's own `CLAUDE.md` holds the current
+  team block, which `service-index --write` writes.
+  Exit 0 when nothing is left, 1 when anything is (a release other than a match, a team block
+  that is not current and a missing rules import count), 2 when it cannot measure (a team kit
+  file, a service or a team block it cannot read included).
 - `parent-claude` shows, and with `--write` writes, the workspace folder's `CLAUDE.md` with the
-  current team block, composed from the specs repository's committed files. It refuses with
+  current team block, composed from the specs repository's committed files, and above it the
+  `workspace-import` block that imports that repository's `AGENTS.md`, unless the file has that
+  import already or no line can import it, which it says with the way out; every other line of
+  the file stays. It refuses with
   exit 2 where the team project is no specs repository, since there the parent `CLAUDE.md` is
   the team project's own, committed with the team block that service-index writes, and where
   that `CLAUDE.md` is a link, which it never writes through.
 - `preflight` lists the files a first commit of the team project would hold, the staged ones and
-  every file git does not ignore, and checks every copy that could be sent: both copies of each
-  index entry (the index copy and the working copy `git add` would stage), the working copy of an
-  untracked file, and every path the push would send with each file's content: what the commits
-  on the local branches that no remote-tracking ref holds add or change. A working copy is read
+  every file git does not ignore, and checks every copy that could be sent to `origin`: both
+  copies of each index entry (the index copy and the working copy `git add` would stage), the
+  working copy of an untracked file, and every path the push would send with each file's content.
+  With no remote-tracking ref of `origin` this is its first push, which sends what the commits
+  on the local branches add or change, whatever another remote holds. With one it is a later
+  push: what the commits that `HEAD` holds and no such ref holds add or change, no other local
+  branch read. To either, a merge in progress adds the commits it brings in. On a later push an
+  index entry equal to `HEAD`'s, or to that of such a merge, and a working copy git finds
+  unchanged are not judged, since that push does not send them. A working copy is read
   only when it is a regular file reached through no link inside the project; a link is judged by
-  its target text, never followed. Its git never fetches: in a partial clone an object that is not local is could not measure. It
-  refuses with exit 1, naming each: a file under a service folder, a
-  file under a local-only folder other than that folder's own `.gitignore`, a file holding an http
+  its target text, never followed. A git-lfs pointer that would be sent is read with the content
+  it names, from the working copy and from git-lfs's store in the git folder; a store that
+  `lfs.storage` puts elsewhere is not read. Text is read as UTF-8 and, only after a byte order mark, as UTF-16 or UTF-32. Its
+  git never fetches: in a partial clone an object that is not local is could not measure. It
+  refuses with exit 1, naming each: a file under a service folder (a folder with a `.git`
+  of its own and one the map names, in a monorepo, whose service folders are part of it, only
+  with a clone URL), a file under a local-only folder other than that folder's own
+  `.gitignore`, a file holding an http
   or https URL with user information or any URL with a password (an ssh user such as `git@` is
-  allowed), a file holding an absolute home path (`checks.PATH_PATTERNS`), and more than one local
-  branch to push: a branch counts only when it holds a commit no remote-tracking ref holds, so a
-  monorepo's pushed default branch beside the new branch is not counted. It runs git only in the
-  team project, read-only, and a git error is printed with exit 2.
+  allowed), a file holding an absolute home path (`checks.PATH_PATTERNS`; in binary content a
+  drive letter counts only before `Users`), more than one local
+  branch on a first push, since it sends exactly one, and a
+  detached `HEAD` on a later one. It runs git only in the team project, read-only, and a git
+  error is printed with exit 2.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the
@@ -48,6 +66,7 @@ value: a clone URL can carry a token.
 
 from __future__ import annotations
 
+import codecs
 import os
 import re
 import shlex
@@ -55,8 +74,8 @@ import stat
 import subprocess
 import tomllib
 from collections import Counter
-from collections.abc import Collection, Sequence
-from dataclasses import dataclass
+from collections.abc import Collection, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path, PurePosixPath
 from typing import Protocol, cast
@@ -218,17 +237,36 @@ class Service:
 
 
 @dataclass(frozen=True)
+class RulesImport:
+    """The import of the specs repository's `AGENTS.md` in the workspace folder's `CLAUDE.md`:
+    the `line` a write puts there, and whether the file has an import that loads that file
+    already. `refusal` says why a write adds no line though none does, with the way out, and is
+    empty otherwise."""
+
+    line: str
+    present: bool
+    refusal: str = ""
+
+
+@dataclass(frozen=True)
 class ParentClaude:
-    """The workspace folder's `CLAUDE.md` as the current team block leaves it: where it is,
-    whether it already holds that block byte for byte, its bytes with the block in place, and
-    the diff from what it holds now. `link` marks a file that is a link, which the block is
-    never written through: it is not current, and holds no bytes and no diff."""
+    """The workspace folder's `CLAUDE.md` as `parent-claude --write` leaves it, with the current
+    team block and, in the specs layout, the import of the team's rules: where it is, whether
+    it already is that file byte for byte, its bytes then, and the diff from what it holds now.
+    `link` marks a file that is a link, which neither is ever written through: it is not
+    current, and holds no bytes and no diff. `absent` marks a file that is not there yet.
+    `block_current` is whether it holds the current team block, the import aside; `rules_import`
+    is None where there is no import to judge: the file is a link, or the layout is not the specs
+    layout."""
 
     path: Path
     current: bool
     after: bytes
     diff: tuple[str, ...]
     link: bool = False
+    absent: bool = False
+    block_current: bool = False
+    rules_import: RulesImport | None = None
 
 
 # Why a `CLAUDE.md` that is a link (a symlink, a junction, or a hard link: a file with a second
@@ -241,10 +279,11 @@ LINKED_CLAUDE = (
 
 class ComposeParentClaude(Protocol):
     """Composes the team block of the team project `tracked`, whose services sit in
-    `workspace_folder` and are named `services`, and places it in that folder's `CLAUDE.md`
-    (service-index's composition, handed in by the caller, since service-index imports this
-    module). Raises `CouldNotMeasure` when the block cannot be composed or is over its size
-    limit; a `CLAUDE.md` that is a link comes back marked `link`."""
+    `workspace_folder` and are named `services`, and places it in that folder's `CLAUDE.md`,
+    in the specs layout below the import of the team's rules (service-index's composition,
+    handed in by the caller, since service-index imports this module). Raises `CouldNotMeasure`
+    when the block cannot be composed or is over its size limit; a `CLAUDE.md` that is a link
+    comes back marked `link`."""
 
     def __call__(
         self, workspace_folder: Path, tracked: Path, services: Sequence[str]
@@ -752,16 +791,32 @@ class TeamBlock(Enum):
 
 @dataclass(frozen=True)
 class TeamBlockCheck:
-    """`status`'s line on the workspace folder's `CLAUDE.md` in the specs layout."""
+    """`status`'s lines on the `CLAUDE.md` that holds the team block: the block's own, and
+    in the specs layout the rules import's. `import_line` is None when the block's line already
+    reports the file (absent, a link, or one that could not be measured) and in a monorepo;
+    `import_missing` counts as left."""
 
     state: TeamBlock
     line: str
+    import_line: str | None = None
+    import_missing: bool = False
 
 
 # The command that writes the team block: `parent-claude` in the specs layout, where no commit
 # carries the workspace folder's `CLAUDE.md`; service-index in a monorepo, whose `CLAUDE.md` is
 # the team project's own and committed.
 SERVICE_INDEX_WRITE = "service-index --write"
+
+
+def _rules_import_line(path: Path, rules: RulesImport) -> str:
+    """The line on the import `rules` of the `CLAUDE.md` at `path`, with its fix: `status`
+    prints it for every file it can judge, `parent-claude` only where it adds no line."""
+    if rules.present:
+        return f"rules import: present in {path}"
+    fix = rules.refusal or (
+        f"no line imports {rules.line}; {PARENT_CLAUDE} --write adds it"
+    )
+    return f"rules import: missing in {path}: {fix}"
 
 
 def _team_block_check(
@@ -785,13 +840,22 @@ def _team_block_check(
             f"team block: not current in {parent.path}: {LINKED_CLAUDE}, then "
             f"{writer} writes it",
         )
-    if parent.current:
+    # An absent file has one thing left, the write that creates it with both blocks.
+    rules = None if parent.absent else parent.rules_import
+    import_line = None if rules is None else _rules_import_line(parent.path, rules)
+    import_missing = rules is not None and not rules.present
+    if parent.block_current:
         return TeamBlockCheck(
-            TeamBlock.CURRENT, f"team block: current in {parent.path}"
+            TeamBlock.CURRENT,
+            f"team block: current in {parent.path}",
+            import_line,
+            import_missing,
         )
     return TeamBlockCheck(
         TeamBlock.NOT_CURRENT,
         f"team block: not current in {parent.path}; {writer} writes it",
+        import_line,
+        import_missing,
     )
 
 
@@ -852,9 +916,12 @@ def _status_lines(
         lines += commands
     if team_block is not None:
         lines.append(team_block.line)
+        if team_block.import_line is not None:
+            lines.append(team_block.import_line)
     left = sum(service.state is not ServiceState.PRESENT for service in services)
     left += release.state is not Release.MATCH
     left += team_block is not None and team_block.state is not TeamBlock.CURRENT
+    left += team_block is not None and team_block.import_missing
     if (
         release.state is Release.NOT_MEASURED
         or any(service.state is ServiceState.NOT_MEASURED for service in services)
@@ -897,9 +964,11 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
 
 def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> Outcome:
     """`team-project parent-claude [--write]` on the absolute folder `project`: the workspace
-    folder's `CLAUDE.md` with the current team block, shown as a diff, and written only with
-    `write`. Refused with exit 2 outside the specs layout and where that `CLAUDE.md` is a link,
-    and nothing written."""
+    folder's `CLAUDE.md` with the current team block, and with the import of the specs
+    repository's `AGENTS.md` when it has none, shown as a diff, and written only with `write`.
+    Where no import can be added, the answer says why and the exit code stays the block's.
+    Refused with exit 2 outside the specs layout and where that `CLAUDE.md` is a link, and
+    nothing written."""
     try:
         block = workspace.find_team_map(project)
         _, rows = spec_tables.read_team_map_table(
@@ -934,10 +1003,17 @@ def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> O
             ),
             2,
         )
+    rules = parent.rules_import
+    no_import = (
+        ()
+        if rules is None or not rules.refusal
+        else (_rules_import_line(parent.path, rules),)
+    )
     if parent.current:
         return Outcome(
             (
                 f"{parent.path}: holds the current team block",
+                *no_import,
                 f"{PARENT_CLAUDE}: current",
             ),
             0,
@@ -947,6 +1023,7 @@ def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> O
             (
                 *parent.diff,
                 f"{parent.path}: would be {len(parent.after)} bytes",
+                *no_import,
                 f"{PARENT_CLAUDE}: not written; run it again with --write to write it",
             ),
             0,
@@ -962,7 +1039,12 @@ def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> O
             2,
         )
     return Outcome(
-        (f"{parent.path}: {size} bytes after writing", f"{PARENT_CLAUDE}: written"), 0
+        (
+            f"{parent.path}: {size} bytes after writing",
+            *no_import,
+            f"{PARENT_CLAUDE}: written",
+        ),
+        0,
     )
 
 
@@ -979,6 +1061,8 @@ def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
         key: value for key, value in os.environ.items() if key not in _REDIRECTING
     }
     environment["GIT_CEILING_DIRECTORIES"] = os.path.realpath(project.parent)
+    # A push sends the real objects, never what `git replace` shows in their place.
+    environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     environment["GIT_NO_LAZY_FETCH"] = "1"
     # A git older than 2.44 ignores the line above. Set, even empty, this list allows no
     # transport, so such a git refuses the fetch instead of making it.
@@ -1024,11 +1108,14 @@ def _require_top(project: Path) -> None:
 
 @dataclass(frozen=True)
 class _Entry:
-    """One index entry, as `git ls-files -s -z` lists it."""
+    """One index entry, as `git ls-files -s -v -z` lists it, or one of a commit's tree. `compared`
+    is whether git compares its working copy with it: not when it is unmerged or marked
+    `assume-unchanged` or `skip-worktree`. It is no part of what makes two entries equal."""
 
     mode: str
     object_id: str
     path: str
+    compared: bool = field(default=True, compare=False)
 
 
 @dataclass(frozen=True)
@@ -1043,12 +1130,13 @@ class _TreeEntry:
 
 @dataclass(frozen=True)
 class SentCopy:
-    """One copy a commit or a push could send: where it sits, and its text; None for a gitlink
-    or a folder, which is judged by its path alone. A folder is not judged by the local-only
-    rule: such a folder is committed for its own `.gitignore`, and each file in it is judged."""
+    """One copy a commit or a push could send: where it sits, and what its content is refused for
+    (`_reasons`); the content itself, which can be large, is not kept. A gitlink or a folder has
+    none and is judged by its path alone. A folder is not judged by the local-only rule: such a
+    folder is committed for its own `.gitignore`, and each file in it is judged."""
 
     path: str
-    text: str | None
+    reasons: frozenset[str] = frozenset()
     folder: bool = False
 
 
@@ -1067,24 +1155,88 @@ class SentCopies:
 _GITLINK = "160000"
 _FOLDER = "040000"
 _GONE = "000000"
-# The commits a push would send: those the local branches hold and no remote-tracking ref holds.
-# `_unsent_entries` reads their changes and `_branches` the branches whose tip is one of them.
-_UNSENT_COMMITS = ("--branches", "--not", "--remotes")
+# The commits a push to `origin` would send, as `git log` takes them (`_next_push`). What another
+# remote holds counts for nothing: `origin` does not have it. The first push to `origin` sends a
+# whole branch, and which one is not known here, so every local branch is read. Once a
+# remote-tracking ref of `origin` exists, a push from here sends what `HEAD` holds and no such ref
+# holds; the other local branches are the person's own and are not read. A merge in progress adds
+# the commits it brings in to either.
+_ORIGIN_REFS = "refs/remotes/origin/"
+_FIRST_PUSH = "--branches"
+_NOT_HELD = ("--not", "--remotes=origin")
+# What is there while git is in the middle of an operation in which `git switch` fails.
+_IN_PROGRESS = (
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "rebase-merge",
+    "rebase-apply",
+    "sequencer",
+)
+# What a file's content is refused for, in the order it is printed.
+_HOLDS_A_URL = (
+    "holds an http or https URL with user information, or a URL with a password"
+)
+_HOLDS_A_PATH = "holds an absolute home path"
+# `checks.PATH_PATTERNS` for binary content, where a letter, a colon and a slash, the first of
+# them, turn up by chance: a drive letter counts only before `Users`.
+_BINARY_PATTERNS = (
+    re.compile(checks.PATH_PATTERNS[0].pattern + r"[\\/]?(?i:users)[\\/]"),
+    *checks.PATH_PATTERNS[1:],
+)
+# The size in bytes from which a content is cut at its next line end (`_texts`).
+_PIECE = 1 << 20
+# The byte order marks after which a content is read in another encoding too.
+_ENCODINGS = (
+    (codecs.BOM_UTF16_LE, "utf-16"),
+    (codecs.BOM_UTF16_BE, "utf-16"),
+    (codecs.BOM_UTF32_LE, "utf-32"),
+    (codecs.BOM_UTF32_BE, "utf-32"),
+)
+# How a git-lfs pointer begins, and its line that names the content git-lfs keeps for it.
+_LFS_POINTER = b"version https://git-lfs"
+_LFS_CONTENT_RE = re.compile(rb"^oid sha256:([0-9a-f]{64})\r?$", re.MULTILINE)
+
+
+@dataclass(frozen=True)
+class _Push:
+    """The next push of the team project to `origin`: its commits as `git log` takes them, empty
+    when there is none to send; the words that name the paths they hold; why it is refused, with
+    the way out, or empty; and on a later push the parents of the next commit, `HEAD` and what a
+    merge in progress brings in, whose own files `origin` holds or `commits` send."""
+
+    commits: tuple[str, ...]
+    paths: str
+    refusal: str = ""
+    parents: tuple[str, ...] = ()
 
 
 def _index_entries(project: Path) -> list[_Entry]:
     entries: list[_Entry] = []
-    for record in _git(project, "ls-files", "-s", "-z").split(b"\0"):
+    for record in _git(project, "ls-files", "-s", "-v", "-z").split(b"\0"):
         if not record:
             continue
         head, _, name = record.partition(b"\t")
-        mode, object_id, _ = head.decode("ascii", "replace").split(" ", 2)
-        entries.append(_Entry(mode, object_id, os.fsdecode(name)))
+        tag, mode, object_id, _ = head.decode("ascii", "replace").split(" ", 3)
+        entries.append(_Entry(mode, object_id, os.fsdecode(name), tag == "H"))
     return entries
 
 
-def _untracked(project: Path) -> list[str]:
-    out = _git(project, "ls-files", "-z", "--others", "--exclude-standard")
+def _tree_entries(project: Path, commit: str) -> frozenset[_Entry]:
+    """Every file, link and gitlink in the tree of `commit`."""
+    entries: set[_Entry] = set()
+    for record in _git(project, "ls-tree", "-r", "-z", commit).split(b"\0"):
+        if not record:
+            continue
+        head, _, name = record.partition(b"\t")
+        mode, _, object_id = head.decode("ascii", "replace").split(" ", 2)
+        entries.add(_Entry(mode, object_id, os.fsdecode(name)))
+    return frozenset(entries)
+
+
+def _listed(project: Path, *flags: str) -> list[str]:
+    """The paths `git ls-files` lists for `flags`."""
+    out = _git(project, "ls-files", "-z", *flags)
     return [os.fsdecode(name) for name in out.split(b"\0") if name]
 
 
@@ -1094,27 +1246,31 @@ def _kind(mode: str) -> str:
     return "commit" if mode == _GITLINK else "blob"
 
 
-def _unsent_entries(project: Path) -> list[_TreeEntry]:
-    """Every path the push would send: what each commit on the local branches that no
-    remote-tracking ref holds adds or changes, folders and gitlinks included. A root commit is
-    read against nothing and a merge against each parent, all in one `git log --raw` call. A
-    path a commit deletes is left out: the commit that added it is judged where it is sent. With
-    no remote, as in a new team project, that is the branches' whole history."""
+def _unsent_entries(project: Path, commits: Sequence[str]) -> list[_TreeEntry]:
+    """Every path the push of `commits` (`_Push.commits`) would send: what each of them adds or
+    changes, folders and gitlinks included. A root commit is read against nothing, and of a merge
+    only what differs from every parent, all in one `git log --raw` call: what it took over from
+    one is judged where that parent's commits are sent, and `origin` may hold them. A path a
+    commit deletes is left out: the commit that added it is judged where it is sent."""
+    if not commits:
+        return []
     out = _git(
         project,
         "log",
-        *_UNSENT_COMMITS,
+        *commits,
         "--raw",
         "-t",
         "-z",
         "--no-renames",
         "--root",
-        "--diff-merges=separate",
+        "--diff-merges=combined",
         "--no-abbrev",
         "--ignore-submodules=none",
         "--no-show-signature",
         "--no-color",
         "--format=",
+        # Without it git refuses `HEAD` in a project that holds a file of that name.
+        "--",
     )
     tokens = out.split(b"\0")
     entries: list[_TreeEntry] = []
@@ -1125,11 +1281,13 @@ def _unsent_entries(project: Path) -> list[_TreeEntry]:
         if not record:
             continue
         fields = record.decode("ascii", "replace").split(" ")
-        if not record.startswith(b":") or len(fields) != 5 or at >= len(tokens):
+        # One colon, one mode and one object id for each parent, then the commit's own.
+        parents = len(record) - len(record.lstrip(b":"))
+        if not parents or len(fields) != 2 * parents + 3 or at >= len(tokens):
             raise CouldNotMeasure(
                 project, None, "git log gave a change line it does not document"
             )
-        mode, object_id = fields[1], fields[3]
+        mode, object_id = fields[parents], fields[2 * parents + 1]
         path = os.fsdecode(tokens[at])
         at += 1
         if mode != _GONE:
@@ -1174,12 +1332,63 @@ def _blobs(project: Path, object_ids: Sequence[str]) -> dict[str, bytes]:
     return blobs
 
 
-def _as_text(data: bytes) -> str:
-    return data.decode("utf-8", errors="replace")
+def _texts(data: bytes) -> Iterator[str]:
+    """`data` as text: read as UTF-8, an undecodable byte replaced, in pieces that end at a line
+    end, which no match crosses, so that a large file is never decoded whole; then, after a byte
+    order mark of UTF-16 or UTF-32, in that encoding too: a file with such a mark can hold lines
+    another program added in UTF-8."""
+    at = 0
+    while at < len(data):
+        end = data.find(b"\n", at + _PIECE) + 1 or len(data)
+        yield data[at:end].decode("utf-8", errors="replace")
+        at = end
+    for mark, encoding in _ENCODINGS:
+        if data.startswith(mark):
+            yield data.decode(encoding, errors="replace")
 
 
-def sent_copies(project: Path) -> SentCopies:
-    """Every copy a first commit and its push could send.
+def _reasons(data: bytes) -> frozenset[str]:
+    """What a file with the content `data` is refused for. Content with a NUL byte and no byte
+    order mark is binary (`_BINARY_PATTERNS`)."""
+    marks = (codecs.BOM_UTF8, *(mark for mark, _ in _ENCODINGS))
+    binary = b"\0" in data and not data.startswith(marks)
+    patterns = _BINARY_PATTERNS if binary else checks.PATH_PATTERNS
+    found: set[str] = set()
+    for text in _texts(data):
+        if "://" in text and (_USERINFO_RE.search(text) or _PASSWORD_RE.search(text)):
+            found.add(_HOLDS_A_URL)
+        if any(pattern.search(text) for pattern in patterns):
+            found.add(_HOLDS_A_PATH)
+    return frozenset(found)
+
+
+def _read(path: Path) -> bytes:
+    """The bytes of the file at `path`, and none when nothing is there."""
+    try:
+        return path.read_bytes()
+    except (FileNotFoundError, NotADirectoryError):
+        return b""
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"it could not be read ({type(error).__name__})"
+        ) from None
+
+
+def _blob_reasons(git_folder: Path, blob: bytes) -> frozenset[str]:
+    """What `blob` is refused for and, when it is a git-lfs pointer, the content it names, which
+    git-lfs uploads with the push from its store in the common git folder `git_folder`. A store
+    that `lfs.storage` puts elsewhere is not read."""
+    named = _LFS_CONTENT_RE.search(blob) if blob.startswith(_LFS_POINTER) else None
+    if named is None:
+        return _reasons(blob)
+    content = named[1].decode("ascii")
+    store = git_folder / "lfs" / "objects"
+    stored = _reasons(_read(store / content[:2] / content[2:4] / content))
+    return _reasons(blob) | stored
+
+
+def sent_copies(project: Path, push: _Push) -> SentCopies:
+    """Every copy a first commit and the push of it and of the commits of `push` could send.
 
     - Each index entry, both copies: the index copy, and the working copy, which the commit's
       `git add` would stage instead. The working copy is read for every entry still there, so
@@ -1187,37 +1396,62 @@ def sent_copies(project: Path) -> SentCopies:
       gives the same verdict.
     - The working copy of each untracked file.
     - Every path the push would send (`_unsent_entries`), folders and gitlinks included, and
-      the content of each file there.
+      the content of each file there, a git-lfs pointer's own content too (`_blob_reasons`).
 
-    A working copy is read as `_working_text` reads it, at a gitlink's path too, where a file or
-    a link may now stand.
+    On a later push an index entry that one of `_Push.parents` holds is left out: `origin` holds
+    it, or a commit read here sends it. So is a working copy in which git, asked with `ls-files
+    -m`, finds no change from its index entry, line endings and filters read as git reads them,
+    and one that is gone. One git does not compare (`_Entry.compared`) is read, and so is one
+    whose index entry is a git-lfs pointer sent here: git-lfs uploads its content.
+
+    Each is judged as it is read. A working copy is read as `_working_reasons` reads it, at a
+    gitlink's path too, where a file or a link may now stand.
     """
-    index = _index_entries(project)
-    untracked = _untracked(project)
-    held = list(dict.fromkeys(_unsent_entries(project)))
+    every = _index_entries(project)
+    untracked = _listed(project, "--others", "--exclude-standard")
+    same = {
+        entry for commit in push.parents for entry in _tree_entries(project, commit)
+    }
+    index = [entry for entry in every if entry not in same]
+    held = list(dict.fromkeys(_unsent_entries(project, push.commits)))
     wanted = {entry.object_id for entry in index if entry.mode != _GITLINK}
     wanted |= {entry.object_id for entry in held if entry.kind == "blob"}
     blobs = _blobs(project, sorted(wanted))
+    git_folder = _git_folder(project, "--git-common-dir")
+    judged = {name: _blob_reasons(git_folder, blob) for name, blob in blobs.items()}
+    tracked = [entry.path for entry in every]
+    if push.parents:
+        changed = set(_listed(project, "-m"))
+        tracked = [
+            entry.path
+            for entry in every
+            if (
+                entry.path in changed
+                or not entry.compared
+                or blobs.get(entry.object_id, b"").startswith(_LFS_POINTER)
+            )
+            and workspace.present(project / entry.path)
+        ]
     staged = [
         SentCopy(
             entry.path,
-            None if entry.mode == _GITLINK else _as_text(blobs[entry.object_id]),
+            frozenset() if entry.mode == _GITLINK else judged[entry.object_id],
         )
         for entry in index
     ]
     working = [
-        SentCopy(path, _working_text(project, path))
-        for path in (*(entry.path for entry in index), *untracked)
+        SentCopy(path, _working_reasons(project, path))
+        for path in (*tracked, *untracked)
     ]
     history = [
         SentCopy(
             entry.path,
-            _as_text(blobs[entry.object_id]) if entry.kind == "blob" else None,
+            judged[entry.object_id] if entry.kind == "blob" else frozenset(),
             folder=entry.kind == "tree",
         )
         for entry in held
     ]
-    files = tuple(sorted({entry.path for entry in index} | set(untracked)))
+    files = tuple(sorted({entry.path for entry in every} | set(untracked)))
     return SentCopies(
         files,
         (*staged, *working, *history),
@@ -1227,36 +1461,75 @@ def sent_copies(project: Path) -> SentCopies:
     )
 
 
-def _branches(project: Path) -> tuple[str, ...]:
-    """The local branches a push would send something from: each whose tip is a commit no
-    remote-tracking ref holds (`_UNSENT_COMMITS`). A branch whose tip a remote-tracking ref holds
-    holds no such commit, since that ref holds the tip's history too, so a monorepo's pushed
-    default branch is not counted. With no remote, every branch is."""
-    unsent = set(
-        _git(project, "rev-list", *_UNSENT_COMMITS).decode("ascii", "replace").split()
-    )
-    out = _git(
-        project,
-        "for-each-ref",
-        "--format=%(objectname) %(refname:short)",
-        "refs/heads/",
-    )
-    branches: list[str] = []
-    for line in out.decode("utf-8", "replace").splitlines():
-        tip, _, name = line.partition(" ")
-        if tip in unsent:
-            branches.append(name)
-    return tuple(branches)
+def _refs(project: Path, *args: str) -> list[str]:
+    """The full names of the refs `git for-each-ref` lists for `args`."""
+    out = _git(project, "for-each-ref", "--format=%(refname)", *args)
+    return [os.fsdecode(name) for name in out.split(b"\n") if name]
 
 
-def _mapped_services(project: Path) -> frozenset[str]:
-    """The folder names of the team map's rows, case folded, when the services sit in the team
-    project itself (the parent layout); none in the specs layout, where they sit beside it."""
+def _git_folder(project: Path, which: str) -> Path:
+    """The team project's git folder: `--git-dir`, its own worktree's, or `--git-common-dir`."""
+    return project / os.fsdecode(_git(project, "rev-parse", which).rstrip(b"\n"))
+
+
+def _next_push(project: Path) -> _Push:
+    """What the next push of the team project to `origin` sends (`_FIRST_PUSH`, `_NOT_HELD`). The
+    first one sends exactly one branch, so more than one is refused. Once a remote-tracking ref of
+    `origin` exists, other local branches do not matter, but a detached `HEAD` is no branch a push
+    could send."""
+    heads = "refs/heads/"
+    git_folder = _git_folder(project, "--git-dir")
+    # One line for each commit a merge in progress brings in.
+    merged = _read(git_folder / "MERGE_HEAD").decode("ascii", "replace").split()
+    if not _refs(project, "--count=1", _ORIGIN_REFS):
+        branches = [name.removeprefix(heads) for name in _refs(project, heads)]
+        return _Push(
+            (_FIRST_PUSH, *merged),
+            "paths the local branches hold",
+            f"more than one branch to push ({', '.join(branches)}); the first push sends "
+            "exactly one"
+            if len(branches) > 1
+            else "",
+        )
+    paths = "paths the unpushed commits of HEAD add or change"
+    current = os.fsdecode(_git(project, "branch", "--show-current").rstrip(b"\n"))
+    refusal = ""
+    if not current:
+        first = (
+            "finish or quit the rebase, git am, merge, cherry-pick or revert that git status "
+            "names, "
+            "then, if HEAD is still detached, "
+            if any(workspace.present(git_folder / name) for name in _IN_PROGRESS)
+            else ""
+        )
+        refusal = (
+            f"HEAD is detached, so there is no branch to push; {first}run git switch -c "
+            "<branch>, which keeps its commits and your changes"
+        )
+    elif f"{heads}{current}" not in _refs(project, f"{heads}{current}"):
+        return _Push((), paths)
+    parents = ("HEAD", *merged)
+    return _Push((*parents, *_NOT_HELD), paths, refusal, parents)
+
+
+def _mapped_services(project: Path) -> dict[str, str]:
+    """The folder names of the team map's rows, case folded, when the services are repositories
+    that sit in the team project itself (the parent layout); none in the specs layout, where they
+    sit beside it. In a monorepo (`is_monorepo`), whose service folders are its own, only a row
+    with a clone URL names such a repository: service-index writes none there, and keeps the
+    `-` a person writes. Each name has what a refusal adds: there, why, with the way out."""
     block = workspace.find_team_map(project)
     _, rows = spec_tables.read_team_map_table(block.path, block.body, block.begin_line)
     if not workspace.same_path(services_folder(block), project):
-        return frozenset()
-    return frozenset(row.service.casefold() for row in rows)
+        return {}
+    why = ""
+    if is_monorepo(project):
+        rows = [row for row in rows if _clone_cell(row) is not None]
+        why = (
+            "; the team map gives that service a clone URL: write - there if the folder is "
+            "part of this repository"
+        )
+    return dict.fromkeys((row.service.casefold() for row in rows), why)
 
 
 def _local_only(parts: Sequence[str]) -> str | None:
@@ -1271,12 +1544,12 @@ def _local_only(parts: Sequence[str]) -> str | None:
     return parts[1]
 
 
-def _working_text(project: Path, relative: str) -> str | None:
-    """What `git add` would stage for the working entry at `relative`, as text, read as git
-    reads it.
+def _working_reasons(project: Path, relative: str) -> frozenset[str]:
+    """What the content `git add` would stage for the working entry at `relative`, read as git
+    reads it, is refused for.
 
     - A link: its target text, which is what git commits; the link is never followed.
-    - A regular file: its bytes read as UTF-8, an undecodable byte replaced.
+    - A regular file: its bytes.
     - Anything else is not there: a folder (a nested repository or a gitlink's checkout), a FIFO
       or another special file, whose content git never stages and whose read could block, an
       entry reached through a link among its parent folders inside the project, which git does
@@ -1289,14 +1562,14 @@ def _working_text(project: Path, relative: str) -> str | None:
             workspace.is_link(project.joinpath(*parts[:depth]))
             for depth in range(1, len(parts))
         ):
-            return None
+            return frozenset()
         if workspace.is_link(path):
-            return os.readlink(path)
+            return _reasons(os.fsencode(os.readlink(path)))
         if not stat.S_ISREG(os.lstat(path).st_mode):
-            return None
-        return path.read_bytes().decode("utf-8", errors="replace")
+            return frozenset()
+        return _reasons(path.read_bytes())
     except (FileNotFoundError, NotADirectoryError):
-        return None
+        return frozenset()
     except OSError as error:
         raise CouldNotMeasure(
             path, None, f"it could not be read ({type(error).__name__})"
@@ -1304,36 +1577,30 @@ def _working_text(project: Path, relative: str) -> str | None:
 
 
 def _copy_refusals(
-    project: Path, copy: SentCopy, services: frozenset[str]
+    project: Path, copy: SentCopy, services: Mapping[str, str]
 ) -> list[str]:
     relative = copy.path
     parts = PurePosixPath(relative).parts
     top = parts[0]
-    if top.casefold() in services or workspace.present(project / top / ".git"):
-        return [f"{relative}: a file under the service folder {top}"]
+    why = services.get(top.casefold())
+    if why is not None or workspace.present(project / top / ".git"):
+        return [f"{relative}: a file under the service folder {top}{why or ''}"]
     local = None if copy.folder else _local_only(parts)
     if local is not None:
         return [f"{relative}: a file under the local-only folder .ai/{local}"]
-    text = copy.text
-    if text is None:
-        return []
-    refusals: list[str] = []
-    if _USERINFO_RE.search(text) or _PASSWORD_RE.search(text):
-        refusals.append(
-            f"{relative}: holds an http or https URL with user information, or a URL with "
-            "a password"
-        )
-    if any(pattern.search(text) for pattern in checks.PATH_PATTERNS):
-        refusals.append(f"{relative}: holds an absolute home path")
-    return refusals
+    return [
+        f"{relative}: {reason}"
+        for reason in (_HOLDS_A_URL, _HOLDS_A_PATH)
+        if reason in copy.reasons
+    ]
 
 
 def preflight(project: Path) -> Outcome:
     """`team-project preflight` on the absolute folder `project`: see the module docstring."""
     try:
         _require_top(project)
-        sent = sent_copies(project)
-        branches = _branches(project)
+        push = _next_push(project)
+        sent = sent_copies(project, push)
         services = _mapped_services(project)
         refusals = list(
             dict.fromkeys(
@@ -1348,16 +1615,13 @@ def preflight(project: Path) -> Outcome:
         )
     except CouldNotMeasure as problem:
         return Outcome((problem.render(project), "preflight: could not measure"), 2)
-    if len(branches) > 1:
-        refusals.append(
-            f"more than one branch to push ({', '.join(branches)}); the first push sends "
-            "exactly one"
-        )
+    if push.refusal:
+        refusals.append(push.refusal)
     lines = [f"the first commit would hold {len(sent.files)} files:"]
     lines += [f"  {relative}" for relative in sent.files]
     lines.append(
         f"read: {sent.staged} index copies, {sent.working} working copies, "
-        f"{sent.held} paths the local branches hold"
+        f"{sent.held} {push.paths}"
     )
     lines += [f"refused: {refusal}" for refusal in refusals]
     if refusals:

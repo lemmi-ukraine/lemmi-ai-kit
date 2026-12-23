@@ -67,9 +67,11 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `service-index` — propose a workspace's team map and overview from what each service
   repository declares, and the provenance block that records the kit's values and the source
   files each service was read from (a dry run prints the would-be block, a write prints no
-  digest); with `--write`, put the three blocks into the tracked location's `.ai/team-map.md`
-  and a pointer to it into its AGENTS.md, and write nothing else; with `--in-agents-md`, keep
-  or return to the old layout, the team map and the overview in that AGENTS.md and no block.
+  digest); with `--write`, put the three blocks into the tracked location's `.ai/team-map.md`,
+  a pointer to it into its AGENTS.md and the team block into the CLAUDE.md of the folder that
+  holds the services (one it creates beside a specs repository also imports that repository's
+  AGENTS.md), and write nothing else; with `--in-agents-md`, keep or return to the old layout,
+  the team map and the overview in that AGENTS.md, no provenance block and no team block.
   A service whose clone differs from the last write's is held until `--accept <service>`, and
   once a team map exists a git folder with no row gets one only with `--add <name>`. In a
   monorepo its services are the service folders its declarations or `.ai/service-folders.txt`
@@ -82,12 +84,14 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   cannot see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
 - `team-project` — a team member's checks of a team project: `status` compares the installed
   kit's release with the team's, lists each service of the team map with its state and prints
-  `git clone -- <url> <folder>` for each missing one whose values pass the checks; `preflight`
-  lists the files a first commit would hold and refuses what must not be pushed;
+  `git clone -- <url> <folder>` for each missing one whose values pass the checks, and in the
+  specs layout says whether the workspace folder's CLAUDE.md holds the current team block and
+  imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
+  hold and refuses what must not be pushed;
   `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
-  team block in the specs layout. Read-only but for that write: it contacts no remote and runs
-  git only in the team project. Exit 0 ready, 1 something left or refused, 2 could not measure.
-  See `team_project.py`.
+  team block and that import in the specs layout. Read-only but for that write: it contacts no
+  remote and runs git only in the team project. Exit 0 ready, 1 something left or refused, 2
+  could not measure. See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -647,12 +651,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "overview, the provenance block that records the kit's values and the source "
             "files each service was read from, the pointer, the kit values it changed, the "
             "fields the team must fill and every source it could not read; with --write it "
-            "writes the three blocks into the tracked location's .ai/team-map.md, and the "
-            "pointer to it into its AGENTS.md, and nothing else, and prints no digest. With "
-            "--in-agents-md it keeps or returns to the old layout: the team map and the "
-            "overview in AGENTS.md, no provenance block, and with --write the map file "
-            "removed. Exit 0 every declared source read, 2 could not measure or refused, a "
-            "provenance block it cannot read included. Every path is absolute."
+            "writes the three blocks into the tracked location's .ai/team-map.md, the pointer "
+            "to it into its AGENTS.md and the team block into the CLAUDE.md of the folder that "
+            "holds the services, never through a link, and nothing else, and prints no digest. "
+            "A CLAUDE.md it creates beside a specs repository also imports that repository's "
+            "AGENTS.md. With --in-agents-md it keeps or returns to the old layout: the team map "
+            "and the overview in AGENTS.md, no provenance block and no team block, and with "
+            "--write the map file removed and an earlier write's team block taken out. Exit 0 "
+            "every declared source read, 2 could not measure or refused, a provenance block it "
+            "cannot read included. Every path is absolute."
         ),
     )
     service_index_p.add_argument(
@@ -674,8 +681,9 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "write the team map, the overview and the provenance block into the tracked "
-            "location's .ai/team-map.md, and the pointer into its AGENTS.md; with "
-            "--in-agents-md, the old layout instead"
+            "location's .ai/team-map.md, the pointer into its AGENTS.md and the team block "
+            "into the CLAUDE.md of the folder that holds the services; with --in-agents-md, "
+            "the old layout instead"
         ),
     )
     service_index_p.add_argument(
@@ -753,9 +761,16 @@ def _build_parser() -> argparse.ArgumentParser:
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
             "preflight lists the files a first commit of the team project would hold and "
             "refuses a file under a service folder or a local-only folder, a URL with user "
-            "information or a password, an absolute home path, and more than one branch. "
-            "parent-claude shows the workspace folder's CLAUDE.md with the current team block "
-            "in the specs layout, and with --write writes it; it refuses in any other layout. "
+            "information or a password, an absolute home path, more than one branch where "
+            "nothing was pushed to origin yet, and a detached HEAD where something was. There it "
+            "reads what HEAD's unpushed commits, those of a merge in progress and the uncommitted "
+            "changes hold, and no more. It reads a git-lfs file's content where this clone has it, "
+            "and UTF-16 or UTF-32 text only after a byte order mark. "
+            "In the specs layout status also says whether the workspace folder's CLAUDE.md holds "
+            "the current team block and imports the specs repository's AGENTS.md. "
+            "parent-claude shows that CLAUDE.md with the current team block, and with the import "
+            "when it has none, and with --write writes it; it refuses in any other layout. "
+            "Both say why where no line can import that file. "
             "Nothing else writes, nothing contacts a remote, and git runs only in the team "
             "project. Exit 0 ready, 1 something left or refused, 2 could not measure. Every "
             "path is absolute."

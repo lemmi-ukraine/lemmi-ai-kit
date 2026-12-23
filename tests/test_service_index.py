@@ -105,9 +105,9 @@ def no_ambient_git_config(
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 
-def specs_layout(ws: Path) -> Path:
-    """A child repository `specs`, the workspace folder no repository; returns `specs`."""
-    specs = ws / "specs"
+def specs_layout(ws: Path, name: str = "specs") -> Path:
+    """A child repository `name`, the workspace folder no repository; returns it."""
+    specs = ws / name
     specs.mkdir()
     git_init(specs)
     return specs
@@ -13240,7 +13240,8 @@ def test_the_team_block_holds_its_parts_in_order_and_no_machine_path(
     location line, the lookup command as an instruction the reader fills in, the `Team kit:`
     line and the rule, in that order, and no line a `checks.PATH_PATTERNS` pattern matches,
     which one of them is first shown to match, and no `${`: a `CLAUDE.md` is never substituted,
-    so a variable would reach the session unset."""
+    so a variable would reach the session unset. The command the lookup shows runs the kit's
+    Python module, never `team-map` as a program of its own (CH-50)."""
     ws = team_folder(tmp_path)
     parent_layout(ws)
     write(ws / ".ai" / "team-rules.md", "Ask the lead before you change billing.\n")
@@ -13259,6 +13260,9 @@ def test_the_team_block_holds_its_parts_in_order_and_no_machine_path(
         block.index("Ask the lead before you change billing."),
     ]
     assert order == sorted(order) and len(set(order)) == len(order), block
+    spans = re.findall(r"`([^`]+)`", block[order[2]])
+    (command,) = [span for span in spans if "--workspace" in span]
+    assert command.split()[:4] == ["python", "-m", "lemmi_ai_kit", "team-map"], command
     planted = (
         "/" + "Users" + "/someone/team"
     )  # built from parts: the hygiene scan refuses one
@@ -13413,6 +13417,139 @@ def test_the_specs_layout_puts_the_block_in_the_workspace_folders_claude_md(
     assert "A rule the specs repository holds." in block, block
     assert f"Team kit: {own_release()}, packs core" in block, block
     assert not (specs / "CLAUDE.md").exists()
+
+
+# The block kit-setup's workspace mode writes in the specs layout, in its marker form.
+RULES_IMPORT = (
+    "<!-- lemmi-ai-kit:begin workspace-import (workspace mode writes this block; refresh "
+    "leaves it alone) -->\n@specs/AGENTS.md\n<!-- lemmi-ai-kit:end workspace-import -->\n"
+)
+
+
+@pytest.mark.parametrize("layout", ["specs", "parent"])
+def test_a_claude_md_the_write_creates_imports_the_rules_in_the_specs_layout_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """team-project-collaboration#TC-127, its run of `service-index --write` with no `CLAUDE.md`
+    (CH-50): in the specs layout the created file is the title, the `workspace-import` block
+    with `@specs/AGENTS.md` and the team block, byte for byte the file `parent-claude --write`
+    creates, and a second write changes nothing. The dry run before it names the import block
+    among what the release adds, and the one after it does not. The way back takes the team block out and
+    leaves the title and the import, which names the `AGENTS.md` that then holds the map. The
+    control, the parent layout: the created file is the title and the team block, as it was,
+    and comes back as its title."""
+    ws = team_folder(tmp_path)
+    tracked = specs_layout(ws) if layout == "specs" else parent_layout(ws)
+    claude = ws / "CLAUDE.md"
+    flags = ("--tracked-location", str(tracked), "--write")
+    added = run_section(si(capsys, ws, *flags[:2]), "this release adds")
+    named = [line for line in added if "workspace-import" in line]
+    assert len(named) == (1 if layout == "specs" else 0), added
+    assert all("CLAUDE.md: " in line and "specs/AGENTS.md" in line for line in named)
+    assert si(capsys, ws, *flags).code == 0
+    block = "".join(f"{line}\n" for line in team_block_of(ws))
+    kept = f"# CLAUDE.md\n\n{RULES_IMPORT}" if layout == "specs" else "# CLAUDE.md\n"
+    assert written(claude) == f"{kept}\n{block}"
+    created = claude.read_bytes()
+    again = si(capsys, ws, "--write")
+    assert again.code == 0, again.out
+    assert "workspace-import" not in again.out, again.out
+    assert claude.read_bytes() == created
+    if layout == "specs":
+        claude.unlink()
+        words = ["team-project", "parent-claude", "--project", str(tracked), "--write"]
+        assert main(words) == 0, capsys.readouterr().out
+        assert claude.read_bytes() == created
+    assert si(capsys, ws, IN_AGENTS_MD, "--write").code == 0
+    assert written(claude) == kept
+
+
+@pytest.mark.parametrize(
+    ("name", "line"),
+    [
+        ("specs.v2", "@specs.v2/AGENTS.md"),
+        ("team specs", "@team\\ specs/AGENTS.md"),
+        ("(specs)", "@./(specs)/AGENTS.md"),
+    ],
+)
+def test_both_writers_and_status_agree_on_a_specs_folder_whose_name_needs_care(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, line: str
+) -> None:
+    """team-project-collaboration#TC-127 and team-project-collaboration#TC-198, end to end: from
+    a workspace folder with no `CLAUDE.md`, `service-index --write` writes the import in the form
+    Claude Code loads, and the path in it, a backslash before a space read as that space, is the
+    specs repository's `AGENTS.md`; `parent-claude --write` then has nothing to write, and
+    creates the same bytes in its place; `status` says the import is present."""
+    ws = team_folder(tmp_path)
+    specs = specs_layout(ws, name)
+    claude = ws / "CLAUDE.md"
+    run = si(capsys, ws, "--tracked-location", str(specs), "--write")
+    assert run.code == 0, run.out
+    created = claude.read_bytes()
+    (said,) = (text for text in written(claude).splitlines() if text.startswith("@"))
+    assert said == line
+    path = ws / said[1:].replace("\\ ", " ")
+    assert os.path.samefile(path, specs / "AGENTS.md")
+    words = ["team-project", "parent-claude", "--project", str(specs), "--write"]
+    assert main(words) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "parent-claude: current"
+    claude.unlink()
+    assert main(words) == 0
+    assert claude.read_bytes() == created
+    capsys.readouterr()
+    main(["team-project", "status", "--project", str(specs)])
+    out = capsys.readouterr().out
+    assert f"rules import: present in {claude}" in out.splitlines(), out
+
+
+# Folder names as the real client was measured on them: the import of each of the first loads, in
+# the form the kit writes, and of each of the second in no form.
+LOADED_NAMES = (
+    "specs", "team specs", "a  b", " lead", "team (specs)", "specs.v2", "_specs", "a_b_c", "+specs",
+    "@specs", "[specs]", "[a][b]", "[a](b c)", "<a", "a<b c>", "a<3>b", "*a", "a*b", "a**b",
+    "a* b*", "_a _b", "a_ _b", "a`b", "a``b", "~~specs~~", "a&amp;b", "a|b", "a\u200bb",
+)  # fmt: skip
+NOT_LOADED_NAMES = (
+    "a#b", "#a", "a\\b", "a\\ b", "a\tb", "a\u00a0b", "a\u2003b", "\ufeffa", "_specs_", "__specs__",
+    "_a b_", "a _b_ c", "-_a_-", "*specs*", "**a**", "sp*e*cs", "a*b*c", "a*b*", "<specs>", "a<b>c",
+    "[a](b)", "![a](b)", "`ab`", "a`b`c",
+)  # fmt: skip
+
+
+def test_a_name_gets_an_import_exactly_when_claude_code_was_seen_to_load_one() -> None:
+    """team-project-collaboration#TC-127, the folder names the end-to-end cases cannot make on
+    every system: the kit refuses each name of `NOT_LOADED_NAMES`, and of `LOADED_NAMES` none,
+    since a team with such a folder would be told to rename it for nothing."""
+    ws = Path("ws")
+    refused = {
+        name
+        for name in (*LOADED_NAMES, *NOT_LOADED_NAMES)
+        if service_index._name_refusal(ws / name)  # pyright: ignore[reportPrivateUsage]
+    }
+    assert refused == set(NOT_LOADED_NAMES)
+
+
+def test_a_write_adds_no_import_to_a_claude_md_that_is_there(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-195 in the specs layout (CH-50): the workspace folder's
+    `CLAUDE.md` is the team's own and imports nothing. `service-index --write` puts the team
+    block in and no import, which workspace mode's own step adds on the lead's yes, and the way
+    back gives the file back byte for byte."""
+    ws = team_folder(tmp_path)
+    specs = specs_layout(ws)
+    claude = ws / "CLAUDE.md"
+    first = "# Our folder\nThe team's own line.\n"
+    write(claude, first)
+    dry = si(capsys, ws, "--tracked-location", str(specs))
+    added = run_section(dry, "this release adds")
+    assert not any("workspace-import" in line for line in added), added
+    run = si(capsys, ws, "--tracked-location", str(specs), "--write")
+    assert run.code == 0, run.out
+    assert team_block_of(ws)
+    assert "workspace-import" not in written(claude)
+    assert si(capsys, ws, IN_AGENTS_MD, "--write").code == 0
+    assert written(claude) == first
 
 
 @pytest.mark.parametrize("kind", ["symlink", "hard link"])
