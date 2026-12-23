@@ -214,14 +214,15 @@ that hit a signal.
 - **Find a model judge's quotes again before you test its score.** When the metric is built from a
   judge's findings, search the source for every quote each finding cites, verbatim once whitespace
   and line breaks are folded, and drop a finding when any quote it cites is not there or when it
-  cites none. Read each quote that was not found once: one that differs only in quote marks, letter
-  case, an ellipsis or its language keeps its finding and is counted apart. Recompute a score that
-  is counted from the findings; one the judge gave as a whole stands. Report each judge's share
-  dropped, overall and per arm, beside every number from it (`7 of 40 dropped, 3 of them citing no
-  quote; 6 of 20 in the worst arm, 1 of 20 in the best`): a large share, or one that differs by
-  arm, is a finding about the judge, stated before any verdict on its score. A judge whose findings
-  never cite a quote, or that gives only a score or a label, cannot be checked this way: say so
-  beside its verdict, and test its score as given.
+  cites none. Read each quote that was not found once: one that says the same and differs only in
+  quote marks, letter case, an ellipsis or its language keeps its finding and is counted apart.
+  Recompute a score that is counted from the findings; one the judge gave as a whole stands.
+  Report each judge's share dropped, overall and per arm, beside every number from it (`7 of 40
+  dropped, 3 of them citing no quote; 6 of 20 in the worst arm, 1 of 20 in the best`): a large
+  share, or one that differs by arm, is a finding about the judge, stated before any verdict on
+  its score. A judge whose findings never cite a quote, or that gives only a score or a label,
+  cannot be checked this way: drop and recompute nothing, say so beside its verdict, and test its
+  score as given.
 - **A verdict is withdrawn or replaced by a mark, never by deletion.** Mark one withdrawn
   `RETRACTED` and one a later run replaced `SUPERSEDED`, each with its date and reason, and a
   replaced one with where its successor is: a deleted verdict leaves every document built on it

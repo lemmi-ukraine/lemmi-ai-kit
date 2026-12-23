@@ -230,8 +230,9 @@ Window sensitivity: {W1: r1 · W2: r2 · W3: r3}
 Coverage per arm: {low arm x% · high arm y%}
 
 ## Known-groups results
+A model judge's findings dropped, quote not found or none cited: {judge: k of n · worst arm k of n · best arm k of n, or "quotes nothing: not checkable", or "no model judge"}
+
 | metric | worst arm (n=) | best arm (n=) | direction | test | p | verdict |
-A model judge's findings dropped, quote not found or none cited: {judge: k of n · worst arm k of n · best arm k of n, or "no model judge"}
 
 ## What this licenses
 - Metrics usable as decision metrics for {outcome}: {list, with no cheap count of produced artifacts}
