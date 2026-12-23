@@ -37,6 +37,27 @@ blocks.
 
 ## 2026-12-23
 
+### SKILL-MODIFIED: Prior Art reads a team's Codex command rules: census row 10, every local scope, each rule's words and decision by name only, counts only from the user level
+- **What:** `.codex/rules/` joins census row 10 and the user-level paths. The names-only reader prints one
+  `command rule` row per `prefix_rule()` call of a project or a harness: its command words, each a plain word or `-`,
+  and its decision, never its justification or its examples. From the user level it prints one row per file that
+  counts its rules and their decisions, never a word. A file it cannot read (over 256 KiB, not UTF-8, not parseable)
+  gets an unread row, and so do a statement that is no such call and a file in the folder that is not a `.rules`
+  file; the parser's warnings are silenced. Onboarding lists each command rule as a local item, and the Codex rows
+  of the host table name the folder, with the rules page as read on 2026-12-22.
+- **Why:** the project scope lists only census rows 03 to 10, and none named the folder, so one onboarding evaluation
+  saw a team's rules file only by comparing git's list (81 files) with the acquisition's (77). A copy skips a
+  `.rules` file as not text, so no rule was ever judged.
+- **Files:** `plugins/prior-art/skills/practice-inventory/scripts/acquire_local.py` and its test; `practice-inventory`'s
+  `SKILL.md`, `references/host-surfaces.md`, `references/source-kinds.md` and `references/area-protocol.md`;
+  `plugins/prior-art/skills/extension-plan/SKILL.md` and `references/plan-format.md`;
+  `plugins/prior-art/skills/practice-fit/references/verdicts.md`; `prior-art-review`'s `references/briefs.md` and
+  `references/run-protocol.md`; `plugins/prior-art/README.md`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the Prior Art
+  pack's `plugin.json` stamps
+- **Affected workflows:** `prior-art-review` on a local folder or in onboarding; `practice-inventory`; `practice-fit`'s
+  and `extension-plan`'s onboarding view
+- **Adopter action:** none; a run on a team that keeps Codex command rules lists them, reads each project rule's words and decision into bindings.md, and only counts the rules in the user's own ~/.codex/rules/
+
 ### SKILL-MODIFIED: worked examples in thirteen skills use names any project could hold
 - **What:** Worked examples and lessons that named one project's code, files, hooks, commands, branches, settings
   or data now use generic names, and each keeps its lesson: Orchestration's `pr-comment-resolver`,
