@@ -151,6 +151,11 @@ measures what you think, it must separate groups you already know differ.
 > nonchurchgoers. Two groups you already know differ; one metric; does it tell them apart. That is
 > the whole move — everything below is bookkeeping so the answer survives scrutiny.
 
+**When a metric is a model judge's score**, first find the quotes its findings cite again in the
+source, and put the share dropped beside its verdict: "Measurement traps from past runs" in
+[references/join-diagnostics.md](references/join-diagnostics.md) says how, and what to do with a
+judge that cites none.
+
 1. **Take the label's extremes**, not its middle. Worst-rated vs best-rated. The middle band dilutes.
 2. **Run every metric in the suite, not the one you expect to win.** The suite is what is being
    tested. Reporting only the metric that separated is the whole failure mode, restaged.
@@ -226,6 +231,7 @@ Coverage per arm: {low arm x% · high arm y%}
 
 ## Known-groups results
 | metric | worst arm (n=) | best arm (n=) | direction | test | p | verdict |
+A model judge's findings dropped, quote not found or none cited: {judge: k of n · worst arm k of n · best arm k of n, or "no model judge"}
 
 ## What this licenses
 - Metrics usable as decision metrics for {outcome}: {list, with no cheap count of produced artifacts}
