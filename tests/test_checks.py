@@ -3768,8 +3768,9 @@ def test_a_project_skill_named_like_a_kit_skill_is_one_note(tmp_path: Path) -> N
 
     (note,) = [f for f in findings if f.severity != "INFO"]
     assert note.severity == "NOTE"
+    assert note.message.startswith("2 ")
     for planted in (kit_skill, other):
-        assert f"/{planted.plugin_name}:{planted.name}" in note.message
+        assert f" {planted.plugin_name}:{planted.name})" in note.message
     assert "own-skill" not in note.message
 
 
@@ -3786,7 +3787,24 @@ def test_a_project_with_no_claude_md_is_still_checked_for_kit_names(
     )
 
     notes = [f.message for f in findings if f.severity == "NOTE"]
-    assert any(f"/{kit_skill.plugin_name}:{kit_skill.name}" in n for n in notes), notes
+    assert any(f" {kit_skill.plugin_name}:{kit_skill.name})" in n for n in notes), notes
+
+
+def test_a_kit_named_copy_that_does_not_parse_is_still_named(tmp_path: Path) -> None:
+    """A broken copy holds the bare name as a sound one does, so the reader learns that it is
+    a kit skill's name before repairing it."""
+    kit_skill = manifest_module.load_manifest().registry.skills[0]
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, kit_skill.name)
+    broken = skills / kit_skill.name / "SKILL.md"
+    broken.write_text(f"---\nname: {kit_skill.name}\n", encoding="utf-8")
+    findings = checks.audit_skills(
+        skills, claude_md=_claude_md(tmp_path, kit_skill.name), shipped=frozenset()
+    )
+
+    assert any(f.severity == "BLOCKER" for f in findings), findings
+    notes = [f.message for f in findings if f.severity == "NOTE"]
+    assert any(f" {kit_skill.plugin_name}:{kit_skill.name})" in n for n in notes), notes
 
 
 def test_a_project_with_no_kit_named_skill_gets_no_note(tmp_path: Path) -> None:
@@ -3813,7 +3831,8 @@ def test_an_unreadable_catalog_leaves_kit_names_unchecked(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Cannot-measure is never a pass: with no catalog the audit says the check did not run
-    rather than reporting no shared name."""
+    rather than reporting no shared name. The CLI reads the shipped names from the same
+    catalog, so they are None here as they are there, and registration says so as well."""
 
     def unreadable() -> NoReturn:
         raise manifest_module.ManifestError("registry broken on purpose")
@@ -3825,12 +3844,12 @@ def test_an_unreadable_catalog_leaves_kit_names_unchecked(
     findings = checks.audit_skills(
         skills,
         claude_md=_claude_md(tmp_path, "orchestrate"),
-        shipped=frozenset({"orchestrate"}),
+        shipped=None,
     )
 
-    (note,) = [f for f in findings if f.severity != "INFO"]
-    assert (note.severity, note.skill) == ("NOTE", "(fleet)")
-    assert "orchestrate" not in note.message
+    notes = [f for f in findings if f.severity != "INFO"]
+    assert [(n.severity, n.skill) for n in notes] == [("NOTE", "(fleet)")] * 2
+    assert not any("orchestrate" in n.message for n in notes)
 
 
 # --- audit-skills CLI surface -------------------------------------------------------------

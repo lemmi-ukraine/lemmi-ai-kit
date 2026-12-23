@@ -4764,7 +4764,10 @@ def audit_skills(
 
     findings += _registration_findings(claude_md, frozenset(on_disk), shipped)
     if claude_md is not None:
-        findings += _kit_name_findings(frozenset(on_disk))
+        # Folder names, not `on_disk`: a copy whose frontmatter does not parse holds the name too.
+        findings += _kit_name_findings(
+            frozenset(f.name for f in skill_folders(skills_dir) if has_skill_md(f))
+        )
     findings.append(
         AuditFinding(
             "INFO",
@@ -4871,7 +4874,7 @@ def _registration_findings(
     return findings
 
 
-def _kit_name_findings(on_disk: frozenset[str]) -> list[AuditFinding]:
+def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
     """Project skills whose folder name a kit pack's skill also has, in one NOTE.
 
     Where the kit pack that ships the name is installed, Claude Code loads both copies,
@@ -4879,10 +4882,13 @@ def _kit_name_findings(on_disk: frozenset[str]) -> list[AuditFinding]:
     the kit's answers only as `/plugin:name`. A stale copy of a kit skill therefore keeps
     the name and never receives the kit's updates, which is kit-setup's "both copies load"
     case. The whole catalog is matched, not only the packs this copy holds, because an
-    installed Core cannot see which other packs are installed. A project may also keep a
-    skill of its own under a kit name on purpose, so this is a NOTE: it never fails
-    `--fail-on`. The caller runs it only for a project's folder: the kit's pack folders
-    hold the shipped skills themselves and reach the audit with `claude_md=None`.
+    installed Core cannot see which other packs are installed; so the message puts the
+    condition on the advice: without that pack the project's copy is the only one. A
+    project may also keep a skill of its own under a kit name on purpose, so this is a
+    NOTE: it never fails `--fail-on`. The caller runs it only for a project's folder: the
+    kit's pack folders hold the shipped skills themselves and reach the audit with
+    `claude_md=None`. The kit's name is printed without a slash, because a person cannot
+    type the skills that only Claude invokes.
     """
     catalog = _catalog_plugins()
     if not catalog:
@@ -4894,11 +4900,11 @@ def _kit_name_findings(on_disk: frozenset[str]) -> list[AuditFinding]:
                 "share a name with a kit skill are unchecked",
             )
         ]
-    shared = sorted(on_disk.intersection(catalog))
+    shared = sorted(names.intersection(catalog))
     if not shared:
         return []
     named = ", ".join(
-        f"{name} (the kit's is /{catalog[name]}:{name})" for name in shared
+        f"{name} (the kit's is {catalog[name]}:{name})" for name in shared
     )
     return [
         AuditFinding(
@@ -4906,8 +4912,11 @@ def _kit_name_findings(on_disk: frozenset[str]) -> list[AuditFinding]:
             "(fleet)",
             f"{len(shared)} project skill(s) share a name with a kit skill. Where the "
             "kit pack that ships it is installed, Claude Code loads both, and the bare "
-            "/name reaches the project copy, which no kit update reaches. Delete a copy "
-            "of a kit skill, or rename a skill of your own. Shared names: " + named,
+            "/name reaches the project copy, which no kit update reaches. Delete an old "
+            "copy of a kit skill (for a link, the copy it points to as well) only where "
+            "that pack is installed (`claude plugin list` shows it) and no edit of yours "
+            "is in the copy; elsewhere it is the only copy. A skill of your own may keep "
+            "the name. Shared names: " + named,
         )
     ]
 
