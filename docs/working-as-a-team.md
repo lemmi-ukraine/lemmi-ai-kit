@@ -81,22 +81,24 @@ the team files and writes them on your yes:
 
 Say: **"Publish the team project."** The agent checks the files of the first commit before it
 makes it: no file from a service folder or a local-only folder, no http or https URL with a user
-name or password in it, no absolute home path, and one branch only. Then it creates the repository
-as private, reads its visibility back, and pushes only when that reads private. It never pushes
-with force, tags or a mirror.
+name or password in it, no absolute home path, and, on a first push, one branch only. It names the
+commits you already made that the push would send too. After your yes it creates the repository as
+private, reads its visibility back, and pushes only when that reads private. It never pushes with
+force, tags or a mirror.
 
 - **On GitHub** the agent uses `gh`, signed in with your own login. Sign in yourself with
   `gh auth login` (the host tool's own sign-in; unverified: not run for this page). No step asks
-  for, prints or stores a token.
-- **On any other git host** you create the private repository in its web interface and give the
-  agent its address. The agent adds the remote and pushes on your yes, after you confirm the
-  visibility the web page shows.
+  for, prints or stores a token. Creating the repository, reading it back and pushing were run on
+  GitHub on 2026-12-23, for an organisation's repository.
+- **On any other git host** you first create an empty private repository in its web interface, and
+  give the agent its address and the visibility the web page shows. The agent then shows its table
+  with that address in the commands, and adds the remote and pushes on your one yes.
 - **Parent layout.** The team folder is pushed as the new repository's default branch.
 - **Specs layout.** The specs repository is pushed. The team folder's `CLAUDE.md` is not in it.
 - **Monorepo layout.** The repository usually has a remote already. The agent reads its visibility
-  back and pushes to a repository that is not private only on a yes that names that visibility. The
-  team files go on a new branch you name, never on the default branch, and the pull request is
-  yours to open.
+  and asks you for the name of a new branch, then shows its table with both filled in. It pushes to a
+  repository that is not private only on a yes that names that visibility. The team files go on that
+  branch, never on the default branch, and the pull request is yours to open.
 - **A run that stopped part-way** is safe to start again. The agent reads what is done, shows the
   table again with those steps marked, and resumes. It never creates a second repository.
 
@@ -109,7 +111,10 @@ organisation, gives each collaborator write access, and each must accept an invi
 
 The agent then lists the service repositories each member also needs. **The kit grants access to
 none of them.** It ends with the one sentence each member gives their agent:
-"join the team project at `<address>`".
+"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`, in the folder `<folder>`."
+In the specs layout it ends instead with "at `<address>`: clone it as `<specs folder>` inside the
+folder `<folder>`." The agent fills in the address and the specs folder; each member puts in their own
+`<folder>`.
 
 - **Parent and specs layouts.** Share the team project, then give each member access to the services
   they work on, by your usual means.
@@ -123,21 +128,29 @@ know a team project's files, so it cannot check them (see
 [what it shows](#what-an-earlier-kit-release-shows)). The move uses your host's own commands, which
 the agent prints for you, and it changes the kit in all your projects.
 
-Open an empty folder for the team and say: **"Join the team project at `<address>`."** On your yes
-the agent clones the team project, compares your kit with the team release, and lists each service
-as present, present with another remote, not a repository, missing, refused or with no clone URL.
+Give your agent the sentence the lead sent you, word for word, with your own folder, a new or an empty
+one, in place of `<folder>`: **"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`,
+in the folder `<folder>`."** In the specs layout the lead's sentence also names the specs repository's
+folder: keep that part. On your yes the agent clones the team project, compares your kit with the team
+release, and lists each service as present, present with another remote, not a repository, missing, refused or with no clone URL.
 It clones each missing one on a second yes, into the exact folder name the map uses, with
 `git clone -- <url> <folder>`. A clone URL or a folder name that fails the kit's checks is refused,
 never cloned. A folder already there is left as it is.
 
 - **Parent layout.** The team project is cloned into your team folder, then the services inside it.
 - **Specs layout.** The specs repository is cloned into its subfolder of the team folder, then the
-  services beside it. The agent then writes the team folder's `CLAUDE.md` with the team block, on
-  your yes.
+  services beside it. The agent then writes the team folder's `CLAUDE.md`, with an import of the
+  specs repository's `AGENTS.md` and the team block, on your yes.
 - **Monorepo layout.** One clone, and nothing else to clone.
 
 A clone that fails is named with the git host's message and the others go on. Asking again later
 clones only what is still missing.
+
+**One question you may meet afterwards.** In a terminal, Claude Code (2.1.357) asks "Allow external
+CLAUDE.md file imports?" at your first session below the team folder, once per repository. No is
+safe: the team block loads either way. Yes adds the team project's `AGENTS.md` to your sessions in the
+services. The question, and the team block loading after a No, were measured in a terminal only; the
+rest comes from Claude Code's documentation.
 
 ## Everyday work
 

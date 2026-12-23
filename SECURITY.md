@@ -133,6 +133,8 @@ Worth knowing, none of it a vulnerability report:
    - **Git settings inside the project.** A `.git` folder that came in an
      archive, not through `git clone`, can name programs that git starts. The
      kit's scripts run git, and so does the README-reminder hook, at each
-     prompt, in a project whose `.ai/readme-reminder-hook.json` switches it on.
+     prompt, in a project whose `.ai/readme-reminder-hook.json` switches it on,
+     and in a service with no `.ai/` of its own that a team map lists, when its
+     team project's file does.
    - **Commands that run the project's code on purpose**: its tests, its build,
      and the app import in the Bruno steps.

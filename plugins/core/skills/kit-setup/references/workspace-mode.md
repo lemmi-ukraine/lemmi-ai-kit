@@ -139,8 +139,10 @@ folder's own `CLAUDE.md` must then import the tracked location's `AGENTS.md`, wh
 to the team map:
 
 - **None there, tracked location the workspace folder:** the seeded `CLAUDE.md` already does.
-- **None there, tracked location a specs repository:** write one, showing it first, holding the one
-  line `@specs/AGENTS.md` (the specs repository's folder name).
+- **None there, tracked location a specs repository:** write none by hand. Step 5's `service-index`
+  with `--write` creates it, with the marked block below, holding `@specs/AGENTS.md` (the specs
+  repository's folder name, each space in it written `\ `), and the team block under it. Only the old layout (`--in-agents-md`)
+  creates none: there, write one that holds that one line, showing it first.
 - **One the team wrote, with no such import:** in both layouts, add the import inside the marked block
   below and change nothing else in the file: `@AGENTS.md` when the tracked location is the workspace
   folder, `@specs/AGENTS.md` for a specs repository. Show the diff and apply it only on approval, as
@@ -153,12 +155,14 @@ to the team map:
 <!-- lemmi-ai-kit:end workspace-import -->
 ```
 
-On a no, nothing in this step is written. Claude Code (v2.1.277 or later) then reads the tracked
-location's `AGENTS.md` by itself only where no `CLAUDE.md` is above the session. Claude Code also
-counts a `CLAUDE.local.md` or a `.claude/CLAUDE.md` here (your own `~/.claude/CLAUDE.md` does not
-count): if you keep one at or above the tracked location, your sessions stop reading `AGENTS.md`,
-the pointer to the team map included, unless you set **Project instructions** to
-`claude-md-and-agents-md`.
+On a no, nothing in this step is written. Step 5's `--write` still writes the parent `CLAUDE.md`, as
+its dry run shows; only `--in-agents-md` creates none. In the parent layout a file that write creates
+imports nothing, so a session there gets the team block and not `AGENTS.md`. Claude Code (v2.1.277 or
+later) reads the tracked location's `AGENTS.md` by itself only where no `CLAUDE.md` is above the
+session. It also counts a `CLAUDE.local.md` or a `.claude/CLAUDE.md` here (your own
+`~/.claude/CLAUDE.md` does not count): if you keep one at or above the tracked location, your sessions
+stop reading `AGENTS.md`, the pointer to the team map included, unless you set
+**Project instructions** to `claude-md-and-agents-md`.
 
 **The API request collection, optional.** After step 4's run, ask the team lead once whether this
 project's services use an API request collection. The rules for it are in
@@ -229,9 +233,9 @@ pointer's lines, the lookup command, the `Team kit:` line of `.ai/team-kit.toml`
 pass their checks, and `.ai/team-rules.md` word for word. So two members writing from the same
 commits write the same bytes, and the block holds no absolute path. It is text, not an import,
 because a session started inside a service loads the parent's `CLAUDE.md` text but not the files
-that text imports, which need an approval most members never see (the hosts, below). It is trusted
-as any repository's `CLAUDE.md` is: whoever can push to the team project can change what every
-session reads.
+that text imports, unless the member allows them: a terminal asks once per repository, and
+`claude -p` does not ask (the hosts, below). It is trusted as any repository's `CLAUDE.md` is:
+whoever can push to the team project can change what every session reads.
 
 - **Size.** At most 40 lines and 4,000 bytes. Over that, the `Services:` line first gives the count
   alone; still over, the run stops with exit 2, says by how much and which part is over (usually
@@ -414,9 +418,9 @@ generic rules a second time. Say so with the offer.
 **Why the kit lives at the parent.** A session started in the workspace folder gets the kit's rules,
 templates and learnings once, through the parent's `CLAUDE.md` and its import. A Claude Code session
 started inside a service loads the parent's `CLAUDE.md` text, but an `@` import in it is an external
-import from there, which loads only after an approval the member may never be asked for: the team
-block (step 5) is the part that reaches it without one. The kit's checks look for the nearest `.ai/`
-from the session's folder up to its repository's top folder; a listed service with none resolves to
+import from there, which loads only when the member answers Yes to a question a terminal asks once
+per repository: the team block (step 5) reaches it either way. The kit's checks look for the nearest
+`.ai/` from the session's folder up to its repository's top folder; a listed service with none resolves to
 the team project as its kit project, so lessons, close lines and usage written there land in the
 team project. A Codex worker started inside a service reads only that service's files, so its brief
 carries its row of the team map and the line that prints the lookup. Run workspace mode again when a
@@ -454,9 +458,12 @@ together: give the same absolute path to `--workspace` and `--tracked-location`.
 - **A service folder's own commands.** Step 6's offer of kit-setup runs for each approved service
   folder through the installed plugin, with `--no-ai-folder` on its scaffold, so it gets its own
   `AGENTS.md` and `CLAUDE.md` from its own language and commands, and no `.ai/`: the repository's
-  top folder stays the kit project of a session started there.
+  top folder stays the kit project of a session started there. Run the scaffold with `--dry-run`
+  first, and show the lead its file list and the text you will fill each marked block with. Take one
+  yes for both, and only then run it without `--dry-run` and fill the blocks.
 
 ```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute service folder>" --no-ai-folder --dry-run
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute service folder>" --no-ai-folder
 ```
 
@@ -609,6 +616,9 @@ again on 2026-12-02. Hosts change, so read the page again before you rely on a q
   parent's `CLAUDE.md` and its import, and reads the table on demand. A session in a service below
   it loads the parent's `CLAUDE.md` text, while the import, an external one from there, waits for an
   approval: the team block, text in that `CLAUDE.md`, is what carries the pointer to it (step 5).
+  Measured on 2026-12-23 (Claude Code 2.1.357): in a terminal, the first session started below such a
+  folder asked "Allow external CLAUDE.md file imports?" and, answered No, still got the team block;
+  `claude -p` did not ask and did not load the import. No other surface was tried.
   Measured once (2026-12-10), a session started inside a repository listed the parent `CLAUDE.md`
   as loaded and both of its `@` imports as named but not loaded, while a session at the workspace
   root followed them: put a rule meant for sessions inside the repositories inline in the parent
@@ -648,7 +658,9 @@ again on 2026-12-02. Hosts change, so read the page again before you rely on a q
   that a Codex worker inside a service can run the kit's commands. "Codex skips empty files and stops
   adding files once the combined size reaches the limit defined by `project_doc_max_bytes` (32 KiB by
   default)." is why step 5 refuses an `AGENTS.md` of 32,768 bytes or more: the refusal guards the
-  pointer and the team's own rules. Codex reads no `CLAUDE.md`, so the team block never reaches a
+  pointer and the team's own rules. In a monorepo Codex reads the top folder's `AGENTS.md` and the
+  service folder's together, against that one budget of 32,768 bytes, so keep the folder's short
+  (unverified: Codex was not run). Codex reads no `CLAUDE.md`, so the team block never reaches a
   Codex session: [team-project.md](team-project.md), "The team block on Codex", gives its routes.
 
 **The map file loads in neither host by itself.** The quotes above name what each host loads:

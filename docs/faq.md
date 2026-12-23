@@ -454,8 +454,8 @@ That repository is the *team project*. The `AGENTS.md` beside the map file gets 
 pointer to it, so a session reads the table when it needs it. The parent folder's `CLAUDE.md`
 imports that `AGENTS.md`, and also holds a *team block*: the pointer, the team's kit release
 and the rules you write in `.ai/team-rules.md`, written inline. A session started inside a
-service loads the parent `CLAUDE.md` but not what it imports, so the team block is what
-reaches it. A value the kit cannot find stays empty and is listed for your team to fill,
+service loads the parent `CLAUDE.md` but, unless you allow it, not what that file imports, so
+the team block is what reaches it. A value the kit cannot find stays empty and is listed for your team to fill,
 never guessed. The map's Clone URL column records where each service is cloned from.
 
 It asks before it writes and shows you every command a team-map row would carry. A service
@@ -476,18 +476,19 @@ The lead publishes it, shares it, and each member joins, all through their agent
 - **Share.** The agent gives the members you name write access to the team project. It
   grants no access to the service repositories: it lists the ones each member needs, for
   their owners to grant.
-- **Join.** A member asks their agent to join the team project at its address. The agent
-  clones it, then the kit's `team-project status` command checks the member's kit release
-  against the team's, lists each service as present or missing, and prints a
+- **Join.** A member asks their agent to use lemmi-ai-kit's kit-setup to join the team project
+  at its address. The agent clones it, then the kit's `team-project status` command checks the
+  member's kit release against the team's, lists each service as present or missing, and prints a
   `git clone -- <url> <folder>` line for each missing one. On the member's yes, the agent
   clones those.
 
 Each of these steps runs only after a yes to a table that names the action and its target.
 The kit's own code never pushes, clones or grants anything, and never asks for a token:
 sign-in goes through your git host's own tool. The `git` and kit commands were run with a
-local repository standing in for the git host. GitHub's `gh` commands, and the web steps
-for GitHub, GitLab, Azure DevOps and Bitbucket, were not run on those hosts and are marked
-unverified.
+local repository standing in for the git host. On GitHub, creating a private repository for an
+organisation, reading it back and pushing to it were run on 2026-12-23. GitHub's `gh` commands
+for sharing, and the web steps for GitHub, GitLab, Azure DevOps and Bitbucket, were not run on
+those hosts and are marked unverified.
 
 ## Do hand-offs reach the team?
 

@@ -445,8 +445,9 @@ The skill asks before it writes, in this order:
    `AGENTS.md`, which holds the pointer to the team map. That import reaches a session started
    in the parent folder. A session started inside a service loads the parent `CLAUDE.md` too,
    but not what it imports: Claude Code counts an import outside the session's folder as
-   external, and asks to approve it only once, in the first interactive terminal session, which
-   most members never see. So the write also puts a *team block* into that `CLAUDE.md` (step 5).
+   external, and in a terminal it asks once per repository whether to allow it. So the write also
+   puts a *team block* into that `CLAUDE.md` (step 5), which loads whatever the answer is. On a no to
+   this question, that write still puts the team block into a parent `CLAUDE.md`.
 4. **One question about an API request collection.** Once the tracked location is set up, the skill
    asks once, for the whole project and not for each service, whether its services use one. On a
    yes it writes one line in the tracked location's `AGENTS.md` that every service without a line
@@ -988,8 +989,8 @@ What each host loads in a folder:
 
 - **Claude Code, a session started in the folder** loads the folder's rules at launch. It also
   loads the root `CLAUDE.md`, with its team block, but not the root `AGENTS.md` that file
-  imports: an import outside the session's folder needs an approval most members never see.
-  That is why the team block is written inline.
+  imports, unless you allow it: in a terminal Claude Code asks once per repository. No is safe,
+  because the team block is written inline and loads either way.
 - **Claude Code, a session started at the root** loads a folder's rules only once it reads,
   writes or edits a file in that folder. A new file it creates there before it has read anything
   there is written without them. So a session at the root reads a file in a service folder
@@ -1211,7 +1212,7 @@ wastes your afternoon.
 | Gap | What it means for you |
 |---|---|
 | **The Codex route for a team project** | Codex was not run for any team step. A Codex session started in a service reads only that service's `AGENTS.md`: Codex's project root is the nearest `.git`, and a committed setting cannot change that. The two routes, starting Codex in the team folder (parent layout) or a member's own `project_root_markers` setting, come from Codex's documentation and source. Codex never reads `CLAUDE.md`, so it never gets the team block; a Codex member reads `.ai/team-rules.md`. The Codex command to move a release (`--ref <tag>`) is unverified too. See [Working as a team](working-as-a-team.md) |
-| **Publishing and sharing on a real git host** | Publishing and sharing a team project have GitHub commands and generic web steps. Their `git` and kit commands were run with a local repository standing in for the git host. GitHub's own `gh` commands were not run on GitHub, and the roles and steps for GitLab, Azure DevOps and Bitbucket come from each host's documentation and were not run. Each git-host step the kit prints that was not run on that host before the release says "unverified" on its own line |
+| **Publishing and sharing on a real git host** | Publishing and sharing a team project have GitHub commands and generic web steps. Their `git` and kit commands were run with a local repository standing in for the git host. On GitHub, creating a private repository for an organisation, reading it back and pushing to it were run on 2026-12-23. GitHub's commands for sharing were not run on GitHub, and the roles and steps for GitLab, Azure DevOps and Bitbucket come from each host's documentation and were not run. Each git-host step the kit prints that was not run on that host before the release says "unverified" on its own line |
 | **Team projects on Windows** | Team setup, the team block, the clone plan and the monorepo service folders were built and run by hand on macOS only. On Windows only the test suite runs them, in CI's portability report, which reports and never gates |
 
 If you hit one of these, an issue naming your language or framework is the most

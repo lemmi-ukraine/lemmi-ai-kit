@@ -271,8 +271,8 @@ only for a multi-service spec. When it is committed depends on the layout:
   labels). Under `keep untracked`, for example, the spec is written in the same folder, even one
   git ignores, and never committed (the "Tracked by git" bullet above).
 
-When you write the spec's first document, say which of these rules applies, so the person knows
-when the spec will be committed.
+In the reply that presents the spec's first document, say which of these rules applies, so the person
+knows when the spec will be committed.
 
 ## The three sections of `design.md`
 
@@ -469,6 +469,10 @@ requests are open. `## Streams`, one row per stream:
   for every pull request any of its rows names, and its own rows count as waited for. So a pull
   request that carries the `add` and a `move` of one contract, or a `move` and the `remove`, is
   in order, where the same two steps on two pull requests must be joined by Waits for.
+- **A monorepo is one repository:** name its pull requests by it (`shop#12`), not by a service folder;
+  the Repository cell still holds the service's name from the team map (`apps/web`). When the rows that
+  add and move a contract are in one pull request, neither names that pull request in Waits for (`none`
+  when it waits for no other): a row that waits for its own pull request is a cycle.
 - **A cycle has no safe order.** When changed contracts form a producer-to-consumer cycle that
   holds an incompatible change, the run on the design reports it as a Blocker naming its
   contracts (`contract-cycle`). Stop at the design gate and write no `tasks.md` until the design

@@ -154,7 +154,9 @@ service repositories each member also needs, and the one sentence a member
 gives their agent to join.
 ```
 
-Each member then asks their agent: **"Join the team project at `<address>`."** The
+Each member then gives their agent the sentence the lead sends, with their own folder in it:
+**"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`, in the folder `<folder>`."**
+For a specs repository the sentence also names that repository's folder. The
 [Working as a team](docs/working-as-a-team.md) guide covers the three layouts (a parent folder, a
 specs repository, one monorepo) from set-up to everyday work.
 
