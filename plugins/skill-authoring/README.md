@@ -4,6 +4,7 @@ Research, create and review reusable agent skills. Requires core.
 
 Install `lemmi-ai-kit-skill-authoring@lemmi` with the host plugin manager. Skills are
 canonical under this pack's `skills/`; do not copy them into a consuming project.
+The skills' script lines start with `uv tool run`, which needs uv 0.5.26 or newer (`uv --version`).
 
 ## Core prerequisite and shared checks
 

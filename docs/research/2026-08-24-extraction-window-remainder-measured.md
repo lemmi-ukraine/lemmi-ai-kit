@@ -79,8 +79,8 @@ sitting in an upstream commit the refresh classified as a deliberate deletion.
 
 **Genuinely hard — `test-conventions` (16).** Generic technique in domain-specific clothing: testing
 a 402 quota-exhausted path by overriding a DI factory with a mock that raises, *"with no internal
-patching"*. The technique is portable and good; the illustration names `FeatureUsageGatingService`,
-`InterviewSession` and `ERROR_CODE_USAGE_EXHAUSTED`, which are source-project internals. Recovering
+patching"*. The technique is portable and good; the illustration names the source's gating service,
+a session service and a usage-exhausted error code, which are source-project internals. Recovering
 the lesson without the coupling is a rewrite, not a merge — which is precisely why the debt record
 insists on a per-skill read rather than a bulk re-merge.
 

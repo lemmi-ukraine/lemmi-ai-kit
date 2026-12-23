@@ -294,16 +294,18 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
   read, and their text still gets the credential-shape checks and the warnings by line.
 - **The checker holds the coverage clause's form, not its truth.** Whether a `covers:` clause names the right surface
   is the claim check's and plan-critic's to catch, and the blind rescan showed wrong `have` rows still getting through.
-  A clause the plan's writer adds after the claim check is held to its form and its path only, and no reader checks
-  it.
+  A clause the plan's writer adds after the claim check, or a row a phase 7 fix adds, is settled by the coordinator
+  by the claim checker's rules, a phase 7 row by the coordinator that wrote it, with no planted claim to show that
+  reading can fail.
 - **Unusual Markdown can hide a table row from the scripts.** The catalogue checker and the scorer read tables by
   their own rules: an HTML tag line right under a table, HTML inside a quote, or a fence opened on a list item's
   marker line can make them skip a row a renderer shows, or refuse a valid file. Keep catalogues and reference lists
   to plain pipe tables. Their rendering rules were matched against markdown-it-py, not GitHub's renderer.
 - **Work in flight needs git refs.** A plain-folder target is read for open work in its `.specs/` and `tasks/` only,
   and an installed kit has none to read, so open work kept anywhere else is not seen before a row is judged.
-- **Release attribution.** A maintenance release cut from an older line and tagged after a later release in the
-  window credits the newest release with the earlier releases' files.
+- **Release attribution needs a cited commit.** A release window credits a row to the oldest of its releases that
+  holds a commit, new since the old pin, that the row cites; a row that cites none is listed as not credited, never
+  given a release. A release cut from a branch never merged into the default branch is outside the window, not seen.
 - **The budget covers sub-agents only,** as "Three uses" says, and the claim check's share is not yet calibrated for
   the coverage claims of a standard run (about 40 to 50 claims).
 - **The hidden-character scan knows its interpreter's Unicode.** It reports every format character of the Unicode
@@ -320,8 +322,8 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
 Claude declares core 1.4.0 or newer as a native plugin dependency. On Codex, install and enable
 `lemmi-ai-kit-core@lemmi` before this pack; Codex does not install dependencies. No custom dependency resolver runs.
 The run uses core's `plan-critic` at its review gate. Check the host inventory before a run; if core is missing,
-report the prerequisite rather than skipping its required steps. The scripts need `git`, and `uv` or Python 3.11 or
-newer; they use the Python standard library only.
+report the prerequisite rather than skipping its required steps. The scripts need `git`, and uv 0.5.26 or newer
+(or, with no uv at all, Python 3.11 or newer); they use the Python standard library only.
 
 Research, Orchestration and Skill Authoring stay optional, and each place that would use one says what happens
 without it. With Orchestration, the next-session prompt runs `initiative-planner`; without it, the prompt says to

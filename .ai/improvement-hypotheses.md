@@ -17,6 +17,32 @@
 
 ---
 
+## 2026-12-23
+
+### [SKILL-MODIFIED] rescan-compare's release window credits a row by the commit it cites, and records its window check and ties in one line
+- **Category:** Quality
+- **Hypothesis:** By crediting a release window's rows by the commits they cite, never by the files a release changed, we expect no row of a Releases table to stand under a release when an older release already held the commit it cites, and at least half of a run's rows to get a release, because `git tag --contains` answers exactly which releases hold a commit, and the catalogue's Source evidence cell already takes a `commit:<hex>` citation.
+- **Signal:** The first 2 release-window runs of this repository (`prior-art-review --releases`) made with a Prior Art build that carries this change, or those up to 2027-02-23, whichever comes first; a run made to test this change is left out. In a clone of the run's source, take every commit that a credited row of the run's `delta.md` cites and ask `git merge-base --is-ancestor <commit> <release commit>` of the old pin and of each window release, which is not the command the run itself used. Confirm if in both runs no credit is wrong (the old pin or an older window release holds the commit) and at most half of the rows are on the `Not credited:` line. Refute if either run has a wrong credit or more than half of its rows on that line. Fewer than 2 runs by the date is inconclusive.
+- **Risk:** The readers are told to cite the new pin's files, not commits, so the `Not credited:` line may hold most rows; more than half is also the trigger the plan set for a line in the readers' brief. One half is a starting value, uncalibrated. Release-window runs are rare (one is known so far), so the window may pass with fewer than two.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-23 — rescan-compare's release window credits a row by the commit it cites, and records its window check and ties in one line
+
+### [SKILL-MODIFIED] prior-art-review settles every coverage clause and catalogue row added after its claim check
+- **Category:** Quality
+- **Hypothesis:** By having the coordinator settle, at phase 6's exit and again after phase 7's fixes, each `covers:` clause and catalogue row that the printed late-work line lists, we expect far fewer of the clauses a plan ships with to be wrong than the 30 of 41 a later claim check found in two earlier runs, because those clauses now pass the claim checker's rules, where before no reader checked them.
+- **Signal:** In the next 2 `prior-art-review` runs whose coordinator loads a Prior Art build that carries this change and whose late-work line lists at least one clause, or by 2027-02-22, whichever comes first, take up to 10 of the clauses each run's `claims.md` section "Added after the claim check, settled by the coordinator" marks confirmed, and have a fresh claim checker, given a planted false claim it must refute, re-check them by `briefs.md` section 3. Confirm if at most 2 of the re-checked clauses in each run come back partly confirmed or refuted; refute if more than 2 do in either run. A re-check whose planted claim is not refuted is void; fewer than 2 such runs by the date is inconclusive.
+- **Risk:** The coordinator settles each item in its own context (27 clauses and one row on the larger measured run), and a coordinator short of budget may write `late-work check: not measured` instead: report how many runs did. The line sees only clauses that differ from the area files, so a clause the coordinator itself rewrote in an area file is outside both the step and this signal.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-23 — prior-art-review settles every coverage clause and catalogue row added after its claim check
+
+### [SKILL-MODIFIED] Prior Art weighs a job a source does for its users against what your users do instead
+- **Category:** Coverage
+- **Hypothesis:** By making each role-table row after the six surface classes name what the target's users do instead and which target file documents it, and by arguing each row of such a role against that way, we expect a blind rescan to match the scored findings about a job the source does for its users that the second scored rescan of an earlier analysis lost, because no rule asked what the target's users do instead, which is how both were lost.
+- **Signal:** In the first scored blind rescan of that earlier analysis (`rescan-compare` in score mode) whose run loads a Prior Art build that carries this change, or by 2027-02-22, whichever comes first, read the scorer's verdicts for the two reference items about a job the source does for its users that the second scored rescan left unmatched. Confirm if both are matched; refute if either is unmatched; inconclusive if no such rescan runs by the date.
+- **Risk:** The rule adds at most one `adapt` doc row per such role, which lowers precision if the judge counts it unmatched: report those rows beside the figure. The rule relies on the pilot writing the `users:` cell, which phase 3's exit check does not look at, and the writer's bound of one doc row per role across areas is not yet in the writer's brief; read both in the same rescan.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-23 — Prior Art weighs a job a source does for its users against what your users do instead
+
 ## 2026-12-19
 
 ### [SKILL-ADDED] Prior Art, a new optional pack that analyses an outside repository, agent harness or article against the kit or project and plans what to take
