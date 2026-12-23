@@ -1103,7 +1103,7 @@ def test_a_repository_in_a_git_ignored_folder_is_named_as_not_read(
     empty = _run(root)
     assert empty.result.returncode == 2, empty.lines
     assert _told(empty) == ["NOT CHECKED svc-a/, svc-b/, svc-in/deep/"], empty.lines
-    given = _run(root, "--roots", "svc-in/deep/src")
+    given = _run(root, "--roots", "svc-in/deep/src/app.py")
     assert given.result.returncode == 2, given.result.stderr
     held = _run(root, "--plan", str(_plan_file(tmp_path, "svc-a/")))
     assert "(0 tracked, 0 untracked, 0 git-ignored)" in _section(held, 1)[0], held.lines

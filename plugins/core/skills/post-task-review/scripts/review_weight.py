@@ -56,7 +56,8 @@ to hide, a path outside the three folders that is newer than the start (for a de
 folder still there) or that is a repository itself, such as a changed submodule; one that git cannot read
 could not be measured. Not seen there: a repository deeper in an ignored folder, in an ignored folder of
 a submodule or behind a link git tracks, files that a `core.worktree` setting keeps elsewhere, a change
-staged with no file written (`git rm --cached`), a repository that was removed, a change undone before
+staged with no file written (`git rm --cached`), work stashed inside a submodule, a repository that was
+removed, a change undone before
 the check, a commit that no HEAD reflog there dates since the start, and an edit made while the file
 system's clock was behind this machine's. A task that will change such a repository records it with
 `--repo`. Work done in a separate clone elsewhere, an export or on another machine, a commit made only on
@@ -64,7 +65,9 @@ a detached HEAD in a worktree that was then removed, and a commit that no branch
 worktree HEAD holds when no HEAD reflog lists it since the start (reflogs expire, `git reflog expire`
 empties them, a removed worktree takes its own away, and a commit dated before the start is dated so in
 its reflog), is not seen: run the full review then. Commits that a fetch brings in are not the task's
-work and do not count.
+work and do not count. In a commit hook `check` reads each repository's own index, so a change that the
+hook itself put only in the temporary index of `git commit -a` or `git commit -- <path>` is seen after
+the commit.
 
 EXIT CODES
     0  light: nothing outside the allowed paths changed. Only this status means light.

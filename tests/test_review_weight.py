@@ -1062,7 +1062,15 @@ def test_every_worktree_of_an_unrecorded_repository_is_judged(tmp_path: Path) ->
     """One elsewhere, one beside a bare repository, one behind a link, one in a linked worktree's
     ignored folder, and two whose git folder is kept elsewhere, one as `.git`. Not named: a worktree
     whose folder is gone, one of a recorded repository, and a scratch clone in an allowed folder."""
-    clones = ("svc-a", "svc-kept", "svc-dot", "svc-in", "svc-link", ".ai/tmp/scratch")
+    clones = (
+        "svc-a",
+        "svc-kept",
+        "svc-dot",
+        "svc-in",
+        "svc-out",
+        "svc-link",
+        ".ai/tmp/scratch",
+    )
     root = _workspace(tmp_path, *clones)
     for name in ("far", "gone"):
         place = str(tmp_path / name)
@@ -1081,16 +1089,19 @@ def test_every_worktree_of_an_unrecorded_repository_is_judged(tmp_path: Path) ->
     _git(root, "worktree", "add", "-q", "svc-own", "-b", "own")
     _git(root, "worktree", "add", "-q", str(tmp_path / "wt"), "-b", "wt")
     shutil.move(root / "svc-in", tmp_path / "wt" / "svc-in")
+    shutil.move(root / "svc-out", tmp_path / "out")
+    tree = ("worktree", "add", "-q", str(root / "svc-tree"), "-b", "tree")
+    _git_dated_long_ago(tmp_path / "out", *tree)
     _started(root)
     _write(root, ".ai/tmp/scratch/src/a.py", "a = 2\n")
     assert _check(root).returncode == 0
     changed = ("svc-kept", "svc-dot", "svc-link", "svc-bare/main")
-    outside = (tmp_path / "far", tmp_path / "wt" / "svc-in")
+    outside = (tmp_path / "far", tmp_path / "out", tmp_path / "wt" / "svc-in")
     for folder in (*outside, *(root / name for name in changed)):
         _write(folder, "src/a.py", "a = 2\n")
     done = _check(root)
     assert done.returncode == 1, done.stdout
-    want = ["far", "main", "svc-dot", "svc-in", "svc-kept", "svc-link"]
+    want = ["far", "main", "out", "svc-dot", "svc-in", "svc-kept", "svc-link"]
     assert sorted(_named(done)) == want, done.stdout
 
 

@@ -53,9 +53,10 @@ parentheses, so a parameter changed on a continuation line still labels its defi
 
 A repository inside this one (a submodule, a clone, a service of a workspace) has its own git, so no
 section reads its files. A changed path that is one, and a --plan, --roots or --tests path inside one
-(a pattern is not looked up), is a NOT CHECKED line that names it. Without --plan, each one in a
-git-ignored folder, or directly inside such a folder, is named too, changed or not: NOT CHECKED when
-nothing differs here, a NOTE when something does. Run this script in each one the task changed.
+(a pattern, or a path with `..` in it, is not looked up), is a NOT CHECKED line that names it. Without
+--plan, each one in a git-ignored folder, or directly inside such a folder, is named too, changed or
+not: NOT CHECKED when nothing differs here, a NOTE when something does. Run this script in each one the
+task changed.
 
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
@@ -1347,7 +1348,9 @@ def main(argv: list[str] | None = None) -> int:
             f"dependents: {len(rest)} symbol(s) not searched (over --max-symbols {args.max_symbols}): {', '.join(rest[:8])}"
         )
     listing = ("ls-files", "-zoi", "--exclude-standard")
-    hidden = _split_nul(_git(root, *listing, "--", *args.roots))
+    # `.git`, which git never lists: a root deep in another repository alone makes git fail.
+    roots = [*args.roots, ".git"] if homes else args.roots
+    hidden = _split_nul(_git(root, *listing, "--", *roots))
     top = set(_split_nul(_git(root, *listing, "--directory")))
     sizes: Counter[str] = Counter()
     for p in hidden:
