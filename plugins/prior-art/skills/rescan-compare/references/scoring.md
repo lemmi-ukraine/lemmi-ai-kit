@@ -555,7 +555,7 @@ table pass behind a fence a renderer closes elsewhere.
 ## Reading them
 
 - <recall: valid, an upper figure, or void with the hits listed>
-- Same gap, another remedy: <the count from the command below this format, and each such missed item with its finding; or none; or not looked for; or void with recall>. These items stay missed; never add the count to recall.
+- Same gap, another remedy: <the count from the command below this format, and each such missed item with its finding, then "these items stay missed"; or none; or not looked for; or void with recall>. Never add this count to recall.
 - <rejected items matched: proposed again with the same evidence, or with a new reason>
 - <unjudged new-only findings: how many, and why they were not judged>
 - <the bound: rough and likely low, beside the counts it came from>
@@ -569,13 +569,14 @@ grep -c '^Same gap as ' "<new run folder>/rescan/mapping.md"
 ```
 
 Before you take it, read every line that holds `Same gap` against the `missed` list of the
-`recall over yes` line: take out a line whose item is not in it, join two lines of one item, move an
-indented or listed line to the margin, and write `Same gap: none` if no line is left. An item that a
-correction of the table made a miss gets its line now, if a new finding names its gap. A 0 comes
-with exit 1, and means none only when the file holds that line; with neither, write "not looked
+`recall over yes` line: take out a line whose item is not in it, give each item one line of its own,
+starting at the margin with "Same gap as " and no mark before it, and write `Same gap: none` if you
+took out the last one. Where the matcher looked, an item that a later correction of the mapping or
+of a `Confirmed` mark made a miss gets its line now, if a new finding names its gap. A 0 comes with
+exit 1, and means none only when the file holds `Same gap: none`; with neither, write "not looked
 for": a miss then says nothing about its gap. For an item with a line, compare the two changes. For
-any other missed item, once the matcher looked, no new finding names the gap: look in the new run's
-`catalogue.md` for the row that judged it away, or for no row at all.
+any other item of that list, once the matcher looked, no new finding names the gap: look in the new
+run's `catalogue.md` for the row that judged it away, or for no row at all.
 
 ## 9. Three worked examples (synthetic)
 

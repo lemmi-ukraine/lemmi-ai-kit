@@ -115,7 +115,7 @@ blocks.
 
 ### SKILL-MODIFIED: a rescan's score names the missed items whose gap a new finding names with another remedy
 - **What:** in score mode the matcher writes, after its reason lines in `rescan/mapping.md`, one line for each item marked `yes` that no new finding covers but whose gap a new finding names with another change (`Same gap as <Ref>, another remedy in <New>: <why>`), or `Same gap: none`. `score.md` gives their count, printed by one `grep -c` line, beside recall and never added to it. `references/scoring.md` sections 5 and 8 and the matcher's brief say so, and section 8 says what to do with a missed item that has such a line and with one that has none. The scorer, its figures and its exit codes do not change.
-- **Why:** a score listed as missed both an item whose gap no new finding names and one whose gap a finding answers with another change, and only a second reading by hand told them apart: in two blind rescans of one source, that reading found two such items each time.
+- **Why:** a score listed as missed both an item whose gap no new finding names and one whose gap a finding answers with another change, and only a second reading by hand told them apart: in two blind rescans of one source, that reading found such items each time.
 - **Files:** `plugins/prior-art/skills/rescan-compare/references/scoring.md`, `plugins/prior-art/skills/prior-art-review/references/briefs.md`
 - **Affected workflows:** `rescan-compare` in score mode, and the scoring that follows `prior-art-review --score`
 - **Adopter action:** none
