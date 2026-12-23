@@ -437,7 +437,7 @@ def test_the_pair_picked_after_the_scope_question_is_checked_again(
 def _credited(
     clone: Path, releases: list[Release], count: int, cited: str
 ) -> str | None:
-    """Step 7: the release that first shipped `cited`, or None when it credits nothing."""
+    """Step 7: the oldest window release that holds `cited`, or None when it credits nothing."""
     resolved = _run(
         'rev-parse --verify --quiet "<cited commit>', clone, cited_commit=cited
     )
@@ -474,14 +474,22 @@ def test_a_maintenance_commit_is_credited_to_its_own_release_never_the_newest(
     assert _credited(clone, releases, 2, fix) == "1.3.1"
     assert _credited(clone, releases, 2, mainline) == "1.5.0"
     assert _credited(clone, releases, 2, old_pin) is None
+    # All the old pin's release holds came before the window, not its own commit alone.
+    assert _credited(clone, releases, 2, _commit_of(clone, "1.3.0")) is None
     assert _credited(clone, releases, 2, "0" * 40) is None
     # Control, the reading the section replaced: three dots from the previous release by date
     # credit 1.5.0 with 1.4.0's file, which shipped before the window.
     three_dots = _git(clone, "diff", "--name-only", f"{fix}...{mainline}")
     assert "b.txt" in three_dots.split()
+    # A release is held by any of its tags, whose spelling need not be its name.
+    _git(clone, "tag", "v1.3.1", fix)
+    _git(clone, "tag", "-d", "1.3.1")
+    respelled = _releases(_tagged(clone, "origin/main"))
+    assert respelled[1].name == "1.3.1" and respelled[1].tags == ("v1.3.1",)
+    assert _credited(clone, respelled, 2, fix) == "1.3.1"
 
 
-def test_a_commit_merged_forward_is_credited_once_to_the_release_that_first_shipped_it(
+def test_a_commit_merged_forward_is_credited_once_to_the_oldest_release_that_holds_it(
     tmp_path: Path,
 ) -> None:
     # 1.3.1, cut from 1.3.0 and tagged at 150, is merged into main at 250, after 1.4.0 at 200.
