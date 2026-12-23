@@ -189,7 +189,9 @@ same patterns file; a transcript that cannot be found is written in `score.md` a
 search each transcript twice more. First for the target's checkouts, its worktrees among them
 (`git -C <target> worktree list` names those): each one's full path, and its last two path parts
 (`work/kit`), which a path written as `~/work/kit` or `$HOME/work/kit` still holds (for a checkout
-directly in the home folder, `~/kit` and `$HOME/kit` instead). A blind run is handed the export
+directly in the home folder, `~/kit` and `$HOME/kit` instead). On Windows leave the drive letter out
+of the full path and write each of these patterns three ways, with `/`, with `\` and with `\\`, the
+last as a JSON log writes a backslash. A blind run is handed the export
 only, so every line that names a checkout is one to read.
 Then for the remote: write a second patterns file with its URL, with and without `.git`, and its
 `<owner>/<repo>` name; a target with no remote skips this search, and `score.md` says so. Fire each
@@ -315,10 +317,11 @@ that every judged item has one, the planted item among them, and voids precision
 cannot check what a reason says, so before scoring read the reason line for the planted item:
 unless it names the mechanism missing at the cited file, the judge did not test the claim, and
 `score.md` reports precision void with that reason, whatever the scorer printed. Before scoring,
-too, run section 3's searches (its patterns file with the run folder's and the key folder's paths
-added, the checkouts, the remote) on the judge's
-transcript, where the host keeps one: contamination there voids precision and the bound, not
-recall, and the Judge row says how many hits there were, or why none was searched.
+too, run section 3's searches on the judge's transcript, where the host keeps one: its patterns file
+with the new run's slug, the run folder's path, and the key folder's path and last part added (a path
+alone misses a read written with `~` or as a relative path), the checkouts, and the remote.
+Contamination there voids precision and the bound, not recall, and the Judge row says for each search
+how many lines it printed and how many of them are contamination, or why it did not run.
 
 **A failed control** (the planted finding judged `valid` or `unsure`) voids that judge's precision.
 The second round is a new shuffle, new labels and a new planted finding, in `sheet-2.md`, `key-2.md`
@@ -508,10 +511,10 @@ table pass behind a fence a renderer closes elsewhere.
 | New run | <run folder>; source pin <pin>; target pin <pin> |
 | Blind coordinator | <a fresh session or a sub-agent, its working folder outside the project; or which rule could not hold> |
 | Questions | <each question the run asked and the answer given, or the defaults taken; or none> |
-| Blindness | contamination search: <n> hits in <n> files of <n> scanned (briefs, scope.md, CHECKPOINT.md and rescan/plan-as-written.md among them, or "no plan-as-written copy kept"); control: <3 of 3 lines hit>; transcript: <searched, n hits, or not searched and why> |
+| Blindness | contamination search: <n> hits in <n> files of <n> scanned (briefs, scope.md, CHECKPOINT.md and rescan/plan-as-written.md among them, or "no plan-as-written copy kept"); control: <3 of 3 lines hit>; transcript: <for the patterns, the checkouts and the remote each, the lines printed and how many of them are contamination; or which did not run, and why> |
 | Limits | installed kit: <packs and versions from score-scope.md>; <hits in the installed plugin folders or the target export, so recall is an upper figure; or none>; old target pin: <recorded by the old analysis, or chosen at <the start used and the record it comes from> (section 1)> |
 | Matcher | <model, or the owner> |
-| Judge | <model, or the owner>; planted finding proven false by `<command>`; its reason line names the missing mechanism: <yes or no>; transcript: <searched, n hits, or not searched and why> |
+| Judge | <model, or the owner>; planted finding proven false by `<command>`; its reason line names the missing mechanism: <yes or no>; transcript: <for the patterns, the checkouts and the remote each, the lines printed and how many of them are contamination; or which did not run, and why> |
 | Scorer exit | <0, 1 or 2> |
 | Metric check | `/lemmi-ai-kit-core:metric-validity-check`: <not run, so these figures decide nothing yet; or its verdict> |
 
