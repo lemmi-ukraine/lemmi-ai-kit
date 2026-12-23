@@ -44,7 +44,7 @@ blocks.
 - **Why:** argparse keeps the last value of a repeated option and drops the first without a word, so `lint --project A --project B` checked B and reported on it as if that were the project asked for; the release-readiness and test-case-review checkers already refused a repeated option for this reason, and the program did not. A `scaffold` run from inside `.ai/` would have written `AGENTS.md`, `CLAUDE.md` and a second `.ai/` inside the first. A search of the kit's tracked files found no command in its docs, skills or tests that repeats such an option or scaffolds into `.ai/`.
 - **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cli.py`, `docs/authoring-a-pack.md`, `docs/sharing-usage-with-a-team.md`, Core's two `plugin.json` stamps
 - **Affected workflows:** every command of the support program, and `kit-setup`, which runs `scaffold`
-- **Adopter action:** none, unless a script of yours gives an option twice or scaffolds into a `.ai` folder: give each option once, and scaffold the project root
+- **Adopter action:** none, unless a script of yours gives an option that takes one value twice, or scaffolds into a `.ai` folder: keep the last of the two values, the one that was used, and scaffold the project root
 
 ## 2026-12-22
 

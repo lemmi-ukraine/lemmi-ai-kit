@@ -1011,8 +1011,12 @@ def test_an_option_given_twice_is_refused_before_the_command_runs(
 
 @pytest.mark.parametrize(
     "argv",
-    [["lint", "--proj", "A", "--project", "B"], ["lint", "--project=A", "--project=B"]],
-    ids=["abbreviated", "joined-value"],
+    [
+        ["lint", "--proj", "A", "--project", "B"],
+        ["lint", "--project=A", "--project=B"],
+        ["lint", "--project=", "--project=B"],
+    ],
+    ids=["abbreviated", "joined-value", "empty-first-value"],
 )
 def test_a_second_use_in_another_spelling_is_refused_too(
     argv: list[str],
@@ -1064,8 +1068,16 @@ def test_the_options_read_reach_a_nested_command_and_one_with_a_default() -> Non
         (".AI", []),
         (".ai", ["--print-skills-index"]),
         (".ai", ["--dry-run"]),
+        (".ai", ["--force"]),
     ],
-    ids=["the-folder", "inside-it", "other-letter-case", "print-mode", "dry-run-mode"],
+    ids=[
+        "the-folder",
+        "inside-it",
+        "other-letter-case",
+        "print-mode",
+        "dry-run-mode",
+        "force-mode",
+    ],
 )
 def test_scaffold_refuses_a_target_in_a_kit_folder_and_writes_nothing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str, flags: list[str]
@@ -1081,6 +1093,58 @@ def test_scaffold_refuses_a_target_in_a_kit_folder_and_writes_nothing(
     assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
 
 
+def _folder_link(target: Path, link: Path) -> None:
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except OSError as exc:
+        pytest.skip(f"this system refuses to create a symlink: {exc}")
+
+
+def test_scaffold_refuses_dot_run_from_inside_a_kit_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """cli-repeated-option-refusal#AC-03: `.` names no `.ai` as written, and is refused when
+    the working directory (process state, not code) is inside one."""
+    folder = tmp_path / ".ai"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    assert main(["scaffold", "."]) == 2
+    assert capsys.readouterr().out.startswith("error: ")
+    assert list(folder.iterdir()) == []
+
+
+def test_scaffold_refuses_a_link_that_leads_into_a_kit_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """cli-repeated-option-refusal#AC-03: the typed path holds no `.ai`; where it leads does."""
+    folder = tmp_path / ".ai" / "x"
+    folder.mkdir(parents=True)
+    link = tmp_path / "link"
+    _folder_link(folder, link)
+    assert main(["scaffold", str(link)]) == 2
+    assert capsys.readouterr().out.startswith("error: ")
+    assert list(folder.iterdir()) == []
+
+
+def test_scaffold_refuses_a_kit_folder_that_is_a_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """cli-repeated-option-refusal#AC-03: a `.ai` that links to a folder of another name, as
+    worktrees that share one do, is refused by the path as typed, which the error names."""
+    shared = tmp_path / "shared-kit"
+    project = tmp_path / "project"
+    shared.mkdir()
+    project.mkdir()
+    link = project / ".ai"
+    _folder_link(shared, link)
+    assert main(["scaffold", str(link)]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("error: ") and str(link) in out, out
+    assert list(shared.iterdir()) == []
+
+
 def test_scaffold_takes_a_folder_whose_name_only_contains_ai(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1091,3 +1155,5 @@ def test_scaffold_takes_a_folder_whose_name_only_contains_ai(
         folder.mkdir()
         assert main(["scaffold", str(folder)]) == 0, capsys.readouterr().out
         assert (folder / "AGENTS.md").is_file()
+    # A flag given twice is taken: only an option that takes a value is refused.
+    assert main(["scaffold", str(folder), "--dry-run", "--dry-run"]) == 0

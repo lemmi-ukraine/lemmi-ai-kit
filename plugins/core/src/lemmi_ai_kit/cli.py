@@ -2258,11 +2258,14 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     if not target.is_dir():
         print(f"error: target is not a directory: {target}")
         return 2
-    # Any part of the resolved path, in any letter case: macOS and Windows file systems ignore
-    # case by default, so `.AI` is the same folder there.
-    if any(part.casefold() == _KIT_FOLDER for part in target.parts):
+    # The path as typed is read beside the resolved one: a `.ai` that is a link to a folder of
+    # another name shows only in the first, a link that leads into a `.ai` only in the second.
+    # Any part, in any letter case: macOS and Windows file systems ignore case by default, so
+    # `.AI` is the same folder there.
+    typed = Path(os.path.abspath(args.target))
+    if any(part.casefold() == _KIT_FOLDER for part in (*typed.parts, *target.parts)):
         print(
-            f"error: target is a {_KIT_FOLDER} folder or inside one: {target}; give the "
+            f"error: target is a {_KIT_FOLDER} folder or inside one: {typed}; give the "
             f"project root, the folder that holds {_KIT_FOLDER}/"
         )
         return 2
