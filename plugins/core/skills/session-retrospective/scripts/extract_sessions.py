@@ -2724,32 +2724,85 @@ def _counted_rule_actions(main, sub, rules):
 
 # --- session-dir derivation -------------------------------------------------------------------
 # Claude Code stores a project's sessions under ~/.claude/projects/<encoded>, where <encoded> is the
-# project's ABSOLUTE path with every "/", "\" and ":" replaced by "-". That name is machine-specific
-# (drive letter, username, clone location all differ per engineer), so it MUST be derived at runtime,
-# never hardcoded — a hardcoded path is portable to exactly one person.
-# Not measured: whether Claude Code replaces other characters too (a dot, an underscore, a space).
-# If it does, a working directory whose path holds one is not found by this encoding, and the
-# derivation refuses and asks for the session dir, as it does for every directory it cannot match.
+# project's ABSOLUTE path with every "/", "\", ":" and "." replaced by "-". That name is
+# machine-specific (drive letter, username, clone location all differ per engineer), so it MUST be
+# derived at runtime, never hardcoded — a hardcoded path is portable to exactly one person.
+# The dot was measured in 2026-12 on project paths that hold one inside a folder name: each session
+# folder had "-" where its path had the dot, and no folder kept a dot. A name cannot tell a dotted
+# path from one with a "-" or a "/" in the dot's place (/w/a.b, /w/a-b and /w/a/b all give -w-a-b),
+# so a folder found only by the name with each dot replaced is used only when one of its sessions
+# records this directory as the one it started in (_borrowed_folder): a directory Claude Code
+# never ran in, a dotted twin of the home directory among them, never reads another one's sessions.
+# A dot that starts a folder name (a hidden folder) is taken the same way, unmeasured. Not measured
+# at all: an underscore, a space, a non-ASCII letter or other punctuation. If Claude Code replaces
+# one of those too, a working directory whose path holds it is not found, and the derivation
+# refuses and asks for the session dir, as it does for every directory it cannot match.
 def _encode_repo_path(root):
-    """Encode an absolute repo path the way Claude Code names its ~/.claude/projects/<dir>."""
+    """Encode an absolute repo path with every "/", "\\" and ":" replaced by "-": the first name
+    _session_dir_names gives."""
     return re.sub(r"[/\\:]", "-", str(root))
+
+
+def _session_dir_names(root):
+    """The ~/.claude/projects/<dir> names to try for root, in order, each once: _encode_repo_path's,
+    then that name with every "." replaced by "-" too, as Claude Code was measured to name a path
+    that holds a dot. The name with the dot kept stays first, so a folder found before is still
+    found."""
+    first = _encode_repo_path(root)
+    second = first.replace(".", "-")
+    return [first] if second == first else [first, second]
 
 
 def _find_session_dir(repo_root, projects_base):
     """Return the projects/<encoded> dir for repo_root, or None.
 
-    Tries an exact match first, then a case-insensitive scan so a Windows drive-letter casing diff
-    (Path.resolve() yields 'C:\\…' but the on-disk dir is 'c--…') still resolves.
+    For each name of _session_dir_names in turn, tries an exact match first, then a
+    case-insensitive scan so a Windows drive-letter casing diff (Path.resolve() yields 'C:\\…' but
+    the on-disk dir is 'c--…') still resolves. The folder is found by name only: _borrowed_folder
+    says whether one found by the second name is repo_root's own.
     """
-    enc = _encode_repo_path(repo_root)
-    cand = projects_base / enc
-    if cand.is_dir():
-        return cand
-    if projects_base.is_dir():
-        for d in projects_base.iterdir():
-            if d.is_dir() and d.name.casefold() == enc.casefold():
-                return d
+    for enc in _session_dir_names(repo_root):
+        cand = projects_base / enc
+        if cand.is_dir():
+            return cand
+        if projects_base.is_dir():
+            for d in projects_base.iterdir():
+                if d.is_dir() and d.name.casefold() == enc.casefold():
+                    return d
     return None
+
+
+def _first_recorded_cwd(transcript):
+    """The first working directory a transcript's records carry (for a main thread, the root
+    note_cwd keeps), or None when none carries one or the file cannot be read."""
+    for obj in iter_jsonl(transcript):
+        started = _record_cwd(obj)
+        if started is not None:
+            return started
+    return None
+
+
+def _borrowed_folder(folder, cwd):
+    """Why the session folder found for cwd is not shown to be cwd's own, or None when it is.
+
+    A folder found by _encode_repo_path's name is cwd's own, as it always was. One found only by
+    the name with each dot replaced may be another directory's (the comment above), so it is cwd's
+    own only when a main-session transcript in it records cwd as the first working directory it
+    carries. When none of them records one, nothing shows whose the folder is, and it is refused
+    as well: the derivation then does what it did before the second name existed, so no folder
+    found before is lost and no other directory's sessions are read.
+    """
+    if folder.name.casefold() == _encode_repo_path(cwd).casefold():
+        return None
+    recorded = False
+    for transcript in sorted(folder.glob("*.jsonl")):
+        started = _first_recorded_cwd(transcript)
+        if started is not None and _is_same_dir(Path(started), cwd):
+            return None
+        recorded = recorded or started is not None
+    if recorded:
+        return "holds only sessions started in another directory"
+    return "holds no session that records the directory it started in"
 
 
 def _is_same_dir(a, b):
@@ -2775,7 +2828,9 @@ def _derive_session_dir(cwd=None, home=None):
     asks for the session dir as the first argument, and never guessed:
       * the home directory, even when a session folder for it exists;
       * a directory with no folder of its own: below the project root, beside it, a launch
-        directory that is not the project root, or a folder Claude Code never ran in.
+        directory that is not the project root, or a folder Claude Code never ran in;
+      * a directory whose folder is found only by the name with each dot replaced, when no
+        session in it records that directory as the one it started in (_borrowed_folder).
     CLAUDE_PROJECT_DIR is not set in tool calls, so it cannot stand in for the working directory.
     `cwd` and `home` default to the process's own; they exist so that a test patches neither.
     """
@@ -2784,20 +2839,29 @@ def _derive_session_dir(cwd=None, home=None):
     projects_base = home / ".claude" / "projects"
     is_home = _is_same_dir(cwd, home)
     found = None if is_home else _find_session_dir(cwd, projects_base)
-    if found is None:
+    borrowed = None if found is None else _borrowed_folder(found, cwd)
+    if found is None or borrowed is not None:
         avail = (
             sorted(p.name for p in projects_base.iterdir() if p.is_dir())
             if projects_base.is_dir()
             else []
         )
-        why = (
-            "it is the home directory, and a session folder for the home directory is never "
-            "used silently"
-            if is_home
-            else "no session folder is named for it (looked for "
-            f"{projects_base / _encode_repo_path(cwd)}); it must be the project root, the "
-            "directory Claude Code was launched in"
-        )
+        if is_home:
+            why = (
+                "it is the home directory, and a session folder for the home directory is never "
+                "used silently"
+            )
+        elif borrowed is not None:
+            why = (
+                f"the session folder found for it with each dot replaced ({found}) {borrowed}; "
+                "it must be the project root, the directory Claude Code was launched in"
+            )
+        else:
+            looked = " or ".join(str(projects_base / name) for name in _session_dir_names(cwd))
+            why = (
+                f"no session folder is named for it (looked for {looked}); it must be the "
+                "project root, the directory Claude Code was launched in"
+            )
         raise SystemExit(
             "ERROR: could not derive the Claude session dir.\n"
             f"  working dir: {cwd}\n"

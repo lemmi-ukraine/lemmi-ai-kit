@@ -35,6 +35,17 @@ blocks.
 
 ---
 
+## 2026-12-23
+
+### SKILL-MODIFIED: session-retrospective finds the session folder of a project whose path holds a dot
+- **What:** the session extractor (`scripts/extract_sessions.py`) and the memory-routing join (`scripts/memory_routing_join.py`) look for a project's session folder under two names in turn: the project's path with every `/`, `\` and `:` replaced by `-`, as before, then that name with every `.` replaced by `-` as well, as Claude Code was measured to name a path that holds a dot. A folder found only by the second name is used only when one of its sessions records the project's directory as the one it started in; otherwise the extractor refuses as before, with the reason (the `usage sweep` then skips the folder), and the join prints NOT CHECKED with the reason. When neither folder exists, the extractor's refusal names both. The skill's note on the session dir says the dot is replaced and that other characters are unmeasured.
+- **Why:** both scripts kept the dot, so a project whose path holds one (a folder named like `example.project`) was never found: the extractor refused and asked for the session dir, the `usage sweep` read that refusal as a project with no session store and skipped it under that wrong cause, and the memory-routing join printed NOT CHECKED. Measured on one machine: every session folder whose project path holds a dot has `-` in its place, and the name with the dot kept names none of them. The name alone also fits a path with a `-` or a `/` in the dot's place, so without the check on the recorded directory a directory Claude Code never ran in, a dotted twin of the home directory among them, would read another directory's sessions, and the unattended `usage sweep` would record them in its ledger. What Claude Code does with an underscore, a space or a non-ASCII letter was not measured; the scripts keep those as before.
+- **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`, `scripts/memory_routing_join.py`, `scripts/test_memory_routing_join.py` and `SKILL.md`; `docs/upstream-sync.toml`; `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective` (the extractor and the memory-routing join), `task-learnings`, which runs the extractor from the project root, and the support program's `usage sweep`, which runs it per project
+- **Adopter action:** none
+
+---
+
 ## 2026-12-22
 
 ### RELEASE: `1.4.0`

@@ -699,6 +699,88 @@ def test_it_says_not_checked_with_the_cause_and_exits_2_when_it_cannot_see(
         )
 
 
+def test_a_project_whose_path_holds_a_dot_is_found_in_the_folder_the_host_names(
+    short_tmp: Path,
+) -> None:
+    """The host names the folder of a path that holds a dot with each dot replaced by a hyphen
+    too, and the script reads it once one of its transcripts records the project as the
+    directory it started in: until then the folder may be another directory's, and it is NOT
+    CHECKED. The name with the dot kept, which the fixture writes, is still tried first: where
+    both folders exist, that one is read."""
+    world = _World(short_tmp / "dotted.v2")
+    kept = world.folder
+    dashed = kept.with_name(kept.name.replace(".", "-"))
+    kept.rename(dashed)
+    world.folder, world.memory = dashed, dashed / "memory"
+    records = [
+        world.cite(_HOOK_BUILD),
+        *world.note_write(world.note("alpha.md"), "call-alpha", line=True),
+    ]
+    world.transcript("session-one", records)
+
+    unproven = world.run()
+
+    assert unproven.returncode == 2, unproven.stdout + unproven.stderr
+    assert "records the directory" in unproven.stdout, unproven.stdout
+    started = {**records[0], "cwd": str(world.project)}
+    world.transcript("session-one", [started, *records[1:]])
+
+    done = world.run()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    counts = _counts(done.stdout)
+    assert counts["note-write calls in the window, all sessions"] == "1", done.stdout
+
+    world.folder, world.memory = kept, kept / "memory"
+    world.memory.mkdir(parents=True)
+    world.transcript(
+        "session-two",
+        [
+            world.cite(_HOOK_BUILD),
+            *world.note_write(world.note("beta.md"), "call-beta", line=True),
+            *world.note_write(world.note("gamma.md"), "call-gamma", line=True),
+        ],
+    )
+
+    done = world.run()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    counts = _counts(done.stdout)
+    assert counts["note-write calls in the window, all sessions"] == "2", done.stdout
+
+
+def test_a_dotted_twin_is_not_checked_when_its_dashed_name_finds_another_directorys_folder(
+    short_tmp: Path,
+) -> None:
+    """A directory the host never ran in whose path, each dot replaced, names another
+    directory's folder is NOT CHECKED: that folder's transcripts record the other directory as
+    the one they started in. Here the twin has a dot where its neighbour has a hyphen; the home
+    directory's folder is the same case, as this script has no rule of its own for the home
+    directory. The neighbour's folder, named as the host names it, is read from the neighbour."""
+    world = _World(short_tmp / "x.y" / "a-b")
+    named = world.folder.with_name(world.folder.name.replace(".", "-"))
+    world.folder.rename(named)
+    world.folder, world.memory = named, named / "memory"
+    world.transcript(
+        "session-one",
+        [
+            {**world.cite(_HOOK_BUILD), "cwd": str(world.project)},
+            *world.note_write(world.note("alpha.md"), "call-alpha", line=True),
+        ],
+    )
+    # The folder is read from the directory its sessions started in.
+    assert world.run().returncode == 0
+    world.project = short_tmp / "x.y" / "a.b" / "project"
+    world.project.mkdir(parents=True)
+
+    done = world.run()
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert done.stdout.startswith("NOT CHECKED: "), done.stdout
+    assert "another directory" in done.stdout, done.stdout
+    assert "note-write calls" not in done.stdout, done.stdout
+
+
 def test_a_missing_memory_folder_or_an_undecodable_transcript_is_not_checked_and_names_nothing(
     short_tmp: Path,
 ) -> None:
