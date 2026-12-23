@@ -318,9 +318,10 @@ def test_the_snapshot_pin_keeps_its_list_in_the_run_folder_for_a_rescan(
     file changed between them leave two lists that differ in that file's line only. The pin is the
     digest of the list's content, so the folder that holds the list does not move it."""
     system = "/usr/bin:/bin"
-    tmp = tmp_path / "t"
+    environment = {"PATH": system, "LANG": "en_US.UTF-8"}
+    tmp = tmp_path / "a t"
     changed = tmp / "src" / "kit" / "skills" / "two words" / "SKILL.md"
-    for name in ("AGENTS.md", "bindings.md", "skills/caf\u00e9/SKILL.md"):
+    for name in ("README.md", "bindings.md", "skills/caf\u00e9/SKILL.md"):
         _put(tmp / "src" / "kit" / name, f"{name}\n")
     script = _fence("snapshot pin").replace("<tmp>", str(tmp))
     if shutil.which("shasum", path=system) is None:  # as the reference says for Linux
@@ -333,8 +334,8 @@ def test_the_snapshot_pin_keeps_its_list_in_the_run_folder_for_a_rescan(
             run.mkdir(parents=True)
             filled = script.replace("<run>", str(run))
             # Pinned twice into one folder: the second list replaces the first.
-            _run(shell, filled, tmp_path, {"PATH": system})
-            done = _run(shell, filled, tmp_path, {"PATH": system})
+            _run(shell, filled, tmp_path, environment)
+            done = _run(shell, filled, tmp_path, environment)
             assert done.returncode == 0, (shell, done)
             kept = run / "harness-files.sha256"
             assert kept.is_file(), (shell, "no list in the run folder")
