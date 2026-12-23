@@ -67,8 +67,9 @@ change a figure in silence.
   with that reason in `score-scope.md`, and in `score.md` once the run has closed. Decide it by
   content, never by ancestry, which a squash or rebase merge hides: search the pin for the item's
   own symbols or words, `git -C <target> grep -n -i -F -e '<a symbol or phrase of the item>' <pin>`
-  (in single quotes: an item's text can hold a `$` or a backtick), and read each hit against the
-  item (the same underlying change, section 5). Then read every tracked text file that gained lines
+  (in single quotes: an item's text can hold a `$` or a backtick; choose a phrase with no
+  apostrophe), and read each hit against the item (the same underlying change, section 5). Then
+  read every tracked text file that gained lines
   between the main branch's commit at `<start>` and the pin, listed by
   `git -C <target> diff --stat=200 <that commit> <pin>` (changelogs, release notes, lessons stores
   and dated research records above all; nothing is listed when the pin was chosen at `<start>`): a
@@ -185,9 +186,11 @@ a transcript of the blind coordinator's session (a session log, a sub-agent's lo
 same patterns file; a transcript that cannot be found is written in `score.md` as not searched.
 
 **A read of the target's remote or checkout** breaks rule 4 of section 2 and need name no slug, so
-search each transcript twice more. First for the target's checkout: its full path, and its last two
-path parts (`work/kit`), which a path written as `~/work/kit` or `$HOME/work/kit` still holds. A
-blind run is handed the export only, so every line that names the checkout is one to read.
+search each transcript twice more. First for the target's checkouts, its worktrees among them
+(`git -C <target> worktree list` names those): each one's full path, and its last two path parts
+(`work/kit`), which a path written as `~/work/kit` or `$HOME/work/kit` still holds (for a checkout
+directly in the home folder, `~/kit` and `$HOME/kit` instead). A blind run is handed the export
+only, so every line that names a checkout is one to read.
 Then for the remote: write a second patterns file with its URL, with and without `.git`, and its
 `<owner>/<repo>` name; a target with no remote skips this search, and `score.md` says so. Fire each
 search at a control file first, holding four planted lines: a read tool's call on a file of the
@@ -196,7 +199,7 @@ must print; a `gh pr list --repo <owner>/<repo>`, which the second must print; a
 the source's URL, which neither may print.
 
 ```bash
-grep -n -i -F -e '<checkout path>' -e '<its last two parts>' <file>
+grep -n -i -F -e '<checkout path>' -e '<its last two parts>' <file>   # a pair per checkout
 grep -n -i -F -f <remote patterns> <file>
 ```
 
@@ -266,8 +269,9 @@ reviewers" does not cover "add a reviewer bot" (same topic, different change).
   from the finding and cut to about the length of the others, never reworded: what the source does
   (a suggestion block's Source mechanism, without its forces and grades, or a catalogue row's
   Practice and Source evidence cells, in the same file as its row of `new.md`, section 4), then the
-  change the finding proposes (its Title in `new.md`; for a catalogue row, its Action cell), which is
-  not always to adopt the mechanism: it can be to measure first, or to adapt one part. Read each
+  change the finding proposes (its Title in `new.md`; for a catalogue row, its Action cell and the
+  gap its Reason names), which is not always to adopt the mechanism: it can be to measure first, or
+  to adapt one part. Read each
   line against that text before the sheet goes out: a line written from memory can claim a mechanism
   or a change the run never named, and the judge then tests a claim nobody made. No prose, no tier,
   no cost, nothing that tells one run, one writer or the planted item from the rest.
@@ -311,7 +315,8 @@ that every judged item has one, the planted item among them, and voids precision
 cannot check what a reason says, so before scoring read the reason line for the planted item:
 unless it names the mechanism missing at the cited file, the judge did not test the claim, and
 `score.md` reports precision void with that reason, whatever the scorer printed. Before scoring,
-too, run section 3's searches (its patterns file, the checkout, the remote) on the judge's
+too, run section 3's searches (its patterns file with the run folder's and the key folder's paths
+added, the checkouts, the remote) on the judge's
 transcript, where the host keeps one: contamination there voids precision and the bound, not
 recall, and the Judge row says how many hits there were, or why none was searched.
 
