@@ -47,7 +47,17 @@ recorded after the start; or sits in a file marked
 `assume-unchanged` (and so cannot be measured). A worktree of a recorded repository that the record
 does not hold is an offender, and so is, in a recorded workspace folder, an entry that is new
 (other than `.ai`, `.specs` and `tasks`), removed, or a regular file whose modification or change time
-is after the start. Git-ignored files are outside the weight. Work done in a separate clone, an export
+is after the start. Git-ignored files are outside the weight, but a repository in a git-ignored folder
+of a recorded worktree, or directly inside such a folder, is not: git at the worktree reports nothing it
+holds, so `check` looks there itself; a link to a folder counts as that folder. When the record does not
+hold that repository, each of its worktrees is an offender, whoever made the change, if its HEAD reflog
+has an entry since the start, or if git status there lists, or is told to hide, a path outside the three
+folders that is newer than the start (for a deleted one, the nearest folder still there) or that is a
+repository itself, such as a changed submodule; one that git cannot read could not be measured. Not seen
+there: a repository deeper in an ignored folder, a repository that was removed, a change undone before
+the check, a commit that no HEAD reflog there dates since the start, and an edit made while the file
+system's clock was behind this machine's. A task that will change such a repository records it with
+`--repo`. Work done in a separate clone elsewhere, an export
 or on another machine, a commit made only on a detached HEAD in a worktree that was then removed,
 and a commit that no branch, tag, stash entry or worktree HEAD holds when no HEAD reflog lists it since
 the start (reflogs expire, `git reflog expire` empties them, a removed worktree takes its own away, and a
@@ -144,10 +154,19 @@ def find_program(name: str) -> str:
 
 
 def git(folder: Path, *args: str) -> bytes:
-    """Run git in `folder` with prompts off; return stdout bytes, or raise Unmeasured."""
+    """Run git in `folder` with prompts off; return stdout bytes, or raise Unmeasured.
+
+    `check` also reads repositories the task may not own: the options keep git from rewriting an
+    index there and from starting a file-system monitor, which writes into the git folder."""
     try:
         done = subprocess.run(
-            [find_program("git"), *args],
+            [
+                find_program("git"),
+                "--no-optional-locks",
+                "-c",
+                "core.fsmonitor=",
+                *args,
+            ],
             cwd=folder,
             capture_output=True,
             timeout=GIT_SECONDS,
@@ -589,6 +608,52 @@ def workspace_offenders(folder: Path, recorded: list[str], epoch: float) -> list
     return out
 
 
+def worked_on(tree: Path, head: str | None, epoch: float) -> bool:
+    """Whether a worktree shows work since the start: a HEAD reflog entry, or a path git status
+    lists or is told to hide that is newer (a deleted one is dated by the nearest folder still
+    there), both with the second of slack `reflog_commits` has. A path that was dirty before the
+    start does not count, but a repository in the list does: an edit inside leaves its date."""
+    if reflog_commits([Tree(tree, head, False)], epoch):
+        return True
+    for name in [*status_paths(tree), *hidden_paths(tree)]:
+        place = tree / name
+        while not os.path.lexists(place):
+            place = place.parent
+        info = os.lstat(place)
+        newer = max(info.st_mtime, info.st_ctime) > epoch - 1
+        if not allowed(name) and (newer or os.path.lexists(tree / name / ".git")):
+            return True
+    return False
+
+
+def unrecorded_work(record: Start) -> list[str]:
+    """The worktrees that show work since the start, of each repository that sits inside a recorded
+    worktree, that git at that worktree reports nothing about and that the record does not hold."""
+    known = {repo.common for repo in record.repos}
+    judged: dict[str, bool] = {}
+    listing = ("ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+    for top in [path for repo in record.repos for path, _ in repo.trees]:
+        ignored = nul_fields(git(top, *listing, "--directory"))
+        # A link to a folder is listed without a trailing slash.
+        kept = [
+            top / n for n in ignored if not allowed(f"{n}/") and os.path.isdir(top / n)
+        ]
+        inside = [at for folder in kept for at in (folder, *sorted(folder.glob("*")))]
+        for folder in [at for at in inside if os.path.lexists(at / ".git")]:
+            try:
+                # First, because over a broken `.git` the next call climbs to the outer repository.
+                git(folder, "rev-parse", "--resolve-git-dir", str(folder / ".git"))
+                common = real(common_dir(folder))
+                for tree in worktrees(folder) if common not in known else []:
+                    # Of a submodule, git names the git folder itself as the main worktree.
+                    place = str(folder if real(tree.path) == common else tree.path)
+                    if not tree.prunable and place not in judged:
+                        judged[place] = worked_on(Path(place), tree.head, record.epoch)
+            except Unmeasured as exc:
+                raise Unmeasured(f"{folder}: {exc}") from exc
+    return [place for place, worked in judged.items() if worked]
+
+
 def evaluate(record: Start, here: Path) -> list[tuple[str, str]]:
     """Every offender since the start as (line, path); empty means light."""
     if real(common_dir(here)) not in {repo.common for repo in record.repos}:
@@ -634,6 +699,8 @@ def evaluate(record: Start, here: Path) -> list[tuple[str, str]]:
         for name in committed_paths(first, now, tips, record.epoch):
             if not allowed(name):
                 add(f"committed since the start in {first}", name)
+    for place in unrecorded_work(record):
+        add("changed since the start, in a repository the record does not hold", place)
     for folder, entries in record.workspaces:
         for line in workspace_offenders(folder, entries, record.epoch):
             add("workspace", line)

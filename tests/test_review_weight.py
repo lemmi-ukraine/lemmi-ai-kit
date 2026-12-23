@@ -925,3 +925,195 @@ def test_commits_a_fetch_brings_in_are_not_the_tasks_work(tmp_path: Path) -> Non
     )
     done = _check(root)
     assert done.returncode == 0, done.stdout
+
+
+def _workspace(tmp_path: Path, *clones: str) -> Path:
+    """A repository that git-ignores the folders its clones are in, each clone committed long ago."""
+    root = _repo(tmp_path)
+    with (root / ".git" / "info" / "exclude").open("a", encoding="utf-8") as stream:
+        stream.write("/svc-*\n/services/\n")
+    for rel in clones:
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        clone = _repo(root, rel)
+        _git_dated_long_ago(clone, "commit", "-q", "--amend", "--no-edit")
+        _git(clone, "reflog", "expire", "--expire=now", "--all")
+    return root
+
+
+def _named(done: subprocess.CompletedProcess[str]) -> list[str]:
+    """The last part of each path the check names in a repository the record does not hold."""
+    label = "changed since the start, in a repository the record does not hold: "
+    lines = [line for line in _offenders(done) if line.startswith(label)]
+    return [Path(line.removeprefix(label)).name for line in lines]
+
+
+def _set_start(root: Path, epoch: float) -> None:
+    """Move the recorded start, in place of waiting for a file to be older than it."""
+    body = json.loads(_record(root).read_text(encoding="utf-8"))
+    body["started_epoch"] = epoch
+    _record(root).write_text(json.dumps(body), encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    ("rel", "change"),
+    [
+        ("svc-a", "edit"),
+        ("services/svc-a", "commit"),
+        ("svc-a", "delete"),
+        ("svc-a", "hidden"),
+        ("svc-a", "submodule"),
+    ],
+)
+def test_a_change_in_a_repository_the_record_does_not_hold_is_named(
+    tmp_path: Path, rel: str, change: str
+) -> None:
+    """git at the root reports nothing about it, and a forgotten --repo must not read as light."""
+    root = _workspace(tmp_path, rel, "svc-b")
+    clone = root / rel
+    if change == "submodule":
+        add = ("submodule", "add", "-q", str(root / "svc-b"), "src/lib")
+        _git(clone, "-c", "protocol.file.allow=always", *add)
+        _git_dated_long_ago(clone, "commit", "-q", "-m", "lib")
+    _started(root)
+    assert _check(root).returncode == 0, "control: untouched clones are light"
+    if change == "delete":
+        (clone / "src" / "a.py").unlink()
+    elif change == "submodule":
+        _write(clone, "src/lib/src/a.py", "a = 2\n")
+        _set_start(root, time.time() + 10)  # `src/lib`, which git lists, stays older
+    else:
+        if change == "hidden":
+            _git(clone, "update-index", "--skip-worktree", "src/a.py")
+        _write(clone, "src/a.py", "a = 2\n")
+        if not _WINDOWS:
+            os.utime(clone / "src" / "a.py", (0, 0))  # as a tool that keeps times does
+    if change == "commit":
+        _git(clone, "commit", "-qam", "w")
+    assert _git(root, "status", "--porcelain") == "", "control: git here shows nothing"
+    done = _check(root)
+    assert (done.returncode, _named(done)) == (1, ["svc-a"]), done.stdout
+    forced = _start(root, "--force")
+    assert forced.returncode == 2, "a new start must not hide the change"
+
+
+def test_what_changes_no_file_of_an_unrecorded_repository_is_light(
+    tmp_path: Path,
+) -> None:
+    """A fetch, a file edited and restored, and its own `.ai/` are no offence there."""
+    root = _workspace(tmp_path, "svc-a")
+    clone = root / "svc-a"
+    source = tmp_path / "source"
+    _git(tmp_path, "clone", "-q", str(clone), str(source))
+    _git(clone, "remote", "add", "origin", str(source))
+    _started(root)
+    _write(source, "src/a.py", "a = 9\n")
+    _git(source, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qam", "w")
+    _git(clone, "fetch", "-q", "origin")
+    for body in ("a = 2\n", "a = 1\n"):
+        _write(clone, "src/a.py", body)
+    _write(clone, ".ai/keep.md", "changed\n")
+    done = _check(root)
+    assert done.returncode == 0, done.stdout
+
+
+def test_work_dirty_before_the_start_counts_only_when_it_changes_again(
+    tmp_path: Path,
+) -> None:
+    """Another person's uncommitted work must not make every stop full. The start is 10 s after the
+    file, then half a second after it, as on a file system that keeps whole seconds, where a change
+    made just after the start reads as just before it."""
+    root = _workspace(tmp_path, "svc-a")
+    _write(root, "svc-a/src/a.py", "a = 2\n")
+    if not _WINDOWS:
+        (root / "svc-a" / "data").symlink_to(tmp_path)
+    _started(root)
+    written = (root / "svc-a" / "src" / "a.py").stat().st_ctime
+    for moved, code in ((10, 0), (0.5, 1)):
+        _set_start(root, written + moved)
+        assert _check(root).returncode == code, moved
+
+
+def test_an_unrecorded_repository_git_cannot_read_is_never_light(
+    tmp_path: Path,
+) -> None:
+    """With no HEAD in it git climbs to the repository around it, which the record does hold."""
+    root = _workspace(tmp_path, "svc-a")
+    clone = root / "svc-a"
+    _started(root)
+    head = clone / ".git" / "HEAD"
+    kept = head.read_bytes()
+    head.unlink()
+    inner = _git(clone, "rev-parse", "--show-toplevel").strip()
+    assert Path(inner).resolve() == root.resolve(), "control: git climbs out of it"
+    done = _check(root)
+    assert done.returncode == 2, done.stdout
+    assert len(done.stdout.splitlines()) == 1 and "svc-a" in done.stdout, done.stdout
+    head.write_bytes(kept)
+    _write(clone, "src/a.py", "a = 2\n")
+    done = _check(root)
+    assert done.returncode == 1 and len(done.stdout.splitlines()) == 2, done.stdout
+
+
+def test_every_worktree_of_an_unrecorded_repository_is_judged(tmp_path: Path) -> None:
+    """One elsewhere, one beside a bare repository, one behind a link, and one whose git folder is
+    kept elsewhere. Not named: a worktree whose folder is gone, one of a recorded repository, and a
+    scratch clone in an allowed folder."""
+    root = _workspace(tmp_path, "svc-a", "svc-kept", "svc-link", ".ai/tmp/scratch")
+    for name in ("far", "gone"):
+        place = str(tmp_path / name)
+        _git_dated_long_ago(root / "svc-a", "worktree", "add", "-q", place, "-b", name)
+    shutil.rmtree(tmp_path / "gone")
+    shutil.move(root / "svc-kept" / ".git", tmp_path / "kept")
+    _write(root, "svc-kept/.git", f"gitdir: {(tmp_path / 'kept').as_posix()}\n")
+    if not _WINDOWS:
+        shutil.move(root / "svc-link", tmp_path / "svc-link")
+        (root / "svc-link").symlink_to(tmp_path / "svc-link")
+    _git(root, "clone", "-q", "--bare", "svc-a", "svc-bare/.bare")
+    _write(root, "svc-bare/.git", "gitdir: ./.bare\n")
+    _git_dated_long_ago(root / "svc-bare", "worktree", "add", "-q", "main", "far")
+    _git(root, "worktree", "add", "-q", "svc-own", "-b", "own")
+    _started(root)
+    _write(root, ".ai/tmp/scratch/src/a.py", "a = 2\n")
+    assert _check(root).returncode == 0
+    changed = ("svc-kept", "svc-link", "svc-bare/main")
+    for folder in (tmp_path / "far", *(root / name for name in changed)):
+        _write(folder, "src/a.py", "a = 2\n")
+    done = _check(root)
+    assert done.returncode == 1, done.stdout
+    assert sorted(_named(done)) == ["far", "main", "svc-kept", "svc-link"], done.stdout
+
+
+def test_a_check_writes_nothing_into_an_unrecorded_repository(tmp_path: Path) -> None:
+    """A plain `git status` there rewrites a stale index, and starts a file-system monitor that
+    writes into the git folder when the repository's settings ask for one."""
+    root = _started(_workspace(tmp_path, "svc-a"))
+    clone = root / "svc-a"
+    _git(clone, "config", "core.fsmonitor", "true")
+    os.utime(clone / "src" / "a.py")
+
+    def held() -> dict[str, tuple[int, int]]:
+        return {
+            str(path): (path.lstat().st_mtime_ns, path.lstat().st_ino)
+            for path in (clone / ".git").rglob("*")
+        }
+
+    before = held()
+    assert _check(root).returncode == 0
+    assert held() == before
+    _git(clone, "-c", "core.fsmonitor=", "status")
+    assert held() != before, "control: a plain status rewrites the index"
+
+
+def test_an_ignored_folder_closed_to_the_user_does_not_stop_the_check(
+    tmp_path: Path,
+) -> None:
+    """A database's data folder is one: nothing the task did can be in it."""
+    if _WINDOWS or os.geteuid() == 0:
+        pytest.skip("the folder cannot be closed to this user")
+    root = _started(_workspace(tmp_path))
+    closed = root / "services"
+    closed.mkdir(mode=0)
+    try:
+        assert _check(root).returncode == 0
+    finally:
+        closed.chmod(0o755)

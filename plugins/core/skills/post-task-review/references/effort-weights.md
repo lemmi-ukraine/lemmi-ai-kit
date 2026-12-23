@@ -88,8 +88,13 @@ session picks for itself becomes the default.
    line, and says in the report that Steps 0 to 8 and `task-learnings` run at the task's close.
 4. When no later session will close the task, this stop is its close: run every step, `task-learnings`
    included.
-5. The script sees the repositories and workspace folders recorded at the start. Work built in a separate
-   clone, in an export or on another machine is outside it: run the full review. It also misses a commit
+5. The script sees the repositories and workspace folders recorded at the start. In a recorded worktree it
+   also looks at each repository the record does not hold, in a git-ignored folder or directly inside one: a
+   HEAD reflog entry or an uncommitted file newer than the start there makes the stop full and is named,
+   whoever made it. When the task made that change, run `close_state.py` in that repository too: its line
+   covers only the paths it is given. One deeper in such a folder is seen only when `start` got it as
+   `--repo`. Work built in a separate clone elsewhere, in an export or on another machine is outside it: run
+   the full review. It also misses a commit
    made on the detached HEAD of a worktree that was then removed, and a commit that no branch, tag,
    stash entry or worktree HEAD holds when no HEAD reflog lists it since the start (reflogs expire, and
    a commit dated before the start is dated so in its reflog). Commits a fetch brings in do not count.
