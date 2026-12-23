@@ -166,7 +166,9 @@ be told apart by whether their evidence moved, and they are not re-judged one by
 
 **New mechanisms.** Added files, and changed files that no old row cites, are inventoried with
 `practice-inventory`. A new row's id continues its area's numbering after the highest old id (A.48
-after A.47); a new area takes the next free letter.
+after A.47); a new area takes the next free letter. A new row whose mechanism was already there at
+the old pin, which the old run missed, is still `new`, and its Why cell opens `missed at the old
+pin: <path>:<lines>`, read at the old pin as section 6 says, so the plan does not show it as added.
 
 **Moved lines.** A changed file's cited line may hold something else now. Re-read the mechanism at
 the new pin and cite it there; never carry an old line number into the new catalogue.
@@ -222,7 +224,8 @@ unread after two stops, a report's items whose files did not change; or "nothing
 ```
 
 `Change` values, the same in every form (`added` is the file-change table's value, never a row's):
-`new` (a mechanism the old pin did not have), `changed` (from an old run folder: section 4 selected
+`new` (a mechanism the old pin did not have; from an old run folder, one no old row has, section
+4's "New mechanisms"), `changed` (from an old run folder: section 4 selected
 it, so it was judged again, the old and new verdicts side by side showing whether the verdict moved
 or held; from a report or in a release window: the mechanism existed at the old pin and changed
 since), `removed` (the source no longer has it). From a report and in a release window, where every
@@ -333,7 +336,14 @@ case for each shape below.
 
    Both files are scanned for hidden text, as section 2 says, before anyone reads them. The window
    holds what it claims when the first command exits 0 and the releases that `window-tags.txt`
-   names (a release is named by any of its tags) are exactly the window's N. Otherwise a release was
+   names (a release is named by any of its tags) are exactly the window's N. Passed or failed,
+   `scope.md` records, beside the releases, the check in one line, so a check that found nothing
+   reads apart from one that did not run, for example `window check: old pin an ancestor: yes;
+   window-tags.txt names the window's 2 releases and no other; ties: none`. A failed check writes
+   `no`, or the releases `window-tags.txt` names beside the window's; two releases of one commit
+   time among the window's, the old pin's and the next older one's (a tie there decides the old
+   pin) write `ties: <release> = <release> at <seconds>`, the higher version first. Otherwise a
+   release was
    tagged out of commit order: a maintenance release merged forward into the default branch after a
    newer mainline release is the newest by commit time, and the window would run backwards, listing
    the mainline's newer files as removed; one merged earlier, as the old pin, makes the window hold
@@ -383,15 +393,22 @@ case for each shape below.
    | 2.4.0 | 2026-03-02 | 4e5f6a7 | tag message; CHANGELOG.md | A.02, B.05 |
    ```
 
-   Rows are the catalogue ids that cite a file this command lists for the release, run for each
-   release of the window with its previous pin: the commit of the next older release in step 2's
-   order (by commit time), and for the window's oldest the old pin:
+   Rows are the catalogue ids credited to the release by a commit their Source evidence cites
+   (`commit:<hex>`). Read each cited commit with these two commands; the second writes tag names,
+   which are `tags.txt`'s, scanned in step 2, into a file that is read with a file tool:
 
    ```bash
-   git -C "<clone>" diff --name-only "<previous pin>...<release pin>"  # from the two commits' merge base
+   git -C "<clone>" rev-parse --verify --quiet "<cited commit>^{commit}"  # exit 1: credits nothing
+   git -C "<clone>" tag --contains "<cited commit>" > "<tmp>/contains.txt"   # the tags that hold it
    ```
 
-   The three dots diff from the merge base, so a maintenance release merged forward inside the
-   window is credited to itself and to the release whose range merged it, never to a release in
-   between that only follows it by date (two dots would list its files there as removed). Release
-   is the release's name, Date its commit date. Every count is derived by command, never typed.
+   A commit that a tag of the old pin's release holds came before the window and credits nothing.
+   Any other tag that names no window release (not a version, a pre-release not named, a tag step 2
+   set aside, a release outside the window) is ignored, and a commit no window release holds
+   credits nothing. Any other commit is credited to the oldest window release, in step 2's order,
+   that one of its tags holds: the release that first shipped it. So a maintenance release cut from
+   an older one keeps its own commits, and the newest release is never credited with a commit an
+   older one shipped. A row is credited once to each release that first shipped one of its commits.
+   A row none of whose commits is credited (none cited, none in the window, or none that resolves)
+   goes on one line under the table, `Not credited: <ids>` (or `Not credited: none`). Release is
+   the release's name, Date its commit date. Every count is derived by command, never typed.

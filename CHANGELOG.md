@@ -35,6 +35,15 @@ blocks.
 
 ---
 
+## 2026-12-23
+
+### SKILL-MODIFIED: rescan-compare's release window credits a row to the release that first shipped a commit it cites, and records its window check and ties in one line
+- **What:** in a release window, `delta.md`'s Releases table now credits a row to the oldest window release that holds a commit the row cites (`git tag --contains`), never to a release only because it changed a file the row cites; a commit the old pin's release holds credits nothing, and rows with no credited commit are listed as not credited. `scope.md` records the window check in one line, `ties: none` included, whether it passed or failed. From an old run folder, a new row for a mechanism the old run missed says so in its Why cell.
+- **Why:** a maintenance release cut from an older one and merged after a later release made the newest release credited with an older release's files, and file-level credit put most rows of one evaluation run under one release; a passing check left no trace, so "checked, none" read like "not checked".
+- **Files:** `plugins/prior-art/skills/rescan-compare/references/delta.md`, `plugins/prior-art/skills/rescan-compare/scripts/test_release_window.py`, `plugins/prior-art/README.md`
+- **Affected workflows:** `rescan-compare` (delta mode, release-window form), `prior-art-review --releases`, `extension-plan`'s release names per block
+- **Adopter action:** none
+
 ## 2026-12-22
 
 ### RELEASE: `1.4.0`
