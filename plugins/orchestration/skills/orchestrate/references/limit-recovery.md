@@ -71,8 +71,8 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   command, run one heavy lane at a time, counted the same way. A token budget does not show this: a
   full local gate run failed out of memory and ended the session's previous process, two tests
   failed when git ran out of memory beside a measurement job and passed alone, and two runs held
-  their gates to targeted tests or one full run per chain at about 3 to 4 GB free (observed: three
-  in the kit's own work notes, one in an adopter's, 2026-11 to 2026-12).
+  their gates to targeted tests or one full run per chain at about 3 to 4 GB free (observed, in the
+  kit's own work notes, 2026-11 to 2026-12).
 - **The project writes three things in its `AGENTS.md`: a command that prints free memory (not
   used memory), its memory idle line and its memory stop line, both in the unit the command prints
   and the idle line above the stop line; the kit sets none, because reading memory differs per
