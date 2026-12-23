@@ -35,8 +35,8 @@ lives in `.ai/git-stacked-pr-workflow.md`; session/cascade safety lives in `para
 ## Why this exists (do not soften these numbers)
 
 One layer of a real initiative accumulated **28 commits across 7 commit types in one PR** — 18
-`docs(ai)`, 4 `feat(ai)`, 2 `fix(ai)`, 1 `feat(db)` **migration**, 1 `fix(transcription)`,
-1 `fix(feedback)`, 1 `feat(<product area>)` — measured over
+`docs(<area>)`, 4 `feat(<area>)`, 2 `fix(<area>)`, 1 `feat(db)` **migration**, 1 `fix(<area 2>)`,
+1 `fix(<area 3>)`, 1 `feat(<product area>)` — measured over
 the layer's own range, `<layer base>..<layer tip>`, **as of 2026-08-04, with the tip pinned by its
 commit id** (step 7's own rule: OIDs, not refs). (The same range gave a larger number soon after: the
 branch was live and had reached 32 commits hours later. That
@@ -127,7 +127,7 @@ note that attack's scope is rule files arriving from **outside** (shared repos, 
 PRs); the local argument stands on its own without it.
 
 **Lane J is "no review", not Apache-style commit-then-review.** CTR works where a commit-mail channel
-and binding vetoes exist; this repo has no CODEOWNERS and no announcement channel, so nobody would
+and binding vetoes exist; without a CODEOWNERS rule or an announcement channel, nobody would
 see a merged journal PR in time to veto it. Call it what it is: **review skipped, risk accepted,
 because a board row cannot be meaningfully rejected.** Merging is an outward action — the operator
 does it, not a session (`parallel-session-safety` §10). Lane J is also not free where the project's
@@ -215,8 +215,8 @@ keeps the name `topology.md`, because `initiative-cleanup` recognises it by name
 | Layer | Branch | Deliverable | Risk class | Lane | PR base | Depends on (why) | Review audience | Status |
 |---|---|---|---|---|---|---|---|---|
 | L1 | db/drop-legacy-column | The migration, alone | MIGRATION | R | dev | — | backend + DBA | planned (2026-08-04) |
-| L2 | fix/feedback-aggregate | Aggregation over the new schema | BACKEND | R | db/drop-legacy-column | reads the dropped column | backend | planned (2026-08-04) |
-| B1 | fix/transcription-retry | Retry on 5xx in the STT client | BACKEND | R | dev (sibling) | — no dependency | backend | planned (2026-08-04) |
+| L2 | fix/report-aggregate | Aggregation over the new schema | BACKEND | R | db/drop-legacy-column | reads the dropped column | backend | planned (2026-08-04) |
+| B1 | fix/client-retry | Retry on 5xx in an external API client | BACKEND | R | dev (sibling) | — no dependency | backend | planned (2026-08-04) |
 | C1 | (rides L1) | Migration runbook | DOCS | C | — carried | documents L1's diff | backend + DBA | planned (2026-08-04) |
 | S1 | docs/initiative-journal | Board rows, retro, ledger updates | DOCS | J | dev (sibling) | — | none — no review | planned (2026-08-04) |
 ```
@@ -294,7 +294,7 @@ escapes; drop the backslash when running.
 |---|---|---|
 | Risk **classes** mixed on one layer | `git diff --name-only <base>...<layer>` piped through the four class counters below | more than one count is non-zero, or a non-zero count belongs to a class this layer was not assigned |
 | A migration appeared where it does not belong | `git diff --name-only <base>...<layer> \| grep -Ei 'alembic\|migrations'` | non-empty on a layer whose class is not `MIGRATION` |
-| Production code landed on a docs/tooling layer | `git diff --name-only <base>...<layer> \| grep '^backend/'` | non-empty on a `DOCS` or `TOOLING` layer |
+| Production code landed on a docs/tooling layer | `git diff --name-only <base>...<layer> \| grep '^<code dir>/'` | non-empty on a `DOCS` or `TOOLING` layer |
 | Branch older than ~2 days | `expr $(date +%s) - $(git log --format=%at <base>..<layer> \| tail -1)` | result > 172800 (the layer's **oldest** commit, by AUTHOR date) |
 | Plan and live stack disagree | `gh stack view --json` vs the **L-rows** of this table | order or branch names differ |
 | A layer stopped being reviewable alone | reviewer asks for a re-split | any such request — it is a legitimate reviewer action |
@@ -307,9 +307,9 @@ author chose. The four counters, written for portability — **no `grep -P`**, w
 lookbehind/lookahead dies where `LANG` is unset ("-P supports only unibyte and UTF-8 locales"):
 
 ```bash
-# One project's layout, as in the table above: replace these paths from the project's AGENTS.md.
-echo "MIGRATION $(git diff --name-only <base>...<layer> | grep -cE '^backend/app/storage/migrations/')"
-echo "BACKEND   $(git diff --name-only <base>...<layer> | grep -E '^backend/' | grep -vcE '^backend/app/storage/migrations/')"
+# An example layout: replace these paths from the project's AGENTS.md.
+echo "MIGRATION $(git diff --name-only <base>...<layer> | grep -cE '^src/db/migrations/')"
+echo "BACKEND   $(git diff --name-only <base>...<layer> | grep -E '^src/' | grep -vcE '^src/db/migrations/')"
 echo "DOCS      $(git diff --name-only <base>...<layer> | grep -cE '^(docs|tasks|\.specs|\.ai)/')"
 echo "TOOLING   $(git diff --name-only <base>...<layer> | grep -cE '^(\.claude|\.cursor|scripts|tests)/')"
 # exactly one of these four may be non-zero, and it must be the class the layer was assigned
@@ -388,7 +388,7 @@ later review pass. **A status cell is a claim with a date, not a memory.**
 - **Stage only your own hunks.** With files carrying mixed edits from several sessions, build the
   index line-by-line (`git hash-object -w` + `git update-index --cacheinfo`), leaving the working
   tree byte-identical, verified by checksum before and after.
-- **A gate's verdict is its log, never its exit code.** The Docker runner has returned exit 0 around
+- **A gate's verdict is its log, never its exit code.** A test runner has returned exit 0 around
   `1 failed, 2260 passed`.
 - **Verify by CLASS, not by instance.** When checking that a finding, a fix, or a redaction is
   complete, target the finding's *category* — not the one example you already saw. A privacy
@@ -410,10 +410,10 @@ A changelog comment blocked the migration and two backend fixes.
 | Layer | Branch | Deliverable | Risk | Lane | Base | Depends on (why) | Audience |
 |---|---|---|---|---|---|---|---|
 | L1 | `db/drop-legacy-column` | **The migration, alone** | MIGRATION | R | dev | — | backend + DBA |
-| L2 | `feat/detection-core` | New detection feature | BACKEND | R | L1 | reads the new schema | backend |
-| B1 | `fix/transcription-retry` | STT retry fix | BACKEND | R | dev (sibling) | — none | backend |
-| B2 | `fix/feedback-non-english` | Feedback language fix | BACKEND | R | dev (sibling) | — none | backend |
-| B3 | `chore/ai-infra-rules` | AGENTS.md + skills + hooks | DOCS | **R** | dev (sibling) | — none | AI-infra owner |
+| L2 | `feat/core-feature` | New core feature | BACKEND | R | L1 | reads the new schema | backend |
+| B1 | `fix/client-retry` | Client retry fix | BACKEND | R | dev (sibling) | — none | backend |
+| B2 | `fix/locale-handling` | Language handling fix | BACKEND | R | dev (sibling) | — none | backend |
+| B3 | `chore/agent-rules` | AGENTS.md + skills + hooks | DOCS | **R** | dev (sibling) | — none | AI-infra owner |
 | S1 | `docs/initiative-journal` | Board, retro, ledger, task docs | DOCS | **J** | dev (sibling) | — none | none — no review |
 
 Four reviewer open-and-reads of zero-production-code PRs collapse to zero.
@@ -421,9 +421,9 @@ Four reviewer open-and-reads of zero-production-code PRs collapse to zero.
 **Note what moved.** The migration is at the **bottom**, not the middle — "its own layer, positioned
 so nothing lower can block it" means nothing lower *at all*, prose or code. GitHub's own stacked-PR
 guidance puts "foundational changes such as shared types and database schema" in lower branches for
-the same reason. And the two unrelated backend fixes became **siblings**, because an STT retry and a
-feedback aggregation have no compile-or-run dependency on the migration — stacking them would let a
-change-request on the STT fix block the migration, which is F1 in a different currency.
+the same reason. And the two unrelated backend fixes became **siblings**, because a client retry and a
+language fix have no compile-or-run dependency on the migration — stacking them would let a
+change-request on the retry fix block the migration, which is F1 in a different currency.
 
 `B3` stays Lane R because a hook that denies tool calls is executable, not narrative.
 
@@ -445,7 +445,7 @@ specified three skills; a fourth (`initiative-cleanup`) was added mid-request. T
 **re-planned around four from the start** rather than bolting the fourth onto whatever branch
 happened to be open. That is the F6 path taken correctly, and it is the behaviour Step 7 exists to
 produce. The other triggers were checked and clean: no mixed commit types, `git diff --name-only |
-grep -Ei 'alembic|migrations'` empty, `grep '^backend/'` empty, branch age same-day.
+grep -Ei 'alembic|migrations'` empty, the production-code grep empty, branch age same-day.
 
 ## Anti-patterns
 
