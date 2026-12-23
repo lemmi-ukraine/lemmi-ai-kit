@@ -214,6 +214,11 @@ test's transaction. Boundaries in full: [references/harness-contract.md](referen
 6. **Debug with retained state** through the harness's local-only keep-failed flag, which prints
    the connection details and the clean-up command (*reference adopter:*
    `--harness-keep-failed -x <target>`).
+7. **Passes here, fails in production?** Compare versions before logic. A behaviour that exists
+   only on production's Python, locked libraries or service images passes a suite that runs newer
+   ones: reproduce on production's versions before calling the bug not reproducible, and run the
+   bug's test on those versions too (the harness's image tag, a CI job on that Python), or it
+   passes on the newer ones whatever the fix does.
 
 ## Anti-patterns
 
@@ -246,6 +251,12 @@ whose error path cannot fire. Consult
 [references/vacuous-coverage.md](references/vacuous-coverage.md) whenever a test passes
 suspiciously easily, a fake feeds a comparison, or a change alters who writes to a structure
 some test bounds.
+
+A test of behaviour that already exists cannot be red first: break the guarded code once (delete
+the line, flip the comparison), see the test fail on its assertion, undo the break by hand, never
+with a git command that also drops the file's other edits, see `git diff HEAD` read as it did
+before the break, and report both runs. A known defect this change does not fix:
+[references/vacuous-coverage.md](references/vacuous-coverage.md#proving-a-test-can-fail).
 
 ## Review checklist
 

@@ -35,6 +35,18 @@ blocks.
 
 ---
 
+## 2026-12-23
+
+### SKILL-MODIFIED: test-conventions says how to prove a test can fail when it cannot be red first, and to reproduce a production-only failure on production's versions
+- **What:**
+  - `SKILL.md`, "When a test fails", gains item 7: a test that passes here while production fails is reproduced on production's Python, locked libraries and service images before the bug is called not reproducible, and the bug's test runs on those versions too.
+  - `SKILL.md`, "Tests that pass for the wrong reason", gains a paragraph: a test of behaviour that already exists is proven by breaking the guarded code once, seeing the test fail on its assertion, undoing the break by hand and seeing `git diff HEAD` read as before; it points at the reference's new section for a known defect the change does not fix.
+  - `references/vacuous-coverage.md` gains a paragraph under its filter section (a test that scans a collection trusts its empty answer only after it finds a planted bad member, with python-conventions' route walk as the example) and the section "Proving a test can fail": `xfail(strict=True, raises=..., reason=...)` with the reason citing the defect, one assertion per marked test, `xfail_strict` (the name pytest 8 and 9 both take), and where the Core pack, when installed, keeps planned mutants.
+- **Why:** the skill asked for every test to be seen red first and said nothing for a test of behaviour that already exists, which cannot be, or for a known defect kept as a test, and nothing named a behaviour that exists only on production's older versions. On pytest 9.1.1, a plain `xfail` whose defect was fixed reported XPASS and the run passed, a strict mark with no `raises` counted an unrelated error and a fixture's setup error as the expected failure, and `raises=AssertionError` counted an unrelated failed assertion as the defect.
+- **Files:** `plugins/python/skills/test-conventions/SKILL.md`, `plugins/python/skills/test-conventions/references/vacuous-coverage.md`, `docs/upstream-sync.toml`, the Python pack's two `plugin.json`s
+- **Affected workflows:** Python tests written, debugged or reviewed with the Python pack (`test-conventions`, auto-loaded)
+- **Adopter action:** none
+
 ## 2026-12-22
 
 ### RELEASE: `1.4.0`
