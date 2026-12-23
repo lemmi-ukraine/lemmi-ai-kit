@@ -35,6 +35,21 @@ blocks.
 
 ---
 
+## 2026-12-23
+
+### INFRA-MODIFIED: `audit-skills` names a project skill that shares its name with a kit skill
+- **What:** on a project's skills folder, `audit-skills` adds one NOTE that lists each project skill whose folder
+  name a kit pack's skill also has, each with the name that reaches the kit's own (for example
+  `/lemmi-ai-kit-core:post-task-review`). When the kit's skill catalog cannot be read, the NOTE says this check did
+  not run. The kit's own pack folders are not checked. A NOTE does not fail `--fail-on major`.
+- **Why:** where the kit pack that ships it is installed, Claude Code loads both copies and the bare `/name` reaches
+  the project's copy, so a copy of a kit skill left in `.claude/skills/` keeps answering and never receives the kit's
+  updates, and the audit said nothing: a planted project holding copies of two kit skills got no finding before this
+  change.
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`; `tests/test_checks.py`.
+- **Affected workflows:** `audit-skills`, and `skill-reviewer`, which runs it on a project.
+- **Adopter action:** none; if the NOTE names a copy of a kit skill, delete the copy, or rename a skill of your own, so the bare name reaches one skill
+
 ## 2026-12-22
 
 ### RELEASE: `1.4.0`
