@@ -17,7 +17,7 @@
 
 ---
 
-## 2026-12-22
+## 2026-12-23
 
 ### [SKILL-MODIFIED] prior-art-review settles every coverage clause and catalogue row added after its claim check
 - **Category:** Quality
@@ -25,7 +25,7 @@
 - **Signal:** In the next 2 `prior-art-review` runs whose coordinator loads a Prior Art build that carries this change and whose late-work line lists at least one clause, or by 2027-02-22, whichever comes first, take up to 10 of the clauses each run's `claims.md` section "Added after the claim check, settled by the coordinator" marks confirmed, and have a fresh claim checker, given a planted false claim it must refute, re-check them by `briefs.md` section 3. Confirm if at most 2 of the re-checked clauses in each run come back partly confirmed or refuted; refute if more than 2 do in either run. A re-check whose planted claim is not refuted is void; fewer than 2 such runs by the date is inconclusive.
 - **Risk:** The coordinator settles each item in its own context (27 clauses and one row on the larger measured run), and a coordinator short of budget may write `late-work check: not measured` instead: report how many runs did. The line sees only clauses that differ from the area files, so a clause the coordinator itself rewrote in an area file is outside both the step and this signal.
 - **Status:** PENDING
-- **Changelog ref:** 2026-12-22 — prior-art-review settles every coverage clause and catalogue row added after its claim check
+- **Changelog ref:** 2026-12-23 — prior-art-review settles every coverage clause and catalogue row added after its claim check
 
 ### [SKILL-MODIFIED] Prior Art weighs a job a source does for its users against what your users do instead
 - **Category:** Coverage
@@ -33,7 +33,7 @@
 - **Signal:** In the first scored blind rescan of that earlier analysis (`rescan-compare` in score mode) whose run loads a Prior Art build that carries this change, or by 2027-02-22, whichever comes first, read the scorer's verdicts for the two reference items about a job the source does for its users that the second scored rescan left unmatched. Confirm if both are matched; refute if either is unmatched; inconclusive if no such rescan runs by the date.
 - **Risk:** The rule adds at most one `adapt` doc row per such role, which lowers precision if the judge counts it unmatched: report those rows beside the figure. The rule relies on the pilot writing the `users:` cell, which phase 3's exit check does not look at, and the writer's bound of one doc row per role across areas is not yet in the writer's brief; read both in the same rescan.
 - **Status:** PENDING
-- **Changelog ref:** 2026-12-22 — Prior Art weighs a job a source does for its users against what your users do instead
+- **Changelog ref:** 2026-12-23 — Prior Art weighs a job a source does for its users against what your users do instead
 
 ## 2026-12-19
 
