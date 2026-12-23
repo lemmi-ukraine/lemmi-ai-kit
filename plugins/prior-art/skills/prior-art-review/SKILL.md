@@ -318,7 +318,9 @@ a release window it also writes `delta.md`; in onboarding, the plan's onboarding
 
 Exit check: you run the checker with `--plan` and both roots on `catalogue.md`, in onboarding with
 `--onboard --target-index` as well (run-protocol.md, "The checker lines"), and it exits 0; you settle
-each `met:` lesson's coverage claim (run-protocol.md, "The `met` lessons").
+each row and `covers:` clause added after the claim check, its section in `claims.md` holding the
+line's `phase 6:` `read:` line or the plan saying `late-work check: not measured`, then each `met:`
+lesson's coverage claim (run-protocol.md, "Work added after the claim check" and "The `met` lessons").
 
 ### Phase 7: plan-critic, twice
 
@@ -329,7 +331,9 @@ of the two additions under "Depth and agents". Save each run as
 `reviews/plan-critic-<YYYY-MM-DD>-run<n>.md` and keep its record line for the closing reply. A Blocker
 or Question that needs the owner goes to the top of the owner page.
 
-Exit check: two record lines and two saved files; the checker exits 0 on the revised plan.
+Exit check: two record lines and two saved files; the checker exits 0 on the revised plan; each row or
+clause a fix added is settled, and the section holds a `phase 7:` `read:` line or the plan says
+`late-work check: not measured` (run-protocol.md, "Work added after the claim check").
 
 ### Phase 8: owner decisions
 

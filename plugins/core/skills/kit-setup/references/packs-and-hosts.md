@@ -7,7 +7,7 @@ there is no kit selection file, preset engine, or separate installer.
 |---|---|---|
 | `lemmi-ai-kit-core` | Setup, development planning, verification and project learnings | None |
 | `lemmi-ai-kit-research` | Source planning, ownership and parallel research | None |
-| `lemmi-ai-kit-orchestration` | Delegation, initiatives, stacked-work coordination and reviews | Core 0.2.0 or newer |
+| `lemmi-ai-kit-orchestration` | Delegation, initiatives, stacked-work coordination and reviews | Core 1.4.0 or newer |
 | `lemmi-ai-kit-skill-authoring` | Research, create and review reusable skills | Core 0.2.0 or newer |
 | `lemmi-ai-kit-python` | Python coding and testing conventions | None |
 | `lemmi-ai-kit-prior-art` | Analyse an outside repository, agent harness or article against the project and plan what to take | Core 1.4.0 or newer |

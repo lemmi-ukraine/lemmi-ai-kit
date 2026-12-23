@@ -47,6 +47,9 @@ skill and your working tree.
   which takes a caller-supplied target path.
 - A skill that instructs an agent to weaken a security control (disable a check,
   commit a secret, bypass a review gate).
+- A way past the Prior Art pack's allowlist copy (`acquire_local.py`) or its
+  hidden-character scan (`scan_hidden_text.py`): a file it should skip that
+  reaches an agent, or hidden characters it does not report.
 - A supply-chain problem in the plugin or marketplace manifests: a `source` or
   `path` that resolves somewhere unintended.
 - A dependency in `pyproject.toml` with a known vulnerability that affects this
@@ -88,7 +91,10 @@ Worth knowing, none of it a vulnerability report:
    entry, so a `uv` that the analysed repository holds is not found through
    either. The skill scripts, the hooks and the support CLI start `git` the same
    way, by the path found in those folders and never by a bare name, so a `git`
-   that the analysed repository holds is not started.
+   that the analysed repository holds is not started. The Bruno steps of
+   `spec-driven-dev` download as well: each runs `npx --yes @usebruno/cli@4.4.0`,
+   which fetches that CLI from npm on its first run. The pin covers the CLI only,
+   not the packages npm resolves for it.
 4. **Besides the skills, some packs run code of their own.** Core registers
    command hooks, started through `uv` before tool calls, after a write to a
    memory note, at session start and, in Claude Code only, at each prompt and
@@ -113,9 +119,16 @@ Worth knowing, none of it a vulnerability report:
    kit starts its hooks, its file-search server and its skill scripts with
    `uv tool run`, which ignores a `.venv`, a `.python-version`, a `uv.toml` and
    a `pyproject.toml` in the project or in a folder above it. This needs
-   uv 0.5.26 or newer. Up to release 1.3.0 the hooks, the server and the skill
-   scripts used `uv run`: a project could make them run a program of its own.
-   Update if you have one of those. What can still run a project's program:
+   uv 0.5.26 or newer. With an older uv the hooks before and after tool calls
+   and at session start exit 1, which blocks nothing, so the learnings guard and
+   any guard a project switched on guard nothing (on Windows without Git Bash
+   every edit and shell call is blocked instead), and the skills' scripts do not
+   start. Run `uv --version` and update. Up to release 1.3.0 the hooks, the
+   server and the skill scripts used `uv run`: a project could make them run a
+   program of its own. Release 1.4.0 is the first with this fix: update to it,
+   or for a pinned install follow
+   [Stay on a numbered release](docs/adoption-guide.md#stay-on-a-numbered-release).
+   What can still run a project's program:
    - **Your agent itself.** A folder you trust, or one where your agent asks no
      trust question, can run its own hooks and settings.
    - **A relative entry such as `.` on your PATH.** A `uv` in the project can
@@ -138,3 +151,10 @@ Worth knowing, none of it a vulnerability report:
      team project's file does.
    - **Commands that run the project's code on purpose**: its tests, its build,
      and the app import in the Bruno steps.
+6. **The Prior Art pack reads outside sources as data.** It fetches the named
+   source into a fresh temporary folder and never runs, builds, installs or
+   tests it. It reads a local folder or a team's configuration only through an
+   allowlist copy, `acquire_local.py`, and it scans every source for hidden
+   characters, with `scan_hidden_text.py`, before an agent reads it. Both
+   scripts are in `plugins/prior-art/skills/practice-inventory/scripts/`; the
+   pack's [Safety](plugins/prior-art/README.md#safety) section has the rest.

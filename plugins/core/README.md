@@ -7,6 +7,7 @@ canonical under this pack's `skills/`; do not copy them into a consuming project
 
 Project-specific rules and commands come from the consuming project's `AGENTS.md`.
 Optional workflows in other packs are available only when those plugins are enabled.
+The skills' script lines start with `uv tool run`, which needs uv 0.5.26 or newer (`uv --version`).
 
 ## FFF file search
 

@@ -123,8 +123,8 @@ the three commands above are the minimum.
    that can now reach it and check the existing message still tells the truth for each — a gate that
    absorbs new causes inherits the duty to name them. Moving a completeness check
    pre-dispatch correctly stopped a doomed generation from consuming quota, and simultaneously made
-   it the sole speaker for an upstream transcription collapse, telling a user who had completed a full 350 s
-   session that they lacked answered questions: a silent failure became a confidently WRONG
+   it the sole speaker for an upstream processing failure, telling a user who had completed the
+   whole session that their input was missing: a silent failure became a confidently WRONG
    explanation. Stating a symptom as the cause is a new user-facing defect, not a neutral refactor.
    (h) If the fix landed in ONE implementation of a strategy/protocol seam, enumerate the siblings
    (grep the interface method) and check each before closing — including which implementation is
@@ -134,11 +134,11 @@ the three commands above are the minimum.
    run that implementation" is a traffic claim, not a safety argument** — dismiss a sibling by
    MECHANISM, in terms of its own code path, because a traffic-share dismissal expires the next
    time someone flips an env var. Resolve the default from the config's own default AND every
-   compose/cloudbuild pin, which disagree here: `STT__PIPELINE_MODE` defaults to `mono` in both
-   `config.py` and `docker-compose.yaml` while only the cloudbuilds set stereo. The inverse shape
+   compose or deploy pin, which disagree here: a pipeline-mode setting defaults to `mono` in both
+   `config.py` and `docker-compose.yaml` while only the deploy configs set stereo. The inverse shape
    is the same finding: **a bound/guard present in one implementation and absent in its sibling is
-   a half-applied fix** — `MockStorageService` already had an LRU byte cap commented as "a dev-only
-   memory leak" while the production `CloudStorageService` had none, and `local_storage_enabled`
+   a half-applied fix** — the local storage fake already had an LRU byte cap commented as "a dev-only
+   memory leak" while the production storage backend had none, and the local-storage flag
    defaults to `False`, so the *unfixed* sibling was the one running in production. On finding a
    cap or eviction policy in any protocol implementation, open every sibling; and keep siblings
    behaviourally identical on the contract itself, or a test against the mock proves something
