@@ -104,7 +104,7 @@ _ASSET_ONLY_FORBIDDEN: tuple[tuple[re.Pattern[str], str], ...] = (
         "stacked-PR doc path (scaffolds to .ai/, not docs/)",
     ),
     # Source-project product document, a declared non-goal of the port.
-    (re.compile(r"interview-prompt-changelog"), "source-project product document"),
+    (re.compile(r"[a-z]+-prompt-changelog"), "source-project product document"),
 )
 
 # Files allowed to mention a pattern because they *teach or implement* the rule

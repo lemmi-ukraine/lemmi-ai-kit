@@ -24,7 +24,7 @@ the real unit of judgement was two, not sixteen.
 ## Why every line was recoverable, and how that was decided
 
 The decisive evidence was already in the shipped file: **the kit had genericized this exact file
-before.** Upstream's `InterviewFactory` ships as `OrderFactory`, `interview_factory` as
+before.** Upstream's product-named factory ships as `OrderFactory`, its fixture as
 `order_factory`, "Consumer backend" as "Python backend". The file's DI factories are already named on
 a `get_*` convention (`get_openai_client`, `get_cloud_storage_service`, `get_http_client_factory`),
 and it already establishes both `tests/fixtures/` (an auth-token builder) and `AsyncMock`.
@@ -48,23 +48,23 @@ judgement against the extraction rules, not a rule the tests could have made for
 
 | # | Upstream line (abbreviated) | Verdict |
 |---|---|---|
-| 03 | `### Feature-Gated Endpoints (@check_feature_usage)` | **REWRITE** — decorator name is a source-project internal |
+| 03 | `### Feature-Gated Endpoints (@<usage decorator>)` | **REWRITE** — decorator name is a source-project internal |
 | 05 | "Test the 402 quota-exhausted path by overriding the gating-service DI factory with a mock" | **REWRITE** — reflowed and generalised past the one decorator |
 | 06 | "that raises — this drives the decorator's real error-shaping (status code + `errorCode`" | **RECOVER AS-IS** — carried verbatim, only reflowed |
 | 07 | "payload) with no internal patching:" | **RECOVER AS-IS** |
-| 10 | `exhausted = AsyncMock(spec=FeatureUsageGatingService)` | **REWRITE** — service class |
-| 11 | `exhausted.check_availability_or_raise.side_effect = FeatureNotAvailableError(...)` | **REWRITE** — method + exception |
-| 12 | `test_app.dependency_overrides[create_feature_usage_gating_service] = lambda: exhausted` | **REWRITE** — DI factory name |
+| 10 | `exhausted = AsyncMock(spec=<gating service>)` | **REWRITE** — service class |
+| 11 | `exhausted.<check method>.side_effect = <not-available error>(...)` | **REWRITE** — method + exception |
+| 12 | `test_app.dependency_overrides[<gating-service factory>] = lambda: exhausted` | **REWRITE** — DI factory name |
 | 14 | `response = await async_client.post(url, json=payload, headers=self.auth_headers)` | **REWRITE** — `self.auth_headers` claims an undocumented base-class attribute |
 | 15 | `assert response.status_code == 402` | **RECOVER AS-IS** — verbatim |
-| 16 | `assert response.json()["errorCode"] == ERROR_CODE_USAGE_EXHAUSTED` | **REWRITE** — constant name |
+| 16 | `assert response.json()["errorCode"] == <the quota error's code>` | **REWRITE** — constant name |
 
 ### Block B — shared builders (6 lines)
 
 | # | Upstream line (abbreviated) | Verdict |
 |---|---|---|
 | 19 | `### Shared Builders for Many-Parameter Services` | **RECOVER AS-IS** — verbatim heading |
-| 21 | "When many test files construct a many-parameter service directly (e.g. `InterviewSession` —" | **REWRITE** — named service |
+| 21 | "When many test files construct a many-parameter service directly (e.g. <a session service> —" | **REWRITE** — named service |
 | 22 | "24 constructor params, built inline at 11 sites across 6 test files), add one shared" | **REWRITE** — a census of a codebase the adopter does not have |
 | 23 | "keyword-override builder under `tests/fixtures/` so a future signature change lands in one" | **RECOVER AS-IS** |
 | 24 | "place, not every call site. Factories cover DB entities; builders cover service objects" | **RECOVER AS-IS** |
@@ -76,14 +76,14 @@ judgement against the extraction rules, not a rule the tests could have made for
 
 | Upstream | Shipped | Why this substitute |
 |---|---|---|
-| `@check_feature_usage` | `@enforce_quota` | Names the gate's job, not the source project's feature-flag product |
-| `FeatureUsageGatingService` | `QuotaService` | Same role, no product coupling |
-| `create_feature_usage_gating_service` | `get_quota_service` | Matches the file's existing `get_*` DI-factory convention |
-| `check_availability_or_raise` | `check_or_raise` | Keeps the raise-don't-return contract, drops the domain verb |
-| `FeatureNotAvailableError` | `QuotaExceededError` | States the condition the mock simulates |
-| `ERROR_CODE_USAGE_EXHAUSTED` | `ERROR_CODE_QUOTA_EXCEEDED` | Same envelope shape, neutral name |
+| the source's usage decorator | `@enforce_quota` | Names the gate's job, not the source project's feature-flag product |
+| its gating service class | `QuotaService` | Same role, no product coupling |
+| its gating-service DI factory | `get_quota_service` | Matches the file's existing `get_*` DI-factory convention |
+| its check-or-raise method | `check_or_raise` | Keeps the raise-don't-return contract, drops the domain verb |
+| its not-available error | `QuotaExceededError` | States the condition the mock simulates |
+| its usage-exhausted error code | `ERROR_CODE_QUOTA_EXCEEDED` | Same envelope shape, neutral name |
 | `self.auth_headers` | `auth_headers` | Reads as a fixture; the base classes the file documents never promise this attribute |
-| `InterviewSession` (24 params, 11 sites, 6 files) | "the same many-parameter service … a dozen collaborators" | The trigger is duplication plus arity, not a number from another repo |
+| a session service (24 params, 11 sites, 6 files) | "the same many-parameter service … a dozen collaborators" | The trigger is duplication plus arity, not a number from another repo |
 
 `402` and `errorCode` were **kept**. 402 is a standard status and `errorCode` is a common JSON
 error-envelope key; neither is a source-project identifier, and the whole point of the technique is

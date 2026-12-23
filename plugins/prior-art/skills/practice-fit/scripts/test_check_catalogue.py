@@ -1909,6 +1909,32 @@ def after_lines(text: str, after: Sequence[str], indexes: Sequence[int]) -> list
             at("> ", ["  ```", "x", "  ```", *at("  ", HIDDEN_TABLE), "", "Done."]),
             [3, 4, 5],
         ),
+        # In a quote, a fence-like line three columns past the markers still closes the fence,
+        # so the quoted table after it shows; were it no closer, the fence would run on to the
+        # line at 0 and hide the table.
+        (
+            "a closer at 3 inside a quoted fence opened at 1, after a line at 4",
+            at(
+                "> ",
+                [
+                    " ```",
+                    "    ```",
+                    "   ```",
+                    *at("   ", HIDDEN_TABLE),
+                    "   ```",
+                    "```",
+                ],
+            ),
+            [3, 4, 5],
+        ),
+        # In a quote, a fence-like line four columns past the markers closes no fence, so the
+        # real closer follows and the quoted table after it shows; were the line at 4 a
+        # closer, the real one would open a fence hiding the table.
+        (
+            "a closer-shaped line at 4 inside a quoted fence opened at 1",
+            at("> ", [" ```", "    ```", "```", *HIDDEN_TABLE, "```"]),
+            [3, 4, 5],
+        ),
         (
             "the first shape in a list item, the fence at 5 holding a line at 4",
             [
@@ -1944,6 +1970,8 @@ def after_lines(text: str, after: Sequence[str], indexes: Sequence[int]) -> list
             [0, 1, 2],
         ),
         ("a row behind a list marker", ["- " + EXAMPLE_ROW], [0]),
+        # Two unescaped pipes make a row: a pin line behind a list marker is one.
+        ("a two-pipe row behind a list marker", ["- | Source pin | def5678"], [0]),
         # A table as GFM builds one needs no outer pipes, and its rows of two columns hold one.
         (
             "a two-column table without its outer pipes",
@@ -2060,6 +2088,12 @@ def test_a_table_line_no_reading_places_is_named(
             ["1. **Weak evidence:** its line:", "", '       docs/c.md:2: "a | b | c"'],
         ),
         ("a block tag then text", ["<div>B.09 | b | rule | hook |</div>"]),
+        (
+            "a list item whose second pipe is escaped",
+            ["- | one pipe \\| and an escaped one"],
+        ),
+        # Behind a list marker, a line holding a single pipe reads as no table row.
+        ("a list item that opens with one pipe", ["- | one pipe, no row"]),
         (
             "a comment closed on its line, then a fenced example",
             ["<!-- generated -->", "", "```", "| a | b | c |", "```"],

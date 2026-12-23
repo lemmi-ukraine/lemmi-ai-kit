@@ -281,12 +281,12 @@ When a requested change is technically questionable — it conflicts with existi
   gives both an implementation detail to copy *and* a named precedent function for the same
   behavior, verify the parenthetical actually produces the required outcome before trusting it —
   the named precedent is likelier to have been chosen because it is the one that works. Measured:
-  a spec said the new endpoint's ownership check should "mirror `bulk_update_statuses`'s existing
+  a spec said the new endpoint's ownership check should "mirror `bulk_update_orders`'s existing
   check; reuse its exact exception type" (a bare `PermissionError`), while its own Security NFR
-  anchored the endpoint to "same pattern as `GET /coach/subtasks/{id}`". `PermissionError` is a
-  builtin with **no entry in `handle_coach_request`'s exception→HTTP map**, so raising it would
+  anchored the endpoint to "same pattern as `GET /orders/{id}`". `PermissionError` is a
+  builtin with **no entry in `handle_order_request`'s exception→HTTP map**, so raising it would
   have fallen through as an unhandled 500 instead of the required 403 — and the named precedent
-  (`CoachTaskService.get_subtask_detail`) raises `TaskAccessDeniedError`, which IS wired to 403.
+  (`OrderService.get_order_detail`) raises `OrderAccessDeniedError`, which IS wired to 403.
   Grep the decorator/middleware exception map before copying an exception type, and record the
   resolution as a `CH-` row in the overview with **both** readings, not only the one taken.
 - **Resuming mid-pipeline: every "Done" status line in `tasks.md` is a prior session's CLAIM, and
