@@ -66,7 +66,7 @@ invisible to anyone working from it.
   - What does it do? When it only names a script or a target (`npm run lint`, `make check`), read what that runs, down to the tools. For a test suite, search the tests and their set-up for containers, compose files and outside addresses
   - Does it write to the tree (a formatter outside its check mode, a `--fix`; a cache or a report that git ignores does not count)? Does it start containers or reach a network or a paid service, without the section's word that this is safe unattended? Can you still not tell what it does? One yes: not run. The environment sync a tool makes itself (`uv run`) counts neither as writing nor as reaching a network
   - Every other one: run
-- [ ] All remaining issues resolved
+- [ ] All remaining issues resolved; a gate that stays red is reported as red, with what fails, never left out
 
 ## Step 7: Documentation Impact
 
