@@ -57,22 +57,25 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 
 - **Read the machine's free memory before you start a heavy local lane, and admit lanes by it.**
   A heavy lane holds much memory for minutes: the full test suite, a whole-project type check, a
-  container stack, a large git operation. Light read-only lanes start together. Above the
-  project's stop line a heavy lane may start, and below its idle line only alone, once the one
-  before it has ended. At or below the stop line start no heavy lane, and stop a running test
-  suite first, else the newest heavy lane, and only one you started, with its child processes;
-  start it again once memory is back above the idle line. Two lanes that run gates (a full suite,
-  a type check) never run together, whatever memory reads: one gate run at a time, as
-  [suite verdicts](../../parallel-session-safety/references/suite-verdicts.md) says. Until the
-  project has written its lines, or where its host has no command, run one heavy lane at a time.
-  A token budget does not show this: a full local gate run failed out of memory and ended the
-  session's previous process, two tests failed when git ran out of memory beside a measurement
-  job and passed alone, and two runs held their gates to targeted tests or one full run per
-  chain at about 3 to 4 GB free (three in the kit's own work notes, one in an adopter's, 2026-11
-  to 2026-12).
-- **The project writes its memory command and both lines in its `AGENTS.md`, each in the unit
-  its command prints and the idle line above the stop line; the kit sets none, because reading
-  memory differs per host.** On macOS `memory_pressure -Q` prints the free share of the whole
+  container stack, a large git operation. A lane and the stack it needs are one lane; a stack that
+  is already up counts in the reading, not as a lane. Light read-only lanes start together. Above
+  the project's memory stop line a heavy lane may start, and below its memory idle line only alone
+  on the machine, once the one before it has ended, lanes of your sub-agents and of other sessions
+  counted. At or below the stop line start no heavy lane, and stop one you started, with its child
+  processes: a running test suite first, else the newest heavy lane; start it again once memory is
+  back above the idle line. Two lanes that run gates (a full suite, a type check) never run
+  together, whatever memory reads: one gate run at a time, between waves of workers and not inside
+  one, as [suite verdicts](../../parallel-session-safety/references/suite-verdicts.md) says. Until
+  the project has written its lines, or where its host has no command, run one heavy lane at a
+  time, counted the same way. A token budget does not show this: a full local gate run failed out
+  of memory and ended the session's previous process, two tests failed when git ran out of memory
+  beside a measurement job and passed alone, and two runs held their gates to targeted tests or
+  one full run per chain at about 3 to 4 GB free (observed: three in the kit's own work notes, one
+  in an adopter's, 2026-11 to 2026-12).
+- **The project writes three things in its `AGENTS.md`: a command that prints free memory (not
+  used memory), its memory idle line and its memory stop line, both in the unit the command prints
+  and the idle line above the stop line; the kit sets none, because reading memory differs per
+  host.** On macOS `memory_pressure -Q` prints the free share of the whole
   machine in percent. `-Q` is not in its man page and, as observed, only reads; its `-l` and
   `-p` flags apply real memory pressure, so run no other form. Do not read
   `vm_stat`'s "Pages free" as the free share: it leaves out memory the system can reclaim, and
