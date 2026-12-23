@@ -211,8 +211,13 @@ pytestmark = pytest.mark.whole_surface
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# The two documents an adopter reads before installing anything. Every rule applies.
-_GUARDED_DOCS: tuple[str, ...] = ("README.md", "docs/faq.md")
+# The documents an adopter reads before installing anything, and the team guide they reach
+# next. Every rule applies.
+_GUARDED_DOCS: tuple[str, ...] = (
+    "README.md",
+    "docs/faq.md",
+    "docs/working-as-a-team.md",
+)
 
 # Contributor-facing documents. Every rule EXCEPT the shape-based identifier one, which
 # cannot travel: see the table in the module docstring for what a bare hyphenated code
@@ -969,12 +974,12 @@ def test_the_scan_surface_is_what_it_claims() -> None:
     each was examined.
     """
     scans = _scan_guarded_docs()
-    assert len(_GUARDED_DOCS) == 2 and len(_CONTEXT_GUARDED_DOCS) == 7, (
-        "the scanned set is no longer the two adopter-facing documents plus the seven "
+    assert len(_GUARDED_DOCS) == 3 and len(_CONTEXT_GUARDED_DOCS) == 7, (
+        "the scanned set is no longer the three adopter-facing documents plus the seven "
         "contributor-facing ones this module claims to cover"
     )
-    assert set(scans) == set(_ALL_SCANNED_DOCS) and len(scans) == 9, (
-        f"nine documents are claimed and {len(scans)} were scanned"
+    assert set(scans) == set(_ALL_SCANNED_DOCS) and len(scans) == 10, (
+        f"ten documents are claimed and {len(scans)} were scanned"
     )
     assert not set(_GUARDED_DOCS) & set(_CONTEXT_GUARDED_DOCS), (
         "a document is in both rule sets, so its coverage depends on dict ordering"
