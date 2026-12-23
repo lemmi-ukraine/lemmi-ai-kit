@@ -83,7 +83,7 @@ check.
 
 SEVERAL REPOSITORIES
 --------------------
-    uv run --no-project python -B "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <task slug>
+    uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <task slug>
         --repo <dir> --paths <path> [<path> ...] [--repo <dir> --paths <path> ...] [--running "..."]
 
 A task that changed the team project and services gives each repository its own group: `--repo`
