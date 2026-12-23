@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-23
+
+### SKILL-MODIFIED: orchestrate's limit-recovery reference admits local lanes by memory as well as by tokens
+- **What:** `references/limit-recovery.md` gains "Admit local lanes by memory as well as by tokens", after "Size the wave in tokens": read free memory before a heavy local lane (the full suite, a type check, a container stack, a large git operation); light read-only lanes start together; above the project's stop line a heavy lane may start, below its idle line only alone; at or below the stop line none starts, and a running test suite stops first, else the newest heavy lane the coordinator started; two gate runs never run together, as parallel-session-safety's `references/suite-verdicts.md` already says, and that file now points back; until a project sets its lines, or where its host has no command, one heavy lane runs at a time. The project writes its memory command and both lines, in the command's unit, in its `AGENTS.md`. On macOS the section names `memory_pressure -Q`, says that `-Q` is not in the man page and only read as observed while `-l` and `-p` apply memory pressure, and warns that `vm_stat`'s free pages leave out reclaimable memory. The file's first sentence and `orchestrate/SKILL.md`'s pointer to it now name heavy local lanes.
+- **Why:** the kit sized waves in tokens only, while local lanes cost memory: three of the kit's own work notes and one adopter's record a full gate run that failed out of memory, two tests that failed when git ran out of memory, and two runs that held their gates back at about 3 to 4 GB free by a floor set by hand.
+- **Files:** `plugins/orchestration/skills/orchestrate/references/limit-recovery.md`, `plugins/orchestration/skills/orchestrate/SKILL.md`, `plugins/orchestration/skills/parallel-session-safety/references/suite-verdicts.md`; `docs/upstream-sync.toml`; the Orchestration pack's two `plugin.json`s; `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** running waves and local gate runs with `orchestrate`; reading a suite verdict with `parallel-session-safety`; every reader the Core `AGENTS.md` template sends to this reference
+
 ## 2026-12-21
 
 ### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true

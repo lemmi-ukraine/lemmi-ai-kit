@@ -1,6 +1,7 @@
 # Limit recovery and wave sizing
 
-Read this before you start or resume a wave of sub-agents, and when a usage limit stops one.
+Read this before you start or resume a wave of sub-agents or a heavy local lane (a test suite, a
+type check), and when a usage limit stops one.
 
 It adds to the usage preflight of [`SKILL.md` § 1b](../SKILL.md) and to "Resuming a worker" in the
 [`agent-delegate` skill](../../agent-delegate/SKILL.md), and repeats neither. Each number below is a
@@ -51,6 +52,31 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Pass an explicit `model` on every sub-agent call.** A sub-agent inherits its parent's model when
   the call names none, so a wave started from a session on a large model runs every mechanical row
   on that model and drains its bucket.
+
+## Admit local lanes by memory as well as by tokens
+
+- **Read the machine's free memory before you start a heavy local lane, and admit lanes by it.**
+  A heavy lane holds much memory for minutes: the full test suite, a whole-project type check, a
+  container stack, a large git operation. Light read-only lanes start together. Above the
+  project's stop line a heavy lane may start, and below its idle line only alone, once the one
+  before it has ended. At or below the stop line start no heavy lane, and stop a running test
+  suite first, else the newest heavy lane, and only one you started, with its child processes;
+  start it again once memory is back above the idle line. Two lanes that run gates (a full suite,
+  a type check) never run together, whatever memory reads: one gate run at a time, as
+  [suite verdicts](../../parallel-session-safety/references/suite-verdicts.md) says. Until the
+  project has written its lines, or where its host has no command, run one heavy lane at a time.
+  A token budget does not show this: a full local gate run failed out of memory and ended the
+  session's previous process, two tests failed when git ran out of memory beside a measurement
+  job and passed alone, and two runs held their gates to targeted tests or one full run per
+  chain at about 3 to 4 GB free (three in the kit's own work notes, one in an adopter's, 2026-11
+  to 2026-12).
+- **The project writes its memory command and both lines in its `AGENTS.md`, each in the unit
+  its command prints and the idle line above the stop line; the kit sets none, because reading
+  memory differs per host.** On macOS `memory_pressure -Q` prints the free share of the whole
+  machine in percent. `-Q` is not in its man page and, as observed, only reads; its `-l` and
+  `-p` flags apply real memory pressure, so run no other form. Do not read
+  `vm_stat`'s "Pages free" as the free share: it leaves out memory the system can reclaim, and
+  read about 0.2% free where `memory_pressure` read 42% (observed once, 2026-12-22).
 
 ## Plan the next wave from your own measured context
 
