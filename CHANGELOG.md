@@ -37,6 +37,28 @@ blocks.
 
 ## 2026-12-23
 
+### CONV-MODIFIED: The seeded `AGENTS.md` starts about 3,900 bytes smaller
+- **What:**
+  - The template's Pipeline Overview is a list of six lines, one per stage, in place of the drawing. Each skill the
+    drawing showed keeps its stage, its place in the order and the files it writes; the skill creation line now names
+    `skill-reviewer` too, which that workflow runs and the drawing left out.
+  - One section, "Reviews of requirements, test cases and a release", replaces the three sections on
+    `requirements-review`, `test-case-review` and `release-readiness`. It gives each skill's trigger and output; how
+    each one works stays in the skill.
+  - `skill-reviewer` and `skill-creator` no longer call the Pipeline Overview a diagram.
+- **Why:** Codex reads 32 KiB of project instructions by default, all `AGENTS.md` files from the root down together
+  (its documentation, read on 2026-12-23), and cuts what comes after; the project's own rules stand last in the file.
+  The template took about 30,000 of those 32,768 bytes. The drawing and its heading took 3,445, more than half of
+  them spaces, and the three sections repeated what their skills say.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`,
+  `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`,
+  `plugins/skill-authoring/skills/skill-reviewer/references/skill-taxonomy.md`,
+  `plugins/skill-authoring/skills/skill-creator/SKILL.md`, `docs/upstream-sync.toml`, the two `plugin.json` stamps of
+  Core and of Skill Authoring
+- **Affected workflows:** what a project or workspace seeded from now on loads in every session; the placement step of
+  `skill-reviewer`; the registration step of `skill-creator`
+- **Adopter action:** none; an `AGENTS.md` seeded earlier stays as it is. To cut yours by about 3,900 bytes, copy the sections `### Pipeline Overview` (2,600) and `### Reviews of requirements, test cases and a release` (1,300) from `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md` over your drawing and over your sections on the three reviews, if it has them; a project without Python can also delete `### Python rules (Python projects)` by hand (about 1,000 more).
+
 ### SKILL-MODIFIED: worked examples in thirteen skills use names any project could hold
 - **What:** Worked examples and lessons that named one project's code, files, hooks, commands, branches, settings
   or data now use generic names, and each keeps its lesson: Orchestration's `pr-comment-resolver`,
