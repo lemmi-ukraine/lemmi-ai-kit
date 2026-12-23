@@ -92,7 +92,7 @@ Rules:
   strategy seam leaves the configured DEFAULT unfixed.
 - **Two `VALID` comments on one piece of state are fixed together.** Before applying either fix, list what each event adds to that state or removes from it, and build the combined fix from that list: a reviewer's suggested fix is a direction, not a formula, and two fixes applied literally can count one quantity twice.
 - **Never fix silently what you believe is invalid** — that removes the reviewer's ability to disagree and looks like agreement.
-- Known false positives for this codebase are listed in `pr-review-concise` § "Known false positives
+- Known false positives for the codebase under review are listed in `pr-review-concise` § "Known false positives
   in this codebase". A reviewer flagging one of those gets an `INVALID` with the anchor, not a change.
 
 **Getting the comments, and posting replies.** `gh` must be authenticated first — probe
@@ -359,9 +359,9 @@ told you. Confirmation is `Fixed.` — the diff carries the argument.
 | `OPERATOR-DECISION` | `With the operator — <the call in ≤8 words>.` | ≤120 |
 | `STALE-ANCHOR` | `Anchor moved to <symbol>; re-verdicted there: <one clause>.` | ≤160 |
 
-A worked `INVALID`, at 118 chars — one fact, no verdict label, no build-up:
+A worked `INVALID`, at 108 chars — one fact, no verdict label, no build-up:
 
-> `scripts/ is outside basedpyright's include (pyproject.toml: ["backend","tests"]), so this is not a gate failure.`
+> `scripts/ is outside basedpyright's include (pyproject.toml: ["src","tests"]), so this is not a gate failure.`
 
 **Banned in a reply, all six measured in the failure:** a newline · `**` · a `#` heading · a bullet
 list · a code fence · an opening verdict label (`**VALID —**`, `**Confirmed:**`). Each one is a
@@ -382,7 +382,7 @@ the next layer or the next round.
 ```markdown
 | # | PR | thread anchor | reply (verbatim) | chars | shape ok |
 |---|---|---|---|---|---|
-| 1 | L1 | hooks/deny-cd-prefix.py:34 | Fixed in a1b2c3d. | 17 | yes |
+| 1 | L1 | hooks/cd_guard.py:34 | Fixed in a1b2c3d. | 17 | yes |
 
 median: <n> chars · max: <n> · reviewer baseline: 176 · over budget: <n>
 ```
@@ -448,7 +448,7 @@ recorded as addressed.
 **What this skill does instead:**
 
 1. Verdict: `VALID`, anchored at the hook file added in L1's diff.
-2. Owning layer: `git log --reverse --format='%h %s' -S 'deny-cd-prefix' <base>..<top> | head -1` →
+2. Owning layer: `git log --reverse --format='%h %s' -S 'cd_guard' <base>..<top> | head -1` →
    the *introducing* commit, which is in **L1's** branch. (The `-1`-only form returns the
    top-of-stack review-fix commit instead — verified on this repo, and it is how the fix ends up back
    at the top.) Then walk the topology table upward for the first layer containing that sha.

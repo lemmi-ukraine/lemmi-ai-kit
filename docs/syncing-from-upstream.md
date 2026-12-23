@@ -220,7 +220,7 @@ that check, and a half-updated manifest blocks every other session working on th
 Seven upstream skills are declined, each with its reason recorded in the
 `[[unported]]` rows of [upstream-sync.toml](upstream-sync.toml). In summary:
 
-- **`rubric-audit`, `session-record-analysis`** — the source project's interview
+- **`rubric-audit`, `session-record-analysis`** — the source project's own
   product. Same coupling class this pack removed four prompt-engineering skills for.
 - **`prompt-topic-reviewer`, `prompt-craft-reviewer`, `prompt-writing-conventions`,
   `check-prompts`** — removed as product-coupled. This repo was measurably *ahead* of
