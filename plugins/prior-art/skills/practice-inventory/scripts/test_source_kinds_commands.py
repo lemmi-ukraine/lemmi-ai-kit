@@ -10,6 +10,10 @@ printed line that no git command runs in a copy, in a local source, or on a loca
 history. Each command is taken from the reference as printed (a fenced block found by its
 first-line comment), only its placeholders are filled, and it is fired at planted cases.
 
+One test reads every Markdown and Python file of the pack: each line that runs one of its
+scripts with the kit's launcher must carry the wrapper the pack's README promises, the `cd`
+into the skill's folder, the check that the folder holds that skill, `env -i` and `-I -S`.
+
 The shell commands need a POSIX shell; those tests are skipped on Windows, where the reference
 names Git Bash. The template filter runs under this interpreter everywhere.
 
@@ -734,3 +738,63 @@ def test_the_partition_lines_take_each_areas_patterns_from_a_file(
     assert not (tmp_path / "GFSHELL").exists()
     assert (tmp / "area-A.txt").read_text(encoding="utf-8") == f"{shell_name}\n"
     assert done.stdout.split() == ["2", "2"]
+
+
+# --- every line that runs one of the pack's scripts carries its wrapper -------------------------
+
+_PACK = _SKILL.parent.parent
+# The kit's launcher, any options, then a double-quoted path through a `scripts/` folder: a
+# printed run of a script, in the pack's own form, with options added, or in Core's absolute form.
+_LAUNCHER = re.escape('uv tool run --python "~=3.11" python -B -E')
+_RUNS_A_SCRIPT = re.compile(
+    r'uv tool run --python "~=3\.11" python3?(?: [^"`\s]+)* "[^"]*scripts/'
+)
+# The README's "The scripts run guarded and isolated", part by part: the skill's own folder (the
+# `/` keeps an unset variable from leaving the line in the session's folder), a check that the
+# folder holds that skill and gates the rest (only a git listing may stand between), only PATH and
+# HOME passed on, and Python's isolated mode; one run to a line.
+_WRAPPED = re.compile(
+    r'\(cd "\$\{CLAUDE_SKILL_DIR\}/[^"]*" && grep -q \'\^name: [a-z0-9-]+\$\' SKILL\.md && '
+    r'(?:git [^;|()]*? && )?env -i PATH="\$PATH" HOME="\$HOME" '
+    + _LAUNCHER
+    + r' -I -S "scripts/'
+)
+
+
+def _bare(text: str) -> bool:
+    return not _WRAPPED.search(text) or text.count("uv tool run") != 1
+
+
+def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None:
+    files = [p for p in sorted(_PACK.rglob("*")) if p.suffix in (".md", ".py")]
+    runs = {
+        (path.relative_to(_PACK), number): line
+        for path in files
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if _RUNS_A_SCRIPT.search(line)
+    }
+    assert len(files) > 20 and len(runs) > 20, f"{len(files)} files, {len(runs)} lines"
+    assert {path.suffix for path, _ in runs} == {".md", ".py"}  # usage text is read too
+    line = next(text for text in runs.values() if '(cd "${CLAUDE_SKILL_DIR}/" ' in text)
+    core = re.sub(r"\(cd .*(?=uv tool run)", "", line)
+    core = core.replace('"scripts/', '"${CLAUDE_SKILL_DIR}/scripts/')  # Core's form
+    planted = (
+        line.replace('${CLAUDE_SKILL_DIR}/"', '${CLAUDE_SKILL_DIR}"'),  # the `/`
+        re.sub(r'\(cd "[^"]*" && ', "(", line),  # the cd
+        re.sub(r"grep -q '[^']*' SKILL\.md && ", "", line),  # the name check
+        line.replace("SKILL.md && ", "SKILL.md && true; "),  # gates nothing
+        line.replace('env -i PATH="$PATH" HOME="$HOME" ', ""),  # env -i
+        line.replace(' -I -S "', ' "'),  # Python's isolated mode
+        core,
+        core.replace(" -B -E", " -B -E -X utf8"),  # Core's form with an option added
+        core.replace(" python ", " python3 "),  # and with python3
+        f"{line} && {core}",  # a second run on the line
+    )
+    assert not _bare(line), line  # the check can pass
+    for plant in planted:  # each is judged, and fails
+        assert plant != line and _RUNS_A_SCRIPT.search(plant), plant
+        assert _bare(plant), plant
+    prose = 'in place of `uv tool run --python "~=3.11" python -B -E -I -S`, keeping'
+    assert not _RUNS_A_SCRIPT.search(prose)  # a sentence that names the launcher
+    bare = [f"{p}:{n}" for (p, n), text in runs.items() if _bare(text)]
+    assert bare == [], bare
