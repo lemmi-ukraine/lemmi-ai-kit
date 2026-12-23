@@ -2816,6 +2816,52 @@ def test_every_whole_plan_citation_resolves_and_no_other_text_reads_as_one(
     assert check_pc(capsys, in_tmp, dashed, *roots).code == 0
 
 
+# Both trees hold AGENTS.md (40 lines in the source, 520 in the target), so PC_PROSE's
+# AGENTS.md:323-329 resolves in the target alone and is counted: which tree a citation of a path
+# both trees hold means is counted, never judged, and the count changes no exit code.
+PC_SHARED = "plan citations of a path both trees hold: "
+
+
+@pytest.mark.parametrize(
+    ("extra", "replace_with", "shared", "code"),
+    [
+        ((), None, 1, 0),
+        ((), ("AGENTS.md:323-329", "src/kitcli/checks.py:323-329"), 0, 0),
+        (("- **Also:** AGENTS.md:3, a line both trees have.",), None, 2, 0),
+        (("- **Also:** AGENTS.md:600, a line neither has.",), None, 1, 1),
+    ],
+)
+def test_a_resolved_citation_of_a_path_both_trees_hold_is_counted(
+    in_tmp: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: tuple[str, ...],
+    replace_with: tuple[str, str] | None,
+    shared: int,
+    code: int,
+) -> None:
+    source, target = pc_trees(in_tmp)
+    plan_text = pc_plan(*extra, replace_with=replace_with)
+    roots = ("--source-root", source, "--target-root", target)
+    result = check_pc(capsys, in_tmp, plan_text, *roots)
+    assert result.code == code, result.out
+    line = f"{PC_SHARED}{shared}; which tree each means is not checked"
+    assert line in result.out.splitlines(), result.out
+
+
+# With a repository source the source root is missing; with a text source no root is, so a count
+# gated on nothing missing would print here.
+@pytest.mark.parametrize("source", [REPOSITORY, "text: an article"])
+def test_with_one_root_no_citation_of_a_shared_path_is_counted(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    _, target = pc_trees(in_tmp)
+    plan_text = pc_plan()
+    cat = f_cat(source=source)
+    result = check_pc(capsys, in_tmp, plan_text, "--target-root", target, cat=cat)
+    assert "plan path citations: " in result.out, result.out
+    assert PC_SHARED not in result.out, result.out
+
+
 @pytest.mark.parametrize(
     "text",
     [

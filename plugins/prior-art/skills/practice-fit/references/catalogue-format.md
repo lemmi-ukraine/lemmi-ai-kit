@@ -274,6 +274,7 @@ met lessons: 6, with a covers clause: 6 (of 21 lessons)
 local items: 12 (replace 3, merge 4, keep 4, conflict 1)
 kit skills indexed: 48, cited: 21, listed as lacking: 27
 plan path citations: 118, resolved: 118 (under --source-root, --target-root or the plan's folder)
+plan citations of a path both trees hold: 26; which tree each means is not checked
 not checked: citations of the forms commit, issue, pr, para, quote, branch and spec are never resolved
 not checked: whether a cited line says what its row claims (the claim check reads it)
 not checked: whether each local item is a Path of the pilot's map.md (its local-items table)
@@ -390,8 +391,9 @@ where the two differ plan-format.md is right and the script is the one to fix.
   never resolves.
 - Whether the roots are at the header's pins: point each at the pin's clone or export.
 - Which tree a plan citation means: one that resolves under any root passes, so a path both trees
-  hold (`AGENTS.md:40`) passes when either has the line. In the plan, a path with neither a `/` nor
-  an extension (`Makefile:12`) and a line named by a URL are not read as citations.
+  hold (`AGENTS.md:40`) passes when either has the line; with two different roots given, the line
+  `plan citations of a path both trees hold: <n>` counts such citations. In the plan, a path with
+  neither a `/` nor an extension (`Makefile:12`) and a line named by a URL are not read as citations.
 - Whether a bare `#<n>` after a path with no extension that no root given holds is an issue
   reference or a line of a file missing from the trees: the two are written alike, so it is read as
   an issue reference, neither read nor named as a line.

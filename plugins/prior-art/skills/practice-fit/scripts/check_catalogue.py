@@ -14,9 +14,10 @@ path would name a file of the skill, so a relative path is cannot-measure.
 Standard error carries the scan surface (`read:` lines). Standard output carries the result:
 `cannot measure:` lines, the counts by kind, carrier, kit status, action and grade and the
 have-or-better rows with a `covers:` clause, with --plan the counts by tier and cost, the
-coverage line, the met lessons with a `covers:` clause and the plan's path citations resolved,
-with --onboard the local-item and kit-skill counts, `not checked:` lines, then `problems: <n>` and
-one line per problem as `<file>:<line>: <row>: <rule>: <message>`.
+coverage line, the met lessons with a `covers:` clause, the plan's path citations resolved and the
+count of those of a path both trees hold, with --onboard the local-item and kit-skill counts,
+`not checked:` lines, then `problems: <n>` and one line per problem as
+`<file>:<line>: <row>: <rule>: <message>`.
 
 With --plan, every path citation anywhere in the plan (`path:line` or `path:first-last`, in any
 section, inside backticks or not) resolves to a file and a line under --source-root, --target-root
@@ -30,6 +31,9 @@ citation; a bare `#12` after a path with no extension is a line, a problem, wher
 file at that path (`scripts/run#12`).
 When a pinned root the citation may name was not given (the source's is not needed for a text
 source), an unresolved citation is `not checked`, never passed.
+With two different pinned roots given, the resolved citations of a path both trees hold
+(`AGENTS.md:40`), which pass when either tree has the line, are counted on the line
+`plan citations of a path both trees hold: <n>`; which tree each means is not checked.
 
 Markdown is read strictly: a line that starts with `|` and belongs to no table, a line that a
 renderer would read as one more row of a table, a table whose header is a near miss of one the
@@ -2733,6 +2737,12 @@ def unresolved_message(citation: Citation, answers: Sequence[PlanAnswer]) -> str
     return f"{message}; the whole path may be {' or '.join(candidates)}"
 
 
+def held_by_every_tree(path: str, trees: Sequence[PlanRoot]) -> bool:
+    """Whether every pinned tree holds a file at `path`: a citation of it resolves when either
+    tree has the line, so which tree it means is counted, never checked."""
+    return all(names_a_file(tree.resolver.root, path) for tree in trees)
+
+
 def check_plan_citations(
     plan_name: str, kind: str | None, options: Options, report: Report
 ) -> None:
@@ -2745,7 +2755,9 @@ def check_plan_citations(
         return  # check_plan has reported the plan as unreadable
     found = plan_citations(lines)
     roots, missing = plan_roots(plan_name, kind, options, report)
+    trees = [root for root in roots if root.pinned]
     resolved = 0
+    shared = 0
     unchecked = 0
     issues = 0
     counted = 0
@@ -2766,6 +2778,8 @@ def check_plan_citations(
         blocked = [answer.blocked for answer in answers if answer.blocked is not None]
         if any(a.problem is None and a.blocked is None for a in answers):
             resolved += 1
+            if held_by_every_tree(citation.path, trees):
+                shared += 1
         elif missing:
             unchecked += 1
         elif blocked:
@@ -2781,6 +2795,11 @@ def check_plan_citations(
     report.counts.append(
         f"plan path citations: {counted}, resolved: {resolved} (under {places})"
     )
+    if len(trees) > 1:
+        report.counts.append(
+            f"plan citations of a path both trees hold: {shared}; which tree each means "
+            "is not checked"
+        )
     if unchecked:
         report.not_checked.append(
             f"{unchecked} plan path citations that resolve under no root given (no "
