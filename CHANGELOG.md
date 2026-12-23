@@ -35,6 +35,17 @@ blocks.
 
 ---
 
+## 2026-12-23
+
+### INFRA-MODIFIED: The support program refuses an option given twice, and `scaffold` refuses a target in a `.ai` folder
+- **What:**
+  - Every option of the support program that takes one value is refused when it is given twice, with exit 2 and argparse's usage and error lines naming the option, before the command runs. Options meant to repeat (`--stand-in`, `--flows`, `--clone`) and flags take repeats as before, and an option with a default given once, such as `audit-skills --fail-on`, is taken as before.
+  - `scaffold` refuses a target that is a `.ai` folder or lies inside one, in any letter case, with exit 2 and an `error:` line, in every mode (`--dry-run` and `--print-skills-index` included), before it writes anything.
+- **Why:** argparse keeps the last value of a repeated option and drops the first without a word, so `lint --project A --project B` checked B and reported on it as if that were the project asked for; the release-readiness and test-case-review checkers already refused a repeated option for this reason, and the program did not. A `scaffold` run from inside `.ai/` would have written `AGENTS.md`, `CLAUDE.md` and a second `.ai/` inside the first. A search of the kit's tracked files found no command in its docs, skills or tests that repeats such an option or scaffolds into `.ai/`.
+- **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cli.py`, `docs/authoring-a-pack.md`, `docs/sharing-usage-with-a-team.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** every command of the support program, and `kit-setup`, which runs `scaffold`
+- **Adopter action:** none, unless a script of yours gives an option twice or scaffolds into a `.ai` folder: give each option once, and scaffold the project root
+
 ## 2026-12-22
 
 ### RELEASE: `1.4.0`

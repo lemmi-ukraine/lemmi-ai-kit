@@ -1,5 +1,6 @@
 """CLI surface: exit codes and human-readable output."""
 
+import argparse
 import json
 import os
 import re
@@ -920,3 +921,173 @@ def test_the_template_is_invisible_to_every_pack_enumeration() -> None:
     assert not any("_template" in path.parts for path in shipped.values())
     # And the manifest still loads, which is the assertion that would have gone red.
     assert load_manifest().skills
+
+
+# --- an option given twice, and a scaffold target in a .ai folder ------------------------------
+# cli-repeated-option-refusal. argparse keeps the last value of a repeated option and drops the
+# first without a word. The options are derived from the parser, so one added later is covered
+# by existing, not by someone remembering.
+
+_DATE = "2027-01-04"  # taken by every option with no choices; `usage sweep --since` reads a date
+
+
+def _commands(
+    parser: argparse.ArgumentParser, words: tuple[str, ...] = ()
+) -> list[tuple[tuple[str, ...], argparse.ArgumentParser]]:
+    """Each subcommand's parser with the words that name it, the nested `usage` ones included."""
+    found: list[tuple[tuple[str, ...], argparse.ArgumentParser]] = []
+    for action in parser._actions:  # pyright: ignore[reportPrivateUsage]
+        if not isinstance(action, argparse._SubParsersAction):  # pyright: ignore[reportPrivateUsage]
+            continue
+        children = cast("dict[str, argparse.ArgumentParser]", action.choices)
+        for name, child in children.items():
+            found.append(((*words, name), child))
+            found.extend(_commands(child, (*words, name)))
+    return found
+
+
+def _single_value_options() -> list[tuple[tuple[str, ...], argparse.Action]]:
+    """Each option that stores one value: `nargs` unset, and not an option meant to repeat
+    (`action="append"`). A flag takes no value (`nargs` 0)."""
+    found: list[tuple[tuple[str, ...], argparse.Action]] = []
+    for words, command in _commands(cli._build_parser()):  # pyright: ignore[reportPrivateUsage]
+        for action in command._actions:  # pyright: ignore[reportPrivateUsage]
+            repeats = isinstance(action, argparse._AppendAction)  # pyright: ignore[reportPrivateUsage]
+            if action.option_strings and action.nargs is None and not repeats:
+                found.append((words, action))
+    return found
+
+
+_SINGLE_VALUE = _single_value_options()
+_SINGLE_VALUE_IDS = [
+    f"{' '.join(words)} {action.option_strings[0]}" for words, action in _SINGLE_VALUE
+]
+
+
+def _value(action: argparse.Action) -> str:
+    """A value the option takes: its last choice (so never `audit-skills --fail-on`'s
+    default), else `_DATE`."""
+    choices = [str(choice) for choice in action.choices or ()]
+    return choices[-1] if choices else _DATE
+
+
+def _required_words(words: tuple[str, ...], skip: argparse.Action) -> list[str]:
+    """What the command `words` requires besides `skip`: a value for each required positional,
+    then each required option with a value."""
+    command = dict(_commands(cli._build_parser()))[words]  # pyright: ignore[reportPrivateUsage]
+    found: list[str] = []
+    for action in command._actions:  # pyright: ignore[reportPrivateUsage]
+        if action.dest == skip.dest:
+            continue
+        if not action.option_strings and action.nargs in (None, "+"):
+            found.append(_value(action))
+        elif action.option_strings and action.required:
+            found += [action.option_strings[0], _value(action)]
+    return found
+
+
+@pytest.mark.parametrize(("words", "action"), _SINGLE_VALUE, ids=_SINGLE_VALUE_IDS)
+def test_an_option_given_twice_is_refused_before_the_command_runs(
+    words: tuple[str, ...],
+    action: argparse.Action,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """cli-repeated-option-refusal#AC-01: exit 2, the error line names the option, and nothing
+    is written. Red at the base, where argparse took the repeat and the command either ran or
+    stopped on its missing required arguments; neither is this refusal. The working directory
+    is set to an empty folder (process state, not code), so a run at the base that finds its
+    project from there reads and writes nothing of this checkout."""
+    monkeypatch.chdir(tmp_path)
+    option = action.option_strings[0]
+    with pytest.raises(SystemExit) as refused:
+        main([*words, option, _value(action), option, _value(action)])
+    assert refused.value.code == 2
+    error = capsys.readouterr().err.strip().splitlines()[-1]
+    assert f"argument {'/'.join(action.option_strings)}:" in error, error
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [["lint", "--proj", "A", "--project", "B"], ["lint", "--project=A", "--project=B"]],
+    ids=["abbreviated", "joined-value"],
+)
+def test_a_second_use_in_another_spelling_is_refused_too(
+    argv: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """cli-repeated-option-refusal#AC-01: argparse reads `--proj` and `--project=A` as the one
+    option, so the guard sees both uses, where a check of the command line's words before
+    parsing would not. Red at the base."""
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as refused:
+        main(argv)
+    assert refused.value.code == 2
+    error = capsys.readouterr().err.strip().splitlines()[-1]
+    assert "argument --project:" in error, error
+
+
+@pytest.mark.parametrize(("words", "action"), _SINGLE_VALUE, ids=_SINGLE_VALUE_IDS)
+def test_an_option_given_once_is_stored(
+    words: tuple[str, ...], action: argparse.Action
+) -> None:
+    """cli-repeated-option-refusal#AC-02, the control for AC-01: given once, beside what its
+    command requires, every option parses and keeps its value. `audit-skills --fail-on` has a
+    default, `none`: a guard that read "given" from the value (`is not None`, as the skill
+    checkers' own `_Once` does) would refuse it here."""
+    option, value = action.option_strings[0], _value(action)
+    namespace, _ = cli._build_parser().parse_known_args(  # pyright: ignore[reportPrivateUsage]
+        [*words, *_required_words(words, action), option, value]
+    )
+    stored: object = getattr(namespace, action.dest)
+    assert stored is not None and stored != action.default, (option, stored)
+
+
+def test_the_options_read_reach_a_nested_command_and_one_with_a_default() -> None:
+    """The scan surface of the two tests above holds an option of a nested command (`usage
+    sweep`) and an option with a default, so a walk that stopped at the first level, or a set
+    that lost the one case a value-reading guard gets wrong, fails here."""
+    ids = _SINGLE_VALUE_IDS
+    assert any(len(words) > 1 for words, _ in _SINGLE_VALUE), ids
+    assert any(action.default is not None for _, action in _SINGLE_VALUE), ids
+
+
+@pytest.mark.parametrize(
+    ("target", "flags"),
+    [
+        (".ai", []),
+        (".ai/x", []),
+        (".AI", []),
+        (".ai", ["--print-skills-index"]),
+        (".ai", ["--dry-run"]),
+    ],
+    ids=["the-folder", "inside-it", "other-letter-case", "print-mode", "dry-run-mode"],
+)
+def test_scaffold_refuses_a_target_in_a_kit_folder_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str, flags: list[str]
+) -> None:
+    """cli-repeated-option-refusal#AC-03. Red at the base, where the scaffold wrote AGENTS.md,
+    CLAUDE.md and a second .ai/ inside the first, printed the skill index, or listed what a
+    dry run would write, with exit 0."""
+    folder = tmp_path / target
+    folder.mkdir(parents=True)
+    assert main(["scaffold", str(folder), *flags]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("error: ") and str(folder.resolve()) in out, out
+    assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
+
+
+def test_scaffold_takes_a_folder_whose_name_only_contains_ai(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """cli-repeated-option-refusal#AC-04, the control for AC-03: only a path part that is `.ai`,
+    in any letter case, is refused; `notes.ai` and `.ai-old` are ordinary project folders."""
+    for name in ("notes.ai", ".ai-old"):
+        folder = tmp_path / name
+        folder.mkdir()
+        assert main(["scaffold", str(folder)]) == 0, capsys.readouterr().out
+        assert (folder / "AGENTS.md").is_file()
