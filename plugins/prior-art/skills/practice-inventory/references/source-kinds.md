@@ -278,13 +278,14 @@ each folder it:
    key when it starts with a known key prefix or as a JSON web token does, when it is one run of 12
    or more letters and digits, both in it (a script's extension aside), or when it is 20 or more
    characters with a digit and no dot. A command rule's word is checked further: without its
-   dashes, without a short flag's letter (`-p<password>`), and in each piece between `.`, `_`, `+`
-   and `-`, or holds a token of a known shape, so such a run prints `-` wherever it stands in the
-   word. In any other name a run behind a dot or a dash can still print. A file it cannot open or
-   parse (YAML included), an entry of a shape it does not know (a `prefix_rule()` call with an
-   argument the rules page does not name, or with one given twice), a file it finds nothing in, a
-   rules file over 32 KiB and a statement in one that is no `prefix_rule()` call are
-   printed `unread` with the reason, listed unread in `scope.md` and counted Unread in the census.
+   dashes, without a short flag's letter (`-p<password>`), in each piece between `.`, `_`, `+` and
+   `-`, and for a token of a known shape, so such a run prints `-` wherever it stands in the word (a
+   token straight behind two or more other letters aside). In any other name a run behind a dot or a
+   dash can still print. A file it cannot open or parse (YAML included), an entry of a shape it does
+   not know (a `prefix_rule()` call with an argument the rules page does not name, or with one given
+   twice), a file it finds nothing in, a rules file over 32 KiB and a statement in one that is no
+   `prefix_rule()` call are printed `unread` with the reason, listed unread in `scope.md` and counted
+   Unread in the census.
 
 | Writes | What |
 |---|---|

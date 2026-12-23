@@ -245,8 +245,8 @@ TEXT_NAME = re.compile(r"\.(md|mdc|markdown|txt)$|(^|/)\.cursorrules$", re.I)
 # Codex's command rules, as census row 10 names them; a listed backup or example copy is read too.
 RULES = re.compile(r"(^|/)\.codex/rules/.+\.rules$", re.I)
 # Bounds the parse of any text: the parser's memory grows with the square of a dotted name's
-# length, up to 1.5 GB for the heaviest file of this size found, and 18 GB at 256 KiB. A real
-# rules file is tens of lines.
+# length, up to 1.5 GB for the heaviest file of this size found. A real rules file is tens of
+# lines.
 RULES_CAP = 32 * 1024
 # The arguments Codex documents: a call with any other is unread, so a misspelled `decision` never
 # reads as `allow`.
