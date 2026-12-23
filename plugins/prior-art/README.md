@@ -320,8 +320,8 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
 Claude declares core 1.4.0 or newer as a native plugin dependency. On Codex, install and enable
 `lemmi-ai-kit-core@lemmi` before this pack; Codex does not install dependencies. No custom dependency resolver runs.
 The run uses core's `plan-critic` at its review gate. Check the host inventory before a run; if core is missing,
-report the prerequisite rather than skipping its required steps. The scripts need `git`, and `uv` or Python 3.11 or
-newer; they use the Python standard library only.
+report the prerequisite rather than skipping its required steps. The scripts need `git`, and uv 0.5.26 or newer
+(or, with no uv at all, Python 3.11 or newer); they use the Python standard library only.
 
 Research, Orchestration and Skill Authoring stay optional, and each place that would use one says what happens
 without it. With Orchestration, the next-session prompt runs `initiative-planner`; without it, the prompt says to
