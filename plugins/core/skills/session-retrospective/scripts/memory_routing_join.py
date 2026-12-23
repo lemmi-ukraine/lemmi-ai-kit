@@ -9,9 +9,11 @@ changes no note, no transcript and no project file, and it decides and blocks no
 WHAT IT READS. Run it from the project's root, the folder its sessions are started in. It finds
 the host's configuration directory (`CLAUDE_CONFIG_DIR`, else `.claude` in the home folder) and,
 under its `projects` folder, the folder named after the working directory with every slash,
-backslash and colon replaced by a hyphen. That folder holds the main-session transcripts, the
-`*.jsonl` files directly in it, and the memory folder, `memory`. Transcripts below that level, a
-sub-agent's, are not read.
+backslash and colon replaced by a hyphen, else that name with every dot replaced too (the host's
+measured name for a path that holds a dot); a folder found only by the second name is read when
+one of its transcripts records the working directory as the one it started in. That folder holds
+the main-session transcripts, the `*.jsonl` files directly in it, and the memory folder, `memory`.
+Transcripts below that level, a sub-agent's, are not read.
 
 Per transcript, in the window that opens at `--since`:
 
@@ -51,9 +53,10 @@ ignored, and one inside the host's configuration directory is refused always. Wi
 no list is written.
 
 WHEN IT CANNOT SEE. It prints `NOT CHECKED:` with the cause, naming no note and no transcript, and
-exits 2: no projects folder for this working directory, no memory folder, no transcript in the
-window, none that cites a build carrying the hook, or a transcript in the window that it cannot
-read or decode. A zero is printed only for something it looked at.
+exits 2: no projects folder for this working directory (one found only with each dot replaced
+counts only when a transcript in it records this directory), no memory folder, no transcript in
+the window, none that cites a build carrying the hook, or a transcript in the window that it
+cannot read or decode. A zero is printed only for something it looked at.
 
 NOT ESTABLISHED. The transcript format is the host's own and is not documented. This script
 relies on four shapes seen in it: a `tool_use` block with `name`, `id` and `input.file_path`; a
@@ -169,27 +172,103 @@ def config_dir(environ: Mapping[str, str]) -> str:
 
 
 def encode_project(root: str) -> str:
-    """The name the host gives a project's folder: its path with `/`, a backslash and `:` each
-    replaced by `-`. Whether the host replaces other characters too was not measured."""
+    """A project's path with `/`, a backslash and `:` each replaced by `-`: the first name
+    `project_folder_names` gives."""
     return re.sub(r"[/\\:]", "-", root)
 
 
+def project_folder_names(root: str) -> list[str]:
+    """The names to try for `root`'s folder, in order, each once: `encode_project(root)`, then
+    that name with each `.` replaced by `-` too, as the host was measured to name a path that
+    holds a dot. What the host does with an underscore, a space, a non-ASCII letter or other
+    punctuation was not measured."""
+    first = encode_project(root)
+    second = first.replace(".", "-")
+    return [first] if second == first else [first, second]
+
+
 def find_project_folder(projects: Path, root: str) -> Path | None:
-    """The folder of `root` under `projects`: the exact name first, then the one name that
-    differs only in case (a drive letter's case differs between a shell and the host)."""
-    wanted = encode_project(root)
-    exact = projects / wanted
-    if exact.is_dir():
-        return exact
+    """The folder of `root` under `projects`, found by name only: for each name of
+    `project_folder_names(root)` in turn, the exact name first, then the one name that differs
+    only in case (a drive letter's case differs between a shell and the host). Two folders that
+    differ only in case from one name give None, as they always did, before the next name is
+    tried. `borrowed_folder` says whether a folder found by the second name is `root`'s own."""
+    for wanted in project_folder_names(root):
+        exact = projects / wanted
+        if exact.is_dir():
+            return exact
+        try:
+            found = [
+                child
+                for child in projects.iterdir()
+                if child.is_dir() and child.name.casefold() == wanted.casefold()
+            ]
+        except OSError:
+            return None
+        if found:
+            return found[0] if len(found) == 1 else None
+    return None
+
+
+# `borrowed_folder`'s cause when a session it read started in another directory.
+STARTED_ELSEWHERE = (
+    "holds no readable session that records this directory as the one it started in "
+    "(those that record one started in another one)"
+)
+
+
+def first_recorded_cwd(transcript: Path) -> str | None:
+    """The first working directory (`cwd`) a transcript's records carry, or None when none
+    carries one or the file cannot be read."""
     try:
-        found = [
-            child
-            for child in projects.iterdir()
-            if child.is_dir() and child.name.casefold() == wanted.casefold()
-        ]
+        with open(transcript, "rb") as handle:
+            for raw in handle:
+                try:
+                    cwd = json.loads(raw.decode("utf-8", errors="replace"))["cwd"]
+                except (ValueError, RecursionError, LookupError, TypeError):
+                    continue  # not a JSON object, or one that carries no `cwd`
+                if isinstance(cwd, str) and cwd.strip():
+                    return cwd
     except OSError:
         return None
-    return found[0] if len(found) == 1 else None
+    return None
+
+
+def _same_directory(first: str, second: str) -> bool:
+    """Whether two paths name one directory: the same file when both exist, else the same key."""
+    try:
+        return os.path.samefile(first, second)
+    except (OSError, ValueError):
+        return _key(first) == _key(second)
+
+
+def borrowed_folder(folder: Path, root: str) -> str | None:
+    """Why the folder found for `root` is not shown to be `root`'s own, or None when it is.
+
+    A folder found by the first name (`encode_project`'s) is taken as the directory's own without
+    a check, as before; it may be a twin's. One found only by the name with each dot replaced may
+    be another directory's: the host gives `/w/a.b`, `/w/a-b` and `/w/a/b` one name. So it is
+    `root`'s own only when a main-session transcript in it records `root` as the first working
+    directory it carries. When none of them records one, nothing shows whose the folder is, and
+    it is NOT CHECKED as well: what the script did before the second name existed, so no folder
+    read before is lost and no other directory's is read."""
+    if folder.name.casefold() == encode_project(root).casefold():
+        return None
+    try:
+        transcripts = sorted(
+            child for child in folder.glob("*.jsonl") if child.is_file()
+        )
+    except OSError:
+        transcripts = []
+    recorded = False
+    for transcript in transcripts:
+        started = first_recorded_cwd(transcript)
+        if started is not None and _same_directory(started, root):
+            return None
+        recorded = recorded or started is not None
+    if recorded:
+        return STARTED_ELSEWHERE
+    return "holds no readable session that records the directory it started in"
 
 
 def _key(path: str) -> str:
@@ -721,6 +800,17 @@ def measure(args: argparse.Namespace) -> list[str]:
         raise NotChecked(
             "the host's configuration directory holds no projects folder for this working "
             "directory (run from the folder the project's sessions are started in)"
+        )
+    borrowed = borrowed_folder(folder, os.getcwd())
+    if borrowed is not None:
+        advice = (
+            " (run from the folder the project's sessions are started in)"
+            if borrowed == STARTED_ELSEWHERE
+            else ""
+        )
+        raise NotChecked(
+            "the projects folder found for this working directory with each dot replaced by a "
+            f"hyphen {borrowed}, so it is not read{advice}"
         )
     memory = folder / MEMORY_FOLDER
     if not memory.is_dir():

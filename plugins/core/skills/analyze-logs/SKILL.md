@@ -213,6 +213,8 @@ For EACH issue, follow this investigation sequence:
   - Middleware exception handling gaps
   - Container or orchestrator startup/shutdown issues (dependency ordering, health-check
     failures, restart loops)
+  - Memory growth or an out-of-memory kill: ask what still points at the data once the operation ends, and how long that holder lives
+    (a module cache, a cached factory that returns a service which stores what it handles, a closure a background job holds), not only how high the peak was.
 
 #### 3d. Timing Analysis (Event Streams)
 
