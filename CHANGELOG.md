@@ -35,6 +35,15 @@ blocks.
 
 ---
 
+## 2026-12-23
+
+### RULE-ADDED: The seeded AGENTS.md template gains five rules for agents and corrects its enum rule
+- **What:** the template a project's `AGENTS.md` is seeded from (`plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`) gains four lines and rewrites one. "Replying to the user": ask only what cannot be settled, at most three questions at once, each standalone, with what goes wrong first, the options named and every id defined; a bare go-ahead after a stop at a step only the user may take is not that step's yes, while at a spec's approval stop it still approves the documents shown but answers no open question. "AI workflow rules": a refusal by a permission rule, a hook or an organization policy is not retried in another form than one it names; an outside action an agent writes into a CI workflow is pinned to a full commit SHA, and a workflow it creates starts from read-only token rights; a change to CI, code-owner, hook or agent-settings files waits for the user's yes and is listed first in its pull request; a file a tool regenerates whole is changed through its generator or the generator's input. "Python rules": `str()`, and from Python 3.11 an f-string, give `Cls.NAME` for a member of a `Cls(str, Enum)` class, so its value is read with `.value`; `str()` is right for a `StrEnum` member; a field that may hold a raw string from model output is read as `Cls(field).value`, which raises `ValueError` on a value the enum lacks.
+- **Why:** the old enum line forbade `str()` on every string enum, `StrEnum` included, which the Python pack shows as the good form, and the `.value` it asked for raises `AttributeError` on a raw string. The go-ahead and question rules were only in the optional Orchestration pack, which a Core-only project never loads; the refusal and generator rules were only in single skills, for one case each. The template stays inside Codex's default budget of 32,768 bytes for an instruction file, with room left for a project's own rules: `lint instructions` on a freshly seeded project prints `fits`.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `CHANGELOG.md`
+- **Affected workflows:** kit-setup's seeding of `AGENTS.md`, for projects seeded after this release
+- **Adopter action:** a project seeded before this release keeps its old text, because seeded files are never refreshed outside kit-setup's marked blocks: copy the four new lines of `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md` into your `AGENTS.md`, and replace your enum line (the one that begins "Use `str()` on `str, Enum` subclasses") with the rewritten one
+
 ## 2026-12-22
 
 ### RELEASE: `1.4.0`
