@@ -150,7 +150,8 @@ user folders. One program, `scripts/acquire_local.py`, acquires each such folder
 of a team's configuration, with one command, and no list of paths passes between tools that
 split a line differently. It copies by allowlist only, never by stripping: Markdown and plain
 text, and of a frontmatter only its name and description. No value from the folder's
-configuration reaches a file a reader or the model sees: the copy holds no `.git`, no link, no
+configuration reaches a file a reader or the model sees but a project's or a harness's Codex command
+rule's words, each a plain word (item 5): the copy holds no `.git`, no link, no
 script, code or structured file, no settings or definition file and no credential, transcript,
 history or cache, and git never runs in the folder or in the copy (the one listing of
 onboarding's own repository aside, section 5).
@@ -194,7 +195,8 @@ each folder it:
    listed with that part (for a credential word, from the word to the end of that name, its
    extension included), or the whole name, written `[redacted N]`, so no list, census or pin
    holds any of it.
-3. **Sorts** each listed path once. A settings file (census rows 09 and 10), a hook or MCP
+3. **Sorts** each listed path once. A settings file (census rows 09 and 10; row 10 holds Codex's
+   command rules, `.codex/rules/`), a hook or MCP
    definition file under any name (any `*hooks*.json`; a JSON, YAML or TOML file under any
    `hooks/` folder; every `*.hook` and all of `.kiro/hooks/`; any `*mcp*` JSON, YAML or TOML
    file; `gemini-extension.json`), each of them also under a backup or example suffix (`.bak`,
@@ -244,21 +246,34 @@ each folder it:
    whole, with one row. Every file lands in a copy folder that was empty, and one whose real
    path would leave that folder is refused; every folder and list below `<tmp>` is made without
    following a link.
-5. **Reads the settings and definition files by name only** into the bindings file, the only
-   place the readers see hooks and MCP servers. Per hook it prints the event, the matcher and
-   `command`, never which program: a command's words are whatever its author wrote. It reads
+5. **Reads the settings and definition files by name only** into the bindings file, the
+   only place the readers see hooks, MCP servers and Codex command rules. Per hook it
+   prints the event, the matcher and
+   `command`, never which program: a command's words are whatever its author wrote. A Codex
+   command rule's words are printed (each a plain word, else `-`): they name the command the rule
+   governs, as a matcher names a tool, where a hook's command is the program it runs; from the
+   user scope only their count. It reads
    Claude Code's matcher groups, an entry that carries its own `command` (or `bash`,
    `powershell`), and a hook file of `when` and `then`. Per MCP server it prints the name, the
    transport, the program only when it is a known launcher (`npx`, `uvx`, `node`, `docker` and
    the like; else `-`), and the names of its environment variables; per settings file the names
-   of its `env` entries and its `enabledPlugins` keys with true or false; for a manifest that
+   of its `env` entries and its `enabledPlugins` keys with true or false; per Codex command rule,
+   each `prefix_rule()` call of a `.rules` file under `.codex/rules/`, parsed as text with its
+   warnings silenced and never run, its command words (each a plain word of at most 42 characters,
+   or `-`, and the whole name `-` when any word or alternative is) and its decision, `allow` when it
+   names none, never its justification or its examples (`match`, `not_match`); from the user scope,
+   per rules file, only the count of its rules and of their decisions by kind, never a word, with
+   the Name `-`; for a manifest that
    names its hooks or servers by path, `in <path>` when that file is on the list. From
    `~/.claude.json` it prints the user's servers and the analysed project's (`--project`, the
-   repository root in onboarding), never another project's; a line on standard error, `left out:
-   ...`, gives their count for `scope.md`. Never a value, an argument, a URL, a header or a link's
+   repository root in onboarding), never another project's; a line on standard error,
+   `left out: ...`, gives their count for `scope.md`. Never a value, an argument (a command rule's
+   words aside), a URL, a header or a link's
    target: a name that is not a plain string, or looks like a key (a known key prefix, a JSON web
    token, a run of 12 or more letters and digits), prints `-`. A file it cannot open or parse
-   (YAML included), an entry of a shape it does not know, and a file it finds nothing in are
+   (YAML included), an entry of a shape it does not know, a file it finds nothing in, and a
+   rules file over 256 KiB, a statement other than a `prefix_rule` call or a file in that folder
+   that is not a `.rules` file are
    printed `unread` with the reason, listed unread in `scope.md` and counted Unread in the census.
 
 | Writes | What |
@@ -290,7 +305,8 @@ quote it. Those warnings are best-effort, a known limit: no keyword list finds e
 team pasted into its own text, so the run's output (the copy, the lists, the run folder) stays on
 this machine.
 
-The pilot and the readers read hooks and MCP servers only in the bindings files, and a hook's
+The pilot and the readers read hooks, MCP servers and command rules only in the
+bindings files, and a hook's
 script, code and structured files only by name in the lists: they are never in the copy. A
 credential written into a skill or rule is read as data, and never quoted.
 

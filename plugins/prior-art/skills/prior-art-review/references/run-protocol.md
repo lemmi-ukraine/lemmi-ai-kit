@@ -369,7 +369,8 @@ link, and its settings files and hook and MCP definition files are never copied:
 command of source-kinds.md, section 3, writes each bindings file (a harness named `<name>`:
 `<tmp>/src/<name>/bindings.md`; in onboarding `bindings.md` in `<tmp>/src/project`, `<tmp>/src/user`
 and `<tmp>/src/user/project`), its `<project root>` the repository root in onboarding and `-` for a
-harness, and the pilot and the readers read hooks and MCP servers only there. Into `scope.md` go each
+harness, and the pilot and the readers read hooks, MCP servers and command rules
+only there. Into `scope.md` go each
 path of every scope's `<tmp>/lists/<scope>/skipped.txt` (a link, a git folder's file, a failed copy, a
 text file that is not UTF-8, a name holding a credential, redacted, or shell syntax, escaped),
 listed unread with its reason, and any `left out: ...` line the bindings command prints on standard
@@ -604,19 +605,22 @@ The window's method, its commands and the `delta.md` form are rescan-compare's
    definition file, which is never copied and never given to an agent. From those files you write a
    `bindings.md` in each scope's copy folder (`<tmp>/src/project`, `<tmp>/src/user`, and
    `<tmp>/src/user/project` for the personal files) with source-kinds.md's names-only command, its
-   `<project root>` the repository root: hooks, MCP servers and enabled plugins by name, never a value;
+   `<project root>` the repository root: hooks, MCP servers and enabled plugins by name
+   and Codex command rules by their words and decision (from the user scope, by their
+   counts), never another value;
    its `left out: ...` line goes into `scope.md`. Each path of a scope's
    `<tmp>/lists/<scope>/skipped.txt` is listed unread with its reason. Pin the copy by snapshot, once
    every bindings file is written. Nothing left once the exclusions apply: stop and say what was
    searched.
-4. The pilot lists the local items in `map.md`, a hook binding or MCP server as
+4. The pilot lists the local items in `map.md`, a hook binding, MCP server or command rule as
    `<folder>/bindings.md#<name>` (`project`, `user` or `user/project`, as
    [area-protocol.md](../../practice-inventory/references/area-protocol.md), section 11, says), and
    one whose name was redacted (Name `-`, its Detail not `in <path>`) as `<folder>/bindings.md:<line>`,
    so a row resting on that line has an item to come from (briefs.md, the pilot and the writer). A
    `frontmatter` row of `bindings.md` is no item: it lists by name only the frontmatter keys the copy
    dropped from a file, which belongs to that file's own item. The
-   pilot and the readers read hooks and MCP servers only in `bindings.md`. The readers mark a row whose
+   pilot and the readers read hooks, MCP servers and command rules only in
+   `bindings.md`. The readers mark a row whose
    mechanism contradicts a kit rule that loads in the same sessions with a Reason starting
    `conflict: `, judged against the kit's skills and the instruction-file templates Core's kit-setup
    seeds, never the kit repository's own instruction files; onboarding rows cite paths, never
