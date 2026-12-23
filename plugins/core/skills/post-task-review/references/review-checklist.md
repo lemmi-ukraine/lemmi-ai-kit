@@ -61,7 +61,11 @@ invisible to anyone working from it.
 
 ### Step 6: Linting
 - [ ] `read_lints` run on ALL modified files
-- [ ] The project's lint command (AGENTS.md § Commands) run on all changed files
+- [ ] Each command of AGENTS.md § Commands run once, after the last fix, on the tree the review reads (none on a close with no change, as SKILL.md's Step 6 defines it; inside a batch, the batch's two gate runs cited instead: `effort-weights.md` § 1), or listed as not run with the reason, decided in this order:
+  - Is it marked as a check? The section's words must say that it is one, or which kind (a linter, a type check, a format check, a test suite, a CI gate): a heading or a sentence above it, a label (`Test command:`, `Lint:`) or a comment (`# type check`). The command alone, even `uv run ruff check .`, marks nothing. Not marked: not run
+  - What does it do? When it only names a script or a target (`npm run lint`, `make check`), read what that runs, down to the tools. For a test suite, search the tests and their set-up for containers, compose files and outside addresses
+  - Does it write to the tree (a formatter outside its check mode, a `--fix`; a cache or a report that git ignores does not count)? Does it start containers or reach a network or a paid service, without the section's word that this is safe unattended? Can you still not tell what it does? One yes: not run. The environment sync a tool makes itself (`uv run`) counts neither as writing nor as reaching a network
+  - Every other one: run
 - [ ] All remaining issues resolved
 
 ## Step 7: Documentation Impact
