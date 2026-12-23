@@ -259,8 +259,8 @@ What each part does, and what to keep:
 - **The base.** A pull request is checked against the branch it targets, a push against the commit
   before it. A push that created the branch has nothing before it: both steps say so and pass.
 - **The verdict.** The step's exit code is the check's: 0 passes, and 1 (a finding) or 2 (could not
-  measure) fails the job, from the first run. Never add `|| true`, `continue-on-error` or another
-  `--base`: each one switches the check off.
+  measure) fails the job, from the first run. Never add `|| true` or `continue-on-error`, and never
+  point `--base` at `HEAD`: each one switches the check off.
 - **The push step.** On a push, the step before the check fails when the commit before the push is
   not an ancestor of the one after it: the default branch was rewritten, as a force-push does. The
   check alone never names that. It passes such a push when the merge base moved, and it cannot
@@ -313,8 +313,8 @@ says. It should be the `version` in `plugins/core/.claude-plugin/plugin.json` at
 
 The job's workflow file is part of every change it judges: GitHub runs a pull request's workflow from
 the merge of that pull request, so the job runs as the pull request leaves it, and so does the push
-that merges it. A change to the file, such as a step dropped, `|| true` added or another `--base`,
-switches the check off and passes its own job. Protect the file in one of two ways:
+that merges it. A change to the file, such as a step dropped, `|| true` added or `--base` pointed at
+`HEAD`, switches the check off and passes its own job. Protect the file in one of two ways:
 
 - **Code owners.** Give `.github/` to named owners in `.github/CODEOWNERS`, a file that then owns
   itself too, and require a code owner's review on the default branch (on GitHub, the branch

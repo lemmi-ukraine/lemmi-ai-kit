@@ -254,6 +254,23 @@ def test_find_session_dir_returns_none_when_absent(tmp_path):
     assert ex._find_session_dir(Path("/no/such/repo"), base) is None
 
 
+def test_find_session_dir_finds_a_path_that_holds_a_dot(tmp_path):
+    # Claude Code replaces each "." of the path with "-" too (measured on project paths that hold a
+    # dot): "/srv/work/example.project/v1.2" is stored as "-srv-work-example-project-v1-2".
+    base = tmp_path / "projects"
+    base.mkdir()
+    dashed = base / "-srv-work-example-project-v1-2"
+    dashed.mkdir()
+    repo = Path("/srv/work/example.project/v1.2")
+    found = ex._find_session_dir(repo, base)
+    assert found is not None and found.samefile(dashed)
+    # The name with the dot kept is still tried first, so a folder found before is still found.
+    kept = base / "-srv-work-example.project-v1.2"
+    kept.mkdir()
+    found = ex._find_session_dir(repo, base)
+    assert found is not None and found.samefile(kept)
+
+
 # --- the session dir is derived from the working directory ----------------------------------
 # A plugin install places the extractor under the home directory's .claude/ folder, so the old walk
 # up from the script to the first parent that holds a .claude/ folder ended at the HOME directory:
@@ -331,6 +348,117 @@ def test_a_directory_with_no_session_folder_of_its_own_is_refused(short_tmp):
         message = str(refused.value)
         assert str(directory) in message and "no session folder" in message
         assert "first argument" in message
+
+
+def test_a_refusal_for_a_path_that_holds_a_dot_names_both_folder_names(short_tmp):
+    """With no folder for a project whose path holds a dot, the refusal names the name with the
+    dot kept and the name Claude Code gives that path, so both places looked in are shown."""
+    home = short_tmp / "home"
+    project = short_tmp / "work" / "proj.v2"
+    project.mkdir(parents=True)
+    _fake_store(home, home)
+    with pytest.raises(SystemExit) as refused:
+        ex._derive_session_dir(cwd=project, home=home)
+    message = str(refused.value)
+    projects = home / ".claude" / "projects"
+    kept = ex._encode_repo_path(project)
+    assert str(projects / kept) in message
+    assert str(projects / kept.replace(".", "-")) in message
+
+
+def _store_named_as_the_host_names_it(home, directory, started_in=None):
+    """A session folder for `directory` named with each dot replaced too, as Claude Code names it,
+    holding one transcript whose row records `started_in` as its working directory (no row
+    records one when it is None): (the folder, the transcript)."""
+    folder = home / ".claude" / "projects" / ex._encode_repo_path(directory).replace(".", "-")
+    folder.mkdir(parents=True)
+    row = _SESSION_ROW if started_in is None else {**_SESSION_ROW, "cwd": str(started_in)}
+    return folder, _write_rows(folder / "s0000002-0000-0000-0000-000000000000.jsonl", [row])
+
+
+def test_a_folder_found_with_each_dot_replaced_is_used_only_when_a_session_started_here(
+    short_tmp,
+):
+    """A folder found by the name with each dot replaced may be another directory's (a "-" or a
+    "/" in the dot's place gives the same name), so it is used only when one of its sessions
+    records the project as the directory it started in; with none that records one, it is
+    refused and the refusal says why."""
+    home = short_tmp / "home"
+    project = short_tmp / "work" / "proj.v2"
+    project.mkdir(parents=True)
+    folder, transcript = _store_named_as_the_host_names_it(home, project)
+    with pytest.raises(SystemExit) as refused:
+        ex._derive_session_dir(cwd=project, home=home)
+    message = str(refused.value)
+    assert message.startswith("ERROR: could not derive the Claude session dir.")
+    assert str(folder) in message
+    assert "holds no readable session that records the directory" in message
+    _write_rows(transcript, [{**_SESSION_ROW, "cwd": str(project)}])
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
+
+
+@pytest.mark.parametrize("named", ["neighbour", "home"])
+def test_a_dotted_twin_is_refused_the_folder_of_the_directory_it_names(short_tmp, named):
+    """A directory Claude Code never ran in whose path, each dot replaced, names another
+    directory's folder (a neighbour with a "-" where it has a dot, or the home directory) is
+    refused: that folder's sessions record the other directory as the one they started in."""
+    if named == "home":
+        home = other = short_tmp / "u-v"
+        twin = short_tmp / "u.v"
+    else:
+        home, other, twin = short_tmp / "home", short_tmp / "w" / "a-b", short_tmp / "w" / "a.b"
+    other.mkdir(parents=True)
+    twin.mkdir(parents=True)
+    folder, _ = _store_named_as_the_host_names_it(home, other, started_in=other)
+    with pytest.raises(SystemExit) as refused:
+        ex._derive_session_dir(cwd=twin, home=home)
+    message = str(refused.value)
+    assert message.startswith("ERROR: could not derive the Claude session dir.")
+    assert str(folder) in message and "those that record one started in another one" in message
+
+
+def test_a_folder_found_with_each_dot_replaced_asks_each_main_session_where_it_started(
+    short_tmp,
+):
+    """Only a main-session transcript counts, by the first directory it records, and any one of
+    them is enough: a session that started in the twin and later moved here, and a sub-agent that
+    started here, do not make the folder this project's; a later main session that started here
+    does."""
+    home = short_tmp / "home"
+    project, twin = short_tmp / "w" / "a.b", short_tmp / "w" / "a-b"
+    project.mkdir(parents=True)
+    twin.mkdir(parents=True)
+    here = {**_SESSION_ROW, "cwd": str(project)}
+    folder, moved = _store_named_as_the_host_names_it(home, project)
+    _write_rows(moved, [{**_SESSION_ROW, "cwd": str(twin)}, here])
+    _write_rows_deep(folder / moved.stem / "subagents" / "agent-one.jsonl", [here])
+    with pytest.raises(SystemExit) as refused:
+        ex._derive_session_dir(cwd=project, home=home)
+    assert "started in another" in str(refused.value)
+    _write_rows(folder / "s0000003-0000-0000-0000-000000000000.jsonl", [_SESSION_ROW, here])
+    _write_rows(
+        folder / "s0000004-0000-0000-0000-000000000000.jsonl",
+        [{**_SESSION_ROW, "cwd": str(twin)}],
+    )
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
+
+
+def test_a_recorded_directory_that_cannot_be_a_path_does_not_stop_the_search(short_tmp):
+    """A transcript whose first `cwd` holds a NUL character, read before the project's own
+    session, names no directory: the folder is still found."""
+    home = short_tmp / "home"
+    project = short_tmp / "work" / "proj.v2"
+    project.mkdir(parents=True)
+    folder, own = _store_named_as_the_host_names_it(home, project)
+    own.unlink()
+    _write_rows(
+        folder / "s0000001-0000-0000-0000-000000000000.jsonl",
+        [{**_SESSION_ROW, "cwd": "/x\u0000y"}],
+    )
+    with pytest.raises(SystemExit):
+        ex._derive_session_dir(cwd=project, home=home)
+    _write_rows(own, [{**_SESSION_ROW, "cwd": str(project)}])
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
 
 
 # Every test above puts the project BESIDE the fake home, and most real projects sit BELOW the home

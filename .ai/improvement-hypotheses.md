@@ -27,6 +27,14 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-23 — prior-art-review asks for the command beside a count in an onboarding run's scope file
 
+### [SKILL-MODIFIED] rescan-compare's release window credits a row by the commit it cites, and records its window check and ties in one line
+- **Category:** Quality
+- **Hypothesis:** By crediting a release window's rows by the commits they cite, never by the files a release changed, we expect no row of a Releases table to stand under a release when an older release already held the commit it cites, and at least half of a run's rows to get a release, because `git tag --contains` answers exactly which releases hold a commit, and the catalogue's Source evidence cell already takes a `commit:<hex>` citation.
+- **Signal:** The first 2 release-window runs of this repository (`prior-art-review --releases`) made with a Prior Art build that carries this change, or those up to 2027-02-23, whichever comes first; a run made to test this change is left out. In a clone of the run's source, take every commit that a credited row of the run's `delta.md` cites and ask `git merge-base --is-ancestor <commit> <release commit>` of the old pin and of each window release, which is not the command the run itself used. Confirm if in both runs no credit is wrong (the old pin or an older window release holds the commit) and at most half of the rows are on the `Not credited:` line. Refute if either run has a wrong credit or more than half of its rows on that line. Fewer than 2 runs by the date is inconclusive.
+- **Risk:** The readers are told to cite the new pin's files, not commits, so the `Not credited:` line may hold most rows; more than half is also the trigger the plan set for a line in the readers' brief. One half is a starting value, uncalibrated. Release-window runs are rare (one is known so far), so the window may pass with fewer than two.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-23 — rescan-compare's release window credits a row by the commit it cites, and records its window check and ties in one line
+
 ### [SKILL-MODIFIED] prior-art-review settles every coverage clause and catalogue row added after its claim check
 - **Category:** Quality
 - **Hypothesis:** By having the coordinator settle, at phase 6's exit and again after phase 7's fixes, each `covers:` clause and catalogue row that the printed late-work line lists, we expect far fewer of the clauses a plan ships with to be wrong than the 30 of 41 a later claim check found in two earlier runs, because those clauses now pass the claim checker's rules, where before no reader checked them.

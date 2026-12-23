@@ -182,7 +182,14 @@ without `--tasks` prints a count of reading tasks and none of their lines, so th
 The check never replaces a file or makes a folder. Record each finding as a Major marked `cite-check`, shown at the
 gate without stopping approval until the kit's maintainers rule on blocking; an exit 2 is `[UNRESOLVED]` with its
 first line, never clean. Answer its reading tasks from the quoted lines, or hand them to a fresh reader: it proves a
-citation resolves, never that it supports the claim.
+citation resolves, never that it supports the claim. A document that cites two trees, each with a root of its own
+(a plan comparing a source with this project): run the check once per tree's root, the document and the `--tasks`
+file given by absolute path (a relative one is read from `--project`), each run with its own `--at`, if any, and its
+own `--tasks` file (the tree's name in it) when it writes one. Judge each citation, its reading task included, only
+in the run of the tree it means: an error there is a finding, even when the other run resolves it, as it may where
+both trees hold its path, and `not checked` there is `[UNRESOLVED]`, whatever the exit code. What the other run says
+of it is neither, an exit 2 that only such citations cause included. A citation of a path both trees hold, whose tree
+the document does not say, is a finding too.
 
 A path in a table cell with "(line N)" in the prose is a form the check does not read. A document with only that
 form gets the verdict `CITE-CHECK NOT MEASURED` (no citation in a form it reads), exit 2; beside a citation the
