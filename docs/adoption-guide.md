@@ -256,9 +256,9 @@ too. This guide has no steps for it, because they depend on how you added the ma
 kit-setup writes the file once, at team setup, from your installed kit. To move the team, the lead
 edits `release` and commits it. The file pins no one's install: each member still moves their own,
 with the steps above. The kit's `team-project status` command compares a member's installed release
-with the file. When they differ, it prints these steps with the team's tag, then the line "this
-applies to all your projects". On Codex it prints `--ref <tag>` instead, marked unverified. It
-never reads a release it cannot check as a match.
+with the file. When they differ, it prints these steps with the team's tag, then Codex's command,
+which pins the tag with `--ref <tag>` and is marked unverified, then the line "this applies to all
+your projects". It never reads a release it cannot check as a match.
 
 ### How verified each of these is
 

@@ -170,7 +170,10 @@ Each member writes the map from their own clones, so the map must not follow one
 - **A held service.** When your clone of a service reads differently from what the last write
   recorded, its row is held: kept as it is. The dry run lists each value that would change, the
   file it read, and that your clone may be at another commit or hold edits. To apply them, write
-  again with `--accept "<service>"`, which names a service, never a column.
+  again with `--accept "<service>"`, which names a service, never a column. A clone URL is never
+  held, since the last write's record does not cover it: the cell is the team's, a remote that moved
+  is only reported as `kept as`, and once you clear the Clone URL cell the next write fills it with
+  the new URL.
 - **A git folder that is not a service** (a tool of your own inside the team folder) is listed as
   not in the team map. It gets a row only when a write names it with `--add "<name>"`.
 - **A merge conflict** in the map file stops every reader of it, with the conflict's lines and a

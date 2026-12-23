@@ -222,13 +222,14 @@ change, so read the page again before you rely on a quote.
   team map names, written from the templates in that location's `.ai/templates/`. No service
   repository holds a copy.
 - **Tracked by git, checked before the first document,** when the tracked location's `AGENTS.md`
-  records no `Shipped specs:` line, or records `commit with the code`.
+  records no `Shipped specs:` line, or records `commit with the code` or `delete`.
   `git -C "<absolute tracked location>" rev-parse --show-toplevel` must print that folder, and
   `git -C "<absolute tracked location>" check-ignore -q .specs/probe` must exit 1: exit 0 means
   the repository ignores `.specs/`. If either check fails, stop, write no document, and report
-  that the spec would be a single untracked copy, naming the location. Under `keep untracked`, or
-  `delete` in a repository that ignores `.specs/`, an untracked spec is the team's choice: write
-  it there, and say that it is a single uncommitted copy that no commit will hold. Under
+  that the spec would be a single untracked copy, naming the location; the one exception is
+  `delete` with the second check at exit 0. Under `keep untracked`, or `delete` in a repository
+  that ignores `.specs/`, an untracked spec is the team's choice: write it there, and say that it
+  is a single uncommitted copy that no commit will hold, naming the location. Under
   `separate specs repository`, the team's own mechanics decide, in the repository its next line
   names.
 - **Committed once, before development starts,** unless the team keeps it untracked (the bullet

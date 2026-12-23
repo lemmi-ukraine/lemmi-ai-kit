@@ -139,7 +139,10 @@ step 6, and `git push -u origin <branch>` at step 9. The pull request is the tea
   files the lead wrote, such as `.ai/service-folders.txt`. Stage exactly those paths:
   `git add -- <each path of that list>`. Name no path that does not exist: one such path stops the
   whole `git add` (exit 128) and stages nothing.
-- **Then compare** `git diff --cached --name-only` with that list: it must match. Never take the
+- **Then compare** `git diff --cached --name-only` with the paths of that list that
+  `git status --porcelain -- <each path of that list>` shows changed or new: they must match. A
+  file git already holds unchanged, such as a `.ai/service-folders.txt` the lead committed
+  earlier, stages nothing and is left out of the comparison. Never take the
   list from `preflight`: in a monorepo its `the first commit would hold` list also names files that
   are not staged, the member's own edits and untracked files, because it assumes the parent
   layout's `git add -A`.
