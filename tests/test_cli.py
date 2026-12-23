@@ -1118,31 +1118,62 @@ def test_scaffold_refuses_dot_run_from_inside_a_kit_folder(
 def test_scaffold_refuses_a_link_that_leads_into_a_kit_folder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """cli-repeated-option-refusal#AC-03: the typed path holds no `.ai`; where it leads does."""
+    """cli-repeated-option-refusal#AC-03: the typed path holds no `.ai`; where it leads does, and
+    the error names both."""
     folder = tmp_path / ".ai" / "x"
     folder.mkdir(parents=True)
     link = tmp_path / "link"
     _folder_link(folder, link)
     assert main(["scaffold", str(link)]) == 2
-    assert capsys.readouterr().out.startswith("error: ")
+    out = capsys.readouterr().out
+    assert out.startswith("error: ") and str(link) in out, out
+    assert str(folder.resolve()) in out, out
     assert list(folder.iterdir()) == []
 
 
+@pytest.mark.parametrize(
+    ("inside", "flags"),
+    [
+        ("", ()),
+        ("sub", ()),
+        ("", ("--dry-run",)),
+        ("", ("--reseed",)),
+        ("", ("--print-skills-index",)),
+    ],
+)
 def test_scaffold_refuses_a_kit_folder_that_is_a_link(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    inside: str,
+    flags: tuple[str, ...],
 ) -> None:
     """cli-repeated-option-refusal#AC-03: a `.ai` that links to a folder of another name, as
     worktrees that share one do, is refused by the path as typed, which the error names."""
     shared = tmp_path / "shared-kit"
     project = tmp_path / "project"
-    shared.mkdir()
+    (shared / inside).mkdir(parents=True)
     project.mkdir()
     link = project / ".ai"
     _folder_link(shared, link)
-    assert main(["scaffold", str(link)]) == 2
+    assert main(["scaffold", str(link / inside), *flags]) == 2
     out = capsys.readouterr().out
-    assert out.startswith("error: ") and str(link) in out, out
-    assert list(shared.iterdir()) == []
+    assert out.startswith("error: ") and str(link / inside) in out, out
+    assert [path for path in shared.rglob("*") if path.is_file()] == []
+
+
+def test_scaffold_takes_a_target_that_walks_out_of_a_kit_folder(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """cli-repeated-option-refusal#AC-04: `..` from inside `.ai` (process state, not code) and
+    `.ai/..` from the root both name the project root, so both are taken."""
+    folder = tmp_path / ".ai"
+    folder.mkdir()
+    for start, target in ((folder, ".."), (tmp_path, ".ai/..")):
+        monkeypatch.chdir(start)
+        assert main(["scaffold", target, "--dry-run"]) == 0, capsys.readouterr().out
+    assert [path for path in tmp_path.rglob("*") if path.is_file()] == []
 
 
 def test_scaffold_takes_a_folder_whose_name_only_contains_ai(

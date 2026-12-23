@@ -2263,9 +2263,14 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     # Any part, in any letter case: macOS and Windows file systems ignore case by default, so
     # `.AI` is the same folder there.
     typed = Path(os.path.abspath(args.target))
-    if any(part.casefold() == _KIT_FOLDER for part in (*typed.parts, *target.parts)):
+    typed_inside, leads_inside = (
+        any(part.casefold() == _KIT_FOLDER for part in path.parts)
+        for path in (typed, target)
+    )
+    if typed_inside or leads_inside:
+        shown = typed if typed_inside else f"{typed}, which leads to {target}"
         print(
-            f"error: target is a {_KIT_FOLDER} folder or inside one: {typed}; give the "
+            f"error: target is a {_KIT_FOLDER} folder or inside one: {shown}; give the "
             f"project root, the folder that holds {_KIT_FOLDER}/"
         )
         return 2
