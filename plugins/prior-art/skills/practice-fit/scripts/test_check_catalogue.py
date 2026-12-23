@@ -2848,6 +2848,37 @@ def test_a_resolved_citation_of_a_path_both_trees_hold_is_counted(
     assert line in result.out.splitlines(), result.out
 
 
+# A path only the plan's own folder resolves means neither tree, though both hold a shorter file of
+# its name; and a tree that holds a folder at the path, or the name in another case, does not hold it.
+@pytest.mark.parametrize(
+    ("source_file", "target_file", "run_file"),
+    [
+        ("notes.md", "notes.md", "notes.md"),
+        ("notes.md/inner.txt", "notes.md", None),
+        ("Notes.md", "notes.md", None),
+    ],
+)
+def test_a_citation_only_one_tree_or_the_plans_folder_can_mean_is_not_counted(
+    in_tmp: Path,
+    capsys: pytest.CaptureFixture[str],
+    source_file: str,
+    target_file: str,
+    run_file: str | None,
+) -> None:
+    source, target = pc_trees(in_tmp)
+    cited = 5 if run_file is None else 50
+    write(in_tmp / source, source_file, "line\n" * 5)
+    write(in_tmp / target, target_file, "line\n" * 5)
+    if run_file is not None:
+        write(in_tmp, run_file, "line\n" * 100)
+    plan_text = pc_plan(f"- **Also:** notes.md:{cited}, one tree's line or the run's.")
+    roots = ("--source-root", source, "--target-root", target)
+    result = check_pc(capsys, in_tmp, plan_text, *roots)
+    assert result.code == 0, result.out
+    line = f"{PC_SHARED}1; which tree each means is not checked"
+    assert line in result.out.splitlines(), result.out
+
+
 # With a repository source the source root is missing; with a text source no root is, so a count
 # gated on nothing missing would print here.
 @pytest.mark.parametrize("source", [REPOSITORY, "text: an article"])

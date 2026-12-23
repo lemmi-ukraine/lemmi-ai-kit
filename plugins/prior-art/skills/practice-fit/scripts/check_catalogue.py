@@ -2738,9 +2738,17 @@ def unresolved_message(citation: Citation, answers: Sequence[PlanAnswer]) -> str
 
 
 def held_by_every_tree(path: str, trees: Sequence[PlanRoot]) -> bool:
-    """Whether every pinned tree holds a file at `path`: a citation of it resolves when either
-    tree has the line, so which tree it means is counted, never checked."""
-    return all(names_a_file(tree.resolver.root, path) for tree in trees)
+    """Whether every pinned tree holds a file at `path`, in the case the tree writes it: a citation
+    of it resolves when either tree has the line, so which tree it means is counted, never
+    checked."""
+    try:
+        return all(
+            names_a_file(tree.resolver.root, path)
+            and tree.resolver.case_difference(path) is None
+            for tree in trees
+        )
+    except OSError:
+        return False
 
 
 def check_plan_citations(
@@ -2778,7 +2786,11 @@ def check_plan_citations(
         blocked = [answer.blocked for answer in answers if answer.blocked is not None]
         if any(a.problem is None and a.blocked is None for a in answers):
             resolved += 1
-            if held_by_every_tree(citation.path, trees):
+            in_a_tree = any(
+                a.root.pinned and a.problem is None and a.blocked is None
+                for a in answers
+            )
+            if in_a_tree and held_by_every_tree(citation.path, trees):
                 shared += 1
         elif missing:
             unchecked += 1
