@@ -492,10 +492,10 @@ a blank line, and a table, a draft of one or a reason line out of every shape na
 Problems, exit 1, each printed as `<file>:<line>: <message>`, with the figures above them marked
 `figures provisional: <n> problems below`: an id that the file it points into does not hold (a
 mapping's New or Ref, a key's New, a judgment's Item, a Ref of `inputs.md`); in `inputs.md` also an
-item not marked `yes`, an Input that is empty or `-` (a word such as `none`, another dash, `&nbsp;`
-or an HTML comment is not caught: read the cells), and a table with no row (a faulty row leaves its
-item among the reachable ones, but of a repeated id the first row counts); a duplicate or empty id; a
-`Confirmed` or
+item not marked `yes`, an Input that is empty or `-` (a word such as `none`, another dash, `&nbsp;`,
+`<br>` or an HTML comment is not caught: read the cells), and a table with no row (a faulty row
+leaves its item among the reachable ones, but of a repeated id the first row with two cells counts);
+a duplicate or empty id; a `Confirmed` or
 `Verdict` value outside its vocabulary; a new finding missing from the mapping; an empty Ref cell,
 `-` among ids, or one id twice in a Ref list; a row whose cell count differs from its header; an id
 that holds a comma or is a reserved mark; a key item that names a finding the mapping matches to a
@@ -601,7 +601,7 @@ table pass behind a fence a renderer closes elsewhere.
 
 - <recall: valid, an upper figure, or void with the hits listed>
 - Same gap, another remedy: <the count from the command below this format, and each such missed item with its finding, then "these items stay missed"; or none; or not looked for; or void with recall>. Never add this count to recall.
-- <recall over reachable yes, beside the headline: each item found anyway, and how the run reached it; or no inputs.md; or void with recall>
+- <recall over reachable yes, beside the headline: each item found anyway, and how the run reached it; or does not hold: the run read <input>; or no inputs.md; or void with recall>
 - <rejected items matched: proposed again with the same evidence, or with a new reason>
 - <unjudged new-only findings: how many, and why they were not judged>
 - <the bound: rough and likely low, beside the counts it came from>
@@ -621,9 +621,9 @@ took out the last one. Where the matcher looked, an item that a later correction
 of a `Confirmed` mark made a miss gets its line now, if a new finding names its gap. A 0 comes with
 exit 1, and means none only when the file holds `Same gap: none`; with neither, write "not looked
 for": a miss then says nothing about its gap. For an item with a line, compare the two changes. For
-any other item of that list, but for one that `rescan/inputs.md` lists (section 7), once the matcher
-looked, no new finding names the gap: look in the new run's `catalogue.md` for the row that judged it
-away, or for no row at all.
+any other item of that list, but for one that `rescan/inputs.md` lists and the run could not reach
+(section 7), once the matcher looked, no new finding names the gap: look in the new run's
+`catalogue.md` for the row that judged it away, or for no row at all.
 
 ## 9. Three worked examples (synthetic)
 

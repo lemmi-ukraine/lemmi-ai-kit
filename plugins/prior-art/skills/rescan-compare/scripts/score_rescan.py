@@ -1863,8 +1863,8 @@ def read_inputs(table: Table, reference: Reference, found: Found) -> set[str]:
             found.problem(
                 table,
                 row.line,
-                f"no input named for {ref}: write what the item rests on that the run did "
-                "not get",
+                f"no input named for {ref}: take the row out, or name the "
+                "input as scoring.md, section 1, says",
             )
         else:
             listed.add(ref)
