@@ -120,6 +120,13 @@ blocks.
 - **Affected workflows:** `rescan-compare` in score mode, and `prior-art-review --score`
 - **Adopter action:** none
 
+### SKILL-MODIFIED: prior-art-review sizes the claim checker's share by the claim, gives quick depth about 0.7M, and says the coordinating session reads on top of the estimates
+- **What:** `references/run-protocol.md`, "The budget": the claim checker's share is about 2.5k tokens a claim, about 0.11M at the claims list's cap and the pilot's row count times 2.5k at quick depth, in place of a flat 0.1M; the usage check says the estimates count sub-agents only and the coordinating session reads on top of them, which neither the estimates nor the check include. The "Depth and agents" table and the pack README give quick depth about 0.7M in place of 0.6M, and the README's notes on the coordinator's reading and the checker's share follow the measurements.
+- **Why:** five measured claim checks took 2.1k to 2.8k tokens a claim, four of them above the flat 0.1M, and the one quick run's checker took 0.2M, while that run's sub-agents came to 0.72M against quick's 0.6M; in two runs the coordinating session's own cache-read tokens were 0.5 and 1.0 times the sub-agents'.
+- **Files:** `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `plugins/prior-art/skills/prior-art-review/SKILL.md`, `plugins/prior-art/README.md`
+- **Affected workflows:** `prior-art-review`: the token estimate shown before a run and before each phase's usage check
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: a rescan's score names the missed items whose gap a new finding names with another remedy
 - **What:** in score mode the matcher writes, after its reason lines in `rescan/mapping.md`, one line for each item marked `yes` that no new finding covers but whose gap a new finding names with another change (`Same gap as <Ref>, another remedy in <New>: <why>`), or `Same gap: none`. `score.md` gives their count, printed by one `grep -c` line, beside recall and never added to it. `references/scoring.md` sections 5 and 8 and the matcher's brief say so, and section 8 says what to do with a missed item that has such a line and with one that has none. The scorer, its figures and its exit codes do not change.
 - **Why:** a score listed as missed both an item whose gap no new finding names and one whose gap a finding answers with another change, and only a second reading by hand told them apart: in two blind rescans of one source, that reading found such items each time.

@@ -64,14 +64,14 @@ a text source or a source of at most 40 files; deep starts only after you agree 
 
 | Depth | Sub-agents | At most, with the two allowed additions | Sub-agent tokens, as the host reports them |
 |---|---|---|---|
-| quick | 3 | 5 | about 0.6M |
+| quick | 3 | 5 | about 0.7M |
 | standard | 6 | 8 | about 1.6M |
 | deep | 7 | 9 | about 2.5M |
 
 The two additions are a rerun of the claim check on the stronger model, when the cheaper checker did not refute its
 planted false claim, and plan-critic's fresh second reader; each one that takes the run past six agents waits for your
-word. The budget counts sub-agents only: the session that coordinates the run reads on top of it (in one measured run
-its own reading was about a third of the tokens read in all).
+word. The budget counts sub-agents only: the session that coordinates the run reads on top of it (in two measured
+runs its own reading was a third to a half of the cache-read tokens read in all).
 
 ## Rescan, score and resume
 
@@ -168,8 +168,8 @@ Time is the agents' working time, without the waits after a stop.
 
 So plan for up to about an hour and 30 to 40 dollars a standard run, and for a run to stop part-way: two of the three
 standard runs did, and each finished from its checkpoint. Sub-agent tokens came to 1.17M, 1.19M and 1.43M for the
-standard runs, in the table's order, against the 1.6M budget, and to 0.72M for the onboarding run, against quick
-depth's 0.6M.
+standard runs, in the table's order, against the 1.6M budget, and to 0.72M for the onboarding run, against the
+0.6M quick depth had then (0.7M now).
 
 ## Safety
 
@@ -308,8 +308,8 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
 - **Release attribution needs a cited commit.** A release window credits a row to the oldest of its releases that
   holds a commit, new since the old pin, that the row cites; a row that cites none is listed as not credited, never
   given a release. A release cut from a branch never merged into the default branch is outside the window, not seen.
-- **The budget covers sub-agents only,** as "Three uses" says, and the claim check's share is not yet calibrated for
-  the coverage claims of a standard run (about 40 to 50 claims).
+- **The budget covers sub-agents only,** as "Three uses" says, and the claim check's share, about 2.5k tokens a
+  claim, comes from five measured runs, one of them at quick depth.
 - **The hidden-character scan knows its interpreter's Unicode.** It reports every format character of the Unicode
   version the interpreter carries (14.0 on Python 3.11), and its summary line prints that version: a format
   character assigned in a later version is not a hit.
