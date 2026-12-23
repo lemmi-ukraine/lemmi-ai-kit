@@ -42,10 +42,10 @@ The traps that only exist in mock-based suites live in
   assertion of the actual contract (`_cache == {}`) over an inequality whenever the expected value
   is exact — the positive form fails the moment the contract changes, in either direction.
 - **A factory that clamps its arguments makes a test's stated setup a fiction** —
-  `CoachTaskFactory.create_with_subtasks_async` silently applies `max(2, min(5, subtask_count))`,
-  so `subtask_count=1` really creates two subtasks and the untouched sibling stays `NOT_STARTED`
-  forever, correctly defeating any "all subtasks passed" derivation. Any coach test needing every
-  subtask in a terminal state must pre-fix `task.subtasks[1:]`, not just the one under test.
+  `TaskFactory.create_with_steps_async` silently applies `max(2, min(5, step_count))`,
+  so `step_count=1` really creates two steps and the untouched sibling stays `NOT_STARTED`
+  forever, correctly defeating any "all steps passed" derivation. Any test needing every
+  step in a terminal state must pre-fix `task.steps[1:]`, not just the one under test.
   General form: when a test failure's symptom fits a plausible SQLAlchemy-caching narrative, print
   the actual row count and objects before writing a fix for that narrative — a wrong-but-plausible
   theory yields a "fix" that is at worst a no-op, so it passes review and quality gates while the

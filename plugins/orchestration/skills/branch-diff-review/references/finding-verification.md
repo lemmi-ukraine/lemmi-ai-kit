@@ -161,13 +161,13 @@ did not hit. An unclassified concern with a real anchor is worth more than a for
 
 ```
 F5 — Major, CONFIRMED.
-  A1 (construct trigger): drain timeout with 2 queued units; _extract_track_segments maps the
-    i-th append_audio to the i-th timeline pair (audio_storage_service.py:575-576, re-grepped)
+  A1 (construct trigger): drain timeout with 2 queued units; the segment extractor maps the
+    i-th appended chunk to the i-th timeline pair (the storage module, lines 575-576, re-grepped)
     → a dropped unit shifts every later segment. Constructed.
-  A6 (pre-existing?): git log -S"turn_byte_lengths" → mapping predates this branch; the
+  A6 (pre-existing?): git log -S"<the per-turn length field>" → mapping predates this branch; the
     time-based trigger does not. Relabelled: new trigger, pre-existing failure class.
   A5 (sweep by class): grepped positional list<->list pairings in the module, scope = that file
-    only → 1 more (turn_durations_ms), noted inline.
+    only → 1 more (a per-turn duration list), noted inline.
 ```
 
 Three Part A checks, three outputs, a severity a later reader can re-derive. Contrast:

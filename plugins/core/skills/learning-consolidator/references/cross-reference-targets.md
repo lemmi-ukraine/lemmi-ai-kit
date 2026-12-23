@@ -41,8 +41,8 @@ This sample keeps no file to check here; the project's AGENTS.md names any.
 Create no editor-specific rule file (`.cursor/rules/`, `.kiro/steering/`, or another editor's
 folder). Cursor and Kiro both read AGENTS.md (their rules and steering pages, read 2026-12-16),
 so such a file is a second copy of a rule, and a second copy drifts: the 2026-06-23
-redistribution changed how learnings are consulted, updated `.cursor/rules/code-quality.md` and
-the Kiro steering, and missed `.cursor/rules/learnings.md` although this map then listed it.
+redistribution changed how learnings are consulted, updated one Cursor rules file and
+the Kiro steering, and missed a second one although this map then listed it.
 Where the project's AGENTS.md names an editor file as a home and the file exists, update it, and
 keep what you add a pointer of one or two lines to the skill or rule, never a summary. This is
 the rule of PROMOTE_TO_SKILL's execution step 5 in `consolidation-actions.md`: change both together.

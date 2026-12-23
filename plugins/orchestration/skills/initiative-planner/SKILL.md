@@ -181,10 +181,10 @@ and often the one that makes the rest unnecessary.
 A charter inherits its parent's categories **silently**. One sentence carried in from an earlier doc
 can narrow the whole initiative before anyone examines it.
 
-The 2026-08-15 case: the source document asserted that behavioural feedback *"genuinely goes deep."*
+The 2026-08-15 case: the source document asserted that one category of output *"genuinely goes deep."*
 That single clause had narrowed a whole-rubric defect into a defect affecting 12.7% of rows, and it
 propagated through **five downstream sections**. One measurement refuted it — **48/48 versus 0/48**
-on substance vocabulary.
+on one vocabulary check.
 
 So, for every load-bearing categorical claim in the source: **is it measured, or inherited?** List
 the claims that scope the initiative, and mark each `measured (window, n)` or `inherited — unverified`.
@@ -237,7 +237,7 @@ write a **continuation** handoff immediately; its `## Status` (`parallel-session
 
 > **Research sessions: reading your own side of a contract cannot establish what the other side
 > populates.** A pass-through model proves the *keys* flow; it never proves the *values* are there.
-> On 2026-08-15 the claim "the resume already carries seniority into the prompt" was asserted twice
+> On 2026-08-15 the claim "the upstream record already carries the user's region into the prompt" was asserted twice
 > from this repo's own pass-through model — and written to memory — before the owning codebase
 > refuted it: the field is `null` on every parsed record. A Research session's definition of done
 > must name **which side of the boundary** its evidence came from, and a claim about what an upstream

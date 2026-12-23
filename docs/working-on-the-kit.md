@@ -24,7 +24,7 @@ support CLI is for, and what a version bump has to touch.
 | `.agents/plugins/marketplace.json` | Codex marketplace catalog for the same packs |
 | `plugins/core/`, `plugins/research/`, `plugins/orchestration/`, `plugins/skill-authoring/`, `plugins/python/`, `plugins/prior-art/` | the six native packs — per-host manifests plus each pack's `skills/` tree |
 | `plugins/_template/` | the skeleton `new-pack` copies; its placeholders are filled from `pyproject.toml` at scaffold time |
-| `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, the publish guard, the multi-service checks and indexer, the citation check, and the usage ledger and report |
+| `plugins/core/src/lemmi_ai_kit/` | the support package behind the CLI: scaffolding, the manifest reader, the `.ai/` and skill checks, the publish guard, the multi-service checks and indexer, the citation check, the usage ledger and report, the plan board, the marked-block and PR-body lints, and the learnings-file helper; `uv run python -B -m lemmi_ai_kit --help` lists every subcommand |
 | `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` | the skill registry — one `[[skills]]` entry per skill, carrying `name`, `id`, `aliases`, `profile`, `invocation` and `summary`; one `[[commands]]` entry per subcommand of the CLI (`name`, `id`, `aliases`); and the `[[retired]]` rows of what was removed. An `id` is `LAK-S` or `LAK-C` plus three digits, never reused; a renamed entity keeps its id and lists its old name as an alias |
 | `plugins/core/src/lemmi_ai_kit/assets/templates/` | the `AGENTS.md` and `CLAUDE.md` seeds `scaffold` writes |
 | `plugins/core/src/lemmi_ai_kit/assets/ai/` | the `.ai/` payload — the empty state logs and registers, the stacked-PR workflow note, and the spec and hand-off templates |
@@ -45,7 +45,7 @@ at once rather than pointing at the thing you just did.
 `pack_for_profile()` resolves it to one native plugin. The current six
 profiles map one-to-one to their packs; unknown profiles fail validation.
 Adding a pack means registering its profile as well as its name, as described in
-[Authoring a pack](authoring-a-pack.md#2-register-it--nine-edits-new-pack-does-not-make).
+[Authoring a pack](authoring-a-pack.md#2-register-it--the-edits-new-pack-does-not-make).
 
 **A measurement record holds what it names,** in `docs/research/` or in a spec's `research/` folder.
 Before a measurement closes, copy every
@@ -717,8 +717,8 @@ pack has changed. Once the tag is public the number only goes forward: put a rel
 next one (see [the release standard](#release-standard)).
 
 The native plugin manager handles installation, enabling, disabling, and updates
-one pack at a time. Research and Python stand alone; Orchestration and Skill
-Authoring require Core 0.2.0 or newer, and Prior Art Core 1.4.0 or newer. Their
+one pack at a time. Research and Python stand alone; Skill Authoring requires
+Core 0.2.0 or newer, and Orchestration and Prior Art Core 1.4.0 or newer. Their
 Claude manifests declare that minimum version, and fresh local installs of
 Orchestration and Skill Authoring automatically added Core in the 2026-09-14
 check, before Prior Art existed. Update an existing Claude Core with `claude plugin update
@@ -753,7 +753,7 @@ tag=$(git describe --tags --abbrev=0 --match '[0-9]*' --match 'v[0-9]*') &&
 git log --oneline "$tag"..HEAD -- \
   :/plugins/core/skills/product-brief :/plugins/core/skills/spec-driven-dev \
   :/plugins/core/skills/post-task-review :/plugins/orchestration/skills/branch-diff-review \
-  :/plugins/core/skills/learning-consolidator
+  :/plugins/core/skills/learning-consolidator :/plugins/prior-art/skills/prior-art-review
 ```
 
 The two `--match` patterns take only tags whose names start with a digit, or with `v` and a digit,
