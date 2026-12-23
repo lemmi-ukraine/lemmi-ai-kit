@@ -118,8 +118,8 @@ review surface, anything with data loss on rollback}
 ## Structure description — what each field is for
 
 ### Goal
-User-observable outcome. **"Ship the typed contract" is not a goal; "candidates get feedback pitched
-at their level" is.** If the sentence survives unchanged after the implementation approach changes
+User-observable outcome. **"Ship the typed contract" is not a goal; "customers see a delivery date
+they can plan around" is.** If the sentence survives unchanged after the implementation approach changes
 entirely, it is a goal. This holds for an ADR too — a technical initiative still ends at a user.
 
 ### Hypothesis
@@ -127,13 +127,13 @@ The **causal** claim, and the only field that can be wrong in an interesting way
 required: mechanism, the metric, the predicted direction and size. Without a current value there is
 nothing to compare against later, and the initiative can never be evaluated — only declared done.
 
-> **Weak:** "Improving criteria coverage will make feedback better."
-> **Strong:** "Because seniority resolves to `middle` for 100% of candidates (measured in prod,
-> 2026-08 window, n=54), seniors are graded on middle criteria; restoring the signal should move the
-> seniority distribution off 100% `middle` and raise the substance rate on technical questions."
+> **Weak:** "Improving date coverage will make estimates better."
+> **Strong:** "Because the region resolves to `default` for 100% of orders (measured in production,
+> a one-month window, n=54), remote orders get the default lead time; restoring the signal should move
+> the region distribution off 100% `default` and raise the share of orders delivered on the quoted date."
 
 An ADR's hypothesis is usually about a **cost or a failure rate**, not a product metric: "because
-every read path re-fetches the resume, p95 grows with question count; caching at the request scope
+every read path re-fetches the customer profile, p95 grows with item count; caching at the request scope
 should flatten it." Same three parts.
 
 ### Expected value

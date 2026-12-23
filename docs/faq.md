@@ -39,9 +39,9 @@ reason nobody needs to fork this.
 ## Does it work with Codex?
 
 Yes. All six packs carry a Codex manifest alongside the Claude Code one and
-install from the same catalog. Research and Python stand alone. Orchestration
-and Skill Authoring require Core 0.2.0 or newer, and Prior Art Core 1.4.0 or
-newer. Their Claude manifests declare that minimum version. Fresh installs of
+install from the same catalog. Research and Python stand alone. Skill
+Authoring requires Core 0.2.0 or newer, and Orchestration and Prior Art Core
+1.4.0 or newer. Their Claude manifests declare that minimum version. Fresh installs of
 Orchestration or Skill Authoring automatically added Core in the 2026-09-14
 local check; Prior Art came later and has not been through that check. Upgrade
 an existing Claude Core first. Codex users add or refresh Core explicitly.
@@ -105,7 +105,8 @@ Skills of your own have a place too: see [your project's own skills](adoption-gu
 ## What does it actually put in my repository?
 
 Core's `kit-setup` writes `AGENTS.md`, `CLAUDE.md` and an `.ai/` directory.
-Your project owns the first two files and the `.ai/` intake and logs. The kit
+Your project owns the first two files, the `.ai/` intake and logs, and two
+registers it fills in, `.ai/critical-journeys.md` and `.ai/review-rules.md`. The kit
 manages the spec templates, the hand-off template, the stacked-PR workflow note
 and a self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`,
 `.ai/retrospectives/` and `.ai/usage/`, so git ignores the scratch files,
@@ -264,8 +265,9 @@ marketplace: in a session in the terminal, run `/plugin`, go to the **Marketplac
 tab, select `lemmi` and turn auto-update on ([the host's
 instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)).
 
-Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, and your `.ai/` intake
-and logs, are yours and are never updated behind you. The rest of what the helper
+Your `AGENTS.md` and `CLAUDE.md` outside their marked blocks, your `.ai/` intake
+and logs, and your `.ai/critical-journeys.md` and `.ai/review-rules.md` are yours and
+are never updated behind you. The rest of what the helper
 places under `.ai/` is kit-managed: a plain run skips a file that differs from the
 kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
 overwrites it, and `--dry-run` shows the plan first, naming each file under what would
@@ -273,9 +275,8 @@ happen to it; add `--force --diff` or `--reseed --diff` to that dry run to see, 
 file it would overwrite, the lines your copy would lose. The one exception is the
 hand-off template: once your copy differs from the kit's (edited, or an older kit
 version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
-beside it as `handoff.md.kit-new`. There is no separate release
-channel either — the marketplaces serve this repository directly, so the published
-state of `main` is the release.
+beside it as `handoff.md.kit-new`. The marketplaces serve `main` by default; each
+release is a tag on `main` whose number the packs carry.
 On Claude Code you can [install a numbered release](adoption-guide.md#stay-on-a-numbered-release) instead.
 `claude plugin update` keeps such an install on its release and reports it as already at the latest
 version; to move to another release, change the pin.
@@ -295,7 +296,7 @@ kit's release, the same number as its tag on the
 stamp is the UTC time of the build, which tells two builds of one release apart
 (the packs follow `main`, so most builds come between two releases). Packs from
 `0.2.0` until release `1.4.0` show `0.2.0`, most of them with a stamp after it,
-and older packs `0.1.0`. `claude plugin list` prints
+and older packs `0.1.x`. `claude plugin list` prints
 the version of each installed pack. Check the plugin name, then the release,
 when deciding which migration applies.
 
@@ -409,7 +410,10 @@ Code 2.1.341 on macOS; how a Windows path is written in a rule was not tried.
 
 These rules do not cover the Prior Art pack's script lines, which first change into the
 skill's folder and check it before uv starts: approve those by hand, or run a headless
-session in the auto permission mode, as that pack's README says.
+session in the auto permission mode, as that pack's README says. Nor do they cover the
+support CLI's lines, `uv run --no-project --directory "<plugin>/src" python -B -m lemmi_ai_kit ...`,
+which `kit-setup`, `plan-critic` and other skills print: those still ask. Do not add a rule
+for them here; approve each when it asks.
 
 In Codex no rule is advised. Codex matches a rule's words from the start of the command,
 so a rule for this form would either name one script of one kit version or allow any
