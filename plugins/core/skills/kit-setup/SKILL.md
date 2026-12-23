@@ -5,14 +5,15 @@ description: >
   scaffolding) from the lemmi-ai-kit plugin templates, with every placeholder
   filled from the ACTUAL project — detected commands, conventions, and structure —
   instead of TODO stubs. Generated blocks are wrapped in markers so they stay
-  editable and can be selectively refreshed later. Also works out which language
+  editable and can be refreshed later. Also works out which language
   packs the project needs and recommends them with the exact command for the
-  detected host — it installs nothing itself. Its workspace mode takes a parent
-  folder that holds several service repositories, writes the team map and the
-  workspace overview for them, and sets up the one parent project. Use right
-  after installing the lemmi-ai-kit plugin, when the user says "set up the kit",
-  "kit setup", "initialize AI config", "which lemmi packs do I need", "set up the
-  workspace" or "write the team map", or asks to refresh or re-detect the
+  detected host — it installs nothing itself. Its workspace mode sets up a team
+  project for services in several repositories or a monorepo, with its team map
+  and the steps to publish, share and join it. Use right after
+  installing the lemmi-ai-kit plugin, when the user says "set up the kit", "kit
+  setup", "initialize AI config", "which lemmi packs do I need", "set up the
+  workspace", "write the team map", "publish the team project", "share it with
+  the team" or "join the team project", or asks to refresh or re-detect the
   generated sections ("kit-setup refresh").
 metadata:
   type: workflow
@@ -359,9 +360,9 @@ user pick keep/replace/merge per block. Never touch anything outside markers. A
 markers: a begin marker that differs only in its version, or has none, is no change.
 When that text changed, write the printed begin marker with it.
 
-The `team-map`, `workspace-overview`, `workspace-provenance` and
-`workspace-import` blocks belong to workspace mode, and so does the map file,
-`.ai/team-map.md`, so refresh leaves them unchanged. Print this command instead,
+The `team-map`, `workspace-overview`, `workspace-provenance`, `workspace-import`
+and `team-block` (in `CLAUDE.md`) blocks belong to workspace mode, and so does the
+map file, `.ai/team-map.md`, so refresh leaves them unchanged. Print this command instead,
 with the folder that holds the services as the workspace; it shows the proposal,
 and the move of the table into the map file when the tracked location's
 `AGENTS.md` still holds it, and writes nothing (`--write` writes it, once every
@@ -439,7 +440,7 @@ file or its rules fit: a file the check could not read is not an empty one.
 ## Workspace mode
 
 For a team whose services live in several git repositories under one parent folder
-(the workspace). Read [references/workspace-mode.md](references/workspace-mode.md)
+(the workspace), or in one monorepo. Read [references/workspace-mode.md](references/workspace-mode.md)
 before its step 1: it holds the six steps, what the indexer reads, the commands to
 print and what each host loads. In short:
 
@@ -473,3 +474,14 @@ print and what each host loads. In short:
   every session. Never write into a service repository: print its one-line
   `CLAUDE.md` or its refresh command instead. The one exception is a service
   never set up, on its own yes.
+
+## Team project: publish, share, join
+
+When the user asks to publish the team project that workspace mode set up, share it
+with the team or join it, read [references/team-project.md](references/team-project.md)
+first. Publish: check the first commit with the kit's `preflight` check, commit, create a
+private repository, read its visibility back, then push one branch. Share: give each
+team or person the lowest role that can push, read it back, print the join request.
+Join: clone the team project, compare the kit release with the kit's `status` check, and
+clone each missing service it lists. Each outward step (create, push, grant, clone)
+runs only on the person's yes to a table naming it; never ask for or print a token.
