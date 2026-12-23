@@ -12,6 +12,28 @@
 
 ## 2026-12-23
 
+### SKILL-MODIFIED: prior-art-review makes a score run home its close can measure, re-acquires a clone a stop left partly checked out, and says which mode ran an earlier form of a refused command
+- **What:** `references/run-protocol.md`: score mode's step 2 makes the run home with no character but letters,
+  digits, `-`, `/`, `\` and `:` in its path, ignores `.ai/usage/` and `.ai/tmp/` beside `.specs/`, and makes one empty
+  commit there; "Resuming a stopped run" counts a repository source's clone as missing unless it is at the recorded
+  pin with an empty `git status --porcelain`, moves it aside and clones it again at the same path, so every rendered
+  brief's path still holds; "When something goes wrong" gains a row for a printed command the host refused: the run
+  stops, the line is never run in another form, and the engineer is told that the auto permission mode, with an
+  `--allowedTools` list, ran an earlier form the don't-ask mode refused, and that the current form has run only in the
+  pack's tests. practice-inventory's `references/source-kinds.md` says the same of a clone that outlived a stop.
+- **Why:** in a run home with no commit, post-task-review's `review_core.py` ran none of its 7 sections, and with
+  `.ai/usage/` not ignored the close wrote no usage record; Core's session extractor found none of 10 dotted project
+  folders on the machine measured, so a dotted run home hid the session from the close's lessons step. A stopped clone
+  held the right pin and none of its files, which a pin check passes; five planted clones (files deleted, index
+  removed, stopped before the checkout, one file missing, another commit) now read as missing and a whole one does
+  not. A headless run in the don't-ask mode refused the guarded script lines whatever its allow rules held, and the
+  run protocol's failure table had no row for it.
+- **Files:** `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`,
+  `plugins/prior-art/skills/practice-inventory/references/source-kinds.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`,
+  `.ai/learnings/unattended-run-protocol-fixes.md`; the Prior Art pack's `plugin.json` stamps
+- **Affected workflows:** `prior-art-review`: the scoring coordinator's step 2 in score mode, `--resume` with a
+  repository source, and any printed command the host refuses
+
 ### SKILL-MODIFIED: Prior Art reads a team's Codex command rules: census row 10, every local scope, each rule's words and decision by name only, counts only of the person's own
 - **What:** the `.rules` files under `.codex/rules/` join census row 10 and the user-level paths; any other file there
   keeps the row and the reading it had. The names-only reader prints one `command rule` row per `prefix_rule()` call of
