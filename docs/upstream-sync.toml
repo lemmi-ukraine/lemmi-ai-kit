@@ -501,7 +501,7 @@ reason = "One provider's one API. The language-pack split ruled provider-specifi
 
 [[unported]]
 upstream = "outcome-audit"
-reason = "Declined by operator ruling 2026-08-31. It invokes `metric-validity-check` (carried 2026-09-14 in de-branded form) as its own Phases 1-3, but its own coupling stands, and there is more of it: 272 of its 1,065 lines are a worked example that IS the source project's own product audit, and its scope table defines itself against the two product skills declined above -- both already declined here. Porting it as written would resurrect two declined dependencies and ship an evidence base no adopter can check."
+reason = "Declined by operator ruling 2026-08-31. It invokes `metric-validity-check` (carried 2026-09-14 in de-branded form) as its own Phases 1-3, but its own coupling stands, and there is more of it: 272 of its 1,065 lines are a worked example that IS the source project's own product audit, and its scope table defines itself against the two product skills declined above. Porting it as written would resurrect two declined dependencies and ship an evidence base no adopter can check."
 
 [[unported]]
 upstream = "prompt-domain-reviewer"

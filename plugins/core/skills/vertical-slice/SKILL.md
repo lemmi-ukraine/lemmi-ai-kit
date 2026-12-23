@@ -264,8 +264,8 @@ assumption, whereas the wall-clock position stamp it replaced would have reintro
 clock skew. Watch especially for **two-implementation seams**, where one strategy routinely
 populates a shared model field the other ignores: grep the shared dataclass's fields against each
 consumer. At the time of the fix the batch's boundary list was read only by the MONO assembler —
-that asymmetry was the whole finding. It now has readers in both (`dual_channel_assembly.py`
-and `single_channel_assembly.py`), so grepping it today shows a healthy seam; the lesson is the
+that asymmetry was the whole finding. It now has readers in both assemblers' modules, so grepping
+it today shows a healthy seam; the lesson is the
 diagnostic, not the current count.
 
 ## Composition-Root Facades Are Exempt from Line-Count NFRs

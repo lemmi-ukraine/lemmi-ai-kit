@@ -418,7 +418,7 @@ def test_every_rule_sees_its_planted_positive() -> None:
         assert _buffer_on_a_shell_line(positive), f"missed: {positive!r}"
     for clean in (
         "Read `.ai/learnings.md` in full.",
-        "| `.cursor/rules/notes.md` | yes | updated |",
+        "| `docs/learnings.md` | yes | updated |",
         "```bash\npython x.py .ai/learnings-pre-drain-x.md HEAD\n```",
         "```markdown\n| `.ai/learnings.md` | Removed {N} entries |\n```",
         "the `.ai/learnings.md` intake buffer",
