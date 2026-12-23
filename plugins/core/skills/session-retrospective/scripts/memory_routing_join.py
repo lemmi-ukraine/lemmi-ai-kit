@@ -210,6 +210,10 @@ def find_project_folder(projects: Path, root: str) -> Path | None:
     return None
 
 
+# `borrowed_folder`'s cause when a session it read started in another directory.
+STARTED_ELSEWHERE = "holds no readable session started in this directory (those read started in another one)"
+
+
 def first_recorded_cwd(transcript: Path) -> str | None:
     """The first working directory (`cwd`) a transcript's records carry, or None when none
     carries one or the file cannot be read."""
@@ -217,7 +221,7 @@ def first_recorded_cwd(transcript: Path) -> str | None:
         with open(transcript, "rb") as handle:
             for raw in handle:
                 try:
-                    cwd = json.loads(raw.decode("utf-8"))["cwd"]
+                    cwd = json.loads(raw.decode("utf-8", errors="replace"))["cwd"]
                 except (ValueError, RecursionError, LookupError, TypeError):
                     continue  # not a JSON object, or one that carries no `cwd`
                 if isinstance(cwd, str) and cwd.strip():
@@ -231,14 +235,15 @@ def _same_directory(first: str, second: str) -> bool:
     """Whether two paths name one directory: the same file when both exist, else the same key."""
     try:
         return os.path.samefile(first, second)
-    except OSError:
+    except (OSError, ValueError):
         return _key(first) == _key(second)
 
 
 def borrowed_folder(folder: Path, root: str) -> str | None:
     """Why the folder found for `root` is not shown to be `root`'s own, or None when it is.
 
-    A folder found by `encode_project`'s name is `root`'s own, as it always was. One found only
+    A folder found by the first name (`encode_project`'s) is taken as the directory's own without
+    a check, as before; it may be a twin's. One found only
     by the name with each dot replaced may be another directory's: the host gives `/w/a.b`,
     `/w/a-b` and `/w/a/b` one name. So it is `root`'s own only when a main-session transcript in
     it records `root` as the first working directory it carries. When none of them records one,
@@ -259,8 +264,8 @@ def borrowed_folder(folder: Path, root: str) -> str | None:
             return None
         recorded = recorded or started is not None
     if recorded:
-        return "holds only sessions started in another directory"
-    return "holds no session that records the directory it started in"
+        return STARTED_ELSEWHERE
+    return "holds no readable session that records the directory it started in"
 
 
 def _key(path: str) -> str:
@@ -795,10 +800,14 @@ def measure(args: argparse.Namespace) -> list[str]:
         )
     borrowed = borrowed_folder(folder, os.getcwd())
     if borrowed is not None:
+        advice = (
+            " (run from the folder the project's sessions are started in)"
+            if borrowed == STARTED_ELSEWHERE
+            else ""
+        )
         raise NotChecked(
             "the projects folder found for this working directory with each dot replaced by a "
-            f"hyphen {borrowed}, so it is not read (run from the folder the project's sessions "
-            "are started in)"
+            f"hyphen {borrowed}, so it is not read{advice}"
         )
     memory = folder / MEMORY_FOLDER
     if not memory.is_dir():

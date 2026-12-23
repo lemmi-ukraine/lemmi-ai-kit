@@ -2731,8 +2731,11 @@ def _counted_rule_actions(main, sub, rules):
 # folder had "-" where its path had the dot, and no folder kept a dot. A name cannot tell a dotted
 # path from one with a "-" or a "/" in the dot's place (/w/a.b, /w/a-b and /w/a/b all give -w-a-b),
 # so a folder found only by the name with each dot replaced is used only when one of its sessions
-# records this directory as the one it started in (_borrowed_folder): a directory Claude Code
-# never ran in, a dotted twin of the home directory among them, never reads another one's sessions.
+# records this directory as the one it started in (_borrowed_folder): a dotted directory Claude Code
+# never ran in, a dotted twin of the home directory among them, reads no folder that is only another
+# directory's. When both ran there, Claude Code keeps their sessions in one folder, and all of them
+# are read. A folder found by the first name is taken unchecked, as before: a directory it never ran
+# in that has a "-" where its neighbour has a dot reads that neighbour's.
 # A dot that starts a folder name (a hidden folder) is taken the same way, unmeasured. Not measured
 # at all: an underscore, a space, a non-ASCII letter or other punctuation. If Claude Code replaces
 # one of those too, a working directory whose path holds it is not found, and the derivation
@@ -2785,9 +2788,9 @@ def _first_recorded_cwd(transcript):
 def _borrowed_folder(folder, cwd):
     """Why the session folder found for cwd is not shown to be cwd's own, or None when it is.
 
-    A folder found by _encode_repo_path's name is cwd's own, as it always was. One found only by
-    the name with each dot replaced may be another directory's (the comment above), so it is cwd's
-    own only when a main-session transcript in it records cwd as the first working directory it
+    A folder found by the first name (_encode_repo_path's) is taken as the directory's own without
+    a check, as before; it may be a twin's. One found only by the name with each dot replaced may be
+    another directory's (the comment above), so it is cwd's own only when a main-session transcript in it records cwd as the first working directory it
     carries. When none of them records one, nothing shows whose the folder is, and it is refused
     as well: the derivation then does what it did before the second name existed, so no folder
     found before is lost and no other directory's sessions are read.
@@ -2801,15 +2804,18 @@ def _borrowed_folder(folder, cwd):
             return None
         recorded = recorded or started is not None
     if recorded:
-        return "holds only sessions started in another directory"
-    return "holds no session that records the directory it started in"
+        return (
+            "holds no readable session started in this directory (those read started in "
+            "another one)"
+        )
+    return "holds no readable session that records the directory it started in"
 
 
 def _is_same_dir(a, b):
     """True when two paths name the same directory (case, links and short names aside)."""
     try:
         return a.samefile(b)
-    except OSError:  # one of them does not exist: compare the paths as written
+    except (OSError, ValueError):  # not there, or no path: compare the paths as written
         return a == b
 
 

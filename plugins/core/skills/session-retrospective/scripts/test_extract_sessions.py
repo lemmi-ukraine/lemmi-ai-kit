@@ -391,7 +391,8 @@ def test_a_folder_found_with_each_dot_replaced_is_used_only_when_a_session_start
         ex._derive_session_dir(cwd=project, home=home)
     message = str(refused.value)
     assert message.startswith("ERROR: could not derive the Claude session dir.")
-    assert str(folder) in message and "records the directory" in message
+    assert str(folder) in message
+    assert "holds no readable session that records the directory" in message
     _write_rows(transcript, [{**_SESSION_ROW, "cwd": str(project)}])
     assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
 
@@ -413,7 +414,43 @@ def test_a_dotted_twin_is_refused_the_folder_of_the_directory_it_names(short_tmp
         ex._derive_session_dir(cwd=twin, home=home)
     message = str(refused.value)
     assert message.startswith("ERROR: could not derive the Claude session dir.")
-    assert str(folder) in message and "another directory" in message
+    assert str(folder) in message and "those read started in another one" in message
+
+
+def test_a_folder_found_with_each_dot_replaced_asks_each_main_session_where_it_started(
+    short_tmp,
+):
+    """Only a main-session transcript counts, by the first directory it records, and any one of
+    them is enough: a session that started in the twin and later moved here, and a sub-agent that
+    started here, do not make the folder this project's; a later main session that started here
+    does."""
+    home = short_tmp / "home"
+    project, twin = short_tmp / "w" / "a.b", short_tmp / "w" / "a-b"
+    project.mkdir(parents=True)
+    twin.mkdir(parents=True)
+    here = {**_SESSION_ROW, "cwd": str(project)}
+    folder, moved = _store_named_as_the_host_names_it(home, project)
+    _write_rows(moved, [{**_SESSION_ROW, "cwd": str(twin)}, here])
+    _write_rows_deep(folder / moved.stem / "subagents" / "agent-one.jsonl", [here])
+    with pytest.raises(SystemExit) as refused:
+        ex._derive_session_dir(cwd=project, home=home)
+    assert "started in another" in str(refused.value)
+    _write_rows(folder / "s0000003-0000-0000-0000-000000000000.jsonl", [here])
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
+
+
+def test_a_recorded_directory_that_cannot_be_a_path_does_not_stop_the_search(short_tmp):
+    """A transcript whose first `cwd` holds a NUL character, read before the project's own
+    session, names no directory: the folder is still found."""
+    home = short_tmp / "home"
+    project = short_tmp / "work" / "proj.v2"
+    project.mkdir(parents=True)
+    folder, _ = _store_named_as_the_host_names_it(home, project, started_in=project)
+    _write_rows(
+        folder / "s0000001-0000-0000-0000-000000000000.jsonl",
+        [{**_SESSION_ROW, "cwd": "/x\u0000y"}],
+    )
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
 
 
 # Every test above puts the project BESIDE the fake home, and most real projects sit BELOW the home
