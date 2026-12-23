@@ -439,7 +439,9 @@ The skill asks before it writes, in this order:
    carry, every value of the kit's own that it would now rewrite or remove and every interface it
    would add beside others, which your yes also
    approves, the fields left for your team (each service's owner and consumed interfaces, always,
-   because no file declares them) and each source it could not read. The map's last column, Clone
+   because no file it reads declares them) and each source it could not read. For those fields the
+   agent first reads the `AGENTS.md` and `CLAUDE.md` your team already has: a value written there is
+   proposed with its file and line, and you are asked only for the rest. The map's last column, Clone
    URL, holds each service's clone address, read from the service's `.git/config` with no git
    run. A user name or password in an https address is never written, and an ssh address keeps
    its user but loses any password. A service with no remote, a local path, or an address that
@@ -469,7 +471,8 @@ The skill asks before it writes, in this order:
    for a service with a source the run could not read, they keep every value and only fill empty
    cells. The same write puts the team block, a kit-marked block, into the `CLAUDE.md` of the
    folder that holds the services, beside its import. It holds the pointer's lines, the kit's
-   `team-map` command to print the table, a `Team kit: <release>, packs <list>` line from
+   `team-map` command to print the table, a sentence that asks each session to say when a task has
+   made a service's row out of date, a `Team kit: <release>, packs <list>` line from
    `.ai/team-kit.toml`, and the text of `.ai/team-rules.md` word for word. It is written only
    from files the team project commits, so two members writing from the same commits write the
    same bytes. It never holds a machine path. Its limit is 40 lines and 4,000 bytes: over that,

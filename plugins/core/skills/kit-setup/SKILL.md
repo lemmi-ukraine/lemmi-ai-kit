@@ -451,8 +451,9 @@ print and what each host loads. In short:
   map, overview and provenance block, the pointer that `AGENTS.md` would hold,
   every command a row would carry, each kit value the write would rewrite or
   remove and each interface it would add to a filled Produces cell
-  (`kit values changed`), which a yes approves too, the fields left to fill
-  and the sources it could not read.
+  (`kit values changed`), which a yes approves too, the fields left to fill, with
+  the values the team's own instruction files already give for them, and the
+  sources it could not read.
 - List the services whose `AGENTS.md` no `CLAUDE.md` of their own imports, and ask
   one yes to set the tracked location up with Steps 0 to 6 above, run inline with
   it as the root of every step.

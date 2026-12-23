@@ -5,13 +5,13 @@ A **team project** is the one git repository that holds a team's kit files: `AGE
 work. A team lead sets the project up, publishes it as a private repository and shares it. Each
 member then joins it with one request to their agent.
 
-The kit itself never contacts a git host. Its steps are instructions your agent follows: before
-each step that changes something outside your machine (creating a repository, a push, an access
-grant, a clone), the agent shows a table of what it will run and waits for your yes. The steps, with
-every command, are in kit-setup's
-[team-project reference](../plugins/core/skills/kit-setup/references/team-project.md); the set-up is
-kit-setup's [workspace mode](../plugins/core/skills/kit-setup/references/workspace-mode.md). Words in
-**bold** on first use are in the [terms table](#terms).
+The kit's own code never pushes, clones or grants access. Its steps are instructions your agent
+follows: before each step that changes something outside your machine (creating a repository, a
+push, an access grant, a clone), the agent shows a table of what it will run and waits for your yes.
+The steps, with every command, are in kit-setup's
+[team-project reference](../plugins/core/skills/kit-setup/references/team-project.md); the set-up is kit-setup's
+[workspace mode](../plugins/core/skills/kit-setup/references/workspace-mode.md). Words in **bold**
+on first use are in the [terms table](#terms).
 
 ## Contents
 
@@ -62,7 +62,7 @@ the team files and writes them on your yes:
 | `.ai/team-kit.toml` | the **team release** (the kit release the team works on) and its packs | all three |
 | `.ai/team-rules.md` | rules the team wants in every session; you write it, the kit copies it | all three, optional |
 | `.ai/service-folders.txt` | your list of service folders, one per line; when it is there, it is the only source | monorepo only, optional |
-| `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
+| `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, when a row needs an update, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
 
 - **Parent layout.** The team folder becomes a repository whose `.gitignore` ignores every service
   folder. Each row's clone URL is read from that service's `.git/config`. A password is removed,
@@ -79,12 +79,13 @@ the team files and writes them on your yes:
 
 ### Publish (the lead)
 
-Say: **"Publish the team project."** The agent checks the files of the first commit before it
-makes it: no file from a service folder or a local-only folder, no http or https URL with a user
-name or password in it, no absolute home path, and, on a first push, one branch only. It names the
-commits you already made that the push would send too. After your yes it creates the repository as
-private, reads its visibility back, and pushes only when that reads private. It never pushes with
-force, tags or a mirror.
+Say: **"Publish the team project."** The agent checks the files of the first commit before it makes
+it: no file from a service folder or a local-only folder, no URL with a password, no http or https
+URL with a user name, no absolute home path, and, on a first push, one branch only. **It finds no other
+secret:** a token or a key in a file passes, so read the table's list of files before you say yes.
+It names the commits you already made that the push would send too. After your yes it creates the
+repository as private, reads its visibility back, and pushes only when that reads private. It never
+pushes with force, tags or a mirror.
 
 - **On GitHub** the agent uses `gh`, signed in with your own login. Sign in yourself with
   `gh auth login` (the host tool's own sign-in; unverified: not run for this page). No step asks
@@ -193,6 +194,13 @@ Each member writes the map from their own clones, so the map must not follow one
   recovery that leaves a readable file.
 - **A write from complete clones at the last writer's commits changes nothing,** and its dry run
   says so for each file.
+- **The map does not update itself.** When a task changes a service's API document, test command,
+  owner, events or the services it calls, the agent says that the row may be out of date and offers to
+  update it, now or after the merge. The team block carries that rule into every Claude Code session,
+  and the post-task review checks it.
+- **What you have already written counts.** When your `AGENTS.md` or `CLAUDE.md` describes the
+  services, the agent works from that description, and proposes its owners and callers for the map
+  instead of asking you for them.
 
 ## Commit, close and push, per repository
 
@@ -298,7 +306,7 @@ As of: 2026-12-22
 | Term | Meaning here | Not to be confused with | Decided by |
 |---|---|---|---|
 | team project | the one repository holding the team's kit files and the team map; workspace mode calls it the tracked location | the **team repository** of [sharing usage](sharing-usage-with-a-team.md), which holds shared usage records and is often, but not always, the same repository | `workspace.kit_project`; `team_project.services_folder` |
-| team block | the kit-marked block of text in a `CLAUDE.md` that every session started below it loads: the pointer, the lookup command, the `Team kit:` line and the team rules | the team-map pointer block in `AGENTS.md`, which holds no team rules | `service_index.team_block` |
+| team block | the kit-marked block of text in a `CLAUDE.md` that every session started below it loads: the pointer, the lookup command, when a row needs an update, the `Team kit:` line and the team rules | the team-map pointer block in `AGENTS.md`, which holds no team rules | `service_index.team_block` |
 | team release | the kit release, or commit, the team works on, in `.ai/team-kit.toml` | the release a member has installed, which the check compares with it | `team_project.release_check` |
 | team rules | the rules in `.ai/team-rules.md` that the team block carries to every session | the `### Project rules` section of a repository's own `AGENTS.md` ([adoption guide](adoption-guide.md#5-the-seam--where-your-conventions-attach)) | `service_index.team_block` |
 | clone URL | the team map's last column: a service's `origin` remote, or its only remote, with any password removed, and for an http or https URL its user name too (an ssh user such as `git@` is kept); `-` when there is none | a service's remote as git holds it, which may carry a credential | `service_index.with_clone_url`; `team_project.check_clone_value` |

@@ -61,7 +61,7 @@ it (Join, step 7).
 | 2 | Checks, read-only: the sign-in, the default branch, that there is no remote, and the files the first commit would hold. | `gh auth status` needs the network approval (unverified) |
 | 3 | Shows one approval table (below). On the web path it comes after the lead has created the repository (A1, below); in a monorepo with a remote, after the branch name and the visibility are known (A2, below). | same |
 | 4 | Waits for the lead's yes to that table. | same |
-| 5 | Runs `preflight` on the files to commit: no service folder, no local-only folder, no credential, no absolute path. | same (unverified) |
+| 5 | Runs `preflight` on the files to commit: no service folder, no local-only folder, no URL with a password, no http or https URL with a user name, no absolute home path. It looks for no other secret (below). | same (unverified) |
 | 6 | Makes the first commit, in the team project only. | same (unverified) |
 | 7 | Creates the private repository, without pushing. | needs the network approval (unverified) |
 | 8 | Reads the repository's visibility back: it must be private. | needs the network approval (unverified) |
@@ -126,6 +126,12 @@ git ls-remote origin                                             # run on GitHub
   which no step pushes, but not on a second branch.
 - The commit is made with exactly the message in the table. A trailer the agent's tool adds, such as
   `Co-Authored-By`, is part of that message: show it in the table first.
+- **`preflight` finds one kind of secret,** a password in a URL (and any user name in an http or https
+  URL). A token (one in a URL's query too), an API key, a private key or a value in a `.env` file
+  passes it, in the files and in the commits already made. Before you show the table, read the names
+  of the files it will send for one that usually holds a secret (`.env`, a key or certificate file, a
+  credentials file). Name each one right under the table; with none, say that you looked at the names
+  only. The lead decides what is left out.
 - Run `preflight` again after `git add -A` and before the commit; step 6 waits for
   `preflight: ready`.
 - `gh repo create` takes no `--push` (from a bare repository it mirrors every ref) and no
@@ -199,7 +205,7 @@ repository with it. The pull request is the team's to open.
   are not staged, the member's own edits and untracked files, because it assumes the parent
   layout's `git add -A`.
 - **`preflight` also reads those unstaged files,** so an unrelated file holding an absolute home
-  path or a credential stops the publish. Tell the member which file and why; for an untracked
+  path or a URL with a password stops the publish. Tell the member which file and why; for an untracked
   file they move it out of the repository or add its path to `.git/info/exclude`, for an edit of a
   tracked file they set it aside themselves; then run `preflight` again. Never discard, move or
   stage the member's work yourself.

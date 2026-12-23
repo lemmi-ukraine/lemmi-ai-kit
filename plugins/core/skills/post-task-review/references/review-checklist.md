@@ -74,6 +74,7 @@ invisible to anyone working from it.
 - [ ] Missing information added
 - [ ] Broken references fixed
 - [ ] New feature has README.md if applicable
+- [ ] The task changed a service that a team map lists (a `## Team map` heading is among the loaded instructions): its row compared with the change, and each value that differs shown with the offer to update it, or named in the report as left until the merge ("When a service changes" in `references/workspace-mode.md` of the kit-setup skill). No write of the map runs by itself
 - [ ] When the work closes a spec that has an overview: the overview's Changes after approval is complete, so every CH row has its Kind, its Agreed cell (`none needed` for a `detail`) and what was Updated, and the closing report lists the CH rows; a spec that was already under way has no overview and keeps its Deviations Log in `tasks.md` (`references/overview-and-changes.md` in the spec-driven-dev skill, "The close")
 - [ ] Results reported (updated / no change needed)
 

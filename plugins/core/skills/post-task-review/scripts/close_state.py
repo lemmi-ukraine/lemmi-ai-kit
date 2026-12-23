@@ -105,6 +105,35 @@ reason "<name>: state unknown:
 matches nothing: <paths>": an unknown is never a `yes`. The lessons note counts the store of the
 kit project of the working folder, and the team usage check looks around that folder.
 
+A REPOSITORY BELOW THE ROOT
+---------------------------
+Git in the root lists nothing that a repository inside it holds (a service cloned into the team
+project, a submodule, a worktree in an ignored folder), so a task path there would read as clean.
+In both forms such a path is measured in the repository that holds it, the nearest one above it, by
+the same two git commands and in the same words as a group, named by its path from the root:
+"<folder>: N uncommitted task path(s): <paths>" and its own push state; the root's push note then
+begins with the root's name. The root's git is still asked about the path, for a file that its
+index holds. A lessons path of that repository is left out, as the root's own is.
+
+A folder of the root given as a task path is searched for repositories. One directly inside it, such
+as each service when `.` is given in a team project, is measured whole, so other work in it counts
+too. Any other is only named, "N repository(ies) inside <folder> not measured: <paths>", because
+scratch and fixture repositories lie there: one further down, one inside a measured repository, one
+that a link stands for. The root's git still counts one it does not ignore as an untracked path. A
+note also counts the folders that cannot be listed, and says when the search stopped, after 20,000
+folders.
+
+A pattern, or a path through a link, is not measured when it can reach another repository, because
+a pattern matched on disk misses a deleted file: the run is refused (exit 2), or with groups the
+line is `no` with "<name>: could not measure: <why>". Name the files or folders themselves. A
+deleted file whose own name holds one of `*?[:` is read as a pattern: name its folder.
+
+Not seen: a link inside a given folder to a place within another repository or to a folder of
+repositories; a repository past the first 20,000 folders that a pattern or a link reaches; an
+uncommitted file behind a link that stays in its repository, because git reads the link alone; a
+path spelled in another letter case than git's, where the file system ignores case; and a
+submodule's new commit that the root has not recorded, unless the submodule's folder is the path.
+
 EXIT CODES
     0  the line was printed
     2  could not measure: not a git repository, no --paths, a task path that matches nothing, git
@@ -140,6 +169,10 @@ FENCE_RE = re.compile(r"^\s*(?:```|~~~)")
 ENTRY_HEAD = "### ["
 TEAM_USAGE = (".ai", "team-usage")
 TEAM_STATUS_SECONDS = 30
+# The folders a search for repositories inside a task path visits before it stops and says so.
+SEARCHED_FOLDERS = 20_000
+# What makes a task path a pattern to git: its glob signs, their escape, and its `:(...)` forms.
+PATTERN_SIGNS = frozenset("*?[\\:")
 
 
 class Unmeasured(Exception):
@@ -1251,19 +1284,167 @@ def listed(paths: list[str]) -> str:
     )
 
 
+def from_root(root: Path, path: str) -> Path | None:
+    """The task path from the root, or None for one outside it. An absolute path may reach the root
+    through a link or in another letter case, so the file system compares the folders above it."""
+    full = Path(os.path.normpath(root / path))
+    for folder in (*reversed(full.parents), full):
+        if os.path.exists(folder) and os.path.samefile(folder, root):
+            return full.relative_to(folder)
+    return None
+
+
+def nested_repository(root: Path, path: str) -> tuple[Path, str] | None:
+    """The repository below `root` that holds the task path, and the path relative to it, `.` for
+    its own folder: the nearest folder with a `.git`, a folder or the file of a worktree or a
+    submodule. None for a path of the root's own repository."""
+    here = root / (from_root(root, path) or ".")
+    for folder in (here, *here.parents):
+        if folder == root:
+            break
+        if os.path.lexists(folder / ".git"):
+            return folder, here.relative_to(folder).as_posix()
+    return None
+
+
+def repository_around(path: Path) -> Path | None:
+    """The nearest folder with a `.git` that is or holds `path`, its links resolved."""
+    here = Path(os.path.realpath(path))
+    around = (each for each in (here, *here.parents) if os.path.lexists(each / ".git"))
+    return next(around, None)
+
+
+def repositories_inside(folder: Path) -> tuple[list[Path], str]:
+    """The repositories in `folder`, a link to one included, and what the search did not see. What
+    is directly inside comes first; no repository and no link is entered."""
+    found: list[Path] = []
+    unlisted: list[OSError] = []
+    for visited, (here, names, _) in enumerate(os.walk(folder, onerror=unlisted.append)):
+        if visited == SEARCHED_FOLDERS:
+            return found, f"only its first {SEARCHED_FOLDERS:,} folders searched for repositories"
+        below = [Path(here, name) for name in sorted(names) if name != ".git"]
+        found += [each for each in below if os.path.lexists(each / ".git")]
+        names[:] = [
+            each.name
+            for each in below
+            if each not in found and not _kp_is_link(str(each))
+        ]
+    if unlisted:
+        return found, f"{len(unlisted)} folder(s) in it cannot be listed"
+    return found, ""
+
+
+def reached_indirectly(root: Path, inside: Path) -> list[Path]:
+    """The repositories that a task path can reach through a pattern or a link, besides the one the
+    pattern or the link stands in; none for a plain path. One on disk as spelled is no pattern."""
+    pattern = not os.path.lexists(root / inside) and bool(
+        PATTERN_SIGNS & set(inside.as_posix())
+    )
+    if pattern:
+        inside = next(
+            each for each in inside.parents if not PATTERN_SIGNS & set(each.as_posix())
+        )
+    steps = [root / each for each in (*reversed(inside.parents), inside)]
+    starts = [(step, step.parent) for step in steps if _kp_is_link(str(step))]
+    if pattern:
+        starts.append((root / inside, root))
+    for start, home in starts:
+        around = repository_around(start)
+        if around is not None and around != repository_around(home):
+            return [around]
+        found, _ = repositories_inside(Path(os.path.realpath(start)))
+        if found:
+            return found
+    return []
+
+
+def nested_groups(
+    root: Path, paths: list[str], *, measure: bool = True
+) -> tuple[dict[Path, list[str]], list[str]]:
+    """The task paths of each repository below `root`, relative to it, and the notes on what was not
+    measured. With `measure` off, for a root that is itself below another, the repositories inside
+    a given folder are only named. Raises `Unmeasured` for a path that is no plain one and can
+    reach another repository."""
+    nested: dict[Path, list[str]] = {}
+    notes: list[str] = []
+    refused: list[str] = []
+    for path in paths:
+        inside = from_root(root, path)
+        if inside is None:
+            continue
+        reached = reached_indirectly(root, inside)
+        if reached:
+            names = [shown_path(str(each), str(root)) for each in reached]
+            refused.append(
+                f"{path} is a pattern or goes through a link, and can reach another repository: "
+                f"{listed(names)} (name the files or folders themselves, or give that repository "
+                "its own --repo)"
+            )
+            continue
+        held = nested_repository(root, path)
+        if held is not None:
+            nested.setdefault(held[0], []).append(held[1])
+            continue
+        folder = root / inside
+        if not os.path.isdir(folder):
+            continue
+        found, unseen = repositories_inside(folder)
+        named: list[str] = []
+        for each in found:
+            if measure and each.parent == folder and not _kp_is_link(str(each)):
+                nested.setdefault(each, []).append(".")
+            else:
+                named.append(each.relative_to(root).as_posix())
+        if named:
+            notes.append(
+                f"{len(named)} repository(ies) inside {path} not measured: {listed(named)}"
+            )
+        if unseen:
+            notes.append(f"{path}: {unseen}")
+    if refused:
+        raise Unmeasured("; ".join(refused))
+    return {key: list(dict.fromkeys(nested[key])) for key in nested}, notes
+
+
+def nested_states(
+    root: Path, nested: dict[Path, list[str]], prefix: str = ""
+) -> tuple[list[str], list[str]]:
+    """The reasons and notes of the repositories below `root`, each measured as a group is."""
+    reasons: list[str] = []
+    notes: list[str] = []
+    for repository, paths in nested.items():
+        name = f"{prefix}{repository.relative_to(root).as_posix()}"
+        found, noted = group_state(str(repository), name, paths, below=True)
+        reasons += found
+        notes += noted
+    return reasons, notes
+
+
+def measured_inside(root: Path, line: str, nested: dict[Path, list[str]]) -> bool:
+    """Whether a status line of the root only says that a repository below it, measured on its
+    own, is untracked there: the root's git has nothing else to say about it."""
+    return line.startswith("?? ") and root / line[3:] in nested
+
+
 def group_state(
-    folder: str, name: str, paths: list[str]
+    folder: str, name: str, paths: list[str], *, below: bool = False
 ) -> tuple[list[str], list[str]]:
     """One group's reasons and notes: its git-ignored task paths, as `report` names them, and its
-    push note when git could read the repository.
+    push note when git could read the repository. A task path in a repository below the folder adds
+    that repository's own, unless the folder is one that `nested_states` measures (`below`).
 
     The repository is named `name`. A lessons path is left out as `report` leaves it out; with
     only lessons paths, status still runs over them, unread, so a repository git cannot read is
     still named. A repository git cannot read, or one whose status passes its limit, is
-    `state unknown` and gives no note: an unknown is never a `yes`."""
+    `state unknown` and gives no note: an unknown is never a `yes`, and nor is a task path that
+    cannot be measured."""
     real = os.path.realpath(folder)
     ceiling = os.path.dirname(real)
     task_paths = [path for path in paths if not is_lessons_path(Path(real), path)]
+    try:
+        nested, unread = nested_groups(Path(real), task_paths, measure=not below)
+    except Unmeasured as exc:
+        return [f"{name}: could not measure: {exc}"], []
     try:
         status = group_status(
             folder, ceiling, [*task_paths, *LESSONS_EXCLUDED] if task_paths else paths
@@ -1273,7 +1454,11 @@ def group_state(
     if status.returncode != 0:
         return [f"{name}: state unknown: {first_error_line(status)}"], []
     found = status_entries(status.stdout) if task_paths else []
-    dirty = [line[3:] for line in found if not line.startswith("!! ")]
+    dirty = [
+        line[3:]
+        for line in found
+        if not line.startswith("!! ") and not measured_inside(Path(real), line, nested)
+    ]
     ignored_entries = [line[3:] for line in found if line.startswith("!! ")]
     reasons: list[str] = []
     if dirty:
@@ -1284,6 +1469,7 @@ def group_state(
         path
         for path in task_paths
         if not on_disk(Path(real), path)
+        and nested_repository(Path(real), path) is None
         and not any(names_path(entry, path) for entry in dirty)
     ]
     if unmatched:
@@ -1292,6 +1478,7 @@ def group_state(
         path
         for path in task_paths
         if on_disk(Path(real), path)
+        and nested_repository(Path(real), path) is None
         and any(ignored_by(entry, path) for entry in ignored_entries)
     ]
     notes = (
@@ -1306,7 +1493,9 @@ def group_state(
         notes.append(group_push_note(name, folder, ceiling))
     except subprocess.TimeoutExpired:
         notes.append(f"{name}: push state unknown (rev-list passed its limit)")
-    return reasons, notes
+    below_reasons, below_notes = nested_states(Path(real), nested, f"{name}/")
+    notes += [f"{name}: {what}" for what in unread]
+    return reasons + below_reasons, notes + below_notes
 
 
 def group_kit(slug: str) -> tuple[Path, str, str | None]:
@@ -1418,15 +1607,19 @@ def report(args: argparse.Namespace) -> int:
         raise Unmeasured("not a git repository")
     root = Path(top.stdout.strip())
     task_paths = [path for path in args.paths if not is_lessons_path(root, path)]
+    nested, unread = nested_groups(root, task_paths)
     missing, ignored, measurable = classify_paths(root, task_paths)
+    missing = [path for path in missing if nested_repository(root, path) is None]
     if missing:
         raise Unmeasured(f"task path matches nothing: {', '.join(missing)}")
+    ignored = [path for path in ignored if nested_repository(root, path) is None]
     dirty: list[str] = []
     if measurable:  # an empty pathspec would make `git status --` scan the whole repository
         status = git(
             root,
             "status",
             "--porcelain",
+            "-z",
             "--untracked-files=all",
             "--",
             *measurable,
@@ -1434,18 +1627,27 @@ def report(args: argparse.Namespace) -> int:
         )
         if status.returncode != 0:
             raise Unmeasured(f"git status failed: {status.stderr.strip()}")
-        dirty = [line[3:] for line in status.stdout.splitlines() if line.strip()]
+        dirty = [
+            line[3:]
+            for line in status_entries(status.stdout)
+            if not measured_inside(root, line, nested)
+        ]
     reasons: list[str] = []
     if dirty:
         shown = ", ".join(dirty[:3]) + (f" and {len(dirty) - 3} more" if len(dirty) > 3 else "")
         reasons.append(f"{len(dirty)} uncommitted task path(s): {shown}")
+    nested_reasons, nested_notes = nested_states(root, nested)
+    reasons += nested_reasons
     reasons += [f"still running: {what}" for what in args.running]
     reasons += team_reasons(root)
     kit, unknown = kit_store(root)
     if unknown is not None:
         reasons.append(f"kit project unknown: {unknown}")
+    pushed = push_note(root, fetch=not args.no_fetch)
     notes = [
-        push_note(root, fetch=not args.no_fetch),
+        *nested_notes,
+        *unread,
+        f"{root.name}: {pushed}" if nested else pushed,
         lessons_note(root, args.slug, kit)
         if unknown is None
         else f"lesson count for {args.slug} unknown: the kit project could not be measured",

@@ -165,7 +165,10 @@ request of the repository that holds the file. Until the kit's maintainers rule 
 does not stop approval and is shown at the gate, never resolved silently; unlike Step 4's
 report-only criteria it may be fixed: say so beside it and run the check again. A run that exits 2
 could not measure: list it as `[UNRESOLVED]` with its first line, never as clean, whatever the
-accepted-findings file holds. Beside the result, clean or not, state the check's limit: it sees
+accepted-findings file holds. One case is no open finding: a spec designed from the team's own
+description of its services, because the team keeps no kit team map (`references/multi-service.md`,
+"Without a team map"), gets the line "drift check not run: the team keeps no kit team map" instead.
+Beside the result, clean or not, state the check's limit: it sees
 declared ids only, so a call between services that no table, diagram or flow document declares is
 invisible.
 

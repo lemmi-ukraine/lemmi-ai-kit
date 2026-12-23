@@ -75,7 +75,7 @@ After detection, present the classification to the user:
 Task size: {SMALL | MEDIUM | LARGE}
 Rationale: {1-2 sentences explaining the score}
 Proceeding with: {direct implementation | lightweight spec + tasks + test plan | full spec}
-{only when a team map is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
+{only when a team map, or the team's own description of its services, is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
 ```
 
 If the user disagrees, accept their override without argument.

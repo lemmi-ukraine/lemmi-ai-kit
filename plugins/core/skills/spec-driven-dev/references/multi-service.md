@@ -36,10 +36,12 @@ no pointer loaded (no `CLAUDE.md` imports the tracked `AGENTS.md`), run the same
 parent folder of the repositories. Exit 0 prints the table, names the file it read and then gives
 each printed service's freshness (below), whatever that freshness is. With `--service <service>` it
 prints that service's row and freshness only, and exit 1 means the map has no such service. Exit 2
-means it found no map or could not read it: stop before the design and report its line, as for a
-missing map below, and draw no graph from guesses. Exit 1 and exit 2 print one line and no
-freshness. A workspace set up before the map file existed still holds the table in its `AGENTS.md`,
-and the lookup reads it there until the next `--write` moves it.
+means it found no map or could not read it. No map (`no team-map block in`): go on as **Without a
+team map** below says. A map it could not read: stop before the design and report its line, and draw
+no graph from guesses. Exit 1 and exit 2 print one line and no freshness. A workspace set up before
+the map file existed still holds the table in its `AGENTS.md`, and the lookup reads it there until
+the next `--write` moves it; when that file is loaded, the table is in your context already, so use
+it from there.
 
 **Freshness** says whether the source files the kit reads to fill a row have changed since the
 last `service-index` with `--write`: by content for each file whose content can change a value,
@@ -77,7 +79,9 @@ rows name it, then one sentence on what freshness cannot see. Each line gives on
   `package.json`. Read the named files before you rely on that row;
   the dry run of `service-index` lists under `kit values changed` each of the kit's own values that
   a write would rewrite or remove, and each interface it would add to a Produces cell that holds
-  others; a value that only fills an empty cell shows in the table.
+  others; a value that only fills an empty cell shows in the table. When a value differs, tell the
+  person and offer the update (kit-setup's
+  [workspace mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)).
 - `unknown`, then the reason the kit could not compare: the table is still in `AGENTS.md`, the old
   layout, which records nothing to compare; the map file holds no provenance block yet, until the
   next write the team lead approves; the block cannot be read, at the line it names: if
@@ -98,7 +102,8 @@ Decide from the table and from where the task's files to modify lie:
 | found | one service, and the change changes a contract that another service consumes | the sections apply |
 | found | one service, in every other case: no contract changes, or the changed contract has no consumer in another service | the sections do not apply, and no spec document carries them |
 | none | one repository | nothing on this page applies |
-| none | two or more git repositories | stop before the design and report the missing team map |
+| none, and an instruction file of the team describes the services | two or more git repositories | that description stands in for the team map (below) |
+| none, and nothing describes them | two or more git repositories | stop before the design and report the missing team map |
 
 **With a team map**, the presented classification gains one line, shown here in general and for
 the example change. It adds no score: the size still comes from the six dimensions.
@@ -116,11 +121,30 @@ Services touched: 3 (orders, billing, shipping); parties to changed contracts: b
 
 **Without a team map**, a change whose files lie in one repository gets nothing from this page:
 the classification keeps its three lines, no document gains a section, and plan-critic skips its
-multi-service step. A change whose files lie in two or more git repositories needs a team map.
-Run the lookup on their parent folder: it looks in the `.ai/team-map.md` and then the `AGENTS.md` of
-that folder and of each repository in it. If it prints a table, the rules above apply. If it finds
-none, it exits 2: stop before the design, report that the team map is missing (kit-setup's workspace
-mode writes it), and draw no graph from guesses.
+multi-service step. A change whose files lie in two or more git repositories needs to know the
+services. Run the lookup on their parent folder: it looks in the `.ai/team-map.md` and then the
+`AGENTS.md` of that folder and of each repository in it. If it prints a table, the rules above
+apply. If it finds none, it exits 2; then look at what the team has already written before you ask
+for anything: the instruction files you have loaded, and the `AGENTS.md` and `CLAUDE.md` of the
+parent folder and of its repositories, which a session started inside one service may not have
+loaded.
+
+- **The team describes its services in an instruction file** (a table, a list or prose, in an
+  `AGENTS.md` or a `CLAUDE.md`, that names the repositories and says who owns them, what they offer
+  or who calls whom). That is the team's knowledge, not a guess: take it for the team map in the
+  decisions above, name the file and the lines you read, and ask only for what the change needs and
+  they do not say. Offer once to keep it as the kit's team map, which the checks can read:
+  kit-setup's workspace mode proposes the rows from the repositories and from that description, so
+  nobody types again what the team has written. On a no, go on to the design from the description.
+  `spec-check` then exits 2, could not measure: report it as "not run: the team keeps no kit team
+  map", never as clean, and do not ask for the map again in this spec. Where a later step prints or
+  copies a row of the team map, as a brief for one service does, write that row from the description
+  and name its file and lines. The repository that holds the description takes the place of the
+  tracked location, so the spec goes into its `.specs/`; when that repository is one of the services,
+  or no repository holds the description, as with an `AGENTS.md` in a plain parent folder, ask where
+  the spec should live before you write one.
+- **Nothing describes them:** stop before the design, report that the team map is missing (kit-setup's
+  workspace mode writes it), and draw no graph from guesses.
 
 ## The workspace, the team map and the hosts
 
@@ -587,7 +611,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 - **Report-only for now.** Until the kit's maintainers rule on blocking, a finding is recorded at
   the gate as a Major marked `spec-check`, whatever severity the check printed: it is shown,
   does not stop approval, and may be fixed. A run that could not measure is recorded as
-  unresolved.
+  unresolved, except for a team that keeps no kit team map ("Without a team map", above), where it
+  is recorded as not run.
 - **What it cannot see.** It compares declared ids only. A call between services that no table,
   diagram or flow document declares is invisible to it.
 - **`lint` and `audit-skills`** read the kit project, which in a workspace is the tracked location:

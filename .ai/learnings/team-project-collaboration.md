@@ -41,7 +41,7 @@
 
 ### [2026-12-21] A kit builder adding a CLI subcommand or a `find_program` caller must also change the registry row and the binding census
 - **Context**: team-project-collaboration, T4, a new `team-project` subcommand in a new module that runs git.
-- **Finding**: The gates went red in two files the task did not list. `assets/manifest.toml` needed the subcommand's `[[commands]]` row (`tests/test_registry_ids.py`). `tests/test_program_lookup.py` pins a census of `find_program` bindings, which the new import moved by one. A third catch came later: the publication-hygiene test forbids the word `PYTHONIOENCODING` in a message, and only a run in a git snapshot showed it.
+- **Finding**: The gates went red in two files the task did not list. `assets/manifest.toml` needed the subcommand's `[[commands]]` row (`tests/test_registry_ids.py`). `tests/test_program_lookup.py` pins a census of `find_program` bindings, which the new import moved by one. A third catch came later: the publication-hygiene test forbids the name of the console-encoding variable in a message, and only a run in a git snapshot showed it.
 - **Impact**: A task brief that adds a subcommand or a module calling `find_program` lists both files. Builders run `-m whole_surface` in a git snapshot, never in an export, where 52 tests fail on both sides.
 - **Category**: pitfall
 - **Entity**: LAK-C015
@@ -138,6 +138,28 @@
 - **Verify-at**: plugins/orchestration/skills/agent-delegate/assets/worker-preamble.md
 - **Scope**: durable
 - **Repeats**: .ai/learnings.md: A reboot emptied the session scratchpad and OS temp, and a planning workflow that kept every draft there could be rebuilt only from its agents' transcripts
+
+### [2026-12-23] Git at a workspace root prints nothing for a path inside a nested repository, and a check that reads no output as clean says yes over uncommitted work
+- **Context**: team-project-collaboration, `close_state.py` in a team project whose services are cloned inside it.
+- **Finding**: `git status -- <service>/<file>` in the outer repository prints nothing and exits 0, whether the service is ignored or not, so `Safe to close: yes` stood over an uncommitted file. A submodule's file and a worktree in an ignored folder read the same. Two rounds of fixes that measured every form each brought a new false yes: a file the outer index held, then a pattern matched on disk, which misses a deleted file. The third refuses a pattern or a link that can reach another repository.
+- **Impact**: A check that takes paths first asks which repository holds each one (the nearest folder with a `.git`), measures it there, and still asks the outer git. A form it cannot measure is refused by name, never guessed. Test it with a dirty service, a pattern beside a deleted file, a link, `.` and a clean service that nothing ignores.
+- **Category**: pitfall
+- **Entity**: LAK-S006
+- **Home**: comment:plugins/core/skills/post-task-review/scripts/close_state.py
+- **Enforce-via**: test
+- **Verify-at**: plugins/core/skills/post-task-review/scripts/close_state.py
+- **Scope**: durable
+
+### [2026-12-23] A gate that looks only for the kit's own file stops work although the project has already written the same knowledge elsewhere
+- **Context**: team-project-collaboration, spec-driven-dev's stop for a missing team map.
+- **Finding**: With the services described in a loaded `AGENTS.md`, a recorded session read the table, quoted it, and still stopped before the design, because the page asks for the kit's own block. The rule had passed every review as written. After the page named the project's own description as enough, the same request was planned from it.
+- **Impact**: When a page stops for a missing kit file, name what else holds that knowledge and let it stand in, with file and lines quoted. Try the page once on a project that never ran the kit's setup.
+- **Category**: pitfall
+- **Entity**: LAK-S004
+- **Home**: skill:spec-driven-dev
+- **Enforce-via**: prose
+- **Verify-at**: plugins/core/skills/spec-driven-dev/references/multi-service.md
+- **Scope**: durable
 
 ## External Service Quirks
 

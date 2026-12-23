@@ -3930,6 +3930,13 @@ LOOKUP_LINE = (
     'team-map --workspace "<the absolute path of the folder that holds this file>"`, run with '
     "the `uv run` prefix the kit's skills print."
 )
+# What keeps the map true between two writes: no write runs by itself, and a session started in a
+# service loads this block and none of the kit's pages.
+UPDATE_LINE = (
+    "When a task changes a service's API document, test command, owner, events or the services it "
+    "calls, its row of the map may be out of date: say so before you call the task done, and offer "
+    "to update it with kit-setup's workspace mode."
+)
 # A parent `CLAUDE.md` the run creates; the team's own text, and the import kit-setup's
 # workspace mode puts there, stay as they are when there is one.
 CLAUDE_FILE = scaffold.CLAUDE_MD
@@ -4091,9 +4098,10 @@ def team_block(
     pointer: Sequence[str], team_kit: str | None, rules: Sequence[str]
 ) -> list[str]:
     """The team block, begin marker to end marker: the lines `pointer` holds between its
-    markers (a pointer composed with no `Team kit:` line), the lookup command, the `Team kit:`
-    line when there is one, and the team's rules, each part a paragraph of its own."""
-    lines = [TEAM_BLOCK_BEGIN, *pointer[1:-1], "", LOOKUP_LINE]
+    markers (a pointer composed with no `Team kit:` line), the lookup command, when a row needs
+    an update, the `Team kit:` line when there is one, and the team's rules, each part a
+    paragraph of its own."""
+    lines = [TEAM_BLOCK_BEGIN, *pointer[1:-1], "", LOOKUP_LINE, "", UPDATE_LINE]
     if team_kit is not None:
         lines += ["", team_kit]
     if rules:

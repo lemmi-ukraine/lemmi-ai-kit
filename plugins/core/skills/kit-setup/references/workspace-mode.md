@@ -19,7 +19,7 @@ the team project, share it and join it, read [team-project.md](team-project.md) 
 | child, service | a git repository directly inside the workspace, named by its folder; the specs repository is not a service |
 | set-up child | a child that holds `.ai/` and an `AGENTS.md` carrying a kit marker block (`<!-- lemmi-ai-kit:begin`) |
 | team project | the tracked location once it is the repository the team publishes and shares |
-| team block | the `team-block` block of a `CLAUDE.md` that a `service-index` write keeps: the pointer's lines, the lookup command, the `Team kit:` line and the team's rules, as text, so it loads in a session started in a service with no approval (step 5) |
+| team block | the `team-block` block of a `CLAUDE.md` that a `service-index` write keeps: the pointer's lines, the lookup command, when a row needs an update, the `Team kit:` line and the team's rules, as text, so it loads in a session started in a service with no approval (step 5) |
 | team files | `.ai/team-kit.toml` (the team release and packs), `.ai/team-rules.md` (rules every session gets, written by the lead) and, in a monorepo, `.ai/service-folders.txt` (the lead's list of service folders), all committed in the team project |
 
 Every write waits for the yes of the member who runs it. Any member the team lead allows may write
@@ -27,8 +27,9 @@ the map, by the rules under [Several writers](#several-writers). Only the `servi
 writes the map file and the pointer; it keeps the values the team wrote; in the map file, one equal to what its source
 declares becomes the kit's, and the ones it recorded as its own follow their sources, except in the
 run that moves the table there and for a service with a source it could not read (the merge rule,
-below); every path it takes is absolute. The fields it leaves empty are filled by the team
-lead, never from a guess and never from the parent's own `CLAUDE.md`.
+below); every path it takes is absolute. The fields it leaves empty are filled on the team lead's
+yes, from what the team has already written about its services (step 2) or from the lead's answer,
+never from a guess.
 
 ## The six steps
 
@@ -88,6 +89,15 @@ first setup, offer the other choice of step 1, and go no further. When the team 
 its location and only the map file's path is ignored, name the two ways out instead: re-include
 `.ai/` in that repository's `.gitignore` (`!/.ai/` in the parent layout), or keep the table in
 `AGENTS.md` with `--in-agents-md` (step 5).
+
+**What the team has already written.** The indexer reads no prose, so it lists Owner, Consumes and
+the event interfaces as left for the team even when the team has described its services. Before you
+ask for them, read the workspace folder's and the tracked location's `AGENTS.md` and `CLAUDE.md`, and
+the files they import, for that description. Propose each value it gives for an empty cell with its
+file and line, in the table's form (an interface as `<name>@<version>`), and ask only for the rest,
+such as a version it does not give. Where it disagrees with a declared source, show both. The
+approved values go into the cells after step 5's write. The same facts then stand in two places: say
+so, and leave it to the lead whether the description stays; never remove it yourself.
 
 The proposal also shows what a team project needs; show each line to the team lead as printed:
 
@@ -229,13 +239,14 @@ session, and a session reads the map on demand.
 **The team block.** The same run keeps the `team-block` block in one `CLAUDE.md`, beside its
 `@AGENTS.md` import: the tracked location's own in the parent layout and in a monorepo, and the
 workspace folder's in the specs layout. Its text comes only from what the team project commits: the
-pointer's lines, the lookup command, the `Team kit:` line of `.ai/team-kit.toml` once its values
-pass their checks, and `.ai/team-rules.md` word for word. So two members writing from the same
-commits write the same bytes, and the block holds no absolute path. It is text, not an import,
-because a session started inside a service loads the parent's `CLAUDE.md` text but not the files
-that text imports, unless the member allows them: a terminal asks once per repository, and
-`claude -p` does not ask (the hosts, below). It is trusted as any repository's `CLAUDE.md` is:
-whoever can push to the team project can change what every session reads.
+pointer's lines, the lookup command, a sentence on when a row needs an update, the `Team kit:` line
+of `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` word for word. So
+two members writing from the same commits write the same bytes, and the block holds no absolute
+path. It is text, not an import, because a session started inside a service loads the parent's
+`CLAUDE.md` text but not the files that text imports, unless the member allows them: a terminal asks
+once per repository, and `claude -p` does not ask (the hosts, below). It is trusted as any
+repository's `CLAUDE.md` is: whoever can push to the team project can change what every session
+reads.
 
 - **Size.** At most 40 lines and 4,000 bytes. Over that, the `Services:` line first gives the count
   alone; still over, the run stops with exit 2, says by how much and which part is over (usually
@@ -268,8 +279,10 @@ when exit 2 reports a source it could not read; `not written` or `nothing writte
 between the two files, running the same command again finishes the pair: a way back needs
 `--in-agents-md` again, because a run without it moves the table out once more. A way back stopped
 only at an emptied `.ai/` it could not remove has done both files: delete that folder by hand. Then
-give the team lead the fields still to fill. They write them into the table's cells in the map file
-by hand, and a later run treats them as the team's values (the merge rule, below).
+write the values approved in step 2 into the table's cells in the map file, and give the team lead
+the fields still to fill, which they answer or write there by hand. Run the same write once more, so
+the overview follows the cells. A later run treats them all as the team's values (the merge rule,
+below).
 
 **A created `.ai/`.** A tracked location with no `.ai/` folder, as when step 4 was declined, gets
 one: once every check has passed, and only when the run writes the map file, the run makes it and
@@ -489,7 +502,10 @@ writer's. So a write never takes one member's clone state for the team's:
   are kept; clone it to check them`.
 - **New rows.** Once a map exists, a git folder with no row is listed as
   `not in the team map: <name>` and gets a row only when a write names it with `--add "<name>"`;
-  a name that is no such folder is refused with exit 2. The first write takes every child.
+  a name that is no such folder is refused with exit 2. The first write takes every child, a worktree
+  of a listed service and a member's personal clone too: move those out before it, or delete their
+  rows after it. A row deleted from the map file stays out until a write names it with `--add`; in
+  the old layout it comes back with the next write.
 - **A merge conflict** in the map file stops the lookup, the write and `spec-check` with exit 2,
   naming its lines and the recovery: keep the version the team pushed, during a merge
   `git checkout --theirs -- .ai/team-map.md` and during a rebase
@@ -511,6 +527,31 @@ The rules members follow when they write the map:
 - whoever merges a change to a service's declared files writes the map and accepts it;
 - commit the map on its own and push it promptly;
 - on a conflict, follow the recovery the run prints.
+
+### When a service changes
+
+No write runs by itself, so a change to a service reaches the map only when somebody writes it. The
+team block asks every session to raise it, and the post-task review checks it. When a task changed a
+service the map lists:
+
+1. Run the dry run (step 2's command). It lists the service as held when a file the kit reads has
+   changed, with each value a write would change. Owner, Consumes and the event interfaces are in no
+   file the kit reads, so compare those cells with what the task changed yourself.
+2. Nothing differs: say so in one line. Otherwise show each old and new value and ask one question:
+   update the map now, or after the merge. Recommend after the merge when the change is still on a
+   branch, because the map describes what the team shares; in a monorepo recommend now, because the
+   map travels on the same branch.
+3. On a yes, write with `--accept "<service>"`, put the approved Owner, Consumes and event values into
+   their cells, and write once more so the overview follows them. Change by hand, in the same way, a
+   cell the dry run calls `kept as`: the team wrote it, so `--accept` leaves it, and the lookup would
+   then read `unchanged` over the old value. The map is in the team project: its commit and push are
+   asked for there.
+4. Left for later: name the service and the values in your report and in the pull request's text, so
+   whoever merges updates the map.
+
+In the old layout (the table is in `AGENTS.md`) nothing is held: the dry run says `kept as` for each
+changed value, and a write without `--in-agents-md` would move the table. There, change the approved
+cells by hand in `AGENTS.md`, then write once with `--in-agents-md` so the overview follows.
 
 ## What the indexer reads
 

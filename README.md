@@ -864,7 +864,9 @@ in one of three layouts:
   layout, the parent folder's) holds, as text, a pointer to the map, the `Team kit:` line and the
   rules you put in `.ai/team-rules.md`. A Claude Code session started in any service gets it with no
   approval, and reads the table when it needs it.
-- **Nothing is guessed.** What it cannot find stays empty and is listed for your team to fill.
+- **Nothing is guessed.** What it cannot find stays empty and is listed. When your own `AGENTS.md` or
+  `CLAUDE.md` already describes the services, the agent proposes those values from it, with the file
+  and line, and asks you only for the rest.
 - **It asks before it writes**, and writes into a service repository only if you approve setting
   that service up; for the others it prints the one-line `CLAUDE.md` that keeps a service's own
   `AGENTS.md` loading.
