@@ -41,17 +41,18 @@ blocks.
 - **What:** on a project's skills folder, `audit-skills` adds one NOTE that lists each project skill whose folder
   name a kit pack's skill also has, each with the kit skill's full name (for example
   `lemmi-ai-kit-core:post-task-review`), a copy whose frontmatter does not parse included. It says when an old copy
-  may be deleted: where that pack is installed and no edit of the team's is in the copy. When the kit's skill catalog
-  cannot be read, the NOTE says this check did not run. The kit's own pack folders are not checked. A NOTE does not
-  fail `--fail-on major`. `skill-reviewer` no longer says that a plugin skill's name cannot conflict.
-- **Why:** where the kit pack that ships it is installed, Claude Code loads both copies and the bare `/name` reaches
+  may be deleted: where that pack is enabled for everyone who works in the project and no edit of the team's is in the
+  copy, because elsewhere it is the only copy. When the kit's skill catalog cannot be read, the NOTE says this check
+  did not run. The kit's own pack folders are not checked. A NOTE does not fail `--fail-on major`. `skill-reviewer` no
+  longer says that a plugin skill's name cannot conflict.
+- **Why:** where the kit pack that ships it is enabled, Claude Code loads both copies and the bare `/name` reaches
   the project's copy, so a copy of a kit skill left in `.claude/skills/` keeps answering and never receives the kit's
   updates, and the audit said nothing: a planted project holding a copy of one kit skill and a skill under another kit
   skill's name got no finding before this change.
 - **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`; `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`;
   `docs/upstream-sync.toml`; `tests/test_checks.py`.
 - **Affected workflows:** `audit-skills`, and `skill-reviewer`, which runs it on a project.
-- **Adopter action:** none; if the NOTE names an old copy of a kit skill whose pack you have installed, and no edit of yours is in it, delete the copy and call the kit's skill by the full name the NOTE gives
+- **Adopter action:** none; if the NOTE names an old copy of a kit skill whose pack is enabled for everyone who works in the project, and no edit of yours is in it, delete the copy; the kit's skill answers under the full name the NOTE gives
 
 ## 2026-12-22
 

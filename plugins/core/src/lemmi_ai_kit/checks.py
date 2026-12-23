@@ -4877,13 +4877,14 @@ def _registration_findings(
 def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
     """Project skills whose folder name a kit pack's skill also has, in one NOTE.
 
-    Where the kit pack that ships the name is installed, Claude Code loads both copies,
+    Where the kit pack that ships the name is enabled, Claude Code loads both copies,
     because plugin skills are namespaced: the bare `/name` reaches the project's copy, and
-    the kit's answers only as `/plugin:name`. A stale copy of a kit skill therefore keeps
+    the kit's answers only under its full name. A stale copy of a kit skill therefore keeps
     the name and never receives the kit's updates, which is kit-setup's "both copies load"
     case. The whole catalog is matched, not only the packs this copy holds, because an
-    installed Core cannot see which other packs are installed; so the message puts the
-    condition on the advice: without that pack the project's copy is the only one. A
+    installed Core cannot see which other packs are enabled; so the message puts the
+    condition on the advice: without that pack the project's copy is the only one. Enabled,
+    not installed: `claude plugin list` also shows a pack that is off in this project. A
     project may also keep a skill of its own under a kit name on purpose, so this is a
     NOTE: it never fails `--fail-on`. The caller runs it only for a project's folder: the
     kit's pack folders hold the shipped skills themselves and reach the audit with
@@ -4911,12 +4912,14 @@ def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
             "NOTE",
             "(fleet)",
             f"{len(shared)} project skill(s) share a name with a kit skill. Where the "
-            "kit pack that ships it is installed, Claude Code loads both, and the bare "
+            "kit pack that ships it is enabled, Claude Code loads both, and the bare "
             "/name reaches the project copy, which no kit update reaches. Delete an old "
-            "copy of a kit skill (for a link, the copy it points to as well) only where "
-            "that pack is installed (`claude plugin list` shows it) and no edit of yours "
-            "is in the copy; elsewhere it is the only copy. A skill of your own may keep "
-            "the name. Shared names: " + named,
+            "copy of a kit skill only where that pack is enabled for everyone who works "
+            "in this project (`claude plugin list`, run in it, must say enabled) and no "
+            "edit of yours is in the copy; elsewhere it is the only copy. For a "
+            "link, delete the folder it points to only if nothing else reads it (Codex, "
+            "another project). A skill of your own may keep the name. Shared names: "
+            + named,
         )
     ]
 
