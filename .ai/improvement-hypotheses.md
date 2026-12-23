@@ -17,6 +17,16 @@
 
 ---
 
+## 2026-12-22
+
+### [SKILL-MODIFIED] Prior Art weighs a job a source does for its users against what your users do instead
+- **Category:** Coverage
+- **Hypothesis:** By making each role-table row after the six surface classes name what the target's users do instead and which target file documents it, and by arguing each row of such a role against that way, we expect a blind rescan to match the scored findings about a job the source does for its users that the second scored rescan of an earlier analysis lost, because no rule asked what the target's users do instead, which is how both were lost.
+- **Signal:** In the first scored blind rescan of that earlier analysis (`rescan-compare` in score mode) whose run loads a Prior Art build that carries this change, or by 2027-02-22, whichever comes first, read the scorer's verdicts for the two reference items about a job the source does for its users that the second scored rescan left unmatched. Confirm if both are matched; refute if either is unmatched; inconclusive if no such rescan runs by the date.
+- **Risk:** The rule adds at most one `adapt` doc row per such role, which lowers precision if the judge counts it unmatched: report those rows beside the figure. The rule relies on the pilot writing the `users:` cell, which phase 3's exit check does not look at, and the writer's bound of one doc row per role across areas is not yet in the writer's brief; read both in the same rescan.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-22 — Prior Art weighs a job a source does for its users against what your users do instead
+
 ## 2026-12-19
 
 ### [SKILL-ADDED] Prior Art, a new optional pack that analyses an outside repository, agent harness or article against the kit or project and plans what to take
