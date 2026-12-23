@@ -205,7 +205,7 @@ printing a command, and update it when a pack is added.
 | any project at all | `lemmi-ai-kit-core` | already installed — you are running from it |
 | `pyproject.toml`, `setup.cfg`, or top-level `*.py` | `lemmi-ai-kit-python` | Python coding and testing conventions |
 | source planning or parallel research requested | `lemmi-ai-kit-research` | Standalone research workflows |
-| delegation, initiatives or stacked work requested | `lemmi-ai-kit-orchestration` | Requires core 0.2.0 or newer |
+| delegation, initiatives or stacked work requested | `lemmi-ai-kit-orchestration` | Requires core 1.4.0 or newer |
 | creating or reviewing skills requested | `lemmi-ai-kit-skill-authoring` | Requires core 0.2.0 or newer |
 | analysing an outside repository, agent harness or article against the project requested | `lemmi-ai-kit-prior-art` | Requires core 1.4.0 or newer |
 | any other language | nothing further | see below — this is not a gap in the setup |
