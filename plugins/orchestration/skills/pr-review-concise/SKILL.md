@@ -281,8 +281,8 @@ Do not flag these. Each has cost a real round-trip.
 
 - A repository query or partial unique index missing `deleted_at.is_(None)`.
 - A cached/existing-data fast path that skips the ownership check the generation path enforces.
-- A read or change of a user-owned record, on a path a user's request reaches, whose signature takes no owner id, unless that path checks the verified caller's right to the record (an owner filter or comparison, an admin role) before the record is used or changed.
-  A sibling method that takes the owner id proves the omission, and a code comment that describes a leak is evidence the gap is still open.
+- A read or change of a user-owned record, on a path a user's request reaches, whose signature takes no owner id, or whose caller passes one the request supplies rather than the verified caller's, unless that path checks the verified caller's right to the record (an owner filter or comparison on the verified caller's id, an admin role) before the record is used or changed.
+  A sibling method that takes the owner id shows the omission is not deliberate, and a code comment that describes a leak is evidence the gap is still open; both count only where that check is missing.
 
 **Meta-rule, learned the hard way while building this list: a rules file is a claim.** Re-grep the
 tree before flagging a convention violation. **What outranks what:** a written rule (the project's

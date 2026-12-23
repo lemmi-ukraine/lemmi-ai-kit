@@ -45,10 +45,11 @@ blocks.
     reserved; a status column has no default that decides an outcome; and a create guard's existence query names
     the statuses that block a new record and settles whether a row a crash left unfinished blocks.
   - `pr-review-concise`'s true positives in Step 7 gain a read or change of a user-owned record, on a path a user's
-    request reaches, whose signature takes no owner id, unless that path checks the verified caller's right to the
-    record (an owner filter or comparison, an admin role) before the record is used or changed: a sibling method
-    that takes the owner id proves the omission, and a code comment that describes a leak is evidence the gap is
-    still open.
+    request reaches, whose signature takes no owner id, or whose caller passes one the request supplies rather than
+    the verified caller's, unless that path checks the verified caller's right to the record (an owner filter or
+    comparison on the verified caller's id, an admin role) before the record is used or changed: a sibling method
+    that takes the owner id shows the omission is not deliberate, and a code comment that describes a leak is
+    evidence the gap is still open, both only where that check is missing.
   - `analyze-logs` Step 3c gains a known pattern: for memory growth or an out-of-memory kill, ask what still points
     at the data once the operation ends and how long that holder lives, not only how high the peak was.
 - **Why:** the review caught one ownership shape (a fast path that skips the check) and one lifecycle shape (a query
@@ -58,7 +59,8 @@ blocks.
   `plugins/core/skills/analyze-logs/SKILL.md`, `docs/upstream-sync.toml`, the two `plugin.json` stamps of Core and
   of Orchestration
 - **Affected workflows:** `vertical-slice` (loads when a Python feature slice is built or reviewed),
-  `pr-review-concise` (Orchestration), `analyze-logs`
+  `pr-review-concise` (Orchestration), `branch-diff-review` (Orchestration; it inherits pr-review-concise's Step 7),
+  `analyze-logs`
 - **Adopter action:** none; the rules reach you with the next plugin update
 
 ### RELEASE: `1.4.0`
