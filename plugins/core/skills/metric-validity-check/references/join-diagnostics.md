@@ -187,7 +187,7 @@ counting a session once when either is present, or subtract the overlap and repo
 figure. The same holds for any per-entity presence count: files touched, users affected, runs
 that hit a signal.
 
-## Four measurement traps from past runs
+## Measurement traps from past runs
 
 - **A before-run already at its ceiling can only show no harm.** When a change must show an
   improvement, pre-register at least one question the old version cannot answer beside the planted
@@ -201,4 +201,23 @@ that hit a signal.
   inputs with a control run against the old code.
 - **A measurement carries to a moved base only when its instruments and inputs are byte-equal
   there:** diff the trees and compare the digest of every instrument and input the run read; any
-  difference re-runs it.
+  difference re-runs it. **When the instrument itself changes**, run the old and the new one on one
+  corpus and write both numbers, and what changed, in one bridge entry in the series' own record
+  before the series goes on: numbers from two instruments with no bridge between them are not one
+  series.
+- **A detector of several patterns reports each pattern's count in the target group and in the
+  control group (the inputs known not to carry what it detects), each as `k of n`, not only the
+  total.** A total that separates the groups can carry a pattern that fires at the same rate in
+  both: that pattern is noise, and only its own counts show it.
+- **A model judge's score is tested only after its quotes are found again.** When the metric is
+  built from a judge's findings, search the source for every quote each finding cites, verbatim
+  once whitespace and line breaks are folded, and drop a finding when any quote it cites is not
+  there or when it cites none. Report each judge's share dropped, overall and per arm, beside every
+  number from it (`7 of 40 dropped, 3 of them citing no quote; 6 of 20 in the worst arm, 1 of 20 in
+  the best`): a large share, or one that differs by arm, is a finding about the judge, stated
+  before any verdict on its score. A judge whose findings never cite a quote cannot be checked this
+  way; say so instead of testing its score.
+- **A verdict is withdrawn or replaced by a mark, never by deletion.** Mark one withdrawn
+  `RETRACTED` and one a later run replaced `SUPERSEDED`, each with its date and reason, and a
+  replaced one with where its successor is: a deleted verdict leaves every document built on it
+  citing nothing.

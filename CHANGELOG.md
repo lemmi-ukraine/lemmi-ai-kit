@@ -35,6 +35,30 @@ blocks.
 
 ---
 
+## 2026-12-23
+
+### SKILL-MODIFIED: `metric-validity-check` gains rules for a model judge's score and for an instrument that changes
+- **What:**
+  - The skill's scope line and its "What this is not" row on rubric-judge audits now say that whether a model
+    judge's score tracks an outcome is in scope; running a rubric audit over a corpus is still a different
+    instrument. Its Related line points at the measurement traps.
+  - `references/join-diagnostics.md` gains three measurement traps: a model judge's score is tested only after
+    every quote its findings cite is found again in the source (verbatim, whitespace folded), a finding with an
+    unfound quote or none is dropped, and each judge's share dropped is reported overall and per arm, with a judge
+    that never quotes named as not checkable; a detector of several patterns reports each pattern's count in the
+    target group and in the control group, each as `k of n`, not only the total; and a withdrawn or replaced
+    verdict is marked `RETRACTED` or `SUPERSEDED` with its date and reason, never deleted. The trap on a moved base
+    adds that an instrument which changes is run old and new on one corpus, with both numbers in one bridge entry
+    in the series' own record. The section's heading drops its count.
+- **Why:** from the initiative's analysis. The kit's shipped text had no line on a bridge entry, a retracted mark,
+  a per-pattern control count or a judge's share of findings dropped, and the skill's scope line turned away a
+  judge's score, which is a metric like any other.
+- **Files:** `plugins/core/skills/metric-validity-check/SKILL.md`,
+  `plugins/core/skills/metric-validity-check/references/join-diagnostics.md`, `docs/upstream-sync.toml`, the two
+  `plugin.json` stamps of Core
+- **Affected workflows:** `metric-validity-check`
+- **Adopter action:** none; the rules reach you with the next plugin update
+
 ## 2026-12-22
 
 ### RELEASE: `1.4.0`
