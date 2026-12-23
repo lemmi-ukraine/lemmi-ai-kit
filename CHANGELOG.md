@@ -39,12 +39,14 @@ blocks.
 
 ### INFRA-MODIFIED: The adoption guide says how a pointer script tells its own files from a skill someone else wrote
 - **What:** in `docs/adoption-guide.md`, section 8, "Pointer files", the second rule now says how: the script marks each
-  pointer it writes on the first line after the frontmatter and changes no file without that mark, so it deletes only
-  the pointers of skills that are gone; an unmarked `.agents/skills/<name>/SKILL.md` whose folder name is also in
-  `.claude/skills/<name>/` is left alone while the script writes and deletes the others, then it exits non-zero, so
-  CI fails until one of the two is renamed or removed. With whole copies for each host, the mark in a copy's
-  `SKILL.md` marks its whole folder as the script's. The rule said before that the script needs a list of the files it wrote, and gave neither the
-  list's form nor the case of a name used twice.
+  pointer it writes, on the first line with text after the frontmatter, and changes no file without its mark. A mark
+  counts only in the folder it names, so a skill that someone began from a copied pointer is theirs, and the script
+  deletes only the pointers of skills that are gone. An unmarked `.agents/skills/<name>/SKILL.md` whose folder name is
+  also in `.claude/skills/<name>/` is left alone while the script writes and deletes the others, then it exits
+  non-zero, so CI fails until a person deletes an old unmarked pointer or renames or removes one of the two skills.
+  With whole copies for each host, the mark in a copy's `SKILL.md` marks its whole folder as the script's, stale files
+  in it included. The rule said before that the script needs a list of the files it wrote, and gave neither the list's
+  form nor the case of a name used twice.
 - **Why:** a pointer script with no record of its own files either leaves stale pointers or overwrites a skill
   someone wrote by hand; the guide named the need but not the means. A mark in each file goes wherever the file goes,
   where a separate list can fall out of step with the folder.

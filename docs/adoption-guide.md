@@ -1012,15 +1012,21 @@ line that sends the agent to the real file. Two rules keep the pointers true:
   `git status --porcelain --ignored -- .agents/skills`. `git diff --exit-code` is not
   enough: it does not see the pointer of a skill that is new. Without `--ignored`, the check
   passes when a `.gitignore` line hides the pointers, and a new clone has none of them.
-- **The script marks each pointer it writes, and changes no file without that mark.** The
-  mark is the first line after the frontmatter's closing `---`, such as
-  `<!-- written by scripts/skill-pointers.sh: edit .claude/skills/<name>/SKILL.md -->`. So
-  the script deletes the pointer of a skill that is gone, and never a skill that someone
-  wrote there by hand. If `.agents/skills/<name>/SKILL.md` has no mark and the folder name
-  `<name>` is also in `.claude/skills`, the script leaves that file, still writes and
-  deletes the others, prints every such path and exits non-zero, so CI fails until one of
-  the two is renamed or removed. If you copy whole skills for each host instead, the mark
-  in a copy's `SKILL.md` marks its whole folder as the script's.
+- **The script marks each pointer it writes, and changes no file without its mark.** The
+  mark is the first line with text after the frontmatter's closing `---`, whatever the line
+  endings, such as
+  `<!-- written by scripts/skill-pointers.sh: edit .claude/skills/<name>/SKILL.md -->`. It
+  counts only in the folder it names: someone who starts a skill of their own from a copied
+  pointer copies the mark too, and that file is theirs. So the script deletes the pointer of
+  a skill that is gone, and leaves a skill that someone wrote there by hand.
+  - **A name used twice.** If `.agents/skills/<name>/SKILL.md` has no such mark and the
+    folder name `<name>` is also in `.claude/skills`, the script leaves that file, still
+    writes and deletes the others, prints every such path and exits non-zero, so CI fails
+    until a person settles it. A pointer from before the script marked them: delete it and
+    run the script again. A skill of its own: rename or remove one of the two.
+  - **Whole copies.** If you copy whole skills for each host instead, the mark in a copy's
+    `SKILL.md` marks its whole folder as the script's, so the script also deletes a file
+    there that the real skill no longer has.
 
 ### A plugin of your own
 
