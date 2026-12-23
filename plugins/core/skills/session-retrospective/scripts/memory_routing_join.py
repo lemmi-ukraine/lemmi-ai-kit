@@ -211,7 +211,10 @@ def find_project_folder(projects: Path, root: str) -> Path | None:
 
 
 # `borrowed_folder`'s cause when a session it read started in another directory.
-STARTED_ELSEWHERE = "holds no readable session started in this directory (those read started in another one)"
+STARTED_ELSEWHERE = (
+    "holds no readable session that records this directory as the one it started in "
+    "(those that record one started in another one)"
+)
 
 
 def first_recorded_cwd(transcript: Path) -> str | None:
@@ -243,12 +246,12 @@ def borrowed_folder(folder: Path, root: str) -> str | None:
     """Why the folder found for `root` is not shown to be `root`'s own, or None when it is.
 
     A folder found by the first name (`encode_project`'s) is taken as the directory's own without
-    a check, as before; it may be a twin's. One found only
-    by the name with each dot replaced may be another directory's: the host gives `/w/a.b`,
-    `/w/a-b` and `/w/a/b` one name. So it is `root`'s own only when a main-session transcript in
-    it records `root` as the first working directory it carries. When none of them records one,
-    nothing shows whose the folder is, and it is NOT CHECKED as well: what the script did before
-    the second name existed, so no folder read before is lost and no other directory's is read."""
+    a check, as before; it may be a twin's. One found only by the name with each dot replaced may
+    be another directory's: the host gives `/w/a.b`, `/w/a-b` and `/w/a/b` one name. So it is
+    `root`'s own only when a main-session transcript in it records `root` as the first working
+    directory it carries. When none of them records one, nothing shows whose the folder is, and
+    it is NOT CHECKED as well: what the script did before the second name existed, so no folder
+    read before is lost and no other directory's is read."""
     if folder.name.casefold() == encode_project(root).casefold():
         return None
     try:

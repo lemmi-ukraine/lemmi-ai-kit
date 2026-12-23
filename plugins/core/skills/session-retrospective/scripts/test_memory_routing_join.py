@@ -779,7 +779,7 @@ def test_a_dotted_twin_is_not_checked_when_its_dashed_name_finds_another_directo
 
     assert done.returncode == 2, done.stdout + done.stderr
     assert done.stdout.startswith("NOT CHECKED: "), done.stdout
-    assert "those read started in another one" in done.stdout, done.stdout
+    assert "those that record one started in another one" in done.stdout, done.stdout
     assert "note-write calls" not in done.stdout, done.stdout
 
 
@@ -823,7 +823,11 @@ def test_a_dotted_folder_is_asked_through_each_main_session_where_it_started(
     assert refused.returncode == 2, refused.stdout + refused.stderr
     assert "started in another" in refused.stdout, refused.stdout
 
-    world.transcript("session-two", [_started(world, world.project)])
+    world.transcript(
+        "session-two",
+        [world.cite(_HOOK_BUILD), _started(world, world.project)],
+    )
+    world.transcript("session-zed", [_started(world, twin)])
 
     done = world.run()
 
@@ -837,6 +841,9 @@ def test_a_recorded_directory_that_cannot_be_a_path_does_not_hide_the_folder(
     session, names no directory: the folder is still read."""
     world = _named_as_the_host_names_it(_World(short_tmp / "dotted.v2"))
     world.transcript("session-one", [{"type": "user", "cwd": "/x\u0000y"}])
+
+    assert "started in another" in world.run().stdout
+
     world.transcript(
         "session-two",
         [
@@ -874,8 +881,8 @@ def test_a_byte_that_is_not_utf_8_does_not_hide_the_recorded_directory(
 def test_the_advice_to_run_elsewhere_is_given_only_for_a_session_started_elsewhere(
     short_tmp: Path,
 ) -> None:
-    """With no recorded directory, running from another folder could not help, so the advice is
-    not printed; it is when a session that was read started in another one."""
+    """With no recorded directory, nothing shows that another folder is the right one, so the
+    advice is not printed; it is when a session that was read started in another one."""
     world = _named_as_the_host_names_it(_World(short_tmp / "dotted.v2"))
     records = [
         world.cite(_HOOK_BUILD),

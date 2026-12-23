@@ -2734,8 +2734,9 @@ def _counted_rule_actions(main, sub, rules):
 # records this directory as the one it started in (_borrowed_folder): a dotted directory Claude Code
 # never ran in, a dotted twin of the home directory among them, reads no folder that is only another
 # directory's. When both ran there, Claude Code keeps their sessions in one folder, and all of them
-# are read. A folder found by the first name is taken unchecked, as before: a directory it never ran
-# in that has a "-" where its neighbour has a dot reads that neighbour's.
+# are read. A folder found by the first name is taken unchecked, as before: a directory with no dot
+# in its path that Claude Code never ran in, with a "-" where its neighbour has a dot, reads that
+# neighbour's.
 # A dot that starts a folder name (a hidden folder) is taken the same way, unmeasured. Not measured
 # at all: an underscore, a space, a non-ASCII letter or other punctuation. If Claude Code replaces
 # one of those too, a working directory whose path holds it is not found, and the derivation
@@ -2790,10 +2791,11 @@ def _borrowed_folder(folder, cwd):
 
     A folder found by the first name (_encode_repo_path's) is taken as the directory's own without
     a check, as before; it may be a twin's. One found only by the name with each dot replaced may be
-    another directory's (the comment above), so it is cwd's own only when a main-session transcript in it records cwd as the first working directory it
-    carries. When none of them records one, nothing shows whose the folder is, and it is refused
-    as well: the derivation then does what it did before the second name existed, so no folder
-    found before is lost and no other directory's sessions are read.
+    another directory's (the comment above), so it is cwd's own only when a main-session transcript
+    in it records cwd as the first working directory it carries. When none of them records one,
+    nothing shows whose the folder is, and it is refused as well: the derivation then does what it
+    did before the second name existed, so no folder found before is lost and no other directory's
+    sessions are read.
     """
     if folder.name.casefold() == _encode_repo_path(cwd).casefold():
         return None
@@ -2805,8 +2807,8 @@ def _borrowed_folder(folder, cwd):
         recorded = recorded or started is not None
     if recorded:
         return (
-            "holds no readable session started in this directory (those read started in "
-            "another one)"
+            "holds no readable session that records this directory as the one it started in "
+            "(those that record one started in another one)"
         )
     return "holds no readable session that records the directory it started in"
 

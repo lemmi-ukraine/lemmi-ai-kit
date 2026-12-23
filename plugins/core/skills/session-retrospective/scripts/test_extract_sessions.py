@@ -414,7 +414,7 @@ def test_a_dotted_twin_is_refused_the_folder_of_the_directory_it_names(short_tmp
         ex._derive_session_dir(cwd=twin, home=home)
     message = str(refused.value)
     assert message.startswith("ERROR: could not derive the Claude session dir.")
-    assert str(folder) in message and "those read started in another one" in message
+    assert str(folder) in message and "those that record one started in another one" in message
 
 
 def test_a_folder_found_with_each_dot_replaced_asks_each_main_session_where_it_started(
@@ -435,7 +435,11 @@ def test_a_folder_found_with_each_dot_replaced_asks_each_main_session_where_it_s
     with pytest.raises(SystemExit) as refused:
         ex._derive_session_dir(cwd=project, home=home)
     assert "started in another" in str(refused.value)
-    _write_rows(folder / "s0000003-0000-0000-0000-000000000000.jsonl", [here])
+    _write_rows(folder / "s0000003-0000-0000-0000-000000000000.jsonl", [_SESSION_ROW, here])
+    _write_rows(
+        folder / "s0000004-0000-0000-0000-000000000000.jsonl",
+        [{**_SESSION_ROW, "cwd": str(twin)}],
+    )
     assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
 
 
@@ -445,11 +449,15 @@ def test_a_recorded_directory_that_cannot_be_a_path_does_not_stop_the_search(sho
     home = short_tmp / "home"
     project = short_tmp / "work" / "proj.v2"
     project.mkdir(parents=True)
-    folder, _ = _store_named_as_the_host_names_it(home, project, started_in=project)
+    folder, own = _store_named_as_the_host_names_it(home, project)
+    own.unlink()
     _write_rows(
         folder / "s0000001-0000-0000-0000-000000000000.jsonl",
         [{**_SESSION_ROW, "cwd": "/x\u0000y"}],
     )
+    with pytest.raises(SystemExit):
+        ex._derive_session_dir(cwd=project, home=home)
+    _write_rows(own, [{**_SESSION_ROW, "cwd": str(project)}])
     assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
 
 
