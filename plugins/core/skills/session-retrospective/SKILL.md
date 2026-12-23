@@ -80,8 +80,8 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/extract_
 - **`<session-dir>` is derived from the working directory — omit it (as above).** Start in the
   project root, the directory Claude Code was launched in: the extractor finds THIS project's dir
   under `~/.claude/projects/<encoded>`. Claude Code names that dir after the project's absolute
-  path with every `/`, `\`, `:` replaced by `-`, so it is machine-specific (drive letter, username,
-  and clone location differ per engineer) — **never hardcode one engineer's session dir.** The home
+  path with every `/`, `\`, `:` and `.` replaced by `-` (other characters unmeasured), so it is
+  machine-specific (drive letter, username, clone location) — **never hardcode one engineer's session dir.** The home
   directory, a subdirectory or a launch directory with no dir of its own is refused with exit 1:
   pass the session dir as the first argument then, as `… extract_sessions.py "<session-dir>"
   ".ai/tmp/retro/" …`. The run prints `Using session dir: …` to stderr — confirm it is this project.

@@ -32,8 +32,9 @@ much clearer bug than a skill behaving differently from your expectation.
 
 ## Setting up
 
-Requires [uv](https://docs.astral.sh/uv/). **You do not need to install Python
-yourself** — `.python-version` pins 3.11 and `uv sync` provisions it for you.
+Requires [uv](https://docs.astral.sh/uv/) 0.5.26 or newer (check with `uv --version`):
+the hooks and the skills' scripts start Python with `uv tool run`, which an older uv
+cannot run. **You do not need to install Python yourself** — `.python-version` pins 3.11 and `uv sync` provisions it for you.
 
 ```bash
 git clone https://github.com/lemmi-ukraine/lemmi-ai-kit
@@ -67,15 +68,19 @@ pack whose payload changed since the commit that set its version, so write one n
 `plugins/<pack>/.codex-plugin/plugin.json` of every pack you touched (see
 `docs/working-on-the-kit.md`, "Versioning and releasing").
 
+**A `CHANGELOG.md` entry says what an adopter must do.** Each entry under a date from
+2026-12-16 on carries exactly one `- **Adopter action:**` line, where `none` is a valid value;
+`tests/test_changelog_adopter_action.py` fails on an entry with none or two. Every version tag
+also needs its own `### RELEASE:` entry, which `tests/test_release_entries.py` checks.
+
 **The `lint` commands check the entries of this repository's own ledgers.** Each `ERROR`
 line names the file, the line and what is wrong. If the base branch shows the same `ERROR`
 without your change, say so in the pull request and leave the entry alone. An `ERROR` about a
 date heading can name the heading below the wrong one.
 
 `ruff format .` (without `--check`) fixes formatting in place. `basedpyright`
-runs in strict mode over the folders its `include` list in `pyproject.toml` names,
-`plugins/core/hooks/`, `plugins/core/skills/`, `plugins/core/src/`,
-`plugins/orchestration/skills/` and `tests/`, less the paths its `exclude` list names:
+runs in strict mode over the folders its `include` list in `pyproject.toml` names (read
+the list there: it grows with each pack that ships scripts), less the paths its `exclude` list names:
 the asset trees and the fixtures, which are data, and each hook or skill script that
 still fails the check, by its own path. It skips every dot-folder, whatever `include`
 says. The hooks' checkers, `tests/check_staged.py` and `tests/check_pushed.py`, are
@@ -393,6 +398,12 @@ you did.
    Python for Python-specific conventions.
    Put anything long in `references/` and link to it, rather than growing one
    file — the loader reads `SKILL.md` first and follows links only when needed.
+   A script the skill ships is printed as
+   `uv tool run --python "~=3.11" python -B -E "<script path>"` (the form
+   `tests/script_form.py` holds), and its own tests as
+   `uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest "<test path>"`;
+   `tests/test_printed_commands.py` fails on a script or pytest line in the
+   older `uv run` form.
 2. Register it in `plugins/core/src/lemmi_ai_kit/assets/manifest.toml` with a
    `name`, `id` (the next free `LAK-S` number, never reused), `aliases` (a list, empty for a new skill),
    `profile`, `invocation` and `summary`. Each is validated. The
