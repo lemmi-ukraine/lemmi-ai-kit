@@ -51,8 +51,8 @@ blocks.
   command rule as a local item, and the Codex rows of the host table name the folder, with the rules page as read on
   2026-12-22.
 - **Why:** the project scope lists only census rows 03 to 10, and none named the folder, so one onboarding evaluation
-  saw a team's rules file only by comparing git's list (81 files) with the acquisition's (77). A copy skips a
-  `.rules` file as not text, so no rule was ever judged.
+  saw a team's rules file only by comparing git's list of files with the acquisition's. A copy skips a `.rules` file
+  as not text, so no rule was ever judged.
 - **Files:** `plugins/prior-art/skills/practice-inventory/scripts/acquire_local.py` and its test; `practice-inventory`'s
   `SKILL.md`, `references/host-surfaces.md`, `references/source-kinds.md` and `references/area-protocol.md`;
   `plugins/prior-art/skills/extension-plan/SKILL.md` and `references/plan-format.md`;

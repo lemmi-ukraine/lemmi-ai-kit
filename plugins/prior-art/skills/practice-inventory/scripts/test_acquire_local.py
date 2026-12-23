@@ -986,8 +986,10 @@ def test_a_projects_command_rules_give_words_and_decisions_and_are_never_copied(
     _own_home(monkeypatch, tmp_path / "home")
     project = tmp_path / "team"
     path = ".codex/rules/default.rules"
-    # A key behind a flag's dashes, and one behind a short flag's letter, as `-p<password>` is.
+    # A key behind a flag's dashes, and one behind a short flag's letter, as `-p<password>` is;
+    # then a token of a known shape that holds no digit, bare and behind a short flag's letter.
     dashed = ["--" + "sk-" + "FAKEword", "-p" + "ghp_" + "FAKEword"]
+    dashed += ["hf_" + "FAKEword" * 4, "-p" + "hf_" + "FAKEword" * 4]
     # A run of letters and digits behind, before and between the marks a plain word may hold.
     run_of = "deadbeef" + "01234567"
     pieces = [f"zz{mark}{run_of}" for mark in "._+-"]
@@ -1066,7 +1068,8 @@ def test_the_users_command_rules_are_counted_and_no_word_is_printed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = ".codex/rules/default.rules"
-    package = "codex/.codex/rules/default.rules"
+    # One folder below the rules folder, so the walk and the pattern are both held below the first.
+    package = "codex/.codex/rules/team/default.rules"
     home, team, dots = (tmp_path / name for name in ("home", "team", "dots"))
     # Each file, by its folder's name and its path there, with a word and a host name of its own.
     beasts = {
@@ -1088,12 +1091,16 @@ LIMIT = 3
     _put(home / ".codex/rules/AGENTS.md", "# Notes\n")
     _put(tmp_path / "other/.Codex/rules/default.rules", "")
     # Home folders whose rules live in the dotfiles repository: the host's folder is a link, or the
-    # rules folder into a package, or one file alone, beside links that lead back.
+    # rules folder into a package, or one file alone, beside links that lead back or nowhere.
     _link(tmp_path / "whole/.codex", dots / ".codex")
     _link(tmp_path / "stowed/.codex/rules", dots / "codex/.codex/rules")
-    _link(tmp_path / "single" / path, dots / package)
+    _link(tmp_path / "single/.codex/rules/team/default.rules", dots / package)
     for name in ("back", "again"):
         _link(tmp_path / "single/.codex/rules" / name, tmp_path / "single/.codex/rules")
+    for number in range(6):
+        _link(
+            tmp_path / f"single/.codex/rules/team/gone-{number}", tmp_path / "nowhere"
+        )
     for repository in (home, team, dots):
         _git("init", "-q", str(repository))
     # The scope, its folder, the home folder the system names and the one file there that is the

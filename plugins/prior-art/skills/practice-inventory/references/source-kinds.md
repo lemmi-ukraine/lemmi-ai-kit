@@ -256,17 +256,19 @@ each folder it:
    user scope's, and in any scope a file that is the same file as one below `~/.codex/rules`, links
    followed) are only counted; a dotfiles repository the home folder does not link to, one it
    holds copies of among them, prints the words of the rules it keeps, because the engineer named
-   that folder. It reads Claude Code's matcher groups, an entry that carries its own `command` (or
-   `bash`, `powershell`), and a hook file of `when` and `then`. Per MCP server it prints the name, the
+   that folder. So does a repository that holds the person's own rules where the program cannot find
+   them below `~/.codex/rules`: Codex's home moved with `CODEX_HOME`, or a folder it may not list.
+   It reads Claude Code's matcher groups, an entry that carries its own `command` (or `bash`,
+   `powershell`), and a hook file of `when` and `then`. Per MCP server it prints the name, the
    transport, the program only when it is a known launcher (`npx`, `uvx`, `node`, `docker` and
    the like; else `-`), and the names of its environment variables; per settings file the names
    of its `env` entries and its `enabledPlugins` keys with true or false; per Codex command rule,
    each `prefix_rule()` call of a `.rules` file under `.codex/rules/`, parsed as text with its
-   warnings silenced and never run, its command words (each a plain word of at most 42 characters,
-   or `-`, and the whole name `-` when any word or alternative is) and its decision, `allow` when it
-   names none, never its justification or its examples (`match`, `not_match`); of the person's own
-   rules, per rules file, only the count of its rules and of their decisions by kind, never a word,
-   with the Name `-`; for a manifest that
+   warnings silenced and never run, its command words (each a plain word of at most 40 characters
+   after its dashes, or `-`, and the whole name `-` when any word or alternative is) and its
+   decision, `allow` when it names none, never its justification or its examples (`match`,
+   `not_match`); of the person's own rules, per rules file, only the count of its rules and of their
+   decisions by kind, never a word, with the Name `-`; for a manifest that
    names its hooks or servers by path, `in <path>` when that file is on the list. From
    `~/.claude.json` it prints the user's servers and the analysed project's (`--project`, the
    repository root in onboarding), never another project's; a line on standard error,
@@ -277,11 +279,11 @@ each folder it:
    or more letters and digits, both in it (a script's extension aside), or when it is 20 or more
    characters with a digit and no dot. A command rule's word is checked further: without its
    dashes, without a short flag's letter (`-p<password>`), and in each piece between `.`, `_`, `+`
-   and `-`, so such a run prints `-` wherever it stands in the word. In any other name a run behind
-   a dot or a dash can still print. A file it cannot open or parse
-   (YAML included), an entry of a shape it does not know (a `prefix_rule()` call with an argument
-   the rules page does not name, or with one given twice), a file it finds nothing in, a rules file
-   over 32 KiB and a statement in one that is no `prefix_rule()` call are
+   and `-`, or holds a token of a known shape, so such a run prints `-` wherever it stands in the
+   word. In any other name a run behind a dot or a dash can still print. A file it cannot open or
+   parse (YAML included), an entry of a shape it does not know (a `prefix_rule()` call with an
+   argument the rules page does not name, or with one given twice), a file it finds nothing in, a
+   rules file over 32 KiB and a statement in one that is no `prefix_rule()` call are
    printed `unread` with the reason, listed unread in `scope.md` and counted Unread in the census.
 
 | Writes | What |

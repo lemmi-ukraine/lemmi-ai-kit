@@ -245,7 +245,8 @@ TEXT_NAME = re.compile(r"\.(md|mdc|markdown|txt)$|(^|/)\.cursorrules$", re.I)
 # Codex's command rules, as census row 10 names them; a listed backup or example copy is read too.
 RULES = re.compile(r"(^|/)\.codex/rules/.+\.rules$", re.I)
 # Bounds the parse of any text: the parser's memory grows with the square of a dotted name's
-# length, up to 0.44 GB for one this long and 18 GB at 256 KiB. A real rules file is tens of lines.
+# length, up to 1.5 GB for the heaviest file of this size found, and 18 GB at 256 KiB. A real
+# rules file is tens of lines.
 RULES_CAP = 32 * 1024
 # The arguments Codex documents: a call with any other is unread, so a misspelled `decision` never
 # reads as `allow`.
@@ -1153,8 +1154,11 @@ def plain_word(node: ast.expr) -> str:
     """One word, or `-`. A word may carry a value, so it is checked for a key without its dashes,
     without a short flag's letter (`-p<password>`) and piece by piece too."""
     word = label(node.value, WORD) if isinstance(node, ast.Constant) else "-"
-    forms = [word.lstrip("-"), re.sub(r"^-[^-]", "", word), *re.split(r"[._+-]", word)]
-    return "-" if any(map(keyish, forms)) else word
+    forms = [word, word.lstrip("-"), re.sub(r"^-[^-]", "", word)]
+    forms += re.split(r"[._+-]", word)
+    return (
+        "-" if any(keyish(form) or NAME_SECRET.search(form) for form in forms) else word
+    )
 
 
 def rule_word(node: ast.expr) -> str:
@@ -2105,7 +2109,8 @@ def acquire(arguments: argparse.Namespace) -> int:
     elif scope == "user":
         for path in USER_PATHS:
             walk.path(tuple(path.split("/")))
-        # Of `.codex/rules` only what Codex reads there, and whatever could not be looked at.
+        # Of `.codex/rules` only the rules files, a backup copy among them, and whatever could not be
+        # looked at.
         walk.found = [
             entry
             for entry in walk.found
