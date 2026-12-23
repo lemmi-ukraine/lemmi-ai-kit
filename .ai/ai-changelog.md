@@ -12,6 +12,31 @@
 
 ## 2026-12-22
 
+### SKILL-MODIFIED: Ownership and lifecycle rules for a slice's storage, an ownership check for PR review, and a retention question for memory diagnosis
+- **What:**
+  - `vertical-slice`'s Storage Layer list gains four rules: a repository method that reads or changes a user-owned
+    record takes the owner id and filters by it, and work across owners gets a separate, named method; a unique
+    constraint on a soft-deletable table covers only the rows not deleted, unless a deleted record's key must stay
+    reserved; a status column has no default that decides an outcome; and a create guard's existence query names
+    the statuses that block a new record and settles whether a row a crash left unfinished blocks.
+  - `pr-review-concise`'s true positives in Step 7 gain a read or change of a user-owned record, on a path a user's
+    request reaches, whose signature takes no owner id, or whose caller passes one the request supplies rather than
+    the verified caller's, unless that path checks the verified caller's right to the record (an owner filter or
+    comparison on the verified caller's id, an admin role) before the record is used or changed: a sibling method
+    that takes the owner id shows the omission is not deliberate, and a code comment that describes a leak is
+    evidence the gap is still open, both only where that check is missing.
+  - `analyze-logs` Step 3c gains a known pattern: for memory growth or an out-of-memory kill, ask what still points
+    at the data once the operation ends and how long that holder lives, not only how high the peak was.
+- **Why:** the review caught one ownership shape (a fast path that skips the check) and one lifecycle shape (a query
+  missing the soft-delete filter); the other shapes, and the retention question, had no line in the kit. They come
+  from the initiative's analysis; the kit holds no measured instance of these holes.
+- **Files:** `plugins/core/skills/vertical-slice/SKILL.md`, `plugins/orchestration/skills/pr-review-concise/SKILL.md`,
+  `plugins/core/skills/analyze-logs/SKILL.md`, `docs/upstream-sync.toml`, the two `plugin.json` stamps of Core and
+  of Orchestration
+- **Affected workflows:** `vertical-slice` (loads when a Python feature slice is built or reviewed),
+  `pr-review-concise` (Orchestration), `branch-diff-review` (Orchestration; it inherits pr-review-concise's Step 7),
+  `analyze-logs`
+
 ### SKILL-MODIFIED: orchestrate's brief template has the writer run the brief's other commands before it ships and say which ran
 - **What:** `references/brief-template.md`, "Rules a dispatch brief carries", ends its rule on preconditions with two sentences. The first: the writer runs those of the brief's other commands that neither write, bill nor need an approval, as the hand-off contract's section 9 says for a hand-off note's, keeps each output in a file beside the brief, writes "not run" and the reason beside each command left unrun, and gives the counts run and not run on the brief's `**Revision:**` line. The second: a command whose subject does not exist yet is marked "not run" with that reason, not counted as run.
 - **Why:** the template had the writer run only a brief's preconditions and the instruments it hands over; the rule to run a brief's commands before it ships covered hand-off notes, and `SKILL.md` has the writer run each zero-hit definition-of-done grep before dispatch, and nothing wider. A dispatch brief could carry a gate, report or other definition-of-done command nobody had run, and its receiver could not tell it from one its writer saw work. No failure of this exact shape is recorded; the kit's rule for its own documents, run every command before writing it in, came from a shipped guide whose command the CLI rejected.
