@@ -1305,8 +1305,8 @@ def test_a_heading_inside_a_fence_is_not_an_anchor() -> None:
 
     `docs/adoption-guide.md` carries five `#` shell comments inside `sh` fences and a
     `### Project rules` inside a ```markdown example. Counted as headings they mint six
-    anchors GitHub never generates -- including three that collide and get numbered
-    `-1` and `-2` -- and a link to a heading that does not exist then resolves against
+    anchors GitHub never generates -- including two that collide and get numbered
+    `-1` -- and a link to a heading that does not exist then resolves against
     a comment in a code sample and passes. That is a guard reporting success because it
     invented the thing it was looking for.
     """
@@ -1336,12 +1336,13 @@ def test_a_heading_inside_a_fence_is_not_an_anchor() -> None:
     )
 
     # And the duplicate-numbering path is genuinely exercised: the repeated comment
-    # collides three ways, so an unfiltered read would mint `-1` and `-2` as well.
+    # collides, so an unfiltered read would mint `-1` as well.
     naive: dict[str, int] = {}
     for match in all_atx:
         slug = _github_slug(_heading_plain_text(match.group("text")))
         naive[slug] = naive.get(slug, 0) + 1
-    assert naive.get("from-a-clone-of-lemmi-ai-kit", 0) >= 3, (
+    # The guide holds two such fenced lines since its monorepo recipe was retired.
+    assert naive.get("from-a-clone-of-lemmi-ai-kit", 0) >= 2, (
         "the repeated fenced comment no longer repeats, so the duplicate-numbering "
         "path this control exercises is untested"
     )
