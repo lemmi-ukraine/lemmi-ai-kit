@@ -22,8 +22,9 @@
     A project rule that asks for more, such as the template's plan before a bug fix, still holds.
     `references/size-detection.md`, the `Small tasks` line of the seeded `AGENTS.md` and the README follow it.
   - `pr-review-concise` and `pr-comment-resolver` name GitHub in their descriptions and stop on a pull or merge request on
-    another host, where a `gh` login does not help. A GitHub Enterprise host counts as GitHub, and when the name does not show
-    whether it is GitHub, they ask first.
+    another host, where a `gh` login does not help. A GitHub Enterprise host counts as GitHub: there they name the host on
+    every `gh api` and `gh auth` call, because `gh api` goes to github.com when the user is signed in to both. When neither the
+    name nor `gh` shows whether it is GitHub, they ask before they stop or suggest a login.
 - **Why:** the Small path said "Proceed to implementation" with no word on permission, while Medium and Large wait for
   approval. Three agents given the old line and an answer to their own question said they would create a branch and edit
   files; three given an earlier, longer draft of the new line said they would show a plan and wait. With a request to make

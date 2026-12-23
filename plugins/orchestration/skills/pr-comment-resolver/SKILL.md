@@ -95,7 +95,7 @@ Rules:
 - Known false positives for the codebase under review are listed in `pr-review-concise` § "Known false positives
   in this codebase". A reviewer flagging one of those gets an `INVALID` with the anchor, not a change.
 
-**Getting the comments, and posting replies.** This skill works with GitHub only (github.com or a GitHub Enterprise host). Take the host from the pull request's link or, with none, from `git remote -v`. On another host, such as GitLab or Bitbucket, say so and stop: a login does not help there. When the name does not show whether it is GitHub (a company's own address, an ssh alias), ask before you stop or suggest a login. On GitHub, `gh` must be authenticated first — probe
+**Getting the comments, and posting replies.** This skill works with GitHub only (github.com or a GitHub Enterprise host). Take the host from the pull request's link or, with none, from `git remote -v`. On another host, such as GitLab or Bitbucket, say so and stop: a login does not help there. When the name does not show whether it is GitHub (a company's own address, an ssh alias), go on if `gh pr view <n or link> --json url` answers, with the host of that url, else ask before you stop or suggest a login. On an Enterprise host, add `--hostname <host>` to every `gh api` and `gh auth` call below: without it, `gh api` goes to github.com when the user is signed in to both. On GitHub, `gh` must be authenticated first — probe
 `gh auth status`; if it fails, **report UNKNOWN and ask the operator for `gh auth login`** rather than
 inferring PR state from local refs.
 
@@ -123,7 +123,7 @@ is not new work, and an unresolved thread may already carry a reply (resolution 
 and say which is which.
 
 **Auth note:** `gh auth login --with-token` rejects a token lacking `read:org`, but `gh api` run with a `GH_TOKEN`
-environment variable works for both REST and GraphQL. A failed `gh auth login` is therefore **not** evidence that
+environment variable (on an Enterprise Server host, `GH_ENTERPRISE_TOKEN` with `GH_HOST`) works for both REST and GraphQL. A failed `gh auth login` is therefore **not** evidence that
 PR state is unreachable — try the API before reporting UNKNOWN.
 
 **Remote PR state is part of the definition of done, not context the operator supplies.** Measured: **5 of 14** operator messages carried state the session had credentials to fetch itself — a corrected PR count, two PRs' failing checks, one merge conflict, two PRs' review contents. It had an authenticated `gh` throughout and used it for *posting*, never polling; it reported "ready to merge" **three times** before CI state or mergeability had been checked once. Before claiming any PR ready, check `mergeable`, the check-run conclusion **against the current head SHA**, and unanswered threads. A completion claim scoped to local commits is not a completion claim about a PR.

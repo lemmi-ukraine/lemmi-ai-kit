@@ -24,8 +24,11 @@ metadata:
 **GitHub only** (github.com or a GitHub Enterprise host): this skill reads and posts through `gh`.
 Take the host from the pull request's link or, with none, from `git remote -v`. On another host,
 such as GitLab or Bitbucket, say so and stop: a login does not help there. When the name does not
-show whether it is GitHub (a company's own address, an ssh alias), ask before you stop or suggest a
-login.
+show whether it is GitHub (a company's own address, an ssh alias), go on if
+`gh pr view <n or link> --json url` answers, with the host of that url, else ask before you stop or
+suggest a login. On an Enterprise host, add `--hostname <host>` to every `gh api` and `gh auth` call
+of this skill and its references: without it, `gh api` goes to github.com when the user is signed in
+to both.
 
 **This is not `post-task-review`.** That skill reviews your own working tree, in-session, writing to
 the operator with no length budget. This one reviews a *diff on a remote PR* and writes to *a third
