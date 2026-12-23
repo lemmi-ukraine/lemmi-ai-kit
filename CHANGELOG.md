@@ -35,6 +35,23 @@ blocks.
 
 ---
 
+## 2026-12-23
+
+### INFRA-MODIFIED: The adoption guide says how a pointer script tells its own files from a skill someone else wrote
+- **What:** in `docs/adoption-guide.md`, section 8, "Pointer files", the second rule now says how: the script marks each
+  pointer it writes on the first line after the frontmatter and changes no file without that mark, so it deletes only
+  the pointers of skills that are gone; an unmarked `.agents/skills/<name>/SKILL.md` whose folder name is also in
+  `.claude/skills/<name>/` is left alone while the script writes and deletes the others, then it exits non-zero, so
+  CI fails until one of the two is renamed or removed. With whole copies for each host, the mark in a copy's
+  `SKILL.md` marks its whole folder as the script's. The rule said before that the script needs a list of the files it wrote, and gave neither the
+  list's form nor the case of a name used twice.
+- **Why:** a pointer script with no record of its own files either leaves stale pointers or overwrites a skill
+  someone wrote by hand; the guide named the need but not the means. A mark in each file goes wherever the file goes,
+  where a separate list can fall out of step with the folder.
+- **Files:** `docs/adoption-guide.md`, `CHANGELOG.md`
+- **Affected workflows:** no skill or pack; an adopter who ships their project's own skills to Codex through pointer files
+- **Adopter action:** none; a project that already runs a pointer script marks the pointers it wrote once, on the first run (or deletes them and runs the script), before it has the script skip unmarked files
+
 ## 2026-12-22
 
 ### RELEASE: `1.4.0`

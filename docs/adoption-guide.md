@@ -1012,10 +1012,15 @@ line that sends the agent to the real file. Two rules keep the pointers true:
   `git status --porcelain --ignored -- .agents/skills`. `git diff --exit-code` is not
   enough: it does not see the pointer of a skill that is new. Without `--ignored`, the check
   passes when a `.gitignore` line hides the pointers, and a new clone has none of them.
-- **The script deletes the pointers of skills that are gone, and only those.** For that it
-  needs a list of the files it wrote. Without one, it either leaves stale pointers behind
-  or deletes a skill that someone wrote there by hand. The same holds if you copy whole
-  skills for each host instead.
+- **The script marks each pointer it writes, and changes no file without that mark.** The
+  mark is the first line after the frontmatter's closing `---`, such as
+  `<!-- written by scripts/skill-pointers.sh: edit .claude/skills/<name>/SKILL.md -->`. So
+  the script deletes the pointer of a skill that is gone, and never a skill that someone
+  wrote there by hand. If `.agents/skills/<name>/SKILL.md` has no mark and the folder name
+  `<name>` is also in `.claude/skills`, the script leaves that file, still writes and
+  deletes the others, prints every such path and exits non-zero, so CI fails until one of
+  the two is renamed or removed. If you copy whole skills for each host instead, the mark
+  in a copy's `SKILL.md` marks its whole folder as the script's.
 
 ### A plugin of your own
 
