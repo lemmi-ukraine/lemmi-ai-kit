@@ -303,8 +303,8 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
 - **Work in flight needs git refs.** A plain-folder target is read for open work in its `.specs/` and `tasks/` only,
   and an installed kit has none to read, so open work kept anywhere else is not seen before a row is judged.
 - **Release attribution needs a cited commit.** A release window credits a row to the oldest of its releases that
-  holds a commit the row cites; a row that cites no commit in the window is listed as not credited, never given a
-  release. A release cut from a branch never merged into the default branch is outside the window and not seen.
+  holds a commit, new since the old pin, that the row cites; a row that cites none is listed as not credited, never
+  given a release. A release cut from a branch never merged into the default branch is outside the window, not seen.
 - **The budget covers sub-agents only,** as "Three uses" says, and the claim check's share is not yet calibrated for
   the coverage claims of a standard run (about 40 to 50 claims).
 - **The hidden-character scan knows its interpreter's Unicode.** It reports every format character of the Unicode

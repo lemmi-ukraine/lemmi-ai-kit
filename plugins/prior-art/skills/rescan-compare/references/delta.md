@@ -170,7 +170,8 @@ after A.47); a new area takes the next free letter. A new row whose mechanism wa
 the old pin, which the old run missed, is still `new`, and its Why cell opens `missed at the old
 pin: <path>:<lines>`, read at the old pin as section 6 says, so a reader of this file does not take
 it for an addition. Where the old content was not kept (a harness, a team's configuration, a text),
-the cell opens `old pin: not kept`.
+the cell opens `old pin: not kept`, or `old pin: no file` when section 2's two file lists show the
+cited file as added.
 
 **Moved lines.** A changed file's cited line may hold something else now. Re-read the mechanism at
 the new pin and cite it there; never carry an old line number into the new catalogue.
@@ -231,9 +232,10 @@ unread after two stops, a report's items whose files did not change; or "nothing
 it, so it was judged again, the old and new verdicts side by side showing whether the verdict moved
 or held; from a report or in a release window: the mechanism existed at the old pin and changed
 since), `removed` (the source no longer has it). From a report and in a release window, where every
-row is judged fresh, a removed mechanism is a lesson: its Id is `lesson <n>` from its area file and
-its verdict cells are empty; the old columns are empty, `Old rows` is the report's item count (0 in
-a release window), and `Re-judged` and `Kept` read 0.
+row is judged fresh, a removed mechanism is a lesson: its Id is `lesson <n>` from its area file
+(`lesson <area letter> <n>` when two areas have that number) and its verdict cells are empty; the
+old columns are empty, `Old rows` is the report's item count (0 in a release window), and
+`Re-judged` and `Kept` read 0.
 
 **New or changed, from a report or in a release window, where no old row decides it.** The rule is
 about the mechanism, read at the old pin, never about the share of lines the change added:
@@ -396,7 +398,8 @@ case for each shape below.
    ```
 
    Rows are the ids credited to the release by a commit their Source evidence cites
-   (`commit:<hex>`): catalogue ids, and a removed mechanism's `lesson <n>`, credited the same way.
+   (`commit:<hex>`): catalogue ids, and a removed mechanism's lesson id as `## Rows` writes it,
+   credited the same way.
    Read each cited commit with these two commands; the second prints tag names, which are
    `tags.txt`'s, scanned in step 2:
 
