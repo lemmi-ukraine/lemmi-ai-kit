@@ -50,7 +50,7 @@ blocks.
   updates, and the audit said nothing: a planted project holding a copy of one kit skill and a skill under another kit
   skill's name got no finding before this change.
 - **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`; `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`;
-  `docs/upstream-sync.toml`; `tests/test_checks.py`.
+  `docs/upstream-sync.toml`; `tests/test_checks.py`; the Core and Skill Authoring packs' four `plugin.json` stamps.
 - **Affected workflows:** `audit-skills`, and `skill-reviewer`, which runs it on a project.
 - **Adopter action:** none; if the NOTE names an old copy of a kit skill whose pack is enabled for everyone who works in the project, and no edit of yours is in it, delete the copy; the kit's skill answers under the full name the NOTE gives
 
