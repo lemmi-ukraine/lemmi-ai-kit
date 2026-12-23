@@ -12,6 +12,12 @@
 
 ## 2026-12-23
 
+### SKILL-MODIFIED: prior-art-review asks for the command beside a count in an onboarding run's scope file
+- **What:** `references/run-protocol.md`: the `## Copied and left out` section of an onboarding run's `scope.md` writes each count of skills or files with the command that printed it, one that counts those items in that surface (for skills, their `SKILL.md` files).
+- **Why:** in the plugin's one onboarding evaluation run, that section gave a skills folder 13 skills where the snapshot held 11; the 13 had been printed for something else, so the rule against counts typed from memory did not catch it, and no checker reads the scope file.
+- **Files:** `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `CHANGELOG.md`, `.ai/improvement-hypotheses.md`, the Prior Art pack's two `plugin.json` stamps
+- **Affected workflows:** `prior-art-review --onboard`: phase 1's scope file
+
 ### SKILL-MODIFIED: worked examples in thirteen skills use names any project could hold
 - **What:** Worked examples and lessons that named one project's code, files, hooks, commands, branches, settings
   or data now use generic names, and each keeps its lesson: Orchestration's `pr-comment-resolver`,
