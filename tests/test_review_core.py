@@ -533,6 +533,61 @@ def test_lint_scope_without_a_commands_section_is_not_checked(tmp_path: Path) ->
     assert any(line.startswith("NOT CHECKED: lint scope") for line in _section(run, 5))
 
 
+def test_an_extensionless_shell_script_gets_its_own_row_and_no_tool(
+    tmp_path: Path,
+) -> None:
+    # The commands name shellcheck by a `*.sh` glob, which never reads a hook with no extension, so
+    # no script here is credited to it. The others are the control, and keep the plain `(none)` row:
+    # another program (once with a shell as an `env` assignment's value), a longer name, a shell line
+    # that does not open the file, and an `env` line that stalls a pattern with two ways to read `a==`.
+    shells = (
+        "#!/bin/sh",
+        "#!/bin/zsh",
+        "#!/bin/ksh",
+        "#! /bin/dash",
+        "#!/usr/bin/env bash",
+        "#!/usr/bin/env /bin/bash",
+        "#!/usr/bin/env -i -S bash -e",
+        "#!/usr/bin/env -S /bin/bash -e",
+        "#!/usr/bin/env -S A=1 B= bash",
+    )
+    others = (
+        "#!/usr/bin/env python3 sh",
+        "#!/usr/bin/env -S SHELL=/bin/bash python3",
+        "#!/usr/bin/fish",
+        "#!/bin/shfoo",
+        "#!/opt/sh-wrapper",
+        "echo '#!/bin/sh -e'",
+        f"#!/usr/bin/env {'a== ' * 40}python3",
+    )
+    repo = _base_repo(tmp_path / "repo")
+    _write(
+        repo / "AGENTS.md",
+        "# Agents\n\n## Commands\n\n```bash\nshellcheck scripts/*.sh\n```\n",
+    )
+    _git(repo, "commit", "-q", "-am", "commands")
+    for index, line in enumerate(shells + others):
+        _write(repo / "bin" / f"tool{index}", f"{line}\nexit 0\n")
+    _write(repo / "bin" / "notes.txt", "#!/bin/sh\n")
+    _write(repo / "scripts" / "run.sh", "echo run\n")
+    section = _section(_run(repo), 5)
+    rows = {
+        line.split("\t")[0]: line.split("\t")[1:] for line in section if "\t" in line
+    }
+    plain = "NO TOOL named in the commands covers it"
+    count, hint = rows["(none: shell script)"]
+    assert count == f"{len(shells)} file(s)"
+    assert hint.startswith("NO TOOL") and hint != plain
+    assert rows["(none)"] == [f"{len(others)} file(s)", plain]
+    assert rows[".txt"] == ["1 file(s)", plain]
+    assert rows[".sh"] == ["1 file(s)", "shellcheck"]
+    total = len(shells) + len(others) + 2
+    assert (
+        f"lint scope: 1 of {total} changed file(s) have a named tool; {total - 1} have none"
+        in section
+    )
+
+
 def test_matrix_rows_match_paths_and_an_unmatched_file_reads_unknown(
     tasked: _Run, tmp_path: Path
 ) -> None:
