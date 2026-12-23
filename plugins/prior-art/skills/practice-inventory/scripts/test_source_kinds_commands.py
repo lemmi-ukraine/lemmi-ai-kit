@@ -13,7 +13,8 @@ first-line comment), only its placeholders are filled, and it is fired at plante
 One test reads every Markdown and Python file of the pack: each line that runs one of its
 scripts with the kit's launcher must carry the wrapper the pack's README promises, the `cd`
 into the skill's folder, the check that the folder holds that skill, `env -i` and `-I -S`. It
-reads line by line, so a run printed over several lines is not judged.
+reads line by line, so a run split before its script's path can go unjudged: keep the wrapper,
+the launcher and the path on one line.
 
 The shell commands need a POSIX shell; those tests are skipped on Windows, where the reference
 names Git Bash. The template filter runs under this interpreter everywhere.
@@ -744,11 +745,12 @@ def test_the_partition_lines_take_each_areas_patterns_from_a_file(
 # --- every line that runs one of the pack's scripts carries its wrapper -------------------------
 
 _PACK = _SKILL.parent.parent
-# The kit's launcher, any options, then anything but an option or a code span's closing backtick: a
-# printed run of a script, however its path is spelled (absolute as in Core's lines, in a variable).
+# The kit's launcher, any options but `-c` and `-m` (they run no script file), then anything but an
+# option or a code span's closing backtick: a printed run of a script, however its path is spelled
+# (absolute as in Core's lines, in a variable).
 _LAUNCHER = re.escape('uv tool run --python "~=3.11" python -B -E')
 _RUNS_A_SCRIPT = re.compile(
-    r'uv tool run --python "~=3\.11"\s+python[\d.]*(?:\s+-\w+)*\s+[^\s`-]'
+    r'uv tool run --python "~=3\.11"\s+python[\d.]*(?:\s+-(?![cm]\b)[^\s`]+)*\s+[^\s`-]'
 )
 # The README's "The scripts run guarded and isolated", part by part: the skill's own folder (the
 # `/` keeps an unset variable from leaving the line in the session's folder), a check that the
@@ -758,7 +760,7 @@ _WRAPPED = re.compile(
     r'\(cd "\$\{CLAUDE_SKILL_DIR\}/[^"]*" && grep -q \'\^name: [a-z0-9-]+\$\' SKILL\.md && '
     r'(?:git [^;|()]*? && )?env -i PATH="\$PATH" HOME="\$HOME" '
     + _LAUNCHER
-    + r' -I -S(?: -X \S+)? "scripts/'
+    + r' -I -S(?: -X ?\S+)? "scripts/'
 )
 
 
@@ -794,6 +796,7 @@ def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None
         re.sub(r"grep -q '[^']*' SKILL\.md && ", "", line),  # the name check
         line.replace("SKILL.md && ", "SKILL.md && true; "),  # gates nothing
         line.replace('env -i PATH="$PATH" HOME="$HOME" ', ""),  # env -i
+        line.replace("env -i ", "env "),  # its -i alone
         line.replace(' -I -S "', ' "'),  # Python's isolated mode
         line.replace(' -I -S "', ' -I "'),  # half of it
         line.replace(' -I -S "', ' -S "'),  # the other half
@@ -806,6 +809,8 @@ def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None
         re.sub(r'"([^"/]*)/(scripts/[^"]*)"', r'"\1"/\2', core),
         re.sub(r'"[^"]*/scripts/[^"]*"', '"$CHECK"', core),
         core.replace(" -B -E", " -B -E -X utf8"),  # Core's form with an option added
+        core.replace(" -B -E", " -B -E -Xfrozen_modules=off"),  # its value attached
+        core.replace(" -B -E", " -B -E --check-hash-based-pycs never"),  # a long one
         core.replace(" python ", " python3 "),  # and with python3
         f"{line} && {core}",  # a second run on the line
     )
@@ -816,7 +821,11 @@ def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None
         f"{line} && {line}",
         f"{line}, in place of `uv tool run`",
         line.replace(' -I -S "', ' -I -S -X utf8 "'),
+        line.replace(' -I -S "', ' -I -S -Xutf8 "'),
     ):
         assert whole != line and not _bare(whole), whole
-    prose = 'in place of `uv tool run --python "~=3.11" python -B -E -I -S`, keeping'
-    assert not _RUNS_A_SCRIPT.search(prose)  # a sentence that names the launcher
+    for text in (  # a sentence that names the launcher, and a run of no script file
+        'in place of `uv tool run --python "~=3.11" python -B -E -I -S`, keeping',
+        'uv tool run --python "~=3.11" python -B -E -P -c "print(1)"',
+    ):
+        assert not _RUNS_A_SCRIPT.search(text), text
