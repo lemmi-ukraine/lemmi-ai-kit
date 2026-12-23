@@ -48,7 +48,7 @@ blocks.
   - `skill-reviewer` and `skill-creator` no longer call the Pipeline Overview a diagram.
 - **Why:** Codex reads 32 KiB of project instructions by default, all `AGENTS.md` files from the root down together
   (its documentation, read on 2026-12-23), and cuts what comes after; the project's own rules stand last in the file.
-  The template took about 29,400 of those 32,768 bytes. The drawing and its heading took 3,445, more than half of
+  The 1.4.0 template took 29,376 of those 32,768 bytes. The drawing and its heading took 3,445, more than half of
   them spaces, and the three sections repeated what their skills say.
 - **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`,
   `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`,
