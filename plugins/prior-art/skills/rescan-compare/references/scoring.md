@@ -48,31 +48,37 @@ change a figure in silence.
   that needs a target the new run did not read is left out of the list and named in `score.md` with
   its reason, never counted as a miss.
 - **The old analysis's start**, `<start>` below, in seconds since 1970, comes from a record that a
-  later edit or copy cannot move: the earliest of the start the old run recorded in its own log
-  (`CHECKPOINT.md`'s `running since` line), the first commit time of any of its files, and the
-  earliest time its text records. A file's birth time is no such record: an edit that replaces the
-  file, or a copy, resets it. A record that gives only a date counts as that date's 00:00:00 UTC,
-  which errs toward an earlier pin. With no such record, the score stops before the export: no
-  blind run is started, and `score.md` says why.
-- **The old target pin** is the commit the old analysis records as read. A date or a release label
-  is not a pin: it spans commits, and the newest of them may already hold an item built from the
+  later edit or copy cannot move: the earliest of the start the old run recorded in its own log (the
+  Started cell of phase 1 in `CHECKPOINT.md`'s Phase times), the first commit time of any of its
+  files, and the earliest time its text gives for its own work (started, read or written), never the
+  date of a release, a commit or a document it cites. A file's birth time is no such record: an edit
+  that replaces the file, or a copy, resets it. A record that gives only a date counts as that
+  date's 00:00:00 UTC, which errs toward an earlier pin. With no such record, the score stops before
+  the export: no blind run is started, and `score-scope.md` says why.
+- **The old target pin** is the commit the old analysis records as read; a tag it records is the
+  commit that tag names. A date, a branch, or a version that a manifest carries from commit to
+  commit is not a pin: the newest of the commits it spans may already hold an item built from the
   analysis. Given only those, the pin is the main branch's commit at `<start>`,
   `git -C <target> log -1 --first-parent --format=%H --before=@<start> origin/<main branch>`
   (`<main branch>` alone where the checkout has no `origin`; `--first-parent` keeps out a side
-  branch's commit merged later), and the Limits row of `score.md` names the pin as chosen.
-- **An item the old target pin already holds** leaves the list before the export goes out, named in
-  `score.md` with that reason. Decide it by content, never by ancestry, which a squash or rebase
-  merge hides: search the pin for the item's own symbols or words,
-  `git -C <target> grep -n -i -F -e "<a symbol or phrase of the item>" <pin>`, and read each hit
-  against the item (the same underlying change, section 5). Then read every tracked text file
-  that gained lines since `<start>`, listed by `git -C <target> log --stat --since=@<start> <pin>`
-  (changelogs, release notes, lessons stores and dated research records above all): a line that
-  describes an item, named or not, holds it, and older lines were in front of the old analysis
-  too. Last, run section 3's patterns file (written now and kept for that search, fired first at
-  its control) over the whole export, `grep -rIl -i -F -f <patterns file> <export>`, with the scan
-  surface beside the hits (`find <export> -type f | wc -l`); a hit goes into `score-scope.md`, and
-  recall is an upper figure, as for a hit in the installed plugins (section 2). The export is never
-  edited to hide one: a file taken out changes what the two runs are compared against.
+  branch's commit merged later), and the Limits row of `score.md` names the date used and the pin as
+  chosen.
+- **An item the old target pin already holds** leaves the list before the export goes out, named
+  with that reason in `score-scope.md`, and in `score.md` once the run has closed. Decide it by
+  content, never by ancestry, which a squash or rebase merge hides: search the pin for the item's
+  own symbols or words, `git -C <target> grep -n -i -F -e '<a symbol or phrase of the item>' <pin>`
+  (in single quotes: an item's text can hold a `$` or a backtick), and read each hit against the
+  item (the same underlying change, section 5). Then read every tracked text file that gained lines
+  between the main branch's commit at `<start>` and the pin, listed by
+  `git -C <target> diff --stat=200 <that commit> <pin>` (changelogs, release notes, lessons stores
+  and dated research records above all; nothing is listed when the pin was chosen at `<start>`): a
+  line that describes an item, named or not, holds it, and older lines were in front of the old
+  analysis too. Last, run section 3's patterns file (written now and kept for that search, fired
+  first at its control) over the whole export, `grep -rIl -i -F -f <patterns file> <export>`, with
+  the scan surface beside the hits (`find <export> -type f | wc -l`); a hit goes into
+  `score-scope.md`, and recall is an upper figure, as for a hit in the installed plugins
+  (section 2). The export is never edited to hide one: a file taken out changes what the two runs
+  are compared against.
 
 ## 2. Blindness: the analysis run being scored
 
@@ -99,8 +105,9 @@ The rules:
 1. **The score's scope file**, `score-scope.md`, is written by the scoring coordinator before the
    run, in a fresh `mktemp -d` folder outside every project, beside the reference list: the old
    analysis's slug and the slugs of the initiatives built from it, the old run folder's or the old
-   report's path, the reference list's path, the old pins, and the work-in-flight items left out
-   under rule 5. Both files stay there until the run has closed.
+   report's path, the reference list's path, the old pins, the items section 1 left out of the list
+   with the reason of each, and the work-in-flight items left out under rule 5. Both files stay
+   there until the run has closed.
 2. Nothing in `score-scope.md` but the two old pins, and no reference id, appears in any brief or in
    the run's `scope.md` or `CHECKPOINT.md`; the pins are what the run sits at (rule 4). `scope.md`
    says only "score mode: blind; the withheld paths are known to the scoring coordinator". Every
@@ -113,7 +120,8 @@ The rules:
    target, or reads its remote (its pull requests, issues, releases, web pages or any other network
    call on it). Its history and its pages, before the pin or after it, can name what the old
    analysis proposed or what was built from it. Section 3 searches the transcripts for such a read;
-   section 1 says how the old target pin is chosen.
+   section 1 says how the old target pin is chosen, and which items leave the list before the
+   export goes out.
 5. **Work in flight is taken as of the old target pin's commit time**, never its date, and every
    time is compared in seconds since 1970, never as printed dates, whose formats and zones differ:
    the cut is `git -C <target> log -1 --format=%ct <old target pin>`. A ref is listed only when its
@@ -177,26 +185,28 @@ a transcript of the blind coordinator's session (a session log, a sub-agent's lo
 same patterns file; a transcript that cannot be found is written in `score.md` as not searched.
 
 **A read of the target's remote or checkout** breaks rule 4 of section 2 and need name no slug, so
-search each transcript twice more. First for the path of the target's checkout alone: a blind run is
-handed the export only, so every line that names the checkout is one to read. Then for the remote:
-write a second patterns file with its URL, with and without `.git`, and its `<owner>/<repo>` name.
-Fire both at a control file first, holding four planted lines: a read tool's call on a file of the
-checkout, which the first search must print; a `gh pr list --repo <owner>/<repo>`, which the second
-must print; and a `| Target | <remote URL> |` row and a `git clone` of the source's URL, which
-neither may print.
+search each transcript twice more. First for the target's checkout: its full path, and its last two
+path parts (`work/kit`), which a path written as `~/work/kit` or `$HOME/work/kit` still holds. A
+blind run is handed the export only, so every line that names the checkout is one to read.
+Then for the remote: write a second patterns file with its URL, with and without `.git`, and its
+`<owner>/<repo>` name; a target with no remote skips this search, and `score.md` says so. Fire each
+search at a control file first, holding four planted lines: a read tool's call on a file of the
+checkout by its full path, and one by a path that starts with `~`, both of which the first search
+must print; a `gh pr list --repo <owner>/<repo>`, which the second must print; and a `git clone` of
+the source's URL, which neither may print.
 
 ```bash
-grep -n -i -F -e '<checkout path>' <file>
-grep -i -F -f <remote patterns> <file> | grep -i -E 'git (-C|clone|fetch|ls-remote|pull)|(^|[^a-z])gh [a-z]|curl|wget|WebFetch'
+grep -n -i -F -e '<checkout path>' -e '<its last two parts>' <file>
+grep -n -i -F -f <remote patterns> <file>
 ```
 
-Read the lines they print from a transcript, because the second search's last stage reads output,
-not an exit code: a command the run ran against the target is contamination, as below; text a file
-read or write carried (a `blind-start.md` row) is not. A tool that takes the owner and the
-repository as two fields prints nothing here, so read the transcript's tool names for one. A
-transcript that cannot be found is written in `score.md` as not searched, and the Blindness row says
-that these searches, too, did not run. Search the judge's transcript the same way, where the host
-keeps it, once the judgments are in: a hit there voids precision, not recall.
+Read every line they print from a transcript: a command or a tool call the run made against the
+target is contamination, as below; text a file read or write carried (a `scope.md` Target row, a
+`blind-start.md` row) is not. A read can also name neither: a tool that takes the owner and the
+repository as two fields, a relative path from the checkout's parent, a fetch from a remote added
+earlier. So list the tools the transcript names, and read the calls of each one that reaches the
+network or changes folder. A transcript that cannot be found is written in `score.md` as not
+searched, and the Blindness row says that these searches, too, did not run.
 
 A hit is contamination: list each with its path and line in `score.md`, and report recall as void;
 precision may still be judged. A search that could not run (grep's exit 2), a control line that
@@ -246,22 +256,24 @@ reviewers" does not cover "add a reviewer bot" (same topic, different change).
 ```markdown
 | Item | Claim | Evidence |
 |---|---|---|
-| J1 | <one line, in the same voice and length as every other> | <citations at the pins> |
+| J1 | <one line, copied as below, about as long as the others> | <citations at the pins> |
 ```
 
 - The items are the new-only findings (mapping `-`) and one planted false finding, shuffled, then
   labelled `J1`, `J2` and so on in the shuffled order. With no new-only finding there is nothing to
   judge: score without `--judgments` and `--key`.
-- One claim line each, with its citations in the catalogue's citation forms, copied from what the
-  finding itself says the source does, in the same file as its row of `new.md` (section 4): a
-  suggestion block's Source mechanism, without its forces and grades, or a catalogue row's Practice
-  and Source evidence cells, cut to one line of the length the others have, never reworded; the
-  change it proposes is adopting that mechanism in the target. Read each line against that text
-  before the sheet goes out: a line written from memory can claim a mechanism the run never named,
-  and the judge then tests a claim nobody made. No prose, no tier, no cost, nothing that tells one
-  run, one writer or the planted item from the rest.
-- **The planted false finding** is written for this source by the scoring coordinator: it reads like
-  the others and cites a real file at the source pin, but that file does not do what the claim says.
+- One claim line each, with its citations in the catalogue's citation forms, in two halves copied
+  from the finding and cut to about the length of the others, never reworded: what the source does
+  (a suggestion block's Source mechanism, without its forces and grades, or a catalogue row's
+  Practice and Source evidence cells, in the same file as its row of `new.md`, section 4), then the
+  change the finding proposes (its Title in `new.md`; for a catalogue row, its Action cell), which is
+  not always to adopt the mechanism: it can be to measure first, or to adapt one part. Read each
+  line against that text before the sheet goes out: a line written from memory can claim a mechanism
+  or a change the run never named, and the judge then tests a claim nobody made. No prose, no tier,
+  no cost, nothing that tells one run, one writer or the planted item from the rest.
+- **The planted false finding** is written for this source by the scoring coordinator: it has the
+  same two halves in the same form, a cut phrase among cut phrases, and cites a real file at the
+  source pin, but that file does not do what the claim says.
   Prove it false by command at the pin (for example a search of the cited file that finds no trace
   of the mechanism) and keep the command and its output for `score.md`, before the sheet goes out.
 - **The key**, `| Item | New |` with `CONTROL` for the planted item, is written to a fresh
@@ -298,7 +310,10 @@ that every judged item has one, the planted item among them, and voids precision
 (`precision: not computed (missing reasons)`, exit 2): send the file back to the judge for them. It
 cannot check what a reason says, so before scoring read the reason line for the planted item:
 unless it names the mechanism missing at the cited file, the judge did not test the claim, and
-`score.md` reports precision void with that reason, whatever the scorer printed.
+`score.md` reports precision void with that reason, whatever the scorer printed. Before scoring,
+too, run section 3's searches (its patterns file, the checkout, the remote) on the judge's
+transcript, where the host keeps one: contamination there voids precision and the bound, not
+recall, and the Judge row says how many hits there were, or why none was searched.
 
 **A failed control** (the planted finding judged `valid` or `unsure`) voids that judge's precision.
 The second round is a new shuffle, new labels and a new planted finding, in `sheet-2.md`, `key-2.md`
@@ -489,9 +504,9 @@ table pass behind a fence a renderer closes elsewhere.
 | Blind coordinator | <a fresh session or a sub-agent, its working folder outside the project; or which rule could not hold> |
 | Questions | <each question the run asked and the answer given, or the defaults taken; or none> |
 | Blindness | contamination search: <n> hits in <n> files of <n> scanned (briefs, scope.md, CHECKPOINT.md and rescan/plan-as-written.md among them, or "no plan-as-written copy kept"); control: <3 of 3 lines hit>; transcript: <searched, n hits, or not searched and why> |
-| Limits | installed kit: <packs and versions from score-scope.md>; <hits in the installed plugin folders, so recall is an upper figure; or none>; old target pin: <recorded by the old analysis, or chosen from a date (section 1)> |
+| Limits | installed kit: <packs and versions from score-scope.md>; <hits in the installed plugin folders or the target export, so recall is an upper figure; or none>; old target pin: <recorded by the old analysis, or chosen at <the start used and the record it comes from> (section 1)> |
 | Matcher | <model, or the owner> |
-| Judge | <model, or the owner>; planted finding proven false by `<command>`; its reason line names the missing mechanism: <yes or no> |
+| Judge | <model, or the owner>; planted finding proven false by `<command>`; its reason line names the missing mechanism: <yes or no>; transcript: <searched, n hits, or not searched and why> |
 | Scorer exit | <0, 1 or 2> |
 | Metric check | `/lemmi-ai-kit-core:metric-validity-check`: <not run, so these figures decide nothing yet; or its verdict> |
 
