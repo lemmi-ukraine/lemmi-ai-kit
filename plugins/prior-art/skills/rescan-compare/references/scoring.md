@@ -235,7 +235,7 @@ them; otherwise the judge is a fresh session started in the sheet's folder. It w
 One line of reason per item goes below the table, after a blank line, as lines and not as a table
 (section 5 says why): `<Item>: <reason>`, alone or as a list item; the scorer also takes the label
 in emphasis or code marks (`**J1**:`) and a dash with a space on each side for the colon, and counts
-only lines a reader of the rendered file sees (none in a fenced block or an HTML comment). It checks
+only lines a reader sees (none in a fence or HTML comment it finds; limits: section 7). It checks
 that every judged item has one, the planted item among them, and voids precision without
 (`precision: not computed (missing reasons)`, exit 2): send the file back to the judge for them. It
 cannot check what a reason says, so before scoring read the reason line for the planted item:
@@ -274,7 +274,16 @@ folder, so the scorer prints `cannot measure`, reads nothing and exits 2 (the ex
   the missed ids; an item counts as found when any mapping row lists it.
 - **Rejected items matched**, `m of n` with their ids, outside every recall figure.
 - **New findings**: all, matched, new-only, judged, unjudged. A new-only finding without a verdict
-  is unjudged and never counted false.
+  is unjudged and never counted false. When the key gives it an item and the scorer read no
+  judgments row for that item, a line after the bound names both,
+  `key items with no judgments row read: J2 (N5)`. It is no problem and moves no figure, but
+  precision then rests on fewer findings than the sheet asked about. Read the problem and
+  cannot-measure lines first: one may name the cause (a third cell, a mistyped item), and a failed
+  control needs a second round (section 6), not this judge. Then, if the judge wrote the row, repair
+  it or move it into the table; if not, send the file back to the judge for that item, once (still
+  short of its reason line, precision is void, whatever the scorer prints); then score again. With
+  both files read, an unjudged finding that neither this line nor a problem accounts for has no item
+  in the key that the scorer read.
 - **Precision** over the judged new-only findings, `valid of valid+invalid`, with the `unsure` count
   beside it; `not computed (0 new findings)` when the new findings list is empty, which may be a run
   that found nothing or a `new.md` never filled, so an empty list is a cannot-measure line too (exit
@@ -333,14 +342,21 @@ closed fenced block at the margin, read with no container or HTML rule at all (o
 after at most three spaces ends it). Any other line is a problem naming its line. It accepts these
 false alarms, each a line of two `|` or more: a fenced example inside a list item or a block quote;
 table pipes in prose or a code span; a quote marker behind a no-break space. Put an example in a
-fenced block at the margin. Two shapes are known limits, not false alarms: the reading and the
+fenced block at the margin. These shapes are known limits, not false alarms: the reading and the
 backstop both miss them, and no problem is printed. A fence opened on a list item's marker line
 (`1. ```text`) is seen by neither, so a row of the item after the fence's closer can be hidden
 from both and is not read. A fence set one to three columns in, outside a list item, is ended by
 the reading at the next line indented less than it, as the checker ends it, where a renderer
 keeps it open: a table inside it is read as data, and the backstop does not report it, because
-the reading placed it. Keep a fence unindented and off a list item's marker line, and a table or
-a draft of one out of either shape.
+the reading placed it. A two-column table with no `|` at its line ends holds one `|` a line: in a
+block quote, or in a list item four or more columns in below a blank line, it is neither read nor
+reported. A draft that is the file's only table can be read as data, though a renderer shows no
+table, inside an HTML block other than a comment (`<details>` with no blank line above the table),
+or in a fence with no blank line between it and a line above that is only a tag (`<br>`). The scorer
+can miss a comment opened four or more columns in, on a list item's marker line or after text on its
+line: a reason line in it counts, and in the first two places a draft can be read as data. Keep a
+fence unindented, off a list item's marker line and below a blank line, and a table, a draft of one
+or a reason line out of every shape named here.
 
 Problems, exit 1, each printed as `<file>:<line>: <message>`, with the figures above them marked
 `figures provisional: <n> problems below`: an id that the file it points into does not hold (a
