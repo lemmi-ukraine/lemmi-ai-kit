@@ -40,15 +40,15 @@ blocks.
 ### CONV-MODIFIED: The seeded `AGENTS.md` starts about 3,900 bytes smaller
 - **What:**
   - The template's Pipeline Overview is a list of six lines, one per stage, in place of the drawing. Each skill the
-    drawing showed keeps its stage, its place in the order and the files it writes; the skill creation line now names
-    `skill-reviewer` too, which that workflow runs and the drawing left out.
+    drawing showed keeps its stage, its place in the order and the path it writes under `tasks/`, `.specs/` or `.ai/`; the
+    skill creation line now names `skill-reviewer` too, which that workflow runs and the drawing left out.
   - One section, "Reviews of requirements, test cases and a release", replaces the three sections on
     `requirements-review`, `test-case-review` and `release-readiness`. It gives each skill's trigger and output; how
     each one works stays in the skill.
   - `skill-reviewer` and `skill-creator` no longer call the Pipeline Overview a diagram.
 - **Why:** Codex reads 32 KiB of project instructions by default, all `AGENTS.md` files from the root down together
   (its documentation, read on 2026-12-23), and cuts what comes after; the project's own rules stand last in the file.
-  The template took about 30,000 of those 32,768 bytes. The drawing and its heading took 3,445, more than half of
+  The template took about 29,400 of those 32,768 bytes. The drawing and its heading took 3,445, more than half of
   them spaces, and the three sections repeated what their skills say.
 - **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`,
   `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`,

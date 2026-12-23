@@ -400,8 +400,8 @@ For the reviewed skill, recommend:
 1. {specific recommendation with rationale}
 2. {specific recommendation}
 
-### Workflow Diagram Update
-{Updated ASCII diagram showing where the new skill fits}
+### Pipeline Overview Update
+{The line of AGENTS.md's Pipeline Overview that changes, as it will read with the new skill, in that overview's own form}
 ```
 
 ## Additional Resources
