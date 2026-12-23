@@ -19,6 +19,22 @@
 
 ## 2026-12-23
 
+### [SKILL-MODIFIED] prior-art-review asks for the command beside a count in an onboarding run's scope file
+- **Category:** Quality
+- **Hypothesis:** By asking an onboarding run to write beside each count of skills or files under `## Copied and left out` the command that counts those items, we expect no wrong count in that section, where the one evaluated run had one (13 skills for 11), because a number printed for something else has no such command to put beside it.
+- **Signal:** In the first 2 `prior-art-review --onboard` runs whose coordinator loads a Prior Art build that carries this change, or by 2027-02-22, whichever comes first, a reader who did not write the scope file counts, while the run's copy still exists, the items behind each count of skills or files in that section of `scope.md` (for skills, the `SKILL.md` files of that surface), without using the command written beside it. Confirm if every such count in each run equals that re-count; refute if one differs, even when its own command prints it again. A run in another repository counts only when a person supplies its scope file and that re-count; fewer than 2 such runs by the date, or a run whose copy is gone, is inconclusive.
+- **Risk:** The rule is prose that a run's coordinator must choose to follow, and no script reads the scope file: report how many counts had no command beside them, even when they were right. A skill folder inside another skill's folder is counted by the command and has no row of its own in the run's map, so the two may differ with neither wrong.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-23 — prior-art-review asks for the command beside a count in an onboarding run's scope file
+
+### [SKILL-MODIFIED] rescan-compare's release window credits a row by the commit it cites, and records its window check and ties in one line
+- **Category:** Quality
+- **Hypothesis:** By crediting a release window's rows by the commits they cite, never by the files a release changed, we expect no row of a Releases table to stand under a release when an older release already held the commit it cites, and at least half of a run's rows to get a release, because `git tag --contains` answers exactly which releases hold a commit, and the catalogue's Source evidence cell already takes a `commit:<hex>` citation.
+- **Signal:** The first 2 release-window runs of this repository (`prior-art-review --releases`) made with a Prior Art build that carries this change, or those up to 2027-02-23, whichever comes first; a run made to test this change is left out. In a clone of the run's source, take every commit that a credited row of the run's `delta.md` cites and ask `git merge-base --is-ancestor <commit> <release commit>` of the old pin and of each window release, which is not the command the run itself used. Confirm if in both runs no credit is wrong (the old pin or an older window release holds the commit) and at most half of the rows are on the `Not credited:` line. Refute if either run has a wrong credit or more than half of its rows on that line. Fewer than 2 runs by the date is inconclusive.
+- **Risk:** The readers are told to cite the new pin's files, not commits, so the `Not credited:` line may hold most rows; more than half is also the trigger the plan set for a line in the readers' brief. One half is a starting value, uncalibrated. Release-window runs are rare (one is known so far), so the window may pass with fewer than two.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-23 — rescan-compare's release window credits a row by the commit it cites, and records its window check and ties in one line
+
 ### [SKILL-MODIFIED] prior-art-review settles every coverage clause and catalogue row added after its claim check
 - **Category:** Quality
 - **Hypothesis:** By having the coordinator settle, at phase 6's exit and again after phase 7's fixes, each `covers:` clause and catalogue row that the printed late-work line lists, we expect far fewer of the clauses a plan ships with to be wrong than the 30 of 41 a later claim check found in two earlier runs, because those clauses now pass the claim checker's rules, where before no reader checked them.
