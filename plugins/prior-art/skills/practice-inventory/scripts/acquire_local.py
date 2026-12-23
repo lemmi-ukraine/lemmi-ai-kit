@@ -19,13 +19,15 @@ the home folder passed on (`env -i`). Every folder is therefore given as an abso
 single quotes, and a relative one stops the run.
 
 **Listing.** A harness: every file below the folder, its paths starting with the folder's own
-name; never a host's user-level folder (`.claude`, `.codex`, `.gemini`, `.kiro`), the home
-folder or a folder above it. The project scope: the files the printed `git ls-files -z` wrote
+name; never a host's user-level folder (`.claude`, `.codex`, `.gemini`, `.kiro`, in any letter
+case), the home folder or a folder above it. The project scope: the files the printed
+`git ls-files -z` wrote
 to `<tmp>/project-files.z` (NUL-separated, so no name is quoted or split; the repository's file
 monitor off; deleted once read, as it holds every name raw), each checked below the root as any
 other, that census rows 03 to 10 match
 in any letter case, less the personal files. The user scope: the user-level paths of
-`USER_PATHS` below the home folder. The personal scope: every `CLAUDE.local.md` and
+`USER_PATHS` below the home folder, of `.codex/rules` only the rules files. The personal scope:
+every `CLAUDE.local.md` and
 `settings.local.json` below the repository root, and every link there, listed and not
 followed. A folder or file named `.git` is never listed, at any depth. Every folder is walked
 one name at a time from the root, never through a link (on POSIX each folder is opened by a
@@ -43,7 +45,7 @@ and listed with that part (a credential word's from the word to the end of that 
 whole name, as `[redacted N]`.
 
 **Sorting,** each listed path once, in this order: a settings or hook or MCP definition file
-(census rows 09 and 10, Codex's command rules under `.codex/rules/` among them, and
+(census rows 09 and 10, Codex's `.rules` files under `.codex/rules/` among them, and
 `DEFINITIONS`, also under a backup or example suffix such as
 `.bak`, `~` or `.example`, and each listed file a plugin manifest names as its hooks, MCP or
 LSP servers, the manifest's path in any letter case), matched in any letter case, is read by
@@ -99,14 +101,16 @@ environment variables; per settings file the names of its `env` entries and its
 of a `.rules` file under `.codex/rules/`, parsed by `ast.parse` with its warnings silenced and
 never run) its command words, each a plain word (`WORD`) or `-`, the whole name `-` when any word
 or alternative is, and its decision, `allow` when it names none, never its justification or
-examples, and in the user scope only the count of a file's rules and of their decisions, never a
+examples, and of the person's own rules (the user scope, or a source whose `.codex/rules` is the
+home folder's, links followed) only the count of a file's rules and of their decisions, never a
 word; from `.claude.json` the user's servers and those of
 `--project`, never another project's (a line `left out: ...` on standard error gives their
 count). Never a value, an argument (a command rule's words aside), a URL, a header or a link's
-target: a name that is not a plain string or looks like a key prints `-`. A file it cannot read
-or parse, an entry of a shape it does not know, a file it finds nothing in, and a rules file over
-`RULES_CAP`, a statement other than a `prefix_rule` call or a file in that folder that is not a
-`.rules` file get an `unread` row with the reason.
+target: a name that is not a plain string or looks like a key, a flag's also without its dashes
+and its letter (`-p<password>`), prints `-`. A file it cannot read or parse, an entry of a shape
+it does not know (a `prefix_rule` call with an argument Codex does not document, or one given
+twice), a file it finds nothing in, a rules file over `RULES_CAP` and a statement in one that is
+no `prefix_rule` call get an `unread` row with the reason.
 
 **Writes** `<tmp>/lists/<scope>/` (`listed.txt`, `copy.txt`, `settings.txt`, `left-out.txt`:
 one path a line, each listed path in exactly one of the last three; `skipped.txt`: a path, a
@@ -206,7 +210,7 @@ ROWS = {
     "07": r"(^|/)\.(claude|gemini|codex)/(commands|prompts)/|(^|/)\.github/prompts/|(^|/)commands/[^/]+\.(md|toml)$",
     "08": r"(^|/)hooks/|(^|/)hooks\.json$",
     "09": r"(^|/)\.?mcp\.json$|(^|/)\.lsp\.json$",
-    "10": r"(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.claude\.json$|(^|/)\.codex/config\.toml$|(^|/)\.codex/rules/|(^|/)\.gemini/settings\.json$|(^|/)\.kiro/settings/|(^|/)\.[a-z]+-plugin/",
+    "10": r"(^|/)\.claude/settings(\.local)?\.json$|(^|/)\.claude\.json$|(^|/)\.codex/config\.toml$|(^|/)\.codex/rules/.+\.rules$|(^|/)\.gemini/settings\.json$|(^|/)\.kiro/settings/|(^|/)\.[a-z]+-plugin/",
     "11": r"(^|/)\.github/workflows/|(^|/)\.gitlab-ci\.yml$|(^|/)\.circleci/|(^|/)Jenkinsfile$",
     "12": r"(^|/)(CHANGELOG|CHANGES|HISTORY|RELEASE[-_]?NOTES)[^/]*$",
     "13": r"(^|/)(tests?|evals?|__tests__)/|(^|/)test_[^/]+$|(^|/)[^/]+(_test|\.test|\.spec)\.[^/]+$",
@@ -237,15 +241,18 @@ BACKUP_SUFFIX = re.compile(
 )
 # The only files ever copied: instruction and skill text (Markdown and plain text).
 TEXT_NAME = re.compile(r"\.(md|mdc|markdown|txt)$|(^|/)\.cursorrules$", re.I)
-# Codex's command rules: the folder is on census row 10, so every file in it is named or unread.
-RULES_FOLDER = re.compile(r"(^|/)\.codex/rules/", re.I)
-# The files Codex reads in that folder; any other is unread, never parsed.
-RULES_NAME = re.compile(r"\.rules$", re.I)
-# Bounds the parse's time and memory: a real rules file is tens of lines.
-RULES_CAP = 256 * 1024
+# Codex's command rules, as census row 10 names them; a listed backup or example copy is read too.
+RULES = re.compile(r"(^|/)\.codex/rules/.+\.rules$", re.I)
+# Bounds the parse of any text: the parser's memory grows with the square of a dotted name's
+# length, up to 0.44 GB for one this long and 18 GB at 256 KiB. A real rules file is tens of lines.
+RULES_CAP = 32 * 1024
+# The arguments Codex documents: a call with any other is unread, so a misspelled `decision` never
+# reads as `allow`.
+RULE_KEYS = frozenset({"pattern", "decision", "justification", "match", "not_match"})
 # The decisions Codex documents; any other string is whatever the file's author wrote.
 DECISIONS = frozenset({"allow", "prompt", "forbidden"})
-# A command rule's word: a plain program, subcommand or flag name, so no path, URL or value.
+# A command rule's word: a plain program, subcommand or flag name, so no path or URL; a host name
+# or a short password still passes.
 WORD = re.compile(r"-{0,2}[A-Za-z0-9][A-Za-z0-9._+-]{0,39}")
 # Never copied, whatever row the path is on: credential, token, history and cache files.
 NEVER_COPY = (
@@ -1030,8 +1037,11 @@ def keyish(name: str) -> bool:
 
 
 def label(value: object, shape: re.Pattern[str] = NAME) -> str:
-    if isinstance(value, str) and shape.fullmatch(value) and not keyish(value):
-        return value.replace("|", "\\|")
+    if isinstance(value, str) and shape.fullmatch(value):
+        # A flag may carry a value: look behind its dashes, and behind a short one's letter too.
+        forms = (value, value.lstrip("-"), re.sub(r"^-[^-]", "", value))
+        if not any(map(keyish, forms)):
+            return value.replace("|", "\\|")
     return "-"
 
 
@@ -1145,7 +1155,8 @@ def command_rule(call: ast.Call) -> Row:
     pattern = given.get("pattern")
     if (
         call.args
-        or None in given  # a `**` argument
+        or len(given) < len(call.keywords)  # one given twice
+        or not given.keys() <= RULE_KEYS  # an unknown one, or a `**` argument
         or not isinstance(pattern, ast.List)
         or not pattern.elts
     ):
@@ -1216,8 +1227,8 @@ class Bindings:
     files: set[str]
     rows: list[tuple[str, str, str, str]] = field(default_factory=lambda: [])
     notes: list[str] = field(default_factory=lambda: [])
-    # The user scope: its command rules are a log of what the person allowed in any repository,
-    # so they are counted and no word of them is printed.
+    # The person's own command rules are a log of what they allowed in any repository, so they are
+    # counted and no word of them is printed.
     counts_only: bool = False
 
     def add(self, path: str, found: list[Row]) -> None:
@@ -1228,13 +1239,8 @@ class Bindings:
 
     def read(self, path: str, data: bytes) -> None:
         name = without_backup_suffix(path)
-        if RULES_FOLDER.search(name):
-            self.add(
-                path,
-                command_rules(data, self.counts_only)
-                if RULES_NAME.search(name)
-                else [("unread", "-", "not a .rules file")],
-            )
+        if RULES.search(name):
+            self.add(path, command_rules(data, self.counts_only))
             return
         try:
             if YAML_NAME.search(name):
@@ -2020,7 +2026,7 @@ def prepare(scope: str, folder: str, tmp: str) -> tuple[str, str, str, tuple[str
         )
         return root, scope, "", ("src", *copy)
     home = os.path.realpath(os.path.expanduser("~"))
-    if name in HOST_FOLDERS:
+    if name.casefold() in HOST_FOLDERS:
         raise Stop(
             f"{name} is a host's user-level folder: acquire it as the user scope, its parent the home folder"
         )
@@ -2080,6 +2086,14 @@ def acquire(arguments: argparse.Namespace) -> int:
     elif scope == "user":
         for path in USER_PATHS:
             walk.path(tuple(path.split("/")))
+        # Of `.codex/rules` only what Codex reads there, and whatever could not be looked at.
+        walk.found = [
+            entry
+            for entry in walk.found
+            if entry.problem
+            or not entry.shown.startswith(".codex/rules/")
+            or RULES.search(without_backup_suffix(entry.shown))
+        ]
     else:
         walk.folder((), "")
     entries = sorted(walk.found, key=lambda entry: entry.shown)
@@ -2087,7 +2101,12 @@ def acquire(arguments: argparse.Namespace) -> int:
     kept: frozenset[str] = frozenset({"project"} if scope == "user" else ())
     copy_folder = empty_folder(tmp, copy_parts, kept)
     lists_folder = empty_folder(tmp, ("lists", scope_label))
-    bindings = Bindings(arguments.project, set(), counts_only=scope == "user")
+    # The person's own rules by any way that leads to them: a repository rooted at the home folder,
+    # a checkout the home folder links to, another letter case.
+    homes = (root, os.path.expanduser("~"))
+    rules = [os.path.join(top, ".codex", "rules") for top in homes]
+    own = all(map(os.path.isdir, rules)) and os.path.samefile(*rules)
+    bindings = Bindings(arguments.project, set(), counts_only=scope == "user" or own)
     copy = Copy(copy_folder, FD_SAFE)
     lists = sort_and_copy(scope, tree, entries, copy, bindings)
     copy.write((BINDINGS,), bindings.text().encode("utf-8", "backslashreplace"))

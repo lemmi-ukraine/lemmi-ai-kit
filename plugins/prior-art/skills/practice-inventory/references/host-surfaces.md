@@ -60,7 +60,7 @@ copied, only read into `bindings.md`.
 | Host or format | User level | Doc page (read 2026-12-19) |
 |---|---|---|
 | Claude Code | `.claude/CLAUDE.md`; `.claude/rules/`; `.claude/skills/`; `.claude/agents/`; `.claude/commands/`; `.claude/settings.json` (*settings*: hooks, permissions, env, `enabledPlugins`); `.claude.json` (*settings*: user and per-project MCP servers, beside account details); a project's `CLAUDE.local.md` and `.claude/settings.local.json` (*settings*) are personal too. Not the harness: `.claude/projects/` (transcripts and memory), `.claude/plugins/` (installed plugins), backups and caches | code.claude.com/docs/en/settings; .../memory; .../mcp; .../skills; .../sub-agents |
-| Codex | `.codex/AGENTS.md` or `.codex/AGENTS.override.md`; `.codex/config.toml` (*settings*: MCP servers); `.codex/rules/` (*settings*: command rules, where the host writes each command the person allowed in its terminal interface; read as counts only, never a word) | learn.chatgpt.com/docs/agent-configuration/agents-md; developers.openai.com/codex/config-basic; learn.chatgpt.com/docs/agent-configuration/rules (read 2026-12-22) |
+| Codex | `.codex/AGENTS.md` or `.codex/AGENTS.override.md`; `.codex/config.toml` (*settings*: MCP servers); `.codex/rules/*.rules` (*settings*: command rules, where the host writes each command the person allowed in its terminal interface; read as counts only, never a word) | learn.chatgpt.com/docs/agent-configuration/agents-md; developers.openai.com/codex/config-basic; learn.chatgpt.com/docs/agent-configuration/rules (read 2026-12-22) |
 | Gemini CLI | `.gemini/GEMINI.md`; `.gemini/settings.json` (*settings*). Not the harness: `.gemini/tmp/` (history) | geminicli.com/docs/cli/gemini-md; geminicli.com/docs/reference/configuration |
 | Kiro | `.kiro/steering/`; `.kiro/settings/mcp.json` (*settings*). Not the harness: `.kiro/secrets.json` (a credential file, never copied) | kiro.dev/docs/steering; kiro.dev/docs/mcp/configuration |
 | Cursor | user rules live in the app's settings, not in files: listed unread with that reason | the rules page still redirected elsewhere on 2026-12-19 |
@@ -121,7 +121,7 @@ print the pattern used; keep the order and the last row.
 | 07 | commands | `(^\|/)\.(claude\|gemini\|codex)/(commands\|prompts)/\|(^\|/)\.github/prompts/\|(^\|/)commands/[^/]+\.(md\|toml)$` | `command` | yes |
 | 08 | hooks | `(^\|/)hooks/\|(^\|/)hooks\.json$` | `hook` | yes |
 | 09 | MCP and LSP | `(^\|/)\.?mcp\.json$\|(^\|/)\.lsp\.json$` | `mcp` | yes (*settings*) |
-| 10 | host settings and plugin manifests | `(^\|/)\.claude/settings(\.local)?\.json$\|(^\|/)\.claude\.json$\|(^\|/)\.codex/config\.toml$\|(^\|/)\.codex/rules/\|(^\|/)\.gemini/settings\.json$\|(^\|/)\.kiro/settings/\|(^\|/)\.[a-z]+-plugin/` | `config` | yes (*settings*) |
+| 10 | host settings and plugin manifests | `(^\|/)\.claude/settings(\.local)?\.json$\|(^\|/)\.claude\.json$\|(^\|/)\.codex/config\.toml$\|(^\|/)\.codex/rules/.+\.rules$\|(^\|/)\.gemini/settings\.json$\|(^\|/)\.kiro/settings/\|(^\|/)\.[a-z]+-plugin/` | `config` | yes (*settings*) |
 | 11 | CI | `(^\|/)\.github/workflows/\|(^\|/)\.gitlab-ci\.yml$\|(^\|/)\.circleci/\|(^\|/)Jenkinsfile$` | `ci` | |
 | 12 | history | `(^\|/)(CHANGELOG\|CHANGES\|HISTORY\|RELEASE[-_]?NOTES)[^/]*$` | `history` | |
 | 13 | tests and evals | `(^\|/)(tests?\|evals?\|__tests__)/\|(^\|/)test_[^/]+$\|(^\|/)[^/]+(_test\|\.test\|\.spec)\.[^/]+$` | `test` | |

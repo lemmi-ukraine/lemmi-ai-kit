@@ -89,7 +89,7 @@ Inputs:
   pin <pin>; Target <locator> (<packs>); Target pin <pin>; Taxonomy prior-art 1
 [release window] - The window's changed files: <run>/rescan/source-changes.md; its releases and notes: <run>/scope.md, Releases; header value Source window <old release> (<old pin>) -> <new release> (<new pin>), <N> releases.
 [delta, report] - The files changed between the report's pins <old source pin> and <source pin>: <run>/rescan/source-changes.md.
-[local folder] - Hooks, MCP servers, enabled plugins and Codex command rules (from the user scope, counts), by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks, MCP servers and command rules only there.
+[local folder] - Hooks, MCP servers, enabled plugins and Codex command rules (those of `~/.codex/rules/`, counts), by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks, MCP servers and command rules only there.
 [quick] - <the area reader's Inputs, pasted here without the inherited claims, for area A>
 
 Output: <run>/map.md.
@@ -181,7 +181,7 @@ Inputs:
   Source pin <pin>; Target <locator> (<packs>); Target pin <pin>; Taxonomy prior-art 1
 [release window] - Header value Source window <old release> (<old pin>) -> <new release> (<new pin>), <N> releases; the window's changed files: <run>/rescan/source-changes.md
 [delta, report] - The files changed between the report's pins: the rows of <run>/rescan/source-changes.md whose Area is <letter>, less any path scope.md or map.md lists unread.
-[local folder] - Hooks, MCP servers, enabled plugins and Codex command rules (from the user scope, counts), by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks, MCP servers and command rules only there.
+[local folder] - Hooks, MCP servers, enabled plugins and Codex command rules (those of `~/.codex/rules/`, counts), by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks, MCP servers and command rules only there.
 [fresh areas] - Ids: your rows are <letter>.01, <letter>.02, and so on.
 [delta, old run] - Ids: a re-judged row keeps its old id; a new row's id continues after your area's highest old id: <the next id, such as A.48>, then on.
 

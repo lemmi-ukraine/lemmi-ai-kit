@@ -248,7 +248,7 @@ the census: the things a team keeps, replaces, merges or proposes upstream one a
 ```
 
 - **One row per** skill folder, instruction file, rule file, command, agent, hook binding, MCP
-  server and command rule (in the user scope, a rules file's count row); Item ids `L1`, `L2`, ... in
+  server and command rule (of `~/.codex/rules/`, a rules file's count row); Item ids `L1`, `L2`, ... in
   table order; Scope `project` or `user`. A `frontmatter` row
   of `bindings.md` (a key the copy left out of a file's frontmatter) is no item: it belongs to its
   file's item.
@@ -260,7 +260,7 @@ the census: the things a team keeps, replaces, merges or proposes upstream one a
   settings file itself is never copied; a binding whose name printed `-` is cited by its line, below.
 - **A binding named `-` is an item, cited by its line:** a name `bindings.md` printed as `-` (it
   looked like a key, or was not a plain string) is still a hook, a server or a command rule the team
-  has (a user-scope count row is always named `-`), so it
+  has (a count row is always named `-`), so it
   gets a row. Its Path is `<folder>/bindings.md:<line>`, the line of that row in `bindings.md`, and
   its name is shown as `-`. Only a manifest's `in <path>` line is no item, because the hooks and
   servers it points to are the named file's own lines: a catalogue row whose first citation is such a

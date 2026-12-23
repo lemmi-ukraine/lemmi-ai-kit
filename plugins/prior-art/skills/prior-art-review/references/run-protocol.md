@@ -606,8 +606,8 @@ The window's method, its commands and the `delta.md` form are rescan-compare's
    `bindings.md` in each scope's copy folder (`<tmp>/src/project`, `<tmp>/src/user`, and
    `<tmp>/src/user/project` for the personal files) with source-kinds.md's names-only command, its
    `<project root>` the repository root: hooks, MCP servers and enabled plugins by name
-   and Codex command rules by their words and decision (from the user scope, by their
-   counts), never another value;
+   and Codex command rules by their words and decision (those of `~/.codex/rules/`,
+   by their counts), never another value;
    its `left out: ...` line goes into `scope.md`. Each path of a scope's
    `<tmp>/lists/<scope>/skipped.txt` is listed unread with its reason. Pin the copy by snapshot, once
    every bindings file is written. Nothing left once the exclusions apply: stop and say what was

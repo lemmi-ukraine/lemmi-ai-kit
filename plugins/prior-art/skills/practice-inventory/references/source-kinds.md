@@ -183,8 +183,8 @@ each folder it:
    never a `.git` at any depth. A harness's paths start with its own name (`kit/skills/...`),
    so the census patterns of `host-surfaces.md` match; its scope label is `harness-<name>`, so a
    second harness keeps its own lists. A host's user-level folder (`.claude`, `.codex`,
-   `.gemini`, `.kiro`), the home folder and every folder above it are refused: list them as the
-   user scope below, the home folder as `<home folder>`.
+   `.gemini`, `.kiro`, in any letter case), the home folder and every folder above it are refused:
+   list them as the user scope below, the home folder as `<home folder>`.
 2. **Skips a name it cannot write one to a line:** a control character, a line break (U+2028
    and U+2029 too), a backslash, bytes that are not UTF-8, or a quote, a dollar sign or a
    backtick, which a printed line could read as shell syntax. Such a file or folder is never
@@ -196,7 +196,7 @@ each folder it:
    extension included), or the whole name, written `[redacted N]`, so no list, census or pin
    holds any of it.
 3. **Sorts** each listed path once. A settings file (census rows 09 and 10; row 10 holds Codex's
-   command rules, `.codex/rules/`), a hook or MCP
+   command rules, the `.rules` files under `.codex/rules/`), a hook or MCP
    definition file under any name (any `*hooks*.json`; a JSON, YAML or TOML file under any
    `hooks/` folder; every `*.hook` and all of `.kiro/hooks/`; any `*mcp*` JSON, YAML or TOML
    file; `gemini-extension.json`), each of them also under a backup or example suffix (`.bak`,
@@ -251,8 +251,11 @@ each folder it:
    prints the event, the matcher and
    `command`, never which program: a command's words are whatever its author wrote. A Codex
    command rule's words are printed (each a plain word, else `-`): they name the command the rule
-   governs, as a matcher names a tool, where a hook's command is the program it runs; from the
-   user scope only their count. It reads
+   governs, as a matcher names a tool, where a hook's command is the program it runs. A word holds
+   no path or URL, but a host name or a short password still passes. The person's own rules (the
+   user scope's, or those of a source whose `.codex/rules` is the same folder as `~/.codex/rules`,
+   links followed) are only counted; a dotfiles repository whose `.codex/rules` is not that folder
+   prints the words of the rules it keeps, because the engineer named that folder. It reads
    Claude Code's matcher groups, an entry that carries its own `command` (or `bash`,
    `powershell`), and a hook file of `when` and `then`. Per MCP server it prints the name, the
    transport, the program only when it is a known launcher (`npx`, `uvx`, `node`, `docker` and
@@ -261,19 +264,20 @@ each folder it:
    each `prefix_rule()` call of a `.rules` file under `.codex/rules/`, parsed as text with its
    warnings silenced and never run, its command words (each a plain word of at most 42 characters,
    or `-`, and the whole name `-` when any word or alternative is) and its decision, `allow` when it
-   names none, never its justification or its examples (`match`, `not_match`); from the user scope,
-   per rules file, only the count of its rules and of their decisions by kind, never a word, with
-   the Name `-`; for a manifest that
+   names none, never its justification or its examples (`match`, `not_match`); of the person's own
+   rules, per rules file, only the count of its rules and of their decisions by kind, never a word,
+   with the Name `-`; for a manifest that
    names its hooks or servers by path, `in <path>` when that file is on the list. From
    `~/.claude.json` it prints the user's servers and the analysed project's (`--project`, the
    repository root in onboarding), never another project's; a line on standard error,
    `left out: ...`, gives their count for `scope.md`. Never a value, an argument (a command rule's
    words aside), a URL, a header or a link's
    target: a name that is not a plain string, or looks like a key (a known key prefix, a JSON web
-   token, a run of 12 or more letters and digits), prints `-`. A file it cannot open or parse
-   (YAML included), an entry of a shape it does not know, a file it finds nothing in, and a
-   rules file over 256 KiB, a statement other than a `prefix_rule` call or a file in that folder
-   that is not a `.rules` file are
+   token, a run of 12 or more letters and digits; a flag is read without its dashes too, and a
+   short one without its letter, as in `-p<password>`), prints `-`. A file it cannot open or parse
+   (YAML included), an entry of a shape it does not know (a `prefix_rule()` call with an argument
+   the rules page does not name, or with one given twice), a file it finds nothing in, a rules file
+   over 32 KiB and a statement in one that is no `prefix_rule()` call are
    printed `unread` with the reason, listed unread in `scope.md` and counted Unread in the census.
 
 | Writes | What |

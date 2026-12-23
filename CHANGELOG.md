@@ -37,14 +37,19 @@ blocks.
 
 ## 2026-12-23
 
-### SKILL-MODIFIED: Prior Art reads a team's Codex command rules: census row 10, every local scope, each rule's words and decision by name only, counts only from the user level
-- **What:** `.codex/rules/` joins census row 10 and the user-level paths. The names-only reader prints one
-  `command rule` row per `prefix_rule()` call of a project or a harness: its command words, each a plain word or `-`,
-  and its decision, never its justification or its examples. From the user level it prints one row per file that
-  counts its rules and their decisions, never a word. A file it cannot read (over 256 KiB, not UTF-8, not parseable)
-  gets an unread row, and so do a statement that is no such call and a file in the folder that is not a `.rules`
-  file; the parser's warnings are silenced. Onboarding lists each command rule as a local item, and the Codex rows
-  of the host table name the folder, with the rules page as read on 2026-12-22.
+### SKILL-MODIFIED: Prior Art reads a team's Codex command rules: census row 10, every local scope, each rule's words and decision by name only, counts only of the person's own
+- **What:** the `.rules` files under `.codex/rules/` join census row 10 and the user-level paths; any other file there
+  keeps the row and the reading it had. The names-only reader prints one `command rule` row per `prefix_rule()` call of
+  a project or a harness: its command words, each a plain word or `-`, and its decision, never its justification or its
+  examples. A word that looks like a key prints `-`, behind a flag's dashes too, and none holds a path or a URL, but a
+  host name or a short password still passes. Of the person's own rules (the user scope's, or those of a source whose
+  `.codex/rules` is the same folder as `~/.codex/rules`) it prints one row per file that counts them and their
+  decisions, never a word. A file it cannot read (over 32 KiB, not UTF-8, not parseable) gets an unread row, and so do
+  a statement that is no such call and a call with an argument the rules page does not name; a backup or example copy
+  of a rules file that a harness or the user folder holds is read too, and the parser's warnings are silenced. A
+  harness that is a host's user-level folder is now refused in any letter case (`.Codex`). Onboarding lists each
+  command rule as a local item, and the Codex rows of the host table name the folder, with the rules page as read on
+  2026-12-22.
 - **Why:** the project scope lists only census rows 03 to 10, and none named the folder, so one onboarding evaluation
   saw a team's rules file only by comparing git's list (81 files) with the acquisition's (77). A copy skips a
   `.rules` file as not text, so no rule was ever judged.
