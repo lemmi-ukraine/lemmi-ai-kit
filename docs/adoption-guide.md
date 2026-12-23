@@ -1050,7 +1050,7 @@ line that sends the agent to the real file. Two rules keep the pointers true:
     listed: delete it by hand.
   - **Whole copies.** If you copy whole skills for each host instead, the mark in a copy's
     `SKILL.md` marks its whole folder as the script's, so the script also deletes a file
-    there that the real skill no longer has.
+    there that the real skill no longer has. A file you add there is deleted too.
 
 ### A plugin of your own
 
