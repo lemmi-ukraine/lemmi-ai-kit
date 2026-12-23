@@ -37,7 +37,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   file under a local-only folder other than that folder's own `.gitignore`, a file holding an http
   or https URL with user information or any URL with a password (an ssh user such as `git@` is
   allowed), a file holding an absolute home path (`checks.PATH_PATTERNS`), and more than one local
-  branch. It runs git only in the team project, read-only, and a git error is printed with exit 2.
+  branch to push: a branch counts only when it holds a commit no remote-tracking ref holds, so a
+  monorepo's pushed default branch beside the new branch is not counted. It runs git only in the
+  team project, read-only, and a git error is printed with exit 2.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the
@@ -1065,6 +1067,9 @@ class SentCopies:
 _GITLINK = "160000"
 _FOLDER = "040000"
 _GONE = "000000"
+# The commits a push would send: those the local branches hold and no remote-tracking ref holds.
+# `_unsent_entries` reads their changes and `_branches` the branches whose tip is one of them.
+_UNSENT_COMMITS = ("--branches", "--not", "--remotes")
 
 
 def _index_entries(project: Path) -> list[_Entry]:
@@ -1098,9 +1103,7 @@ def _unsent_entries(project: Path) -> list[_TreeEntry]:
     out = _git(
         project,
         "log",
-        "--branches",
-        "--not",
-        "--remotes",
+        *_UNSENT_COMMITS,
         "--raw",
         "-t",
         "-z",
@@ -1225,8 +1228,25 @@ def sent_copies(project: Path) -> SentCopies:
 
 
 def _branches(project: Path) -> tuple[str, ...]:
-    out = _git(project, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
-    return tuple(line for line in out.decode("utf-8", "replace").splitlines() if line)
+    """The local branches a push would send something from: each whose tip is a commit no
+    remote-tracking ref holds (`_UNSENT_COMMITS`). A branch whose tip a remote-tracking ref holds
+    holds no such commit, since that ref holds the tip's history too, so a monorepo's pushed
+    default branch is not counted. With no remote, every branch is."""
+    unsent = set(
+        _git(project, "rev-list", *_UNSENT_COMMITS).decode("ascii", "replace").split()
+    )
+    out = _git(
+        project,
+        "for-each-ref",
+        "--format=%(objectname) %(refname:short)",
+        "refs/heads/",
+    )
+    branches: list[str] = []
+    for line in out.decode("utf-8", "replace").splitlines():
+        tip, _, name = line.partition(" ")
+        if tip in unsent:
+            branches.append(name)
+    return tuple(branches)
 
 
 def _mapped_services(project: Path) -> frozenset[str]:

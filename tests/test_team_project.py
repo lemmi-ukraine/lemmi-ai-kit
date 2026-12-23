@@ -650,6 +650,41 @@ def test_preflight_refuses_more_than_one_branch(
     assert run.code == 1, run.out
 
 
+def test_preflight_does_not_count_a_branch_a_remote_already_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-99 (the pushed default branch): a monorepo's `main` is
+    already on its remote, cloned with `--no-local`, and a member adds the team files on a new
+    branch. `main` is not counted and nothing is refused; the control, a second unpushed branch,
+    is refused, naming only the two unpushed branches."""
+    (tmp_path / "lead").mkdir()
+    lead = set_up(tmp_path / "lead", capsys)
+    git(lead, "add", "-A")
+    git(lead, "commit", "-q", "-m", "monorepo")
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "clone", "-q", "--bare", "--no-local", str(lead), str(remote))
+    member = tmp_path / "member"
+    git(tmp_path, "clone", "-q", "--no-local", str(remote), str(member))
+    git(member, "switch", "-q", "-c", "team-files")
+    write(member / "notes.md", "the team's notes\n")
+    git(member, "add", "notes.md")
+    git(member, "commit", "-q", "-m", "team files")
+    assert git(member, "branch", "--format=%(refname:short)").split() == [
+        "main",
+        "team-files",
+    ]
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == [], run.out
+    assert run.code == 0, run.out
+    git(member, "branch", "second")
+    control = cli(capsys, "preflight", member)
+    assert refused(control) == [
+        "refused: more than one branch to push (second, team-files); the first push sends "
+        "exactly one"
+    ], control.out
+    assert control.code == 1, control.out
+
+
 def test_preflight_prints_gits_error_and_exits_2_on_a_broken_repository(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
