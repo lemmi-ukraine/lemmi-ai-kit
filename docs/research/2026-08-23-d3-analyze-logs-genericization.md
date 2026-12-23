@@ -13,7 +13,7 @@ count, the scan surface is printed beside it.
 |---|---|---|
 | Scan surface | 7 files / 988 lines | 7 files / 1116 lines |
 | Platform mentions (GCP · Cloud Run · Cloud Logging · docker · OpenAI · Realtime API) | **68** | **42** |
-| Provider/product vocabulary (OpenAI · Realtime API · VAD · interview · Deepgram · internal field names) | **38** | **0** |
+| Provider/product vocabulary (OpenAI · Realtime API · VAD · the product's domain words · Deepgram · internal field names) | **38** | **0** |
 | Platform-named reference files | 4 of 6 | 3 of 6 |
 | Relative links resolving | 9 of 9 | 9 of 9 |
 

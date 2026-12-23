@@ -35,6 +35,27 @@ blocks.
 
 ---
 
+## 2026-12-23
+
+### SKILL-MODIFIED: worked examples in thirteen skills use names any project could hold
+- **What:** Worked examples and lessons that named one project's code, files, hooks, commands, branches, settings
+  or data now use generic names, and each keeps its lesson: Orchestration's `pr-comment-resolver`,
+  `stacked-pr-planner`, `initiative-planner` (with its charter template), `pr-review-concise` and
+  `branch-diff-review`; Core's `spec-driven-dev`, `post-task-review`, `vertical-slice`, `analyze-logs`,
+  `plan-critic` and `learning-consolidator`; Python's `python-conventions` and `test-conventions`. Two of
+  `pr-review-concise`'s known false positives (lint scope, type-check scope) now add that a defect the change
+  introduces in such a path is still a finding. The asset guard forbids a class of product document names in place
+  of one name. No skill changes length.
+- **Why:** an example teaches an adopter only in names any project could hold, and every install copies shipped
+  skill text to the adopter.
+- **Files:** `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `plugins/orchestration/skills/stacked-pr-planner/SKILL.md`, `plugins/orchestration/skills/initiative-planner/references/charter-template.md`, `plugins/orchestration/skills/initiative-planner/SKILL.md`, `plugins/core/skills/learning-consolidator/SKILL.md`, `plugins/core/skills/learning-consolidator/references/cross-reference-targets.md`, `plugins/orchestration/skills/pr-review-concise/SKILL.md`, `plugins/core/skills/spec-driven-dev/SKILL.md`, `plugins/core/skills/post-task-review/SKILL.md`, `plugins/core/skills/vertical-slice/SKILL.md`, `plugins/core/skills/analyze-logs/references/analysis-examples.md`, `plugins/core/skills/plan-critic/SKILL.md`, `plugins/python/skills/python-conventions/SKILL.md`, `plugins/python/skills/python-conventions/references/coding-patterns.md`, `plugins/python/skills/test-conventions/references/vacuous-coverage.md`, `plugins/orchestration/skills/branch-diff-review/references/finding-verification.md`;
+  four dated records under `docs/research/`; `docs/upstream-sync.toml`, `docs/syncing-from-upstream.md`;
+  `tests/test_assets.py`, `tests/test_pack_template.py`, `tests/test_consolidation_text.py`; `CHANGELOG.md`,
+  `.ai/ai-changelog.md`; the Orchestration, Core and Python packs' `plugin.json` stamps
+- **Affected workflows:** PR review and comment resolution, stack and initiative planning, spec-driven
+  development, post-task review, log analysis, plan review, learning consolidation, Python conventions and tests
+- **Adopter action:** none
+
 ## 2026-12-22
 
 ### RELEASE: `1.4.0`
