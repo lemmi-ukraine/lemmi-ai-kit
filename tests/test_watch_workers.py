@@ -666,6 +666,12 @@ def _set(**changes: object) -> _Change:
     return lambda worker: _with(worker, **changes)
 
 
+def _dispatched_in_an_hour(worker: dict[str, object]) -> dict[str, object]:
+    """Reads the clock when the test runs. A time computed in `_INVALID` is fixed at collection,
+    and is in the past when the case runs more than an hour later."""
+    return _with(worker, dispatched_at=_Raw(_iso(-3600)))
+
+
 # (id, how the valid worker is made invalid, the key the error must name)
 _INVALID: list[tuple[str, _Change, str]] = [
     *[(f"missing-{key}", _missing(key), key) for key in _REQUIRED],
@@ -673,7 +679,7 @@ _INVALID: list[tuple[str, _Change, str]] = [
     ("zero-interval", _set(interval_minutes=0), "interval_minutes"),
     ("negative-interval", _set(interval_minutes=-5), "interval_minutes"),
     ("naked-time", _set(dispatched_at=_NAKED_DATE_TIME), "dispatched_at"),
-    ("future-dispatch", _set(dispatched_at=_Raw(_iso(-3600))), "dispatched_at"),
+    ("future-dispatch", _dispatched_in_an_hour, "dispatched_at"),
     # additions: values that would read as a quiet or a busy worker for ever
     ("nan-interval", _set(interval_minutes=_Raw("nan")), "interval_minutes"),
     ("inf-interval", _set(interval_minutes=_Raw("inf")), "interval_minutes"),

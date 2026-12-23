@@ -218,8 +218,9 @@ section); a catalogue written in this format produces none of them.
     string with a backtick), right under a table: both readings end the table there, a renderer
     does not, so a following row without its leading `|`, or a second `|` table, goes unread;
   - odd HTML inside a blockquote (a tag whose quoted attribute holds `>`, a tag followed by a
-    no-break space, `<source>` with text), then a fence-like line in the quote: both readings pair
-    it with the next fence-like line and hide a table that lies between;
+    no-break space, `<source>` with text, a `> >` line inside an HTML block), then a fence-like
+    line in the quote: both readings pair it with the next fence-like line and hide a table
+    that lies between;
   - a line of paragraph text, then a line holding only a tag, then a line opening a `<pre>`,
     `<script>` or `<!DOCTYPE` block: the renderer's HTML block runs past the blank line, both
     readings end it there and can read a fence-like line in it as a fence;

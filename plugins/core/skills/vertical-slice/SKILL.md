@@ -131,6 +131,10 @@ api_router.include_router({feature}_router, prefix="", tags=["{Feature}"])
 - SQLAlchemy entities, repositories, Alembic migrations.
 - Repositories encapsulate all DB access; services never write raw SQL.
 - Enums in `storage/enums/` are persisted and used in ORM columns.
+- A repository method that reads or changes a user-owned record takes the owner id and filters by it; on a user's request that id is the verified caller's, and work across owners (a batch job, an admin path) gets a separate, named method.
+- A unique constraint on a soft-deletable table covers only the rows not deleted (a partial index): a plain one blocks re-creating a deleted record, which is right only where a deleted record's key must stay reserved (a public handle).
+- A status column has no default that decides an outcome (approved, completed): a row created without a status must not read as decided.
+- A create guard's existence query names the statuses that block a new record and settles whether a row a crash left unfinished blocks: a guard blind to status refuses every retry after a crash.
 
 ## Enum Placement
 
