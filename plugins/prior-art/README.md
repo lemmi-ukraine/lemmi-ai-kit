@@ -294,8 +294,9 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
   read, and their text still gets the credential-shape checks and the warnings by line.
 - **The checker holds the coverage clause's form, not its truth.** Whether a `covers:` clause names the right surface
   is the claim check's and plan-critic's to catch, and the blind rescan showed wrong `have` rows still getting through.
-  A clause the plan's writer adds after the claim check is held to its form and its path only, and no reader checks
-  it.
+  A clause the plan's writer adds after the claim check, or a row a phase 7 fix adds, is settled by the coordinator
+  by the claim checker's rules, a phase 7 row by the coordinator that wrote it, with no planted claim to show that
+  reading can fail.
 - **Unusual Markdown can hide a table row from the scripts.** The catalogue checker and the scorer read tables by
   their own rules: an HTML tag line right under a table, HTML inside a quote, or a fence opened on a list item's
   marker line can make them skip a row a renderer shows, or refuse a valid file. Keep catalogues and reference lists
@@ -321,8 +322,8 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
 Claude declares core 1.4.0 or newer as a native plugin dependency. On Codex, install and enable
 `lemmi-ai-kit-core@lemmi` before this pack; Codex does not install dependencies. No custom dependency resolver runs.
 The run uses core's `plan-critic` at its review gate. Check the host inventory before a run; if core is missing,
-report the prerequisite rather than skipping its required steps. The scripts need `git`, and `uv` or Python 3.11 or
-newer; they use the Python standard library only.
+report the prerequisite rather than skipping its required steps. The scripts need `git`, and uv 0.5.26 or newer
+(or, with no uv at all, Python 3.11 or newer); they use the Python standard library only.
 
 Research, Orchestration and Skill Authoring stay optional, and each place that would use one says what happens
 without it. With Orchestration, the next-session prompt runs `initiative-planner`; without it, the prompt says to

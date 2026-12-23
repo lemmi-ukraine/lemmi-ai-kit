@@ -48,8 +48,8 @@ none of them; they were found only in files planted to find them:
     readings end the table there, a renderer does not, so a row after it without a leading `|`
     goes unread;
   - odd HTML inside a blockquote (a tag whose quoted attribute holds `>`, a tag followed by a
-    no-break space, `<source>` with text), then a quoted fence-like line: the readings pair that
-    line with the next one and hide what lies between;
+    no-break space, `<source>` with text, a `> >` line inside an HTML block), then a quoted
+    fence-like line: the readings pair that line with the next one and hide what lies between;
   - a line of paragraph text, then a tag-only line, then a `<pre>`, `<script>` or `<!DOCTYPE`
     start: the renderer's HTML block runs past the blank line, both readings end it there;
   - a one-column table whose delimiter row holds no `|`: the backstop looks for a delimiter row

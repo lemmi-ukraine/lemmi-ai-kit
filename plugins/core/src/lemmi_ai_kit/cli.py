@@ -5,7 +5,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 `kit-setup` skill shells out to (and a dev tool for this repo):
 
 - `scaffold` — place the project-owned files (AGENTS.md, CLAUDE.md, .ai/) into a
-  project, with the CLAUDE.md skill index rendered from the shipped catalog.
+  project, with the CLAUDE.md skill index rendered from the shipped catalog. A target that is
+  a `.ai` folder or lies inside one, in any letter case, is refused with exit 2 in every mode.
 - `list` — print the skill catalog (name, profile, invocation, summary).
 - `lint` — validate the project's `.ai/` pipeline data files; its `learnings` target reads
   the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`.
@@ -94,6 +95,9 @@ script portably; see `checks.py` for why that made them subcommands instead. Bot
 are read-only and write nothing, so they are safe to run from parallel sessions.
 `learnings-file` is safe there for another reason: a file it prints that is not there yet it
 creates exclusively, so two sessions that run it at once never get the same new file.
+
+Every option that takes one value is refused, exit 2, when it is given twice, before any command
+runs (`_GivenOnce`): argparse alone would keep the last value and drop the first without a word.
 """
 
 from __future__ import annotations
@@ -142,11 +146,55 @@ from lemmi_ai_kit.manifest import (
 )
 from lemmi_ai_kit.programs import find_program
 
+# The folder that holds a project's kit files. `scaffold` writes into `<target>/.ai/`, so a target
+# that is a `.ai` folder, or lies inside one, would get a second kit tree inside the first.
+_KIT_FOLDER = ".ai"
+
+# The namespace attribute where `_GivenOnce` keeps, for one parse, the options it has stored.
+_GIVEN = "_options_given"
+
+
+class _GivenOnce(argparse.Action):
+    """argparse's store action, except that an option given a second time is refused, exit 2,
+    before any command runs: argparse alone keeps the last value and drops the first without a
+    word, so `lint --project A --project B` would check B. Whether an option was given is kept
+    for the parse, never read from its value, so an option with a default given once, such as
+    `audit-skills --fail-on` (default `none`), is stored, not refused. A positional is consumed
+    once per parse and is stored as argparse stores it."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if self.option_strings:
+            given = cast("set[str]", vars(namespace).setdefault(_GIVEN, set()))
+            if self.dest in given:
+                raise argparse.ArgumentError(
+                    self, "given twice, but it takes one value: give it once"
+                )
+            given.add(self.dest)
+        setattr(namespace, self.dest, values)
+
+
+class _Parser(argparse.ArgumentParser):
+    """The program's parser. argparse registers its store action on each parser as it builds
+    it, and builds each subcommand's parser from its parent's class; this parser registers
+    `_GivenOnce` in its place, so every option added with no `action=`, under any subcommand,
+    refuses a second use. An option meant to repeat says so with `action="append"`."""
+
+    def register(self, registry_name: str, value: object, object: object) -> None:
+        if registry_name == "action" and value in (None, "store"):
+            object = _GivenOnce
+        super().register(registry_name, value, object)
+
 
 # argparse %-formats every help string when it renders one, and a subparser's own help= renders only
 # in the top-level --help, which no per-command help test reads: write %% for a literal percent.
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="python -m lemmi_ai_kit",
         description=(
             "Support scripts for the lemmi-ai-kit Claude Code / Codex plugin. "
@@ -167,7 +215,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "target",
         nargs="?",
         default=".",
-        help="project root (default: current directory)",
+        help="project root (default: current directory); a .ai folder, or a folder inside one, is refused",
     )
     scaffold_p.add_argument(
         "--force",
@@ -2185,7 +2233,8 @@ def _print_skills_index(args: argparse.Namespace) -> int:
     """`scaffold --print-skills-index`: the kit's skill index as one marked block, and nothing
     written to disk. The block goes out as UTF-8 bytes, not through `ascii_safe`, so a
     redirect or a capture carries it byte for byte, em dashes included. The target is not
-    read, but `_cmd_scaffold` has refused one that is not a directory, as in every mode."""
+    read, but `_cmd_scaffold` has refused one that is not a directory or lies in a `.ai`
+    folder, as in every mode."""
     force: bool = args.force
     reseed: bool = args.reseed
     dry_run: bool = args.dry_run
@@ -2203,11 +2252,27 @@ def _print_skills_index(args: argparse.Namespace) -> int:
 
 
 def _cmd_scaffold(args: argparse.Namespace) -> int:
-    # Before the print mode too: a missing or mistyped target is refused there as well,
-    # rather than accepted unread with exit 0.
+    # Before the print mode too: a missing or mistyped target, or one in a `.ai` folder, is
+    # refused there as well, rather than accepted unread with exit 0.
     target = Path(args.target).resolve()
     if not target.is_dir():
         print(f"error: target is not a directory: {target}")
+        return 2
+    # The path as typed is read beside the resolved one: a `.ai` that is a link to a folder of
+    # another name shows only in the first, a link that leads into a `.ai` only in the second.
+    # Any part, in any letter case: macOS and Windows file systems ignore case by default, so
+    # `.AI` is the same folder there.
+    typed = Path(os.path.abspath(args.target))
+    typed_inside, leads_inside = (
+        any(part.casefold() == _KIT_FOLDER for part in path.parts)
+        for path in (typed, target)
+    )
+    if typed_inside or leads_inside:
+        shown = typed if typed_inside else f"{typed}, which leads to {target}"
+        print(
+            f"error: target is a {_KIT_FOLDER} folder or inside one: {shown}; give the "
+            f"project root, the folder that holds {_KIT_FOLDER}/"
+        )
         return 2
     if args.print_skills_index:
         return _print_skills_index(args)
