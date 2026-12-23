@@ -50,19 +50,21 @@ does not hold is an offender, and so is, in a recorded workspace folder, an entr
 is after the start. Git-ignored files are outside the weight, but a repository in a git-ignored folder
 of a recorded worktree, or directly inside such a folder, is not: git at the worktree reports nothing it
 holds, so `check` looks there itself; a link to a folder counts as that folder. When the record does not
-hold that repository, each of its worktrees is an offender, whoever made the change, if its HEAD reflog
-has an entry since the start, or if git status there lists, or is told to hide, a path outside the three
-folders that is newer than the start (for a deleted one, the nearest folder still there) or that is a
-repository itself, such as a changed submodule; one that git cannot read could not be measured. Not seen
-there: a repository deeper in an ignored folder, a repository that was removed, a change undone before
+hold that repository, each of its worktrees is an offender, whoever made the change, if the repository's
+stash list or its own HEAD reflog has an entry since the start, or if git status there lists, or is told
+to hide, a path outside the three folders that is newer than the start (for a deleted one, the nearest
+folder still there) or that is a repository itself, such as a changed submodule; one that git cannot read
+could not be measured. Not seen there: a repository deeper in an ignored folder, in an ignored folder of
+a submodule or behind a link git tracks, files that a `core.worktree` setting keeps elsewhere, a change
+staged with no file written (`git rm --cached`), a repository that was removed, a change undone before
 the check, a commit that no HEAD reflog there dates since the start, and an edit made while the file
 system's clock was behind this machine's. A task that will change such a repository records it with
-`--repo`. Work done in a separate clone elsewhere, an export
-or on another machine, a commit made only on a detached HEAD in a worktree that was then removed,
-and a commit that no branch, tag, stash entry or worktree HEAD holds when no HEAD reflog lists it since
-the start (reflogs expire, `git reflog expire` empties them, a removed worktree takes its own away, and a
-commit dated before the start is dated so in its reflog), is not seen: run the full review then. Commits
-that a fetch brings in are not the task's work and do not count.
+`--repo`. Work done in a separate clone elsewhere, an export or on another machine, a commit made only on
+a detached HEAD in a worktree that was then removed, and a commit that no branch, tag, stash entry or
+worktree HEAD holds when no HEAD reflog lists it since the start (reflogs expire, `git reflog expire`
+empties them, a removed worktree takes its own away, and a commit dated before the start is dated so in
+its reflog), is not seen: run the full review then. Commits that a fetch brings in are not the task's
+work and do not count.
 
 EXIT CODES
     0  light: nothing outside the allowed paths changed. Only this status means light.
@@ -105,6 +107,8 @@ ALLOWED_PREFIXES = (".ai/", ".specs/", "tasks/")
 ALLOWED_TOP_NAMES = frozenset({".ai", ".specs", "tasks"})
 RECORD_DIR = (".ai", "tmp", "review-starts")
 FUTURE_SLACK_SECONDS = 60
+# Set in a hook: with one of them, git reads the same repository or index whatever folder it runs in.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 
 
 class Unmeasured(Exception):
@@ -170,11 +174,13 @@ def git(folder: Path, *args: str) -> bytes:
             cwd=folder,
             capture_output=True,
             timeout=GIT_SECONDS,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
+            env={k: v for k, v in os.environ.items() if k not in PINNED}
+            | {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
             check=False,
         )
     except FileNotFoundError as exc:
-        raise Unmeasured("git is not installed") from exc
+        gone = f"{folder} is not there"
+        raise Unmeasured("git is not installed" if folder.is_dir() else gone) from exc
     except subprocess.TimeoutExpired as exc:
         raise Unmeasured(f"git {args[0]} ran past {GIT_SECONDS} seconds") from exc
     except OSError as exc:
@@ -609,11 +615,13 @@ def workspace_offenders(folder: Path, recorded: list[str], epoch: float) -> list
 
 
 def worked_on(tree: Path, head: str | None, epoch: float) -> bool:
-    """Whether a worktree shows work since the start: a HEAD reflog entry, or a path git status
-    lists or is told to hide that is newer (a deleted one is dated by the nearest folder still
-    there), both with the second of slack `reflog_commits` has. A path that was dirty before the
-    start does not count, but a repository in the list does: an edit inside leaves its date."""
-    if reflog_commits([Tree(tree, head, False)], epoch):
+    """Whether a worktree shows work since the start: an entry in its HEAD reflog or in the stash list,
+    which all worktrees of a repository share, or a path git status lists or is told to hide that is
+    newer (a deleted one is dated by the nearest folder still there), both with the second of slack
+    `reflog_commits` has. A path that was dirty before the start does not count, but a repository in the
+    list does: an edit inside leaves its date."""
+    stashed = ("stash", "list", "--format=%H", f"--since=@{max(int(epoch) - 1, 0)}")
+    if reflog_commits([Tree(tree, head, False)], epoch) or git(tree, *stashed):
         return True
     for name in [*status_paths(tree), *hidden_paths(tree)]:
         place = tree / name
@@ -642,11 +650,16 @@ def unrecorded_work(record: Start) -> list[str]:
         for folder in [at for at in inside if os.path.lexists(at / ".git")]:
             try:
                 # First, because over a broken `.git` the next call climbs to the outer repository.
-                git(folder, "rev-parse", "--resolve-git-dir", str(folder / ".git"))
+                at = git(folder, "rev-parse", "--resolve-git-dir", str(folder / ".git"))
                 common = real(common_dir(folder))
+                own = real(text(at).strip()) == common  # not a linked worktree
                 for tree in worktrees(folder) if common not in known else []:
-                    # Of a submodule, git names the git folder itself as the main worktree.
-                    place = str(folder if real(tree.path) == common else tree.path)
+                    # Git takes the main worktree's path from the git folder's: of a submodule, or
+                    # of a git folder kept elsewhere, that is not where the files are.
+                    main = real(tree.path) == common or (
+                        own and real(tree.path / ".git") == common
+                    )
+                    place = real(folder) if main else str(tree.path)
                     if not tree.prunable and place not in judged:
                         judged[place] = worked_on(Path(place), tree.head, record.epoch)
             except Unmeasured as exc:

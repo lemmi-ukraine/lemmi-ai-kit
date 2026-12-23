@@ -52,10 +52,10 @@ parentheses, so a parameter changed on a continuation line still labels its defi
 "signature changed".
 
 A repository inside this one (a submodule, a clone, a service of a workspace) has its own git, so no
-section reads its files. A changed path that is one, and a --plan, --roots or --tests path inside one,
-is a NOT CHECKED line that names it. Without --plan, each one in a git-ignored folder, or directly
-inside such a folder, is named too, changed or not: NOT CHECKED when nothing differs here, a NOTE when
-something does. Run this script in each one the task changed.
+section reads its files. A changed path that is one, and a --plan, --roots or --tests path inside one
+(a pattern is not looked up), is a NOT CHECKED line that names it. Without --plan, each one in a
+git-ignored folder, or directly inside such a folder, is named too, changed or not: NOT CHECKED when
+nothing differs here, a NOTE when something does. Run this script in each one the task changed.
 
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
@@ -1137,6 +1137,7 @@ def main(argv: list[str] | None = None) -> int:
     }
     tracked = [(letter, path) for letter, path in tracked if path not in whole]
     untracked = [path for path in untracked if path not in whole]
+    ignored = [path for path in ignored if path not in whole]
     changed = [path for path in changed if path not in whole]
     changed_set = set(changed)
     present = [path for path in changed if path not in deleted]
@@ -1160,7 +1161,12 @@ def main(argv: list[str] | None = None) -> int:
         )
     for entry in beyond:
         print(f"NOTE: plan entry outside the work tree, not looked up in it: {entry}")
-    asked = [*local, *filter(_in_work_tree, [*args.roots, *(args.tests or [])])]
+    given: list[str] = [*beyond, *args.roots, *(args.tests or [])]
+    paths = [
+        Path(p).relative_to(root) if Path(p).is_relative_to(root) else Path(p)
+        for p in given
+    ]
+    asked = [*local, *filter(_in_work_tree, (path.as_posix() for path in paths))]
     homes = {f"{path.rstrip('/')}/" for path in whole}
     homes |= {home for path in asked if (home := _repository_of(root, path))}
     if homes:
@@ -1342,7 +1348,7 @@ def main(argv: list[str] | None = None) -> int:
         )
     listing = ("ls-files", "-zoi", "--exclude-standard")
     hidden = _split_nul(_git(root, *listing, "--", *args.roots))
-    top = set(_split_nul(_git(root, *listing, "--directory", "--", *args.roots)))
+    top = set(_split_nul(_git(root, *listing, "--directory")))
     sizes: Counter[str] = Counter()
     for p in hidden:
         sizes.update([c for m in re.finditer("/", p) if (c := p[: m.end()]) in top][:1])

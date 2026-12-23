@@ -1067,6 +1067,7 @@ def _told(run: _Run) -> list[str]:
         ["--plan", "PLAN"],
         ["--roots", "src", "./svc-a/src"],
         ["--tests", "svc-a/tests/"],
+        ["--roots", "ROOT/svc-a/src"],
     ],
 )
 def test_a_given_path_inside_another_repository_is_not_checked(
@@ -1076,6 +1077,8 @@ def test_a_given_path_inside_another_repository_is_not_checked(
     root = _workspace(tmp_path)
     _do_task(root)
     plan = _plan_file(tmp_path, "src/app.py", "svc-a/src/app.py", "docs/")
+    top = _git(root, "rev-parse", "--show-toplevel").strip()
+    flags = [flag.replace("ROOT", top) for flag in flags]
     run = _run(root, *(str(plan) if flag == "PLAN" else flag for flag in flags))
     assert run.result.returncode == 2, run.lines
     assert _told(run)[0] == "NOT CHECKED svc-a/", run.lines
@@ -1100,6 +1103,10 @@ def test_a_repository_in_a_git_ignored_folder_is_named_as_not_read(
     empty = _run(root)
     assert empty.result.returncode == 2, empty.lines
     assert _told(empty) == ["NOT CHECKED svc-a/, svc-b/, svc-in/deep/"], empty.lines
+    given = _run(root, "--roots", "svc-in/deep/src")
+    assert given.result.returncode == 2, given.result.stderr
+    held = _run(root, "--plan", str(_plan_file(tmp_path, "svc-a/")))
+    assert "(0 tracked, 0 untracked, 0 git-ignored)" in _section(held, 1)[0], held.lines
     _do_task(root)
     run = _run(root)
     assert run.result.returncode == 0, run.lines

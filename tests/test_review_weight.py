@@ -962,6 +962,7 @@ def _set_start(root: Path, epoch: float) -> None:
         ("svc-a", "delete"),
         ("svc-a", "hidden"),
         ("svc-a", "submodule"),
+        ("svc-a", "stash"),
     ],
 )
 def test_a_change_in_a_repository_the_record_does_not_hold_is_named(
@@ -989,6 +990,9 @@ def test_a_change_in_a_repository_the_record_does_not_hold_is_named(
             os.utime(clone / "src" / "a.py", (0, 0))  # as a tool that keeps times does
     if change == "commit":
         _git(clone, "commit", "-qam", "w")
+    if change == "stash":  # by path, which writes no HEAD reflog entry
+        _git(clone, "stash", "push", "-q", "--", "src/a.py")
+        assert _git(clone, "status", "--porcelain") + _git(clone, "reflog") == ""
     assert _git(root, "status", "--porcelain") == "", "control: git here shows nothing"
     done = _check(root)
     assert (done.returncode, _named(done)) == (1, ["svc-a"]), done.stdout
@@ -1055,16 +1059,19 @@ def test_an_unrecorded_repository_git_cannot_read_is_never_light(
 
 
 def test_every_worktree_of_an_unrecorded_repository_is_judged(tmp_path: Path) -> None:
-    """One elsewhere, one beside a bare repository, one behind a link, and one whose git folder is
-    kept elsewhere. Not named: a worktree whose folder is gone, one of a recorded repository, and a
-    scratch clone in an allowed folder."""
-    root = _workspace(tmp_path, "svc-a", "svc-kept", "svc-link", ".ai/tmp/scratch")
+    """One elsewhere, one beside a bare repository, one behind a link, one in a linked worktree's
+    ignored folder, and two whose git folder is kept elsewhere, one as `.git`. Not named: a worktree
+    whose folder is gone, one of a recorded repository, and a scratch clone in an allowed folder."""
+    clones = ("svc-a", "svc-kept", "svc-dot", "svc-in", "svc-link", ".ai/tmp/scratch")
+    root = _workspace(tmp_path, *clones)
     for name in ("far", "gone"):
         place = str(tmp_path / name)
         _git_dated_long_ago(root / "svc-a", "worktree", "add", "-q", place, "-b", name)
     shutil.rmtree(tmp_path / "gone")
-    shutil.move(root / "svc-kept" / ".git", tmp_path / "kept")
-    _write(root, "svc-kept/.git", f"gitdir: {(tmp_path / 'kept').as_posix()}\n")
+    (tmp_path / "dot").mkdir()
+    for name, kept in (("svc-kept", "kept"), ("svc-dot", "dot/.git")):
+        shutil.move(root / name / ".git", tmp_path / kept)
+        _write(root, f"{name}/.git", f"gitdir: {(tmp_path / kept).as_posix()}\n")
     if not _WINDOWS:
         shutil.move(root / "svc-link", tmp_path / "svc-link")
         (root / "svc-link").symlink_to(tmp_path / "svc-link")
@@ -1072,15 +1079,50 @@ def test_every_worktree_of_an_unrecorded_repository_is_judged(tmp_path: Path) ->
     _write(root, "svc-bare/.git", "gitdir: ./.bare\n")
     _git_dated_long_ago(root / "svc-bare", "worktree", "add", "-q", "main", "far")
     _git(root, "worktree", "add", "-q", "svc-own", "-b", "own")
+    _git(root, "worktree", "add", "-q", str(tmp_path / "wt"), "-b", "wt")
+    shutil.move(root / "svc-in", tmp_path / "wt" / "svc-in")
     _started(root)
     _write(root, ".ai/tmp/scratch/src/a.py", "a = 2\n")
     assert _check(root).returncode == 0
-    changed = ("svc-kept", "svc-link", "svc-bare/main")
-    for folder in (tmp_path / "far", *(root / name for name in changed)):
+    changed = ("svc-kept", "svc-dot", "svc-link", "svc-bare/main")
+    outside = (tmp_path / "far", tmp_path / "wt" / "svc-in")
+    for folder in (*outside, *(root / name for name in changed)):
         _write(folder, "src/a.py", "a = 2\n")
     done = _check(root)
     assert done.returncode == 1, done.stdout
-    assert sorted(_named(done)) == ["far", "main", "svc-kept", "svc-link"], done.stdout
+    want = ["far", "main", "svc-dot", "svc-in", "svc-kept", "svc-link"]
+    assert sorted(_named(done)) == want, done.stdout
+
+
+@pytest.mark.parametrize("name", ["GIT_DIR", "GIT_INDEX_FILE"])
+def test_a_repository_the_environment_names_hides_no_other(
+    tmp_path: Path, name: str
+) -> None:
+    """A hook sets them: git then reads one repository, or one index, in whatever folder. The two
+    hold different files, so through the other one's index a service cannot be read."""
+    root = _workspace(tmp_path, "svc-a")
+    for folder, rel in ((root, "docs/w.md"), (root / "svc-a", "lib/s.py")):
+        _write(folder, rel, f"{rel}\n" * 20)
+        _git(folder, "add", rel)
+        _git_dated_long_ago(folder, "commit", "-q", "-m", rel)
+    _git(root / "svc-a", "reflog", "expire", "--expire=now", "--all")
+    _started(root)
+    pointed = root / ".git" if name == "GIT_DIR" else root / ".git" / "index"
+    env = {**os.environ, name: str(pointed)}
+    clean = _run(root, "check", "--slug", _SLUG, env=env)
+    assert clean.returncode == 0, clean.stdout
+    _write(root, "svc-a/src/a.py", "a = 2\n")
+    done = _run(root, "check", "--slug", _SLUG, env=env)
+    assert (done.returncode, _named(done)) == (1, ["svc-a"]), done.stdout
+
+
+def test_a_locked_worktree_that_is_not_there_is_named(tmp_path: Path) -> None:
+    """On a drive that is not attached: the reason must not send the reader to install git."""
+    root = _workspace(tmp_path, "svc-a")
+    _git(root / "svc-a", "worktree", "add", "-q", "--lock", str(tmp_path / "usb"))
+    shutil.rmtree(tmp_path / "usb")
+    done = _check(_started(root))
+    assert done.returncode == 2 and "usb is not there" in done.stdout, done.stdout
 
 
 def test_a_check_writes_nothing_into_an_unrecorded_repository(tmp_path: Path) -> None:
