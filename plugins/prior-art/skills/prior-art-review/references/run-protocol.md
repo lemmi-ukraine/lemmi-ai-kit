@@ -356,7 +356,10 @@ A hidden-text hit's Code point is written as the scan prints it, `U+XXXX <NAME>`
 a control character, `U+E00xx TAG CHARACTER` for a tag character, never which one, "Phase 2"). A section with nothing to list says `none` and the scan or search that
 found nothing, with its count. A release window adds `## Releases` (release, every tag on it, date,
 commit, where the notes were read, and the date order beside the version order); onboarding adds
-`## Copied and left out` (each surface with its scope label, and each surface left out with its reason).
+`## Copied and left out` (each surface with its scope label, and each surface left out with its reason;
+a count of skills or files in it comes from a command that counts those items in that surface (for skills,
+its `SKILL.md` files), the command beside it, since another printed number, such as the acquisition's summary,
+counts something else).
 
 ## Phase 2
 

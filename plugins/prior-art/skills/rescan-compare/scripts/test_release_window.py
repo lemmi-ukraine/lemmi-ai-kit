@@ -434,32 +434,90 @@ def test_the_pair_picked_after_the_scope_question_is_checked_again(
     assert _pair_check(clone, "1.4.0", "1.3.1")[0] == 1
 
 
-def test_each_release_is_credited_its_files_from_the_merge_base(
+def _credited(
+    clone: Path, releases: list[Release], count: int, cited: str
+) -> str | None:
+    """Step 7: the oldest window release that holds `cited`, or None when it credits nothing."""
+    resolved = _run(
+        'rev-parse --verify --quiet "<cited commit>', clone, cited_commit=cited
+    )
+    if resolved.returncode != 0:
+        return None
+    holding = _run("tag --contains", clone, cited_commit=cited)
+    assert holding.returncode == 0, holding.stderr
+    tags = set(holding.stdout.split())
+    old, _new = _window(releases, count)
+    if tags & set(old.tags):
+        return None
+    for release in reversed(releases[:count]):
+        if tags & set(release.tags):
+            return release.name
+    return None
+
+
+def _commit_of(clone: Path, name: str) -> str:
+    return _git(clone, "rev-parse", f"{name}^{{commit}}").strip()
+
+
+def test_a_maintenance_commit_is_credited_to_its_own_release_never_the_newest(
     tmp_path: Path,
 ) -> None:
-    # Re-check A's case B: 1.3.1, cut from 1.3.0 and tagged at 150, is merged into main at 250,
-    # after 1.4.0 at 200. The window check passes at --releases 3, and each release's files
-    # come from the section's command, oldest first, the old pin before the oldest.
-    clone, _merge = _maintenance(tmp_path, tag_time=150, merge_time=250)
+    # KL-17's shape: 1.3.1, cut from 1.3.0, is tagged at 250 and merged at 260, after 1.4.0 at
+    # 200 and before 1.5.0 at 300. At --releases 2 the window check passes with old pin 1.4.0.
+    clone, merge = _maintenance(tmp_path, tag_time=250, merge_time=260)
+    releases = _releases(_tagged(clone, "origin/main"))
+    assert [r.name for r in releases] == ["1.5.0", "1.3.1", "1.4.0", "1.3.0"]
+    assert _window_holds(clone, releases, 2) == (True, {"1.5.0", "1.3.1"})
+    fix, mainline, old_pin = (
+        _commit_of(clone, tag) for tag in ("1.3.1", "1.5.0", "1.4.0")
+    )
+    assert _credited(clone, releases, 2, fix) == "1.3.1"
+    assert _credited(clone, releases, 2, mainline) == "1.5.0"
+    assert _credited(clone, releases, 2, old_pin) is None
+    # All the old pin's release holds came before the window, not its own commit alone.
+    assert _credited(clone, releases, 2, _commit_of(clone, "1.3.0")) is None
+    assert _credited(clone, releases, 2, "0" * 40) is None
+    # Control, the reading the section replaced: three dots from the previous release by date
+    # credit 1.5.0 with 1.4.0's file, which shipped before the window.
+    three_dots = _git(clone, "diff", "--name-only", f"{fix}...{mainline}")
+    assert "b.txt" in three_dots.split()
+    # A release is held by any of its tags, whose spelling need not be its name.
+    _git(clone, "tag", "v1.3.1", fix)
+    _git(clone, "tag", "-d", "1.3.1")
+    respelled = _releases(_tagged(clone, "origin/main"))
+    assert respelled[1].name == "1.3.1" and respelled[1].tags == ("v1.3.1",)
+    assert _credited(clone, respelled, 2, fix) == "1.3.1"
+    # So is the old pin's; and the oldest release is step 2's, not the lowest version.
+    _git(clone, "tag", "v1.4.0", old_pin)
+    _git(clone, "tag", "-d", "1.4.0")
+    _git(clone, "tag", "1.6.0", merge)
+    three = _releases(_tagged(clone, "origin/main"))
+    assert [r.name for r in three] == ["1.5.0", "1.6.0", "1.3.1", "1.4.0", "1.3.0"]
+    assert _window_holds(clone, three, 3) == (True, {"1.5.0", "1.6.0", "1.3.1"})
+    assert _credited(clone, three, 3, old_pin) is None
+    assert _credited(clone, three, 3, merge) == "1.6.0"
+    # A commit that no window release holds credits nothing.
+    _git(clone, "tag", "-d", "1.5.0")
+    assert _credited(clone, respelled, 2, mainline) is None
+
+
+def test_a_commit_merged_forward_is_credited_once_to_the_oldest_release_that_holds_it(
+    tmp_path: Path,
+) -> None:
+    # 1.3.1, cut from 1.3.0 and tagged at 150, is merged into main at 250, after 1.4.0 at 200.
+    # The window check passes at --releases 3; each commit goes to the oldest release holding it.
+    clone, merge = _maintenance(tmp_path, tag_time=150, merge_time=250)
     releases = _releases(_tagged(clone, "origin/main"))
     assert [r.name for r in releases] == ["1.5.0", "1.4.0", "1.3.1", "1.3.0"]
     assert _window_holds(clone, releases, 3) == (True, {"1.5.0", "1.4.0", "1.3.1"})
-    old, _new = _window(releases, 3)
-    window = list(reversed(releases[:3]))
-    before = [old.commit] + [release.commit for release in window[:-1]]
-    files: dict[str, list[str]] = {}
-    for previous, release in zip(before, window, strict=True):
-        done = _run(
-            "diff --name-only", clone, previous_pin=previous, release_pin=release.commit
-        )
-        assert done.returncode == 0, done.stderr
-        files[release.name] = done.stdout.split()
-    assert files == {
-        "1.3.1": ["fix.txt"],
-        "1.4.0": ["b.txt"],
-        "1.5.0": ["c.txt", "fix.txt"],
+    credits = {
+        tag: _credited(clone, releases, 3, _commit_of(clone, tag))
+        for tag in ("1.3.1", "1.4.0", "1.5.0")
     }
-    # Control, the reading the section replaced: two dots from the previous release by date
-    # credit 1.4.0, which never touched it, with the fix.
+    assert credits == {"1.3.1": "1.3.1", "1.4.0": "1.4.0", "1.5.0": "1.5.0"}
+    assert _credited(clone, releases, 3, merge) == "1.5.0"
+    # Control: two dots from the previous release by date credit 1.4.0, which never held it,
+    # with the fix.
+    window = list(reversed(releases[:3]))
     two_dots = _git(clone, "diff", "--name-only", window[0].commit, window[1].commit)
     assert "fix.txt" in two_dots.split()

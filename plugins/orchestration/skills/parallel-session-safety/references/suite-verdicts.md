@@ -20,4 +20,5 @@ tree can stand still and the verdict can still be wrong.
   Otherwise report both runs: the void one with its cause, and the rerun.
 - **Cap the concurrent gate runs.** Starting value, uncalibrated: one gate run on the machine at a
   time. Run gates between waves of workers, not inside one, because a wave of verifiers and a suite
-  compete for the same processes.
+  compete for the same processes. Memory limits every heavy lane, a gate run included:
+  [limit recovery](../../orchestrate/references/limit-recovery.md).

@@ -288,8 +288,9 @@ or per record.** Skip it for every document that states no such number.
   for a document with none); an abbreviated path reads as resolved to a person and as missing to the
   checker. A plain citation resolves at the working tree and passes when that line exists there:
   cite a line at any other commit as `<commit>:path:line`, or run with `--at <commit>` when every
-  plain citation is at that commit, and pin a second tree's citations in a checking copy. An
-  untracked spec file is cited as `wt:<path>:<line>`, and a read-only reader runs Step 2.9 with
+  plain citation is at that commit, and pin a second tree's citations in a checking copy (a tree
+  with a root of its own gets a run of its own, SKILL.md Step 2.9). An untracked spec file is
+  cited as `wt:<path>:<line>`, and a read-only reader runs Step 2.9 with
   `--tasks` in its own work folder. A `(@ fork base)` stamp is read at `--at` too and resolves to
   other lines without a word: rewrite each stamped group as `<commit>:path:line` in the checking
   copy. Record lines the kit prints inside a fixture as counted false positives rather than
