@@ -10,6 +10,16 @@
 
 ---
 
+## 2026-12-23
+
+### SKILL-MODIFIED: `metric-validity-check` gains rules for a model judge's score and for an instrument that changes
+- **What:**
+  - The skill's scope line and its "What this is not" row on rubric-judge audits now say that whether a model judge's score tracks an outcome is in scope; running a rubric audit over a corpus is still a different instrument. Phase C now opens with the step a judge's score needs first, Phase E's template has a line for the share dropped, and the Related line points at the measurement traps.
+  - `references/join-diagnostics.md` gains three measurement traps: before a model judge's score is tested, every quote its findings cite is searched for in the source (verbatim, whitespace folded), a finding with an absent quote or none is dropped, and each judge's share dropped is reported overall and per arm; a quote that differs only in its typography or language is counted apart, and a judge that never quotes is named as not checkable while its score is still tested; a detector of several patterns reports each pattern's count in the target group and in the control group, each as `k of n`, not only the total, and says so when there is no control group; and a withdrawn or replaced verdict is marked `RETRACTED` or `SUPERSEDED` with its date and reason, never deleted. The trap on a moved base adds that an instrument which changes is run old and new on one corpus, with both numbers in one bridge entry in the series' own record. The section's heading drops its count.
+- **Why:** from the initiative's analysis. This skill's text said nothing of a bridge entry, a mark for a withdrawn verdict, a per-pattern control count or a judge's share of findings dropped, and its scope line turned away a judge's score, which is a metric like any other.
+- **Files:** `plugins/core/skills/metric-validity-check/SKILL.md`, `plugins/core/skills/metric-validity-check/references/join-diagnostics.md`, `docs/upstream-sync.toml`, the two `plugin.json` stamps of Core
+- **Affected workflows:** `metric-validity-check`
+
 ## 2026-12-21
 
 ### SKILL-MODIFIED: python-conventions takes the caller only from what verified the token, with a test that walks every route, and says when a published default or an empty return is true
