@@ -156,6 +156,9 @@ source, and put the share dropped beside its verdict: "Measurement traps from pa
 [references/join-diagnostics.md](references/join-diagnostics.md) says how, and what to do with a
 judge that cites none.
 
+**When a metric counts several patterns, its instrument changed in mid-series, or you withdraw or
+replace a verdict**, read the same traps first.
+
 1. **Take the label's extremes**, not its middle. Worst-rated vs best-rated. The middle band dilutes.
 2. **Run every metric in the suite, not the one you expect to win.** The suite is what is being
    tested. Reporting only the metric that separated is the whole failure mode, restaged.

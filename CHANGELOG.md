@@ -41,7 +41,7 @@ blocks.
 - **What:**
   - The skill's scope line and its "What this is not" row on rubric-judge audits now say that whether a model
     judge's score tracks an outcome is in scope; running a rubric audit over a corpus is still a different
-    instrument. Phase C now opens with the step a judge's score needs first, Phase E's template has a line for the
+    instrument. Phase C now opens with the step a judge's score needs first and sends three other cases to the measurement traps, Phase E's template has a line for the
     share dropped, and the Related line points at the measurement traps.
   - `references/join-diagnostics.md` gains three measurement traps: before a model judge's score is
     tested, every quote its findings cite is searched for in the source (verbatim, whitespace folded), a finding with
