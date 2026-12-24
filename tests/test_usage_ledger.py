@@ -34,7 +34,7 @@ from types import FrameType, ModuleType
 from typing import NoReturn, cast
 
 import pytest
-from test_kit_project import specs_team_layout, team_layout
+from test_kit_project import refuse, specs_team_layout, team_layout
 
 from lemmi_ai_kit import (
     __version__,
@@ -6735,6 +6735,63 @@ def test_a_sweep_of_a_team_folder_records_its_services_in_the_team_project(
     total = "usage sweep: total: folders swept 1, skipped 0, not measured "
     assert any(line.startswith(f"{total}{len(services)}") for line in out), out
     assert [path.name for path in services if (path / ".ai").exists()] == []
+
+
+@pytest.mark.parametrize(
+    ("layout", "kit", "label"),
+    [(team_layout, ".", ".."), (specs_team_layout, "specs", "../specs")],
+    ids=["parent", "specs"],
+)
+def test_a_table_of_a_listed_service_names_the_project_that_holds_its_records(
+    layout: Callable[[Path], Path],
+    kit: str,
+    label: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """team-project-collaboration#TC-54's layout and the specs layout, a session of `orders` in
+    the window: `usage sweep --project <orders>` records it in the team project, and `usage table
+    --project <orders>`, which reads `orders`' own ledger, first says where the records are. The
+    table of the team project counts the session and has no such line. Then, with a team map the
+    kit refuses, the table of `orders` says that its kit project could not be measured."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    space = layout(tmp_path / "team")
+    team, orders = (space / kit).resolve(), space / "orders"
+    _write(team / ".ai" / "usage" / ".gitignore", _SELF_IGNORING)
+    _stored(_store(home, orders), _S2, "2027-01-09")
+    swept, _ = _run(capsys, _sweep_argv(orders))
+    assert swept == 0
+    assert (_S2, UNATTRIBUTED, "sweep") in _rows_of(team)
+
+    code, table = _run(capsys, _table_argv(orders, *_SWEEP_TABLE))
+
+    assert code == 0
+    assert table[:2] == [
+        f"usage table: this folder's records are kept in its kit project, {label}, whose "
+        "ledger is not read here: run the table with --project on that folder",
+        "",
+    ], table
+    assert table[2].startswith("### "), table
+    assert str(tmp_path.resolve()) not in "\n".join(table)
+    _, of_team = _run(capsys, _table_argv(team, *_SWEEP_TABLE))
+    assert of_team[0] == table[2], of_team
+    assert [line for line in of_team if "kit project" in line] == []
+
+    refuse(team / ".ai" / "team-map.md", "end marker removed")
+    code, table = _run(capsys, _table_argv(orders, *_SWEEP_TABLE))
+
+    assert code == 0
+    assert table[:2] == [
+        "usage table: this folder's kit project could not be measured, so its records may be "
+        "in another folder's ledger",
+        "",
+    ], table
+    assert table[2].startswith("### "), table
 
 
 def test_two_folders_of_one_sweep_never_share_an_output_or_a_status(

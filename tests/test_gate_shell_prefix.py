@@ -50,6 +50,7 @@ from types import ModuleType, SimpleNamespace
 from typing import Any, cast
 
 import pytest
+from test_kit_project import team_layout
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _HOOK = _REPO_ROOT / "plugins" / "core" / "hooks" / "gate_shell_prefix.py"
@@ -3439,6 +3440,26 @@ def test_the_strict_text_lists_the_allowed_forms_for_the_tool_that_was_denied(
     assert "build-tool" not in powershell, (
         "a Bash form must not be offered to the PowerShell tool"
     )
+
+
+def test_a_form_of_the_team_projects_switch_file_is_spelled_from_the_team_project(
+    tmp_path: Path,
+) -> None:
+    """The switch file is the team project's and the session started in `orders`, a service it lists:
+    a form's folder is a folder of the project whose file names it. The denial spells the folder
+    that is there, `<team>/orders`, not one below the service, and the form with that folder is
+    allowed."""
+    team = team_layout(tmp_path)
+    _write_config(team, _form_file("orders"))
+    service = team / "orders"
+
+    out = _decide_in(service, "Bash", f"cd {service.as_posix()} && other-tool")
+    named = re.search(r"spelled orders or ([^)]+)\)", _reason(out))
+
+    assert _family(out) == "move"
+    assert named is not None and Path(named[1]) == service, _reason(out)
+    form = f"cd {Path(named[1]).as_posix()} && build-tool test"
+    assert _decide_in(service, "Bash", form) == ""
 
 
 def test_a_target_with_dotdot_never_matches_even_when_the_project_path_has_one(

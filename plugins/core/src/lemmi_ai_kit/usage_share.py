@@ -387,8 +387,12 @@ def remove_leftovers(
 
 
 def _label(folder: Path, project: Path) -> str:
-    """`folder` relative to `project`, POSIX style: `.`, `..`, `../specs`, `other-team`."""
-    return Path(os.path.relpath(folder, project)).as_posix()
+    """`folder` relative to `project`, POSIX style: `.`, `..`, `../specs`, `other-team`; its name
+    alone when no relative path leads there (another Windows drive)."""
+    try:
+        return Path(os.path.relpath(folder, project)).as_posix()
+    except ValueError:
+        return folder.name
 
 
 def _relabelled(found: TeamCandidates, folder: Path, project: Path) -> TeamCandidates:

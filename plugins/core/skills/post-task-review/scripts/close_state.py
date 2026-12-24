@@ -72,8 +72,9 @@ over it, so a staged change of an ignored path counts like any other uncommitted
 
 It is `no` too while a team usage file is uncommitted: a team's sharing run writes its records as a
 new file in the team repository, and a file left uncommitted never reaches the team. The script
-looks for a `.ai/team-usage/` folder in the repository root, in the root's parent folder and in each
-git repository directly inside either. Every file git's status lists there (untracked, changed,
+looks for a `.ai/team-usage/` folder in the repository root, in the root's parent folder, in each
+git repository directly inside either, and in the kit project of the working folder, where a linked
+worktree of a listed service shares from however far away it stands. Every file git's status lists there (untracked, changed,
 staged or deleted) counts, whatever the folder's sharing setting, in the reason "N uncommitted team
 usage file(s) in <folder>: <up to 3 paths>", with the folder relative to the root and the paths
 relative to its repository. Git failing there, or passing its 30-second limit, is the reason "team
@@ -120,8 +121,9 @@ as each service when `.` is given in a team project, is measured whole, so other
 too. Any other is only named, "N repository(ies) inside <folder> not measured: <paths>", because
 scratch and fixture repositories lie there: one further down, one inside a measured repository, one
 that a link stands for. The root's git still counts one it does not ignore as an untracked path. A
-note also counts the folders that cannot be listed, and says when the search stopped, after 20,000
-folders.
+note also counts the folders inside it that cannot be listed, and says when the search stopped, after
+20,000 folders. A task folder that cannot itself be listed is not measured, because git reads it as
+empty: exit 2, or with groups `no` with "<name>: could not measure: <why>".
 
 A pattern, or a path through a link, is not measured when it can reach another repository, because
 a pattern matched on disk misses a deleted file: the run is refused (exit 2), or with groups the
@@ -136,7 +138,8 @@ submodule's new commit that the root has not recorded, unless the submodule's fo
 
 EXIT CODES
     0  the line was printed
-    2  could not measure: not a git repository, no --paths, a task path that matches nothing, git
+    2  could not measure: not a git repository, no --paths, a task path that matches nothing or is a
+       folder that cannot be listed, a pattern or a link that can reach another repository, git
        missing, failing or slower than its limit (nothing is printed); in a team usage folder's
        repository, git failing or passing its limit is a reason on the line instead; with --repo
        groups, only git missing or groups given wrongly, and every repository's own failure is a
@@ -159,6 +162,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 FETCH_SECONDS = 30
+# Settings that point git at another repository. Every git here names its own folder, so none is
+# passed on: an exported GIT_DIR and GIT_WORK_TREE would answer for the repository they name.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 LEGACY = ".ai/learnings.md"
 STORE = ".ai/learnings"
 # Leave every lessons file out of a task path given as a folder, such as `.ai` or `.`. Only ever
@@ -230,7 +236,8 @@ def git(
 ) -> subprocess.CompletedProcess[str]:
     """Run git with prompts off, so a fetch that needs credentials fails instead of waiting.
     `ceiling`, a folder git must not look for a repository in, is added to any the caller set."""
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    env = {key: value for key, value in os.environ.items() if key not in PINNED}
+    env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     if ceiling is not None:
         held = os.environ.get("GIT_CEILING_DIRECTORIES")
         env["GIT_CEILING_DIRECTORIES"] = (
@@ -408,11 +415,13 @@ _KP_COLUMNS = (
 )
 _KP_NOT_OPENED = "it resolves outside the workspace or cannot be resolved; not opened"
 _KP_MAP_BYTES = 4 * 1024 * 1024  # workspace.MAP_BYTES
+_KP_POINTER = b"gitdir: "  # workspace.GIT_POINTER
+_KP_POINTER_BYTES = 64 * 1024  # workspace.GIT_POINTER_BYTES
 # The patterns of workspace.MARKER_RE and spec_tables' fence, delimiter-row and cell readers, kept
 # as text and compiled by `re`'s own cache, so no file gains a compiled pattern of its own.
 _KP_MARKER = r"\s*<!--\s*lemmi-ai-kit:(?P<edge>begin|end)\s+(?P<id>[A-Za-z0-9_-]+)(?:\s.*?)?-->\s*"
 _KP_FENCE = r"\s*(?P<run>`{3,}+(?!.*`)|~{3,})(?P<rest>.*)"
-_KP_DELIMITER = r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*"
+_KP_DELIMITER = r"\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?"
 _KP_PIPE = r"(?<!\\)\|"
 
 
@@ -427,7 +436,7 @@ def _kp_bytes(opened: str, limit: int | None) -> bytes | None:
     """The bytes of the file at `opened` when it is a regular file of at most `limit` bytes (any
     size with no limit), else None: opened without waiting and statted open, so a named pipe or
     a device never holds a hook, and read no further than one byte past `limit`
-    (workspace._regular_within). OSError when it cannot be opened or read."""
+    (workspace._bytes_within). OSError when it cannot be opened or read."""
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(opened, flags)
     try:
@@ -910,6 +919,28 @@ def _kp_listing(repository: str) -> str | None:
     return listing[0] if listing else None
 
 
+def _kp_main_worktree(top: str) -> str | None:
+    """The main folder of the repository that `top` is a linked worktree of, read from its `.git`
+    file and the `commondir` file that one leads to; None, never an error, for anything else
+    (workspace.main_worktree)."""
+    try:
+        named = _kp_bytes(os.path.join(top, ".git"), _KP_POINTER_BYTES)
+        if named is None or not named.startswith(_KP_POINTER):
+            return None
+        own = os.path.join(
+            top, os.fsdecode(named.removeprefix(_KP_POINTER).rstrip(b"\r\n"))
+        )
+        shared = _kp_bytes(os.path.join(own, "commondir"), _KP_POINTER_BYTES)
+        if shared is None:
+            return None
+        common = os.path.realpath(
+            os.path.join(own, os.fsdecode(shared.rstrip(b"\r\n")))
+        )
+    except (OSError, ValueError):  # ValueError: bytes that are no path
+        return None
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
 def _kp_find_project_root(chain: list[str]) -> str | None:
     """The nearest folder of `chain` holding `.ai/`, else `.git` (checks.find_project_root)."""
     for entry in (".ai", ".git"):
@@ -923,9 +954,10 @@ def kit_project(folder: str) -> str | None:
     """The folder whose `.ai/` the lessons and usage of a session at `folder` belong in, resolved,
     with `T` the git top, the nearest folder from `folder` up holding `.git`: (1) the nearest folder
     from `folder` up to `T` holding `.ai/`; (2) the tracked location of the one team map at `T`'s
-    parent that counts there and lists `T`'s folder name; (3) else the nearest folder from `folder`
-    up holding `.ai/`, else `.git`. None when no folder up holds either. Raises KitProjectUnknown
-    where the support CLI's could not measure."""
+    parent that counts there and lists `T`'s folder name, or, when none does and `T` is a linked
+    worktree whose main folder holds no `.ai/`, the same of its main folder; (3) else the nearest
+    folder from `folder` up holding `.ai/`, else `.git`. None when no folder up holds either. Raises
+    KitProjectUnknown where the support CLI's could not measure."""
     chain = [os.path.realpath(folder)]
     while os.path.dirname(chain[-1]) != chain[-1]:
         chain.append(os.path.dirname(chain[-1]))
@@ -937,7 +969,12 @@ def kit_project(folder: str) -> str | None:
     )
     if own is not None:
         return own
-    return _kp_listing(top) or _kp_find_project_root(chain)
+    found = _kp_listing(top)
+    if found is None:
+        main = _kp_main_worktree(top)
+        if main is not None and not _kp_marks(main, ".ai"):
+            found = _kp_listing(main)
+    return found or _kp_find_project_root(chain)
 
 
 def kit_folder(folder: str, launched: str | None) -> str:
@@ -1020,7 +1057,7 @@ def push_note(root: Path, fetch: bool) -> str:
     return note if fetch else f"{note} (cached, not fetched)"
 
 
-def team_folders(root: Path) -> list[tuple[str, Path]]:
+def team_folders(root: Path, kit: Path | None = None) -> list[tuple[str, Path]]:
     """Each folder near the repository that holds a `.ai/team-usage/`, as (label, folder).
 
     A team's sharing run writes into the team repository's `.ai/team-usage/`, which for a session
@@ -1031,7 +1068,9 @@ def team_folders(root: Path) -> list[tuple[str, Path]]:
     `Path.exists()` raises PermissionError on Python 3.11 to 3.13; listing a folder the user may
     enter but not list raises it too, and that folder's entries are skipped. Both are skipped
     silently, as the share skips them: no team folder was found there. The root, which its parent
-    lists again, is looked at once."""
+    lists again, is looked at once. `kit`, the kit project when it is another folder than the
+    root, is looked at too, named by its path from the root: a linked worktree of a listed service
+    shares from there, and it may stand near none of these."""
     parent = root.parent
     places = [(".", root), ("..", parent)]
     for prefix, folder in (("", root), ("../", parent)):
@@ -1044,6 +1083,8 @@ def team_folders(root: Path) -> list[tuple[str, Path]]:
             for name in names
             if os.path.lexists(os.path.join(folder, name, ".git"))
         ]
+    if kit is not None:
+        places.append((Path(shown_path(str(kit), str(root))).as_posix(), kit))
     found: list[tuple[str, Path]] = []
     seen: set[str] = set()
     for label, place in places:
@@ -1086,14 +1127,15 @@ def uncommitted_team_files(root: Path, place: Path) -> list[str] | None:
     return [line[3:] for line in status.stdout.splitlines() if line.strip()]
 
 
-def team_reasons(root: Path) -> list[str]:
-    """A reason for each team folder near the repository with a file git has not committed.
+def team_reasons(root: Path, kit: Path | None = None) -> list[str]:
+    """A reason for each team folder near the repository, or in the kit project `kit`, with a file
+    git has not committed.
 
     Every such file counts, a share's leftover temporary file included, whichever run wrote it and
     whatever the folder's sharing setting: each belongs in the team repository. With no team folder
     found there is no reason, so the line is what it was before this check."""
     reasons: list[str] = []
-    for label, place in team_folders(root):
+    for label, place in team_folders(root, kit):
         files = uncommitted_team_files(root, place)
         if files is None:
             reasons.append(f"team usage files could not be checked in {label}")
@@ -1289,7 +1331,9 @@ def from_root(root: Path, path: str) -> Path | None:
     through a link or in another letter case, so the file system compares the folders above it."""
     full = Path(os.path.normpath(root / path))
     for folder in (*reversed(full.parents), full):
-        if os.path.exists(folder) and os.path.samefile(folder, root):
+        # `samefile` raises for a folder that is gone, and a group may name one: git then says so.
+        both = os.path.exists(folder) and os.path.exists(root)
+        if both and os.path.samefile(folder, root):
             return full.relative_to(folder)
     return None
 
@@ -1364,7 +1408,7 @@ def nested_groups(
     """The task paths of each repository below `root`, relative to it, and the notes on what was not
     measured. With `measure` off, for a root that is itself below another, the repositories inside
     a given folder are only named. Raises `Unmeasured` for a path that is no plain one and can
-    reach another repository."""
+    reach another repository, and for a folder that cannot be listed."""
     nested: dict[Path, list[str]] = {}
     notes: list[str] = []
     refused: list[str] = []
@@ -1387,6 +1431,9 @@ def nested_groups(
             continue
         folder = root / inside
         if not os.path.isdir(folder):
+            continue
+        if not os.access(folder, os.R_OK | os.X_OK):  # git lists nothing in it and exits 0
+            refused.append(f"{path} is a folder that cannot be listed")
             continue
         found, unseen = repositories_inside(folder)
         named: list[str] = []
@@ -1639,8 +1686,8 @@ def report(args: argparse.Namespace) -> int:
     nested_reasons, nested_notes = nested_states(root, nested)
     reasons += nested_reasons
     reasons += [f"still running: {what}" for what in args.running]
-    reasons += team_reasons(root)
     kit, unknown = kit_store(root)
+    reasons += team_reasons(root, kit)
     if unknown is not None:
         reasons.append(f"kit project unknown: {unknown}")
     pushed = push_note(root, fetch=not args.no_fetch)
