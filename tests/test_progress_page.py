@@ -2311,9 +2311,15 @@ def test_a_state_for_an_address_that_no_task_names_is_said(
 ) -> None:
     """After a repository is renamed the host answers with its new address, and the old one, which
     the task has, would be asked for again at every run. The address is shown as the file has it."""
-    project = shared(root, {LIMITS: with_pulls("in-progress", f"{PULL}1", ELSEWHERE)})
+    other = f"{PULL.replace('api', 'Web')}2"
+    pulls = with_pulls("in-progress", f"{PULL}1", ELSEWHERE, other)
+    project = shared(root, {LIMITS: pulls})
     renamed = [PULL.replace("api", name) + "1" for name in ("New-Api", "new-web")]
-    named = (f"{PULL.replace('example', 'EXAMPLE')}1", "MERGED"), (ELSEWHERE, "OPEN")
+    named = [
+        (f"{PULL.replace('example', 'EXAMPLE')}1", "MERGED"),
+        (ELSEWHERE, "OPEN"),
+        (other.lower(), "OPEN"),
+    ]
 
     def notes(*entries: tuple[str, str]) -> list[str]:
         run = compare(capsys, project, states(root, *entries))
