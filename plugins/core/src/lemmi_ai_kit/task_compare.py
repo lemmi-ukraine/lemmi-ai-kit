@@ -8,7 +8,8 @@ hold:
 1. **What is not known is no verdict.** A task is compared when each of its pull requests has one
    state, `OPEN`, `MERGED` or `CLOSED`. Every other task that names one is not checked: it is named,
    and it is in neither figure. So is a task with an address that may not go to `gh`, also when the
-   file holds a state for it, and one for whose address the file holds two states.
+   file holds a state for it, and one for whose address the file holds two states. A state for an
+   address that no task names is said, since a renamed repository answers with a new address.
 2. **The states file reads whole or not at all.** One entry of another form and nothing is compared:
    exit 2. What an agent meant with it would be a guess.
 3. **The comparison is text for a pull request.** The name of a file, a status, an address and a state
@@ -19,7 +20,7 @@ hold:
 from __future__ import annotations
 
 import json
-from collections.abc import Collection, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -27,8 +28,9 @@ from lemmi_ai_kit.spec_tables import BYTE_ORDER_MARK, CouldNotMeasure
 from lemmi_ai_kit.task_files import TASKS, Files, code
 from lemmi_ai_kit.task_header import PullRequest, Status, TeamTask
 
-# For each address, as `_key` spells it, every state that the states file gives it.
-States = Mapping[str, Collection[str]]
+# For each address, as `_key` spells it, every state that the states file gives it, each with the
+# address as the file has it.
+States = Mapping[str, Mapping[str, str]]
 
 _OPEN = "OPEN"
 _MERGED = "MERGED"
@@ -90,13 +92,13 @@ def read_states(path: Path, project: Path) -> States:
         raise refused(f"holds no JSON that can be read ({error})") from None
     if not isinstance(held, list):
         raise refused("holds no list")
-    states: dict[str, set[str]] = {}
+    states: dict[str, dict[str, str]] = {}
     for number, each in enumerate(cast("list[object]", held), start=1):
         entry = _entry(each)
         if isinstance(entry, str):
             raise refused(f"does not read: entry {number} {entry}")
         address, state = entry
-        states.setdefault(_key(address), set()).add(state)
+        states.setdefault(_key(address), {}).setdefault(state, address)
     return states
 
 
@@ -107,12 +109,31 @@ def _state(pull_request: PullRequest, states: States) -> str | None:
     """The state of a pull request; None when it is not known."""
     if not pull_request.for_gh:
         return None
-    given = states.get(_key(pull_request.address), ())
+    given = states.get(_key(pull_request.address), {})
     return next(iter(given)) if len(given) == 1 and _KNOWN.issuperset(given) else None
 
 
 def _codes(texts: Iterable[str]) -> str:
     return ", ".join(code(text) for text in texts)
+
+
+def not_used(files: Files, states: States) -> list[str]:
+    """What to say of the addresses in `states` that no task of `files` names, when there are any."""
+    named = {
+        _key(each.address)
+        for task in files.tasks.values()
+        for each in task.pull_requests
+    }
+    others = [
+        next(iter(each.values())) for key, each in states.items() if key not in named
+    ]
+    if not others:
+        return []
+    return [
+        f"no task that could be read names {_codes(others)}, for which the states file holds a state. "
+        "A host answers with the new address of a repository that was renamed: to fix, write that "
+        "address in the task, in place of the old one"
+    ]
 
 
 def _not_known(unknown: Iterable[PullRequest], states: States) -> list[str]:
@@ -178,6 +199,7 @@ def render(files: Files, commit: str, states: States) -> str:
             differs.append(f"- {code(name)} is {code(task.status)}, but {why}")
         else:
             agrees.append(name)
+    tasks, are = ("1 task", "is") if merged == 1 else (f"{merged} tasks", "are")
     agreeing = f" ({_codes(agrees)})" if agrees else ""
     lines = [
         "## Tasks and their pull requests",
@@ -187,7 +209,8 @@ def render(files: Files, commit: str, states: States) -> str:
         "",
     ]
     if bad := len(files.unreadable):
-        what = f"files in `{TASKS}/` that are not readable, so not compared: {bad}."
+        what = f"files in `{TASKS}/` that are not readable, so not compared: {bad} "
+        what += f"({_codes(files.unreadable)})."
         lines += [f"**This comparison is incomplete**: {what}", ""]
     lines += [f"### Differs: {len(differs)}", "", *differs, *([""] if differs else [])]
     lines += [f"### Not checked: {len(not_checked)}", ""]
@@ -201,7 +224,7 @@ def render(files: Files, commit: str, states: States) -> str:
     lines += [
         "### In numbers",
         "",
-        f"- {not_done} of {merged} tasks whose pull requests are all merged are not marked done",
+        f"- {not_done} of {tasks} whose pull requests are all merged {are} not marked done",
         "- tasks in progress, blocked or done without a linked pull request, which the first number "
         f"cannot see: {without}",
         f"- tasks that agree with their pull requests: {len(agrees)}{agreeing}",

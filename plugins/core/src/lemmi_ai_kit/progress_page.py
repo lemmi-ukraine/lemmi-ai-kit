@@ -250,9 +250,10 @@ def _render(files: Files, commit: str, day: date, uncommitted: bool) -> str:
 # --- the command ----------------------------------------------------------------------------
 
 
-def _said(files: Files, day: date) -> list[str]:
-    """The problems, the notes and the counts of a run. A closing day to come is a slip, but not when
-    it is the next day: it may be that day already where another member lives."""
+def _said(files: Files, day: date, notes: Iterable[str] = ()) -> list[str]:
+    """The problems, the notes with `notes` after them, and the counts of a run. A closing day to come
+    is a slip, but not when it is the next day: it may be that day already where another member
+    lives."""
     in_specs = [line for spec in files.specs.values() for line in spec.problems]
     to_come = [
         placed(
@@ -266,7 +267,7 @@ def _said(files: Files, day: date) -> list[str]:
     ]
     return [
         *(f"problem: {line}" for line in [*_lines(_problems(files)), *in_specs]),
-        *(f"note: {line}" for line in [*_lines(files.notes), *to_come]),
+        *(f"note: {line}" for line in [*_lines(files.notes), *to_come, *notes]),
         f"tasks read: {len(files.tasks)}, without a header: {files.without_header}, "
         f"not readable: {len(files.unreadable)}",
     ]
@@ -378,5 +379,5 @@ def compare(folder: Path, states: Path) -> Outcome:
         return _not_built(problem, folder, ())
     text = task_compare.render(files, commit, given)
     # The day decides no verdict. It is today's for one note, on a closing day that is still to come.
-    said = _said(files, date.today())
+    said = _said(files, date.today(), task_compare.not_used(files, given))
     return Outcome(text, tuple(said), 1 if files.unreadable else 0)

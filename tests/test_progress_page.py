@@ -1786,18 +1786,21 @@ def verdicts(run: Run) -> Verdicts:
     if not addresses:
         first, _, others = unknown.partition("Not compared")
     (agree,) = (line for line in listed(numbers) if "that agree" in line)
+    (all_merged,) = (line for line in listed(numbers) if "are all merged" in line)
+    of = re.fullmatch(
+        r"- (\d+) of (\d+) (tasks? whose pull requests are all merged (?:is|are) not marked done)",
+        all_merged,
+    )
+    assert of is not None, all_merged
+    one = "task whose pull requests are all merged is not marked done"
+    assert (of[2] == "1") == (of[3] == one), all_merged
     found = Verdicts(
         differs={line.split("`")[1]: line for line in listed(differs)},
         not_checked=re.findall("`([^`]+)`", first),
         to_read=[line.removeprefix("- `").removesuffix("`") for line in listed(read)],
         not_compared={line.split("`")[1]: line for line in listed(others)},
-        not_done=number(
-            numbers, r"(\d+) of \d+ tasks whose pull requests are all merged"
-        ),
-        merged=number(
-            numbers,
-            r"\d+ of (\d+) tasks whose pull requests are all merged are not marked done",
-        ),
+        not_done=int(of[1]),
+        merged=int(of[2]),
         without=number(numbers, r"without a linked pull request, .*: (\d+)"),
         agrees=re.findall("`([^`]+)`", agree),
     )
@@ -2269,6 +2272,7 @@ def test_a_task_file_that_does_not_read_makes_the_comparison_incomplete(
     files = {
         file("online-payment"): with_pulls("in-progress", f"{PULL}1"),
         LIMITS: with_pulls("doing", f"{PULL}2"),
+        file("gift-cards"): with_pulls("going", f"{PULL}2"),
         "tasks/notes.md": "# Notes\n",
         ".specs/online-payment/tasks.md": "# Tasks\n\nno list\n",
     }
@@ -2278,14 +2282,37 @@ def test_a_task_file_that_does_not_read_makes_the_comparison_incomplete(
     found = verdicts(run)
     assert (run.code, list(found.differs)) == (1, names("online-payment"))
     assert (found.not_checked, found.to_read, found.agrees) == ([], [], [])
-    assert "incomplete" in run.out and counts(run) == (1, 1, 1)
-    (line,) = problems(run)
-    assert f"`{LIMITS}`, line 2" in line and "`status` is `doing`" in line
-    write_text(project / LIMITS, task())  # the control
+    (said,) = (line for line in run.out.splitlines() if "incomplete" in line)
+    assert said.endswith(": 2 (`FEATURE-card-limits.md`, `FEATURE-gift-cards.md`).")
+    assert counts(run) == (1, 1, 2) and "doing" not in run.out
+    first, second = problems(run)
+    assert f"`{LIMITS}`, line 2" in first and "`status` is `doing`" in first
+    assert "`tasks/FEATURE-gift-cards.md`, line 2" in second
+    for path in (LIMITS, file("gift-cards")):
+        write_text(project / path, task())  # the control
     commit(project)
     git(project, "push", "-q", "origin", "HEAD:main")
     run = compare(capsys, project, given)
     assert (run.code, problems(run)) == (0, []) and "incomplete" not in run.out
+
+
+def test_a_state_for_an_address_that_no_task_names_is_said(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """After a repository is renamed the host answers with its new address, and the old one, which
+    the task has, would be asked for again at every run. The address is shown as the file has it."""
+    project = shared(root, {LIMITS: with_pulls("in-progress", f"{PULL}1", ELSEWHERE)})
+    renamed = [PULL.replace("api", name) + "1" for name in ("New-Api", "new-web")]
+    named = (f"{PULL.replace('example', 'EXAMPLE')}1", "MERGED"), (ELSEWHERE, "OPEN")
+
+    def notes(*entries: tuple[str, str]) -> list[str]:
+        run = compare(capsys, project, states(root, *entries))
+        assert (run.code, verdicts(run).not_checked) == (0, names("card-limits"))
+        return [line for line in run.err.splitlines() if line.startswith("note: ")]
+
+    (note,) = notes(*named, *((address, "MERGED") for address in renamed))
+    assert re.findall("`([^`]+)`", note) == renamed
+    assert notes(*named) == []  # the control
 
 
 def test_nothing_in_the_comparison_becomes_a_link_a_mention_or_html(
@@ -2303,9 +2330,13 @@ def test_nothing_in_the_comparison_becomes_a_link_a_mention_or_html(
         file("odd-state"): with_pulls("ready", f"{PULL}3"),
         LIMITS: with_pulls("doing", f"{PULL}4"),
     }
-    given = states(root, (f"{PULL}1", "OPEN"), (f"{PULL}3", hostile))
+    given = states(
+        root, (f"{PULL}1", "OPEN"), (f"{PULL}3", hostile), (hostile, "MERGED")
+    )
     run = compare(capsys, shared(root, files), given)
     assert run.code == 1, run.err
+    kinds = [line.partition(": ")[0] for line in run.err.splitlines()]
+    assert kinds == ["problem", "note", "tasks read"] and "\u202e" not in run.err
     plain = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", run.out)
     assert re.search(r"[<>@\[\]`]|#\d|https?:|www\.", plain) is None, plain
     assert (
