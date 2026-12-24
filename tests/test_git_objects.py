@@ -10,6 +10,7 @@ between two readings of a repository.
 
 from __future__ import annotations
 
+import re
 import shlex
 import subprocess
 from collections.abc import Callable
@@ -22,7 +23,6 @@ from lemmi_ai_kit import git_objects
 from lemmi_ai_kit.git_objects import BranchState, DefaultBranch, default_branch
 
 NO_MAINTENANCE = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
-SET_HEAD = "git remote set-head origin --auto"
 
 
 @pytest.fixture(autouse=True)
@@ -53,6 +53,14 @@ def cloned(root: Path, branch: str = "main") -> Path:
 
 def in_a_folder_of_the_host(root: Path) -> Path:
     return cloned(root, "release/next")
+
+
+def in_a_partial_clone(root: Path) -> Path:
+    source = host(root)
+    git(source, "config", "uploadpack.allowFilter", "true")
+    git(root, "clone", "-q", "--no-local", "--filter=blob:none", str(source), "clone")
+    assert git(root / "clone", "config", "remote.origin.promisor") == "true\n"
+    return root / "clone"
 
 
 def in_a_worktree(root: Path) -> Path:
@@ -101,12 +109,78 @@ def never_published(root: Path) -> Path:
     return repository(root / "work", commit=True)
 
 
+def never_published_with_settings_of_its_own(root: Path) -> Path:
+    work = never_published(root)
+    git(work, "config", "remote.origin.prune", "true")
+    git(work, "config", "remote.origin.pushurl", str(root / "host.git"))
+    assert git(work, "remote") == "origin\n"  # git names a remote that has no address
+    return work
+
+
+def never_published_with_a_setting_for_every_repository(root: Path) -> Path:
+    git(root, "config", "--global", "remote.origin.prune", "true")
+    work = never_published(root)
+    assert git(work, "remote") == "origin\n"
+    return work
+
+
 def cloned_under_another_remote_name(root: Path) -> Path:
-    git(root, "clone", "-q", "--no-local", "-o", "host", str(host(root)), "clone")
+    source = str(host(root))
+    git(root, "clone", "-q", "--no-local", "-o", "origin-old", source, "clone")
+    git(root / "clone", "remote", "add", "old-origin", source)
+    return root / "clone"
+
+
+# Two states in which `git fetch` and `git remote set-head origin --auto` are not enough.
+
+
+def on_a_branch_of_another_remote(root: Path) -> Path:
+    """The host renamed its default branch once more after the last fetch, and a plain `git fetch`
+    asks the other remote."""
+    clone = renamed_and_the_old_copy_pruned(root)
+    git(root, "clone", "-q", "--bare", "--no-local", str(root / "seed"), "other.git")
+    git(clone, "remote", "add", "other", str(root / "other.git"))
+    git(clone, "fetch", "-q", "other")
+    git(clone, "switch", "-q", "-c", "change", "--track", "other/main")
+    git(root / "host.git", "branch", "-m", "trunk", "next")
+    return clone
+
+
+def following_one_other_branch(root: Path) -> Path:
+    source = host(root)
+    git(source, "branch", "change")
+    one = ("--single-branch", "--branch", "change")
+    git(root, "clone", "-q", "--no-local", *one, str(source), "clone")
     return root / "clone"
 
 
 # --- the answers ----------------------------------------------------------------------------
+
+
+def way_out(folder: Path) -> list[str]:
+    """The commands the text for `folder` names, in its order: the fetch, the one that sets the
+    branch, and the one a clone of one branch needs before them."""
+    text = git_objects.branch_not_known(folder)
+    assert str(folder) in text and "\n" not in text, text
+    commands = re.findall(r"\bgit [^,;]+", text)
+    assert len(commands) == 3, text
+    return commands
+
+
+def run(folder: Path, *commands: str) -> int:
+    """Run `commands` in `folder` until one fails; the exit code of the last one that ran."""
+    for command in commands:
+        done = subprocess.run(
+            shlex.split(command), cwd=folder, capture_output=True, check=False
+        )
+        if done.returncode:
+            return done.returncode
+    return 0
+
+
+def on_the_host(root: Path) -> DefaultBranch:
+    name = git(root / "host.git", "symbolic-ref", "--short", "HEAD").strip()
+    return DefaultBranch(BranchState.KNOWN, name)
 
 
 @pytest.mark.parametrize(
@@ -114,6 +188,7 @@ def cloned_under_another_remote_name(root: Path) -> Path:
     [
         (cloned, "main"),
         (in_a_folder_of_the_host, "release/next"),
+        (in_a_partial_clone, "main"),
         (in_a_worktree, "main"),
         # Nothing in the clone shows the rename, so the old name is the right answer here.
         (renamed_and_the_old_copy_kept, "main"),
@@ -122,9 +197,11 @@ def cloned_under_another_remote_name(root: Path) -> Path:
 def test_a_default_branch_the_clone_holds_is_known_by_its_name_on_the_host(
     tmp_path: Path, state: Callable[[Path], Path], name: str
 ) -> None:
-    """team-progress-and-docs, design 1"""
+    """team-progress-and-docs, design 1. Asking writes nothing."""
     folder = state(tmp_path)
+    before = snapshot(tmp_path)
     assert default_branch(folder) == DefaultBranch(BranchState.KNOWN, name)
+    assert snapshot(tmp_path) == before
 
 
 @pytest.mark.parametrize(
@@ -140,48 +217,113 @@ def test_a_default_branch_that_is_not_known_is_not_guessed_and_its_text_names_th
     tmp_path: Path, state: Callable[[Path], Path]
 ) -> None:
     """team-progress-and-docs, design 1: absent, and naming a branch that is gone, are one answer.
-    Asking writes nothing, and the command the text names corrects each state."""
+    Asking writes nothing, and the commands the text names correct each state."""
     folder = state(tmp_path)
-    before = snapshot(folder)
+    before = snapshot(tmp_path)
     assert default_branch(folder) == DefaultBranch(BranchState.NOT_KNOWN)
-    assert snapshot(folder) == before
+    assert snapshot(tmp_path) == before
 
-    text = git_objects.branch_not_known(folder)
-    assert SET_HEAD in text and str(folder) in text, text
-    git(folder, *shlex.split(SET_HEAD)[1:])
-    assert snapshot(folder) != before  # the comparison above can fail
-    held = git(tmp_path / "host.git", "symbolic-ref", "--short", "HEAD").strip()
-    assert default_branch(folder) == DefaultBranch(BranchState.KNOWN, held)
+    fetch, set_head, _ = way_out(folder)
+    assert run(folder, fetch, set_head) == 0
+    assert snapshot(tmp_path) != before  # the comparison above can fail
+    assert default_branch(folder) == on_the_host(tmp_path)
 
 
-def test_the_way_out_fetches_first_because_a_branch_not_fetched_yet_cannot_be_set(
+def test_the_way_out_asks_origin_on_a_branch_that_follows_another_remote(
     tmp_path: Path,
 ) -> None:
-    """The host renamed its default branch once more after the clone's last fetch."""
-    clone = renamed_and_the_old_copy_pruned(tmp_path)
-    git(tmp_path / "host.git", "branch", "-m", "trunk", "next")
-    alone = subprocess.run(
-        shlex.split(SET_HEAD), cwd=clone, capture_output=True, check=False
-    )
-    assert alone.returncode != 0
-    text = git_objects.branch_not_known(clone)
-    assert 0 <= text.find("git fetch") < text.find(SET_HEAD), text
-    git(clone, "fetch", "-q")
-    git(clone, *shlex.split(SET_HEAD)[1:])
-    assert default_branch(clone) == DefaultBranch(BranchState.KNOWN, "next")
+    clone = on_a_branch_of_another_remote(tmp_path)
+    assert default_branch(clone) == DefaultBranch(BranchState.NOT_KNOWN)
+    fetch, set_head, _ = way_out(clone)
+    assert run(clone, "git fetch", set_head) != 0
+    assert run(clone, fetch, set_head) == 0
+    assert default_branch(clone) == on_the_host(tmp_path)
 
 
-@pytest.mark.parametrize("state", [never_published, cloned_under_another_remote_name])
+def test_the_way_out_of_a_clone_that_follows_one_branch_begins_with_every_branch(
+    tmp_path: Path,
+) -> None:
+    clone = following_one_other_branch(tmp_path)
+    assert default_branch(clone) == DefaultBranch(BranchState.NOT_KNOWN)
+    fetch, set_head, every_branch = way_out(clone)
+    assert run(clone, fetch, set_head) != 0
+    assert run(clone, every_branch, fetch, set_head) == 0
+    assert default_branch(clone) == on_the_host(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        never_published,
+        never_published_with_settings_of_its_own,
+        never_published_with_a_setting_for_every_repository,
+        cloned_under_another_remote_name,
+    ],
+)
 def test_a_repository_without_the_remote_origin_is_an_answer_of_its_own(
     tmp_path: Path, state: Callable[[Path], Path]
 ) -> None:
-    """team-progress-and-docs, design 1: no command run there would make the branch known."""
+    """team-progress-and-docs, design 1: no command run there would make the branch known. A
+    setting for `origin` without an address is no remote."""
     assert default_branch(state(tmp_path)) == DefaultBranch(BranchState.NO_ORIGIN)
 
 
-def test_a_folder_git_cannot_read_is_an_error_and_never_a_state(tmp_path: Path) -> None:
-    folder = tmp_path / "plain"
-    folder.mkdir()
+# How a caller may name a folder: the test's own folder, the folder to name, the test's monkeypatch.
+Naming = Callable[[Path, Path, pytest.MonkeyPatch], Path]
+
+
+def by_its_absolute_path(
+    _root: Path, folder: Path, _monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    return folder
+
+
+def as_the_current_folder(
+    _root: Path, folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    monkeypatch.chdir(folder)  # process state: the folder `.` names
+    return Path(".")
+
+
+def through_a_link(root: Path, folder: Path, _monkeypatch: pytest.MonkeyPatch) -> Path:
+    link = root / "link"
+    try:
+        link.symlink_to(folder, target_is_directory=True)
+    except OSError as error:
+        pytest.skip(f"no link can be made here ({type(error).__name__})")
+    return link
+
+
+@pytest.mark.parametrize(
+    "named", [by_its_absolute_path, as_the_current_folder, through_a_link]
+)
+def test_a_plain_folder_inside_a_repository_never_gets_that_repositorys_branch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: Naming
+) -> None:
+    """The answer is for the folder that was given: git cannot read it, which is an error and
+    never a state."""
+    clone = cloned(tmp_path)
+    plain = clone / "plain"
+    plain.mkdir()
     with pytest.raises(git_objects._GitFailed) as raised:  # pyright: ignore[reportPrivateUsage]
-        default_branch(folder)
+        default_branch(named(tmp_path, plain, monkeypatch))
     assert raised.value.line.startswith("git remote: ")
+
+
+@pytest.mark.parametrize("named", [as_the_current_folder, through_a_link])
+def test_a_repository_named_by_a_dot_or_a_link_has_its_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: Naming
+) -> None:
+    folder = named(tmp_path, cloned(tmp_path), monkeypatch)
+    assert default_branch(folder) == DefaultBranch(BranchState.KNOWN, "main")
+
+
+def test_a_git_folder_in_the_environment_does_not_answer_for_another_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clone = cloned(tmp_path)
+    other = never_published(tmp_path)
+    # Process state: git reads this variable before it looks at the folder it runs in.
+    monkeypatch.setenv("GIT_DIR", str(clone / ".git"))
+    assert git(other, "remote") == "origin\n"
+    assert default_branch(other) == DefaultBranch(BranchState.NO_ORIGIN)

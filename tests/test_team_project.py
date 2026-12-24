@@ -1636,11 +1636,22 @@ def test_the_local_only_folders_are_the_ones_the_scaffold_seeds() -> None:
 
 # `git remote set-head origin --auto` asks the host; the kit prints it and never runs it.
 NETWORK_GIT = frozenset({"fetch", "push", "pull", "clone", "ls-remote", "set-head"})
+# Words that ask the host only behind `git remote`: `git show` reads what is here.
+NETWORK_REMOTE = frozenset({"show", "update", "prune"})
 # The calls that start a program, and the module's own git runner.
 RUNNERS = frozenset({"run", "Popen", "call", "check_call", "check_output", "_git"})
 # Each module the scan reads, with the fewest program starts and git calls it must see there: as
 # many as the module held when its number was written, so a scan that goes blind turns red.
-SCANNED = {"team_project.py": 8, "git_objects.py": 5}
+SCANNED = {"team_project.py": 8, "git_objects.py": 5, "whole_file.py": 0}
+# The arguments of each call planted in a copy of a module, with the word the scan must find.
+PLANTED = (
+    ('"fetch", "origin"', "fetch"),
+    ('"remote", "set-head", "origin", "--auto"', "set-head"),
+    ('"remote", "show", "origin"', "show"),
+    ('"remote", "update"', "update"),
+    ('"remote", "prune", "origin"', "prune"),
+    ('"show", "HEAD"', None),
+)
 
 
 def _callee(call: ast.Call) -> str:
@@ -1654,7 +1665,8 @@ def _callee(call: ast.Call) -> str:
 def network_git_words(source: str) -> tuple[list[tuple[int, str]], int]:
     """Every network git command word in `source` that git could be given, and how many program
     starts were read: a string constant that is one such word, or such a word inside a string
-    constant among the arguments of a call that starts a program or of `_git`. A printed command
+    constant among the arguments of a call that starts a program or of `_git`, where the words of
+    `NETWORK_REMOTE` count too when `remote` is among them. A printed command
     line, the clone plan's `git clone -- <url> <folder>`, is text in an f-string outside any
     such call, and is not read."""
     found: set[tuple[int, str]] = set()
@@ -1664,13 +1676,15 @@ def network_git_words(source: str) -> tuple[list[tuple[int, str]], int]:
             found.add((node.lineno, str(node.value)))
         if isinstance(node, ast.Call) and _callee(node) in RUNNERS:
             starts += 1
-            for inner in ast.walk(node):
-                if isinstance(inner, ast.Constant) and isinstance(inner.value, str):
-                    found.update(
-                        (inner.lineno, word)
-                        for word in inner.value.split()
-                        if word in NETWORK_GIT
-                    )
+            words = [
+                (inner.lineno, word)
+                for inner in ast.walk(node)
+                if isinstance(inner, ast.Constant) and isinstance(inner.value, str)
+                for word in inner.value.split()
+            ]
+            behind_remote = any(word == "remote" for _, word in words)
+            refused = NETWORK_GIT | NETWORK_REMOTE if behind_remote else NETWORK_GIT
+            found.update((line, word) for line, word in words if word in refused)
     return sorted(found), starts
 
 
@@ -1688,17 +1702,14 @@ def test_the_module_runs_no_network_git_command_and_the_scan_catches_a_planted_f
         print(f"{name}: {starts} program starts and git calls read")
         assert starts >= SCANNED[name], f"the scan read too few calls in {name}"
         assert found == [], name
-        planted = source + (
-            "\n\ndef _planted(project: Path) -> bytes:\n"
-            '    _git(project, "remote", "set-head", "origin", "--auto")\n'
-            '    return _git(project, "fetch", "origin")\n'
-        )
+        above = source + "\n\ndef _planted(project: Path) -> None:\n"
+        calls = "".join(f"    _git(project, {words})\n" for words, _ in PLANTED)
         copy = tmp_path / name
-        copy.write_text(planted, encoding="utf-8")
-        line = len(planted.splitlines())
+        copy.write_text(above + calls, encoding="utf-8")
+        first = len(above.splitlines()) + 1
         assert network_git_words(copy.read_text(encoding="utf-8")) == (
-            [(line - 1, "set-head"), (line, "fetch")],
-            starts + 2,
+            [(first + at, word) for at, (_, word) in enumerate(PLANTED) if word],
+            starts + len(PLANTED),
         )
 
 

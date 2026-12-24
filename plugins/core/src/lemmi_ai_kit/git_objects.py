@@ -173,17 +173,25 @@ class DefaultBranch:
 
 def default_branch(repository: Path) -> DefaultBranch:
     """The default branch of `origin` as `refs/remotes/origin/HEAD` names it in the repository whose
-    top folder is `repository`; it is never guessed.
+    top folder is `repository`; it is never guessed, nor read from a repository above that folder.
 
     Not known when that ref is absent, as after a first push, and when it names a branch the
     repository has no copy of, as after the host renamed it: `branch_not_known` words both. A
-    repository without the remote `origin` is an answer of its own, because no command run there
-    corrects it. While the copy of a renamed branch is still here, nothing shows the rename, so a
-    caller prints the name it used. Raises `_GitFailed` when git cannot read the repository."""
-    if b"origin" not in _git(repository, "remote").splitlines():
+    repository without the remote `origin`, or with settings for it and no address, is an answer of
+    its own, because no command run there corrects it. While the copy of a renamed branch is still
+    here, nothing shows the rename, so a caller prints the name it used. Raises `_GitFailed` when git
+    cannot read the repository."""
+    # `_git` stops the search at the parent of the path it gets, which `.` and a link do not name.
+    folder = Path(os.path.realpath(repository))
+    # `git remote` alone also names a remote that has a setting, such as `prune`, and no address. In
+    # a partial clone more words follow `(fetch)`.
+    remotes = _git(folder, "remote", "-v").splitlines()
+    if not any(
+        line.startswith(b"origin\t") and b" (fetch)" in line for line in remotes
+    ):
         return DefaultBranch(BranchState.NO_ORIGIN)
     # For a ref that is absent, or that names a branch which is gone, git lists nothing.
-    listed = _git(repository, "for-each-ref", "--format=%(symref)", _ORIGIN_HEAD)
+    listed = _git(folder, "for-each-ref", "--format=%(symref)", _ORIGIN_HEAD)
     named = os.fsdecode(listed.strip(b"\n"))
     if not named.startswith(_ORIGIN_BRANCHES):
         return DefaultBranch(BranchState.NOT_KNOWN)
@@ -191,10 +199,12 @@ def default_branch(repository: Path) -> DefaultBranch:
 
 
 def branch_not_known(repository: Path) -> str:
-    """What to print for `BranchState.NOT_KNOWN`, with the way out. It names the folder, so that
-    nobody runs the commands in another repository, and it fetches first, because git sets only a
-    branch that was fetched."""
+    """What to print for `BranchState.NOT_KNOWN`, with the way out, on one line. It names the folder,
+    so that nobody runs the commands in another repository. It fetches first, because git sets only a
+    branch that was fetched, and it names the remote, because a plain `git fetch` asks the one the
+    current branch follows. A clone of one branch fetches no other until it is told to."""
     return (
         f"the default branch of origin is not known; in the folder {repository} run "
-        "git fetch, then git remote set-head origin --auto"
+        "git fetch origin, then git remote set-head origin --auto; "
+        "a clone of one branch first needs git remote set-branches origin '*'"
     )
