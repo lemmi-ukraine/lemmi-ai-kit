@@ -842,7 +842,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "docs home inside it and the folder of its services. When only the default branch is "
             "not known, that line says how to correct it and the exit code is 2. A repository "
             "inside a service, a service folder that is a link and, while the team map is kept in "
-            "AGENTS.md, every service are not found. "
+            "AGENTS.md, every service that is a repository of its own are not found. "
             "Nothing else writes, nothing contacts a remote, and git runs only in the team "
             "project, and for where in a service whose .git is a file (a worktree, a submodule) "
             "to find its main checkout. Exit 0 ready, 1 something left or refused, or for where "

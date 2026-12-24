@@ -714,11 +714,11 @@ def read_team_kit(team_project: Path) -> TeamKit:
     """`.ai/team-kit.toml` of the team project, each value checked before any use: `release` is
     a kit release (three numbers, as the kit's tags are written) or a 40-hex commit id, and each
     pack is one of the manifest's pack names. `docs-home` is a folder inside the team project, which
-    need not be there yet, also after its links are resolved, whose files its commits hold: none in
-    another repository, in `.git` or in a local-only folder of `.ai/`. A value that fails is None
-    with its reason, and is never copied anywhere. A missing or malformed file gives no values, but
-    a missing one leaves the docs home at `docs`; a file that is there and cannot be read (not a
-    file, or refused by the system) is not measured."""
+    need not be there yet, also after its links are resolved: none in another repository, in `.git`
+    or in a local-only folder of `.ai/`. A value that fails is None with its reason, and is never
+    copied anywhere. A missing or malformed file gives no values, but a missing one leaves the docs
+    home at `docs`; a file that is there and cannot be read (not a file, or refused by the system)
+    is not measured."""
     path = team_project / TEAM_KIT_FILE
     try:
         if not workspace.is_file(path):
@@ -1991,10 +1991,10 @@ def _repository_around(folder: Path) -> Path | None:
 
 def _main_checkout(top: Path) -> Path:
     """The main checkout of the repository that has a checkout or a worktree at `top`: for a
-    linked worktree the first entry of `git worktree list`, else `top`. A worktree of a bare
-    repository has none, so it stands for itself. Git is run only where `.git` is a file, as a
-    worktree's or a submodule's is. Could not measure when git names no checkout that is there,
-    as when the git folder is kept apart from it."""
+    linked worktree the first entry of `git worktree list`, else `top`. A bare repository has none:
+    there it is the outermost worktree of the list that `top` lies in, else `top`. Git is run only
+    where `.git` is a file, as a worktree's or a submodule's is. Could not measure when git names no
+    checkout that is there, as when the git folder is kept apart from it."""
     if not workspace.is_file(top / ".git"):
         return top
     try:
@@ -2009,7 +2009,13 @@ def _main_checkout(top: Path) -> Path:
         raise CouldNotMeasure(top, None, failed.line) from None
     first = listed.partition(b"\n\n")[0].split(b"\n")
     if b"bare" in first:
-        return top
+        tops = {
+            Path(os.fsdecode(line.removeprefix(b"worktree "))).resolve()
+            for line in listed.split(b"\n")
+            if line.startswith(b"worktree ")
+        }
+        around = [up for up in top.parents if up in tops and _is_checkout(up)]
+        return around[-1] if around else top
     main = Path(os.fsdecode(first[0].removeprefix(b"worktree ")))
     if not _is_checkout(main):
         raise CouldNotMeasure(
@@ -2018,25 +2024,40 @@ def _main_checkout(top: Path) -> Path:
     return main.resolve()
 
 
+def _linked_inside(folder: Path, path: Path) -> bool:
+    """Whether a link on the way from `folder` to `path` leads into another repository that lies in
+    `folder`, such as a submodule."""
+    real = workspace.guard(folder, path).path
+    top = folder.resolve()
+    if real is None or real == top / path.relative_to(folder):
+        return False
+    return _in_another_repository(top, real.relative_to(top).parts)
+
+
 def own_team_map(folder: Path) -> workspace.MarkedBlock | None:
     """The team map that `folder` itself holds: the one of its map file, or, where that file is not
-    there, the one a team keeps in `AGENTS.md`, the old layout; None when there is none. No other
-    folder is looked at, so nothing of a service stands in the way, and `folder` need not be a
-    repository. Could not measure, at the file, when it holds no one map that reads: its markers,
-    its table and its Spec location line."""
+    there, the one a team keeps in `AGENTS.md`, the old layout; None when there is none. A map that
+    a link leads to in another repository is not its own: as the map file it could not be measured,
+    in `AGENTS.md` it is as good as none. No other folder is looked at, so nothing of a service
+    stands in the way, and `folder` need not be a repository. Could not measure, at the file, when
+    it holds no one map that reads: its markers, its table and its Spec location line."""
     path = workspace.map_path(folder)
     in_map_file = workspace.present(path)
     if not in_map_file:
         path = folder / workspace.RULES_FILE
-    elif workspace.guard(folder, path).path is None:
-        whole = workspace.guard(folder, path.parent).path is None
-        link = spec_tables.shown(path.parent if whole else path, folder)
+    inside = _linked_inside(folder, path)
+    if in_map_file and (inside or workspace.guard(folder, path).path is None):
+        kit = path.parent
+        whole = _linked_inside(folder, kit) or workspace.guard(folder, kit).path is None
+        link = spec_tables.shown(kit if whole else path, folder)
         raise CouldNotMeasure(
             path,
             None,
             f"the link {link} leads out of its repository, or nowhere, so no map is read; take that "
             "link away, since a team map is a file of the team project's own repository",
         )
+    if inside:
+        return None
     blocks = workspace.marked_blocks(folder, path, workspace.TEAM_MAP)
     if not blocks and not in_map_file:
         return None
@@ -2055,11 +2076,14 @@ def _asked_map(
     folder: Path, unread: list[CouldNotMeasure]
 ) -> workspace.MarkedBlock | None:
     """`own_team_map` of a folder that need not be a team project: an `AGENTS.md` that does not read
-    goes to `unread`, since every repository may have one. A map file is a team project's alone."""
+    goes to `unread`, since every repository may have one, unless service names can be read in it. A
+    map file is a team project's alone."""
     try:
         return own_team_map(folder)
     except CouldNotMeasure as problem:
-        if problem.path == workspace.map_path(folder):
+        if problem.path == workspace.map_path(folder) or _names_in(
+            folder, problem.path, ()
+        ):
             raise
         unread.append(problem)
         return None
@@ -2106,8 +2130,11 @@ def _names_in(
 ) -> frozenset[str] | None:
     """The service names that can be read in the file at `path`, which gave no team map of the
     repository `holder`. None when it is none of its own: a link leads to the file of another of
-    `holders`, which is asked itself, or it is an `AGENTS.md` without the kit's marker, in whatever
-    encoding. Only a file is opened, since a named pipe would hold the run."""
+    `holders`, which is asked itself, or into a repository inside `holder`, or it is an `AGENTS.md`
+    without the kit's marker, in whatever encoding, or a link to none. Only a file is opened, since a
+    named pipe would hold the run."""
+    if _linked_inside(holder, path):
+        return None
     real = Path(os.path.realpath(path))
     for other in holders:
         own = (workspace.map_path(other), other / workspace.RULES_FILE)
@@ -2115,7 +2142,7 @@ def _names_in(
             return None
     try:
         if not workspace.is_file(path):
-            return frozenset()
+            return None if path.name == workspace.RULES_FILE else frozenset()
         if path.name == workspace.RULES_FILE and not _MAP_MARKER_RE.search(
             path.read_bytes().replace(b"\0", b"")
         ):
@@ -2142,7 +2169,8 @@ def _map_for(
     around it: in a repository they may be there for any reason.
 
     A map that does not read goes to `broken`, but when it names a service in question it stops the
-    search: another map may be the older one of the two."""
+    search: another map may be the older one of the two. Where its names can be read and `repository`
+    is none of them it goes to `unread`: it says nothing of `repository`."""
     holders = _repositories_in(folder, unread)
     name, what = "", "keep their services there"
     if repository is not None:
@@ -2167,7 +2195,7 @@ def _map_for(
                 continue
             if in_question(read):
                 raise
-            broken.append(problem)
+            (unread if repository is not None and read else broken).append(problem)
             continue
         if in_question(names):
             listing.append(block)
@@ -2233,9 +2261,10 @@ def find_team_project(start: Path) -> TeamProject | None:
        checkout does, when the worktree stands on a commit from before the map.
     2. A map file beside that repository lists it as a service that lies there, also when the service
        has an `.ai/` of its own. A worktree of a service counts by its main checkout too.
-    3. A repository directly inside `start` holds the map of a service that is cloned in `start`, the
-       specs layout. Before one is cloned the map alone is enough, but not where a repository is
-       around `start` and the one with the map is a submodule or a worktree in it.
+    3. `start` holds a map itself, as a team project does before `git init`, or a repository directly
+       inside `start` holds the map of a service that is cloned in `start`, the specs layout. Before
+       one is cloned the map alone is enough, but not where a repository is around `start` and the
+       one with the map is a submodule or a worktree in it.
 
     Could not measure for two maps that both claim the service or the folder, and for a map that does
     not read and is the repository's own or lists a service in question. Anything else that does not
@@ -2244,13 +2273,17 @@ def find_team_project(start: Path) -> TeamProject | None:
 
     The limits; for None and could not measure the team project's own folder has the answer:
 
-    - None from a service while the map is kept in `AGENTS.md`, the old layout, and from one whose
-      folder is a link or whose name in the map is a path or is spelled otherwise than on the disk:
-      in upper or lower case, or composed and decomposed.
-    - None from a repository inside a service or the specs repository, such as a submodule or a
-      worktree beside a bare store, and from a plain folder inside the team folder of the specs
-      layout.
-    - Could not measure from a worktree of a service that is a submodule.
+    - None from a service that is a repository of its own while the map is kept in `AGENTS.md`, the
+      old layout, and from one whose folder is a link or whose name in the map is a path or is
+      spelled otherwise than on the disk: in upper or lower case, or composed and decomposed.
+    - None from a repository inside a service or the specs repository, such as a submodule, and from
+      a plain folder inside the team folder of the specs layout.
+    - None from a worktree of a service that is kept as a bare store, in its folder or beside it, but
+      for the worktree under the service's name and those that lie in that one.
+    - Could not measure from a worktree of a repository that is a submodule.
+    - A broken map in which no service name can be read, in another encoding or without a row: the
+      repository's own one in `AGENTS.md` counts as no map, so another map that lists the repository
+      answers; a neighbour's stops the search where no other map has answered by then.
     - A specs repository that is a link is not seen from its neighbours, and its services are looked
       for beside the place it leads to.
     - A repository with the specs repository in it, as a clone or as a submodule beside another
@@ -2325,14 +2358,22 @@ def _looked_at(start: Path) -> tuple[str, str]:
     none: the folder may lie in a service in a way the rules do not see."""
     top = _repository_around(start.resolve())
     looked = "it lies in no repository"
+    checkouts: tuple[Path, ...] = ()
     if top is not None:
         looked = (
             f"the repository around it, {top}, holds no team map, and no map file "
-            f"({workspace.MAP_FILE}) found beside that repository lists {top.name} as a service"
+            f"({workspace.MAP_FILE}) found beside that repository lists {top.name} as a service "
+            "that lies there"
+        )
+        checkouts = (top, _main_checkout(top))
+    if all(_map_for(one.parent, one, False, [], []) is None for one in checkouts):
+        # Else an `AGENTS.md` lists it, and what lies in the folder was not asked.
+        looked += (
+            "; no repository found directly inside the folder holds the team map of a service that "
+            "lies there"
         )
     return (
-        f"no team project found from {start}: {looked}; no repository found directly inside the "
-        "folder holds the team map of a service that lies there",
+        f"no team project found from {start}: {looked}",
         "if it is part of a team, ask from the team project's own folder: a service counts only by "
         "its folder name as the map file spells it, and no link is followed",
     )
@@ -2346,6 +2387,8 @@ def where(start: Path) -> Outcome:
         project = find_team_project(start)
     except CouldNotMeasure as problem:
         folder = problem.path.parent
+        if problem.path == workspace.map_path(folder.parent):
+            folder = folder.parent  # The commands of the message work there.
         return Outcome(
             (f"in {folder}, {problem.render(folder)}", "where: could not measure"), 2
         )

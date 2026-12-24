@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -165,14 +166,22 @@ def assert_not_measured(run: Run, *named: str) -> None:
 
 
 def assert_map_not_read(run: Run, project: Path) -> None:
-    assert_not_measured(run, str((project / MAP).parent), "team-map.md")
+    assert_not_measured(run, f"in {project}, {MAP}")
 
 
 @dataclass(frozen=True)
 class Unread:
-    """Exit 2, with the file or folder that the answer names."""
+    """Exit 2, with the file or folder that the answer names, a map file from its repository's top
+    folder."""
 
     path: Path
+
+    @property
+    def named(self) -> str:
+        top = self.path.parent.parent
+        if self.path == top / MAP:
+            return f"in {top}, {MAP}"
+        return f"in {self.path.parent}, {self.path.name}"
 
 
 # What a folder is told: the lines of a team project (`answer`), what does not read, or None, that
@@ -184,7 +193,7 @@ def assert_told(run: Run, told: Told) -> None:
     if told is None:
         assert_no_team(run)
     elif isinstance(told, Unread):
-        assert_not_measured(run, f"in {told.path.parent}, {told.path.name}")
+        assert_not_measured(run, told.named)
     else:
         assert_found(run, told)
 
@@ -610,6 +619,11 @@ def rules_of_the_team(folder: Path) -> None:
     (folder / "AGENTS.md").symlink_to(Path("..", "AGENTS.md"))
 
 
+def rules_that_are_gone(folder: Path) -> None:
+    """The same link, and nobody has the file it leads to."""
+    (folder / "AGENTS.md").symlink_to(Path("..", "AGENTS.md"))
+
+
 def closed_folder(folder: Path) -> None:
     """Such as the data folder of a database that runs in a container as another user."""
     (folder / "pgdata").mkdir()
@@ -789,7 +803,10 @@ def test_a_service_name_that_leads_out_of_the_services_folder_is_refused(
     )
 
 
-@pytest.mark.parametrize("harm", [open_code_block, another_encoding, rules_of_the_team])
+@pytest.mark.parametrize(
+    "harm",
+    [open_code_block, another_encoding, rules_of_the_team, rules_that_are_gone],
+)
 def test_rules_without_the_kits_marker_are_no_map_of_a_neighbour(
     root: Path, capsys: pytest.CaptureFixture[str], harm: Callable[[Path], None]
 ) -> None:
@@ -1033,6 +1050,41 @@ def test_a_worktree_whose_own_map_does_not_read_is_not_answered_with_another_che
     assert_told(where(capsys, team.project), answer(team))
 
 
+def open_at_the_end(path: Path) -> None:
+    """A code block that never closes, below a sound map."""
+    write(path, path.read_text(encoding="utf-8") + "\n```\nuv run pytest\n")
+
+
+@pytest.mark.parametrize(
+    ("damage", "names"),
+    [
+        *[(harm, True) for harm in (no_end_marker, two_maps, no_location)],
+        (open_at_the_end, True),
+        # A limit: where no service name can be read, it is no more than any rules file.
+        *[(harm, False) for harm in (no_service_column, no_text)],
+    ],
+)
+def test_a_project_whose_own_map_does_not_read_is_not_answered_with_the_team_that_lists_it(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    damage: Callable[[Path], None],
+    names: bool,
+) -> None:
+    """A monorepo that is a service of one team and the project of another, in the old layout."""
+    team = made(root, "specs")
+    shop = team.services / "api"
+    write(shop / ".ai" / "service-folders.txt", "src\n")
+    write(shop / "AGENTS.md", map_text([("src", "-")]))
+    git(shop, "add", "-A")
+    git(shop, "commit", "-q", "-m", "a map of its own")
+    own = answer(Team("monorepo", shop, shop, team.host))
+    assert_each_told(team.services, capsys, {"api": own, "api/src": own})
+    damage(shop / "AGENTS.md")
+    told = Unread(shop / "AGENTS.md") if names else answer(team)
+    others = {".": answer(team), "web": answer(team)}
+    assert_each_told(team.services, capsys, {"api": told, "api/src": told, **others})
+
+
 @pytest.mark.parametrize("harm", [pointer_alone, open_code_block, another_encoding])
 def test_a_worktree_without_a_map_whose_rules_do_not_read_is_could_not_measure(
     root: Path, capsys: pytest.CaptureFixture[str], harm: Callable[[Path], None]
@@ -1086,19 +1138,34 @@ def test_a_map_that_may_list_the_repository_goes_before_a_project_found_inside_i
     assert_each_told(team.services, capsys, told)
 
 
-@pytest.mark.parametrize("in_git", [True, False])
-def test_a_map_that_does_not_read_beside_a_team_folder_counts_only_where_that_is_a_repository(
-    root: Path, capsys: pytest.CaptureFixture[str], in_git: bool
+@pytest.mark.parametrize(
+    ("in_git", "service", "damage", "stops"),
+    [
+        (True, "billing", no_text, True),
+        (True, "team", no_end_marker, True),
+        # The names can be read, and the team folder's is none of them.
+        (True, "billing", no_end_marker, False),
+        (False, "billing", no_text, False),
+        (False, "team", no_end_marker, False),
+    ],
+)
+def test_a_map_that_does_not_read_beside_a_team_folder_counts_only_where_it_may_list_it(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    in_git: bool,
+    service: str,
+    damage: Callable[[Path], None],
+    stops: bool,
 ) -> None:
-    """The map may list that repository as a service; a plain folder is none."""
+    """The map of another team may list the repository around as a service; a plain folder is none."""
     team = made(root, "specs")
     other = repository(root / "other", commit=True)
-    write(other / MAP, map_text([("billing", url("billing"))], SPECS_LOCATION))
-    no_text(other / MAP)
+    write(other / MAP, map_text([(service, url(service))], SPECS_LOCATION))
+    damage(other / MAP)
     if in_git:
         repository(team.services)
     told = {start: answer(team) for start in ("specs", "api")}
-    folder = {".": Unread(other / MAP) if in_git else answer(team)}
+    folder = {".": Unread(other / MAP) if stops else answer(team)}
     assert_each_told(team.services, capsys, {**told, **folder})
 
 
@@ -1112,6 +1179,13 @@ def test_a_service_whose_map_is_in_the_rules_file_is_no_team_folder_either(
     keep_in_the_rules_file(team.project)
     told = {".": answer(team), "api": None, "api/src": None}
     assert_each_told(team.services, capsys, told)
+    # The first line has a second part, on what lies in the folder, only where that was asked:
+    # here `api/specs` does hold the map of a service that lies there.
+    fix = root / "fix"
+    git(api, "worktree", "add", "-q", "-b", "fix", str(fix))
+    for start in (api, api / "src", fix):
+        assert ";" not in where(capsys, start).lines[0]
+    assert ";" in where(capsys, repository(root / "alone", commit=True)).lines[0]
 
 
 @pytest.mark.parametrize("layout", ["parent", "specs"])
@@ -1168,6 +1242,108 @@ def test_a_map_that_a_link_of_the_specs_repository_leads_out_to_is_not_read(
     unread = Unread(team.project / MAP)
     told = {start: unread for start in (".", "specs", "api")}
     assert_each_told(team.services, capsys, told)
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_link_to_the_teams_rules_file_is_no_map_of_the_service_that_holds_it(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The old layout: from a service its map is not found, and the link changes nothing in that."""
+    team = made(root, layout)
+    keep_in_the_rules_file(team.project)
+    rules = Path("..", os.path.relpath(team.project / "AGENTS.md", team.services))
+    api = team.services / "api"
+    (api / "AGENTS.md").symlink_to(rules)
+    told = {".": answer(team), "web": None, "api": Unread(api / "AGENTS.md")}
+    assert_each_told(team.services, capsys, told)
+    if layout == "specs":
+        # Before a service of the map is cloned, and another repository has the link.
+        api.rename(team.services / "mine")
+        (team.services / "web").rename(root / "kept apart")
+        assert_told(where(capsys, team.services), answer(team))
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+@pytest.mark.parametrize("name", [".ai", MAP, "AGENTS.md"])
+def test_a_map_of_a_repository_inside_a_service_is_not_the_map_of_that_service(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str, name: str
+) -> None:
+    """The team project as a submodule of a service, and a link to its map. A link of the rules file
+    alone is as good as none, since every repository may share its rules so."""
+    team = made(root, layout)
+    api = team.services / "api"
+    alone = clone(root / "hosts" / "api.git", root / "alone")
+    for holder in (api, alone):
+        add_submodule(holder, team.host, "shared")
+        if name == "AGENTS.md":
+            keep_in_the_rules_file(holder / "shared")
+        (holder / ".ai").rename(root / f"{holder.name} kept apart")
+        link = holder / name
+        link.parent.mkdir(exist_ok=True)
+        link.symlink_to(os.path.relpath(holder / "shared" / name, link.parent))
+    in_rules = name == "AGENTS.md"
+    project = os.path.relpath(team.project, team.services)
+    told: dict[str, Told] = {start: answer(team) for start in (".", project, "web")}
+    told |= {
+        start: answer(team) if in_rules else Unread(api / MAP)
+        for start in ("api", "api/src")
+    }
+    assert_each_told(team.services, capsys, told)
+    assert_told(where(capsys, alone), None if in_rules else Unread(alone / MAP))
+
+
+@pytest.mark.parametrize("in_git", [True, False])
+def test_a_team_folder_that_links_to_the_map_of_the_specs_repository_is_no_team_project(
+    root: Path, capsys: pytest.CaptureFixture[str], in_git: bool
+) -> None:
+    team = made(root, "specs")
+    if in_git:
+        repository(team.services)
+    link = team.services / ".ai"
+    link.symlink_to(Path("specs", ".ai"))
+    told: dict[str, Told] = {start: answer(team) for start in ("specs", "api", "web")}
+    assert_each_told(team.services, capsys, {**told, ".": Unread(team.services / MAP)})
+    link.unlink()
+    assert_told(where(capsys, team.services), answer(team))
+
+
+def test_a_kit_folder_that_is_a_submodule_holds_the_projects_own_map(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No link leads to it: it lies where the team project has its map."""
+    team = made(root, "specs")
+    files = {
+        path.removeprefix(".ai/"): text
+        for path, text in team_files("specs").items()
+        if path.startswith(".ai/")
+    }
+    git(team.project, "rm", "-rq", ".ai")
+    add_submodule(team.project, bare(root / "hosts", "kit", files), ".ai")
+    assert (team.project / ".ai" / ".git").is_file()  # positive precondition
+    told = {start: answer(team) for start in (".", "specs", "api")}
+    assert_each_told(team.services, capsys, told)
+
+
+def test_the_command_that_an_answer_prints_works_in_the_folder_that_it_names(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs, CH-05: two members changed one row of the map."""
+    team = made(root, "specs")
+    row = (team.project / MAP).read_text(encoding="utf-8")
+    git(team.project, "checkout", "-q", "-b", "theirs")
+    write(team.project / MAP, row.replace("| api | - |", "| api | One |"))
+    git(team.project, "commit", "-q", "-am", "one")
+    git(team.project, "checkout", "-q", "main")
+    write(team.project / MAP, row.replace("| api | - |", "| api | Two |"))
+    git(team.project, "checkout", "-q", "-m", "theirs")  # merges, and says no error
+    for start in (team.services, team.services / "api", team.project):
+        run = where(capsys, start)
+        assert_map_not_read(run, team.project)
+    found = re.match(rf"in (.+), {re.escape(MAP)}:.*?`git ([^`]*)`", run.out)
+    assert found is not None, run.out
+    command = found[2].replace("<default branch>", "main")
+    git(Path(found[1]), *shlex.split(command))
+    assert_found(where(capsys, team.project), answer(team))
 
 
 def where_within_a_minute(folder: Path) -> Run:
@@ -1364,6 +1540,32 @@ def test_a_worktree_of_a_bare_repository_has_no_main_checkout_to_look_at(
     change = team.services / "change"
     git(store, "worktree", "add", "-q", "-b", "change", str(change))
     assert_found(where(capsys, change), answer(team, change))
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_worktree_inside_a_checkout_of_a_bare_repository_has_the_services_of_that_one(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """A member who keeps the project as a bare store with worktrees, and the skills, which make each
+    change in a worktree inside the project. The last one lies in another change."""
+    team = made(root, layout, cloned=False)
+    team.project.rename(root / "kept apart")
+    store = root / "store.git"
+    git(root, "clone", "-q", "--bare", "--no-local", str(team.host), store.name)
+    git(store, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+    git(store, "fetch", "-q")
+    git(store, "remote", "set-head", "origin", "--auto")
+    git(store, "worktree", "add", "-q", str(team.project), "main")
+    for name in SERVICES:
+        clone(bare(root / "hosts", name, {"a.md": "a\n"}), team.services / name)
+    change = team.project / ".ai" / "tmp" / "changes" / "payment-flow"
+    again = change / ".ai" / "tmp" / "changes" / "again"
+    for number, folder in enumerate((change, again)):
+        git(store, "worktree", "add", "-q", "-b", f"change-{number}", str(folder))
+    for folder in (team.project, change, again):
+        assert_found(where(capsys, folder), answer(team, folder))
+    for folder in (team.services / "api", team.services / "web"):
+        assert_found(where(capsys, folder), answer(team))
 
 
 def test_a_service_that_is_a_submodule_is_found(
@@ -1664,6 +1866,18 @@ def test_a_docs_home_that_only_looks_like_a_service_is_taken(
     team = made(root, layout, f'docs-home = "{docs}"\n')
     for folder in (team.project, team.services / "web"):
         assert_found(where(capsys, folder), answer(team, docs=docs))
+
+
+@pytest.mark.parametrize(
+    ("name", "docs"), [("./api", "api/docs"), ("apps\\api", "apps/api/docs")]
+)
+def test_a_docs_home_in_a_service_is_refused_however_the_map_writes_its_folder(
+    root: Path, capsys: pytest.CaptureFixture[str], name: str, docs: str
+) -> None:
+    """Not cloned yet, so only the map says that a service lies there."""
+    team = made(root, "parent", f'docs-home = "{docs}"\n', cloned=False)
+    rename_in_the_map(team, "api", name)
+    assert_not_measured(where(capsys, team.project), "team-kit.toml", "docs-home")
 
 
 def commit_a_link(project: Path, name: str, target: str) -> None:
