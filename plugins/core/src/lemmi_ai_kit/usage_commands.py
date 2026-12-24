@@ -12,6 +12,14 @@ Every path is absolute: a skill runs these commands under `uv --directory <plugi
 relative `--project .` would be the plugin's `src/`, so a relative `--project` or `--aggregate`
 is refused rather than read against a folder the caller did not mean.
 
+Both read and record in the kit project of `--project` (`workspace.kit_project`): a session in
+a service the team map lists, which holds no `.ai/` of its own, records in its team project's
+ledger and reads that project's learnings, and nothing is written in the service. A kit
+project that cannot be resolved (a team project beside the service that cannot be read, two
+team maps that list it) prints `usage not recorded:` naming why, and nothing is recorded or
+shared. Where git would track the ledger, the refusal names the team project and
+the fix, its `.ai/usage/.gitignore`.
+
 The ledger module (`usage_ledger`) is the only writer. This module reads the aggregate the
 extractor wrote, builds the records, and lets `append_records` decide what is new under its lock.
 Each candidate record first passes the ledger's own gate (`record_problem` and the writer's own
@@ -56,6 +64,7 @@ from typing import NoReturn, cast
 
 from lemmi_ai_kit import __version__
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.usage_ledger import (
     LESSON_TYPE,
     SESSION_TYPE,
@@ -75,6 +84,7 @@ from lemmi_ai_kit.usage_ledger import (
     slug_is_valid,
 )
 from lemmi_ai_kit.usage_share import LESSONS_EVENT, share_lines
+from lemmi_ai_kit.workspace import kit_project
 
 # What `usage append --event` takes: the events a task-learnings step records. The ledger's own
 # `sweep` event is the sweep's.
@@ -192,9 +202,26 @@ def _gated(make: Callable[[], LedgerRecord]) -> LedgerRecord | None:
 
 
 def _project_folder(raw: str) -> Path | None:
-    """The folder `--project` names, or None when it is no folder."""
+    """The folder a run at `--project` reads and records in, or None when `--project` names no
+    folder: the kit project of that folder (`workspace.kit_project`), so a session in a service
+    the team map lists records in its team project, else the folder itself when no folder from
+    it up holds `.ai/` or `.git`. Could not measure when the kit project cannot be resolved
+    (`workspace.listing_team_project`): the caller records nothing, in the service or
+    anywhere."""
     folder = Path(raw).resolve()
-    return folder if folder.is_dir() else None
+    if not folder.is_dir():
+        return None
+    return kit_project(folder) or folder
+
+
+def _unresolved(problem: CouldNotMeasure) -> list[str]:
+    """The refusal of a run whose kit project could not be resolved: the file that decides it,
+    named in its folder, and why it could not be read."""
+    folder = problem.path.parent
+    return [
+        f"{NOT_RECORDED}the kit project could not be resolved: in {folder}, "
+        f"{problem.render(folder)}"
+    ]
 
 
 def _no_folder(raw: str) -> list[str]:
@@ -495,7 +522,10 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
         refusal = _relative_path_refusal(flag, raw)
         if refusal is not None:
             return refusal
-    folder = _project_folder(project)
+    try:
+        folder = _project_folder(project)
+    except CouldNotMeasure as problem:
+        return _unresolved(problem)
     if folder is None:
         return _no_folder(project)
     if not slug_is_valid(slug):
@@ -535,13 +565,14 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
 
 def _shared(project: str, event: str) -> list[str]:
     """The share's lines at the end of a run at `project`, whatever the run's own outcome
-    (`usage_share`): none when `--project` is not an absolute folder, since that run records
-    nothing, and none when no folder opts in."""
+    (`usage_share`), from the folder the run records in (`_project_folder`): none when
+    `--project` is not an absolute folder or that folder could not be resolved, since that run
+    records nothing, and none when no folder opts in."""
     if _relative_path_refusal("--project", project) is not None:
         return []
     try:
         folder = _project_folder(project)
-    except OSError:
+    except (OSError, CouldNotMeasure):
         return []
     return [] if folder is None else share_lines(folder, [folder], event)
 
@@ -745,7 +776,10 @@ def _lessons(project: str) -> list[str]:
     refusal = _relative_path_refusal("--project", project)
     if refusal is not None:
         return refusal
-    folder = _project_folder(project)
+    try:
+        folder = _project_folder(project)
+    except CouldNotMeasure as problem:
+        return _unresolved(problem)
     if folder is None:
         return _no_folder(project)
     # The legacy buffer, then the store's files: a source it cannot read is counted with the

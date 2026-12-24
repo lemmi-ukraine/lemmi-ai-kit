@@ -15,6 +15,8 @@ Pure stdlib, Python 3.9+. No hardcoded paths.
 
 Usage:
     uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/sweep_user_corrections.py" [retro-dir]    # default: .ai/tmp/retro
+The default is relative to the folder it runs in; the skill passes the folder the extractor wrote,
+which lies under the kit project the extractor names (`kit project: <path>`), else the project root.
 Exit codes: 0 ok (count printed), 2 sessions dir missing.
 """
 

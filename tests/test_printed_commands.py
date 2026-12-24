@@ -409,8 +409,11 @@ class _Finding(NamedTuple):
 # `--project` names the consuming project. Under `uv --directory` the working directory is the
 # plugin's `src/`, so a relative root resolves inside the plugin, and `lint all` then measures
 # nothing and still prints a pass. A printed placeholder therefore says the root is absolute:
-# `<absolute project root>`, or the variable the other packs are told to keep absolute.
-_ABSOLUTE_ROOT = re.compile(r"^(?:<absolute [^<>]*root>|\$\{KIT_PROJECT_ROOT\})$")
+# `<absolute project root>`, `team-project`'s `<absolute team project>`, or the variable the
+# other packs are told to keep absolute.
+_ABSOLUTE_ROOT = re.compile(
+    r"^(?:<absolute [^<>]*(?:root|project)>|\$\{KIT_PROJECT_ROOT\})$"
+)
 _PLAIN_ROOT = "<project root>"
 
 # A printed `--project "<project root>"` that a file ships without the word absolute may be
@@ -588,6 +591,7 @@ def _module_problems(
             "spec-check": "workspace",
             "service-index": "workspace",
             "team-map": "workspace",
+            "team-project": "project",
             "cite-check": "project",
             "board": "project",
             "usage": "project",
@@ -1460,6 +1464,34 @@ def test_each_relative_or_missing_team_map_workspace_is_flagged() -> None:
     clean = f"{_TEAM_MAP} --service <service>"
     found = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(clean))]
     assert not found, f"clean text was flagged: {clean!r}\n" + "\n".join(found)
+
+
+# `team-project`'s printed form, design C4's first line, for each action: `--project` names the
+# team project, absolute, as `<absolute team project>`.
+_TEAM_PROJECT_ACTIONS = ("status", "preflight")
+_TEAM_PROJECT_PLANTED: tuple[tuple[str, str], ...] = (
+    ("relative-project", f'{_UV} team-project status --project "<team project>"'),
+    ("relative-project", f"{_UV} team-project preflight --project ./team"),
+    ("parse", f"{_UV} team-project status"),
+    ("parse", f'{_UV} team-project join --project "<absolute team project>"'),
+)
+
+
+def test_each_team_project_line_parses_and_a_bad_project_is_flagged() -> None:
+    """team-project-collaboration, design C4's printed form (the Phase 1 exit criterion "the new
+    commands print the one form"): each action's line in the one form parses with no finding,
+    and a relative or missing `--project`, or an action the parser does not have, fires its
+    rule."""
+    for action in _TEAM_PROJECT_ACTIONS:
+        clean = f'{_UV} team-project {action} --project "<absolute team project>"'
+        found = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(clean))]
+        assert not found, f"clean text was flagged: {clean!r}\n" + "\n".join(found)
+    for rule, text in _TEAM_PROJECT_PLANTED:
+        fired = [finding.rule for finding in _findings(_CORE, _fence(text))]
+        assert rule in fired, f"{rule!r} did not fire on {text!r}; fired: {fired}"
+        if rule == "relative-project":
+            # A relative path fires the path rule itself, so the parser read the line.
+            assert "parse" not in fired, (text, fired)
 
 
 # `cite-check`'s printed lines (citation-resolver). The `no-project` rule reads them through the

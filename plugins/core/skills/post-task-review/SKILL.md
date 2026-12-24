@@ -215,7 +215,7 @@ After code review is complete, check whether any project documentation needs upd
 
 #### 7a. Identify Modified Files
 
-List all files that were created, modified, or deleted during this task. When the work implements a spec, first tick each row of the spec's Documentation Impact table against the diff, then run 7b's matrix sweep; an unticked row is a finding, never skipped ([Step 7 checklist](references/review-checklist.md#step-7-documentation-impact)).
+List all files that were created, modified, or deleted during this task. When the work implements a spec, first tick each row of the spec's Documentation Impact table against the diff, then run 7b's matrix sweep; an unticked row is a finding, never skipped. When a team map lists a service the task changed, check its row too ([Step 7 checklist](references/review-checklist.md#step-7-documentation-impact)).
 
 #### 7b. Consult the Documentation Impact Matrix
 
@@ -388,7 +388,7 @@ Present the review results using this structure:
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
 
-{the line `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line sits beside the Step Inventory or one sentence naming which mandated steps ran and which did not, and never stands for the review}
+{the line `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed; a task that changed several repositories (a team project and its services) gives each one its own group instead, `--repo <its top folder> --paths <its task paths>`, repeated, as Step 9 of `references/review-checklist.md` shows; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line sits beside the Step Inventory or one sentence naming which mandated steps ran and which did not, and never stands for the review}
 ```
 
 ## Important Notes

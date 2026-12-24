@@ -1,0 +1,2932 @@
+"""`team-project`: a team member's read-only checks of a team project, and the checks every value
+a team map hands to a printed command passes (team-project-collaboration, design C4 and the
+untrusted-value checks).
+
+Every case drives the real CLI in process (`main([...])`) or the module's own functions, against
+real temporary folders and the real `git`. The team map is written by hand in the design's
+data-model form, the `Clone URL` column after `Consumes`, because the writer of that column comes
+in a later task; `status` on a map that writer wrote is that task's case.
+
+An autouse fixture points git at an empty global configuration of the test's own and turns the
+system one off: process state, so no developer's git settings (an excludes file, a URL rewrite, a
+default branch) change what git lists here. The join cases (the plan's TS-02) write into that file
+the `insteadOf` rewrite that sends `https://example.test/team/<name>.git` to a local bare
+repository, so no case contacts a remote.
+"""
+
+from __future__ import annotations
+
+import ast
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+import tomllib
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+import lemmi_ai_kit
+from lemmi_ai_kit import scaffold, spec_tables, team_project, workspace
+from lemmi_ai_kit.cli import main
+
+TEAM_URL = "https://example.test/team/"
+SERVICES = ("orders", "billing")
+HEADER = (
+    "| Service | Owner | Language | Rules file | Test command | Produces | Consumes "
+    "| Clone URL |"
+)
+DELIMITER = "|---|---|---|---|---|---|---|---|"
+PARENT_LOCATION = "Spec location: the workspace folder, `.specs/`"
+WORKSPACE_IGNORE = "/*/\n!/.specs/\n!/.ai/\n"
+IDENTITY = ("-c", "user.name=kit", "-c", "user.email=kit@example.invalid")
+# The global configuration every case starts from: no transport but git's own and file://, so a
+# URL the join's rewrite missed is refused by git itself and never reaches the network.
+NO_NETWORK = '[protocol "https"]\n\tallow = never\n[protocol "http"]\n\tallow = never\n'
+
+
+def c_locale() -> dict[str, str]:
+    """The environment as it is now, the fixture's variables included, with git's own words in
+    the C locale."""
+    return {**os.environ, "LC_ALL": "C"}
+
+
+@dataclass(frozen=True)
+class Run:
+    code: int
+    out: str
+    err: str = ""
+
+    @property
+    def lines(self) -> list[str]:
+        return self.out.splitlines()
+
+
+@pytest.fixture(autouse=True)
+def own_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A global git configuration of the test's own that allows no http or https transport,
+    the system one turned off."""
+    config = tmp_path / "gitconfig"
+    config.write_text(NO_NETWORK, encoding="utf-8")
+    # Process state: git reads these two variables, so the developer's own git settings stay
+    # out of every case.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    return config
+
+
+def url(name: str) -> str:
+    return f"{TEAM_URL}{name}.git"
+
+
+def write(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def git(folder: Path, *args: str) -> str:
+    """`git <args>` in `folder`; fail loudly if git refuses."""
+    done = subprocess.run(
+        ["git", *IDENTITY, *args],
+        cwd=folder,
+        capture_output=True,
+        text=True,
+        env=c_locale(),
+        check=False,
+    )
+    assert done.returncode == 0, f"git {args[0]} in {folder.name}: {done.stderr}"
+    return done.stdout
+
+
+def repository(folder: Path, origin: str | None = None, commit: bool = False) -> Path:
+    """A git repository at `folder`, with `origin` as its remote and one commit when asked."""
+    folder.mkdir(parents=True, exist_ok=True)
+    git(folder, "init", "-q", "-b", "main")
+    if origin is not None:
+        git(folder, "remote", "add", "origin", origin)
+    if commit:
+        write(folder / "README.md", f"{folder.name}\n")
+        git(folder, "add", "-A")
+        git(folder, "commit", "-q", "-m", "first")
+    return folder
+
+
+def map_text(rows: Sequence[tuple[str, str]], location: str = PARENT_LOCATION) -> str:
+    """A map file in the design's data-model form: one row per (service, Clone URL)."""
+    body = [
+        f"| {name} | - | Python | {name}/AGENTS.md | `uv run pytest` | - | - | {clone} |"
+        for name, clone in rows
+    ]
+    return "\n".join(
+        [
+            "# Team map",
+            "",
+            "<!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps "
+            "every value the team wrote) -->",
+            "## Team map",
+            "",
+            location,
+            "",
+            HEADER,
+            DELIMITER,
+            *body,
+            "<!-- lemmi-ai-kit:end team-map -->",
+            "",
+        ]
+    )
+
+
+def own_release() -> str:
+    """The installed kit's release, which a matching team kit file holds."""
+    release = team_project.installed_release()
+    assert release is not None, "the kit could not read its own release"
+    return release
+
+
+def kit_text(release: str, packs: str = '["core"]') -> str:
+    return f'release = "{release}"\npacks = {packs}\n'
+
+
+def team(
+    root: Path,
+    rows: Sequence[tuple[str, str]],
+    release: str | None = None,
+    packs: str = '["core"]',
+) -> Path:
+    """A parent-layout team project at `root/team`: a git repository that ignores every service
+    folder, holding the map and the team kit file."""
+    project = repository(root / "team")
+    write(project / ".gitignore", WORKSPACE_IGNORE)
+    write(project / ".ai" / "team-map.md", map_text(rows))
+    write(
+        project / ".ai" / "team-kit.toml",
+        kit_text(own_release() if release is None else release, packs),
+    )
+    return project
+
+
+def ready_team(root: Path, release: str | None = None, packs: str = '["core"]') -> Path:
+    """A team project whose one service, orders, is present with the map's remote."""
+    project = team(root, [("orders", url("orders"))], release, packs)
+    repository(project / "orders", origin=url("orders"))
+    return project
+
+
+def cli(capsys: pytest.CaptureFixture[str], action: str, project: Path) -> Run:
+    code = main(["team-project", action, "--project", str(project)])
+    captured = capsys.readouterr()
+    return Run(code, captured.out, captured.err)
+
+
+def snapshot(folder: Path) -> dict[str, bytes | None]:
+    """Every entry under `folder`, a file with its bytes, a folder with None."""
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes()
+        if path.is_file()
+        else None
+        for path in sorted(folder.rglob("*"))
+    }
+
+
+def clone_commands(run: Run) -> list[list[str]]:
+    return [shlex.split(line) for line in run.lines if line.startswith("git clone ")]
+
+
+def release_line(run: Run) -> str:
+    states = (
+        "release: match",
+        "release: differs",
+        "release: unknown",
+        "release: could not measure",
+    )
+    (line,) = (line for line in run.lines if line.startswith(states))
+    return line
+
+
+# --- cleaning a remote's address (Function) -------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("raw", "cleaned"),
+    [
+        ("https://alice:tok123@example.test/t/x.git", "https://example.test/t/x.git"),
+        ("https://tok123@example.test/t/x.git", "https://example.test/t/x.git"),
+        ("ssh://git:pw@example.test/t/x.git", "ssh://git@example.test/t/x.git"),
+        ("git@example.test:t/x.git", "git@example.test:t/x.git"),
+    ],
+    ids=[
+        "TC-18 user and token",
+        "TC-19 token alone",
+        "TC-21 ssh password",
+        "TC-22 scp-like",
+    ],
+)
+def test_cleaning_drops_credentials_and_keeps_an_ssh_user(
+    raw: str, cleaned: str
+) -> None:
+    """team-project-collaboration#TC-18, team-project-collaboration#TC-19,
+    team-project-collaboration#TC-21, team-project-collaboration#TC-22: an https URL loses its
+    user information, an ssh URL keeps its user and loses its password, an scp-like address is
+    unchanged; each cleaned value then passes `check_clone_value`."""
+    assert team_project.clean_clone_url(raw) == cleaned
+    assert team_project.check_clone_value(cleaned, "x", ()) is None
+
+
+def test_an_http_url_is_refused_and_the_reason_names_no_credential() -> None:
+    """team-project-collaboration#TC-20: http is no allowed form, before and after cleaning, and
+    the reason holds neither the user nor the password."""
+    raw = "http://alice:pw@example.test/t/x.git"
+    cleaned = team_project.clean_clone_url(raw)
+    assert cleaned == "http://example.test/t/x.git"
+    for value in (raw, cleaned):
+        reason = team_project.check_clone_value(value, "x", ())
+        assert reason is not None, value
+        assert "alice" not in reason and "pw" not in reason, reason
+
+
+@pytest.mark.parametrize("raw", ["/srv/repos/x.git", "file:///srv/repos/x.git"])
+def test_a_local_path_or_a_file_url_gives_no_clone_url(raw: str) -> None:
+    """team-project-collaboration#TC-23: a path on this machine and a `file://` URL give no
+    clone URL (None, written `-`); the dry run's line is team-project-collaboration#TC-188's."""
+    assert team_project.clean_clone_url(raw) is None
+
+
+@pytest.mark.parametrize(
+    "clone",
+    [
+        "ssh://-oFoo@example.test/x.git",
+        "git@example.test:-oFoo",
+        "ssh://.x@example.test/x.git",
+    ],
+)
+def test_the_forms_alone_refuse_a_user_or_path_ssh_reads_as_an_option(
+    monkeypatch: pytest.MonkeyPatch, clone: str
+) -> None:
+    """team-project-collaboration#TC-181, the forms behind it: with the leading-dash rule taken
+    out, an ssh user that starts with `-` or `.` and an scp-like path that starts with `-` still
+    fail the allowed forms, so each rule stands on its own."""
+
+    def no_dash_rule(*_args: object, **_kwargs: object) -> bool:
+        return False
+
+    # Replaces code to prove a guard bites: the form rule alone, the dash rule turned off.
+    monkeypatch.setattr(team_project, "_dash_part", no_dash_rule)
+    reason = team_project.check_clone_value(clone, "x", ())
+    assert reason is not None and reason.startswith(
+        "the clone URL is not an allowed form"
+    ), reason
+
+
+# --- status: the services and the clone plan (CLI) ------------------------------------------
+
+
+def test_status_lists_a_present_service_and_a_missing_one_with_its_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-114"""
+    project = team(tmp_path, [(name, url(name)) for name in SERVICES])
+    repository(project / "orders", origin=url("orders"))
+    run = cli(capsys, "status", project)
+    assert run.code == 1, run.out
+    assert "orders: present" in run.lines
+    assert "billing: missing" in run.lines
+    assert clone_commands(run) == [["git", "clone", "--", url("billing"), "billing"]]
+
+
+def test_a_folder_with_another_remote_is_reported_and_left_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-115"""
+    project = team(tmp_path, [("billing", url("billing"))])
+    billing = repository(
+        project / "billing", "https://example.test/other/billing.git", True
+    )
+    before = snapshot(billing)
+    run = cli(capsys, "status", project)
+    assert run.code == 1, run.out
+    assert "billing: present, other remote" in run.lines
+    assert clone_commands(run) == []
+    assert snapshot(billing) == before
+
+
+def test_a_folder_that_is_no_repository_is_reported_and_left_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-116"""
+    project = team(tmp_path, [("billing", url("billing"))])
+    write(project / "billing" / "notes.md", "kept as it is\n")
+    before = snapshot(project / "billing")
+    run = cli(capsys, "status", project)
+    assert run.code == 1, run.out
+    assert "billing: present, not a repository" in run.lines
+    assert clone_commands(run) == []
+    assert snapshot(project / "billing") == before
+
+
+def test_a_row_with_no_clone_url_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-117"""
+    project = team(tmp_path, [("billing", "-")])
+    run = cli(capsys, "status", project)
+    assert run.code == 1, run.out
+    assert any(line.startswith("billing: no clone URL") for line in run.lines), run.out
+    assert clone_commands(run) == []
+
+
+# Each hostile value of the team map, the rule it breaks as the refusal names it, and the
+# entry the team folder already holds where the rule needs one. A drive letter is built from
+# parts, as the repository's hygiene scan asks of a path shape in a tracked file.
+DRIVE = "C" + ":"
+REFUSED: tuple[tuple[str, str, str, str, str | None], ...] = (
+    ("TC-118", "billing", "-oProxyCommand=x", "the clone URL starts with -", None),
+    ("TC-119", "billing", "ext::sh -c x", "the clone URL is not an allowed form", None),
+    ("TC-120", "../x", url("x"), "the folder name holds a / or a \\", None),
+    ("TC-121", DRIVE + "\\x", url("x"), "the folder name holds a / or a \\", None),
+    (
+        "TC-121",
+        DRIVE + "x",
+        url("x"),
+        "the folder name starts with a drive letter",
+        None,
+    ),
+    ("TC-122", "a\\b", url("x"), "the folder name holds a / or a \\", None),
+    ("TC-123", ".git", url("x"), "the folder name starts with .", None),
+    ("TC-123", ".claude", url("x"), "the folder name starts with .", None),
+    (
+        "TC-124",
+        "Orders",
+        url("orders"),
+        "the folder name differs only in case from an entry of the team folder",
+        "orders",
+    ),
+    (
+        "TC-125",
+        "CON",
+        url("x"),
+        "the folder name is a device name Windows reserves",
+        None,
+    ),
+    (
+        "TC-139",
+        "billing",
+        "https://u:tok123@example.test/t/billing.git",
+        "the clone URL carries user information or a password",
+        None,
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("case", "folder", "clone", "reason", "existing"),
+    REFUSED,
+    ids=[f"{case} {folder}" for case, folder, *_ in REFUSED],
+)
+def test_a_hostile_value_is_refused_with_its_rule_and_gets_no_command(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    folder: str,
+    clone: str,
+    reason: str,
+    existing: str | None,
+) -> None:
+    """team-project-collaboration#TC-118 to team-project-collaboration#TC-125 and
+    team-project-collaboration#TC-139: each value is refused, the line names the rule and never
+    the value, and no clone command is printed. TC-139's token is in no output at all."""
+    project = team(tmp_path, [(folder, clone)])
+    if existing is not None:
+        repository(project / existing, origin=url(existing))
+    run = cli(capsys, "status", project)
+    assert run.code == 1, (case, run.out)
+    assert any(line.startswith(f"{folder}: refused: {reason}") for line in run.lines), (
+        case,
+        run.out,
+    )
+    assert clone_commands(run) == [], (case, run.out)
+    assert clone not in run.out, (case, run.out)
+    assert "tok123" not in run.out, (case, run.out)
+
+
+def test_a_map_file_that_is_a_folder_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-155"""
+    project = ready_team(tmp_path)
+    (project / ".ai" / "team-map.md").unlink()
+    (project / ".ai" / "team-map.md").mkdir()
+    run = cli(capsys, "status", project)
+    assert run.code == 2, run.out
+    assert any("could not measure" in line for line in run.lines), run.out
+    assert not any(line.startswith("orders:") for line in run.lines), run.out
+    assert clone_commands(run) == []
+
+
+# --- status: the release check (CLI) --------------------------------------------------------
+
+
+def test_the_release_reads_match_when_the_team_release_is_the_installed_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-85"""
+    run = cli(capsys, "status", ready_team(tmp_path))
+    assert release_line(run).startswith("release: match"), run.out
+    assert run.code == 0, run.out
+
+
+def test_a_release_that_differs_prints_both_and_the_hosts_command_to_move(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-86: both releases, Claude Code's steps from the adoption
+    guide (save `claude plugin list --json` first, remove, add the release, reinstall each pack
+    with its own scope, in that order), Codex's `--ref` line marked unverified, and the line that
+    the move applies to all the member's projects."""
+    run = cli(capsys, "status", ready_team(tmp_path, release="0.0.1"))
+    assert (
+        release_line(run) == f"release: differs: installed {own_release()}, team 0.0.1"
+    )
+    steps = (
+        "claude plugin list --json",
+        "claude plugin marketplace remove lemmi",
+        "claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit@0.0.1",
+        "claude plugin install lemmi-ai-kit-core@lemmi --scope",
+    )
+    at = [
+        next((n for n, line in enumerate(run.lines) if step in line), -1)
+        for step in steps
+    ]
+    assert -1 not in at and at == sorted(at), (at, run.out)
+    (codex,) = (line for line in run.lines if "codex plugin" in line)
+    assert "--ref 0.0.1" in codex and "unverified" in codex, codex
+    assert any("this applies to all your projects" in line for line in run.lines)
+    assert run.code == 1, run.out
+
+
+def test_a_pack_that_is_no_kit_pack_is_unknown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-88"""
+    run = cli(capsys, "status", ready_team(tmp_path, packs='["core", "mystery"]'))
+    assert "packs: unknown: pack mystery" in run.lines, run.out
+
+
+def test_the_lead_moving_the_team_release_turns_a_match_into_a_difference(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-90: a committed match, then the release edited to 99.0.0
+    and committed."""
+    project = ready_team(tmp_path)
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "team kit")
+    before = cli(capsys, "status", project)
+    assert release_line(before).startswith("release: match"), before.out
+    write(project / ".ai" / "team-kit.toml", kit_text("99.0.0"))
+    git(project, "commit", "-q", "-am", "move the team")
+    after = cli(capsys, "status", project)
+    assert (
+        release_line(after)
+        == f"release: differs: installed {own_release()}, team 99.0.0"
+    )
+    assert any("lemmi-ukraine/lemmi-ai-kit@99.0.0" in line for line in after.lines)
+    assert (before.code, after.code) == (0, 1)
+
+
+@pytest.mark.parametrize(
+    ("content", "reason"),
+    [
+        (None, "no .ai/team-kit.toml"),
+        ('release = "1.4.0\n', ".ai/team-kit.toml is not TOML"),
+    ],
+    ids=["missing", "not TOML"],
+)
+def test_a_team_kit_file_that_cannot_be_read_is_unknown_never_match(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], content: str | None, reason: str
+) -> None:
+    """team-project-collaboration#TC-161"""
+    project = ready_team(tmp_path)
+    kit = project / ".ai" / "team-kit.toml"
+    if content is None:
+        kit.unlink()
+    else:
+        write(kit, content)
+    run = cli(capsys, "status", project)
+    assert release_line(run) == f"release: unknown: {reason}", run.out
+    assert not any(line.startswith("release: match") for line in run.lines)
+    assert run.code == 1, run.out
+
+
+# --- preflight: the first commit (CLI) ------------------------------------------------------
+
+
+def set_up(root: Path, capsys: pytest.CaptureFixture[str]) -> Path:
+    """A parent-layout team project right after setup: the scaffold's files, the workspace
+    `.gitignore`, the map and the team kit file in a new repository, beside two service
+    repositories with a commit each, which that `.gitignore` ignores."""
+    project = root / "team"
+    project.mkdir()
+    assert main(["scaffold", str(project)]) == 0
+    capsys.readouterr()
+    git(project, "init", "-q", "-b", "main")
+    with (project / ".gitignore").open("a", encoding="utf-8") as ignore:
+        ignore.write(WORKSPACE_IGNORE)
+    write(
+        project / ".ai" / "team-map.md",
+        map_text([(name, url(name)) for name in SERVICES]),
+    )
+    write(project / ".ai" / "team-kit.toml", kit_text(own_release()))
+    for name in SERVICES:
+        repository(project / name, origin=url(name), commit=True)
+    return project
+
+
+def listed(run: Run) -> list[str]:
+    return [line[2:] for line in run.lines if line.startswith("  ")]
+
+
+def refused(run: Run) -> list[str]:
+    return [line for line in run.lines if line.startswith("refused: ")]
+
+
+def test_preflight_right_after_setup_lists_the_team_files_and_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-94"""
+    run = cli(capsys, "preflight", set_up(tmp_path, capsys))
+    expected = {
+        "AGENTS.md",
+        "CLAUDE.md",
+        ".gitignore",
+        ".ai/team-map.md",
+        ".ai/team-kit.toml",
+        ".ai/tmp/.gitignore",
+        ".ai/usage/.gitignore",
+    }
+    assert expected <= set(listed(run)), run.out
+    assert not any(path.split("/")[0] in SERVICES for path in listed(run)), run.out
+    assert refused(run) == [], run.out
+    assert run.code == 0, run.out
+
+
+@pytest.mark.parametrize(
+    "folder", ["orders", "scratch"], ids=["mapped", "not in the map"]
+)
+def test_preflight_refuses_a_service_folder_added_to_the_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folder: str
+) -> None:
+    """team-project-collaboration#TC-95; the second variant is a repository directly in the
+    team folder that the map does not name, refused by its `.git` alone."""
+    project = set_up(tmp_path, capsys)
+    if folder not in SERVICES:
+        repository(project / folder, commit=True)
+    git(project, "add", "-f", folder)
+    assert git(project, "ls-files", "--stage", folder).startswith("160000 ")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        f"refused: {folder}: a file under the service folder {folder}"
+    ], run.out
+    assert run.code == 1, run.out
+
+
+def test_preflight_refuses_a_hand_off_forced_into_the_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-96"""
+    project = set_up(tmp_path, capsys)
+    write(project / ".ai" / "handoffs" / "note.md", "a note that stays here\n")
+    git(project, "add", "-f", ".ai/handoffs/note.md")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        "refused: .ai/handoffs/note.md: a file under the local-only folder .ai/handoffs"
+    ], run.out
+    assert run.code == 1, run.out
+
+
+def test_preflight_refuses_a_url_with_a_credential_and_allows_an_ssh_user(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-97"""
+    project = set_up(tmp_path, capsys)
+    write(project / "remote-a.md", "clone https://u:p@example.test/x.git\n")
+    write(project / "remote-b.md", "clone git@example.test:x.git\n")
+    run = cli(capsys, "preflight", project)
+    assert {"remote-a.md", "remote-b.md"} <= set(listed(run)), run.out
+    assert refused(run) == [
+        "refused: remote-a.md: holds an http or https URL with user information, or a URL "
+        "with a password"
+    ], run.out
+    assert run.code == 1, run.out
+
+
+def test_preflight_refuses_a_committed_home_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-98"""
+    project = set_up(tmp_path, capsys)
+    # Built from parts: the repository's hygiene scan refuses a home path in a tracked file.
+    write(project / "paths.md", "the repo sits at " + "/" + "Users" + "/someone/repo\n")
+    git(project, "add", "paths.md")
+    git(project, "commit", "-q", "-m", "paths")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == ["refused: paths.md: holds an absolute home path"], run.out
+    assert run.code == 1, run.out
+
+
+def test_preflight_refuses_more_than_one_branch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-99"""
+    project = set_up(tmp_path, capsys)
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "team files")
+    git(project, "branch", "other")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        "refused: more than one branch to push (main, other); the first push sends exactly one"
+    ], run.out
+    assert run.code == 1, run.out
+
+
+def test_preflight_does_not_count_a_branch_a_remote_already_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-99 (the pushed default branch): a monorepo's `main` is
+    already on its remote, cloned with `--no-local`, and a member adds the team files on a new
+    branch. `main` is not counted and nothing is refused; nor is a second unpushed branch, the
+    member's own, which the push of the checked-out branch does not send."""
+    (tmp_path / "lead").mkdir()
+    lead = set_up(tmp_path / "lead", capsys)
+    git(lead, "add", "-A")
+    git(lead, "commit", "-q", "-m", "monorepo")
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "clone", "-q", "--bare", "--no-local", str(lead), str(remote))
+    member = tmp_path / "member"
+    git(tmp_path, "clone", "-q", "--no-local", str(remote), str(member))
+    git(member, "switch", "-q", "-c", "team-files")
+    write(member / "notes.md", "the team's notes\n")
+    git(member, "add", "notes.md")
+    git(member, "commit", "-q", "-m", "team files")
+    assert git(member, "branch", "--format=%(refname:short)").split() == [
+        "main",
+        "team-files",
+    ]
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == [], run.out
+    assert run.code == 0, run.out
+    git(member, "branch", "second")
+    beside = cli(capsys, "preflight", member)
+    assert refused(beside) == [], beside.out
+    assert beside.code == 0, beside.out
+
+
+def pushed_member(root: Path, files: Mapping[str, str] | None = None) -> Path:
+    """A member's clone of a team project whose `main` is pushed, a file named `HEAD` in it, and
+    `files`."""
+    remotes = root / "remotes"
+    remotes.mkdir()
+    team_map = map_text([(name, url(name)) for name in SERVICES])
+    held = {".ai/team-map.md": team_map, "HEAD": "a file\n", **(files or {})}
+    remote = bare(remotes, "team", held)
+    member = root / "member"
+    git(root, "clone", "-q", "--no-local", str(remote), str(member))
+    return member
+
+
+# Built from parts: the repository's hygiene scan refuses a home path in a tracked file.
+HOME_LINE = "the repo sits at /" + "Users" + "/someone/repo\n"
+
+
+def test_preflight_after_a_push_reads_what_head_would_send_and_no_other_branch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-191, with a remote-tracking ref: a home path committed on a
+    second local branch alone is not read, and the answer is the one without that branch. The
+    same file in an unpushed commit of `main`, below the new branch, is refused: the push of
+    the new branch sends that commit too."""
+    member = pushed_member(tmp_path)
+    git(member, "switch", "-q", "-c", "team-files")
+    write(member / "notes.md", "the team's notes\n")
+    git(member, "add", "notes.md")
+    git(member, "commit", "-q", "-m", "team files")
+    alone = cli(capsys, "preflight", member)
+    assert alone.code == 0, alone.out
+    git(member, "switch", "-q", "-c", "mine", "main")
+    write(member / "mine.md", HOME_LINE)
+    git(member, "add", "mine.md")
+    git(member, "commit", "-q", "-m", "my own")
+    git(member, "switch", "-q", "team-files")
+    assert not (
+        member / "mine.md"
+    ).exists()  # positive precondition: in that commit alone
+    beside = cli(capsys, "preflight", member)
+    assert (beside.code, beside.out) == (0, alone.out)
+    git(member, "switch", "-q", "main")
+    git(member, "merge", "-q", "--ff-only", "mine")
+    git(member, "rm", "-q", "mine.md")
+    git(member, "commit", "-q", "-m", "mine dropped")
+    git(member, "switch", "-q", "-c", "above-main")
+    below = cli(capsys, "preflight", member)
+    assert refused(below) == ["refused: mine.md: holds an absolute home path"], (
+        below.out
+    )
+    assert below.code == 1, below.out
+
+
+def test_preflight_after_a_push_refuses_a_detached_head_and_reads_its_commits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-99, with a remote-tracking ref and no branch checked out:
+    refused, naming the command that makes one, and the commits `HEAD` alone holds are read: the
+    file they add is deleted in the second one, so no other copy of it is there. That
+    command run, only what they hold is refused. A new branch with no commit yet has nothing to
+    send and is not refused."""
+    member = pushed_member(tmp_path)
+    git(member, "switch", "-q", "--detach")
+    write(member / "mine.md", HOME_LINE)
+    git(member, "add", "mine.md")
+    git(member, "commit", "-q", "-m", "my own")
+    git(member, "rm", "-q", "mine.md")
+    git(member, "commit", "-q", "-m", "mine dropped")
+    detached = cli(capsys, "preflight", member)
+    home, head = refused(detached)
+    assert home == "refused: mine.md: holds an absolute home path", detached.out
+    assert "detached" in head and "; run git switch -c <branch>" in head, head
+    assert detached.code == 1, detached.out
+    git(member, "switch", "-q", "-c", "team-files")
+    assert refused(cli(capsys, "preflight", member)) == [home]
+    git(member, "switch", "-q", "--orphan", "fresh")
+    git(member, "checkout", "-q", "origin/main", "--", ".")
+    unborn = cli(capsys, "preflight", member)
+    assert refused(unborn) == [], unborn.out
+    assert unborn.code == 0, unborn.out
+
+
+def test_preflight_reads_what_only_another_remote_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-191, with a second remote: the push goes to `origin`, so
+    commits that only the remote `backup` holds are read, and a home path one of them adds and
+    the next deletes is refused. The control: `origin` holds them too, and nothing is refused.
+    With `origin` renamed and a new one added, no ref of `origin` is left: a first push, for
+    which every local branch is read and more than one is refused, whatever `old` holds."""
+    member = pushed_member(tmp_path)
+    git(member, "switch", "-q", "-c", "team-files")
+    write(member / "mine.md", HOME_LINE)
+    git(member, "add", "mine.md")
+    git(member, "commit", "-q", "-m", "my own")
+    git(member, "rm", "-q", "mine.md")
+    git(member, "commit", "-q", "-m", "mine dropped")
+    backup = tmp_path / "backup.git"
+    git(tmp_path, "init", "-q", "--bare", str(backup))
+    git(member, "remote", "add", "backup", str(backup))
+    git(member, "push", "-q", "backup", "team-files")
+    home = "refused: mine.md: holds an absolute home path"
+    unread = cli(capsys, "preflight", member)
+    assert refused(unread) == [home], unread.out
+    assert unread.code == 1, unread.out
+    git(member, "push", "-q", "origin", "team-files")
+    held = cli(capsys, "preflight", member)
+    assert (held.code, refused(held)) == (0, []), held.out
+    git(member, "remote", "rename", "origin", "old")
+    git(member, "remote", "add", "origin", str(tmp_path / "new.git"))
+    first = cli(capsys, "preflight", member)
+    assert refused(first) == [
+        home,
+        "refused: more than one branch to push (main, team-files); the first push sends "
+        "exactly one",
+    ], first.out
+    assert first.code == 1, first.out
+
+
+# What a member did to `old.md`, a file with a home path that `origin/main` holds, and whether
+# the next push, or the commit before it, could send a copy of that path again.
+OLD_FILE_STATES = {
+    "unchanged": False,
+    "checked out with other line ends": False,
+    "deleted": False,
+    "left out of a sparse checkout": False,
+    "edited": True,
+    "edited, marked assume-unchanged": True,
+    "edited, marked skip-worktree": True,
+    "staged": True,
+    "staged, then edited back": True,
+    "made executable": True,
+    "not pushed yet": True,
+    "on a branch with no commit": True,
+}
+
+
+def change_old_file(member: Path, state: str) -> None:
+    """Bring `old.md` of the clone `member` into `state`, one of `OLD_FILE_STATES`."""
+    old = member / "old.md"
+    if state == "checked out with other line ends":
+        git(member, "config", "core.autocrlf", "true")
+        old.unlink()
+        git(member, "checkout", "-q", "--", "old.md")
+        assert old.read_bytes().endswith(b"\r\n")  # positive precondition
+    elif state == "deleted":
+        old.unlink()
+    elif state == "left out of a sparse checkout":
+        git(member, "update-index", "--skip-worktree", "old.md")
+        old.unlink()
+    elif state.startswith("edited, marked "):
+        mark = state.removeprefix("edited, marked ")
+        git(member, "update-index", f"--{mark}", "old.md")
+        write(old, f"{HOME_LINE}more\n")
+    elif state == "staged, then edited back":
+        write(old, "no path here\n")
+        git(member, "add", "old.md")
+        write(old, HOME_LINE)
+    elif state in ("edited", "staged"):
+        write(old, f"{HOME_LINE}more\n")
+        if state == "staged":
+            git(member, "add", "old.md")
+            write(old, "no path here\n")
+    elif state == "made executable":
+        git(member, "update-index", "--chmod=+x", "old.md")
+        old.unlink()
+    elif state == "not pushed yet":
+        git(member, "remote", "remove", "origin")
+    elif state == "on a branch with no commit":
+        git(member, "switch", "-q", "--orphan", "fresh")
+        git(member, "checkout", "-q", "origin/main", "--", ".")
+
+
+@pytest.mark.parametrize("state", list(OLD_FILE_STATES))
+def test_preflight_after_a_push_judges_a_pushed_file_only_when_it_is_sent_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], state: str
+) -> None:
+    """team-project-collaboration#TC-191, a file `origin` holds: `old.md`, pushed with a home
+    path, in each state of `OLD_FILE_STATES`. As pushed it is not refused, since no push sends
+    it again; it stays in the list of files, and the `read:` line does not count it. Changed in
+    the index or in the working copy, and in a first push, it is refused."""
+    member = pushed_member(tmp_path, {"old.md": HOME_LINE})
+    change_old_file(member, state)
+    run = cli(capsys, "preflight", member)
+    sent = OLD_FILE_STATES[state]
+    assert refused(run) == (
+        ["refused: old.md: holds an absolute home path"] if sent else []
+    ), run.out
+    assert run.code == (1 if sent else 0), run.out
+    assert "old.md" in listed(run), run.out
+    if not sent:
+        assert (
+            "read: 0 index copies, 0 working copies, 0 paths the unpushed commits of HEAD "
+            "add or change"
+        ) in run.lines, run.out
+
+
+# A credential as a line of its own, and what `preflight` says of a file that holds one.
+SECRET_LINE = "clone https://u:p@example.test/x.git\n"
+
+
+def holds_a_url(path: str) -> str:
+    return (
+        f"refused: {path}: holds an http or https URL with user information, or a URL with "
+        "a password"
+    )
+
+
+def committed(folder: Path, files: Mapping[str, str | None]) -> str:
+    """The id of a new commit of `files` in `folder`; None deletes the file."""
+    for relative, text in files.items():
+        if text is None:
+            (folder / relative).unlink()
+        else:
+            write(folder / relative, text)
+        git(folder, "add", "--", relative)
+    git(folder, "commit", "-q", "-m", "a change")
+    return git(folder, "rev-parse", "HEAD").strip()
+
+
+# A clean filter that stores a git-lfs pointer in the file's place, as `git lfs clean` does.
+LFS_CLEAN = """import hashlib, sys
+data = sys.stdin.buffer.read()
+sys.stdout.write("version https://git-lfs.github.com/spec/v1\\n")
+sys.stdout.write(f"oid sha256:{hashlib.sha256(data).hexdigest()}\\nsize {len(data)}\\n")
+"""
+
+
+def use_lfs(member: Path) -> None:
+    """The clean filter `lfs` in the clone `member`, its script beside it."""
+    script = member.parent / "clean.py"
+    write(script, LFS_CLEAN)
+    command = f'"{Path(sys.executable).as_posix()}" "{script.as_posix()}"'
+    git(member, "config", "filter.lfs.clean", command)
+
+
+@pytest.mark.parametrize("push", ["later", "first"])
+def test_preflight_reads_the_content_git_lfs_would_upload(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str
+) -> None:
+    """team-project-collaboration#TC-191, a file kept with git-lfs, for which git holds a pointer
+    only (a clean filter writes it here, since git-lfs may not be installed). Its content is read
+    from the working copy, unchanged as git sees it, and, once that holds another version, from
+    git-lfs's store, in UTF-16 here. The controls: content in neither place, a pointer whose id is
+    no SHA-256 and would lead elsewhere, and a file already pushed are not refused."""
+    member = pushed_member(tmp_path, {".gitattributes": "*.sql filter=lfs\n"})
+    use_lfs(member)
+    if push == "first":
+        git(member, "remote", "remove", "origin")
+    committed(member, {"seed.sql": SECRET_LINE})
+    pointer = git(member, "show", "HEAD:seed.sql").splitlines()
+    assert pointer[0].startswith("version https://git-lfs"), pointer  # precondition
+    unchanged = cli(capsys, "preflight", member)
+    assert refused(unchanged) == [holds_a_url("seed.sql")], unchanged.out
+    committed(
+        member,
+        {"seed.sql": "select 1;\n", "id.txt": f"{pointer[0]}\noid sha256:abcde\n"},
+    )
+    store = member / ".git" / "lfs" / "objects"
+    write(store / "ab" / "cd" / "abcde", SECRET_LINE)
+    nowhere = cli(capsys, "preflight", member)
+    assert (nowhere.code, refused(nowhere)) == (0, []), nowhere.out
+    content = pointer[1].removeprefix("oid sha256:")
+    write(store / content[:2] / content[2:4] / content, "")
+    (store / content[:2] / content[2:4] / content).write_bytes(
+        SECRET_LINE.encode("utf-16")
+    )
+    stored = cli(capsys, "preflight", member)
+    assert refused(stored) == [holds_a_url("seed.sql")], stored.out
+    if push == "later":
+        git(member, "worktree", "add", "-q", "-b", "beside", str(tmp_path / "beside"))
+        beside = cli(capsys, "preflight", tmp_path / "beside")
+        assert refused(beside) == [holds_a_url("seed.sql")], beside.out
+        git(member, "push", "-q", "origin", "main")
+        pushed = cli(capsys, "preflight", member)
+        assert (pushed.code, refused(pushed)) == (0, []), pushed.out
+
+
+@pytest.mark.parametrize("kept", ["with git-lfs", "in git", "in git, first push"])
+def test_preflight_does_not_take_chance_bytes_of_a_binary_for_a_home_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kept: str
+) -> None:
+    """team-project-collaboration#TC-98, binary content, with a NUL byte and no byte order mark, in
+    which a letter, a colon and a slash stand by chance, as in a picture: not refused, in no copy.
+    The controls, refused: the same with a URL with a password, a Windows home path and a macOS
+    one."""
+    lfs = kept == "with git-lfs"
+    member = pushed_member(
+        tmp_path, {".gitattributes": "*.bin filter=lfs\n" if lfs else "\n"}
+    )
+    if lfs:
+        use_lfs(member)
+    if kept == "in git, first push":
+        git(member, "remote", "remove", "origin")
+    chance = b"\x89\x00 q:/\xff\x07Z:\\\xfe\n"
+    contents = {
+        "chance.bin": chance,
+        "drive.bin": chance + b"C:" + b"\\Users" + b"\\someone\\repo",
+        "home.bin": chance + HOME_LINE.encode(),
+        "url.bin": chance + SECRET_LINE.encode(),
+    }
+    for name, content in contents.items():
+        (member / name).write_bytes(content)
+    git(member, "add", "-A")
+    git(member, "commit", "-q", "-m", "binaries")
+    (member / "untracked.dat").write_bytes(chance)
+    run = cli(capsys, "preflight", member)
+    path = "holds an absolute home path"
+    assert sorted(refused(run)) == [
+        f"refused: drive.bin: {path}",
+        f"refused: home.bin: {path}",
+        holds_a_url("url.bin"),
+    ], run.out
+
+
+def test_preflight_refuses_a_drive_path_in_text_as_before(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-98, the opposite: text with no NUL byte, and text after a byte
+    order mark, whose NUL bytes make it no binary."""
+    member = pushed_member(tmp_path)
+    line = "the repo sits at D:" + "/work/repo\n"
+    (member / "plain.txt").write_bytes(line.encode())
+    (member / "utf-16.txt").write_bytes(f"\ufeff{line}".encode("utf-16-le"))
+    (member / "utf-8.txt").write_bytes(f"\ufeff\0{line}".encode())
+    assert refused(cli(capsys, "preflight", member)) == [
+        f"refused: {name}: holds an absolute home path"
+        for name in ("plain.txt", "utf-16.txt", "utf-8.txt")
+    ]
+
+
+def test_preflight_misses_nothing_where_it_cuts_a_long_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-97, a file read in pieces: a URL with a password that lies
+    across the size a piece is cut from, and one in the last piece."""
+    member = pushed_member(tmp_path)
+    cut = team_project._PIECE  # pyright: ignore[reportPrivateUsage]
+    write(member / "across.txt", "a" * (cut - 12) + f" {SECRET_LINE}more\n")
+    write(member / "last.txt", "a line\n" * (cut // 3) + SECRET_LINE)
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == [holds_a_url(name) for name in ("across.txt", "last.txt")]
+
+
+def test_preflight_reads_git_lfs_content_for_a_pointer_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-191, what names content of git-lfs's store: a pointer, with
+    CRLF line ends too; what stands in the pointer's own file is judged as well, each reason on a
+    line. The controls: an id that is not at the start of its line, and one in a file that is no
+    pointer."""
+    member = pushed_member(tmp_path)
+    content = "ab" * 32
+    write(member / ".git" / "lfs" / "objects" / "ab" / "ab" / content, SECRET_LINE)
+    first, named = "version https://git-lfs.github.com/spec/v1", f"oid sha256:{content}"
+    texts = {
+        "crlf.txt": f"{first}\r\n{named}\r\nsize 1\r\n",
+        "middle.txt": f"{first}\nnot {named}\nsize 1\n",
+        "note.txt": f"a note\n{named}\nsize 1\n",
+        "own.txt": f"{first}\noid sha256:{'cd' * 32}\n{HOME_LINE}{SECRET_LINE}",
+    }
+    for name, text in texts.items():
+        (member / name).write_bytes(text.encode())
+    git(member, "add", "-A")
+    for name in texts:
+        (member / name).unlink()  # the index copy alone is left
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == [
+        holds_a_url("crlf.txt"),
+        holds_a_url("own.txt"),
+        "refused: own.txt: holds an absolute home path",
+    ], run.out
+
+
+@pytest.mark.parametrize("where", ["later push", "first push", "linked worktree"])
+def test_preflight_reads_the_commits_a_merge_in_progress_brings_in(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    """team-project-collaboration#TC-191, an octopus merge of two commits no branch holds, not
+    committed yet: the second one's history adds a credential and deletes it again, so no other
+    copy of it is there, and the push of the merge would send it. Refused before the merge commit
+    as after it. The control: nothing is refused before the merge."""
+    member = pushed_member(tmp_path)
+    if where == "linked worktree":
+        git(member, "worktree", "add", "-q", "-b", "beside", str(tmp_path / "beside"))
+        member = tmp_path / "beside"
+    git(member, "switch", "-q", "--detach")
+    one = committed(member, {"one.md": "one\n"})
+    git(member, "switch", "-q", "--detach", "HEAD~1")
+    committed(member, {"two.md": "two\n", "key.md": SECRET_LINE})
+    two = committed(member, {"key.md": None})
+    git(member, "switch", "-q", "beside" if where == "linked worktree" else "main")
+    committed(member, {"mine.md": "mine\n"})
+    if where == "first push":
+        git(member, "remote", "remove", "origin")
+    before = cli(capsys, "preflight", member)
+    assert (before.code, refused(before)) == (0, []), before.out
+    git(member, "merge", "-q", "--no-commit", "--no-ff", one, two)
+    during = cli(capsys, "preflight", member)
+    assert refused(during) == [holds_a_url("key.md")], during.out
+    git(member, "commit", "-q", "-m", "merged")
+    assert refused(cli(capsys, "preflight", member)) == [holds_a_url("key.md")]
+
+
+# How a member's branch took in `origin/main`, which holds `old.md` with a home path, and the
+# file refused after it.
+MERGES = {
+    "committed": None,
+    "not committed yet": None,
+    "a credential made in the merge itself": "made.md",
+    "a credential a side branch added and deleted": "key.md",
+}
+
+
+@pytest.mark.parametrize("kind", list(MERGES))
+def test_preflight_after_a_merge_of_origin_judges_no_file_origin_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """team-project-collaboration#TC-191, a real merge commit of the member's own commit, what
+    `origin/main` has gained since, and a side branch: `old.md` comes from `origin` and is not
+    refused, before the merge is committed and after it. What only the merge commit holds is, and
+    so is what a commit of the side branch added, though a later one deleted it."""
+    member = pushed_member(tmp_path)
+    git(member, "switch", "-q", "-c", "theirs")
+    committed(member, {"old.md": HOME_LINE})
+    git(member, "push", "-q", "origin", "theirs:main")
+    git(member, "switch", "-q", "-c", "side", "main")
+    committed(member, {"side.md": "side\n"})
+    if kind == "a credential a side branch added and deleted":
+        committed(member, {"key.md": SECRET_LINE})
+        committed(member, {"key.md": None})
+    git(member, "switch", "-q", "main")
+    committed(member, {"mine.md": "mine\n"})
+    git(member, "merge", "-q", "--no-commit", "--no-ff", "origin/main", "side")
+    if kind == "a credential made in the merge itself":
+        write(member / "made.md", SECRET_LINE)
+        git(member, "add", "made.md")
+    if kind != "not committed yet":
+        git(member, "commit", "-q", "-m", "merged")
+        assert len(git(member, "log", "-1", "--format=%P").split()) == 3  # precondition
+    path = MERGES[kind]
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == ([] if path is None else [holds_a_url(path)]), run.out
+    assert run.code == (0 if path is None else 1), run.out
+    assert "old.md" in listed(run), run.out
+
+
+@pytest.mark.parametrize(
+    "encoding", ["utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"]
+)
+def test_preflight_reads_utf_16_and_utf_32_after_a_byte_order_mark(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], encoding: str
+) -> None:
+    """team-project-collaboration#TC-97, text in another encoding, in each copy: in a commit that
+    a later one undoes, in the index alone and in an untracked file. A line another program added
+    in UTF-8 is read too. The control: without the mark nothing is, as `docs/` says."""
+    member = pushed_member(tmp_path)
+    mark, text = "\ufeff".encode(encoding), SECRET_LINE.encode(encoding)
+    for name in ("commit.txt", "index.txt"):
+        (member / name).write_bytes(mark + text)
+        git(member, "add", name)
+        if name == "commit.txt":
+            git(member, "commit", "-q", "-m", "text")
+            committed(member, {name: None})
+    write(member / "index.txt", "nothing here\n")
+    (member / "file.txt").write_bytes(mark + text)
+    (member / "mixed.txt").write_bytes(
+        mark + "x\n".encode(encoding) + SECRET_LINE.encode()
+    )
+    (member / "bare.txt").write_bytes(text)
+    run = cli(capsys, "preflight", member)
+    names = ("index.txt", "file.txt", "mixed.txt", "commit.txt")
+    assert refused(run) == [holds_a_url(name) for name in names], run.out
+
+
+# Each operation that stops at a conflict on a detached `HEAD`: its command, and the one that
+# quits it. In the last, the member commits the first pick, and only git's own list is left.
+STOPPED = {
+    "rebase": (("rebase", "main"), "rebase"),
+    "rebase by patches": (("rebase", "--apply", "main"), "rebase"),
+    "am": (("am", "../main.patch"), "am"),
+    "merge": (("merge", "main"), "merge"),
+    "cherry-pick": (("cherry-pick", "main"), "cherry-pick"),
+    "revert": (("revert", "--no-edit", "HEAD~1"), "revert"),
+    "cherry-pick of two": (("cherry-pick", "main~2..main"), "cherry-pick"),
+}
+
+
+@pytest.mark.parametrize("operation", list(STOPPED))
+def test_the_way_out_of_a_detached_head_works_while_git_is_in_an_operation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], operation: str
+) -> None:
+    """team-project-collaboration#TC-99, a detached `HEAD` in the middle of an operation, where
+    `git switch -c` fails: the refusal says to finish or quit it first. That followed, it says no
+    more of it, and the command works."""
+    member = pushed_member(tmp_path, {"file.md": "0\n"})
+    committed(member, {"file.md": "1\n"})
+    committed(member, {"file.md": "2\n"})
+    git(member, "switch", "-q", "--detach", "origin/main")
+    committed(member, {"file.md": "a\n"})
+    committed(member, {"file.md": "b\n"})
+
+    def fails(*args: str) -> bool:
+        words = ["git", *IDENTITY, *args]
+        return subprocess.run(words, cwd=member, capture_output=True).returncode != 0
+
+    write(
+        tmp_path / "main.patch", git(member, "format-patch", "-1", "main", "--stdout")
+    )
+    command, quits = STOPPED[operation]
+    assert fails(*command)
+    if operation == "cherry-pick of two":
+        committed(member, {"file.md": "c\n"})
+    assert fails("switch", "-c", "mine")
+    (said,) = refused(cli(capsys, "preflight", member))
+    assert "finish or quit" in said and "git switch -c <branch>" in said, said
+    assert ("git am" if quits == "am" else quits) in said, said
+    git(member, quits, "--quit")
+    (after,) = refused(cli(capsys, "preflight", member))
+    assert "finish or quit" not in after and "git switch -c <branch>" in after, after
+    git(member, "switch", "-q", "-c", "mine")
+    assert refused(cli(capsys, "preflight", member)) == []
+
+
+@pytest.mark.parametrize("shown", ["another text", "the credential"])
+def test_preflight_reads_the_object_a_push_sends_and_not_its_replacement(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], shown: str
+) -> None:
+    """team-project-collaboration#TC-191, a file whose blob `git replace` shows as another one: a
+    push sends the real one, so that is judged, whichever of the two holds the credential."""
+    member = pushed_member(tmp_path)
+    texts = {"another text": "nothing here\n", "the credential": SECRET_LINE}
+    committed(member, {"other.md": texts.pop(shown)})
+    other = git(member, "rev-parse", "HEAD:other.md").strip()
+    git(member, "reset", "-q", "--hard", "HEAD~1")
+    ((_, real),) = texts.items()
+    committed(member, {"key.md": real})
+    git(member, "replace", git(member, "rev-parse", "HEAD:key.md").strip(), other)
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == (
+        [holds_a_url("key.md")] if shown == "another text" else []
+    ), run.out
+
+
+def test_preflight_prints_gits_error_and_exits_2_on_a_broken_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-156: the `.git` folder replaced by an empty file."""
+    project = set_up(tmp_path, capsys)
+    shutil.rmtree(project / ".git")
+    (project / ".git").write_bytes(b"")
+    said = subprocess.run(
+        ["git", "rev-parse", "--show-toplevel"],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        env=c_locale(),
+        check=False,
+    )
+    first = said.stderr.splitlines()[0].strip()
+    assert said.returncode != 0 and first, said.stderr
+    run = cli(capsys, "preflight", project)
+    assert run.code == 2, run.out
+    assert f"could not measure: git rev-parse: {first}" in run.lines, run.out
+
+
+def test_the_local_only_folders_are_the_ones_the_scaffold_seeds() -> None:
+    """team-project-collaboration#TC-96, the folder list: `preflight` refuses a file under the
+    same local-only folders the scaffold seeds, two copies of one fact held equal."""
+    assert team_project.LOCAL_ONLY_FOLDERS == scaffold._LOCAL_ONLY_FOLDERS  # pyright: ignore[reportPrivateUsage]
+
+
+# --- the command contacts no remote (Function) ----------------------------------------------
+
+NETWORK_GIT = frozenset({"fetch", "push", "pull", "clone", "ls-remote"})
+# The calls that start a program, and the module's own git runner.
+RUNNERS = frozenset({"run", "Popen", "call", "check_call", "check_output", "_git"})
+
+
+def _callee(call: ast.Call) -> str:
+    if isinstance(call.func, ast.Name):
+        return call.func.id
+    if isinstance(call.func, ast.Attribute):
+        return call.func.attr
+    return ""
+
+
+def network_git_words(source: str) -> tuple[list[tuple[int, str]], int]:
+    """Every network git command word in `source` that git could be given, and how many program
+    starts were read: a string constant that is one such word, or such a word inside a string
+    constant among the arguments of a call that starts a program or of `_git`. A printed command
+    line, the clone plan's `git clone -- <url> <folder>`, is text in an f-string outside any
+    such call, and is not read."""
+    found: set[tuple[int, str]] = set()
+    starts = 0
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and node.value in NETWORK_GIT:
+            found.add((node.lineno, str(node.value)))
+        if isinstance(node, ast.Call) and _callee(node) in RUNNERS:
+            starts += 1
+            for inner in ast.walk(node):
+                if isinstance(inner, ast.Constant) and isinstance(inner.value, str):
+                    found.update(
+                        (inner.lineno, word)
+                        for word in inner.value.split()
+                        if word in NETWORK_GIT
+                    )
+    return sorted(found), starts
+
+
+def test_the_module_runs_no_network_git_command_and_the_scan_catches_a_planted_fetch(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-157"""
+    source = Path(team_project.__file__).read_text(encoding="utf-8")
+    found, starts = network_git_words(source)
+    print(f"team_project.py: {starts} program starts and git calls read")
+    assert starts >= 4, "the scan read too few calls to be believed"
+    assert "git clone -- " in source, (
+        "the printed clone line the scan must not read is gone"
+    )
+    assert found == []
+    planted = source + (
+        "\n\ndef _planted(project: Path) -> bytes:\n"
+        '    return _git(project, "fetch", "origin")\n'
+    )
+    copy = tmp_path / "team_project.py"
+    copy.write_text(planted, encoding="utf-8")
+    line = len(planted.splitlines())
+    assert network_git_words(copy.read_text(encoding="utf-8"))[0] == [(line, "fetch")]
+
+
+# --- the join across three remotes (End-to-end, the plan's TS-02) ---------------------------
+
+
+def bare(remotes: Path, name: str, files: Mapping[str, str]) -> Path:
+    """A bare repository `remotes/<name>.git` holding one commit of `files`."""
+    seed = remotes.parent / "seed" / name
+    seed.mkdir(parents=True)
+    git(seed, "init", "-q", "-b", "main")
+    for relative, text in files.items():
+        write(seed / relative, text)
+    git(seed, "add", "-A")
+    git(seed, "commit", "-q", "-m", "first")
+    git(remotes, "clone", "-q", "--bare", "--no-local", str(seed), f"{name}.git")
+    return remotes / f"{name}.git"
+
+
+def join_world(root: Path, config: Path) -> Path:
+    """Bare remotes for the team project and two services under `root/remotes`, the rewrite of
+    `https://example.test/team/` to them in the test's own global git configuration, and the
+    team project cloned into the member's folder: the member's team project."""
+    remotes = root / "remotes"
+    remotes.mkdir()
+    for name in SERVICES:
+        bare(remotes, name, {"README.md": f"{name}\n"})
+    bare(
+        remotes,
+        "team",
+        {
+            ".gitignore": WORKSPACE_IGNORE,
+            ".ai/team-map.md": map_text([(name, url(name)) for name in SERVICES]),
+            ".ai/team-kit.toml": kit_text(own_release()),
+        },
+    )
+    with config.open("a", encoding="utf-8") as settings:
+        settings.write(f'[url "{remotes.as_uri()}/"]\n\tinsteadOf = {TEAM_URL}\n')
+    # The control: a rewritten URL answers from its bare remote before the first clone, so no
+    # case passes with the rewrite broken.
+    assert "refs/heads/main" in git(root, "ls-remote", url("orders"))
+    member = root / "member"
+    member.mkdir()
+    # Through the rewrite this is a file:// URL, which git clones with its own transport and
+    # never by hard links.
+    git(member, "clone", "-q", url("team"), "team")
+    return member / "team"
+
+
+def run_printed(project: Path, words: list[str]) -> subprocess.CompletedProcess[str]:
+    """A printed clone command run as printed, in the folder the services sit in."""
+    return subprocess.run(
+        words, cwd=project, capture_output=True, text=True, env=c_locale(), check=False
+    )
+
+
+def test_the_join_clones_every_missing_service_and_ends_ready(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path
+) -> None:
+    """team-project-collaboration#TC-129, the first case of TS-02."""
+    project = join_world(tmp_path, own_git_config)
+    first = cli(capsys, "status", project)
+    assert first.code == 1, first.out
+    commands = clone_commands(first)
+    assert commands == [["git", "clone", "--", url(name), name] for name in SERVICES]
+    for words in commands:
+        done = run_printed(project, words)
+        assert done.returncode == 0, done.stderr
+    assert main(["team-map", "--workspace", str(project)]) == 0
+    lookup = capsys.readouterr().out.splitlines()
+    for name in SERVICES:
+        assert any(line.startswith(f"| {name} |") for line in lookup), lookup
+        assert (project / name / "README.md").read_text(encoding="utf-8") == f"{name}\n"
+    second = cli(capsys, "status", project)
+    assert [f"{name}: present" for name in SERVICES] == [
+        line for line in second.lines if line.split(":")[0] in SERVICES
+    ], second.out
+    assert clone_commands(second) == []
+    assert second.code == 0, second.out
+
+
+def test_a_failed_clone_leaves_no_folder_and_the_service_stays_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path
+) -> None:
+    """team-project-collaboration#TC-130, the second case of TS-02: billing's remote deleted."""
+    project = join_world(tmp_path, own_git_config)
+    shutil.rmtree(tmp_path / "remotes" / "billing.git")
+    first = cli(capsys, "status", project)
+    done = {words[-1]: run_printed(project, words) for words in clone_commands(first)}
+    assert set(done) == set(SERVICES), first.out
+    assert "Cloning into 'billing'..." in done["billing"].stderr, done["billing"].stderr
+    assert done["billing"].returncode != 0
+    assert not (project / "billing").exists()
+    assert done["orders"].returncode == 0, done["orders"].stderr
+    assert (project / "orders" / "README.md").is_file()
+    after = cli(capsys, "status", project)
+    assert "billing: missing" in after.lines, after.out
+    assert "orders: present" in after.lines, after.out
+    assert after.code == 1, after.out
+
+
+# --- the fix round's cases (CH-15) ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "variant", ["the index copy holds it", "the working copy holds it", "intent to add"]
+)
+def test_preflight_reads_both_copies_of_each_index_entry(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], variant: str
+) -> None:
+    """team-project-collaboration#TC-177: the URL in the staged copy only, then the mirror (in
+    the working copy only, which the commit's `git add` would stage), then an intent-to-add
+    entry (`git add -N`) whose working copy holds it; each positive precondition is read from
+    git."""
+    project = set_up(tmp_path, capsys)
+    notes = project / "notes.md"
+    holding = "clone https://u:p@example.test/x.git\n"
+    clean = "nothing to see here\n"
+    if variant == "intent to add":
+        write(notes, holding)
+        git(project, "add", "-N", "notes.md")
+        assert "notes.md" in git(project, "ls-files", "--", "notes.md")
+        assert "https://u:p@" not in git(project, "show", ":notes.md")
+    else:
+        index_holds = variant == "the index copy holds it"
+        write(notes, holding if index_holds else clean)
+        git(project, "add", "notes.md")
+        write(notes, clean if index_holds else holding)
+        staged = git(project, "show", ":notes.md")
+        assert ("https://u:p@example.test" in staged) == index_holds, staged
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        "refused: notes.md: holds an http or https URL with user information, or a URL "
+        "with a password"
+    ], run.out
+    assert run.code == 1, run.out
+
+
+HISTORY_VARIANTS = (
+    "working tree only",
+    "index too",
+    "a gitlink taken out of the index",
+    "a hand-off renamed",
+)
+
+
+def plant_history(project: Path, variant: str) -> str:
+    """Commit what the branch to push will hold for `variant`, take it out of what the next
+    commit would hold, and return the refusal `preflight` must print. Each positive
+    precondition is read from git."""
+    if variant == "a gitlink taken out of the index":
+        git(project, "add", "-f", "orders")
+        git(project, "commit", "-q", "-m", "orders by mistake")
+        git(project, "rm", "-q", "--cached", "orders")
+        assert git(project, "ls-tree", "HEAD", "orders").startswith("160000 commit ")
+        return "refused: orders: a file under the service folder orders"
+    if variant == "a hand-off renamed":
+        write(project / ".ai" / "handoffs" / "note.md", "a note that stays here\n")
+        git(project, "add", "-f", ".ai/handoffs/note.md")
+        git(project, "commit", "-q", "-m", "a hand-off by mistake")
+        git(project, "mv", ".ai/handoffs/note.md", "note.md")
+        git(project, "commit", "-q", "-m", "moved")
+        assert "a note" in git(project, "show", "HEAD~1:.ai/handoffs/note.md")
+        return (
+            "refused: .ai/handoffs/note.md: a file under the local-only folder "
+            ".ai/handoffs"
+        )
+    # Built from parts: the repository's hygiene scan refuses a home path in a tracked file.
+    home = "/" + "Users" + "/someone/repo"
+    write(project / "paths.md", f"the repo sits at {home}\n")
+    git(project, "add", "paths.md")
+    git(project, "commit", "-q", "-m", "paths")
+    if variant == "index too":
+        git(project, "rm", "-q", "paths.md")
+    else:
+        (project / "paths.md").unlink()
+    assert home in git(project, "show", "HEAD:paths.md")
+    return "refused: paths.md: holds an absolute home path"
+
+
+@pytest.mark.parametrize("variant", HISTORY_VARIANTS)
+def test_preflight_reads_every_path_the_branch_already_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], variant: str
+) -> None:
+    """team-project-collaboration#TC-178: `paths.md` committed with a home path and deleted from
+    the working tree (and, in the second variant, from the index); `orders` committed as a
+    gitlink and then `git rm --cached`; `.ai/handoffs/note.md` committed and then renamed with
+    `git mv`, the rename committed too, so only an older commit holds the old path."""
+    project = set_up(tmp_path, capsys)
+    expected = plant_history(project, variant)
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [expected], run.out
+    assert run.code == 1, run.out
+
+
+def test_preflight_in_a_partial_clone_fetches_nothing_and_cannot_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-190: a clone made with `--filter=blob:none` whose older
+    commit holds a file that is not local, its remote-tracking refs deleted so that its history
+    counts as unsent. Positive precondition: git, told by both settings not to fetch (so on any
+    git), does not hold that file's object before the run."""
+    source = set_up(tmp_path, capsys)
+    write(source / "old.md", "an older file\n")
+    git(source, "add", "-A")
+    git(source, "commit", "-q", "-m", "team files")
+    git(source, "rm", "-q", "old.md")
+    git(source, "commit", "-q", "-m", "old file dropped")
+    blob = git(source, "rev-parse", "HEAD~1:old.md").strip()
+    git(source, "config", "uploadpack.allowFilter", "true")
+    member = tmp_path / "member"
+    member.mkdir()
+    git(member, "clone", "-q", "--filter=blob:none", source.as_uri(), "team")
+    clone = member / "team"
+    tracking = git(clone, "for-each-ref", "--format=%(refname)", "refs/remotes")
+    assert tracking.split(), "the clone has no remote-tracking ref to delete"
+    for ref in tracking.split():
+        git(clone, "update-ref", "-d", "--no-deref", ref)
+    assert git(clone, "for-each-ref", "refs/remotes") == ""
+    no_fetch = {**c_locale(), "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+    held = subprocess.run(
+        ["git", "cat-file", "-e", blob],
+        cwd=clone,
+        capture_output=True,
+        env=no_fetch,
+        check=False,
+    )
+    assert held.returncode != 0, (
+        "the clone holds the object, so nothing could be fetched"
+    )
+    packs = clone / ".git" / "objects" / "pack"
+    before = sorted(path.name for path in packs.iterdir())
+    run = cli(capsys, "preflight", clone)
+    assert sorted(path.name for path in packs.iterdir()) == before, "git fetched"
+    reason = f"could not read the object {blob}: git said missing"
+    assert any("could not measure" in line and reason in line for line in run.lines), (
+        run.out
+    )
+    assert "Traceback" not in run.err, run.err
+    assert run.code == 2, run.out
+
+
+@pytest.mark.parametrize("cloned", ["billing", "no service"])
+def test_preflight_refuses_a_file_under_a_mapped_folder_that_is_no_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], cloned: str
+) -> None:
+    """team-project-collaboration#TC-179, with the other service cloned and with none."""
+    project = set_up(tmp_path, capsys)
+    shutil.rmtree(project / "orders" / ".git")
+    if cloned == "no service":
+        shutil.rmtree(project / "billing")
+    write(project / "orders" / "main.py", "print('orders')\n")
+    git(project, "add", "-f", "orders/main.py")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        "refused: orders/main.py: a file under the service folder orders"
+    ], run.out
+    assert run.code == 1, run.out
+
+
+def test_preflight_refuses_user_information_without_a_password(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-180"""
+    project = set_up(tmp_path, capsys)
+    write(project / "remote.md", "clone https://tok123@example.test/x.git\n")
+    git(project, "add", "remote.md")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        "refused: remote.md: holds an http or https URL with user information, or a URL "
+        "with a password"
+    ], run.out
+    assert "tok123" not in run.out + run.err
+    assert run.code == 1, run.out
+
+
+# Each row's folder, its Clone URL as written in the map (a `|` escaped, as a table cell holds
+# one) and the reason `status` gives.
+SHELL_AND_DASH: tuple[tuple[str, str, str], ...] = (
+    (
+        "pipe",
+        "https://example.test/x.git\\|sh",
+        "the clone URL holds a character a shell reads",
+    ),
+    (
+        "semicolon",
+        "https://example.test/x.git;id",
+        "the clone URL holds a character a shell reads",
+    ),
+    ("-x", url("x"), "the folder name starts with -"),
+    (
+        "sshuser",
+        "ssh://-oFoo@example.test/x.git",
+        "the clone URL's user or path starts with -",
+    ),
+    ("scppath", "git@example.test:-oFoo", "the clone URL's user or path starts with -"),
+)
+
+
+def test_shell_characters_and_a_leading_dash_are_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-181: five rows refused, each with its reason, beside one
+    good row that gets its clone command (the positive control)."""
+    rows = [(folder, clone) for folder, clone, _ in SHELL_AND_DASH]
+    project = team(tmp_path, [*rows, ("orders", url("orders"))])
+    run = cli(capsys, "status", project)
+    for folder, _, reason in SHELL_AND_DASH:
+        assert f"{folder}: refused: {reason}" in run.lines, (folder, run.out)
+    assert clone_commands(run) == [["git", "clone", "--", url("orders"), "orders"]]
+    assert run.code == 1, run.out
+
+
+def test_two_rows_naming_one_folder_are_both_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-182"""
+    project = team(tmp_path, [("orders", url("orders")), ("orders", url("orders"))])
+    run = cli(capsys, "status", project)
+    refusal = "orders: refused: two or more rows of the team map name this folder"
+    assert run.lines.count(refusal) == 2, run.out
+    assert clone_commands(run) == []
+    assert run.code == 1, run.out
+
+
+@pytest.mark.parametrize("damage", ["git file", "config line"])
+def test_a_service_whose_remote_cannot_be_read_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], damage: str
+) -> None:
+    """team-project-collaboration#TC-183: billing's `.git` is a file, or its `.git/config`
+    holds a line that does not parse; the line names which, with its own reason."""
+    project = team(tmp_path, [(name, url(name)) for name in SERVICES])
+    billing = repository(project / "billing", origin=url("billing"))
+    if damage == "git file":
+        shutil.rmtree(billing / ".git")
+        write(billing / ".git", "gitdir: ../elsewhere\n")
+        said = "billing/.git: it is a file"
+    else:
+        config_file = billing / ".git" / "config"
+        with config_file.open("a", encoding="utf-8") as config:
+            config.write("!!! not a line of git configuration\n")
+        line = len(config_file.read_text(encoding="utf-8").splitlines())
+        said = f"billing/.git/config:{line}: a line that does not parse as git configuration"
+    run = cli(capsys, "status", project)
+    prefix = f"billing: could not measure: {said}"
+    assert any(line.startswith(prefix) for line in run.lines), run.out
+    assert "orders: missing" in run.lines, run.out
+    assert run.lines[-1] == "status: could not measure", run.out
+    assert run.code == 2, run.out
+
+
+def test_status_in_the_specs_layout_reads_the_services_beside_the_specs_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-184"""
+    workspace_folder = tmp_path / "ws"
+    specs = repository(workspace_folder / "specs")
+    location = "Spec location: the specs repository `specs`, `specs/.specs/`"
+    write(
+        specs / ".ai" / "team-map.md",
+        map_text([(name, url(name)) for name in SERVICES], location),
+    )
+    write(specs / ".ai" / "team-kit.toml", kit_text(own_release()))
+    repository(workspace_folder / "orders", origin=url("orders"))
+    run = cli(capsys, "status", specs)
+    assert f"services in {workspace_folder}:" in run.lines, run.out
+    assert "orders: present" in run.lines, run.out
+    assert "billing: missing" in run.lines, run.out
+    assert clone_commands(run) == [["git", "clone", "--", url("billing"), "billing"]]
+    assert run.code == 1, run.out
+
+
+def test_a_commit_pinned_release_is_unknown_and_never_a_traceback(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-185"""
+    commit = "0123456789abcdef" * 2 + "01234567"
+    run = cli(capsys, "status", ready_team(tmp_path, release=commit))
+    assert release_line(run).startswith(
+        f"release: unknown: the team release is the commit {commit}"
+    ), run.out
+    assert "Traceback" not in run.err, run.err
+    assert run.code == 1, run.out
+
+
+@pytest.mark.parametrize(
+    ("damage", "said"),
+    [
+        pytest.param(
+            "mode 000",
+            "could not be read",
+            marks=pytest.mark.skipif(
+                os.name == "nt" or os.geteuid() == 0,
+                reason="mode 000 does not stop root, and Windows has no such mode",
+            ),
+        ),
+        ("a folder", "is not a file"),
+        pytest.param(
+            "a link loop",
+            "could not be read",
+            marks=pytest.mark.skipif(
+                os.name == "nt", reason="no symlink without rights"
+            ),
+        ),
+    ],
+)
+def test_a_team_kit_file_that_cannot_be_read_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], damage: str, said: str
+) -> None:
+    """team-project-collaboration#TC-186: the file at mode 000, and separately a folder at its
+    path; a third variant, a link that points at itself, is a path the system refuses to look
+    at. Positive precondition: the same file readable reads `match`."""
+    project = ready_team(tmp_path)
+    readable = cli(capsys, "status", project)
+    assert release_line(readable).startswith("release: match"), readable.out
+    kit = project / ".ai" / "team-kit.toml"
+    if damage == "a folder":
+        kit.unlink()
+        kit.mkdir()
+        run = cli(capsys, "status", project)
+    elif damage == "a link loop":
+        kit.unlink()
+        kit.symlink_to(kit.name)
+        run = cli(capsys, "status", project)
+    else:
+        kit.chmod(0)
+        try:
+            run = cli(capsys, "status", project)
+        finally:
+            kit.chmod(0o644)
+    assert (
+        release_line(run) == f"release: could not measure: .ai/team-kit.toml {said}"
+    ), run.out
+    assert not any(line.startswith("release: match") for line in run.lines)
+    assert run.code == 2, run.out
+
+
+def test_a_service_repository_with_no_remote_is_reported_and_left_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-187"""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = repository(project / "orders", commit=True)
+    before = snapshot(orders)
+    run = cli(capsys, "status", project)
+    assert "orders: present, no remote" in run.lines, run.out
+    assert clone_commands(run) == []
+    assert snapshot(orders) == before
+    assert run.code == 1, run.out
+
+
+@pytest.mark.parametrize(
+    ("answer", "said"),
+    [
+        (b"abc blob 10\nshort\n", "the whole of the object abc"),
+        (b"abc blob 3", "the end of its own answer"),
+        (b"abc missing\n", "the object abc: git said missing"),
+        (b"abc blob ten\nx\n", "the object abc: git said blob ten"),
+    ],
+    ids=["content cut short", "header with no end", "missing", "size not a number"],
+)
+def test_a_cat_file_answer_that_does_not_read_is_could_not_measure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: bytes, said: str
+) -> None:
+    """team-project-collaboration#TC-190, the reader behind it: an answer cut short, a header
+    with no end, an object git does not hold and a size that is no number each give could not
+    measure with its own reason, never a traceback or a loop."""
+
+    def cut_answer(*_args: object, **_kwargs: object) -> bytes:
+        return answer
+
+    # Replaces code to prove a guard bites: git itself never answers in these shapes.
+    monkeypatch.setattr(team_project, "_git", cut_answer)
+    with pytest.raises(spec_tables.CouldNotMeasure) as raised:
+        team_project._blobs(tmp_path, ["abc"])  # pyright: ignore[reportPrivateUsage]
+    assert raised.value.what == f"git cat-file could not read {said}"
+
+
+# --- the polish round's cases (CH-17) -------------------------------------------------------
+
+
+def test_preflight_reads_a_file_that_stands_where_a_gitlink_was(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-177, the gitlink path: a forced gitlink `tools` whose
+    folder is replaced by a regular file holding the URL."""
+    project = set_up(tmp_path, capsys)
+    repository(project / "tools", commit=True)
+    git(project, "add", "-f", "tools")
+    assert git(project, "ls-files", "--stage", "tools").startswith("160000 ")
+    shutil.rmtree(project / "tools")
+    write(project / "tools", "clone https://u:p@example.test/x.git\n")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        "refused: tools: holds an http or https URL with user information, or a URL "
+        "with a password"
+    ], run.out
+    assert run.code == 1, run.out
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no FIFO")
+def test_preflight_never_reads_a_fifo_at_a_tracked_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-177, the FIFO: a staged clean `notes.md` replaced by a
+    FIFO that no one writes to. The run is its own process with a time limit, so a read that
+    blocks fails the case instead of hanging the suite; the FIFO is not there to git."""
+    project = set_up(tmp_path, capsys)
+    write(project / "notes.md", "nothing to see here\n")
+    git(project, "add", "notes.md")
+    (project / "notes.md").unlink()
+    os.mkfifo(project / "notes.md")
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-m",
+            "lemmi_ai_kit",
+            "team-project",
+            "preflight",
+            "--project",
+            str(project),
+        ],
+        capture_output=True,
+        text=True,
+        env=c_locale(),
+        timeout=60,
+        check=False,
+    )
+    assert done.stdout.splitlines()[-1:] == ["preflight: ready"], (
+        done.stdout + done.stderr
+    )
+    assert done.returncode == 0, done.stdout
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="a link needs a right Windows may not grant"
+)
+@pytest.mark.parametrize("target", ["a home path", "a folder outside"])
+def test_preflight_judges_a_link_by_its_text_and_never_follows_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    """team-project-collaboration#TC-177, the link: `docs/a.md` staged clean, then the folder
+    `docs` replaced by a link. Pointing at a macOS home folder (the path built from parts), its
+    text holds a home path: refused, naming `docs`. Pointing at a folder outside the project
+    whose `a.md` holds a URL with a password, nothing is refused: the link is not followed and
+    nothing outside is read, the case the link rule must never stop."""
+    project = set_up(tmp_path, capsys)
+    write(project / "docs" / "a.md", "clean\n")
+    git(project, "add", "-f", "docs/a.md")
+    shutil.rmtree(project / "docs")
+    if target == "a home path":
+        (project / "docs").symlink_to("/" + "Users" + "/someone/outside")
+        expected = ["refused: docs: holds an absolute home path"]
+    else:
+        write(tmp_path / "outside" / "a.md", "clone https://u:p@example.test/x.git\n")
+        (project / "docs").symlink_to(Path("..") / "outside")
+        expected = []
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == expected, run.out
+    assert run.code == (1 if expected else 0), run.out
+
+
+def test_preflight_judges_only_what_the_push_would_send(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-191: `origin/main` already holds a commit with a home path
+    in `old.md`, since deleted, so it is not named; a new local commit adding `new.md` with a
+    home path is refused."""
+    project = set_up(tmp_path, capsys)
+    # Built from parts: the repository's hygiene scan refuses a home path in a tracked file.
+    home = "/" + "Users" + "/someone/repo"
+    write(project / "old.md", f"the repo sits at {home}\n")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "team files")
+    git(project, "rm", "-q", "old.md")
+    git(project, "commit", "-q", "-m", "old file dropped")
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    git(project, "remote", "add", "origin", remote.as_uri())
+    git(project, "push", "-q", "origin", "main")
+    assert git(project, "log", "--format=%s", "origin/main", "--", "old.md").split(
+        "\n"
+    )[:2] == ["old file dropped", "team files"]
+    before = cli(capsys, "preflight", project)
+    assert "old.md" not in before.out, before.out
+    assert before.code == 0, before.out
+    write(project / "new.md", f"the repo sits at {home}\n")
+    git(project, "add", "new.md")
+    git(project, "commit", "-q", "-m", "new file")
+    after = cli(capsys, "preflight", project)
+    assert refused(after) == ["refused: new.md: holds an absolute home path"], after.out
+    assert after.code == 1, after.out
+
+
+# --- the team kit file a team setup seeds, and the team block (team-project-collaboration T5) ---
+
+SPECS_LOCATION = "Spec location: the specs repository `specs`, `specs/.specs/`"
+TEAM_BLOCK = "team-block"
+# TC-01's two remotes, one of each form; the clone plan's URLs are compared with these, never
+# with what the map holds.
+ORDERS_REMOTE = "https://example.test/team/orders.git"
+BILLING_REMOTE = "git@example.test:team/billing.git"
+
+
+def team_block_body(folder: Path) -> list[str]:
+    """The lines between the markers of the one team block in `folder`'s `CLAUDE.md`."""
+    (block,) = workspace.marked_blocks(folder, folder / "CLAUDE.md", TEAM_BLOCK)
+    return [line.text for line in block.body]
+
+
+def run_cli(capsys: pytest.CaptureFixture[str], *words: str) -> Run:
+    code = main(list(words))
+    captured = capsys.readouterr()
+    return Run(code, captured.out, captured.err)
+
+
+def specs_team(root: Path, services: Sequence[str] = SERVICES) -> tuple[Path, Path]:
+    """The specs layout as a member's clone leaves it: a workspace folder holding the specs
+    repository `specs`, with its map, team kit file and `AGENTS.md` committed, and no
+    `CLAUDE.md`."""
+    workspace_folder = root / "ws"
+    specs = repository(workspace_folder / "specs")
+    write(
+        specs / ".ai" / "team-map.md",
+        map_text([(name, url(name)) for name in services], SPECS_LOCATION),
+    )
+    write(specs / ".ai" / "team-kit.toml", kit_text(own_release()))
+    write(specs / "AGENTS.md", "# AGENTS.md\n")
+    git(specs, "add", "-A")
+    git(specs, "commit", "-q", "-m", "team files")
+    return workspace_folder, specs
+
+
+def test_the_scaffold_step_of_a_team_setup_seeds_the_release_part_and_the_packs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-84: the scaffold step with the team's packs writes
+    `.ai/team-kit.toml` holding the release part of `__version__`, the part before any `+`,
+    taken here from the version itself. Control: a scaffold that names no pack writes none."""
+    project = tmp_path / "team"
+    project.mkdir()
+    run = run_cli(
+        capsys,
+        "scaffold",
+        "--team-pack",
+        "core",
+        "--team-pack",
+        "research",
+        str(project),
+    )
+    assert run.code == 0, run.out
+    data = tomllib.loads(
+        (project / ".ai" / "team-kit.toml").read_text(encoding="utf-8")
+    )
+    expected = lemmi_ai_kit.__version__.partition("+")[0]
+    assert data == {"release": expected, "packs": ["core", "research"]}, data
+    assert "+" not in cast(str, data["release"])
+    assert team_project.read_team_kit(project).release == expected
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    assert run_cli(capsys, "scaffold", str(plain)).code == 0
+    assert (plain / ".ai").is_dir()
+    assert not (plain / ".ai" / "team-kit.toml").exists()
+
+
+def test_status_reads_the_map_the_writer_wrote_in_a_fresh_clone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-169: TC-01's team folder after its `git init`, the scaffold
+    step that seeds the team kit file and `service-index --write`, committed and cloned with
+    `--no-local` where no service folder stands beside it. The writer and the reader agree:
+    both services are missing, and the clone plan carries the remotes the test set."""
+    lead = tmp_path / "lead" / "team"
+    lead.mkdir(parents=True)
+    for name, origin in (("orders", ORDERS_REMOTE), ("billing", BILLING_REMOTE)):
+        repository(lead / name, origin=origin, commit=True)
+    git(lead, "init", "-q", "-b", "main")
+    write(lead / ".gitignore", WORKSPACE_IGNORE)
+    assert run_cli(capsys, "scaffold", "--team-pack", "core", str(lead)).code == 0
+    written = run_cli(
+        capsys,
+        "service-index",
+        "--workspace",
+        str(lead),
+        "--tracked-location",
+        str(lead),
+        "--write",
+    )
+    assert written.code == 0, written.out
+    git(lead, "add", "-A")
+    git(lead, "commit", "-q", "-m", "team project")
+    member = tmp_path / "member" / "team"
+    member.parent.mkdir()
+    git(tmp_path, "clone", "-q", "--no-local", str(lead), str(member))
+    block = workspace.find_team_map(member)
+    _, rows = spec_tables.read_team_map_table(block.path, block.body, block.begin_line)
+    assert [row.service for row in rows] == ["billing", "orders"]
+    assert (member / ".ai" / "team-kit.toml").is_file()
+    run = cli(capsys, "status", member)
+    assert release_line(run).startswith("release: match"), run.out
+    assert "orders: missing" in run.lines, run.out
+    assert "billing: missing" in run.lines, run.out
+    assert sorted(clone_commands(run)) == sorted(
+        [
+            ["git", "clone", "--", ORDERS_REMOTE, "orders"],
+            ["git", "clone", "--", BILLING_REMOTE, "billing"],
+        ]
+    ), run.out
+    assert run.code == 1, run.out
+
+
+def test_a_commit_pinned_release_is_accepted_and_reaches_the_team_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-162: a 40-hex `release` passes the value check, so
+    `status` gives no `release not a version`, and a write puts it in the team block."""
+    commit = "0123456789abcdef0123456789abcdef01234567"
+    project = ready_team(tmp_path, release=commit)
+    run = cli(capsys, "status", project)
+    assert "release not a version" not in run.out, run.out
+    written = run_cli(capsys, "service-index", "--workspace", str(project), "--write")
+    assert written.code == 0, written.out
+    assert f"Team kit: {commit}, packs core" in team_block_body(project)
+
+
+def test_a_release_that_is_no_version_reaches_no_printed_command_and_no_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-87: `release = "1.4.0; curl x"` reads `unknown: release
+    not a version` in `status` and in a `service-index` dry run, never `match`, and `curl`
+    reaches neither output nor, after a write, the team block."""
+    project = ready_team(tmp_path, release="1.4.0; curl x")
+    status = cli(capsys, "status", project)
+    dry = run_cli(capsys, "service-index", "--workspace", str(project))
+    for run in (status, dry):
+        assert "release: unknown: release not a version" in run.lines, run.out
+        assert "release: match" not in run.out
+        assert "curl" not in run.out, run.out
+    assert (
+        run_cli(capsys, "service-index", "--workspace", str(project), "--write").code
+        == 0
+    )
+    body = team_block_body(project)
+    assert body, "the write put no team block"
+    assert not any("curl" in line for line in body), body
+
+
+def test_parent_claude_writes_the_block_in_the_specs_layout_and_refuses_elsewhere(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-127: in the specs layout the dry run shows the change and
+    writes nothing, and `--write` writes the workspace folder's `CLAUDE.md` with the team block.
+    A parent-layout team project, and a monorepo, whose map's Spec location line names the
+    workspace folder too, are refused with exit 2 and nothing written."""
+    workspace_folder, specs = specs_team(tmp_path / "specs-layout")
+    shown = run_cli(capsys, "team-project", "parent-claude", "--project", str(specs))
+    assert shown.code == 0, shown.out
+    assert any(
+        line.startswith("+<!-- lemmi-ai-kit:begin team-block") for line in shown.lines
+    )
+    assert not (workspace_folder / "CLAUDE.md").exists()
+    run = run_cli(
+        capsys, "team-project", "parent-claude", "--project", str(specs), "--write"
+    )
+    assert run.code == 0, run.out
+    body = team_block_body(workspace_folder)
+    assert body[0] == "## Team map", body
+    assert SPECS_LOCATION in body and "Services: orders, billing" in body, body
+    parent = ready_team(tmp_path / "parent-layout")
+    monorepo = repository(tmp_path / "monorepo" / "shop")
+    write(monorepo / ".ai" / "team-map.md", map_text([("apps/web", "-")]))
+    for project in (parent, monorepo):
+        before = snapshot(project)
+        refused_run = run_cli(
+            capsys,
+            "team-project",
+            "parent-claude",
+            "--project",
+            str(project),
+            "--write",
+        )
+        assert refused_run.code == 2, refused_run.out
+        assert "is not in the specs layout" in refused_run.out, refused_run.out
+        assert snapshot(project) == before
+
+
+# The block kit-setup's workspace mode writes in the specs layout, in its marker form, which a
+# `CLAUDE.md` the kit creates or completes holds above the team block.
+RULES_IMPORT = (
+    "<!-- lemmi-ai-kit:begin workspace-import (workspace mode writes this block; refresh "
+    "leaves it alone) -->\n@specs/AGENTS.md\n<!-- lemmi-ai-kit:end workspace-import -->\n"
+)
+
+
+def parent_claude(capsys: pytest.CaptureFixture[str], specs: Path, *flags: str) -> Run:
+    return run_cli(
+        capsys, "team-project", "parent-claude", "--project", str(specs), *flags
+    )
+
+
+def team_block_text(folder: Path) -> str:
+    """The team block of `folder`'s `CLAUDE.md` as LF text, its markers included."""
+    (block,) = workspace.marked_blocks(folder, folder / "CLAUDE.md", TEAM_BLOCK)
+    lines = (folder / "CLAUDE.md").read_text(encoding="utf-8-sig").splitlines()
+    return "".join(f"{line}\n" for line in lines[block.begin_line - 1 : block.end_line])
+
+
+def import_lines(run: Run) -> list[str]:
+    return [line for line in run.lines if line.startswith("rules import:")]
+
+
+def imported_file(folder: Path) -> Path:
+    """The file the one import line of `folder`'s `CLAUDE.md` names, read from `folder` as
+    Claude Code reads it: a backslash before a space is that space."""
+    lines = (folder / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
+    (line,) = (line for line in lines if line.startswith("@"))
+    return folder / line[1:].replace("\\ ", " ")
+
+
+def test_parent_claude_creates_the_rules_import_above_the_team_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-127, its run on the created file (CH-50): in the specs
+    layout with no `CLAUDE.md`, the dry run's diff adds the import line and writes nothing;
+    `--write` creates a file that is the title, the `workspace-import` block with
+    `@specs/AGENTS.md` and the team block, in that order and nothing else, and says nothing of
+    the import, which has nothing left to do; a second write changes no byte. That import names
+    the specs repository's `AGENTS.md`, read from the workspace folder as Claude Code reads
+    it."""
+    workspace_folder, specs = specs_team(tmp_path)
+    claude = workspace_folder / "CLAUDE.md"
+    shown = parent_claude(capsys, specs)
+    assert shown.code == 0, shown.out
+    assert "+@specs/AGENTS.md" in shown.lines, shown.out
+    assert not claude.exists()
+    run = parent_claude(capsys, specs, "--write")
+    assert run.code == 0, run.out
+    assert import_lines(run) == [], run.out
+    created = claude.read_bytes()
+    expected = f"# CLAUDE.md\n\n{RULES_IMPORT}\n{team_block_text(workspace_folder)}"
+    assert created == expected.encode(), created.decode()
+    assert os.path.samefile(imported_file(workspace_folder), specs / "AGENTS.md")
+    again = parent_claude(capsys, specs, "--write")
+    assert again.lines[-1] == "parent-claude: current", again.out
+    assert claude.read_bytes() == created
+
+
+# A member's own `CLAUDE.md` with no import of the specs repository's rules: its first line, on
+# which the kit's blocks go below, and the rest. The third shows the import without making it, in
+# each place Claude Code reads none from, and imports two files whose names only begin or end
+# like it.
+WITHOUT_THE_IMPORT = {
+    "its own text": ("# My folder", "\nMy own line.\n"),
+    "no end of line at the end": ("# My folder", "\nMy own line."),
+    "the import shown, not made": (
+        "# My folder",
+        "\n```\n@specs/AGENTS.md\n```\n\nWrite ` @specs/AGENTS.md ` to import it.\n\n"
+        "<!-- off for now:\n@specs/AGENTS.md\n-->\n\n@specs/AGENTS.md.bak\n"
+        "@my-specs/AGENTS.md\n",
+    ),
+}
+
+
+@pytest.mark.parametrize("ending", ["LF", "CRLF and a byte order mark"])
+@pytest.mark.parametrize("form", list(WITHOUT_THE_IMPORT))
+def test_parent_claude_adds_the_rules_import_to_a_file_that_has_none(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str, ending: str
+) -> None:
+    """team-project-collaboration#TC-127, its run on a member's own file (CH-50), each form of
+    `WITHOUT_THE_IMPORT`, with LF endings and then with CRLF and a byte order mark. The dry run
+    shows the import line among the lines it adds, takes none away and writes nothing;
+    `--write` puts the import block and then the team block under the title and keeps every
+    other byte; a second write changes nothing."""
+    workspace_folder, specs = specs_team(tmp_path)
+    title, rest = WITHOUT_THE_IMPORT[form]
+    claude = workspace_folder / "CLAUDE.md"
+
+    def as_bytes(text: str) -> bytes:
+        if ending == "LF":
+            return text.encode()
+        return b"\xef\xbb\xbf" + text.replace("\n", "\r\n").encode()
+
+    first = as_bytes(f"{title}\n{rest}")
+    claude.write_bytes(first)
+    shown = parent_claude(capsys, specs)
+    assert shown.code == 0, shown.out
+    assert "+@specs/AGENTS.md" in shown.lines, shown.out
+    assert not [
+        line for line in shown.lines if line.startswith("-") and line[:3] != "---"
+    ], shown.out
+    assert claude.read_bytes() == first
+    run = parent_claude(capsys, specs, "--write")
+    assert run.code == 0, run.out
+    block = team_block_text(workspace_folder)
+    assert claude.read_bytes() == as_bytes(f"{title}\n\n{RULES_IMPORT}\n{block}{rest}")
+    completed = claude.read_bytes()
+    assert parent_claude(capsys, specs, "--write").code == 0
+    assert claude.read_bytes() == completed
+
+
+def test_parent_claude_adds_the_import_beside_the_blocks_a_file_holds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-127, its run on a file that holds kit blocks (CH-50). A
+    file with the current team block alone gains the import block right above it. One whose
+    `workspace-import` block imports another file gains the line first in that block, where no
+    line of the block can hide it, the other import kept below a blank line: a second block of
+    that name would stop every later write."""
+    workspace_folder, specs = specs_team(tmp_path)
+    claude = workspace_folder / "CLAUDE.md"
+    assert parent_claude(capsys, specs, "--write").code == 0
+    block = team_block_text(workspace_folder)
+    write(claude, f"# My folder\n\nMy own line.\n\n{block}")
+    assert parent_claude(capsys, specs, "--write").code == 0
+    assert claude.read_text(encoding="utf-8") == (
+        f"# My folder\n\nMy own line.\n\n{RULES_IMPORT}\n{block}"
+    )
+    other = RULES_IMPORT.replace("@specs/AGENTS.md", "@notes/rules.md")
+    write(claude, f"# My folder\n\n{other}\nMy own line.\n")
+    assert parent_claude(capsys, specs, "--write").code == 0
+    both = RULES_IMPORT.replace(
+        "@specs/AGENTS.md", "@specs/AGENTS.md\n\n@notes/rules.md"
+    )
+    assert claude.read_text(encoding="utf-8") == (
+        f"# My folder\n\n{both}\n{block}\nMy own line.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "@specs/AGENTS.md",
+        "@./specs/AGENTS.md",
+        "The team's rules: @specs/AGENTS.md",
+        "1. Read `this` first, then @specs/AGENTS.md",
+        "> - @specs/AGENTS.md",
+        "<!-- the team's rules -->\n@specs/AGENTS.md",
+        "```\n<!--\n```\n@specs/AGENTS.md",
+        "<div>\n\n@specs/AGENTS.md\n\n</div>",
+        '<div\n  class="x">\n\n@specs/AGENTS.md\n\n</div>',
+        "@my\\ notes/own.md @specs/AGENTS.md",
+    ],
+)
+def test_a_file_that_imports_the_rules_gains_only_the_team_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], line: str
+) -> None:
+    """team-project-collaboration#TC-127 and team-project-collaboration#TC-198, a file that has
+    the import (CH-50), in each form that counts: `parent-claude --write` adds the team block
+    and no import block, every other byte kept, and `status`, with every service present, says
+    `rules import: present` and is ready."""
+    workspace_folder, specs = specs_team(tmp_path)
+    for name in SERVICES:
+        repository(workspace_folder / name, origin=url(name))
+    claude = workspace_folder / "CLAUDE.md"
+    write(claude, f"# My folder\n\n{line}\n")
+    assert parent_claude(capsys, specs, "--write").code == 0
+    block = team_block_text(workspace_folder)
+    assert claude.read_text(encoding="utf-8") == f"# My folder\n\n{block}\n{line}\n"
+    run = cli(capsys, "status", specs)
+    assert import_lines(run) == [f"rules import: present in {claude}"], run.out
+    assert run.lines[-1] == "status: ready", run.out
+    assert run.code == 0, run.out
+
+
+@pytest.mark.parametrize(
+    "top",
+    [
+        "---\r\nowner: me\r\n---\r\n",
+        "<!--\n------\nThis file is ours.\n-->\n",
+        "```\nmake\n```\n",
+        "# My folder\r\r",
+    ],
+    ids=["front matter", "a comment over lines", "a code fence", "bare CR line ends"],
+)
+def test_an_import_below_what_the_first_line_opens_counts(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], top: str
+) -> None:
+    """team-project-collaboration#TC-198, a file whose first line opens a block that ends above
+    the import, and one whose line ends are bare carriage returns: Claude Code loads the import,
+    so `status` says present. `parent-claude --write` adds the team block, and no second
+    import."""
+    workspace_folder, specs = specs_team(tmp_path)
+    claude = workspace_folder / "CLAUDE.md"
+    write(claude, f"{top}@specs/AGENTS.md\n")
+    present = [f"rules import: present in {claude}"]
+    assert import_lines(cli(capsys, "status", specs)) == present
+    assert parent_claude(capsys, specs, "--write").code == 0
+    assert "workspace-import" not in claude.read_text(encoding="utf-8")
+    assert import_lines(cli(capsys, "status", specs)) == present
+
+
+def test_a_broken_import_block_stops_only_the_write_that_must_add_the_import(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-127, at the edge a write must stop at (CH-50): a
+    `workspace-import` block with no end marker, in a file with no import of the rules. The
+    write exits 2 naming the marker's line and the file stays byte for byte. Who it must never
+    stop: a file with that same broken marker whose import stands elsewhere, which has no
+    import to add, takes its team block."""
+    workspace_folder, specs = specs_team(tmp_path)
+    claude = workspace_folder / "CLAUDE.md"
+    marker = RULES_IMPORT.partition("\n")[0]
+    write(claude, f"# My folder\n\n{marker}\nMy own line.\n")
+    before = claude.read_bytes()
+    stopped = parent_claude(capsys, specs, "--write")
+    assert stopped.code == 2, stopped.out
+    assert "CLAUDE.md:3: " in stopped.out, stopped.out
+    assert claude.read_bytes() == before
+    write(claude, f"# My folder\n\n{marker}\n@specs/AGENTS.md\n")
+    run = parent_claude(capsys, specs, "--write")
+    assert run.code == 0, run.out
+    assert team_block_body(workspace_folder)
+
+
+def test_status_counts_a_missing_rules_import_as_left(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-198, its run on the import (CH-50): in the specs layout,
+    with every service present and the release a match. With no `CLAUDE.md` the team block's
+    line alone reports the file. With the current team block and no import, the block reads
+    current and a second line right below it says the import is missing, with its fix: exit 1.
+    Its fix run, the line says present and `status` is ready with exit 0."""
+    workspace_folder, specs = specs_team(tmp_path)
+    for name in SERVICES:
+        repository(workspace_folder / name, origin=url(name))
+    claude = workspace_folder / "CLAUDE.md"
+    absent = cli(capsys, "status", specs)
+    assert import_lines(absent) == [], absent.out
+    assert absent.lines[-1] == "status: 1 left", absent.out
+    assert parent_claude(capsys, specs, "--write").code == 0
+    write(claude, f"# CLAUDE.md\n\n{team_block_text(workspace_folder)}")
+    missing = cli(capsys, "status", specs)
+    assert missing.lines[-3:] == [
+        f"team block: current in {claude}",
+        f"rules import: missing in {claude}: no line imports @specs/AGENTS.md; "
+        "parent-claude --write adds it",
+        "status: 1 left",
+    ], missing.out
+    assert missing.code == 1, missing.out
+    assert parent_claude(capsys, specs, "--write").code == 0
+    present = cli(capsys, "status", specs)
+    assert present.lines[-3:] == [
+        f"team block: current in {claude}",
+        f"rules import: present in {claude}",
+        "status: ready",
+    ], present.out
+    assert present.code == 0, present.out
+
+
+# A file in which an import of the rules stands where Claude Code loads none, each form measured
+# on the real client: the lines below the title, and then whole files. In the last form of
+# each, the first fence is none to the client, so the one that closes it opens a fence around the
+# import; below front matter a form feed before a fence is dropped, and the fence is one.
+NOT_LOADED = {
+    "in the block of an HTML tag": "<div>\n@specs/AGENTS.md\n</div>",
+    "in the block of an HTML tag, below a heading": "<div>\n# Rules\n@specs/AGENTS.md\n</div>",
+    "in a fence below a tag that opens no block": "<b>x\n```\n\n@specs/AGENTS.md\n```",
+    "in a pre block, below a blank line": "<pre>\n\n@specs/AGENTS.md\n\n</pre>",
+    "indented by four spaces": "    @specs/AGENTS.md",
+    "indented by a tab": "\t@specs/AGENTS.md",
+    "in a list item, indented by five spaces": "-     @specs/AGENTS.md",
+    "in a code span over lines": "Write `this:\n@specs/AGENTS.md\nthere` to import it.",
+    "in a code span that ends on the next line": "Write `@x @specs/AGENTS.md\nthere` for it.",
+    "in a code span over an indented comment": "a `b\n <!-- c -->\n@specs/AGENTS.md d`",
+    "below a comment nothing closes": "<!-- off for now\n\n@specs/AGENTS.md",
+    "a link definition": "[the rules]: @specs/AGENTS.md",
+    "a link definition over two lines": "[the rules]:\n@specs/AGENTS.md",
+    "an address": "Write to my@specs/AGENTS.md",
+    "the CLAUDE.md there, whose own imports are not known": "@specs/CLAUDE.md",
+    "in a tag over lines": 'a <b title="\n@specs/AGENTS.md\n"> c',
+    "in a picture's text over lines": "see ![the\n@specs/AGENTS.md\nrules](u)",
+    "in a pre block in capitals": "<PRE>\n\n@specs/AGENTS.md\n\n</PRE>",
+    "below an unfinished tag and a blank line": "<div\n\n@specs/AGENTS.md",
+    "below an unfinished end tag and a blank line": "</div\n\n@specs/AGENTS.md",
+    "below an indented unfinished tag and a blank line": "  <div\n\n@specs/AGENTS.md",
+    "below a tag and then an unfinished one": "<b>x\n<div\n\n@specs/AGENTS.md",
+    "in a fence a heading's underline takes out of a comment": (
+        "My notes\n<!--\n---\n```\n-->\n@specs/AGENTS.md\n```"
+    ),
+    "after an import that ends in an escaped space": "@other.md\\ @specs/AGENTS.md",
+    "below a link definition whose title holds a fence": (
+        '[the rules]: u "\n```\na\n"\n```\n@specs/AGENTS.md\n```\nb\n```'
+    ),
+}
+NOT_LOADED_FILES = {
+    "in the front matter": "---\nowner: me\n@specs/AGENTS.md\n---\n# My folder\n",
+    "below a first line that only looks like front matter's": (
+        "---\x85\n```\na\n---\n@specs/AGENTS.md\n```\n"
+    ),
+    "below front matter and a form feed": (
+        "---\nowner: me\n---\n\x0c~~~\na\n\n@specs/AGENTS.md\n~~~\n"
+    ),
+    "below what bare CR line ends make no front matter": (
+        "---\r<!--\r---\r@specs/AGENTS.md\r"
+    ),
+    "below a byte order mark and a comment": (
+        "\ufeff<!--\n\n```\n-->\n@specs/AGENTS.md\n```\n"
+    ),
+    "below a byte order mark and a fence": (
+        "\ufeff```\na\n```\n@specs/AGENTS.md\n```\nb\n```\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("form", [*NOT_LOADED, *NOT_LOADED_FILES])
+def test_an_import_claude_code_does_not_load_counts_as_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """team-project-collaboration#TC-198 and team-project-collaboration#TC-127, an import that
+    is there and is not loaded, each form of `NOT_LOADED` and `NOT_LOADED_FILES`: `status`
+    says `rules import: missing`, and never present, since the team's rules would be missing with
+    no word of it; `parent-claude --write` adds the import, every other line kept, and `status`
+    then says present."""
+    workspace_folder, specs = specs_team(tmp_path)
+    claude = workspace_folder / "CLAUDE.md"
+    text = NOT_LOADED_FILES.get(form) or f"# My folder\n\n{NOT_LOADED[form]}\n"
+    write(claude, text)
+    (said,) = import_lines(cli(capsys, "status", specs))
+    assert said.startswith(f"rules import: missing in {claude}: "), said
+    assert parent_claude(capsys, specs, "--write").code == 0
+    completed = claude.read_text(encoding="utf-8")
+    block = f"{RULES_IMPORT}\n{team_block_text(workspace_folder)}"
+    assert completed.count(block) == 1, completed
+    kept = completed.replace(block, "").removeprefix("\ufeff").split("\n")
+    own = text.removeprefix("\ufeff").replace("\r", "\n").split("\n")
+    assert [line for line in kept if line] == [line for line in own if line]
+    now = cli(capsys, "status", specs)
+    assert import_lines(now) == [f"rules import: present in {claude}"], now.out
+
+
+@pytest.mark.parametrize(
+    ("name", "line", "other"),
+    [
+        ("specs.v2", "@specs.v2/AGENTS.md", "@specsxv2/AGENTS.md"),
+        ("team specs", "@team\\ specs/AGENTS.md", "@team specs/AGENTS.md"),
+        ("(specs)", "@./(specs)/AGENTS.md", "@(specs)/AGENTS.md"),
+        ("\u00e9quipe", "@./\u00e9quipe/AGENTS.md", "@\u00e9quipe/AGENTS.md"),
+        # One Markdown sign in the name, and the text beside it that makes a pair of it.
+        ("_specs", "@_specs/AGENTS.md", "@_specs/AGENTS.md and this_"),
+        ("_specs", "@_specs/AGENTS.md", "@_specs/AGENTS.md\n    - <!-- c --> this_"),
+        (
+            "[specs]",
+            "@./[specs]/AGENTS.md",
+            "@./[specs]/AGENTS.md\n\n[specs]: notes.md",
+        ),
+    ],
+)
+def test_the_import_names_the_specs_folder_in_the_form_claude_code_loads(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    line: str,
+    other: str,
+) -> None:
+    """team-project-collaboration#TC-127 and team-project-collaboration#TC-198, a specs folder
+    whose name needs care: `parent-claude --write` writes the import in the form Claude Code
+    loads, which names the specs repository's own `AGENTS.md`, and `status` says present. In
+    `other`, a line that is not that import though it looks like it, `status` says missing."""
+    workspace_folder, specs = specs_team(tmp_path)
+    specs = specs.rename(workspace_folder / name)
+    claude = workspace_folder / "CLAUDE.md"
+    assert parent_claude(capsys, specs, "--write").code == 0
+    created = claude.read_text(encoding="utf-8")
+    assert line in created.splitlines(), created
+    assert os.path.samefile(imported_file(workspace_folder), specs / "AGENTS.md")
+    present = cli(capsys, "status", specs)
+    assert import_lines(present) == [f"rules import: present in {claude}"], present.out
+    write(claude, created.replace(line, other))
+    (said,) = import_lines(cli(capsys, "status", specs))
+    assert said.startswith(f"rules import: missing in {claude}: "), said
+
+
+@pytest.mark.parametrize(("name", "sign"), [("specs#2", "#"), ("_specs_", "Markdown")])
+def test_a_specs_folder_no_import_can_name_is_said_by_status_and_parent_claude(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, sign: str
+) -> None:
+    """team-project-collaboration#TC-127 and team-project-collaboration#TC-198, a specs folder
+    whose name Claude Code loads in no form. `parent-claude` says so with the fix, rename the
+    folder, in the dry run, in the write and in a run with nothing left to write; the write
+    adds the team block and no import, and exits 0. `status` prints the same line, which names
+    no write as the fix, and counts it: exit 1. An import of it typed by hand is none."""
+    workspace_folder, specs = specs_team(tmp_path)
+    for service in SERVICES:
+        repository(workspace_folder / service, origin=url(service))
+    specs = specs.rename(workspace_folder / name)
+    claude = workspace_folder / "CLAUDE.md"
+    runs = [parent_claude(capsys, specs, *flags) for flags in ((), *[("--write",)] * 2)]
+    assert [run.lines[-1].partition(";")[0] for run in runs] == [
+        "parent-claude: not written",
+        "parent-claude: written",
+        "parent-claude: current",
+    ]
+    assert "workspace-import" not in claude.read_text(encoding="utf-8")
+    assert team_block_body(workspace_folder)
+    write(claude, f"@./{name}/AGENTS.md\n\n{claude.read_text(encoding='utf-8')}")
+    status = cli(capsys, "status", specs)
+    (said,) = import_lines(status)
+    assert said.startswith(f"rules import: missing in {claude}: "), said
+    assert sign in said and "rename" in said and "--write" not in said, said
+    assert [(run.code, import_lines(run)) for run in runs] == [(0, [said])] * 3
+    assert status.lines[-1] == "status: 1 left", status.out
+    assert status.code == 1, status.out
+
+
+@pytest.mark.parametrize(
+    ("title", "above"),
+    [
+        ("# My folder\n\n", "<pre>\nmy notes\n\n"),
+        ("", "[ci]: https://example.test/ci.svg\n\n# My folder\n\n"),
+        ("", "---\n# ------\n---\n# My folder\n\n"),
+    ],
+    ids=[
+        "a tag still open",
+        "a link definition above the title",
+        "dashes in front matter",
+    ],
+)
+def test_no_import_is_added_where_claude_code_would_not_read_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], title: str, above: str
+) -> None:
+    """team-project-collaboration#TC-127, at the edge a write must not go round in circles: the
+    team block stands below a `<pre>` nothing closes, so an import right above it would not be
+    loaded, or right under a title that is not the first line, below something whose end is not
+    certain. `parent-claude --write` adds none, says why and how to move the blocks, and changes
+    no byte; `status` prints the same line. The blocks moved as it says, to the first line or
+    under a title that is the first line, the write adds the import."""
+    workspace_folder, specs = specs_team(tmp_path)
+    claude = workspace_folder / "CLAUDE.md"
+    assert parent_claude(capsys, specs, "--write").code == 0
+    block = team_block_text(workspace_folder)
+    write(claude, f"{title}{above}{block}")
+    before = claude.read_bytes()
+    first = parent_claude(capsys, specs, "--write")
+    assert first.code == 0, first.out
+    assert claude.read_bytes() == before
+    (said,) = import_lines(first)
+    assert said.startswith(f"rules import: missing in {claude}: "), said
+    assert "to the first line" in said, said
+    assert import_lines(cli(capsys, "status", specs)) == [said]
+    write(claude, f"{title}{block}\n{above}")
+    assert parent_claude(capsys, specs, "--write").code == 0
+    now = cli(capsys, "status", specs)
+    assert import_lines(now) == [f"rules import: present in {claude}"], now.out
+
+
+@pytest.mark.parametrize("name", ["_specs", "[specs]"])
+def test_a_link_definition_hides_only_a_specs_folder_with_a_bracket_in_its_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """team-project-collaboration#TC-127, a file with a link definition, as for a badge, and a
+    specs folder with one Markdown sign in its name. `parent-claude --write` adds the import for
+    `_specs`, which no definition can make a link of. For `[specs]` one can, so the write adds
+    none and says so, as `status` does; the definition taken out, as it says, it adds it."""
+    workspace_folder, specs = specs_team(tmp_path)
+    specs = specs.rename(workspace_folder / name)
+    claude = workspace_folder / "CLAUDE.md"
+    own = "# My folder\n\n[ci]: https://example.test/ci.svg\n"
+    write(claude, own)
+    run = parent_claude(capsys, specs, "--write")
+    assert run.code == 0, run.out
+    if "[" in name:
+        (said,) = import_lines(run)
+        assert "bracket" in said and "take the definition out" in said, said
+        assert import_lines(cli(capsys, "status", specs)) == [said]
+        assert "workspace-import" not in claude.read_text(encoding="utf-8")
+        write(claude, "# My folder\n")
+        run = parent_claude(capsys, specs, "--write")
+    assert import_lines(run) == [], run.out
+    now = cli(capsys, "status", specs)
+    assert import_lines(now) == [f"rules import: present in {claude}"], now.out
+
+
+@pytest.mark.parametrize("why", ["no AGENTS.md", "a link that leads outside"])
+def test_an_import_of_a_file_that_is_not_there_to_load_is_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], why: str
+) -> None:
+    """team-project-collaboration#TC-198 and team-project-collaboration#TC-127, an import that
+    stands where Claude Code reads it and loads nothing: the specs folder's `AGENTS.md` is gone,
+    or the specs folder is a link to a clone outside the workspace folder. `status` says missing
+    with the reason and counts it; `parent-claude` says the same and, with no `CLAUDE.md`, writes
+    the team block alone. The fix it names followed, that write adds the import, and `status`
+    says present."""
+    workspace_folder, specs = specs_team(tmp_path)
+    for name in SERVICES:
+        repository(workspace_folder / name, origin=url(name))
+    claude = workspace_folder / "CLAUDE.md"
+    assert parent_claude(capsys, specs, "--write").code == 0
+    whole = claude.read_bytes()
+    outside = tmp_path / "specs"
+    if why == "no AGENTS.md":
+        (specs / "AGENTS.md").rename(outside)
+    else:
+        specs.rename(outside)
+        try:
+            specs.symlink_to(outside, target_is_directory=True)
+        except OSError as error:
+            pytest.skip(f"no folder symlink here ({type(error).__name__}): counted")
+    status = cli(capsys, "status", specs)
+    (said,) = import_lines(status)
+    assert said.startswith(f"rules import: missing in {claude}: the specs folder "), (
+        said
+    )
+    assert ("AGENTS.md" if why == "no AGENTS.md" else "link") in said, said
+    assert (status.code, status.lines[-1]) == (1, "status: 1 left"), status.out
+    current = parent_claude(capsys, specs, "--write")
+    assert import_lines(current) == [said], current.out
+    assert claude.read_bytes() == whole
+    claude.unlink()
+    created = parent_claude(capsys, specs, "--write")
+    assert (created.code, import_lines(created)) == (0, [said]), created.out
+    assert "workspace-import" not in claude.read_text(encoding="utf-8")
+    if why == "no AGENTS.md":
+        outside.rename(specs / "AGENTS.md")
+    else:
+        specs.unlink()
+        outside.rename(specs)
+    assert parent_claude(capsys, specs, "--write").code == 0
+    assert claude.read_bytes() == whole
+    assert cli(capsys, "status", specs).code == 0
+
+
+@pytest.mark.parametrize("instead", ["a dangling link", "a folder"])
+def test_the_way_out_works_where_something_else_stands_at_the_rules_files_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], instead: str
+) -> None:
+    """team-project-collaboration#TC-127, the specs folder's `AGENTS.md` is a link to nothing or a
+    folder, and no commit is to give it back: service-index writes it only once that is gone and
+    a service is cloned, which the reason says. Followed, `status` says present."""
+    workspace_folder, specs = specs_team(tmp_path)
+    rules = specs / "AGENTS.md"
+    rules.unlink()
+    if instead == "a folder":
+        rules.mkdir()
+    else:
+        try:
+            rules.symlink_to(specs / "gone.md")
+        except OSError as error:
+            pytest.skip(f"no symlink here ({type(error).__name__}): counted")
+    (said,) = import_lines(parent_claude(capsys, specs, "--write"))
+    assert "a link or a folder of that name" in said and "a service cloned" in said, (
+        said
+    )
+    where = ("--workspace", str(workspace_folder), "--tracked-location", str(specs))
+
+    def index() -> int:
+        return run_cli(capsys, "service-index", *where, "--write").code
+
+    repository(workspace_folder / "orders", origin=url("orders"), commit=True)
+    assert index() == 2
+    if instead == "a folder":
+        rules.rmdir()
+    else:
+        rules.unlink()
+    shutil.move(workspace_folder / "orders", tmp_path / "orders")
+    assert index() == 2
+    shutil.move(tmp_path / "orders", workspace_folder / "orders")
+    assert index() == 0
+    assert parent_claude(capsys, specs, "--write").code == 0
+    claude = workspace_folder / "CLAUDE.md"
+    now = import_lines(cli(capsys, "status", specs))
+    assert now == [f"rules import: present in {claude}"]
+
+
+def test_status_names_a_team_block_that_is_not_current_until_parent_claude_writes_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-128: the workspace folder's `CLAUDE.md` holds the block
+    of an older map, one service fewer. `status` says it is not current and counts it as left;
+    after `parent-claude --write` it holds the current block and `status` says so."""
+    workspace_folder, specs = specs_team(tmp_path, services=("orders",))
+    for name in SERVICES:
+        repository(workspace_folder / name, origin=url(name))
+    assert (
+        run_cli(
+            capsys, "team-project", "parent-claude", "--project", str(specs), "--write"
+        ).code
+        == 0
+    )
+    write(
+        specs / ".ai" / "team-map.md",
+        map_text([(name, url(name)) for name in SERVICES], SPECS_LOCATION),
+    )
+    git(specs, "commit", "-q", "-am", "billing joins")
+    older = cli(capsys, "status", specs)
+    assert any(
+        line.startswith("team block: not current in ") for line in older.lines
+    ), older.out
+    assert older.lines[-1] == "status: 1 left", older.out
+    assert older.code == 1, older.out
+    run = run_cli(
+        capsys, "team-project", "parent-claude", "--project", str(specs), "--write"
+    )
+    assert run.code == 0, run.out
+    assert "Services: orders, billing" in team_block_body(workspace_folder)
+    current = cli(capsys, "status", specs)
+    assert f"team block: current in {workspace_folder / 'CLAUDE.md'}" in current.lines
+    assert current.code == 0, current.out
+
+
+# The two forms of a `CLAUDE.md` linked to its `AGENTS.md` that the scaffold keeps.
+LINK_KINDS = ("symlink", "hard link")
+
+
+def linked_claude(workspace_folder: Path, kind: str) -> Path:
+    """The workspace folder's `CLAUDE.md` made a link of `kind` to its `AGENTS.md`, a form the
+    scaffold keeps: a symlink, or a hard link, the one file under two names; returns
+    `AGENTS.md`. Skipped, and counted, where the system makes no such link."""
+    agents = workspace_folder / "AGENTS.md"
+    write(agents, "# AGENTS.md\n\nThe workspace's own line.\n")
+    claude = workspace_folder / "CLAUDE.md"
+    try:
+        if kind == "symlink":
+            claude.symlink_to("AGENTS.md")
+        else:
+            os.link(agents, claude)
+    except OSError as error:
+        pytest.skip(f"no file {kind} here ({type(error).__name__}): counted")
+    assert os.path.samefile(claude, agents)  # positive precondition: one file
+    return agents
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_parent_claude_never_writes_through_a_claude_md_that_is_a_link(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """team-project-collaboration#TC-127, its runs on a link: in the specs layout the workspace
+    folder's `CLAUDE.md` is a link to its `AGENTS.md`, a symlink and then a hard link.
+    `parent-claude --write` refuses with exit 2, and so does the run that only shows;
+    `AGENTS.md` is byte for byte as it was and the link is still a link."""
+    workspace_folder, specs = specs_team(tmp_path)
+    agents = linked_claude(workspace_folder, kind)
+    before = agents.read_bytes()
+    for flags in ((), ("--write",)):
+        run = run_cli(
+            capsys, "team-project", "parent-claude", "--project", str(specs), *flags
+        )
+        assert run.code == 2, (flags, run.out)
+        assert run.lines[-1] == "parent-claude: refused; nothing written", run.out
+        assert agents.read_bytes() == before, flags
+        assert os.path.samefile(workspace_folder / "CLAUDE.md", agents), flags
+
+
+@pytest.mark.parametrize("kind", LINK_KINDS)
+def test_status_names_a_claude_md_that_is_a_link_as_left_with_its_fix(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """team-project-collaboration#TC-198: in the specs layout, with every service present and
+    the release a match, the workspace folder's `CLAUDE.md` is a link to its `AGENTS.md`, a
+    symlink and then a hard link. `status` says `team block: not current`, with the reason (a
+    link) and the fix, and counts it as the one thing left: exit 1, never 2. That line reports
+    the file, so no `rules import:` line follows it (CH-50)."""
+    workspace_folder, specs = specs_team(tmp_path)
+    for name in SERVICES:
+        repository(workspace_folder / name, origin=url(name))
+    linked_claude(workspace_folder, kind)
+    run = cli(capsys, "status", specs)
+    said = [line for line in run.lines if line.startswith("team block: ")]
+    assert len(said) == 1, run.out
+    assert said[0].startswith("team block: not current"), said
+    assert "link" in said[0] and "a file of its own" in said[0], said
+    assert import_lines(run) == [], run.out
+    assert run.lines[-1] == "status: 1 left", run.out
+    assert run.code == 1, run.out
+
+
+def test_write_is_refused_for_an_action_that_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-127's flag: `--write` belongs to `parent-claude` alone, so
+    `status --write` stops with exit 2 rather than reading as a write."""
+    project = ready_team(tmp_path)
+    run = run_cli(
+        capsys, "team-project", "status", "--project", str(project), "--write"
+    )
+    assert run.code == 2, run.out
+    assert "--write applies to parent-claude only" in run.out
+
+
+def written_shop(root: Path, capsys: pytest.CaptureFixture[str]) -> Path:
+    """A monorepo team project: a repository whose `package.json` declares `apps/*`, its one
+    service folder `apps/web` tracked, its team kit file at the installed release, and its map
+    and team block written by `service-index --write`."""
+    shop = repository(root / "shop")
+    write(shop / "package.json", '{"name": "shop", "workspaces": ["apps/*"]}\n')
+    write(shop / "apps" / "web" / "package.json", '{"name": "web"}\n')
+    write(shop / ".ai" / "team-kit.toml", kit_text(own_release()))
+    git(shop, "add", "-A")
+    run = run_cli(
+        capsys,
+        "service-index",
+        "--workspace",
+        str(shop),
+        "--tracked-location",
+        str(shop),
+        "--write",
+    )
+    assert run.code == 0, run.out
+    return shop
+
+
+def test_preflight_counts_a_monorepos_service_folders_as_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-99, a monorepo whose service folders `orders` and `billing`
+    stand at its top, named in `.ai/service-folders.txt`: their files are the team project's own,
+    so its first push is not refused. The control: a repository inside it, `tools`, is."""
+    shop = repository(tmp_path / "shop")
+    write(shop / ".ai" / "service-folders.txt", "orders\nbilling\n")
+    for name in SERVICES:
+        write(shop / name / "package.json", f'{{"name": "{name}"}}\n')
+    git(shop, "add", "-A")
+    folder = str(shop)
+    where = ("--workspace", folder, "--tracked-location", folder)
+    assert run_cli(capsys, "service-index", *where, "--write").code == 0
+    run = cli(capsys, "preflight", shop)
+    assert {f"{name}/package.json" for name in SERVICES} <= set(listed(run)), run.out
+    assert (run.code, refused(run)) == (0, []), run.out
+    repository(shop / "tools", commit=True)
+    nested = cli(capsys, "preflight", shop)
+    assert "refused: tools/: a file under the service folder tools" in nested.lines, (
+        nested.out
+    )
+    assert nested.code == 1, nested.out
+
+
+@pytest.mark.parametrize("clone", [url("orders"), "-"], ids=["with", "without"])
+def test_a_row_with_a_clone_url_names_a_repository_where_the_root_reads_as_a_monorepo(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], clone: str
+) -> None:
+    """team-project-collaboration#TC-179, a team project whose own `package.json` declares
+    `workspaces` and that has no service cloned, which reads as a monorepo: a row with a clone
+    URL names a repository of its own, and a file under that folder is refused. The control: a
+    row without one, as service-index writes it in a monorepo."""
+    project = team(tmp_path, [("orders", clone)])
+    write(project / "package.json", '{"name": "team", "workspaces": ["orders"]}\n')
+    write(project / "orders" / "main.py", "print('orders')\n")
+    git(project, "add", "-f", "package.json", "orders/main.py")
+    assert team_project.is_monorepo(project)  # positive precondition
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == (
+        []
+        if clone == "-"
+        else [
+            "refused: orders/main.py: a file under the service folder orders; the team map "
+            "gives that service a clone URL: write - there if the folder is part of this "
+            "repository"
+        ]
+    ), run.out
+
+
+def test_the_way_out_of_a_clone_url_in_a_monorepos_map_works(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-179, a monorepo whose map holds a clone URL for a folder of its
+    own: the refusal says so and how to go on. Followed, `service-index --write` keeps the `-`, and
+    nothing is refused."""
+    shop = repository(tmp_path / "shop")
+    write(shop / ".ai" / "service-folders.txt", "orders\nbilling\n")
+    for name in SERVICES:
+        write(shop / name / "package.json", f'{{"name": "{name}"}}\n')
+    git(shop, "add", "-A")
+    where = ("--workspace", str(shop), "--tracked-location", str(shop), "--write")
+    assert run_cli(capsys, "service-index", *where).code == 0
+    team_map = shop / ".ai" / "team-map.md"
+    written = team_map.read_text(encoding="utf-8")
+    (row,) = [x for x in written.splitlines() if x.startswith("| orders | ")]
+    assert row.endswith("| - |"), row  # positive precondition
+    write(team_map, written.replace(row, f"{row.removesuffix('- |')}{url('orders')} |"))
+    (said,) = refused(cli(capsys, "preflight", shop))
+    assert said.startswith(
+        "refused: orders/package.json: a file under the service folder orders; "
+    ), said
+    assert "clone URL" in said and "write - there" in said, said
+    write(team_map, written)
+    assert run_cli(capsys, "service-index", *where).code == 0
+    assert row in team_map.read_text(encoding="utf-8").splitlines()
+    run = cli(capsys, "preflight", shop)
+    assert (run.code, refused(run)) == (0, []), run.out
+
+
+def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-126: a monorepo team project, its map and its root
+    `CLAUDE.md` written by service-index. `status` prints the release and the team-block lines
+    only, no service list and no clone plan, and is ready; once the block is taken out of
+    `CLAUDE.md` it says so with service-index as its fix. The control: a parent-layout team
+    project whose root `package.json` declares no workspace, its one service not cloned yet,
+    still lists its services and its clone plan, and so it does when that `package.json`
+    declares workspaces but git does not track it (CH-34)."""
+    shop = written_shop(tmp_path, capsys)
+    run = cli(capsys, "status", shop)
+    assert run.code == 0, run.out
+    assert run.lines == [
+        f"release: match: installed {own_release()}, team {own_release()}",
+        "packs: core",
+        f"team block: current in {shop / 'CLAUDE.md'}",
+        "status: ready",
+    ], run.out
+    write(shop / "CLAUDE.md", "# CLAUDE.md\n")
+    stale = cli(capsys, "status", shop)
+    assert stale.code == 1, stale.out
+    assert stale.lines[-2:] == [
+        f"team block: not current in {shop / 'CLAUDE.md'}; service-index --write writes it",
+        "status: 1 left",
+    ], stale.out
+    project = team(tmp_path / "parent", [("orders", url("orders"))])
+    for text in (
+        '{"name": "tools"}\n',
+        # A member's own package.json declaring workspaces, which git does not track (CH-34).
+        '{"name": "tools", "workspaces": ["apps/*"]}\n',
+    ):
+        write(project / "package.json", text)
+        control = cli(capsys, "status", project)
+        assert control.code == 1, control.out
+        assert f"services in {project}:" in control.lines, control.out
+        assert "orders: missing" in control.lines, control.out
+        assert f"git clone -- {url('orders')} orders" in control.lines, control.out

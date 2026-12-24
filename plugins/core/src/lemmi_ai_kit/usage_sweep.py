@@ -3,25 +3,31 @@ sweep's four steps).
 
 session-retrospective runs it every two weeks, before `usage table`. The folders are `--project`
 and each directory directly inside it that holds a `.git` entry. Per folder it runs the
-session extractor over the window on that folder's own session store, then appends, under the
-ledger's lock, one `sweep` record per (session, slug) for each session the ledger still holds no
-measured record of: the slugs are the `Task:` values of every hand-off, in any of the
-folders, whose `Sessions:` line names the session, and a session no hand-off names goes under
-`unattributed`. A listed session the extractor could not measure gets one `measured: false`
+session extractor over the window on that folder's own session store, then appends to the ledger
+of the folder's kit project (`sweep_place`: a team's service writes in its team project and gains
+no `.ai/`), under the ledger's lock, one `sweep` record per (session, slug) for each session the
+ledger still holds no measured record of: the slugs are the `Task:` values of every hand-off,
+in any of the folders, whose `Sessions:` line names the session, and a session no hand-off
+names goes under `unattributed`. A listed session the extractor could not measure gets one `measured: false`
 record under `unattributed`.
 
 A folder with no session store of its own is named and skipped. An extractor that fails or runs
 past its time, or an aggregate whose `generatedFor` window is not the sweep's, marks that folder
-not measured, with the reason, and nothing is appended for it. Every outcome is a
+not measured, with the reason, and nothing is appended for it; so does a kit project that cannot
+be measured, for which the extractor is not run and no status is written, and so does a folder
+whose output folder an earlier folder of the run took. Every outcome is a
 printed line and the command exits 0: only a usage error exits 2. Nothing printed holds text
 from a session or a path: slugs, folder labels, counts and dates only.
 
 After each folder's run, swept, skipped or failed alike, the sweep writes that folder's
-`.ai/tmp/usage-sweep/status.json`: the window, the state and a reason from `StatusReason`.
+`status.json` beside its extractor output, in `.ai/tmp/usage-sweep/` of its kit project (under
+`folders/<folder name>/` there when the kit project is another folder): the window, the state
+and a reason from `StatusReason`.
 `usage table` reads it to tell a day the sweep covered from one it did not.
 
-After its last folder, the sweep shares the ledger of every folder it read, each into that
-folder's team repository when one opts in (`usage_share`); its `usage share:` lines come last.
+After its last folder, the sweep shares the ledger of every kit project its folders' records went
+to, each into that project's team repository when one opts in (`usage_share`); its `usage share:`
+lines come last.
 
 A sweep record's `date` is the day the session belongs to (`session_own_day`: its last day,
 else its first, else the day of the run), as `usage append` dates it, raised to `--since` when it
@@ -50,6 +56,7 @@ from pathlib import Path
 from typing import cast
 
 from lemmi_ai_kit import checks
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.usage_commands import (
     HANDOFFS_RELATIVE_PATH,
     NOT_RECORDED,
@@ -79,6 +86,7 @@ from lemmi_ai_kit.usage_ledger import (
     slug_is_valid,
 )
 from lemmi_ai_kit.usage_share import SWEEP_EVENT, share_lines
+from lemmi_ai_kit.workspace import kit_project
 
 # The extractor ships in Core's payload beside this package: the plugin root holds `src/`, this
 # package's parent, and `skills/`, in a checkout (`plugins/core/`) and in an installed plugin alike.
@@ -91,7 +99,8 @@ EXTRACTOR = (
 )
 EXTRACTOR_TIMEOUT_SECONDS = 600.0
 # Passed relative and run with `cwd=<folder>`: the extractor refuses an output path that starts
-# with /tmp, and a path relative to the CLI's own working folder would land in the plugin.
+# with /tmp, and a path relative to the CLI's own working folder would land in the plugin. The
+# extractor resolves a relative output under the folder's kit project, where `sweep_place` puts it.
 SWEEP_OUTPUT = ".ai/tmp/usage-sweep/"
 AGGREGATE_NAME = "aggregate.json"
 STATUS_NAME = "status.json"
@@ -133,6 +142,39 @@ def usage_folders(project: Path) -> list[Path]:
 def folder_label(folder: Path, project: Path) -> str:
     """`.` for the project itself, else the repository's directory name: never a full path."""
     return "." if folder == project else folder.name
+
+
+@dataclass(frozen=True)
+class SweepPlace:
+    """Where one folder's sweep writes: its kit project, whose ledger takes the folder's records,
+    its label (the folder's own when the kit project is the folder, else the project's name), and
+    the folder of the extractor output and the status file, under the kit project."""
+
+    kit: Path
+    kit_label: str
+    output: Path
+
+
+# The folder, in a kit project's sweep output, of the outputs of the folders whose kit project it
+# is: a name neither the extractor nor the sweep writes there (`sessions/`, `aggregate.json`,
+# `interaction-digest.md`, `status.json`), so no folder's name meets the project's own output.
+FOLDERS_OUTPUT = "folders"
+
+
+def sweep_place(folder: Path, label: str) -> SweepPlace:
+    """`folder`'s kit project (`workspace.kit_project`, the folder itself when no folder from it
+    up holds `.ai/` or `.git`) and its output folder there: `.ai/tmp/usage-sweep/` when the kit
+    project is the folder, `label` being the folder's label; else
+    `.ai/tmp/usage-sweep/folders/<folder name>/`, named by the folder's own name whatever its
+    label (a `--project` folder's `.` names no folder), so that a service of a team gains no
+    `.ai/`, every sweep of one folder writes in one place, and no folder's output meets its kit
+    project's own. `usage table` reads a folder's output and status here too. Could not measure
+    as `kit_project`."""
+    kit = kit_project(folder) or folder
+    output = kit / SWEEP_OUTPUT
+    if kit == folder:
+        return SweepPlace(kit, label, output)
+    return SweepPlace(kit, kit.name, output / FOLDERS_OUTPUT / folder.name)
 
 
 @dataclass(frozen=True)
@@ -241,15 +283,16 @@ def os_reason(error: OSError) -> str:
 
 
 def run_extractor(
-    folder: Path, since: datetime.date, until: datetime.date
+    folder: Path, place: SweepPlace, since: datetime.date, until: datetime.date
 ) -> ExtractorRun:
-    """Run the extractor over the window on `folder`'s own store, its output under `folder`.
+    """Run the extractor over the window on `folder`'s own store, its output in `place.output`,
+    passed relative to the kit project, under which the extractor resolves it.
 
     A stale aggregate is removed first, so an older run's is never read as this one's, and so is
     a stale status, so that one this run cannot write is missing rather than an older run's. The
     reason of a failure is the exit code or the time limit, never the extractor's own text,
     which can quote a path or a session."""
-    output = folder / SWEEP_OUTPUT
+    output = place.output
     try:
         (output / STATUS_NAME).unlink(missing_ok=True)
         (output / AGGREGATE_NAME).unlink(missing_ok=True)
@@ -258,7 +301,7 @@ def run_extractor(
                 sys.executable,
                 "-B",
                 str(EXTRACTOR),
-                SWEEP_OUTPUT,
+                f"{output.relative_to(place.kit).as_posix()}/",
                 "--since",
                 since.isoformat(),
                 "--until",
@@ -295,15 +338,14 @@ def run_extractor(
 
 
 def write_status(
-    folder: Path,
+    output: Path,
     since: datetime.date,
     until: datetime.date,
     state: RunState,
     cause: StatusReason,
 ) -> str | None:
-    """Write `folder`'s status file whole: a temporary file, then a rename, so a reader never
-    sees half of one. None when written, else the OS's reason."""
-    output = folder / SWEEP_OUTPUT
+    """Write a folder's status file whole in its output folder `output`: a temporary file, then
+    a rename, so a reader never sees half of one. None when written, else the OS's reason."""
     status = {
         "since": since.isoformat(),
         "until": until.isoformat(),
@@ -556,10 +598,10 @@ def _of_window(aggregate: dict[str, object], window: _Window) -> bool:
 
 
 def _record_folder(
-    folder: Path, label: str, attribution: Attribution, window: _Window
+    place: SweepPlace, label: str, attribution: Attribution, window: _Window
 ) -> _Outcome:
-    """Read `folder`'s fresh aggregate and append what its ledger lacks."""
-    data, reason = _read_aggregate(folder / SWEEP_OUTPUT / AGGREGATE_NAME)
+    """Read a folder's fresh aggregate and append what its kit project's ledger lacks."""
+    data, reason = _read_aggregate(place.output / AGGREGATE_NAME)
     if data is None:
         return _failed(label, reason, StatusReason.NO_OUTPUT)
     if not _of_window(data, window):
@@ -577,7 +619,7 @@ def _record_folder(
     # for a later window that a hand-off or a close already measured is not waiting for anything.
     # The parser reads a line it cannot parse as malformed and never raises.
     try:
-        recorded = sessions_with_measured_record(read_ledger(folder).records)
+        recorded = sessions_with_measured_record(read_ledger(place.kit).records)
     except OSError:
         recorded = set[str]()  # unreadable: none counts as recorded, as before the read
     offers, unusable, left = _offers(data, attribution, window)
@@ -585,7 +627,9 @@ def _record_folder(
     tally = SweepTally(found=len(offers), unusable=unusable)
     if offers:  # with nothing to offer, the ledger is not touched at all
         try:
-            outcome = append_records(folder, lambda read: _decide(read, offers, tally))
+            outcome = append_records(
+                place.kit, lambda read: _decide(read, offers, tally)
+            )
         except (ValueError, RecursionError) as error:
             # A record the ledger gate refuses is the sweep's own outcome, never an exit 2.
             lines = [f"{PREFIX}{label}: {line}" for line in _writer_refused(error)]
@@ -600,7 +644,7 @@ def _record_folder(
             AppendStatus.NOTHING_TO_WRITE,
         ):
             lines = [
-                f"{PREFIX}{label}: {_without_paths(line, folder, label)}"
+                f"{PREFIX}{label}: {_without_paths(line, place.kit, place.kit_label)}"
                 for line in _refused(outcome)
             ]
             return _Outcome(
@@ -632,9 +676,13 @@ def _failed(label: str, reason: str, cause: StatusReason) -> _Outcome:
 
 
 def _sweep_folder(
-    folder: Path, label: str, attribution: Attribution, window: _Window
+    folder: Path,
+    place: SweepPlace,
+    label: str,
+    attribution: Attribution,
+    window: _Window,
 ) -> _Outcome:
-    run = run_extractor(folder, window.since, window.until)
+    run = run_extractor(folder, place, window.since, window.until)
     if run.state is RunState.NO_STORE:
         return _Outcome(
             RunState.NO_STORE,
@@ -645,22 +693,41 @@ def _sweep_folder(
     if run.state is RunState.FAILED:
         return _failed(label, run.reason, run.cause)
     try:
-        return _record_folder(folder, label, attribution, window)
+        return _record_folder(place, label, attribution, window)
     except OSError as error:
         return _failed(label, os_reason(error), StatusReason.LEDGER)
 
 
 def _swept_and_stated(
-    folder: Path, label: str, attribution: Attribution, window: _Window
-) -> _Outcome:
-    """Sweep one folder, then write its status file, whatever the outcome."""
-    outcome = _sweep_folder(folder, label, attribution, window)
+    folder: Path,
+    project: Path,
+    attribution: Attribution,
+    window: _Window,
+    taken: set[Path],
+) -> tuple[_Outcome, Path | None]:
+    """Sweep one folder in its kit project (`sweep_place`), then write its status file there,
+    whatever the outcome; with the kit project whose ledger took its records. A folder whose kit
+    project cannot be measured is not measured, and its extractor is not run: where its output,
+    records and status belong is unknown. Nor is a folder whose output folder an earlier folder
+    of this run took (`taken`: a nested repository named like the `--project` folder, of one kit
+    project), so no two folders share an output or a status."""
+    label = folder_label(folder, project)
+    try:
+        place = sweep_place(folder, label)
+    except CouldNotMeasure:
+        reason = "its kit project could not be measured"
+        return _failed(label, reason, StatusReason.NOT_RUN), None
+    if place.output in taken:
+        reason = "its output folder is another folder's"
+        return _failed(label, reason, StatusReason.NOT_RUN), None
+    taken.add(place.output)
+    outcome = _sweep_folder(folder, place, label, attribution, window)
     problem = write_status(
-        folder, window.since, window.until, outcome.state, outcome.cause
+        place.output, window.since, window.until, outcome.state, outcome.cause
     )
     if problem is not None:
         outcome.lines.append(f"{PREFIX}{label}: sweep status not written: {problem}")
-    return outcome
+    return outcome, place.kit
 
 
 def _attribution_lines(attribution: Attribution) -> list[str]:
@@ -702,16 +769,20 @@ def _sweep(project: str, since: datetime.date, until: datetime.date) -> list[str
     attribution = handoff_attribution(folders)
     today, at = _clock()
     window = _Window(since, until, datetime.date.fromisoformat(today), at)
-    outcomes = [
-        _swept_and_stated(folder, folder_label(folder, root), attribution, window)
+    taken: set[Path] = set()
+    swept = [
+        _swept_and_stated(folder, root, attribution, window, taken)
         for folder in folders
     ]
+    outcomes = [outcome for outcome, _ in swept]
     lines = _attribution_lines(attribution)
     for outcome in outcomes:
         lines.extend(outcome.lines)
     lines.append(_total_line(outcomes))
-    # Every folder read, swept, skipped or failed alike, shares its ledger.
-    return [*lines, *share_lines(root, folders, SWEEP_EVENT)]
+    # The ledger of every kit project a folder's records go to, swept, skipped or failed alike,
+    # is shared: a service's records are in its team project's ledger, not its own.
+    ledgers = list(dict.fromkeys(kit for _, kit in swept if kit is not None))
+    return [*lines, *share_lines(root, ledgers, SWEEP_EVENT)]
 
 
 def sweep_usage(

@@ -51,12 +51,20 @@ with the limit of its own instrument. Section 3 reads a signature from the line 
 parentheses, so a parameter changed on a continuation line still labels its definition
 "signature changed".
 
+A repository inside this one (a submodule, a clone, a service of a workspace) has its own git, so no
+section reads its files. A changed path that is one, and a --plan, --roots or --tests path inside one
+(a pattern, or a path with `..` in it, is not looked up), is a NOT CHECKED line that names it. Without
+--plan, each one in a git-ignored folder, or directly inside such a folder, is named too, changed or
+not: NOT CHECKED when nothing differs here, a NOTE when something does. Run this script in each one the
+task changed.
+
 EXIT CODES
     0  every section ran; what it found is printed for the review to judge
     2  something could not be measured (a NOT CHECKED line says what): not a git work tree, an
        unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed
        paths, a plan whose git-ignored files could not be listed, no Commands section to read, a
-       changed test file that git printed no hunk for, or more names or rows than a cap allows.
+       changed test file that git printed no hunk for, more names or rows than a cap allows, or a
+       repository inside this one that no section read (above).
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
 
@@ -309,6 +317,41 @@ class _Report:
             f"{self.not_checked} NOT CHECKED; {self.skipped} skipped (not asked)"
         )
         return 2 if self.not_checked else 0
+
+
+def _repository_of(root: Path, path: str) -> str | None:
+    """The first folder below the root on the way down to `path` that holds a `.git`, if any."""
+    folder = ""
+    for part in path.split("/"):
+        if part not in ("", "."):
+            folder += f"{part}/"
+            if os.path.lexists(root / folder / ".git"):
+                return folder
+    return None
+
+
+def _ignored_repositories(root: Path) -> list[str]:
+    """The repositories in a git-ignored folder, or directly inside one. No git runs in them; a
+    worktree of this repository, and a clone under the kit's working folders, is left out."""
+    listed = _git(root, "worktree", "list", "--porcelain").decode("utf-8", "replace")
+    own = {
+        os.path.realpath(line.removeprefix("worktree "))
+        for line in listed.splitlines()
+        if line.startswith("worktree ")
+    }
+    ignored = _split_nul(
+        _git(root, "ls-files", "-zoi", "--exclude-standard", "--directory")
+    )
+    return sorted(
+        {
+            f"{at.relative_to(root).as_posix()}/"
+            for name in ignored
+            if not f"{name}/".startswith((".ai/", ".specs/", "tasks/"))
+            and os.path.isdir(root / name)  # not by the slash: a link to a folder has none
+            for at in (root / name, *(root / name).glob("*"))
+            if os.path.lexists(at / ".git") and os.path.realpath(at) not in own
+        }
+    )
 
 
 def _style(data: bytes) -> tuple[str, int, int]:
@@ -1104,8 +1147,20 @@ def main(argv: list[str] | None = None) -> int:
                 unlisted = exc
         untracked = sorted(set(untracked) | set(ignored))
     changed = sorted({path for _, path in tracked} | set(untracked))
-    changed_set = set(changed)
     deleted = {path for letter, path in tracked if letter == "D"}
+    # A submodule or a clone that git lists as one path: a folder, which no section can read.
+    whole = {
+        path
+        for path in changed
+        if path not in deleted
+        and (root / path).is_dir()
+        and not (root / path).is_symlink()
+    }
+    tracked = [(letter, path) for letter, path in tracked if path not in whole]
+    untracked = [path for path in untracked if path not in whole]
+    ignored = [path for path in ignored if path not in whole]
+    changed = [path for path in changed if path not in whole]
+    changed_set = set(changed)
     present = [path for path in changed if path not in deleted]
 
     report.open(1, "Changed files")
@@ -1127,7 +1182,37 @@ def main(argv: list[str] | None = None) -> int:
         )
     for entry in beyond:
         print(f"NOTE: plan entry outside the work tree, not looked up in it: {entry}")
-    if not changed:
+    given: list[str] = [*beyond, *args.roots, *(args.tests or [])]
+    paths = [
+        Path(p).relative_to(root) if Path(p).is_relative_to(root) else Path(p)
+        for p in given
+    ]
+    asked = [*local, *filter(_in_work_tree, (path.as_posix() for path in paths))]
+    homes = {f"{path.rstrip('/')}/" for path in whole}
+    homes |= {home for path in asked if (home := _repository_of(root, path))}
+    if homes:
+        report.fail(
+            "changed files: a changed or a given path is in a repository of its own, which no "
+            f"section here reads: {', '.join(sorted(homes))}; run this script there, and here on "
+            "this repository's own paths"
+        )
+    unread: list[str] = []
+    if args.plan is None:
+        try:
+            unread = [name for name in _ignored_repositories(root) if name not in homes]
+        except (_GitError, OSError) as exc:
+            report.fail(f"changed files: git-ignored folders could not be searched ({exc})")
+    if unread:
+        told = (
+            f"{len(unread)} in git-ignored folders, each a repository of its own, which no section "
+            f"here reads: {', '.join(unread[:12])}{', ...' if unread[12:] else ''}; run this script "
+            "in each one the task changed, or say in the review that it changed none"
+        )
+        if changed or homes:
+            print(f"NOTE: not read: {told}")
+        else:
+            report.fail(f"changed files: nothing differs here; not read: {told}")
+    if not changed and not whole:
         scope = "nothing differs" if outside is None else "nothing the plan covers differs"
         print(
             f"NOTE: {scope} from {args.base}; if the work is already committed, pass --base <ref>; "
@@ -1194,7 +1279,7 @@ def main(argv: list[str] | None = None) -> int:
         # so it never stands in for that work; a plan that names only ignored files (a
         # planning task) names no tracked file that could have changed, and is read as it is.
         diffable = {path for _, path in tracked} | (set(untracked) - set(ignored))
-        if not diffable:
+        if not diffable and not whole:
             try:
                 named = (
                     _split_nul(_git(root, "ls-files", "-z", "--", *local)) if local else []
@@ -1283,8 +1368,10 @@ def main(argv: list[str] | None = None) -> int:
             f"dependents: {len(rest)} symbol(s) not searched (over --max-symbols {args.max_symbols}): {', '.join(rest[:8])}"
         )
     listing = ("ls-files", "-zoi", "--exclude-standard")
-    hidden = _split_nul(_git(root, *listing, "--", *args.roots))
-    top = set(_split_nul(_git(root, *listing, "--directory", "--", *args.roots)))
+    # `.git`, which git never lists: a root deep in another repository alone makes git fail.
+    roots = [*args.roots, ".git"] if homes else args.roots
+    hidden = _split_nul(_git(root, *listing, "--", *roots))
+    top = set(_split_nul(_git(root, *listing, "--directory")))
     sizes: Counter[str] = Counter()
     for p in hidden:
         sizes.update([c for m in re.finditer("/", p) if (c := p[: m.end()]) in top][:1])
