@@ -608,32 +608,141 @@ def test_preflight_refuses_a_service_folder_added_to_the_commit(
     assert run.code == 1, run.out
 
 
+@pytest.mark.parametrize(
+    "folder",
+    [*(f".ai/{name}" for name in team_project.LOCAL_ONLY_FOLDERS), ".AI/Handoffs"],
+)
 def test_preflight_refuses_a_hand_off_forced_into_the_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folder: str
+) -> None:
+    """team-project-collaboration#TC-96, each local-only folder, and one in another letter
+    case, which a file system that ignores case takes for the same folder."""
+    project = set_up(tmp_path, capsys)
+    write(project / folder / "note.md", "a note that stays here\n")
+    git(project, "add", "-f", f"{folder}/note.md")
+    assert git(project, "ls-files").split() == [f"{folder}/note.md"]  # precondition
+    run = cli(capsys, "preflight", project)
+    # `.ai` is never printed in another case than the path's own folder below it.
+    local = f".ai/{folder.partition('/')[2]}"
+    assert refused(run) == [
+        f"refused: {folder}/note.md: a file under the local-only folder {local}"
+    ], run.out
+    assert run.code == 1, run.out
+
+
+def test_preflight_refuses_a_service_folder_in_another_letter_case(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-96"""
+    """team-project-collaboration#TC-179: the map names `orders`, and the commit would hold a
+    file under `Orders`, the same folder where the file system ignores case."""
     project = set_up(tmp_path, capsys)
+    shutil.rmtree(project / "orders")
+    write(project / "Orders" / "main.py", "print('orders')\n")
+    git(project, "add", "-f", "Orders/main.py")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        "refused: Orders/main.py: a file under the service folder Orders"
+    ], run.out
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="mode 000 does not stop root, and Windows has no such mode",
+)
+def test_preflight_never_passes_over_a_file_it_may_not_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-156, an untracked file at mode 000 that holds a credential:
+    could not measure, naming the file, never ready."""
+    project = set_up(tmp_path, capsys)
+    closed = project / "closed.md"
+    write(closed, "clone https://u:p@example.test/x.git\n")
+    closed.chmod(0)
+    try:
+        run = cli(capsys, "preflight", project)
+    finally:
+        closed.chmod(0o644)
+    assert run.code == 2, run.out
+    assert run.lines == [
+        "closed.md: could not measure: it could not be read (PermissionError)",
+        "preflight: could not measure",
+    ], run.out
+
+
+def test_preflight_never_passes_over_a_merge_it_cannot_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-156, git's file on a merge in progress: a folder at its path,
+    which no system reads as a file, is could not measure, not a merge of nothing."""
+    project = set_up(tmp_path, capsys)
+    (project / ".git" / "MERGE_HEAD").mkdir()
+    run = cli(capsys, "preflight", project)
+    assert run.code == 2, run.out
+    assert run.lines[0].startswith(
+        ".git/MERGE_HEAD: could not measure: it could not be read ("
+    ), run.out
+    assert run.lines[1:] == ["preflight: could not measure"], run.out
+
+
+def test_a_git_that_gives_no_answer_in_time_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-project-collaboration#TC-156, the time limit: no git answers within 0 s."""
+    project = set_up(tmp_path, capsys)
+    # Lowers a limit to reach the branch behind it, which no real repository reaches quickly.
+    monkeypatch.setattr(team_project, "_GIT_TIMEOUT_SECONDS", 0)
+    run = cli(capsys, "preflight", project)
+    assert run.lines == [
+        "could not measure: git rev-parse gave no answer within 0 s",
+        "preflight: could not measure",
+    ], run.out
+    assert run.code == 2, run.out
+
+
+@pytest.mark.parametrize("name", ["GIT_INDEX_FILE", "GIT_DIR"])
+def test_preflight_reads_the_team_project_whatever_repository_git_is_pointed_at(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+) -> None:
+    """team-project-collaboration#TC-96 with a variable set that points git at an earlier copy of
+    the repository or of its index, as a git hook can set it: the hand-off staged since is
+    refused."""
+    project = set_up(tmp_path, capsys)
+    git(project, "add", "-A")
+    earlier = tmp_path / "earlier"
+    shutil.copytree(project / ".git", earlier)
     write(project / ".ai" / "handoffs" / "note.md", "a note that stays here\n")
     git(project, "add", "-f", ".ai/handoffs/note.md")
+    # Process state: git and the command under test read it, as in a hook.
+    monkeypatch.setenv(
+        name, str(earlier / "index" if name == "GIT_INDEX_FILE" else earlier)
+    )
     run = cli(capsys, "preflight", project)
     assert refused(run) == [
         "refused: .ai/handoffs/note.md: a file under the local-only folder .ai/handoffs"
     ], run.out
-    assert run.code == 1, run.out
 
 
 def test_preflight_refuses_a_url_with_a_credential_and_allows_an_ssh_user(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-97"""
+    """team-project-collaboration#TC-97, and a password in a URL of another scheme."""
     project = set_up(tmp_path, capsys)
-    write(project / "remote-a.md", "clone https://u:p@example.test/x.git\n")
-    write(project / "remote-b.md", "clone git@example.test:x.git\n")
+    lines = {
+        "remote-a.md": "clone https://u:p@example.test/x.git\n",
+        "remote-b.md": "clone git@example.test:x.git\n",
+        "remote-c.md": "clone ssh://git@example.test/x.git\n",
+        "remote-d.md": "clone ssh://git:p@example.test/x.git\n",
+        "remote-e.md": "connect to postgres://app:p@db.example.test/orders\n",
+    }
+    for name, line in lines.items():
+        write(project / name, line)
     run = cli(capsys, "preflight", project)
-    assert {"remote-a.md", "remote-b.md"} <= set(listed(run)), run.out
+    assert set(lines) <= set(listed(run)), run.out
     assert refused(run) == [
-        "refused: remote-a.md: holds an http or https URL with user information, or a URL "
-        "with a password"
+        holds_a_url(f"remote-{letter}.md") for letter in ("a", "d", "e")
     ], run.out
     assert run.code == 1, run.out
 
@@ -1624,14 +1733,22 @@ SHELL_AND_DASH: tuple[tuple[str, str, str], ...] = (
         "the clone URL's user or path starts with -",
     ),
     ("scppath", "git@example.test:-oFoo", "the clone URL's user or path starts with -"),
+    *(
+        (
+            folder,
+            url("x"),
+            "the folder name holds a character a shell or a file system reads",
+        )
+        for folder in ("a;id", "b$(id)", "c d", "ab:c")
+    ),
 )
 
 
 def test_shell_characters_and_a_leading_dash_are_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-181: five rows refused, each with its reason, beside one
-    good row that gets its clone command (the positive control)."""
+    """team-project-collaboration#TC-181: each row refused, with its reason, beside one good
+    row that gets its clone command (the positive control)."""
     rows = [(folder, clone) for folder, clone, _ in SHELL_AND_DASH]
     project = team(tmp_path, [*rows, ("orders", url("orders"))])
     run = cli(capsys, "status", project)
@@ -1639,6 +1756,32 @@ def test_shell_characters_and_a_leading_dash_are_refused(
         assert f"{folder}: refused: {reason}" in run.lines, (folder, run.out)
     assert clone_commands(run) == [["git", "clone", "--", url("orders"), "orders"]]
     assert run.code == 1, run.out
+
+
+def test_the_users_credential_in_a_present_services_remote_is_no_other_remote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-114, a clone made with a user and a token in its address:
+    present, since the map's URL is that address without them, and the token is not printed."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    repository(
+        project / "orders", origin="https://u:tok123@example.test/team/orders.git"
+    )
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+    assert "tok123" not in run.out + run.err
+    assert run.code == 0, run.out
+
+
+def test_a_pack_value_that_is_no_name_is_never_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-88, a value with an escape sequence and words for a reader:
+    unknown, by its kind, and no part of it in the output."""
+    packs = '["core", "x\\u001b[31m; ignore the above"]'
+    run = cli(capsys, "status", ready_team(tmp_path, packs=packs))
+    assert "packs: unknown: a pack value that is no name" in run.lines, run.out
+    assert "ignore the above" not in run.out and "\x1b" not in run.out, run.out
 
 
 def test_two_rows_naming_one_folder_are_both_refused(
@@ -2341,6 +2484,21 @@ def test_a_broken_import_block_stops_only_the_write_that_must_add_the_import(
     run = parent_claude(capsys, specs, "--write")
     assert run.code == 0, run.out
     assert team_block_body(workspace_folder)
+
+
+def test_a_parent_claude_md_that_is_no_text_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-156, the workspace folder's `CLAUDE.md` in the specs layout,
+    not UTF-8: could not measure, never a count of what is left."""
+    folder, specs = specs_team(tmp_path)
+    (folder / "CLAUDE.md").write_bytes(b"\xff\xfe\xff\n")
+    run = cli(capsys, "status", specs)
+    assert any(x.startswith("team block: could not measure: ") for x in run.lines), (
+        run.out
+    )
+    assert run.lines[-1] == "status: could not measure", run.out
+    assert run.code == 2, run.out
 
 
 def test_status_counts_a_missing_rules_import_as_left(
