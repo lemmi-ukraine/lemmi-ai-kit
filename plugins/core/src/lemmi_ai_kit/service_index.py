@@ -112,8 +112,8 @@ a clone's state for the team's. A service whose clone's stamp (its source files 
 differs from the entry the last write recorded is held: its row and its entry are kept byte for
 byte, and the run lists, under `held, your clone differs from the last write's`, the files that
 differ, that this can mean the clone is at another commit than the last writer's or holds
-uncommitted edits, each cell accepting it would change (`<service>: <column> <old> -> <new>
-not applied` with the file and line read, an empty cell a source would now fill included, so
+uncommitted edits or a file git ignores, each cell accepting it would change
+(`<service>: <column> <old> -> <new> not applied` with the file and line read, an empty cell a source would now fill included, so
 `no value differs` means accepting changes no cell), and the flag that applies it,
 `--accept "<service>"`: the stamp is per service, so the flag names a service, never a column;
 every name a printed flag carries is in double quotes, so it runs as printed. An `--accept`

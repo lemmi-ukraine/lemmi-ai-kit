@@ -540,7 +540,9 @@ The rules members follow when they write the map:
 - pull the team project first;
 - a service you have not cloned is fine: its row is kept;
 - accept a service only when your clone of it is at the commit the map should describe, which you
-  check in that service with `git status` and `git log` (the kit runs no git in a service);
+  check in that service with `git status --ignored` and `git log` (the kit runs no git in a service);
+- a file git ignores in your clone, such as a generated document, counts as a source file too: never
+  accept a service for one, because every other member's clone would then differ;
 - whoever merges a change to a service's declared files writes the map and accepts it;
 - commit the map on its own and push it promptly;
 - on a conflict, follow the recovery the run prints.

@@ -77,7 +77,7 @@ TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
 # (design C3, AC-24), written out here so the cases owe it to the design, not to the code.
 CLONE_STATE = (
     "this can mean your {service} clone is at another commit than the last writer's, or "
-    "holds uncommitted edits"
+    "holds uncommitted edits or a file git ignores there, such as a generated one"
 )
 
 
@@ -7152,7 +7152,7 @@ def test_a_changed_service_finding_names_the_members_clone_and_stays_major(
     at = run.lines.index(finding)
     assert run.lines[at + 1] == (
         "  this can mean your orders clone is at another commit than the last writer's, "
-        "or holds uncommitted edits"
+        "or holds uncommitted edits or a file git ignores there, such as a generated one"
     ), run.out
 
 

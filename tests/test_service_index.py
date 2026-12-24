@@ -14053,7 +14053,8 @@ def test_a_value_the_members_clone_reads_differently_is_held_and_named(
     assert held_lines(dry) == [
         "orders: your clone differs from the last write's: orders/openapi.yaml (edited); "
         "this can mean your orders clone is at another commit than the last writer's, or "
-        "holds uncommitted edits; its row and recorded values are kept",
+        "holds uncommitted edits or a file git ignores there, such as a generated one; its row "
+        "and recorded values are kept",
         f"orders: Produces {API1} -> {API2} not applied; "
         f"orders/openapi.yaml:{line - 2} reads {API2}",
         "orders: to apply this and record your clone's stamp, write again with "

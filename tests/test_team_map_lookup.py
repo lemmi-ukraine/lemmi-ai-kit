@@ -3264,7 +3264,8 @@ def test_the_changed_since_read_verdict_names_the_members_clone_as_a_cause(
     assert (
         "freshness orders: changed since read: orders/openapi.yaml (edited); this can mean "
         "your orders clone is at another commit than the last writer's, or holds "
-        "uncommitted edits" in run.lines
+        "uncommitted edits or a file git ignores there, such as a generated one"
+        in run.lines
     ), run.out
     assert "freshness billing: unchanged" in run.lines, run.out
 

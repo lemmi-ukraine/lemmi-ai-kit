@@ -842,7 +842,7 @@ def text_of(verdict: provenance.Verdict) -> str:
 # (design C3, AC-24): that the member's clone may differ from the last writer's.
 CLONE_STATE = (
     "this can mean your {service} clone is at another commit than the last writer's, or "
-    "holds uncommitted edits"
+    "holds uncommitted edits or a file git ignores there, such as a generated one"
 )
 
 
