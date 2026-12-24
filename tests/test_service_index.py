@@ -15013,6 +15013,32 @@ def test_a_service_folder_with_no_lock_file_reads_the_root_one_and_names_its_fol
     assert dict(rows_of(unlocked.out)["apps/web"].cells)["Test command"] == "-"
 
 
+def test_a_root_lock_file_git_does_not_track_names_no_test_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A monorepo that tracks a lock file the kit does not know, and a member's own
+    `package-lock.json` at the root that git does not track. The row's test command stays `-`,
+    since the map is the team's and the stray file is one member's; `git add` of it, the control,
+    gives the command."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*"),
+            "bun.lock": "{}\n",
+            "package-lock.json": "{}\n",
+            "apps/web/package.json": package("web", "vitest run"),
+        },
+        untracked=["package-lock.json"],
+    )
+    where = ("--tracked-location", str(root))
+    dry = si(capsys, root, *where)
+    assert dry.code == 0, dry.out
+    assert dict(rows_of(dry.out)["apps/web"].cells)["Test command"] == "-", dry.out
+    git_add_all(root)
+    tracked = dict(rows_of(si(capsys, root, *where).out)["apps/web"].cells)
+    assert tracked["Test command"] == "`npm test` in apps/web", tracked
+
+
 def many_folders(root: Path, count: int, manifest: bool) -> None:
     """`count` folders `apps/s00001` and on under `root`, each with a `package.json` when
     `manifest`, else empty."""

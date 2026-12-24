@@ -257,8 +257,8 @@ refused pattern stops the run, nothing written, naming each; so does a pattern t
 than 20,000 folders or takes the folders found past 200, naming the pattern and the bound: a
 list is never cut short. A run with neither source stops naming the list file. Each folder
 becomes a row named by its path (`apps/web`), Clone URL `-`, its walk skipping the service
-folders inside it, and its `scripts.test` run by the lock file of the repository's top folder
-when it has none of its own, the command naming the folder it runs from; that lock file lies
+folders inside it, and its `scripts.test` run by the lock file git tracks in the repository's top
+folder when it has none of its own, the command naming the folder it runs from; that lock file lies
 outside the folder, which no stamp sees (`provenance.BLIND_SPOT`). The team block goes into the
 repository's own `CLAUDE.md`, and every run lists the service folders with how each was found.
 
@@ -1138,8 +1138,8 @@ class _Reader:
     def _package_test(self) -> bool:
         """`scripts.test` of the root `package.json`, run by the one manager a lock file
         names; True when the file declares one, written or listed. A monorepo's service folder
-        with no lock file of its own reads the lock files of the repository's top folder, and
-        its command names the folder it runs from."""
+        with no lock file of its own reads the lock files git tracks in the repository's top
+        folder, never a member's own, and its command names the folder it runs from."""
         path = self._root_file(PACKAGE_JSON)
         package = None if path is None or path in self.refused else self._package(path)
         if path is None or package is None or _test_script(package) is None:
@@ -1153,7 +1153,9 @@ class _Reader:
         top = self.repository.top
         if not managers and top is not None:
             managers = [
-                manager for lock, manager in LOCK_FILES if self._top_file(top / lock)
+                manager
+                for lock, manager in LOCK_FILES
+                if lock in self.repository.top_locks and self._top_file(top / lock)
             ]
         if len(managers) == 1:
             command = f"`{managers[0]} test`"
@@ -1870,8 +1872,8 @@ def discover_service_folders(
     the repository, and a folder counts only when it holds the tool's manifest as a regular file
     git tracks. Could not measure, naming each, for a declaration it cannot read, a refused
     pattern, and either bound reached; nothing is ever cut short. Each folder carries the other
-    folders found inside it, which its walk skips, and the top folder, whose lock files its test
-    command reads."""
+    folders found inside it, which its walk skips, and the top folder with the lock files git
+    tracks there, which its test command reads."""
     tracked = _tracked_files(root) if tracked is None else tracked
     untracked = [
         name
@@ -1915,12 +1917,14 @@ def discover_service_folders(
     if found.refused:
         raise _one_refusal(found.refused, root)
     names = sorted(found.found)
+    locks = tuple(lock for lock, _ in LOCK_FILES if lock in tracked)
     repositories = tuple(
         workspace.Repository(
             name,
             root / name,
             tuple(root / other for other in names if other.startswith(f"{name}/")),
             root,
+            locks,
         )
         for name in names
     )

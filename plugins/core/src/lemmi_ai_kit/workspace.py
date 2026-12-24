@@ -131,13 +131,15 @@ class Repository:
     """A service: a repository directly inside the workspace, named by its folder, or a service
     folder of a monorepo, named by its path from the repository's top folder (`apps/web`).
     A monorepo's service folder carries the folders of the other services inside it (`inner`),
-    which its walk skips, and the repository's top folder (`top`), whose lock files its test
-    command may read; a repository carries neither."""
+    which its walk skips, and the repository's top folder (`top`) with the names of the lock files
+    git tracks there (`top_locks`), which its test command may read; a repository carries none of
+    them."""
 
     name: str  # the folder name, or a monorepo folder's path, the service's name everywhere
     path: Path
     inner: tuple[Path, ...] = ()
     top: Path | None = None
+    top_locks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -474,7 +474,8 @@ list to commit.
   declared folder with its source (`apps/web: from package.json:1 apps/*`); the lead keeps the ones
   that are services by writing them into the lead's list, and commits it, before the write.
 - **Only tracked folders count.** A folder counts only when it holds its tool's manifest as a file
-  git tracks, so a member's local folder never adds a row. A declaration or a lead's list that git
+  git tracks, so a member's local folder never adds a row, and only a tracked lock file at the top
+  names the tool of a test command. A declaration or a lead's list that git
   does not track is not read and changes no row (`.ai/service-folders.txt: not read: untracked; it
   changes no row`), so commit the lead's list before the write. A line of the lead's list that
   names no folder git tracks gets a note (`<file>:<line>: <path> names no folder git tracks; it adds
