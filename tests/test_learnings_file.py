@@ -28,6 +28,7 @@ import pytest
 from test_kit_project import (
     NO_BLOCK,
     TEAM_BLOCK_CLAUDE,
+    linked_worktree,
     refuse,
     specs_team_layout,
     team_folder_inside,
@@ -665,6 +666,26 @@ def test_a_listed_services_lesson_file_is_picked_in_the_specs_repository(
     assert picked.is_file()
     assert "kit project:" in err and str(ws / "specs") in err, err
     assert not (orders / ".ai").exists()
+
+
+def test_a_lesson_file_picked_in_a_worktree_of_a_listed_service_is_the_team_projects(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The specs layout, the run in a linked worktree inside `orders`: the file picked is the one a
+    run in `orders` gets, in the specs repository, and the note on stderr names `orders` as the
+    service. Neither the worktree nor `orders` gains `.ai/`: committed and merged, one would take
+    every later session's lessons in `orders` away from the team."""
+    ws = specs_team_layout(tmp_path)
+    orders = ws / "orders"
+    commit_all(orders)
+    worktree = linked_worktree(orders, orders / ".claude" / "worktrees" / "fix")
+
+    code, out, err = _team_pick(capsys, worktree)
+
+    picked = ws / "specs" / ".ai" / "learnings" / f"{_TEAM_TASK}.md"
+    assert (code, out) == (0, [str(picked)]), err
+    assert f"{ws / 'specs'} (team project of service orders)" in err, err
+    assert not (worktree / ".ai").exists() and not (orders / ".ai").exists()
 
 
 @_MODES

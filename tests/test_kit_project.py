@@ -47,7 +47,12 @@ from test_spec_check import (
 
 from lemmi_ai_kit.checks import find_project_root
 from lemmi_ai_kit.spec_tables import CouldNotMeasure, read_team_map_table
-from lemmi_ai_kit.workspace import find_team_map, kit_project
+from lemmi_ai_kit.workspace import (
+    KitProject,
+    find_team_map,
+    kit_project,
+    resolve_kit_project,
+)
 
 # The planted folders, by what each is (team-project-collaboration#TC-43 to #TC-47, #TC-137,
 # #TC-138, #TC-173 and #TC-175, in that order).
@@ -65,6 +70,16 @@ NEITHER_OF_TWO_TEAMS = "a repository neither of two team maps side by side lists
 BESIDE_A_TEAM_FOLDER = (
     "a repository beside a parent-layout team folder whose map names it"
 )
+# A service whose `.git` is a file, and linked worktrees: git's own files are read, never git.
+GIT_FILE_SERVICE = "a listed service whose .git is a file, specs layout"
+WORKTREE_INSIDE = "a linked worktree inside a listed service, specs layout"
+WORKTREE_BESIDE = "a linked worktree beside its listed service, specs layout"
+WORKTREE_OWN_KIT = "a linked worktree beside a listed service with its own .ai/"
+WORKTREE_IN_OWN_KIT = "a linked worktree inside a listed service with its own .ai/"
+WORKTREE_OF_GIT_FILE = "a linked worktree of a service whose .git is a file"
+WORKTREE_OF_BARE = "a linked worktree of a bare repository"
+WORKTREE_MAIN_GONE = "a linked worktree whose main folder is gone"
+GIT_FILE_JUNK = "a repository whose .git file names no path"
 
 
 @dataclass(frozen=True)
@@ -79,6 +94,26 @@ def _repository(folder: Path) -> Path:
     """A real git repository at `folder`."""
     folder.mkdir(parents=True)
     git_init(folder)
+    return folder
+
+
+def _git(folder: Path, *args: str) -> None:
+    """Run git in `folder` with an identity of its own; fail loudly if git cannot."""
+    identity = ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid")
+    done = subprocess.run(
+        ["git", "-C", str(folder), *identity, "-c", "commit.gpgsign=false", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, (args, done.stderr)
+
+
+def linked_worktree(repository: Path, folder: Path) -> Path:
+    """A real linked worktree of `repository` at `folder`, made by `git worktree add`. Returns
+    `folder`, whose `.git` is a file, with no `.ai/`."""
+    _git(repository, "worktree", "add", "-q", "--detach", str(folder))
+    assert (folder / ".git").is_file() and not (folder / ".ai").exists()
     return folder
 
 
@@ -166,6 +201,57 @@ def team_folder_inside(parent: Path) -> Path:
     return parent_layout(team)
 
 
+def plant_worktrees(root: Path) -> dict[str, Planted]:
+    """The specs layout under `root` with linked worktrees and `.git` files, each with its answer:
+
+    - `shipping`, its git folder moved out of it, so that its `.git` is a file as a submodule's
+      is: `specs` (rule 2 takes a repository of either kind); a worktree of it answers itself,
+      since its git folder names no main folder;
+    - `orders`: a worktree inside it and one beside it both answer `specs`, as `orders` does;
+    - `billing`, which holds an uncommitted `.ai/` and so is its own kit project: a worktree
+      beside it answers itself and one inside it answers `billing` (rule 3), never `specs`;
+    - a worktree of a bare repository, and one of `payments`, whose main folder was then renamed:
+      each answers itself;
+    - a repository whose `.git` file holds bytes that are no path: itself, with nothing raised.
+    """
+    ws = specs_team_layout(root)
+    orders, billing = ws / "orders", ws / "billing"
+    shipping, payments = ws / "shipping", ws / "payments"
+    for service in (orders, billing, shipping, payments):
+        _git(service, "commit", "-q", "--allow-empty", "-m", "first")
+    _git(shipping, "init", "-q", "--separate-git-dir", str(root / "git-of-shipping"))
+    assert (shipping / ".git").is_file()
+    (billing / ".ai").mkdir()
+    bare = ws / "bare.git"
+    _git(ws, "clone", "-q", "--bare", str(orders), str(bare))
+    gone = linked_worktree(payments, ws / "payments-fix")
+    payments.rename(ws / "payments-moved")
+    junk = ws / "junk"
+    junk.mkdir()
+    (junk / ".git").write_bytes(b"gitdir: \x00\xff\n")
+    alone = {
+        WORKTREE_OWN_KIT: linked_worktree(billing, ws / "billing-fix"),
+        WORKTREE_OF_GIT_FILE: linked_worktree(shipping, ws / "shipping-fix"),
+        WORKTREE_OF_BARE: linked_worktree(bare, ws / "bare-fix"),
+        WORKTREE_MAIN_GONE: gone,
+        GIT_FILE_JUNK: junk,
+    }
+    inside = Path(".claude") / "worktrees" / "fix"
+    return {
+        GIT_FILE_SERVICE: Planted(shipping, ws / "specs"),
+        WORKTREE_INSIDE: Planted(
+            linked_worktree(orders, orders / inside), ws / "specs"
+        ),
+        WORKTREE_BESIDE: Planted(
+            linked_worktree(orders, ws / "orders-fix"), ws / "specs"
+        ),
+        WORKTREE_IN_OWN_KIT: Planted(
+            linked_worktree(billing, billing / inside), billing
+        ),
+        **{name: Planted(folder, folder) for name, folder in alone.items()},
+    }
+
+
 def plant_kit_projects(root: Path) -> dict[str, Planted]:
     """Every planted folder of the resolver's cases under `root`, by what it is, each with its
     answer:
@@ -186,7 +272,8 @@ def plant_kit_projects(root: Path) -> dict[str, Planted]:
       `checks.find_project_root` answers (rule 3);
     - a repository `orders` beside a parent-layout team folder (`team_folder_inside`) whose
       map lists an `orders` inside `team`: what `checks.find_project_root` answers (rule 3),
-      since that map does not count at their parent.
+      since that map does not count at their parent;
+    - the linked worktrees and `.git` files of `plant_worktrees`.
     """
     root = root.resolve()
     team = team_layout(root / "parent")
@@ -216,6 +303,7 @@ def plant_kit_projects(root: Path) -> dict[str, Planted]:
         SECOND_OF_TWO_TEAMS: Planted(two / "billing", two / "beta"),
         NEITHER_OF_TWO_TEAMS: Planted(two / "notes", find_project_root(two / "notes")),
         BESIDE_A_TEAM_FOLDER: Planted(namesake, find_project_root(namesake)),
+        **plant_worktrees(root / "worktrees"),
     }
 
 
@@ -385,6 +473,43 @@ def test_two_team_repositories_side_by_side_each_serve_the_services_they_list(
         find_team_map(team_map.parent.parent)
     assert find_project_root(beside) == shows.resolve()
     assert kit_project(beside) == shows.resolve()
+
+
+def test_a_linked_worktree_of_a_listed_service_resolves_to_the_services_team_project(
+    planted: Mapping[str, Planted],
+) -> None:
+    """The specs layout, where only the team map leads from a service to `specs`: a session in a
+    linked worktree of `orders`, inside it or beside it, belongs to the project a session in
+    `orders` does, and the answer names `orders` as the service. Control: `find_project_root`
+    alone answers the worktree."""
+    for name in (WORKTREE_INSIDE, WORKTREE_BESIDE):
+        case = planted[name]
+        assert case.answer is not None and case.answer.name == "specs"
+        assert find_project_root(case.asked) == case.asked
+        assert resolve_kit_project(case.asked) == KitProject(case.answer, "orders")
+        assert kit_project(case.answer.parent / "orders") == case.answer
+
+
+def test_a_worktree_that_leads_to_no_listed_main_folder_answers_as_before(
+    planted: Mapping[str, Planted],
+) -> None:
+    """Beside the worktrees that lead to `specs`: one of a service that is its own kit project, one
+    of a repository whose git folder is not a `.git` in its main folder (moved out, or bare), one
+    whose main folder is gone, and a `.git` file that names no path. Each answers what
+    `checks.find_project_root` does, and none raises."""
+    names = (
+        WORKTREE_OWN_KIT,
+        WORKTREE_IN_OWN_KIT,
+        WORKTREE_OF_GIT_FILE,
+        WORKTREE_OF_BARE,
+        WORKTREE_MAIN_GONE,
+        GIT_FILE_JUNK,
+    )
+    expected = {name: planted[name].answer for name in names}
+
+    assert expected == {name: find_project_root(planted[name].asked) for name in names}
+    assert {name: kit_project(planted[name].asked) for name in names} == expected
+    assert _answers(planted, GIT_FILE_SERVICE)[0] == planted[GIT_FILE_SERVICE].answer
 
 
 # --- maps the kit refuses ------------------------------------------------------------------------

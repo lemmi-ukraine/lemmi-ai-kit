@@ -243,6 +243,8 @@ _KP_COLUMNS = (
 )
 _KP_NOT_OPENED = "it resolves outside the workspace or cannot be resolved; not opened"
 _KP_MAP_BYTES = 4 * 1024 * 1024  # workspace.MAP_BYTES
+_KP_POINTER = b"gitdir: "  # workspace.GIT_POINTER
+_KP_POINTER_BYTES = 64 * 1024  # workspace.GIT_POINTER_BYTES
 # The patterns of workspace.MARKER_RE and spec_tables' fence, delimiter-row and cell readers, kept
 # as text and compiled by `re`'s own cache, so no file gains a compiled pattern of its own.
 _KP_MARKER = r"\s*<!--\s*lemmi-ai-kit:(?P<edge>begin|end)\s+(?P<id>[A-Za-z0-9_-]+)(?:\s.*?)?-->\s*"
@@ -262,7 +264,7 @@ def _kp_bytes(opened: str, limit: int | None) -> bytes | None:
     """The bytes of the file at `opened` when it is a regular file of at most `limit` bytes (any
     size with no limit), else None: opened without waiting and statted open, so a named pipe or
     a device never holds a hook, and read no further than one byte past `limit`
-    (workspace._regular_within). OSError when it cannot be opened or read."""
+    (workspace._bytes_within). OSError when it cannot be opened or read."""
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(opened, flags)
     try:
@@ -745,6 +747,28 @@ def _kp_listing(repository: str) -> str | None:
     return listing[0] if listing else None
 
 
+def _kp_main_worktree(top: str) -> str | None:
+    """The main folder of the repository that `top` is a linked worktree of, read from its `.git`
+    file and the `commondir` file that one leads to; None, never an error, for anything else
+    (workspace.main_worktree)."""
+    try:
+        named = _kp_bytes(os.path.join(top, ".git"), _KP_POINTER_BYTES)
+        if named is None or not named.startswith(_KP_POINTER):
+            return None
+        own = os.path.join(
+            top, os.fsdecode(named.removeprefix(_KP_POINTER).rstrip(b"\r\n"))
+        )
+        shared = _kp_bytes(os.path.join(own, "commondir"), _KP_POINTER_BYTES)
+        if shared is None:
+            return None
+        common = os.path.realpath(
+            os.path.join(own, os.fsdecode(shared.rstrip(b"\r\n")))
+        )
+    except (OSError, ValueError):  # ValueError: bytes that are no path
+        return None
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
 def _kp_find_project_root(chain: list[str]) -> str | None:
     """The nearest folder of `chain` holding `.ai/`, else `.git` (checks.find_project_root)."""
     for entry in (".ai", ".git"):
@@ -758,9 +782,10 @@ def kit_project(folder: str) -> str | None:
     """The folder whose `.ai/` the lessons and usage of a session at `folder` belong in, resolved,
     with `T` the git top, the nearest folder from `folder` up holding `.git`: (1) the nearest folder
     from `folder` up to `T` holding `.ai/`; (2) the tracked location of the one team map at `T`'s
-    parent that counts there and lists `T`'s folder name; (3) else the nearest folder from `folder`
-    up holding `.ai/`, else `.git`. None when no folder up holds either. Raises KitProjectUnknown
-    where the support CLI's could not measure."""
+    parent that counts there and lists `T`'s folder name, or, when none does and `T` is a linked
+    worktree whose main folder holds no `.ai/`, the same of its main folder; (3) else the nearest
+    folder from `folder` up holding `.ai/`, else `.git`. None when no folder up holds either. Raises
+    KitProjectUnknown where the support CLI's could not measure."""
     chain = [os.path.realpath(folder)]
     while os.path.dirname(chain[-1]) != chain[-1]:
         chain.append(os.path.dirname(chain[-1]))
@@ -772,7 +797,12 @@ def kit_project(folder: str) -> str | None:
     )
     if own is not None:
         return own
-    return _kp_listing(top) or _kp_find_project_root(chain)
+    found = _kp_listing(top)
+    if found is None:
+        main = _kp_main_worktree(top)
+        if main is not None and not _kp_marks(main, ".ai"):
+            found = _kp_listing(main)
+    return found or _kp_find_project_root(chain)
 
 
 def kit_folder(folder: str, launched: str | None) -> str:

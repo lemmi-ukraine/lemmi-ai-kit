@@ -30,7 +30,8 @@ in: the nearest folder holding `.ai/` from a folder up to its git top, else the 
 (the team project) of the one map at the git top's parent that counts there and lists the
 repository (`listing_team_project`, which judges every map that counts there, its services
 sitting in that folder, stops on such a map the kit refuses, and stops on an entry it cannot
-read when that folder shows a team), else `checks.find_project_root`.
+read when that folder shows a team), a linked worktree no map lists by its own folder looked up as
+its main folder (`main_worktree`), else `checks.find_project_root`.
 
 It also writes the blocks, for `service-index`, and finds them for every reader: the team map and
 the overview, and in the map file alone the provenance block below them (`PROVENANCE`), which
@@ -1037,6 +1038,10 @@ TEAM_BLOCK = "team-block"
 # call, and the hooks' own reads are capped (`read_capped`); a map larger than this is a file
 # that cannot be read.
 MAP_BYTES = 4 * 1024 * 1024
+# What a linked worktree's `.git` file starts with, before the path of the worktree's git folder,
+# and the most bytes read of it and of the `commondir` file there: each holds one path.
+GIT_POINTER = b"gitdir: "
+GIT_POINTER_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -1174,19 +1179,21 @@ def _folders_in(parent: Path) -> list[Path]:
         ) from None
 
 
-def _regular_within(path: Path, limit: int) -> bool:
-    """Whether the file at `path` is a regular file of at most `limit` bytes, found by reading it:
-    opened without waiting and statted open, so a named pipe or a device never holds the run,
-    and read no further than one byte past `limit`. OSError when it cannot be opened or read."""
+def _bytes_within(path: str | Path, limit: int) -> bytes | None:
+    """The bytes of the file at `path` when it is a regular file of at most `limit` bytes, else
+    None: opened without waiting and statted open, so a named pipe or a device never holds the
+    run, and read no further than one byte past `limit`. OSError when it cannot be opened or
+    read."""
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(path, flags)
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            return False
+            return None
         with open(descriptor, "rb", closefd=False) as handle:
-            return len(handle.read(limit + 1)) <= limit
+            data = handle.read(limit + 1)
     finally:
         os.close(descriptor)
+    return data if len(data) <= limit else None
 
 
 def _map_file_of(parent: Path, folder: Path) -> Path | None:
@@ -1205,7 +1212,7 @@ def _map_file_of(parent: Path, folder: Path) -> Path | None:
     if guarded is None:
         raise CouldNotMeasure(map_path(folder), None, NOT_OPENED)
     try:
-        regular = _regular_within(guarded, MAP_BYTES)
+        regular = _bytes_within(guarded, MAP_BYTES) is not None
     except OSError as error:
         raise CouldNotMeasure(
             map_path(folder),
@@ -1418,6 +1425,34 @@ def listing_team_project(repository: Path) -> Path | None:
     return listing[0] if listing else None
 
 
+def main_worktree(top: Path) -> Path | None:
+    """The main folder of the repository that `top` is a linked worktree of, resolved, read from
+    git's own files with no git run: `top`'s `.git` file names the worktree's git folder, the
+    `commondir` file there names the repository's, and a repository's folder named `.git` stands
+    in its main folder.
+
+    None, never an error, for anything else: a plain clone, whose `.git` is a folder; a
+    submodule, whose git folder holds no `commondir`; a worktree whose main folder is gone, so
+    that nothing is read there; and a worktree of a bare repository or of a submodule, whose git
+    folder has another name and says nothing of a main folder."""
+    try:
+        named = _bytes_within(top / GIT_ENTRY, GIT_POINTER_BYTES)
+        if named is None or not named.startswith(GIT_POINTER):
+            return None
+        own = os.path.join(
+            top, os.fsdecode(named.removeprefix(GIT_POINTER).rstrip(b"\r\n"))
+        )
+        shared = _bytes_within(os.path.join(own, "commondir"), GIT_POINTER_BYTES)
+        if shared is None:
+            return None
+        common = Path(
+            os.path.realpath(os.path.join(own, os.fsdecode(shared.rstrip(b"\r\n"))))
+        )
+    except (OSError, ValueError):  # ValueError: bytes that are no path
+        return None
+    return common.parent if common.name == GIT_ENTRY else None
+
+
 def resolve_kit_project(folder: Path) -> KitProject:
     """The kit project of `folder`, resolved, by three rules, with `T` the git top: the nearest
     folder from `folder` up holding `.git` (a folder, or a worktree's or submodule's file). No
@@ -1426,7 +1461,10 @@ def resolve_kit_project(folder: Path) -> KitProject:
     1. The nearest folder from `folder` up to `T`, both included, that holds `.ai/`: a service
        or a monorepo's service folder set up with its own `.ai/` is its own kit project.
     2. The tracked location of the one team map that counts at `T`'s parent and lists `T`'s
-       folder name as a service (`listing_team_project`): the team project.
+       folder name as a service (`listing_team_project`): the team project. When none lists `T`
+       and `T` is a linked worktree, the same of its main folder (`main_worktree`), unless that
+       holds `.ai/` and so is a kit project of its own: a worktree of a listed service belongs
+       to the team project its service does, wherever it stands.
     3. Otherwise `checks.find_project_root(folder)`; with no `T`, rule 3 alone.
 
     Could not measure when rule 2 meets an entry it cannot read at a parent that shows a team, a
@@ -1444,6 +1482,11 @@ def resolve_kit_project(folder: Path) -> KitProject:
     listing = listing_team_project(top)
     if listing is not None:
         return KitProject(listing, top.name)
+    main = main_worktree(top)
+    if main is not None and not marks_a_project(main / KIT_FOLDER):
+        listing = listing_team_project(main)
+        if listing is not None:
+            return KitProject(listing, main.name)
     return KitProject(find_project_root(start))
 
 
