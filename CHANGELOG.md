@@ -45,14 +45,18 @@ blocks.
   the commands to publish, install and update it, what each host's documentation says about two levels that disagree,
   and what the kit does not know about such a plugin; situation D points to it for the rules two teams share, and the
   not-built list gains a row. "Working as a team" tells the lead to install the base plugin first and to tell the
-  members about it, and a member to install the same plugins as the lead.
+  members about it, and a member to install the same plugins as the lead. The guide's section 2 and the FAQ now send
+  one team's shared rules to its team project and a company's to its own plugin, where they said a pack. The README,
+  the guide and the FAQ no longer say that your rules win because they come last: Claude Code's documentation does not
+  promise it, so a rule of yours names the kit rule it replaces. "Working as a team" also says that a changed team
+  rule reaches sessions only after workspace mode runs again.
 - **Why:** the parts were described on separate pages, and no page joined them, so a reader did not learn what belongs
   in a plugin for the whole company, what in the team's repository and what in one service. The page's commands were
   run as printed on 2026-12-24 with Claude Code 2.1.357, with a local repository standing in for the git host. A
   plugin repository on a real private git host was not run, nor any Codex step, and the pages say so.
 - **Known gap:** `.ai/team-kit.toml` accepts only this kit's packs, so the release check and a member's join do not
   name a company's plugin. The pages give the way round it, a line in `.ai/team-rules.md`.
-- **Files:** `README.md`, `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `CHANGELOG.md`
+- **Files:** `README.md`, `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `docs/faq.md`, `CHANGELOG.md`
 - **Affected workflows:** none; no skill, hook or command changed
 - **Adopter action:** none
 

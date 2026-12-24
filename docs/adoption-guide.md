@@ -124,10 +124,14 @@ fork, and nothing published. It is a section in one file, and it is described in
 The test for when you need more:
 
 > **One repository → write your rules into `### Project rules`.**
-> **Several repositories that need the same rules → then think about a pack.**
+> **Several repositories of one team → write the shared rules into the
+> [team project's](working-as-a-team.md#set-up-the-lead) `.ai/team-rules.md`.**
+> **Several teams of one company → make a
+> [plugin for the whole company](#a-plugin-for-the-whole-company).**
+> **A language's conventions, for any project in that language → then think about a pack.**
 
-That is the whole decision. Authoring a pack earns its cost only when you would
-otherwise be copying the same conventions into a second `AGENTS.md` by hand.
+That is the whole decision. A pack is a part of this kit, so authoring one earns its
+cost only for conventions that are not your team's or your company's own.
 
 Contributing a pack *back* to this repository so other companies get it is a
 third, separate, entirely optional step. It **is** documented now: [CONTRIBUTING.md](../CONTRIBUTING.md)
@@ -652,8 +656,10 @@ established, which is not the same as nobody having looked.*
 
 Write your rules under that heading, and replace that italic line once you have a
 real one. The section sits directly beneath the kit's own rule sections, so your
-agent reads the kit's conventions and yours as one document — and yours come
-last, so they win where they disagree.
+agent reads the kit's conventions and yours as one document, with yours last.
+Where one of yours disagrees with the kit's, say in it which kit rule it replaces.
+Its place in the file does not settle that: see
+[which rule wins](#which-rule-wins-when-two-levels-disagree).
 
 There is nothing to register and no schema to satisfy. It is a markdown section
 in a file you own.
@@ -863,12 +869,12 @@ You have a choice, and it is worth making deliberately:
 | Your existing rule | Put it in |
 |---|---|
 | Specific to this repository | `### Project rules` |
-| A language-wide rule your whole org follows | still `### Project rules` for now — until a second repo needs it, at which point see [C](#c-your-language-has-no-pack) |
-| Contradicts something the kit says | `### Project rules`. It comes last in the file, so it wins |
+| A language-wide rule your whole org follows | still `### Project rules` for now — until a second repo needs it, at which point see [section 2](#2-you-probably-do-not-need-to-author-a-pack) |
+| Contradicts something the kit says | `### Project rules`, with the name of the kit rule it replaces |
 
 That last row is the important one. You do not need to edit or fork the kit's
-rules to disagree with them. State your version in `### Project rules` and it
-takes precedence.
+rules to disagree with them. State your version in `### Project rules`, and say
+there which kit rule it replaces.
 
 ---
 
@@ -877,7 +883,7 @@ takes precedence.
 The straightforward path.
 
 ```sh
-claude plugin marketplace add ./
+claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
 claude plugin install lemmi-ai-kit-core@lemmi
 ```
 
@@ -940,9 +946,9 @@ scaffold will not either unless you pass `--reseed`.
 
 #### When to author a pack instead
 
-Author one when **a second repository needs the same conventions**. One repo is a
-`### Project rules` section; five repos is a pack, because otherwise you are
-maintaining the same rules in five places by hand.
+Author one when **a second repository needs the same language conventions, and they are not
+your team's or your company's own**. Rules that one team or one company shares have a shorter
+way: [section 2](#2-you-probably-do-not-need-to-author-a-pack) names the place for each.
 
 The kit has two kinds of optional families: shared workflow packs (Research,
 Orchestration, Skill Authoring and Prior Art) and language conventions packs
@@ -984,8 +990,8 @@ Each repository gets its own `AGENTS.md`, so each team's `### Project rules`
 is private to it by construction. The Angular team writes Angular rules; the Vue
 team writes Vue rules; neither sees the other's. Nothing further is needed.
 
-If the two teams share TypeScript conventions that are true for both, those are a
-candidate for a single `-typescript` pack later — one pack on the language axis,
+If the two teams share TypeScript conventions that would hold for any TypeScript
+project, those are a candidate for a single `-typescript` pack later — one pack on the language axis,
 with the framework differences staying in each repository's `### Project rules`.
 There is no `-angular` and no `-vue` pack, and there is not meant to be: the axis
 is language.
@@ -1308,7 +1314,8 @@ that [A plugin of your own](#a-plugin-of-your-own) describes (unverified).
 
 #### Each lead and each member
 
-Install the kit's packs as [section 3](#3-install) says, then the base plugin:
+Install the kit's packs with the README's [install commands](../README.md#claude-code), then the
+base plugin:
 
 ```sh
 claude plugin install company-base --marketplace https://git.example.com/your-company/company-plugins.git
@@ -1353,7 +1360,7 @@ claude plugin update company-base
 
 #### Which rule wins when two levels disagree
 
-Do not count on either one winning.
+In Claude Code, do not count on either one winning. Codex has an order, for the files it reads.
 
 - **Claude Code** joins the instruction files it finds, from the highest folder down to the one you
   started in, and none replaces another. When two instructions contradict each other, it may pick
@@ -1365,11 +1372,15 @@ Do not count on either one winning.
 - **Codex** joins the `AGENTS.md` files from the project root down to the folder you started in, and
   a file closer to that folder overrides the ones before it
   ([its documentation](https://learn.chatgpt.com/docs/agent-configuration/agents-md), not run here).
-  The project root is usually the git root. So a session started in a service repository does not
-  read the files of the team folder above it, and no team rule reaches it that way.
+  The project root is usually the git root. So by default a session started in a service repository
+  does not read the files of the team folder above it, and no team rule reaches it that way.
+  [Working as a team](working-as-a-team.md#codex) has two ways to reach the team's `AGENTS.md`, both
+  unverified; neither brings the rules in `.ai/team-rules.md`.
 
 So keep each rule on one level. When one service needs an exception, say in its `### Project rules`
 which rule it replaces and why. When most services need the same exception, change the rule instead.
+Do the same inside one `AGENTS.md`, where a rule of yours disagrees with one of the kit's. This takes
+the contradiction out of the text. How often a session then follows your rule was not measured.
 
 #### What the kit does not know about it
 
