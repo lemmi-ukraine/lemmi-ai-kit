@@ -65,7 +65,7 @@ Evaluate each dimension and score:
 - Total score 7+ → **Large** — full spec (requirements + design + tasks + verification plan)
 
 See [references/size-detection.md](references/size-detection.md) for detailed examples.
-When a team map is among your loaded instructions (a `## Team map` block from an `AGENTS.md`), or the task's files lie in more than one git repository, read [references/multi-service.md](references/multi-service.md) before you present the classification: it says when the multi-service sections apply and when to stop.
+When a team map is among your loaded instructions (a `## Team map` block from an `AGENTS.md` or `CLAUDE.md`), or the task's files lie in more than one git repository, read [references/multi-service.md](references/multi-service.md) before you present the classification: it says when the multi-service sections apply and when to stop.
 
 ### Present Classification
 
@@ -75,7 +75,7 @@ After detection, present the classification to the user:
 Task size: {SMALL | MEDIUM | LARGE}
 Rationale: {1-2 sentences explaining the score}
 Proceeding with: {direct implementation | lightweight spec + tasks + test plan | full spec}
-{only when a team map is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
+{only when a team map, or the team's own description of its services, is found} Services touched: {N} ({names}); parties to changed contracts: {names | none}; multi-service sections {apply | do not apply}
 ```
 
 If the user disagrees, accept their override without argument.
@@ -418,7 +418,7 @@ will land across more than one PR names its layer there rather than discovering 
 
 - All specs live in `.specs/{task-name}/` at the project root
 - `{task-name}` is the task's slug, as the Task documents section of AGENTS.md defines it (e.g., `voice-recording-upload`)
-- **What happens to a shipped spec is the team's choice.** The project records it in its AGENTS.md, below its `### Project rules` heading, as one line, `Shipped specs: <label>`, where the label is `delete`, `commit with the code`, `separate specs repository` or `keep untracked`. With no such line, today's rule applies: the bullets below, as written. [references/spec-folder.md](references/spec-folder.md#shipped-specs-the-teams-choice) has the table of what each label means and the warning about `delete`.
+- **What happens to a shipped spec is the team's choice.** The project records it in its AGENTS.md, below its `### Project rules` heading, as one line, `Shipped specs: <label>`, where the label is `delete`, `commit with the code`, `separate specs repository` or `keep untracked`. With no such line, today's rule applies: the bullets below, as written, except for a team project's spec, which follows [references/multi-service.md](references/multi-service.md#a-team-projects-specs), "A team project's specs". [references/spec-folder.md](references/spec-folder.md#shipped-specs-the-teams-choice) has the table of what each label means and the warning about `delete`.
 - **Track the spec — but commit it WITH the implementing code, never ahead of it.** Writing under
   `.specs/` does not track it: the directory is not gitignored, but a new file there stays untracked
   until `git add`, and an untracked spec is a single copy with no history. So it must reach a commit.

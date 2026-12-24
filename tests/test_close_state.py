@@ -18,6 +18,7 @@ import sys
 from pathlib import Path
 
 import pytest
+from test_kit_project import team_layout
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = (
@@ -1116,4 +1117,786 @@ def test_a_task_path_spelled_through_the_store_is_still_a_task_path(
     _assert_line(
         _run(root, "--paths", ".ai/learnings/../../task.py", "--no-fetch"),
         f"Safe to close: no - 1 uncommitted task path(s): task.py; {_THREE_LESSONS}\n",
+    )
+
+
+# --- the kit project: a listed service's close counts its team project's lessons -----------------
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_listed_services_close_counts_the_team_projects_lessons(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-52: the parent layout of #TC-43, the session in
+    `<team>/orders`, a listed service with no `.ai/`, its task path committed. Control: before the
+    lesson is written, the line is `yes` and counts 0 lessons for `demo-task`. With one entry in
+    `<team>/.ai/learnings/demo-task.md`, it counts 1 and names the team folder. With
+    `<team>/.ai/team-map.md` not UTF-8, which project the lessons belong in is unknown: the line
+    answers `no` and names the map. The service gains no `.ai/`."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    _git(orders, "config", "user.name", "fixture")
+    _git(orders, "config", "user.email", "fixture@example.invalid")
+    _git(orders, "add", "--", "AGENTS.md")
+    _git(orders, "commit", "-q", "-m", "base", "--", "AGENTS.md")
+
+    def close() -> str:
+        done = _run(orders, "--paths", "AGENTS.md", "--no-fetch", slug="demo-task")
+        assert (done.returncode, done.stderr) == (0, ""), (done.returncode, done.stderr)
+        return done.stdout
+
+    control = close()
+    store = team / ".ai" / "learnings"
+    store.mkdir()
+    (store / "demo-task.md").write_text(
+        _entry("A team lesson", "demo-task: a finding", "pitfall"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    counted = close()
+    team_map = team / ".ai" / "team-map.md"
+    data = team_map.read_bytes()
+    assert data.count(b"| orders | team-orders |") == 1
+    team_map.write_bytes(
+        data.replace(b"| orders | team-orders |", b"| orders | team-\xff-orders |")
+    )
+    refused = close()
+
+    assert control.startswith("Safe to close: yes - "), control
+    assert "0 lesson(s) for demo-task" in control, control
+    assert counted.startswith("Safe to close: yes - "), counted
+    assert "1 lesson(s) for demo-task" in counted and str(team) in counted, counted
+    assert refused.startswith("Safe to close: no - "), refused
+    assert str(team_map) in refused, refused
+    assert re.search(r"\d+ lesson", refused) is None, refused
+    assert not (orders / ".ai").exists()
+
+
+# --- Several repositories: one `--repo <dir> --paths ...` group each ------------------------------
+#
+# A task that changed the team project and two services closes with one line naming each
+# repository. No fetch runs for a group, and in a group's folder git runs only as
+# `git --no-optional-locks status` and `git rev-list`: a service's refs and index stay as they were.
+
+_TEAM_SLUG = "demo-task"
+
+
+def _seeded_clone(tmp_path: Path, name: str, files: dict[str, str], into: Path) -> Path:
+    """A bare remote `remotes/<name>.git` holding one commit of `files`, made in `seeds/<name>`
+    (the "elsewhere" a later push comes from), and its clone at `into`, made with `--no-local`."""
+    seed = _team_repo(tmp_path / "seeds" / name)
+    for relative, text in files.items():
+        (seed / relative).parent.mkdir(parents=True, exist_ok=True)
+        (seed / relative).write_text(text, encoding="utf-8", newline="\n")
+    _git(seed, "add", "--", *files)
+    _git(seed, "commit", "-q", "-m", "files", "--", *files)
+    bare = tmp_path / "remotes" / f"{name}.git"
+    _git(tmp_path, "init", "-q", "--bare", str(bare))
+    _git(seed, "remote", "add", "origin", str(bare))
+    _git(seed, "push", "-q", "-u", "origin", "main")
+    _git(tmp_path, "clone", "-q", "--no-local", str(bare), str(into))
+    _git(into, "config", "user.name", "fixture")
+    _git(into, "config", "user.email", "fixture@example.invalid")
+    return into
+
+
+def _three_repositories(tmp_path: Path) -> Path:
+    """The team project `team` with 1 uncommitted file, `a.md`; `team/orders` with 1 commit not
+    pushed, to `x.py`; `team/billing` clean. Each a clone of its own bare remote. Returns `team`."""
+    team = _seeded_clone(
+        tmp_path,
+        "team",
+        {"a.md": "a\n", "notes/n.md": "n\n"},
+        tmp_path / "team",
+    )
+    orders = _seeded_clone(tmp_path, "orders", {"x.py": "x = 1\n"}, team / "orders")
+    _seeded_clone(tmp_path, "billing", {"y.py": "y = 1\n"}, team / "billing")
+    (team / "a.md").write_text("a changed\n", encoding="utf-8", newline="\n")
+    (orders / "x.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    _git(orders, "commit", "-q", "-m", "local", "--", "x.py")
+    return team.resolve()
+
+
+def _groups(team: Path, *extra: str) -> list[str]:
+    return [
+        "--repo",
+        str(team),
+        "--paths",
+        "a.md",
+        "--repo",
+        str(team / "orders"),
+        "--paths",
+        "x.py",
+        "--repo",
+        str(team / "billing"),
+        "--paths",
+        "y.py",
+        *extra,
+    ]
+
+
+def _lessons_of(team: Path) -> str:
+    return (
+        f"0 lesson(s) for {_TEAM_SLUG} in .ai/learnings.md and .ai/learnings/ "
+        f"of the kit project {team}"
+    )
+
+
+def _team_close(team: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+    return _run(team, *flags, slug=_TEAM_SLUG)
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc56_the_line_names_each_repository_with_its_uncommitted_and_unpushed_state(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-56: three repositories cloned from local bare remotes. The
+    line is one `Safe to close:` line naming each by its folder name; it says `no` for the team
+    project's uncommitted `a.md` and notes `orders`' 1 unpushed commit and `billing` pushed."""
+    team = _three_repositories(tmp_path)
+    expected = (
+        "Safe to close: no - team: 1 uncommitted task path(s): a.md; "
+        "team: pushed (cached, not fetched); "
+        "orders: 1 commit(s) not pushed (cached, not fetched); "
+        "billing: pushed (cached, not fetched); "
+        f"{_lessons_of(team)}\n"
+    )
+    _assert_line(_team_close(team, *_groups(team)), expected)
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc56_with_the_team_project_committed_the_line_is_yes(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-56, its twin: with `a.md` committed the line is `yes`, and an
+    unpushed commit stays a note. A path that matches nothing in a group is a reason, as a
+    mistyped path is without groups, and never reads as clean."""
+    team = _three_repositories(tmp_path)
+    _git(team, "commit", "-q", "-m", "a", "--", "a.md")
+    notes = (
+        "team: 1 commit(s) not pushed (cached, not fetched); "
+        "orders: 1 commit(s) not pushed (cached, not fetched); "
+        "billing: pushed (cached, not fetched); "
+        f"{_lessons_of(team)}\n"
+    )
+    _assert_line(_team_close(team, *_groups(team)), f"Safe to close: yes - {notes}")
+
+    mistyped = _groups(team)
+    mistyped[mistyped.index("y.py")] = "no/such/y.py"
+    _assert_line(
+        _team_close(team, *mistyped),
+        f"Safe to close: no - billing: task path matches nothing: no/such/y.py; {notes}",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize(
+    ("flags", "message"),
+    [
+        (["--paths", "a.md", "--repo", "."], "--paths before the first --repo"),
+        (["--repo", "."], "--repo . has no --paths after it"),
+        (
+            ["--repo", ".", "--paths", "a.md", "--paths", "b.md"],
+            "--repo . has a second --paths",
+        ),
+    ],
+    ids=["paths-before-groups", "repo-without-paths", "two-paths-for-one-repo"],
+)
+def test_tc56_groups_given_wrongly_cannot_be_measured(
+    tmp_path: Path, flags: list[str], message: str
+) -> None:
+    """team-project-collaboration#TC-56, its command form: a `--paths` that belongs to no one
+    repository, or a `--repo` with none, is exit 2 with nothing printed."""
+    root = _repo(tmp_path)
+    done = _run(root, *flags)
+    assert (done.returncode, done.stdout) == (2, ""), (done.returncode, done.stdout)
+    assert message in done.stderr, done.stderr
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc56_an_ignored_task_path_in_a_group_gets_the_note_it_gets_alone(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-56, git-ignored paths: the team project ignores `.specs/`,
+    and the task's spec file there is on disk. In a group it reads as clean with the same
+    git-ignored note the close without groups prints (control: that close, run first), never as
+    an uncommitted path; the folder `.specs` given whole is named too. `notes`, which holds only
+    files git ignores by a rule that matches their names one by one, is no ignored folder, so it
+    is measured and not named, as `check-ignore` does not name it either."""
+    team = _three_repositories(tmp_path)
+    _git(team, "commit", "-q", "-m", "a", "--", "a.md")
+    (team / ".git" / "info" / "exclude").write_text(
+        ".specs/\n*.log\n", encoding="utf-8"
+    )
+    (team / ".specs" / "s").mkdir(parents=True)
+    (team / ".specs" / "s" / "a.md").write_text("a spec\n", encoding="utf-8")
+    (team / "notes" / "run.log").write_text("log\n", encoding="utf-8")
+    note = "1 task path(s) git-ignored (kept on disk, never committed): .specs/s/a.md"
+
+    alone = _team_close(team, "--paths", ".specs/s/a.md", "--no-fetch")
+    assert alone.returncode == 0, alone.stderr
+    assert alone.stdout.startswith(f"Safe to close: yes - {note}; "), alone.stdout
+
+    pushed = (
+        f"team: 1 commit(s) not pushed (cached, not fetched); {_lessons_of(team)}\n"
+    )
+    _assert_line(
+        _team_close(team, "--repo", str(team), "--paths", ".specs/s/a.md", "notes"),
+        f"Safe to close: yes - team: {note}; {pushed}",
+    )
+    _assert_line(
+        _team_close(team, "--repo", str(team), "--paths", ".specs", "a.md"),
+        "Safe to close: yes - team: 1 task path(s) git-ignored "
+        f"(kept on disk, never committed): .specs; {pushed}",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc56_a_task_path_with_a_space_is_read_as_named_in_a_group(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-56, a space in a path: git status quotes such a path unless
+    it runs with `-z`. The ignored `my run.log` gets the git-ignored note, the changed `a b.md` is
+    named as uncommitted, and `c d.md`, renamed to `e f.md`, is named by both of its paths, never
+    as a path that matches nothing."""
+    team = _three_repositories(tmp_path)
+    for name in ("a b.md", "c d.md"):
+        (team / name).write_text("text\n", encoding="utf-8")
+    _git(team, "add", "--", "a.md", "a b.md", "c d.md")
+    _git(team, "commit", "-q", "-m", "spaces", "--", "a.md", "a b.md", "c d.md")
+    (team / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    (team / "my run.log").write_text("log\n", encoding="utf-8")
+    (team / "a b.md").write_text("changed\n", encoding="utf-8")
+    _git(team, "mv", "--", "c d.md", "e f.md")
+    _assert_line(
+        _team_close(
+            team,
+            *(
+                "--repo",
+                str(team),
+                "--paths",
+                "my run.log",
+                "a b.md",
+                "c d.md",
+                "e f.md",
+            ),
+        ),
+        "Safe to close: no - team: 2 uncommitted task path(s): a b.md, c d.md -> e f.md; "
+        "team: 1 task path(s) git-ignored (kept on disk, never committed): my run.log; "
+        f"team: 1 commit(s) not pushed (cached, not fetched); {_lessons_of(team)}\n",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc56_two_groups_whose_folders_share_a_name_are_told_apart(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-56, one folder name twice: `team/orders` and
+    `elsewhere/orders` are two repositories. Each is named by its path from the working folder,
+    the team project, so their states cannot be confused; `billing`, whose name no other group
+    shares, keeps its folder name."""
+    team = _three_repositories(tmp_path)
+    _git(team, "commit", "-q", "-m", "a", "--", "a.md")
+    _seeded_clone(
+        tmp_path,
+        "orders-elsewhere",
+        {"z.py": "z = 1\n"},
+        tmp_path / "elsewhere" / "orders",
+    )
+    other = os.path.join("..", "elsewhere", "orders")
+    flags = [
+        *("--repo", str(team / "orders"), "--paths", "x.py"),
+        *("--repo", str(tmp_path / "elsewhere" / "orders"), "--paths", "z.py"),
+        *("--repo", str(team / "billing"), "--paths", "y.py"),
+    ]
+    _assert_line(
+        _team_close(team, *flags),
+        "Safe to close: yes - "
+        "orders: 1 commit(s) not pushed (cached, not fetched); "
+        f"{other}: pushed (cached, not fetched); "
+        "billing: pushed (cached, not fetched); "
+        f"{_lessons_of(team)}\n",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc57_no_fetch_runs_for_a_group(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-57: after the clone, a new commit reaches `orders`' bare
+    remote from elsewhere (positive precondition: `git ls-remote` shows it). The close reads the
+    cached refs: each group's note says so, and `orders`' remote-tracking refs are unchanged."""
+    team = _three_repositories(tmp_path)
+    seed = tmp_path / "seeds" / "orders"
+    _commit_team_files(seed, "later.py")
+    _git(seed, "push", "-q", "origin", "main")
+    pushed = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=seed,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    remote = subprocess.run(
+        ["git", "ls-remote", str(tmp_path / "remotes" / "orders.git")],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    assert pushed in remote, remote
+
+    def refs() -> str:
+        return subprocess.run(
+            ["git", "-C", str(team / "orders"), "for-each-ref", "refs/remotes"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    before = refs()
+    assert before and pushed not in before, before
+    done = _team_close(team, *_groups(team))
+    assert done.returncode == 0, done.stderr
+    assert "orders: 1 commit(s) not pushed (cached, not fetched)" in done.stdout, (
+        done.stdout
+    )
+    assert done.stdout.count("(cached, not fetched)") == 3, done.stdout
+    assert refs() == before
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc58_the_status_in_a_service_takes_no_optional_lock(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-project-collaboration#TC-58: `orders/x.py`'s time changes, so a plain `git status`
+    rewrites the index (control, on a copy of the fixture). Run with no `GIT_OPTIONAL_LOCKS` in
+    the environment, so the flag alone is proved; the line names `orders`' unpushed commit, so
+    status ran there, and `orders/.git/index` keeps its bytes and its time."""
+    monkeypatch.delenv(
+        "GIT_OPTIONAL_LOCKS", raising=False
+    )  # process state the case names
+    team = _three_repositories(tmp_path)
+    orders = team / "orders"
+    os.utime(orders / "x.py", (1_600_000_000, 1_600_000_000))
+
+    copy = tmp_path / "copy-of-orders"
+    shutil.copytree(orders, copy, symlinks=True)
+    copied = copy / ".git" / "index"
+    control = (copied.read_bytes(), copied.stat().st_mtime_ns)
+    _git(copy, "status", "--porcelain")
+    assert (copied.read_bytes(), copied.stat().st_mtime_ns) != control
+
+    index = orders / ".git" / "index"
+    before = (index.read_bytes(), index.stat().st_mtime_ns)
+    done = _team_close(team, *_groups(team))
+    assert done.returncode == 0, done.stderr
+    assert "orders: 1 commit(s) not pushed (cached, not fetched)" in done.stdout, (
+        done.stdout
+    )
+    assert (index.read_bytes(), index.stat().st_mtime_ns) == before
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc59_a_repository_git_cannot_read_is_state_unknown_and_never_yes(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-59: `--repo` names a folder whose `.git` is an empty file.
+    The line holds `state unknown:` and git's own first error line, and says `no`. Control: the
+    same close without that group says `yes`."""
+    team = _three_repositories(tmp_path)
+    _git(team, "commit", "-q", "-m", "a", "--", "a.md")
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / ".git").write_bytes(b"")
+    told = subprocess.run(
+        ["git", "-C", str(broken), "status"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    first = told.stderr.splitlines()[0].strip()
+    assert told.returncode != 0 and first, told.stderr
+    billing = ["--repo", str(team / "billing"), "--paths", "y.py"]
+    notes = f"billing: pushed (cached, not fetched); {_lessons_of(team)}\n"
+
+    _assert_line(_team_close(team, *billing), f"Safe to close: yes - {notes}")
+    _assert_line(
+        _team_close(team, *billing, "--repo", str(broken), "--paths", "z"),
+        f"Safe to close: no - broken: state unknown: {first}; {notes}",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc59_a_folder_inside_another_repository_is_not_read_as_that_repository(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-59, a folder that is no repository's top: `team/notes` holds
+    the team project's committed `n.md`. Read from there, git would answer for the team project
+    and the line would be `yes`; it is `state unknown` and `no` instead."""
+    team = _three_repositories(tmp_path)
+    done = _team_close(team, "--repo", str(team / "notes"), "--paths", "n.md")
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("Safe to close: no - notes: state unknown: "), (
+        done.stdout
+    )
+    assert "notes: pushed" not in done.stdout, done.stdout
+
+
+def _services_inside(tmp_path: Path, *, ignored: bool = True) -> Path:
+    """`_three_repositories` with the services named in the team project's `.gitignore`, or not,
+    and `a.md` committed: only what a case changes can make the line `no`."""
+    team = _three_repositories(tmp_path)
+    if ignored:
+        (team / ".gitignore").write_text(
+            "orders/\nbilling/\n", encoding="utf-8", newline="\n"
+        )
+        _git(team, "add", "--", ".gitignore")
+    _git(team, "commit", "-q", "-a", "-m", "team")
+    return team
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("form", ["alone", "group"])
+@pytest.mark.parametrize("ignored", [True, False], ids=["ignored", "not-ignored"])
+@pytest.mark.parametrize("change", ["edited", "deleted", "new"])
+def test_tc199_a_task_path_in_a_repository_below_the_root_is_measured_there(
+    tmp_path: Path, form: str, ignored: bool, change: str
+) -> None:
+    """team-project-collaboration#TC-199: the team project's git lists nothing a service holds,
+    so its uncommitted file read as clean, and the line was `yes`. It is `no`, naming the service
+    and its own push state; with the change committed there it is `yes`."""
+    team = _services_inside(tmp_path, ignored=ignored)
+    name = {"edited": "y.py", "deleted": "y.py", "new": "new.py"}[change]
+    target = team / "billing" / name
+    if change == "deleted":
+        target.unlink()
+    else:
+        target.write_text("y = 2\n", encoding="utf-8", newline="\n")
+    flags = ["--paths", f"billing/{name}"]
+    label = "billing"
+    if form == "group":
+        flags, label = ["--repo", ".", *flags], "team/billing"
+    else:
+        flags.append("--no-fetch")
+
+    done = _team_close(team, *flags)
+    assert done.stdout.startswith(
+        f"Safe to close: no - {label}: 1 uncommitted task path(s): {name}; "
+    ), done
+    assert f"{label}: pushed (cached, not fetched)" in done.stdout, done.stdout
+
+    _git(team / "billing", "add", "-A")
+    _git(team / "billing", "commit", "-q", "-m", "done")
+    if change == "deleted":
+        return
+    done = _team_close(team, *flags)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    assert f"{label}: 1 commit(s) not pushed (cached, not fetched)" in done.stdout
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc199_a_services_folder_as_the_task_path_is_never_only_git_ignored(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-199, the folder itself, the form a workspace root invites:
+    relative, absolute, and absolute through a link to the workspace. The note that nothing there
+    is ever committed is gone, and a task path of the team project beside it keeps its reading."""
+    team = _services_inside(tmp_path)
+    (team / "orders" / "x.py").write_text("x = 3\n", encoding="utf-8", newline="\n")
+    forms = ["orders", "./orders/", str(team / "orders")]
+    link = tmp_path / "link"
+    try:
+        link.symlink_to(team, target_is_directory=True)
+        forms.append(str(link / "orders"))
+    except OSError:
+        pass  # Windows without the right to make links: the other forms still run
+    for path in forms:
+        for flags in (
+            ["--paths", path, "--no-fetch"],
+            ["--repo", ".", "--paths", path],
+        ):
+            done = _team_close(team, *flags)
+            assert done.stdout.startswith("Safe to close: no - "), (path, done)
+            assert "orders: 1 uncommitted task path(s): x.py" in done.stdout, done
+            assert "git-ignored" not in done.stdout, (path, done)
+
+    done = _team_close(team, "--paths", "a.md", "billing/y.py", "--no-fetch")
+    assert done.stdout == (
+        "Safe to close: yes - billing: pushed (cached, not fetched); "
+        "team: 1 commit(s) not pushed (cached, not fetched); "
+        f"0 lesson(s) for {_TEAM_SLUG} in .ai/learnings.md and .ai/learnings/\n"
+    ), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc199_a_worktree_and_a_submodule_are_repositories_of_their_own(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-199, a `.git` that is a file: a linked worktree in an ignored
+    folder of one repository, and a submodule. One git cannot read is `state unknown`, not `yes`."""
+    root = _seeded_clone(
+        tmp_path, "root", {".gitignore": "trees/\n"}, tmp_path / "root"
+    )
+    _git(root, "worktree", "add", "-q", "-b", "side", str(root / "trees" / "side"))
+    _git(
+        root,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        str(tmp_path / "remotes" / "root.git"),
+        "sub",
+    )
+    _git(root, "commit", "-q", "-m", "submodule")
+    for folder in ("trees/side", "sub"):
+        path = f"{folder}/README.md"
+        clean = _run(root, "--paths", path, "--no-fetch")
+        assert clean.stdout.startswith("Safe to close: yes - "), clean
+        (root / path).write_text("changed\n", encoding="utf-8", newline="\n")
+        done = _run(root, "--paths", path, "--no-fetch")
+        assert done.stdout.startswith(
+            f"Safe to close: no - {folder}: 1 uncommitted task path(s): README.md; "
+        ), done
+
+    broken = root / "trees" / "broken"
+    broken.mkdir()
+    (broken / ".git").write_text("gitdir: nowhere\n", encoding="utf-8", newline="\n")
+    (broken / "z.py").write_text("z = 1\n", encoding="utf-8", newline="\n")
+    done = _run(root, "--paths", "trees/broken/z.py", "--no-fetch")
+    assert done.stdout.startswith(
+        "Safe to close: no - trees/broken: state unknown: "
+    ), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc199_every_path_of_every_service_counts_and_a_clean_service_is_yes(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-199: two paths in one service and one in another, each the
+    only change in turn. A service that nothing ignores reads as untracked in the team project;
+    measured on its own and clean, it does not make the line `no`."""
+    team = _services_inside(tmp_path, ignored=False)
+    (team / "billing" / "z.py").write_text("z = 1\n", encoding="utf-8", newline="\n")
+    _git(team / "billing", "add", "z.py")
+    _git(team / "billing", "commit", "-q", "-m", "z")
+    named = ["billing/y.py", "billing/z.py", "orders/x.py"]
+    ways = [named, ["billing", "orders"], ["."]]
+    forms: list[list[str]] = [["--paths", *way, "--no-fetch"] for way in ways]
+    forms += [["--repo", ".", "--paths", *way] for way in ways]
+    for flags in forms:
+        done = _team_close(team, *flags)
+        assert done.stdout.startswith("Safe to close: yes - "), (flags, done)
+    for path in named:
+        folder, name = path.split("/")
+        before = (team / path).read_bytes()
+        (team / path).write_text("changed = 1\n", encoding="utf-8", newline="\n")
+        for flags in forms:
+            done = _team_close(team, *flags)
+            assert done.stdout.startswith("Safe to close: no - "), (path, flags, done)
+            assert f"{folder}: 1 uncommitted task path(s): {name}; " in done.stdout, (
+                done
+            )
+        (team / path).write_bytes(before)
+
+
+def _link(link: Path, target: Path) -> None:
+    try:
+        link.symlink_to(target, target_is_directory=target.is_dir())
+    except OSError:
+        pytest.skip("this user may not make links")
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("name", ["my billing", "\u0437\u0430\u043c\u043e\u0432"])
+def test_tc199_a_clean_service_nothing_ignores_is_yes_whatever_its_name(
+    tmp_path: Path, name: str
+) -> None:
+    """team-project-collaboration#TC-199: git quotes a folder name with a space or a letter outside
+    ASCII, so the entry that only says "untracked repository" was not recognised."""
+    team = _services_inside(tmp_path)
+    (team / "billing").rename(team / name)
+    for path in (name, f"{name}/y.py", "."):
+        for flags in (
+            ["--paths", path, "--no-fetch"],
+            ["--repo", ".", "--paths", path],
+        ):
+            done = _team_close(team, *flags)
+            assert done.stdout.startswith("Safe to close: yes - "), (flags, done)
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize(
+    ("path", "reached"),
+    [
+        ("billing/*.py", "billing"),
+        ("billing/**/*.py", "billing"),
+        ("bil*/y.py", "away, billing, orders and 1 more"),
+        (":(glob)billing/*.py", "away, billing, orders and 1 more"),
+        ("all", "group/inner"),
+        ("group/*/y.py", "group/inner"),
+        ("away", "../away"),
+        ("billing/back/a.md", "."),
+    ],
+)
+def test_tc199_a_pattern_or_a_link_that_reaches_a_repository_is_refused(
+    tmp_path: Path, path: str, reached: str
+) -> None:
+    """team-project-collaboration#TC-199: matched on disk, a pattern misses the deleted file that
+    makes this line `no`, and git lists nothing behind a link. Each is refused by name, and the
+    file itself is measured."""
+    team = _services_inside(tmp_path)
+    _seeded_clone(tmp_path, "inner", {"y.py": "y = 1\n"}, team / "group" / "inner")
+    _seeded_clone(tmp_path, "away", {"y.py": "y = 1\n"}, tmp_path / "away")
+    (team / ".git" / "info" / "exclude").write_text(
+        "group/\nall\naway\n", encoding="utf-8", newline="\n"
+    )
+    _link(team / "all", team / "group")
+    _link(team / "away", tmp_path / "away")
+    _link(team / "billing" / "back", team)
+    (team / "billing" / "z.py").write_text("z = 1\n", encoding="utf-8", newline="\n")
+    _git(team / "billing", "add", "z.py")
+    _git(team / "billing", "commit", "-q", "-m", "z")
+    (team / "billing" / "y.py").unlink()
+    (team / "group" / "inner" / "y.py").unlink()
+
+    alone = _team_close(team, "--paths", "a.md", path, "--no-fetch")
+    assert (alone.returncode, alone.stdout) == (2, ""), alone
+    group = _team_close(team, "--repo", ".", "--paths", "a.md", path)
+    assert group.stdout.startswith("Safe to close: no - team: could not measure: "), (
+        group
+    )
+    for text in (alone.stderr, group.stdout):
+        assert (
+            f"{path} is a pattern or goes through a link, and can reach another repository: "
+            f"{reached} (name the files"
+        ) in text, text
+
+    done = _team_close(team, "--paths", "billing/y.py", "--no-fetch")
+    assert done.stdout.startswith(
+        "Safe to close: no - billing: 1 uncommitted task path(s): y.py; "
+    ), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc199_a_pattern_or_a_link_that_stays_in_its_repository_is_measured(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-199, the control of the refusals: a pattern in a folder that
+    holds no repository, and a link to a file beside it, in the team project and in a service."""
+    team = _services_inside(tmp_path)
+    for folder, target in ((team, "a.md"), (team / "billing", "y.py")):
+        _link(folder / "LINK.md", folder / target)
+        _git(folder, "add", "LINK.md")
+        _git(folder, "commit", "-q", "-m", "link")
+    paths = ["notes/*.md", "LINK.md", "billing/LINK.md"]
+    forms = (["--paths", *paths, "--no-fetch"], ["--repo", ".", "--paths", *paths])
+    for flags in forms:
+        done = _team_close(team, *flags)
+        assert done.stdout.startswith("Safe to close: yes - "), (flags, done)
+    (team / "notes" / "n.md").write_text("changed\n", encoding="utf-8", newline="\n")
+    for flags in forms:
+        done = _team_close(team, *flags)
+        assert "1 uncommitted task path(s): notes/n.md; " in done.stdout, (flags, done)
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc199_with_no_git_on_the_path_neither_form_prints_a_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-project-collaboration#TC-199: a refused task path is a `no` with groups, and a missing
+    git is not one: nothing could be measured, so both forms exit 2."""
+    team = _services_inside(tmp_path)
+    monkeypatch.setenv("PATH", str(tmp_path / "remotes"))
+    for flags in (["--paths", "a.md"], ["--repo", ".", "--paths", "a.md"]):
+        done = _team_close(team, *flags)
+        assert (done.returncode, done.stdout) == (2, ""), (flags, done)
+        assert "git is not installed" in done.stderr, (flags, done)
+
+
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+def test_tc199_a_folder_that_cannot_be_listed_is_counted_in_a_note(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-199: a repository in it would not be found, so the note says
+    that the folder was not searched, in both forms, and no run ends in a traceback."""
+    team = _services_inside(tmp_path)
+    locked = team / "notes" / "locked"
+    locked.mkdir()
+    locked.chmod(0)
+    try:
+        for flags in (
+            ["--paths", "notes", "--no-fetch"],
+            ["--repo", ".", "--paths", "notes"],
+        ):
+            done = _team_close(team, *flags)
+            assert "notes: 1 folder(s) in it cannot be listed; " in done.stdout, done
+    finally:
+        locked.chmod(0o755)
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc199_the_root_still_answers_for_what_its_own_index_holds(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-199: a folder the root tracks got a `.git` of its own. A change
+    committed there and not in the root is still uncommitted in the root, in both forms."""
+    root = _seeded_clone(tmp_path, "root", {"vend/v.c": "1\n"}, tmp_path / "root")
+    _team_repo(root / "vend")
+    (root / "vend" / "v.c").write_text("2\n", encoding="utf-8", newline="\n")
+    _git(root / "vend", "add", "v.c")
+    _git(root / "vend", "commit", "-q", "-m", "v")
+    for flags in (
+        ["--paths", "vend/v.c", "--no-fetch"],
+        ["--repo", ".", "--paths", "vend/v.c"],
+    ):
+        done = _run(root, *flags)
+        assert done.stdout.startswith("Safe to close: no - "), (flags, done)
+        assert "1 uncommitted task path(s): vend/v.c; " in done.stdout, (flags, done)
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc199_a_repository_deeper_in_a_folder_is_named_and_not_measured(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-199: with `.` the services directly inside are measured, and
+    any other repository with uncommitted work is named in a note: a worktree and a clone inside a
+    service, and what a link stands for, here one repository beside the team project and the team
+    project itself. The nearest repository holds a path: named itself, the worktree inside a
+    service is measured, and the service is not."""
+    team = _services_inside(tmp_path)
+    billing = team / "billing"
+    (billing / ".gitignore").write_text(
+        "trees/\nback\ninner/\n", encoding="utf-8", newline="\n"
+    )
+    _link(billing / "back", team)
+    _git(billing, "add", ".gitignore")
+    _git(billing, "commit", "-q", "-m", "ignore")
+    _git(
+        billing, "worktree", "add", "-q", "-b", "side", str(billing / "trees" / "side")
+    )
+    (billing / "trees" / "side" / "y.py").write_text(
+        "y = 9\n", encoding="utf-8", newline="\n"
+    )
+
+    for clone in (billing / "inner", tmp_path / "away"):
+        _team_repo(clone)
+        (clone / "new.py").write_text("n = 1\n", encoding="utf-8", newline="\n")
+    (team / ".git" / "info" / "exclude").write_text(
+        "away\n", encoding="utf-8", newline="\n"
+    )
+    _link(team / "away", tmp_path / "away")
+
+    done = _team_close(team, "--paths", ".", "--no-fetch")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    assert (
+        "billing: 3 repository(ies) inside . not measured: back, inner, trees/side; "
+        "1 repository(ies) inside . not measured: away; "
+    ) in done.stdout.replace(
+        "orders: 1 commit(s) not pushed (cached, not fetched); ", ""
+    ), done
+
+    done = _team_close(team, "--paths", "billing/trees/side/y.py", "--no-fetch")
+    assert done.stdout.startswith(
+        "Safe to close: no - billing/trees/side: 1 uncommitted task path(s): y.py; "
+    ), done
+    assert "billing: pushed" not in done.stdout and "billing: 1 " not in done.stdout, (
+        done
     )

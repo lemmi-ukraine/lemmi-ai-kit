@@ -25,9 +25,15 @@ the plugin cache. This module places only the files a project owns and edits:
 - **seeds** — written once, then owned by the project: `AGENTS.md`, `CLAUDE.md`,
   the stateful `.ai/*.md` logs (changelog, hypotheses), the learnings store's
   `.ai/learnings/README.md` and the registers a project fills in
-  (`_SEED_REGISTER_FILES`). Never touched on re-scaffold unless `reseed` is passed
+  (`_SEED_REGISTER_FILES`), and at a team setup, which names the team's packs, the team
+  kit file `.ai/team-kit.toml`: the release part of the installed kit's version and those
+  packs (`team_kit_text`). Never touched on re-scaffold unless `reseed` is passed
   explicitly. A seed that `reseed` replaces is reported as `overwritten`, as a managed
   file `force` replaces is; `seeded` names a seed that was absent.
+
+A monorepo's service folder takes the folder-only seed (`ai_folder` False): `AGENTS.md` and
+`CLAUDE.md` alone, and nothing under `.ai/`, since a `.ai/` there would make that folder its own
+kit project instead of the repository's top folder.
 
 No mode writes through a link or outside the project. A path a run would write that is a
 symbolic link, a hard link, under a link that loops, or resolves outside the project through
@@ -61,11 +67,12 @@ import os
 import re
 import stat
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from lemmi_ai_kit import __version__, checks, core_manifest, workspace
+from lemmi_ai_kit import __version__, checks, core_manifest, team_project, workspace
 from lemmi_ai_kit.manifest import Manifest, SkillEntry, assets_root
 from lemmi_ai_kit.spec_tables import parse_document
 
@@ -109,8 +116,21 @@ CLAUDE_MD = "CLAUDE.md"
 _PROJECT_RULES_HEADING = "### Project rules"
 _PROJECT_STUB = "TODO(project)"
 
-# Step 3's own block ids. Workspace mode writes marker blocks of its own (`team-map`,
-# `workspace-overview`) into the AGENTS.md of a parent folder that holds none of the kit's
+# The id of the block service-index writes into the parent `CLAUDE.md` of a team project: the
+# team map's pointer, the lookup, the team kit and the team's rules, inline, so a session started
+# in a service has them with no import to approve.
+TEAM_BLOCK = "team-block"
+# The marker blocks workspace mode writes: the team map and the overview into a parent folder's
+# AGENTS.md, which holds none of the kit's rules, and the team block into its CLAUDE.md. None of
+# them is one of Step 3's blocks below.
+WORKSPACE_BLOCK_IDS: tuple[str, ...] = (
+    workspace.TEAM_MAP,
+    workspace.OVERVIEW,
+    TEAM_BLOCK,
+)
+
+# Step 3's own block ids. Workspace mode writes marker blocks of its own
+# (`WORKSPACE_BLOCK_IDS`) into the AGENTS.md of a parent folder that holds none of the kit's
 # rules, so a bare `<!-- lemmi-ai-kit:begin` is no anchor: one of these ids is, followed by
 # a space, `-->` or the end of its line.
 _KIT_BLOCK_IDS: tuple[str, ...] = (
@@ -395,20 +415,45 @@ def _kind_inside_ai(rel_inside: str) -> Kind:
     return "managed"
 
 
-def plan(manifest: Manifest) -> list[PlannedFile]:
-    """Compute every project-owned file a scaffold would place."""
+def team_kit_text(release: str, packs: Sequence[str]) -> bytes:
+    """The team kit file a team setup seeds: `release`, the release part of the installed kit's
+    version, never the build stamp after a `+`, and each pack the lead chose, once, in the order
+    given. team-project status and service-index check every value before they use it."""
+    listed = ", ".join(f'"{pack}"' for pack in dict.fromkeys(packs))
+    return (
+        "# The team's kit release and packs. kit-setup wrote them at team setup; the lead edits\n"
+        "# release to move the team, and every member's kit is checked against it.\n"
+        f'release = "{release}"\n'
+        f"packs = [{listed}]\n"
+    ).encode()
+
+
+def plan(
+    manifest: Manifest, team_packs: Sequence[str] = (), ai_folder: bool = True
+) -> list[PlannedFile]:
+    """Compute every project-owned file a scaffold would place: with `team_packs`, a team
+    setup's, the team kit file too; without `ai_folder`, the folder-only seed of a monorepo's
+    service folder, `AGENTS.md` and `CLAUDE.md` alone, so no `.ai/` there moves the kit project
+    off the repository's top folder. Raises `ValueError` for a team setup when the installed kit
+    cannot read its own release, which the file must hold, and for a team setup with no `.ai/`
+    folder, where that file would go."""
+    if team_packs and not ai_folder:
+        raise ValueError(
+            f"a team setup seeds {team_project.TEAM_KIT_FILE}, and this scaffold places no "
+            ".ai/ folder"
+        )
     root = assets_root()
     planned: list[PlannedFile] = []
 
     ai_root = root / "ai"
-    for path in _walk_files(ai_root):
+    for path in _walk_files(ai_root) if ai_folder else ():
         rel_inside = path.relative_to(ai_root).as_posix()
         if rel_inside in _NOT_PLANNED:
             continue
         kind = _kind_inside_ai(rel_inside)
         planned.append(PlannedFile(f".ai/{rel_inside}", path.read_bytes(), kind))
 
-    for folder in _LOCAL_ONLY_FOLDERS:
+    for folder in _LOCAL_ONLY_FOLDERS if ai_folder else ():
         planned.append(
             PlannedFile(f".ai/{folder}/.gitignore", _SELF_IGNORING, "managed")
         )
@@ -418,6 +463,16 @@ def plan(manifest: Manifest) -> list[PlannedFile]:
 
     claude = render_claude_md(manifest).encode("utf-8")
     planned.append(PlannedFile(CLAUDE_MD, claude, "seed"))
+
+    if team_packs:
+        release = team_project.installed_release()
+        if release is None:
+            raise ValueError(
+                f"the installed kit cannot read its own release, so "
+                f"{team_project.TEAM_KIT_FILE} cannot be seeded"
+            )
+        kit = team_kit_text(release, team_packs)
+        planned.append(PlannedFile(team_project.TEAM_KIT_FILE, kit, "seed"))
 
     return planned
 
@@ -785,8 +840,12 @@ def scaffold(
     force: bool = False,
     reseed: bool = False,
     dry_run: bool = False,
+    team_packs: Sequence[str] = (),
+    ai_folder: bool = True,
 ) -> Report:
-    """Place the project-owned files into `target`. Returns a per-file report.
+    """Place the project-owned files into `target`. Returns a per-file report. With
+    `team_packs`, a team setup's, the team kit file is placed too; without `ai_folder`, only
+    `AGENTS.md` and `CLAUDE.md` (`plan`).
 
     A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
     nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
@@ -794,7 +853,7 @@ def scaffold(
     and a linked file has none.
     """
     report = Report()
-    for item in plan(manifest):
+    for item in plan(manifest, team_packs, ai_folder):
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)
         relative = item.relative

@@ -3,7 +3,9 @@ only `service-index` writes and the team never edits. Per service it records the
 values, so a value the block does not record is the team's, and the stamp: the service's source
 files at the last write, a digest of each file a value is read from, taken by the indexer's rule
 for its kind (of the parts the readers take, or of the bytes), and what that write could not
-read.
+read. A write keeps an entry it does not measure again as `read` gave it back, values and stamp:
+a service whose clone's stamp differs and that the writer did not accept, and one with no folder
+on the writer's machine; an entry goes only with its row.
 
 The block holds records only, one a line, a single space between fields and no indentation; a
 line that is empty or holds spaces only is skipped:
@@ -41,8 +43,9 @@ check, since only the indexer knows the classes.
 
 `compare` gives one service's freshness from the facts its caller gathered: `changed since read`
 when a difference is measured (a digest that differs, a stamped file the listing no longer
-finds, a source file the listing finds and the stamp does not hold), naming each file and then
-what could not be read; else `unknown` with the first reason that holds and all its items; else
+finds, a source file the listing finds and the stamp does not hold), naming each file, then
+that this can mean the member's clone differs from the last writer's (`clone_state`), then what
+could not be read; else `unknown` with the first reason that holds and all its items; else
 `unchanged`. A file the listing finds under a path an `unread` record names waits for a write,
 and a stamped file under a folder that cannot be listed waits for the folder: neither is a
 difference. Paths are compared as escaped text and decoded only where a verdict names them, by
@@ -359,7 +362,9 @@ def _path_defect(path: str, *, folder: bool) -> str | None:
 BLIND_SPOT = (
     "Freshness compares only the files service-index reads to fill a row, and in a "
     "package.json or a root AGENTS.md or README.md only the parts it reads; a change anywhere "
-    "else in the service, its code included, reads as unchanged."
+    "else in the service, its code included, reads as unchanged, and so does a change to a "
+    "file outside the service's folder that a monorepo's service is read from, its root lock "
+    "file among them."
 )
 
 
@@ -489,14 +494,28 @@ class Verdict:
     @property
     def detail(self) -> str:
         """The text after the state: for `changed since read` the files, each with its change,
-        then `; could not read: ` and those paths when there are any; for `unknown` its reason;
-        nothing for `unchanged`. Every path and the service name are masked (`masked`)."""
+        then the clone-state sentence (`clone_state`), then `; could not read: ` and those
+        paths when there are any; for `unknown` its reason; nothing for `unchanged`. Every path
+        and the service name are masked (`masked`)."""
+        return self._detail(clone_state(self.service))
+
+    @property
+    def measured(self) -> str:
+        """`detail` without the clone-state sentence: what spec-check's `changed-since-read`
+        finding quotes as its subject, which an accepted-findings file reads, so a finding a
+        team accepted before the sentence came stays the same; the sentence goes on the
+        finding's note line."""
+        return self._detail(None)
+
+    def _detail(self, said: str | None) -> str:
         paths = ", ".join(_named(self.service, path) for path in self.unread)
         if self.state is State.CHANGED:
             files = ", ".join(
                 f"{_named(self.service, changed.path)} ({changed.change.value})"
                 for changed in self.changes
             )
+            if said is not None:
+                files += f"; {said}"
             return f"{files}; could not read: {paths}" if paths else files
         if self.reason is None:
             return ""
@@ -592,6 +611,16 @@ def compare(service: str, facts: Facts) -> Verdict:
     if not entry.files and not facts.listed:
         return Verdict(service, State.UNKNOWN, reason=Reason.NOTHING_TO_COMPARE)
     return Verdict(service, State.UNCHANGED)
+
+
+def clone_state(service: str) -> str:
+    """The sentence a `changed since read` verdict and service-index's held service give: what
+    a stamp that differs can mean on a team, where each member writes from their own clones. The
+    service name is masked (`masked`)."""
+    return (
+        f"this can mean your {masked(service)} clone is at another commit than the last "
+        "writer's, or holds uncommitted edits"
+    )
 
 
 def masked(text: str) -> str:

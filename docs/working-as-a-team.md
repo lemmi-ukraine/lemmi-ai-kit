@@ -1,0 +1,330 @@
+# Working as a team
+
+A **team project** is the one git repository that holds a team's kit files: `AGENTS.md`,
+`CLAUDE.md`, `.ai/`, `.specs/` and the team map. This page takes a team from set-up to everyday
+work. A team lead sets the project up, publishes it as a private repository and shares it. Each
+member then joins it with one request to their agent.
+
+The kit's own code never pushes, clones or grants access. Its steps are instructions your agent
+follows: before each step that changes something outside your machine (creating a repository, a
+push, an access grant, a clone), the agent shows a table of what it will run and waits for your yes.
+The steps, with every command, are in kit-setup's
+[team-project reference](../plugins/core/skills/kit-setup/references/team-project.md); the set-up is kit-setup's
+[workspace mode](../plugins/core/skills/kit-setup/references/workspace-mode.md). Words in **bold**
+on first use are in the [terms table](#terms).
+
+## Contents
+
+- [Choose a layout](#choose-a-layout)
+- [Set up, publish, share and join](#set-up-publish-share-and-join)
+- [Everyday work](#everyday-work)
+- [Commit, close and push, per repository](#commit-close-and-push-per-repository)
+- [Move the team release](#move-the-team-release)
+- [What stays on your machine](#what-stays-on-your-machine)
+- [What the kit never does](#what-the-kit-never-does)
+- [Codex](#codex)
+- [What an earlier kit release shows](#what-an-earlier-kit-release-shows)
+- [Terms](#terms) and [data sources](#data-sources)
+
+## Choose a layout
+
+A **service** is one row of the team map. Pick the layout your code already has:
+
+| Layout | What it looks like | The team project is | A service is |
+|---|---|---|---|
+| **Parent layout** (recommended) | a team folder that holds the service repositories | the team folder itself, made a git repository that ignores every service folder | a repository directly inside the team folder |
+| **Specs layout** | a team folder that is no repository, holding the service repositories and one specs repository | the specs repository | a repository directly inside the team folder |
+| **Monorepo layout** | one repository with several services in subfolders | that repository | a service folder, named by its path, such as `apps/web` |
+
+The parent layout is the one we recommend: one clone gives a member the team files and the parent
+`CLAUDE.md`. Use the specs layout when the team folder must not be a repository. Use the monorepo
+layout when all your services already live in one repository.
+
+**A service you set up on its own stays its own kit project.** If you say yes when workspace mode
+offers to set up one service with the kit, that service gets its own `.ai/` folder. Lessons, usage
+and close lines of sessions started there then stay in that service, not in the team project.
+
+## Set up, publish, share and join
+
+Each step starts with one sentence to your agent. Each outward command runs only after your yes to
+the table the agent shows. **Keep your host's permission prompt for `git push` and `gh` switched
+on:** it is a second stop if an agent ever runs one without your yes.
+
+### Set up (the lead)
+
+Open the team folder (in the monorepo layout, the repository's root) and use the **team prompt** of
+the README's [Quick start](../README.md#a-team-with-several-repositories). Workspace mode proposes
+the team files and writes them on your yes:
+
+| File | What it holds | Layouts |
+|---|---|---|
+| `.ai/team-map.md` | one row per service, with its **clone URL** (the address a member clones it from) | all three |
+| `.ai/team-kit.toml` | the **team release** (the kit release the team works on) and its packs | all three |
+| `.ai/team-rules.md` | rules the team wants in every session; you write it, the kit copies it | all three, optional |
+| `.ai/service-folders.txt` | your list of service folders, one per line; when it is there, it is the only source | monorepo only, optional |
+| `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, when a row needs an update, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
+
+- **Parent layout.** The team folder becomes a repository whose `.gitignore` ignores every service
+  folder. Each row's clone URL is read from that service's `.git/config`. A password is removed,
+  and for an http or https URL the user name too; an ssh user name such as `git@` is kept. A
+  repository nested one folder too deep is named, not indexed.
+- **Specs layout.** The team files go into the specs repository. The team folder's `CLAUDE.md` is
+  written on each machine and is in no commit.
+- **Monorepo layout.** The service folders come from `.ai/service-folders.txt` when you write one,
+  else from the repository's workspace declaration (`package.json` `workspaces`,
+  `pnpm-workspace.yaml`, `lerna.json`, uv's or Cargo's `members`, `go.work`). Only folders git tracks
+  count. Each row is named by its path and has no clone URL, since one clone brings them all. A
+  service folder set up with the kit gets its own `AGENTS.md` and `CLAUDE.md` and no `.ai/`, so the
+  repository root stays the kit project.
+
+### Publish (the lead)
+
+Say: **"Publish the team project."** The agent checks the files of the first commit before it makes
+it: no file from a service folder or a local-only folder, no URL with a password, no http or https
+URL with a user name, no absolute home path, and, on a first push, one branch only. **It finds no other
+secret:** a token or a key in a file passes, so read the table's list of files before you say yes.
+It names the commits you already made that the push would send too. After your yes it creates the
+repository as private, reads its visibility back, and pushes only when that reads private. It never
+pushes with force, tags or a mirror.
+
+- **On GitHub** the agent uses `gh`, signed in with your own login. Sign in yourself with
+  `gh auth login` (the host tool's own sign-in; unverified: not run for this page). No step asks
+  for, prints or stores a token. Creating the repository, reading it back and pushing were run on
+  GitHub on 2026-12-23, for an organisation's repository.
+- **On any other git host** you first create an empty private repository in its web interface, and
+  give the agent its address and the visibility the web page shows. The agent then shows its table
+  with that address in the commands, and adds the remote and pushes on your one yes.
+- **Parent layout.** The team folder is pushed as the new repository's default branch.
+- **Specs layout.** The specs repository is pushed. The team folder's `CLAUDE.md` is not in it.
+- **Monorepo layout.** The repository usually has a remote already. The agent reads its visibility
+  and asks you for the name of a new branch, then shows its table with both filled in. It pushes to a
+  repository that is not private only on a yes that names that visibility. The team files go on that
+  branch, never on the default branch, and the pull request is yours to open.
+- **A run that stopped part-way** is safe to start again. The agent reads what is done, shows the
+  table again with those steps marked, and resumes. It never creates a second repository.
+
+### Share (the lead)
+
+Say: **"Share it with the team,"** and name the team, the group or the people. The agent shows each
+grantee with the lowest role that can push to the default branch on your git host, never an admin
+role. It grants each on your yes and reads each grant back. A repository you own yourself, not an
+organisation, gives each collaborator write access, and each must accept an invitation.
+
+The agent then lists the service repositories each member also needs. **The kit grants access to
+none of them.** It ends with the one sentence each member gives their agent:
+"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`, in the folder `<folder>`."
+In the specs layout it ends instead with "at `<address>`: clone it as `<specs folder>` inside the
+folder `<folder>`." The agent fills in the address and the specs folder; each member puts in their own
+`<folder>`.
+
+- **Parent and specs layouts.** Share the team project, then give each member access to the services
+  they work on, by your usual means.
+- **Monorepo layout.** The services come with the one repository, so a member who can read it has
+  them all.
+
+### Join (a member)
+
+**First move to the team release, if your kit is on an earlier one.** An earlier release does not
+know a team project's files, so it cannot check them (see
+[what it shows](#what-an-earlier-kit-release-shows)). The move uses your host's own commands, which
+the agent prints for you, and it changes the kit in all your projects.
+
+Give your agent the sentence the lead sent you, word for word, with your own folder, a new or an empty
+one, in place of `<folder>`: **"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`,
+in the folder `<folder>`."** In the specs layout the lead's sentence also names the specs repository's
+folder: keep that part. On your yes the agent clones the team project, compares your kit with the team
+release, and lists each service as present, present with another remote, not a repository, missing, refused or with no clone URL.
+It clones each missing one on a second yes, into the exact folder name the map uses, with
+`git clone -- <url> <folder>`. A clone URL or a folder name that fails the kit's checks is refused,
+never cloned. A folder already there is left as it is.
+
+- **Parent layout.** The team project is cloned into your team folder, then the services inside it.
+- **Specs layout.** The specs repository is cloned into its subfolder of the team folder, then the
+  services beside it. The agent then writes the team folder's `CLAUDE.md`, with an import of the
+  specs repository's `AGENTS.md` and the team block, on your yes.
+- **Monorepo layout.** One clone, and nothing else to clone.
+
+A clone that fails is named with the git host's message and the others go on. Asking again later
+clones only what is still missing.
+
+**One question you may meet afterwards.** In a terminal, Claude Code (2.1.357) asks "Allow external
+CLAUDE.md file imports?" at your first session below the team folder, once per repository. No is
+safe: the team block loads either way. Yes adds the team project's `AGENTS.md` to your sessions in the
+services. The question, and the team block loading after a No, were measured in a terminal only; the
+rest comes from Claude Code's documentation.
+
+## Everyday work
+
+- **Pull the team project before you start,** so your map, rules and specs are the team's latest.
+- **The team block reaches every Claude Code session** started in the team folder or below it,
+  because it is text in a `CLAUDE.md` in or above the session's folder. The kit trusts the team
+  block as any repository's `CLAUDE.md` is trusted: anyone who can push to the team project can change what
+  every member's agent reads, so review changes to it as you would review code. The values a
+  command uses (a clone URL, a folder name) are checked before the kit prints that command.
+- **Specs.** A spec started in the team project lives in its `.specs/`. In the parent and specs
+  layouts it is committed there once all its documents are approved and you ask, because its code
+  lands in another repository. In the monorepo layout it is committed with the code. A
+  `Shipped specs:` line your team records in the team project's `AGENTS.md` wins over both
+  ([multi-service specs](../plugins/core/skills/spec-driven-dev/references/multi-service.md)).
+- **Lessons and usage** from a session started in a service land in the team project's
+  `.ai/learnings/` and its usage ledger, not in the service. A service the kit was not set up in
+  has no `.ai/` folder; one you set up on its own keeps its own (see
+  [Choose a layout](#choose-a-layout)).
+- **In a monorepo, read a file in a service folder before you create one there.** Claude Code loads
+  a subfolder's `CLAUDE.md` once the session reads, writes or edits a file in that folder
+  ([its documentation](https://code.claude.com/docs/en/memory)), so a session started at the root
+  gets the service's rules only from that point on. Ask your agent to read the folder's `AGENTS.md`
+  first.
+
+### Writing the team map
+
+Each member writes the map from their own clones, so the map must not follow one member's checkout:
+
+- **A service you have not cloned keeps its row** and its recorded values.
+- **A held service.** When your clone of a service reads differently from what the last write
+  recorded, its row is held: kept as it is. The dry run lists each value that would change, the
+  file it read, and that your clone may be at another commit or hold edits. To apply them, write
+  again with `--accept "<service>"`, which names a service, never a column. A changed clone URL
+  never makes a service held, since the last write's record does not cover it: the cell is the
+  team's, a remote that moved is only reported as `kept as`, and once you clear the Clone URL cell
+  the next write fills it with the new URL, or, while the service is held, the next write that
+  accepts it.
+- **A git folder that is not a service** (a tool of your own inside the team folder) is listed as
+  not in the team map. It gets a row only when a write names it with `--add "<name>"`.
+- **A merge conflict** in the map file stops every reader of it, with the conflict's lines and a
+  recovery that leaves a readable file.
+- **A write from complete clones at the last writer's commits changes nothing,** and its dry run
+  says so for each file.
+- **The map does not update itself.** When a task changes a service's API document, test command,
+  owner, events or the services it calls, the agent says that the row may be out of date and offers to
+  update it, now or after the merge. The team block carries that rule into every Claude Code session,
+  and the post-task review checks it.
+- **What you have already written counts.** When your `AGENTS.md` or `CLAUDE.md` describes the
+  services, the agent works from that description, and proposes its owners and callers for the map
+  instead of asking you for them.
+
+## Commit, close and push, per repository
+
+A task can change the team project and one or more services. Each is its own repository with its
+own commit and push:
+
+1. **Commit in each repository the task changed:** the code in each service, the spec in the team
+   project. In the monorepo layout it is one repository and one commit.
+2. **Compute the close line over all of them.** The post-task review's close-line script takes one
+   `--repo` group per repository, each with its own task paths. It names every repository with its
+   uncommitted and unpushed state, and a repository it cannot read is "state unknown", never clean.
+   For a task that changed the team project and two services, it prints a line like this one:
+
+   ```text
+   Safe to close: no - team: 1 uncommitted task path(s): .specs/orders-refunds/spec.md; orders: 1 uncommitted task path(s): AGENTS.md; team: 1 commit(s) not pushed (cached, not fetched); ...
+   ```
+
+3. **Push each repository on your yes,** the services on the branches you review in pull requests.
+   Pull requests and merges in a service stay with people. Lessons may stay uncommitted; the close
+   line counts them and does not keep the session open for them.
+
+## Move the team release
+
+The team release is the `release` line of `.ai/team-kit.toml`: three numbers, as the kit's tags are
+written. A full commit id is also accepted, but then the check reads "unknown".
+
+1. **The lead moves first:** their own install, then the `release` line.
+2. **The lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and the
+   team block, and commits and pushes the team project.
+3. **Each member pulls.** Their agent's next check reports both releases, the host's commands to
+   move (the adoption guide's [Stay on a numbered release](adoption-guide.md#stay-on-a-numbered-release)),
+   and that the move applies to all their projects. A release it cannot read is reported as unknown,
+   never as a match. In the specs layout their agent also rewrites the team folder's `CLAUDE.md`,
+   on their yes, when the check says its team block is not current.
+
+A member whose kit differs from the team's moves before they join or write the team map.
+
+## What stays on your machine
+
+These are never committed, in any layout:
+
+- **Hand-offs** in `.ai/handoffs/`, and the scratch files, retrospective reports and usage ledger in
+  `.ai/tmp/`, `.ai/retrospectives/` and `.ai/usage/`. Each folder holds a `.gitignore` that ignores
+  everything but itself. A hand-off is for the next session on the same machine; to hand work to a
+  teammate, write it into the spec or the pull request.
+- **Specs layout:** the team folder's `CLAUDE.md`, which each member's agent writes from the specs
+  repository.
+- **Your sign-in** to the git host, kept by the host's own tool.
+
+## What the kit never does
+
+- It never opens a pull request, merges, or deploys, in any repository.
+- It never grants access to a service repository, and it never runs a git command that writes in a
+  service. In a service it reads only the files it declares, runs git read-only for the close line,
+  and clones a missing service on your yes.
+- It never writes into a service repository, unless you say yes to setting that service up.
+- It never runs `git push`, `gh` or a clone by itself. Your agent runs them, each after your yes.
+- It never asks for, reads, prints or stores a token, and it puts no credential in a URL.
+
+## Codex
+
+**Codex never reads `CLAUDE.md`** (unverified: Codex is not installed where this page was written).
+So a Codex session never gets the team block's rules (unverified). On every route below it gets the
+pointer and the `Team kit:` line from the team project's `AGENTS.md`, never your team rules
+(unverified). **A Codex member reads `.ai/team-rules.md` in the team project** before starting work
+(unverified). The [team-project reference](../plugins/core/skills/kit-setup/references/team-project.md)
+names each step's Codex route, or the gap.
+
+Codex reads `AGENTS.md` files from the project root, the nearest folder holding `.git`, down to the
+working folder (unverified). In a service of the parent or specs layout, that root is the service,
+so a session there reads only the service's own `AGENTS.md` (unverified). Two routes reach the
+team project's
+`AGENTS.md`, both unverified:
+
+- **Start Codex in the team folder** (parent layout). In the specs layout the team folder holds no
+  `.git`, so this reads only that folder's files (unverified).
+- **Set `project_root_markers` in your own Codex configuration**, so that the team folder counts as
+  the project root. It is a personal setting; a team cannot commit it (unverified).
+
+In the monorepo layout there is one `.git`, so Codex reads `AGENTS.md` from the root down to the
+service folder (unverified). The kit adds no Codex hook.
+
+## What an earlier kit release shows
+
+A member on a release from before team projects can still read a map this release wrote, but the
+team should not rely on it. Measured on 2026-12-22 with that release's code:
+
+- **The Clone URL column** prints as one more column, as a column the team added would.
+- **Monorepo rows,** named by a path such as `apps/web`, print, but their freshness reads "unknown:
+  no service repository directly inside the workspace is named apps/web".
+- **It has no `team-project status`,** so it checks neither the team release nor the clone plan.
+- **Its map write, as its dry run showed, drops the `Team kit:` line** from the pointer and adds a
+  row for every git folder in the team folder, a member's own tool included.
+
+So a member on an earlier release moves to the team release before anything else. Every block this
+release adds is a kit-marked block: deleting it, and going back to the earlier release, is the way
+back.
+
+## Terms
+
+As of: 2026-12-22
+
+| Term | Meaning here | Not to be confused with | Decided by |
+|---|---|---|---|
+| team project | the one repository holding the team's kit files and the team map; workspace mode calls it the tracked location | the **team repository** of [sharing usage](sharing-usage-with-a-team.md), which holds shared usage records and is often, but not always, the same repository | `workspace.kit_project`; `team_project.services_folder` |
+| team block | the kit-marked block of text in a `CLAUDE.md` that every session started below it loads: the pointer, the lookup command, when a row needs an update, the `Team kit:` line and the team rules | the team-map pointer block in `AGENTS.md`, which holds no team rules | `service_index.team_block` |
+| team release | the kit release, or commit, the team works on, in `.ai/team-kit.toml` | the release a member has installed, which the check compares with it | `team_project.release_check` |
+| team rules | the rules in `.ai/team-rules.md` that the team block carries to every session | the `### Project rules` section of a repository's own `AGENTS.md` ([adoption guide](adoption-guide.md#5-the-seam--where-your-conventions-attach)) | `service_index.team_block` |
+| clone URL | the team map's last column: a service's `origin` remote, or its only remote, with any password removed, and for an http or https URL its user name too (an ssh user such as `git@` is kept); `-` when there is none | a service's remote as git holds it, which may carry a credential | `service_index.with_clone_url`; `team_project.check_clone_value` |
+| held service | a service whose clone reads differently from the last write's record; its row stays as it was until `--accept` names it | a row without a folder, which is kept and listed but not held | `service_index._held` |
+| parent layout | the team folder is the team project and ignores every service folder | a team folder that is no repository (specs layout) | `team_project.services_folder` |
+| specs layout | the team folder is no repository; a specs repository inside it is the team project | the parent layout | `team_project.services_folder` |
+| monorepo layout | one repository whose service folders are the team map's rows | a monorepo set up before this release, which had no team map | `team_project.is_monorepo`; `workspace.declares_service_folders` |
+| kit project | the folder whose `.ai/` a session's lessons, usage and close line use: for a listed service with no `.ai/` of its own, the team project | the project root, the nearest folder holding `.git` | `workspace.kit_project` |
+
+## Data sources
+
+As of: 2026-12-22
+
+| Datum | Source of truth | Copies | Written by |
+|---|---|---|---|
+| team release and packs | `.ai/team-kit.toml` | the pointer's `Team kit:` line in `AGENTS.md`; the team block | `scaffold.team_kit_text` at set-up, then the lead by hand; the copies by `service_index.team_block` |
+| a service's clone URL | the service's `.git/config` | the team map's Clone URL column | `service_index.with_clone_url` |
+| team rules for every session | `.ai/team-rules.md` | the team block | the team by hand; the copy by `service_index.team_block` |
+| monorepo service folders | `.ai/service-folders.txt`, else the repository's workspace declaration | the team map's rows | the lead by hand; the rows by `service_index.service_scan` |
+| the specs layout's parent `CLAUDE.md` | the specs repository's committed team files | the team folder's `CLAUDE.md` on each machine | `team-project parent-claude --write` |
