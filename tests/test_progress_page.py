@@ -1,0 +1,1374 @@
+"""`board --page`: one page that shows where every task of a team stands (team-progress-and-docs,
+design 3 without `--compare`).
+
+Every case drives the real CLI over a real repository in the test's own folder. The page is read back
+here by a reader of its own (`rows`, `text_of`), which splits a table as GitHub documents it: a pipe
+ends a cell unless a backslash stands before it, and a code span closes at the next run of as many
+backticks. An expected count comes from what the case planted, never from the page.
+
+An autouse fixture points git at a global configuration of the test's own that allows no web address
+and starts no maintenance, whose lock file could appear between two readings of a repository.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import date, timedelta
+from pathlib import Path
+
+import pytest
+from test_git_objects import NO_MAINTENANCE
+from test_team_project import NO_NETWORK, Run, git, map_text, repository, snapshot, url
+from test_team_project import write as write_text
+from test_team_project_where import (
+    LAYOUTS,
+    MAP,
+    SET_HEAD,
+    Team,
+    clone,
+    fetch_and_set_head,
+    fetched_by_a_git_that_does_not_set_it,
+    first_push,
+    made,
+    renamed_on_the_host,
+)
+
+from lemmi_ai_kit.cli import main
+
+SERVICES = ("api", "web", "billing")
+IGNORE = "/*/\n!/.specs/\n!/.ai/\n!/tasks/\n"
+PAGE = "PROGRESS.md"
+DAY = "2026-12-24"
+OPEN = ("in-progress", "blocked", "ready", "idea")  # in the order of the page
+LABELS = {
+    "in-progress": "In progress",
+    "blocked": "Blocked",
+    "ready": "Ready",
+    "idea": "Idea",
+    "done": "Done",
+    "dropped": "Dropped",
+}
+CLOSED = "Closed"  # the place `rows` gives the folded section
+TEMPLATE = Path(__file__).resolve().parents[1] / ".ai" / "templates" / "tasks.md"
+POSIX_ONLY = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no such permission or limit"
+)
+
+
+@pytest.fixture(autouse=True)
+def own_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    config = tmp_path / "gitconfig"
+    config.write_text(NO_NETWORK + NO_MAINTENANCE, encoding="utf-8")
+    # Process state: git reads these two variables, so the developer's own git settings stay out
+    # of every case.
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+
+
+@pytest.fixture
+def root(tmp_path: Path) -> Path:
+    """The folder of every case: links resolved, with a space and letters outside ASCII."""
+    folder = tmp_path.resolve() / "\u00c9quipe \u043e\u043f\u043b\u0430\u0442\u0430"
+    folder.mkdir()
+    return folder
+
+
+# --- a team project with tasks --------------------------------------------------------------
+
+
+def ago(days: int) -> str:
+    return (date.fromisoformat(DAY) - timedelta(days=days)).isoformat()
+
+
+NEEDS: Mapping[str, Mapping[str, str]] = {
+    "in-progress": {"owner": "octocat"},
+    "blocked": {"depends-on": '"the client\'s answer"'},
+    "done": {"owner": "octocat", "closed": ago(3)},
+    "dropped": {"closed": ago(3)},
+}
+
+
+def task(status: str = "ready", title: str = "A title", **fields: str | None) -> str:
+    """A task file with the fields its status needs and `fields`; None takes a field out."""
+    named = {name.replace("_", "-"): value for name, value in fields.items()}
+    header = {"status": status, "services": "[api]", **NEEDS.get(status, {}), **named}
+    lines = "".join(f"{k}: {v}\n" for k, v in header.items() if v is not None)
+    return f"---\n{lines}---\n\n# {title}\n"
+
+
+def file(slug: str) -> str:
+    return f"tasks/FEATURE-{slug}.md"
+
+
+GOOD = {file(slug): task() for slug in ("online-payment", "refund-table", "gift-cards")}
+
+
+def many(count: int, services: Iterable[str] = SERVICES) -> dict[str, str]:
+    """`count` open tasks, the statuses and the services taken in turn."""
+    names = tuple(services)
+    return {
+        file(f"task-{at:03}"): task(
+            OPEN[at % 4], f"Task {at}", services=f"[{names[at % len(names)]}]"
+        )
+        for at in range(count)
+    }
+
+
+def commit(project: Path) -> str:
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "--allow-empty", "-m", "a change")
+    return git(project, "rev-parse", "HEAD").strip()
+
+
+def team(
+    root: Path, files: Mapping[str, str], services: Iterable[str] = SERVICES
+) -> Path:
+    """A committed team project that holds `files`, and `tasks/` as a new one has it."""
+    project = repository(root / "team")
+    write_text(project / MAP, map_text([(name, url(name)) for name in services]))
+    write_text(project / ".gitignore", IGNORE)
+    write_text(project / "tasks" / ".gitkeep", "")
+    for path, text in files.items():
+        write_text(project / path, text)
+    commit(project)
+    return project
+
+
+def published(project: Path, folder: Path) -> Path:
+    """A clone of `project` in `folder`, whose `origin` is a bare repository beside it."""
+    host = folder.parent / f"{folder.name}.git"
+    git(project, "clone", "-q", "--bare", "--no-local", str(project), str(host))
+    return clone(host, folder)
+
+
+def plan(closed: int, total: int) -> str:
+    """A `tasks.md` of `total` tasks, `closed` of them closed, in the kit's own template form."""
+    text = TEMPLATE.read_text(encoding="utf-8").replace("\r\n", "\n")
+    block = text[text.index("### Task 1:") : text.index("### Task 2:")]
+    blocks = [
+        block.replace("Task 1: {Title}", f"Task {at}: Title").replace(
+            "**Status**: [ ] Not started",
+            "**Status**: [x] Done" if at <= closed else "**Status**: [ ] Not started",
+        )
+        for at in range(1, total + 1)
+    ]
+    assert block.count("**Status**: [ ] Not started") == 1  # positive precondition
+    return "# Tasks\n\n## Task List\n\n" + "".join(blocks)
+
+
+# --- the command, and the page as a person reads it -----------------------------------------
+
+
+def board(
+    capsys: pytest.CaptureFixture[str], project: Path, *options: str, day: str = DAY
+) -> Run:
+    code = main(["board", "--page", "--project", str(project), "--date", day, *options])
+    captured = capsys.readouterr()
+    return Run(code, captured.out, captured.err)
+
+
+def in_a_process(
+    project: Path, *options: str, driver: str = "", **settings: str
+) -> subprocess.CompletedProcess[bytes]:
+    """The command as its own process; `driver` is run in place of the module."""
+    start = ["-c", driver] if driver else ["-m", "lemmi_ai_kit"]
+    asked = ["board", "--page", "--project", str(project), "--date", DAY, *options]
+    return subprocess.run(
+        [sys.executable, "-B", *start, *asked],
+        capture_output=True,
+        env={**os.environ, **settings},
+        timeout=120,
+        check=False,
+    )
+
+
+@dataclass(frozen=True)
+class Row:
+    place: tuple[str, ...]  # the headings above it, `CLOSED` for the folded section
+    slug: str
+    cells: Mapping[str, str]
+
+
+def cells_of(line: str) -> list[str]:
+    parts = re.split(r"(?<!\\)\|", line)
+    assert (parts[0], parts[-1]) == ("", ""), line
+    return [part.strip() for part in parts[1:-1]]
+
+
+def rows(page: str) -> list[Row]:
+    """Every row of the tables of tasks, each with as many cells as its head."""
+    found: list[Row] = []
+    place: list[str] = []
+    head: list[str] = []
+    for line in page.splitlines():
+        if line == "<details>":
+            place = [CLOSED]
+        if heading := re.fullmatch(r"(#{2,3}) (.*)", line):
+            place = [*place[: len(heading[1]) - 2], heading[2]]
+        if not line.startswith("|"):
+            head = []
+        elif not head:
+            head = cells_of(line)
+        elif head[0] == "Task" and not line.startswith("| ---"):
+            cells = cells_of(line)
+            assert len(cells) == len(head), line
+            named = re.fullmatch(r"\[(.+)\]\(tasks/[A-Z]+-(.+)\.md\)", cells[0])
+            assert named is not None and named[1] == named[2], cells[0]
+            pairs = dict(zip(head, cells, strict=True))
+            found.append(Row(tuple(place), named[1], pairs))
+    return found
+
+
+def open_rows(page: str) -> list[Row]:
+    return [row for row in rows(page) if row.place != (CLOSED,)]
+
+
+def closed_slugs(page: str) -> list[str]:
+    return [row.slug for row in rows(page) if row.place == (CLOSED,)]
+
+
+def places(page: str) -> list[tuple[str, ...]]:
+    return list(dict.fromkeys(row.place for row in open_rows(page)))
+
+
+def text_of(cell: str) -> str:
+    """The text of a table cell that is one code span from end to end."""
+    cell = cell.replace("\\|", "|")
+    opening = re.match("`+", cell)
+    assert opening is not None, cell
+    inside = cell[opening.end() :]
+    closing = next(
+        run for run in re.finditer("`+", inside) if len(run[0]) == len(opening[0])
+    )
+    assert closing.end() == len(inside), f"the code span ends early: {cell}"
+    text = inside[: closing.start()]
+    if text.strip(" ") and text[0] == text[-1] == " ":
+        text = text[1:-1]
+    return text
+
+
+@dataclass(frozen=True)
+class Total:
+    tasks: int
+    incomplete: bool
+
+
+def total(page: str) -> Total:
+    (line,) = (line for line in page.splitlines() if line.startswith("**"))
+    count = re.match(r"\*\*(\d+) tasks?\*\*", line)
+    assert count is not None, line
+    return Total(int(count[1]), "incomplete" in line)
+
+
+def counts(run: Run) -> tuple[int, int, int]:
+    """Tasks read, files without a header, files not readable, as the run says them."""
+    (line,) = (line for line in run.err.splitlines() if line.startswith("tasks read:"))
+    numbers = re.fullmatch(
+        r"tasks read: (\d+), without a header: (\d+), not readable: (\d+)", line
+    )
+    assert numbers is not None, line
+    return int(numbers[1]), int(numbers[2]), int(numbers[3])
+
+
+def problems(run: Run) -> list[str]:
+    return [line for line in run.err.splitlines() if line.startswith("problem: ")]
+
+
+def unreadable(page: str) -> list[str]:
+    """The lines of the page's list of files that are not readable."""
+    _, _, after = page.partition("\n## Not readable\n")
+    return [line for line in after.splitlines() if line.startswith("- ")]
+
+
+def assert_named(run: Run, name: str, *said: str) -> None:
+    """The file `name` is named with `said` on the page and on the error output, is in no table,
+    and the total says that it is incomplete."""
+    assert run.code == 1, run.err
+    for lines in (unreadable(run.out), problems(run)):
+        (line,) = (line for line in lines if f"`tasks/{name}`, line " in line)
+        for words in said:
+            assert words in line, line
+    slug = name.partition("-")[2].removesuffix(".md")
+    assert slug not in [row.slug for row in rows(run.out)]
+    assert total(run.out).incomplete
+
+
+def assert_not_built(run: Run, *said: str) -> None:
+    assert (run.code, run.out) == (2, ""), run.err
+    for words in said:
+        assert words in run.err, run.err
+
+
+def write_page(capsys: pytest.CaptureFixture[str], project: Path) -> bytes:
+    run = board(capsys, project, "--write")
+    assert run.code == 0, run.err
+    return (project / PAGE).read_bytes()
+
+
+# --- the header, and what needs the other files ---------------------------------------------
+
+LIMITS = file("card-limits")
+
+
+def without_its_last_rule(text: str) -> str:
+    return text.replace("---\n\n", "\n")
+
+
+BROKEN: Mapping[str, tuple[str, str]] = {
+    "an unknown status": (task("doing"), "`status` is `doing`"),
+    "no status": (task().replace("status: ready\n", ""), "no `status`"),
+    "no services": (task(services=None), "no `services`"),
+    "in progress, no owner": (task("in-progress", owner=None), "`owner`"),
+    "done, no owner": (task("done", owner=""), "`owner`"),
+    "done, no day": (task("done", closed=None), "`closed`"),
+    "dropped, no day": (task("dropped", closed=""), "`closed`"),
+    "blocked by nothing": (task("blocked", depends_on=None), "`depends-on`"),
+    "open with a day": (task("in-progress", closed=DAY), "`closed`"),
+    "a service of no map": (task(services="[api, search]"), "`search`"),
+    "a quoted service": (task(services='["api"]'), '`"api"`'),
+    "a slug of no task": (task("blocked", depends_on="card-shop"), "`card-shop`"),
+    "a record of no task": (task(depends_on="card-shop"), "`card-shop`"),
+    "no login": (task("in-progress", owner="octo cat"), "`octo cat`"),
+    "no pull request": (task(pull_requests="https://example.test/a"), "example.test/a"),
+    "a field given twice": (task(owner="hubot\nowner: octocat"), "`owner`"),
+    "no closing line": (without_its_last_rule(task()), "`---`"),
+}
+
+
+@pytest.mark.parametrize("broken", BROKEN)
+def test_a_header_that_does_not_read_is_named_and_in_no_total(
+    root: Path, capsys: pytest.CaptureFixture[str], broken: str
+) -> None:
+    """team-progress-and-docs#TC-16; the three good tasks stay three."""
+    text, said = BROKEN[broken]
+    run = board(capsys, team(root, {**GOOD, LIMITS: text}))
+    assert_named(run, "FEATURE-card-limits.md", said)
+    assert total(run.out).tasks == len(rows(run.out)) == 3
+    assert counts(run) == (3, 0, 1)
+
+
+def test_a_service_name_that_may_hold_a_password_is_not_shown(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    secret = "made" + "up"
+    services = f"[api, https://octocat:{secret},x@example.test]"
+    run = board(capsys, team(root, {**GOOD, LIMITS: task(services=services)}))
+    assert_named(run, "FEATURE-card-limits.md", "`services`", "not shown")
+    assert secret not in run.out + run.err
+
+
+@pytest.mark.parametrize(
+    "waits",
+    [
+        {"card-limits": "card-limits"},
+        {"card-limits": "card-shop", "card-shop": "card-limits"},
+        {
+            "card-limits": "card-shop",
+            "card-shop": "[gift-cards, card-table]",
+            "card-table": "card-limits",
+        },
+    ],
+)
+def test_blocked_tasks_that_wait_for_each_other_are_each_named(
+    root: Path, capsys: pytest.CaptureFixture[str], waits: dict[str, str]
+) -> None:
+    """team-progress-and-docs#TC-20. The control: the same lines with one task in progress, whose
+    `depends-on` is then a record and no wait."""
+    files = {file(slug): task("blocked", depends_on=by) for slug, by in waits.items()}
+    project = team(root, {**GOOD, **files})
+    run = board(capsys, project)
+    for slug in waits:
+        assert_named(run, f"FEATURE-{slug}.md", *(f"`{other}`" for other in waits))
+    assert (total(run.out).tasks, len(problems(run))) == (3, len(waits))
+    record = task("in-progress", depends_on=waits["card-limits"])
+    write_text(project / LIMITS, record)
+    control = board(capsys, project)
+    assert (control.code, problems(control)) == (0, []), control.err
+    assert total(control.out) == Total(3 + len(waits), False)
+
+
+def test_a_wait_for_a_slug_that_two_files_have_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-21; the two files themselves are tasks like any other."""
+    both = ("TECH-refund-table.md", "BUG-refund-table.md")
+    files = {f"tasks/{name}": task() for name in both}
+    waiting = {file("gift-cards"): task("blocked", depends_on="refund-table")}
+    run = board(capsys, team(root, {**files, **waiting}))
+    assert_named(run, "FEATURE-gift-cards.md", *(f"`{name}`" for name in both))
+    assert total(run.out).tasks == 2
+
+
+def test_a_wait_for_a_file_that_does_not_read_says_so_and_not_that_no_task_has_it(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(
+        root,
+        {
+            **GOOD,
+            LIMITS: task("doing"),
+            file("card-shop"): task("blocked", depends_on="card-limits"),
+            file("card-table"): task("blocked", depends_on="card-colour"),
+        },
+    )
+    run = board(capsys, project)
+    named = {line.split("`")[1]: line for line in unreadable(run.out)}
+    assert "does not read" in named[file("card-shop")], named
+    assert "no task" not in named[file("card-shop")], named
+    assert "no task" in named[file("card-table")], named
+
+
+# --- files that cannot be read, and files that are no task ----------------------------------
+
+
+def not_utf_8(path: Path) -> None:
+    path.write_bytes(task(title="caf\u00e9").encode("latin-1"))
+
+
+def no_read_right(path: Path) -> None:
+    path.chmod(0)
+
+
+def broken_link(path: Path) -> None:
+    path.unlink()
+    path.symlink_to("nowhere.md")
+
+
+def link_to_a_good_task(path: Path) -> None:
+    path.rename(path.with_name("kept.txt"))
+    path.symlink_to("kept.txt")
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        not_utf_8,
+        pytest.param(
+            no_read_right,
+            marks=pytest.mark.skipif(
+                sys.platform == "win32" or os.geteuid() == 0,
+                reason="this user reads every file",
+            ),
+        ),
+        broken_link,
+        link_to_a_good_task,
+    ],
+)
+def test_a_file_that_cannot_be_read_is_never_without_a_header(
+    root: Path, capsys: pytest.CaptureFixture[str], damage: Callable[[Path], None]
+) -> None:
+    """team-progress-and-docs#TC-22; a link is never followed, wherever it leads."""
+    project = team(root, {**GOOD, LIMITS: task()})
+    assert counts(board(capsys, project)) == (4, 0, 0)  # the control
+    damage(project / LIMITS)
+    waiting = task("blocked", depends_on="card-limits")
+    write_text(project / file("card-shop"), waiting)
+    run = board(capsys, project)
+    assert_named(run, "FEATURE-card-limits.md", "to fix")
+    assert_named(run, "FEATURE-card-shop.md", "does not read")
+    assert counts(run) == (3, 0, 2)
+
+
+def test_files_without_a_header_are_counted_and_no_error(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-24, and a folder named like a Markdown file."""
+    project = team(
+        root,
+        {
+            file("online-payment"): task(),
+            file("refund-table"): task(),
+            "tasks/brief.md": "# A brief\n",
+            "tasks/review.md": "---\ntitle: A review\n---\n\n# A review\n",
+            "tasks/archive/FEATURE-gift-cards.md": task(),
+            "tasks/FEATURE-card-shop.md/FEATURE-card-table.md": task(),
+            "tasks/notes.txt": "status: doing\n",
+        },
+    )
+    run = board(capsys, project)
+    assert (run.code, counts(run)) == (0, (2, 2, 0)), run.err
+    assert total(run.out) == Total(2, False)
+    assert [row.slug for row in rows(run.out)] == ["online-payment", "refund-table"]
+    assert "gift-cards" not in run.out and "card-" not in run.out
+
+
+def test_a_misspelt_field_is_a_note_and_the_task_counts(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, {**GOOD, LIMITS: task(ownr="octocat")})
+    page, checked = board(capsys, project), board(capsys, project, "--check")
+    assert (page.code, total(page.out)) == (0, Total(4, False)), page.err
+    (note,) = (line for line in page.err.splitlines() if line.startswith("note: "))
+    assert "`tasks/FEATURE-card-limits.md`" in note and "`ownr`" in note, note
+    assert (checked.code, checked.err) == (0, page.err)
+
+
+# --- the shape and the order ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize("count", [1, 10, 20, 21, 50, 100, 101, 200])
+def test_the_shape_follows_the_number_of_open_tasks(
+    root: Path, capsys: pytest.CaptureFixture[str], count: int
+) -> None:
+    """team-progress-and-docs#TC-25; the five closed tasks do not count."""
+    closed = {file(f"old-{at}"): task("done") for at in range(5)}
+    run = board(capsys, team(root, {**many(count), **closed}))
+    groups = [LABELS[status] for status in OPEN]
+    expected = [(group,) for group in groups]
+    if count <= 20:
+        expected = [("Open tasks",)]
+    elif count > 100:
+        names = sorted(SERVICES)
+        expected = [(f"Service `{name}`", group) for name in names for group in groups]
+    assert (run.code, places(run.out)) == (0, expected), run.err
+    assert total(run.out) == Total(count + 5, False)
+    assert len(open_rows(run.out)) == count
+    assert len(closed_slugs(run.out)) == 5
+
+
+@pytest.mark.parametrize("filling", [0, 21, 101])
+def test_the_order_is_status_then_first_service_then_slug(
+    root: Path, capsys: pytest.CaptureFixture[str], filling: int
+) -> None:
+    """team-progress-and-docs#TC-26, in each shape; the file names sort another way."""
+    planted = [
+        ("TECH", "b-one", "in-progress", "[api]"),
+        ("BUG", "c-two", "in-progress", "[api]"),
+        ("FEATURE", "a-three", "in-progress", "[web, api]"),
+        ("TECH", "a-four", "blocked", "[api]"),
+        ("BUG", "z-five", "ready", "[api]"),
+        ("FEATURE", "a-six", "ready", "[web]"),
+        ("FEATURE", "a-seven", "ready", "[]"),
+        ("BUG", "a-eight", "idea", "[api]"),
+    ]
+    files = {
+        f"tasks/{prefix}-{slug}.md": task(status, services=services)
+        for prefix, slug, status, services in reversed(planted)
+    }
+    more = {file(f"x-{at:03}"): task("idea", services="[web]") for at in range(filling)}
+    run = board(capsys, team(root, {**files, **more}))
+    own = [row for row in open_rows(run.out) if not row.slug.startswith("x-")]
+    if filling < 100:
+        assert [row.slug for row in own] == [slug for _, slug, _, _ in planted]
+        return
+    api = [row.slug for row in own if row.place[0] == "Service `api`"]
+    assert api == ["b-one", "c-two", "a-three", "a-four", "z-five", "a-eight"]
+
+
+def test_a_new_team_project_has_a_page_with_no_task(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-27, from the files and from the commit."""
+    project = team(root, {})
+    for options in ((), ("--ref", "HEAD")):
+        run = board(capsys, project, *options)
+        assert (run.code, counts(run)) == (0, (0, 0, 0)), run.err
+        assert (total(run.out), rows(run.out)) == (Total(0, False), [])
+
+
+@pytest.mark.parametrize("filling", [0, 21, 101])
+def test_a_closed_task_leaves_the_page_after_14_days_and_stays_in_the_total(
+    root: Path, capsys: pytest.CaptureFixture[str], filling: int
+) -> None:
+    """team-progress-and-docs#TC-28; a task closed after the day asked for is listed too."""
+    closed = {
+        file("day-3"): task("done", closed=ago(3)),
+        file("day-14"): task("dropped", closed=ago(14)),
+        file("day-15"): task("done", closed=ago(15)),
+        file("day-15-too"): task("dropped", closed=ago(15)),
+        file("day-after"): task("done", closed=ago(-1)),
+    }
+    run = board(capsys, team(root, {**many(filling), **closed}))
+    assert run.code == 0, run.err
+    assert sorted(closed_slugs(run.out)) == ["day-14", "day-3", "day-after"]
+    assert total(run.out) == Total(filling + 5, False)
+    assert run.out.count("<details>") == run.out.count("</details>") == 1
+    assert run.out.endswith("</details>\n")
+    assert "day-15" not in run.out
+
+
+# --- the progress of a spec -----------------------------------------------------------------
+
+
+def spec_cells(page: str) -> dict[str, str]:
+    return {row.slug: row.cells["Spec tasks closed"] for row in rows(page)}
+
+
+def test_a_task_with_a_spec_shows_how_many_of_its_tasks_are_closed(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-29; a spec that has no `tasks.md` yet is no error."""
+    files = {
+        **GOOD,
+        ".specs/online-payment/tasks.md": plan(4, 9),
+        ".specs/refund-table/requirements.md": "# Requirements\n",
+    }
+    run = board(capsys, team(root, files))
+    assert run.code == 0, run.err
+    cells = spec_cells(run.out)
+    assert cells.pop("online-payment") == "4 of 9"
+    assert set(cells.values()) == {"-"}
+
+
+def status_the_board_does_not_read(path: Path) -> None:
+    write_text(path, plan(4, 9).replace("[x] Done", "Done", 1))
+
+
+def link_to_a_good_plan(path: Path) -> None:
+    write_text(path.with_name("kept.md"), plan(4, 9))
+    path.unlink()
+    path.symlink_to("kept.md")
+
+
+def folder_that_is_a_link(path: Path) -> None:
+    path.parent.rename(path.parent.with_name("kept"))
+    path.parent.symlink_to("kept", target_is_directory=True)
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [status_the_board_does_not_read, link_to_a_good_plan, folder_that_is_a_link],
+)
+def test_a_spec_that_does_not_read_is_said_and_gives_no_number(
+    root: Path, capsys: pytest.CaptureFixture[str], damage: Callable[[Path], None]
+) -> None:
+    """team-progress-and-docs#TC-30; the task itself counts, and the commit says the same."""
+    path = ".specs/online-payment/tasks.md"
+    project = team(root, {**GOOD, path: plan(4, 9)})
+    assert spec_cells(board(capsys, project).out)["online-payment"] == "4 of 9"
+    damage(project / path)
+    commit(project)
+    run = board(capsys, project)
+    assert run.code == 1, run.err
+    assert spec_cells(run.out)["online-payment"] == "spec not readable"
+    assert total(run.out) == Total(3, False)
+    assert len(problems(run)) == 1 and ".specs/online-payment" in problems(run)[0]
+    assert board(capsys, project, "--ref", "HEAD") == run
+
+
+def test_the_spec_of_a_task_that_left_the_page_is_not_read(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = {
+        file("online-payment"): task("done", closed=ago(14)),
+        ".specs/online-payment/tasks.md": "no plan\n",
+    }
+    project = team(root, files)
+    assert board(capsys, project).code == 1
+    run = board(capsys, project, day=ago(-1))
+    assert (run.code, problems(run), rows(run.out)) == (0, [], []), run.err
+
+
+# --- a section per service ------------------------------------------------------------------
+
+
+def linked(page: str) -> dict[str, str]:
+    """Each heading that a link of the page leads to, with the text of that link."""
+    links = re.findall(r"\| \[([^\n]*?)\]\(#([a-z0-9-]+)\) \|", page)
+    anchors = re.findall(r'<a name="([a-z0-9-]+)"></a>\n\n## (.*)\n', page)
+    targets = dict(anchors)
+    assert len(targets) == len(anchors) == page.count("<a name="), "an anchor twice"
+    assert set(targets) == {anchor for _, anchor in links}
+    return {targets[anchor]: text for text, anchor in links}
+
+
+def test_a_task_of_several_services_or_of_none_is_counted_once(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-31"""
+    files = many(99, ("api", "web"))
+    files[file("both")] = task(services="[api, web]")
+    files[file("none")] = task(services="[]")
+    run = board(capsys, team(root, files))
+    assert (run.code, total(run.out)) == (0, Total(101, False)), run.err
+    where = {
+        slug: [row.place[0] for row in open_rows(run.out) if row.slug == slug]
+        for slug in ("both", "none")
+    }
+    assert where == {
+        "both": ["Service `api`", "Service `web`"],
+        "none": ["Team project"],
+    }
+    assert len(open_rows(run.out)) == 102
+    assert set(linked(run.out)) == {"Service `api`", "Service `web`", "Team project"}
+
+
+def test_the_first_40_lines_hold_all_totals_and_the_way_to_each_service(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-133"""
+    services = ("api", "web", "billing", "search", "mail")
+    files = many(200, services)
+    run = board(capsys, team(root, files, services))
+    first = "\n".join(run.out.splitlines()[:40])
+    assert (run.code, total(first)) == (0, Total(200, False)), run.err
+    tables = [cells_of(line) for line in first.splitlines() if line.startswith("|")]
+    assert ["50", "50", "50", "50", "0", "0"] in tables, first
+    for name in services:
+        (line,) = (cells for cells in tables if cells[0].startswith(f"[`{name}`]"))
+        assert line[1:] == ["40", "10", "10", "10", "10"], first
+    assert set(linked(run.out)) == {f"Service `{name}`" for name in services}
+    assert first.count("](#") == len(services)
+    slugs = {path.removeprefix("tasks/FEATURE-").removesuffix(".md") for path in files}
+    assert {row.slug for row in open_rows(run.out)} == slugs and len(slugs) == 200
+
+
+def test_services_whose_headings_would_get_one_link_each_get_their_own(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A host makes one link of `api.v1` and `apiv1`, and one of `Api` and `api`."""
+    services = ("api.v1", "apiv1", "Api", "api", "in-progress", "tasks-1", "idle")
+    files = many(120, services[:-1])
+    run = board(capsys, team(root, files, services))
+    assert run.code == 0, run.err
+    found = linked(run.out)
+    assert found == {f"Service `{name}`": f"`{name}`" for name in services[:-1]}
+    # A service with no open task has no section, and the page says that it has none.
+    (idle,) = (line for line in run.out.splitlines() if "`idle`" in line)
+    assert not idle.startswith("|"), idle
+
+
+# --- text from a file stays text ------------------------------------------------------------
+
+HOSTILE = (
+    "a pipe | in it",
+    "an escaped \\| pipe",
+    "one ` backtick",
+    "`all code`",
+    "three ``` backticks",
+    "<img src=x>",
+    "[a](https://example.test)",
+    "@octocat",
+    "https://example.test",
+    "<!-- a comment",
+    "</details>",
+    "a backslash at the end \\",
+)
+
+
+@pytest.mark.parametrize("filling", [0, 21, 101])
+def test_a_title_or_a_wait_adds_no_cell_link_or_markup(
+    root: Path, capsys: pytest.CaptureFixture[str], filling: int
+) -> None:
+    """team-progress-and-docs#TC-32, in each shape: `text_of` reads each as one code span."""
+    waits = '[title-00, "yes | no, from the client"]'
+    files = {
+        file(f"title-{at:02}"): task(title=title) for at, title in enumerate(HOSTILE)
+    }
+    files[file("refund-table")] = task("blocked", depends_on=waits)
+    more = {file(f"x-{at:03}"): task("idea") for at in range(filling)}
+    run = board(capsys, team(root, {**files, **more}))
+    assert run.code == 0, run.err
+    cells = {row.slug: row.cells for row in open_rows(run.out)}
+    assert len(open_rows(run.out)) == len(files) + filling
+    for at, title in enumerate(HOSTILE):
+        assert text_of(cells[f"title-{at:02}"]["Title"]) == title
+    shown = cells["refund-table"]["Waits for"]
+    assert shown == "`title-00`, `yes \\| no, from the client`"
+    assert text_of("`` a`b ``") == "a`b"  # the reader itself
+
+
+@pytest.mark.parametrize("written", [False, True])
+def test_letters_outside_ascii_stay_and_control_characters_go(
+    root: Path, written: bool
+) -> None:
+    """team-progress-and-docs#TC-33, as its own process under an ASCII locale."""
+    titles = {
+        "one": "\u041e\u043f\u043b\u0430\u0442\u0430 \u043a\u0430\u0440\u0442\u043a\u043e\u044e",
+        "two": "\u30aa\u30f3\u30e9\u30a4\u30f3\u3000\u6c7a\u6e08",
+        "three": "red \x1b[31malert\u202e\u2066\u2028\x85\x9b",
+    }
+    project = team(root, {file(slug): task(title=t) for slug, t in titles.items()})
+    settings = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+    done = in_a_process(project, *(["--write"] if written else []), **settings)
+    assert done.returncode == 0, done.stderr
+    content = (project / PAGE).read_bytes() if written else done.stdout
+    cells = {
+        row.slug: text_of(row.cells["Title"]) for row in rows(content.decode("utf-8"))
+    }
+    assert cells == {**titles, "three": "red [31malert"}
+
+
+def test_a_hostile_file_name_is_code_on_the_page_and_in_the_messages(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One that git quotes, with a line break, a backtick, a link, markup and a direction mark."""
+    name = "\u041d\u043e\u0442\u0430\n`[a](b) <b> | \u202e.md"
+    files = {
+        **GOOD,
+        f"tasks/{name}": task(ownr="x"),
+        'tasks/a "quoted" name.md': "text\n",
+    }
+    project = team(root, files)
+    for options in ((), ("--ref", "HEAD")):
+        run = board(capsys, project, *options)
+        assert (run.code, counts(run)) == (1, (3, 1, 1)), run.err
+        shown = "``tasks/\u041d\u043e\u0442\u0430`[a](b) <b> | .md``"
+        (line,) = unreadable(run.out)
+        assert line.startswith(f"- {shown}, line 1: "), line
+        assert "\u202e" not in run.out + run.err
+        notes = [line for line in run.err.splitlines() if line.startswith("note: ")]
+        assert len(notes) == 1 and "\u041d\u043e\u0442\u0430`[a]" in notes[0], notes
+
+
+def test_a_task_without_a_heading_shows_its_slug_as_its_title(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-34"""
+    text = task().replace("# A title\n", "Only text.\n")
+    run = board(capsys, team(root, {file("online-payment"): text}))
+    ((_, _, cells),) = ((row.place, row.slug, row.cells) for row in rows(run.out))
+    assert (run.code, cells["Title"]) == (0, "`online-payment`"), run.err
+
+
+# --- the default branch, a commit, and the files on disk ------------------------------------
+
+
+@pytest.mark.parametrize(
+    "state", [first_push, fetched_by_a_git_that_does_not_set_it, renamed_on_the_host]
+)
+def test_a_default_branch_that_is_not_known_prints_no_page_and_its_way_out_works(
+    root: Path, capsys: pytest.CaptureFixture[str], state: Callable[[Path], Team]
+) -> None:
+    """team-progress-and-docs#TC-10"""
+    known = state(root)
+    write_text(known.project / ".gitignore", IGNORE)
+    write_text(known.project / file("online-payment"), task())
+    commit(known.project)
+    branch = git(known.host, "symbolic-ref", "--short", "HEAD").strip()
+    host = git(known.project, "remote", "get-url", "origin").strip()
+    if state is not renamed_on_the_host:
+        branch = "main"
+    git(known.project, "push", "-q", host, f"HEAD:{branch}")
+    run = board(capsys, known.project, "--ref", "default")
+    assert_not_built(run, SET_HEAD, str(known.project))
+    fetch_and_set_head(known.project)
+    run = board(capsys, known.project, "--ref", "default")
+    assert (run.code, total(run.out)) == (0, Total(1, False)), run.err
+
+
+def test_printing_the_default_branch_ignores_the_checkout_and_changes_nothing(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-35"""
+    first = team(root, {LIMITS: task("in-progress")})
+    project = published(first, root / "member")
+    git(project, "switch", "-q", "-c", "other")
+    write_text(project / LIMITS, task("idea"))
+    commit(project)
+    write_text(project / LIMITS, task("done"))
+    before = snapshot(project)
+    run = board(capsys, project, "--ref", "default")
+    assert snapshot(project) == before
+    assert run.code == 0, run.err
+    assert [row.cells["Status"] for row in rows(run.out)] == ["In progress"]
+    assert git(project, "rev-parse", "origin/main").strip() in run.out
+    assert "uncommitted" not in run.out
+    assert closed_slugs(board(capsys, project).out) == ["card-limits"]  # the control
+    assert snapshot(project) == before
+
+
+def test_a_commit_gives_the_bytes_that_its_files_on_disk_give(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One reader: links, folders, broken files and specs read the same from a commit."""
+    files = {
+        **many(101),
+        LIMITS: task("doing"),
+        file("card-shop"): task(services="[search]"),
+        file("day-3"): task("done"),
+        "tasks/FEATURE-folder.md/note.md": task(),
+        "tasks/brief.md": "# A brief\n",
+        ".specs/task-000/tasks.md": plan(4, 9),
+        ".specs/task-001/tasks.md": "no plan\n",
+        ".specs/task-002/design.md": "# Design\n",
+    }
+    project = team(root, files)
+    (project / file("linked")).symlink_to("brief.md")
+    held = commit(project)
+    run = board(capsys, project)
+    assert (run.code, counts(run), len(problems(run))) == (1, (102, 1, 3), 4), run.err
+    for ref in ("HEAD", "main", held, held[:12]):
+        assert board(capsys, project, "--ref", ref) == run
+    write_text(project / file("task-000"), task("done"))
+    commit(project)
+    assert board(capsys, project, "--ref", "HEAD~1") == run
+    assert board(capsys, project, "--ref", "HEAD").out != run.out  # the control
+
+
+def test_a_commit_is_checked_against_its_own_team_map(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, {file("find"): task(services="[search]")}, ("api", "search"))
+    write_text(project / MAP, map_text([("api", url("api"))]))
+    assert board(capsys, project).code == 1  # the control
+    run = board(capsys, project, "--ref", "HEAD")
+    assert (run.code, total(run.out)) == (0, Total(1, False)), run.err
+
+
+@pytest.mark.parametrize("ref", ["nowhere", "", "--all", "HEAD:tasks", "f" * 40])
+def test_a_ref_that_names_no_commit_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str], ref: str
+) -> None:
+    run = board(capsys, team(root, GOOD), f"--ref={ref}")
+    assert_not_built(run, "names no commit")
+
+
+def edited(project: Path) -> None:
+    write_text(project / LIMITS, task("idea"))
+
+
+def never_added(project: Path) -> None:
+    write_text(project / file("new"), task())
+
+
+def ignored(project: Path) -> None:
+    write_text(project / ".gitignore", IGNORE + "/tasks/FEATURE-new.md\n")
+    commit(project)
+    never_added(project)
+
+
+def in_an_ignored_folder(project: Path) -> None:
+    write_text(project / ".gitignore", IGNORE.replace("!/tasks/\n", ""))
+    commit(project)
+    never_added(project)
+
+
+def staged(project: Path) -> None:
+    edited(project)
+    git(project, "add", "-A")
+
+
+def deleted(project: Path) -> None:
+    (project / LIMITS).unlink()
+
+
+def hidden_from_git(project: Path) -> None:
+    git(project, "update-index", "--assume-unchanged", LIMITS)
+    edited(project)
+
+
+def spec_edited(project: Path) -> None:
+    write_text(project / ".specs" / "card-limits" / "tasks.md", plan(5, 9))
+
+
+def map_edited(project: Path) -> None:
+    rows = [(name, url(name)) for name in (*SERVICES, "search")]
+    write_text(project / MAP, map_text(rows))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        edited,
+        never_added,
+        ignored,
+        in_an_ignored_folder,
+        staged,
+        deleted,
+        hidden_from_git,
+        spec_edited,
+        map_edited,
+    ],
+)
+def test_the_page_says_what_it_was_built_from(
+    root: Path, capsys: pytest.CaptureFixture[str], change: Callable[[Path], None]
+) -> None:
+    """team-progress-and-docs#TC-37: (b), (c) and (d), each beside (a), all committed. A change of
+    a file that the page does not read is no change of the page."""
+    project = team(
+        root, {**GOOD, LIMITS: task(), ".specs/card-limits/tasks.md": plan(4, 9)}
+    )
+    write_text(project / "README.md", "changed\n")
+    write_text(project / "tasks" / "notes.txt", "new\n")
+    write_text(project / ".specs" / "other" / "tasks.md", "new\n")
+    (project / LIMITS).touch()
+    run = board(capsys, project)
+    held = git(project, "rev-parse", "HEAD").strip()
+    assert held in run.out and DAY in run.out and "Nobody edits" in run.out
+    assert "plus uncommitted changes" not in run.out
+    change(project)
+    run = board(capsys, project)
+    held = git(project, "rev-parse", "HEAD").strip()
+    assert held in run.out and DAY in run.out and "Nobody edits" in run.out
+    assert "plus uncommitted changes" in run.out
+    assert "uncommitted" not in board(capsys, project, "--ref", "HEAD").out
+
+
+def test_two_clones_give_the_same_bytes(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-38"""
+    first = team(root, {**many(30), ".specs/task-000/tasks.md": plan(4, 9)})
+    one = published(first, root / "one")
+    two = clone(root / "one.git", root / "another name")
+    for path in (two / "tasks").iterdir():
+        os.utime(path, (1, 1))
+    pages = [write_page(capsys, project) for project in (one, two)]
+    assert pages[0] == pages[1]
+    assert total(pages[0].decode("utf-8")) == Total(30, False)
+
+
+# --- printing, writing and checking ---------------------------------------------------------
+
+
+def test_a_printed_page_is_alone_on_the_standard_output(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-151"""
+    files = {
+        file("online-payment"): task(),
+        file("refund-table"): task(),
+        "tasks/brief.md": "# A brief\n",
+        LIMITS: task("doing"),
+    }
+    project = team(root, files)
+    printed = in_a_process(project)
+    written = in_a_process(project, "--write")
+    assert (printed.returncode, written.returncode) == (1, 1), printed.stderr
+    assert written.stdout == b""
+    assert (project / PAGE).read_bytes() == printed.stdout
+    assert total(printed.stdout.decode("utf-8")) == Total(2, True)
+    for done in (printed, written):
+        run = Run(done.returncode, "", done.stderr.decode("utf-8"))
+        assert (counts(run), len(problems(run))) == ((2, 1, 1), 1)
+
+
+def test_the_check_of_one_edit_prints_the_problems_and_the_counts_only(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-44, from the files and from a commit."""
+    files = {
+        file("online-payment"): task(),
+        file("refund-table"): task(),
+        "tasks/brief.md": "# A brief\n",
+        "tasks/review.md": "# A review\n",
+        LIMITS: task("doing"),
+    }
+    project = team(root, files)
+    before = snapshot(project)
+    for options in (("--check",), ("--check", "--ref", "HEAD")):
+        run = board(capsys, project, *options)
+        assert (run.code, run.out, counts(run)) == (1, "", (2, 2, 1)), run.err
+        (line,) = problems(run)
+        assert "`tasks/FEATURE-card-limits.md`" in line and "`doing`" in line, line
+        assert len(run.err.splitlines()) == 2, run.err
+    assert snapshot(project) == before
+    write_text(project / LIMITS, task())
+    run = board(capsys, project, "--check")
+    assert (run.code, run.out, counts(run)) == (0, "", (3, 2, 0)), run.err
+    assert len(run.err.splitlines()) == 1 and not (project / PAGE).exists()
+
+
+def a_persons_page(project: Path) -> Path:
+    write_text(project / PAGE, "# Our progress\n")
+    return project / PAGE
+
+
+def a_page_with_a_line_above(project: Path) -> Path:
+    page = project / PAGE
+    page.write_bytes(b"Read me first\n" + page.read_bytes())
+    return page
+
+
+def an_empty_page(project: Path) -> Path:
+    write_text(project / PAGE, "")
+    return project / PAGE
+
+
+def a_link_to_a_page_of_the_kit(project: Path) -> Path:
+    kept = project / "kept.md"
+    (project / PAGE).rename(kept)
+    (project / PAGE).symlink_to("kept.md")
+    return kept
+
+
+def a_link_to_nowhere(project: Path) -> Path:
+    (project / PAGE).unlink()
+    (project / PAGE).symlink_to("nowhere.md")
+    return project / MAP
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        a_persons_page,
+        a_page_with_a_line_above,
+        an_empty_page,
+        a_link_to_a_page_of_the_kit,
+        a_link_to_nowhere,
+    ],
+)
+def test_a_page_that_the_kit_did_not_write_is_left_as_it_is(
+    root: Path, capsys: pytest.CaptureFixture[str], other: Callable[[Path], Path]
+) -> None:
+    """team-progress-and-docs#TC-39; the control is the same change over the kit's own page."""
+    project = team(root, GOOD)
+    old = write_page(capsys, project)
+    write_text(project / file("gift-cards"), task("idea"))
+    assert write_page(capsys, project) != old
+    kept = other(project)
+    before = (snapshot(project), kept.read_bytes(), (project / PAGE).is_symlink())
+    run = board(capsys, project, "--write", "--ref", "HEAD")
+    assert_not_built(run, PAGE)
+    after = (snapshot(project), kept.read_bytes(), (project / PAGE).is_symlink())
+    assert after == before
+
+
+def test_a_page_that_differs_only_in_commit_and_day_is_not_written_again(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-40 and #TC-41"""
+    project = team(
+        root, {**GOOD, file("day-13"): task("done", closed=ago(13), title="Last")}
+    )
+    old = write_page(capsys, project)
+    assert closed_slugs(old.decode("utf-8")) == ["day-13"]
+    write_text(project / "README.md", "another commit\n")
+    assert commit(project).encode() not in old
+    run = board(capsys, project, "--write", day=ago(-1))
+    assert run.code == 0 and "not changed" in run.err, run.err
+    assert (project / PAGE).read_bytes() == old
+    run = board(capsys, project, "--write", day=ago(-2))
+    assert run.code == 0 and "not changed" not in run.err, run.err
+    new = (project / PAGE).read_text(encoding="utf-8")
+    assert (closed_slugs(new), total(new)) == ([], Total(4, False))
+    # Once its files are committed, a page that says "plus uncommitted changes" is no longer true.
+    never_added(project)
+    board(capsys, project, "--write")
+    assert "plus uncommitted" in (project / PAGE).read_text(encoding="utf-8")
+    commit(project)
+    board(capsys, project, "--write")
+    assert "uncommitted" not in (project / PAGE).read_text(encoding="utf-8")
+
+
+def test_a_page_with_the_line_ends_of_windows_is_still_the_kits(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, GOOD)
+    old = write_page(capsys, project).replace(b"\n", b"\r\n")
+    (project / PAGE).write_bytes(old)
+    run = board(capsys, project, "--write")
+    assert run.code == 0 and "not changed" in run.err, run.err
+    assert (project / PAGE).read_bytes() == old
+
+
+def no_tasks_folder(project: Path) -> None:
+    (project / "tasks").rename(project / "kept")
+
+
+def tasks_leads_out(project: Path) -> None:
+    outside = project.parent / "outside"
+    (project / "tasks").rename(outside)
+    (project / "tasks").symlink_to(outside, target_is_directory=True)
+
+
+def tasks_is_a_file(project: Path) -> None:
+    no_tasks_folder(project)
+    write_text(project / "tasks", "text\n")
+
+
+def no_team_map(project: Path) -> None:
+    (project / MAP).unlink()
+
+
+def a_broken_team_map(project: Path) -> None:
+    write_text(project / MAP, map_text([]).replace("| Service |", "| Name |"))
+
+
+def no_commit(project: Path) -> None:
+    (project / ".git").rename(project.parent / "git")
+    git(project, "init", "-q", "-b", "main")
+
+
+def no_repository(project: Path) -> None:
+    (project / ".git").rename(project.parent / "git")
+
+
+@pytest.mark.parametrize(
+    ("damage", "said"),
+    [
+        (no_tasks_folder, "tasks/"),
+        (tasks_leads_out, "tasks/ is a link"),
+        (tasks_is_a_file, "tasks/"),
+        (no_team_map, "team map"),
+        (a_broken_team_map, MAP),
+        (no_commit, "names no commit"),
+        (no_repository, "not a git repository"),
+    ],
+)
+def test_nothing_is_written_when_the_page_cannot_be_built(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    damage: Callable[[Path], None],
+    said: str,
+) -> None:
+    """team-progress-and-docs#TC-42"""
+    project = team(root, GOOD)
+    old = write_page(capsys, project)
+    write_text(project / file("gift-cards"), task("idea"))  # so a page would be written
+    damage(project)
+    assert_not_built(board(capsys, project, "--write"), said)
+    assert (project / PAGE).read_bytes() == old
+
+
+@pytest.mark.parametrize(
+    "damage", [no_tasks_folder, tasks_leads_out, tasks_is_a_file, a_broken_team_map]
+)
+def test_a_commit_the_page_cannot_be_built_from_is_refused_and_named(
+    root: Path, capsys: pytest.CaptureFixture[str], damage: Callable[[Path], None]
+) -> None:
+    project = team(root, GOOD)
+    good = git(project, "rev-parse", "HEAD").strip()
+    damage(project)
+    held = commit(project)
+    git(project, "checkout", "-q", good, "--", ".")
+    assert_not_built(board(capsys, project, "--ref", "HEAD"), held[:12])
+    assert board(capsys, project, "--ref", good).code == 0  # the control
+
+
+LIMITED = """\
+import resource, signal, sys
+from lemmi_ai_kit.cli import main
+# Process state: no file of this process may grow past the size given, and growing past it is an
+# error of the write, not a signal that ends the process.
+signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+hard = resource.getrlimit(resource.RLIMIT_FSIZE)[1]
+resource.setrlimit(resource.RLIMIT_FSIZE, ({limit}, hard))
+sys.exit(main(sys.argv[1:]))
+"""
+
+
+@POSIX_ONLY
+def test_a_write_that_stops_half_way_keeps_the_old_page(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-43; the control is the same process with room for the page."""
+    project = team(root, GOOD)
+    old = write_page(capsys, project)
+    write_text(project / file("gift-cards"), task("idea"))
+    before = snapshot(project)
+    driver = LIMITED.format(limit=len(old) // 2)
+    done = in_a_process(project, "--write", driver=driver)
+    said = done.stderr.decode("utf-8")
+    assert_not_built(Run(done.returncode, done.stdout.decode("utf-8"), said), PAGE)
+    assert snapshot(project) == before
+    done = in_a_process(project, "--write", driver=LIMITED.format(limit=len(old) * 4))
+    assert done.returncode == 0, done.stderr
+    assert (project / PAGE).read_bytes() != old
+
+
+def test_the_page_of_200_files_takes_at_most_5_seconds(root: Path) -> None:
+    """team-progress-and-docs#TC-132, a process from start to end."""
+    specs = {f".specs/task-{at:03}/tasks.md": plan(4, 9) for at in range(20)}
+    project = team(root, {**many(200), **specs})
+    started = time.perf_counter()
+    done = in_a_process(project, "--write")
+    took = time.perf_counter() - started
+    print(f"200 task files, 20 with a spec: {took:.2f} s")
+    assert took <= 5
+    assert done.returncode == 0, done.stderr
+    page = (project / PAGE).read_text(encoding="utf-8")
+    assert total(page) == Total(200, False)
+    assert list(spec_cells(page).values()).count("4 of 9") == 20
+
+
+# --- which project, and wrong use -----------------------------------------------------------
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_the_page_is_built_in_every_layout_and_in_a_worktree(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The pair the skills use, `--ref default --write`, writes in the worktree alone."""
+    built = made(root, layout)
+    write_text(built.project / ".gitignore", IGNORE.replace("/*/\n", ""))
+    write_text(built.project / file("online-payment"), task(services="[api, web]"))
+    git(built.project, "add", "-f", ".gitignore", "tasks")
+    git(built.project, "commit", "-q", "-m", "a task")
+    git(built.project, "push", "-q", "origin", "main")
+    run = board(capsys, built.project)
+    assert (run.code, total(run.out)) == (0, Total(1, False)), run.err
+    change = built.project / ".ai" / "tmp" / "changes" / "progress"
+    git(
+        built.project, "worktree", "add", "-q", "--detach", str(change), "origin/main~1"
+    )
+    assert_not_built(board(capsys, change, "--write"), "tasks/")
+    assert board(capsys, change, "--ref", "default", "--write").code == 0
+    assert (change / PAGE).read_text(encoding="utf-8") == run.out
+    assert not (built.project / PAGE).exists()
+
+
+def test_a_folder_that_is_not_the_team_project_itself_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    built = made(root, "specs")
+    before = snapshot(root)
+    for folder in (
+        built.services,
+        built.services / "api",
+        built.project / ".ai",
+    ):
+        run = board(capsys, folder, "--write")
+        assert_not_built(run, f"--project {built.project}")
+    assert_not_built(board(capsys, root, "--write"), "team map")
+    assert_not_built(board(capsys, root / "nowhere", "--write"), "not a folder")
+    assert_not_built(board(capsys, Path("team"), "--write"), "relative")
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize(
+    ("words", "said"),
+    [
+        (["PLAN", "--page", "--project", "DIR"], "leave out"),
+        (["--page", "--project", "DIR", "--check", "--write"], "--check"),
+        (["--page"], "--project"),
+        (["PLAN", "--ref", "main"], "--page"),
+        (["PLAN", "--date", DAY], "--page"),
+        (["PLAN", "--write"], "--page"),
+        (["PLAN", "--check"], "--page"),
+        (["--write", "--project", "DIR"], "--page"),
+        (["--project", "DIR"], "PLAN"),
+    ],
+)
+def test_wrong_use_is_refused_with_what_to_type(
+    root: Path, capsys: pytest.CaptureFixture[str], words: list[str], said: str
+) -> None:
+    project = team(root, {**GOOD, "tasks.md": plan(4, 9)})
+    before = snapshot(project)
+    given = {"PLAN": str(project / "tasks.md"), "DIR": str(project)}
+    code = main(["board", *(given.get(word, word) for word in words)])
+    captured = capsys.readouterr()
+    assert code == 2 and captured.out.startswith("error: "), captured.out
+    assert said in captured.out and len(captured.out.splitlines()) == 1, captured.out
+    assert snapshot(project) == before
+
+
+@pytest.mark.parametrize("day", ["2026-02-30", "tomorrow", "20261224", "2026-W52-4"])
+def test_a_day_that_no_calendar_has_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str], day: str
+) -> None:
+    project = team(root, GOOD)
+    with pytest.raises(SystemExit) as stopped:
+        board(capsys, project, day=day)
+    captured = capsys.readouterr()
+    assert (stopped.value.code, captured.out) == (2, "")
+    assert "--date" in captured.err and "YYYY-MM-DD" in captured.err
+
+
+def test_without_a_day_the_page_is_built_for_today(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, GOOD)
+    before = date.today()
+    code = main(["board", "--page", "--project", str(project)])
+    page = capsys.readouterr().out
+    after = date.today()
+    assert code == 0
+    assert before.isoformat() in page or after.isoformat() in page
