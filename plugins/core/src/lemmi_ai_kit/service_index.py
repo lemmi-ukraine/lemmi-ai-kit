@@ -1496,8 +1496,12 @@ FOLDER_MANIFESTS: dict[str, str] = {
 }
 NO_SERVICE = (
     "the workspace holds no service repository: no folder directly inside it holds .git, "
-    "apart from the specs repository; and as a monorepo it lists no service folder: write "
-    f"them into {workspace.SERVICE_FOLDERS_FILE}, one path or pattern per line"
+    "apart from the specs repository"
+)
+NONE_CLONED = "none of the team map's services is cloned here: `team-project status` prints the clone plan"
+NO_SERVICE_FOLDER = (
+    "as a monorepo it lists no service folder: write them into "
+    f"{workspace.SERVICE_FOLDERS_FILE}, one path or pattern per line"
 )
 TOP_FOLDER = "the repository's top folder, which is the team project and never a row"
 # The run's section of a monorepo's service folders: each with how it was found, then the notes.
@@ -4932,6 +4936,27 @@ def _located(
     return _Located(folder, tracked, found)
 
 
+def _no_services(
+    folder: Path,
+    tracked: Path,
+    rows: Sequence[TeamMapRow],
+    scan: workspace.WorkspaceScan,
+) -> str:
+    """The stop for a workspace with no service to index, with the way out that fits it: with a
+    team map, to clone a service of it; where the tracked location is the workspace folder and
+    no row holds a clone URL, so it can be a monorepo, to write its list of service folders. A
+    monorepo whose lists name nothing says why, an untracked declaration among them."""
+    cloned = any(
+        dict(row.cells).get(CLONE_URL, EMPTY) not in ("", EMPTY) for row in rows
+    )
+    said = [NO_SERVICE]
+    if rows and (cloned or scan.service_folders is None):
+        said.append(NONE_CLONED)
+    if not cloned and workspace.same_path(tracked, folder):
+        said.append(NO_SERVICE_FOLDER)
+    return "; ".join([*said, *(scan.service_folders or ())])
+
+
 def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
     folder, tracked, found = located.workspace, located.tracked, located.found
     existing = found.block
@@ -4969,16 +4994,14 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
             )
     recorded = {} if in_agents_md else _recorded(folder, map_file)
     scan = service_scan(folder, tracked)
-    if not scan.repositories:
-        # A monorepo whose lists name nothing says why, an untracked declaration among them.
-        said = "; ".join(scan.service_folders or ())
-        raise _Stop(f"{NO_SERVICE}; {said}" if said else NO_SERVICE)
     rows: tuple[TeamMapRow, ...] = ()
     columns: tuple[str, ...] = TEAM_MAP_COLUMNS
     if existing is not None:
         columns, rows = read_team_map_table(
             existing.path, existing.body, existing.begin_line
         )
+    if not scan.repositories:
+        raise _Stop(_no_services(folder, tracked, rows, scan))
     return _Prepared(
         folder,
         tracked,

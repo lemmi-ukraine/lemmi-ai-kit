@@ -658,8 +658,29 @@ def test_a_workspace_with_no_service_repository_exits_2(
     # Guard: the tracked location is usable, so the one cause is the missing service.
     stop = next(line for line in run.lines if "could not measure" in line)
     assert "no service repository" in stop, stop
+    # Only the workspace folder as the tracked location can be a monorepo.
+    assert (LEAD_LIST in stop) is (row != "c"), stop
     assert not (tracked / "AGENTS.md").exists()
     assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_member_with_no_service_cloned_is_sent_to_the_clone_plan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The team map holds a row with a clone URL per service, and this member has cloned none.
+    The dry run exits 2 naming `team-project status`, which prints the clone plan, and never the
+    list of a monorepo's service folders, which could not help."""
+    ws = team_folder(tmp_path)
+    tracked = specs_layout(ws) if layout == "specs" else parent_layout(ws)
+    assert si(capsys, ws, "--tracked-location", str(tracked), "--write").code == 0
+    for name in TEAM_REMOTES:
+        _remove_tree(ws / name)
+    run = si(capsys, ws)
+    assert run.code == 2, run.out
+    stop = stop_line(run)
+    assert "no service repository" in stop and "team-project status" in stop, stop
+    assert LEAD_LIST not in stop, stop
 
 
 def test_the_scan_surface_names_each_repository_and_the_fields_to_fill(
