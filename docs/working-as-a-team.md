@@ -154,8 +154,9 @@ know a team project's files, so it cannot check them (see
 the agent prints for you, and it changes the kit in all your projects.
 
 **Install the same plugins as your lead:** the kit's packs the team uses and, if your company has
-one, its base plugin, with the command the lead sent. The join checks your kit's release. It does
-not check for the base plugin.
+one, its base plugin, with the command the lead sent. The join checks your kit's release and prints
+the names of the team's packs. It does not check which packs you installed, and it does not mention
+the base plugin.
 
 Give your agent the sentence the lead sent you, word for word, with your own folder, a new or an empty
 one, in place of `<folder>`: **"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`,
@@ -185,7 +186,7 @@ rest comes from Claude Code's documentation.
 
 - **Pull the team project before you start,** so your map, rules and specs are the team's latest.
 - **After a change to `.ai/team-rules.md`, the lead runs workspace mode again,** then commits and
-  pushes. Only that run copies the rules into the team block, which is what a session in a service
+  pushes. That run copies the rules into the team block, which is what a session in a service
   reads. In the specs layout a pull is not enough: each member's agent also rewrites the team
   folder's `CLAUDE.md`, on their yes, when the check says its team block is not current.
 - **The team block reaches every Claude Code session** started in the team folder or below it,

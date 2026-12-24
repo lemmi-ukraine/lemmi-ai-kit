@@ -49,7 +49,8 @@ blocks.
   one team's shared rules to its team project and a company's to its own plugin, where they said a pack. The README,
   the guide and the FAQ no longer say that your rules win because they come last: Claude Code's documentation does not
   promise it, so a rule of yours names the kit rule it replaces. "Working as a team" also says that a changed team
-  rule reaches sessions only after workspace mode runs again.
+  rule reaches sessions only after workspace mode runs again. The README also says where a skill that one team shares
+  goes, because a skill in the team folder does not load in a service repository below it.
 - **Why:** the parts were described on separate pages, and no page joined them, so a reader did not learn what belongs
   in a plugin for the whole company, what in the team's repository and what in one service. The page's commands were
   run as printed on 2026-12-24 with Claude Code 2.1.357, with a local repository standing in for the git host. A
@@ -58,7 +59,8 @@ blocks.
   name a company's plugin. The pages give the way round it, a line in `.ai/team-rules.md`.
 - **Files:** `README.md`, `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `docs/faq.md`, `CHANGELOG.md`
 - **Affected workflows:** none; no skill, hook or command changed
-- **Adopter action:** none
+- **Adopter action:** if a rule under your `### Project rules` contradicts one of the kit's, add to it which kit rule it
+  replaces
 
 ## 2026-12-23
 

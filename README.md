@@ -171,10 +171,12 @@ skills, the company keeps them in a plugin repository of its own. Its **base plu
 beside this kit's packs; nobody forks the kit. Set it up from the top down:
 
 1. **The company, once:** create the plugin repository, add the base plugin and publish it
-   privately ([the steps](docs/adoption-guide.md#a-plugin-for-the-whole-company)).
+   privately ([the steps](docs/adoption-guide.md#a-plugin-for-the-whole-company)). A private git host
+   was not run here (unverified), and neither was any Codex step.
 2. **Each team's lead:** install the kit's packs and the base plugin, then paste the team prompt
    above in the team folder or the monorepo. Publish and share the team project, and send each
-   member the sentence that joins it, with the base plugin's install command
+   member the sentence that joins it, with the team's kit release, its pack names and the base
+   plugin's install command
    ([all the steps](docs/working-as-a-team.md#set-up-publish-share-and-join)).
 3. **Each member:** install the same plugins, then join the team project with that sentence.
 
@@ -920,7 +922,7 @@ lowest level that covers everybody who needs it:
 | Level | Where it lives | What belongs there | Who changes it | How a change reaches people |
 |---|---|---|---|---|
 | **Company** | a plugin repository of the company's own (a *marketplace*), with a base plugin everybody installs and optional ones | rules and skills every team needs, such as one format for API errors; a skill only some teams need, as an optional plugin | the people who maintain that repository | each person updates the plugin, or has turned auto-update on |
-| **Team** | the [team project](#a-team-with-several-service-repositories): the team folder, a specs repository or the monorepo | the team map, `.ai/team-rules.md`, specs, lessons and the team's kit release | anyone who can push to the team project | the lead runs workspace mode again when the team rules change, and pushes; each member pulls, and in the specs layout their agent also rewrites the team folder's `CLAUDE.md` |
+| **Team** | the [team project](#a-team-with-several-service-repositories): the team folder, a specs repository or the monorepo | the team map, `.ai/team-rules.md`, specs, lessons and the team's kit release; a shared skill only in a monorepo (see below) | anyone who can push to the team project | the lead runs workspace mode again when the team rules change, and pushes; each member pulls, and in the specs layout their agent also rewrites the team folder's `CLAUDE.md` |
 | **Service** | the service's own `AGENTS.md`, under `### Project rules`, with the one-line `CLAUDE.md` that imports it; [skills of its own](docs/adoption-guide.md#8-your-projects-own-skills-on-both-hosts) in the same repository | what is true for one service only | the people who work on that service | with the service's code, on the next pull |
 
 ```mermaid
@@ -938,6 +940,12 @@ flowchart LR
   repository of its own it does not read the team's files by default; that is from its
   documentation, not from a run. The adoption guide has
   [both hosts in detail](docs/adoption-guide.md#which-rule-wins-when-two-levels-disagree).
+- **A skill that one team shares goes in a plugin** that each person installs at the default scope,
+  `user`, such as an [optional plugin](docs/adoption-guide.md#a-plugin-for-the-whole-company) in the
+  company's repository. A skill in the team folder's `.claude/skills` does not load in a service that
+  is a repository of its own: [Claude Code's documentation](https://code.claude.com/docs/en/skills)
+  says it looks in parent folders only up to the repository root. In a monorepo the root's
+  `.claude/skills` serves every folder.
 - **So keep each rule on one level.** When a service needs an exception, say in its
   `### Project rules` which rule it replaces. That section comes last in its own `AGENTS.md`, which
   does not rank it above another level's files.

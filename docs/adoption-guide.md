@@ -130,6 +130,10 @@ The test for when you need more:
 > [plugin for the whole company](#a-plugin-for-the-whole-company).**
 > **A language's conventions, for any project in that language → then think about a pack.**
 
+Keep a team's rules short: the team block that carries them holds at most 40 lines and 4,000 bytes,
+the kit's own lines included, and it is written for Claude Code (for Codex, see
+[Working as a team](working-as-a-team.md#codex)).
+
 That is the whole decision. A pack is a part of this kit, so authoring one earns its
 cost only for conventions that are not your team's or your company's own.
 
@@ -952,8 +956,9 @@ way: [section 2](#2-you-probably-do-not-need-to-author-a-pack) names the place f
 
 The kit has two kinds of optional families: shared workflow packs (Research,
 Orchestration, Skill Authoring and Prior Art) and language conventions packs
-(currently Python). A `-go` pack would carry reusable Go conventions, while framework or
-team rules normally stay in each project's `### Project rules` section.
+(currently Python). A `-go` pack would carry reusable Go conventions, while framework rules
+normally stay in each project's `### Project rules` section, and a team's or a company's own
+rules go where section 2 says.
 
 **Authoring is documented, and it assumes you have cloned this repository.** There is a
 pack template (`plugins/_template/`), a scaffolding command (`new-pack`), and
@@ -1031,7 +1036,9 @@ What each host loads in a folder:
 #### Rules both teams share
 
 Some rules hold for both teams because they belong to one company: a format for API errors, or a
-skill that both use. Keep them in one place, a
+skill that both use. If both teams work in one monorepo and nobody else needs them, the rule goes in
+the root's `.ai/team-rules.md` and the skill in the root's `.claude/skills`. Otherwise keep them in
+one place, a
 [plugin for the whole company](#a-plugin-for-the-whole-company), which everybody installs beside
 the kit's packs. A rule that only one team needs stays with that team, and a rule for one app stays
 in that app's `### Project rules`. The README's
@@ -1293,10 +1300,13 @@ opens with its `name` and `description` between two `---` lines, and the rule fo
 description tells the agent when to load it. The Skill Authoring pack's
 `/lemmi-ai-kit-skill-authoring:skill-creator` helps you write one.
 
-**Write a company rule as a skill, not in a `CLAUDE.md`.** Claude Code does not load a `CLAUDE.md`
-that a plugin holds, and
-[its documentation](https://code.claude.com/docs/en/plugins/components#skills) says to use a hook
-for a rule that must hold every time.
+**In the plugin, write a company rule as a skill, not as a `CLAUDE.md`.** Claude Code does not load a
+`CLAUDE.md` that a plugin holds. A rule that every session must read can go in your organisation's
+managed `CLAUDE.md` instead
+([Claude Code's documentation](https://code.claude.com/docs/en/memory); not run here). For a
+rule that must hold every time,
+[the plugin documentation](https://code.claude.com/docs/en/plugins/components#skills) says to use a
+hook.
 
 Check the files and push them, with your repository's address in place of the example one:
 
@@ -1309,8 +1319,9 @@ git remote add origin https://git.example.com/your-company/company-plugins.git
 git push -u origin main
 ```
 
-The check passes with warnings. One asks for a `version`: leave it out. For Codex, add the two files
-that [A plugin of your own](#a-plugin-of-your-own) describes (unverified).
+The check passes with warnings. One asks for a `version`: leave it out. For Codex, also add
+`.agents/plugins/marketplace.json` and `plugins/company-base/.codex-plugin/plugin.json`, as
+[A plugin of your own](#a-plugin-of-your-own) describes them, and commit and push both (unverified).
 
 #### Each lead and each member
 
@@ -1334,8 +1345,8 @@ it needs version 2.1.292 or later.
   it runs git with prompts turned off and uses the sign-in your machine already holds. On GitHub the
   short form `<owner>/<repository>` works in place of the address. Neither was run here with a
   private repository (unverified).
-- **On Codex,** add the marketplace by its address, then the plugin, with the two commands that
-  [section 3](#codex) uses for the kit (unverified).
+- **On Codex,** run `codex plugin marketplace add <the repository's address>`, then
+  `codex plugin add company-base@your-company` (unverified).
 
 The lead then runs `/lemmi-ai-kit-core:kit-setup workspace` in the team folder or the monorepo, and
 each member joins the team project: [Working as a team](working-as-a-team.md) has both.
