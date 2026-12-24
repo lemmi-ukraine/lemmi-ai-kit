@@ -91,7 +91,8 @@ Worth knowing, none of it a vulnerability report:
    entry, so a `uv` that the analysed repository holds is not found through
    either. The skill scripts, the hooks and the support CLI start `git` the same
    way, by the path found in those folders and never by a bare name, so a `git`
-   that the analysed repository holds is not started. The Bruno steps of
+   that the analysed repository holds is not started, unless a folder of that
+   repository is itself on your PATH, as with its activated environment. The Bruno steps of
    `spec-driven-dev` download as well: each runs `npx --yes @usebruno/cli@4.4.0`,
    which fetches that CLI from npm on its first run. The pin covers the CLI only,
    not the packages npm resolves for it.
@@ -135,8 +136,9 @@ Worth knowing, none of it a vulnerability report:
      then start instead of yours, and when uv has installed no Python of its
      own, so can a `python`, `python3` or `python3.N` in the project.
    - **The project's virtual environment, activated** before you start your
-     agent. The support CLI's commands then run its Python; everything else
-     does too when uv has installed no Python of its own. An activated conda
+     agent. Its folder of programs is then on your PATH, so a `git` or a `uv`
+     in it is started too. The support CLI's commands then run its Python;
+     everything else does too when uv has installed no Python of its own. An activated conda
      environment runs everything else even then. The Prior Art pack's script
      lines pass uv only `PATH` and `HOME`, so for them the Pythons uv keeps in
      a folder that `UV_PYTHON_INSTALL_DIR` or `XDG_DATA_HOME` names count as
