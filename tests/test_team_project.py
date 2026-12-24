@@ -622,10 +622,8 @@ def test_preflight_refuses_a_hand_off_forced_into_the_commit(
     git(project, "add", "-f", f"{folder}/note.md")
     assert git(project, "ls-files").split() == [f"{folder}/note.md"]  # precondition
     run = cli(capsys, "preflight", project)
-    # `.ai` is never printed in another case than the path's own folder below it.
-    local = f".ai/{folder.partition('/')[2]}"
     assert refused(run) == [
-        f"refused: {folder}/note.md: a file under the local-only folder {local}"
+        f"refused: {folder}/note.md: a file under the local-only folder {folder}"
     ], run.out
     assert run.code == 1, run.out
 
@@ -1728,6 +1726,91 @@ def test_preflight_refuses_a_file_under_a_mapped_folder_that_is_no_repository(
         "refused: orders/main.py: a file under the service folder orders"
     ], run.out
     assert run.code == 1, run.out
+
+
+def test_preflight_judges_a_monorepos_service_folder_below_the_top_as_one_at_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-96, team-project-collaboration#TC-179, in a monorepo whose
+    service is `apps/web`: a hand-off in that folder is refused, untracked and staged, and the
+    `.gitignore` of a local-only folder there is not. Once its row has a clone URL, each file under
+    the folder is refused with the way out, and a file beside it is not."""
+    shop = written_shop(tmp_path, capsys)
+    write(shop / "apps" / "web" / ".ai" / "usage" / ".gitignore", "*\n!.gitignore\n")
+    write(shop / "apps" / "readme.md", "the applications\n")
+    clean = cli(capsys, "preflight", shop)
+    assert (clean.code, refused(clean)) == (0, []), clean.out
+    note = "apps/web/.ai/handoffs/note.md"
+    write(shop / note, "a note that stays here\n")
+    said = [
+        f"refused: {note}: a file under the local-only folder apps/web/.ai/handoffs"
+    ]
+    assert refused(cli(capsys, "preflight", shop)) == said
+    git(shop, "add", note)
+    assert refused(cli(capsys, "preflight", shop)) == said
+    git(shop, "rm", "-q", "-f", note)
+    team_map = shop / ".ai" / "team-map.md"
+    written = team_map.read_text(encoding="utf-8")
+    (row,) = [x for x in written.splitlines() if x.startswith("| apps/web | ")]
+    assert row.endswith("| - |"), row  # positive precondition
+    write(team_map, written.replace(row, f"{row.removesuffix('- |')}{url('web')} |"))
+    lines = refused(cli(capsys, "preflight", shop))
+    assert lines and all(
+        ": a file under the service folder apps/web; the team map gives" in line
+        for line in lines
+    ), lines
+    assert any(x.startswith("refused: apps/web/package.json: ") for x in lines), lines
+
+
+def test_preflight_refuses_a_repository_at_any_depth_unless_it_is_a_submodule(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-95, a repository below the top folder, `group/ledger`, which
+    git stages as a gitlink, an empty folder for every other member: refused untracked, staged and
+    committed. Once the tracked `.gitmodules` names it, it is a submodule and is not refused, at
+    the top folder as below it."""
+    member = pushed_member(tmp_path)
+    for name in ("group/ledger", "proto"):
+        repository(member / name, commit=True)
+    ledger, proto = (
+        f"refused: {name}: a file under the service folder {name.rstrip('/')}"
+        for name in ("group/ledger/", "proto/")
+    )
+    assert refused(cli(capsys, "preflight", member)) == [ledger, proto]
+    git(member, "add", "group/ledger", "proto")
+    assert git(member, "ls-files", "--stage", "group").startswith("160000 ")
+    staged = [line.replace("/: ", ": ") for line in (ledger, proto)]
+    assert refused(cli(capsys, "preflight", member)) == staged
+    git(member, "commit", "-q", "-m", "two repositories")
+    assert refused(cli(capsys, "preflight", member)) == staged
+    names = {"ledger": "group/ledger", "proto": "proto"}
+    modules = "".join(
+        f'[submodule "{name}"]\n\tpath = {path}\n\turl = {url(name)}\n'
+        for name, path in names.items()
+    )
+    write(member / ".gitmodules", modules)
+    assert refused(cli(capsys, "preflight", member)) == staged  # not tracked yet
+    git(member, "add", ".gitmodules")
+    registered = cli(capsys, "preflight", member)
+    assert (registered.code, refused(registered)) == (0, []), registered.out
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="a link needs a right Windows may not grant"
+)
+def test_preflight_takes_a_link_to_the_team_project_itself_for_no_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-95, a link below the top folder that leads to a repository,
+    here the team project itself: git commits the link, not the repository, so it is not
+    refused."""
+    member = pushed_member(tmp_path)
+    (member / "tools").mkdir()
+    (member / "tools" / "root").symlink_to("..", target_is_directory=True)
+    assert (member / "tools" / "root" / ".git").exists()  # positive precondition
+    run = cli(capsys, "preflight", member)
+    assert "tools/root" in listed(run), run.out
+    assert (run.code, refused(run)) == (0, []), run.out
 
 
 def test_preflight_refuses_user_information_without_a_password(

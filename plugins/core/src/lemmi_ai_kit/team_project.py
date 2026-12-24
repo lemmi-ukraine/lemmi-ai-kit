@@ -50,8 +50,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   `lfs.storage` puts elsewhere is not read. Text is read as UTF-8 and, only after a byte order mark, as UTF-16 or UTF-32. Its
   git never fetches: in a partial clone an object that is not local is could not measure. It
   refuses with exit 1, naming each: a file under a service folder (a folder with a `.git`
-  of its own and one the map names, in a monorepo, whose service folders are part of it, only
-  with a clone URL), a file under a local-only folder other than that folder's own
+  of its own, at any depth, unless the `.gitmodules` that git tracks names it, and one the map
+  names, in a monorepo, whose service folders are part of it, only
+  with a clone URL), a file under a local-only folder, at any depth, other than that folder's own
   `.gitignore`, a file or a commit message holding an http
   or https URL with user information or any URL with a password (an ssh user such as `git@` is
   allowed), one holding an absolute home path (`checks.PATH_PATTERNS`; in binary content a
@@ -1562,16 +1563,53 @@ def _mapped_services(project: Path) -> dict[str, str]:
     return dict.fromkeys((row.service.casefold() for row in rows), why)
 
 
+def _submodules(project: Path) -> frozenset[str]:
+    """The paths the `.gitmodules` that git tracks names, read from the index: a file no commit
+    holds makes no submodule for another member."""
+    if not _listed(project, "--", ".gitmodules"):
+        return frozenset()
+    out = _git(project, "config", "--blob", ":.gitmodules", "-z", "--list")
+    paths: set[str] = set()
+    for record in out.split(b"\0"):
+        key, _, value = os.fsdecode(record).partition("\n")
+        if key.startswith("submodule.") and key.endswith(".path"):
+            paths.add(value.strip("/"))
+    return frozenset(paths)
+
+
+def _is_repository(project: Path, folder: str) -> bool:
+    """Whether `folder` holds a `.git` of its own. A link below the top folder is none, whatever
+    it leads to, the team project itself included: git commits its text."""
+    path = project / folder
+    if "/" in folder and workspace.is_link(path):
+        return False
+    return workspace.present(path / ".git")
+
+
+def _embedded(project: Path, paths: Sequence[str]) -> frozenset[str]:
+    """Each of `paths`, and each folder above one, that is a repository of its own and no
+    submodule. git stages such a folder as a gitlink that names no address, so every other member
+    gets an empty folder."""
+    folders: set[str] = set()
+    for relative in paths:
+        parts = PurePosixPath(relative).parts
+        folders |= {"/".join(parts[:depth]) for depth in range(1, len(parts) + 1)}
+    found = frozenset(name for name in folders if _is_repository(project, name))
+    return found - _submodules(project) if found else found
+
+
 def _local_only(parts: Sequence[str]) -> str | None:
-    """The local-only folder a path lies under, or None; that folder's own `.gitignore` is
-    meant to be committed and lies under none."""
-    if len(parts) < 2 or parts[0].casefold() != ".ai":
-        return None
-    if parts[1].casefold() not in LOCAL_ONLY_FOLDERS:
-        return None
-    if len(parts) == 3 and parts[2] == ".gitignore":
-        return None
-    return parts[1]
+    """The local-only folder a path lies under, at any depth, since a service folder of a monorepo
+    has its own `.ai/`; or None. That folder's own `.gitignore` is meant to be committed and lies
+    under none."""
+    for at in range(1, len(parts)):
+        if parts[at - 1].casefold() != ".ai":
+            continue
+        if parts[at].casefold() not in LOCAL_ONLY_FOLDERS:
+            continue
+        if list(parts[at + 1 :]) != [".gitignore"]:
+            return "/".join(parts[: at + 1])
+    return None
 
 
 def _working_reasons(project: Path, relative: str) -> frozenset[str]:
@@ -1607,17 +1645,20 @@ def _working_reasons(project: Path, relative: str) -> frozenset[str]:
 
 
 def _copy_refusals(
-    project: Path, copy: SentCopy, services: Mapping[str, str]
+    copy: SentCopy, services: Mapping[str, str], embedded: Collection[str]
 ) -> list[str]:
+    """Why `copy` must not be sent: `services` is `_mapped_services`' answer, whose names hold a
+    `/` in a monorepo (`apps/web`), and `embedded` is `_embedded`'s."""
     relative = copy.path
     parts = PurePosixPath(relative).parts
-    top = parts[0]
-    why = services.get(top.casefold())
-    if why is not None or workspace.present(project / top / ".git"):
-        return [f"{relative}: a file under the service folder {top}{why or ''}"]
+    for depth in range(1, len(parts) + 1):
+        folder = "/".join(parts[:depth])
+        why = services.get(folder.casefold())
+        if why is not None or folder in embedded:
+            return [f"{relative}: a file under the service folder {folder}{why or ''}"]
     local = None if copy.folder else _local_only(parts)
     if local is not None:
-        return [f"{relative}: a file under the local-only folder .ai/{local}"]
+        return [f"{relative}: a file under the local-only folder {local}"]
     return [
         f"{relative}: {reason}"
         for reason in (_HOLDS_A_URL, _HOLDS_A_PATH)
@@ -1632,11 +1673,12 @@ def preflight(project: Path) -> Outcome:
         push = _next_push(project)
         sent = sent_copies(project, push)
         services = _mapped_services(project)
+        embedded = _embedded(project, [copy.path for copy in sent.copies])
         refusals = list(
             dict.fromkeys(
                 refusal
                 for copy in sent.copies
-                for refusal in _copy_refusals(project, copy, services)
+                for refusal in _copy_refusals(copy, services, embedded)
             )
         )
         refusals += _message_refusals(project, push.commits)
