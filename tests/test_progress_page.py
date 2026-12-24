@@ -831,6 +831,33 @@ def test_the_page_says_the_numbers_and_the_cells_of_the_files(
     assert board(capsys, project, "--ref", "HEAD") == run
 
 
+def test_two_services_whose_names_print_alike_each_keep_their_tasks(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    services = ("api", "api\u200b", "web")
+    run = board(capsys, team(root, many(120, services), services))
+    assert run.code == 0, run.err
+    assert sorted(row.slug for row in open_rows(run.out)) == [
+        f"task-{at:03}" for at in range(120)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("closed", "noted"), [(ago(-1), False), (ago(-2), True), ("2062-12-24", True)]
+)
+def test_a_closing_day_to_come_is_listed_and_noted_after_one_day(
+    root: Path, capsys: pytest.CaptureFixture[str], closed: str, noted: bool
+) -> None:
+    """One day is let pass: it may be tomorrow already where another member lives."""
+    project = team(root, {**GOOD, LIMITS: task("done", closed=closed)})
+    for options in ((), ("--check",)):
+        run = board(capsys, project, *options)
+        notes = [line for line in run.err.splitlines() if line.startswith("note: ")]
+        assert (run.code, counts(run), len(notes)) == (0, (4, 0, 0), noted), run.err
+        assert all(LIMITS in note and closed in note for note in notes), notes
+    assert closed_slugs(board(capsys, project).out) == ["card-limits"]
+
+
 # --- a section per service ------------------------------------------------------------------
 
 

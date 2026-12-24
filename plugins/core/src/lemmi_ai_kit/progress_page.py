@@ -153,17 +153,20 @@ def _by_service(rows: Sequence[_Row], services: Iterable[str]) -> list[str]:
     """The totals of each service that has an open task, each with a link to its section, then the
     sections. A link leads to an anchor of its own: hosts make the link of a heading from its letters
     and digits alone, so `api.v1` and `apiv1` would share one."""
-    groups = {
-        f"Service {code(name)}": (
+    # A list: two names may print alike.
+    groups = [
+        (
+            f"Service {code(name)}",
             code(name),
-            [r for r in rows if name in r.task.services],
+            [row for row in rows if name in row.task.services],
         )
         for name in sorted(services)
-    }
-    groups["Team project"] = ("Team project", [r for r in rows if not r.task.services])
+    ]
+    no_service = [row for row in rows if not row.task.services]
+    groups.append(("Team project", "Team project", no_service))
     totals: list[list[str]] = []
     sections: list[str] = []
-    for number, (heading, (name, own)) in enumerate(groups.items(), start=1):
+    for number, (heading, name, own) in enumerate(groups, start=1):
         if own:
             count = Counter(row.task.status for row in own)
             each = (str(count[status]) for status in task_header.OPEN_STATUSES)
@@ -172,7 +175,7 @@ def _by_service(rows: Sequence[_Row], services: Iterable[str]) -> list[str]:
             sections += _by_status(own, "###")
     labels = (_LABELS[status] for status in task_header.OPEN_STATUSES)
     lines = _table(("Service", "Open", *labels), totals)
-    if none := [name for name, own in groups.values() if not own]:
+    if none := [name for _, name, own in groups if not own]:
         lines += [f"No open task: {', '.join(none)}.", ""]
     several = "A task of several services is in the line and the section of each."
     return [*lines, f"{several} The total counts it once.", "", *sections]
@@ -186,11 +189,11 @@ def _rows(files: Files, day: date) -> list[_Row]:
         if _is_listed(task, day)
     )
 
-    def order(row: _Row) -> tuple[int, bool, tuple[str, ...], str, str]:
+    def order(row: _Row) -> tuple[int, bool, tuple[str, ...], str]:
         task = row.task
         first = task.services[:1]
         status = task_header.STATUSES.index(task.status)
-        return status, not first, first, task.slug, row.file
+        return status, not first, first, task.slug
 
     return sorted(listed, key=order)
 
@@ -244,12 +247,23 @@ def _render(files: Files, commit: str, day: date, uncommitted: bool) -> str:
 # --- the command ----------------------------------------------------------------------------
 
 
-def _said(files: Files) -> list[str]:
-    """The problems, the notes and the counts of a run."""
+def _said(files: Files, day: date) -> list[str]:
+    """The problems, the notes and the counts of a run. A closing day to come is a slip, but not when
+    it is the next day: it may be that day already where another member lives."""
     in_specs = [line for spec in files.specs.values() for line in spec.problems]
+    to_come = [
+        placed(
+            f"{TASKS}/{name}",
+            None,
+            f"`closed` is {task.closed}, and this page is built for {day}: no task is closed on a day "
+            "to come; to fix, write the day it was closed",
+        )
+        for name, task in files.tasks.items()
+        if task.closed is not None and (task.closed - day).days > 1
+    ]
     return [
         *(f"problem: {line}" for line in [*_lines(_problems(files)), *in_specs]),
-        *(f"note: {line}" for line in _lines(files.notes)),
+        *(f"note: {line}" for line in [*_lines(files.notes), *to_come]),
         f"tasks read: {len(files.tasks)}, without a header: {files.without_header}, "
         f"not readable: {len(files.unreadable)}",
     ]
@@ -332,7 +346,7 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
         else:
             files = task_files.read_commit(folder, commit, listed)
             uncommitted = False
-        said += _said(files)
+        said += _said(files, day)
         page = _render(files, commit, day, uncommitted)
         if write:
             said.append(_write(folder, page))
