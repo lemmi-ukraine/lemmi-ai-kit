@@ -84,6 +84,13 @@ script through `uv`, which must be available to the agent client, as for the res
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 
+**Where a hook reads its `.ai/` files.** In the kit project of the folder the session started in
+(`CLAUDE_PROJECT_DIR`): the nearest folder from there up to the top of its git repository that holds
+`.ai/`; else, for a service a team map lists, its team project; else the nearest folder above that holds
+`.ai/`. So a switch file in a parent folder also governs a repository below it that holds no `.ai/`. To
+keep a hook off there, give that repository its own switch file with `"enabled": false`; its lessons
+then stay in it too.
+
 ### Hooks per host
 
 What each hook is known to do on each host, one row per script. A host cell holds
