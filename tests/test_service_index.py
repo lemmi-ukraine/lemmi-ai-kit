@@ -13596,6 +13596,30 @@ def test_a_name_gets_an_import_exactly_when_claude_code_was_seen_to_load_one() -
     assert refused == set(NOT_LOADED_NAMES)
 
 
+def test_parent_claude_adds_the_import_when_its_own_write_drops_the_only_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The only import of the specs repository's rules stands in the team block, through a line of
+    `.ai/team-rules.md`, and the lead takes that line out. One `parent-claude --write` leaves a
+    `CLAUDE.md` that imports the rules, and the `status` after it says so."""
+    ws = team_folder(tmp_path)
+    specs = specs_layout(ws)
+    rules, claude = specs / ".ai" / "team-rules.md", ws / "CLAUDE.md"
+    write(rules, "Ask the lead first.\n\n@specs/AGENTS.md\n")
+    write(claude, "# Our folder\n")
+    assert si(capsys, ws, "--tracked-location", str(specs), "--write").code == 0
+    imported = f"rules import: present in {claude}"
+    before = team_project_run(capsys, "status", specs)
+    assert imported in before.lines, before.out  # positive precondition
+    assert written(claude).count("@specs/AGENTS.md") == 1
+    write(rules, "Ask the lead first.\n")
+    parent = team_project_run(capsys, "parent-claude", specs, "--write")
+    assert parent.code == 0, parent.out
+    after = team_project_run(capsys, "status", specs)
+    assert imported in after.lines, after.out
+    assert written(claude).count("@specs/AGENTS.md") == 1
+
+
 def test_a_write_adds_no_import_to_a_claude_md_that_is_there(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

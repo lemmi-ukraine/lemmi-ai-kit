@@ -4468,9 +4468,9 @@ def placed_team_block(
     `block` in place: a block it holds is replaced where it stands, else the block goes right
     after its workspace-import block, else under its title, beside the import a seeded file
     holds on its next line; every other byte is kept. A new file is `CLAUDE_HEADER` and the
-    block. With `add_import`, in the specs layout, a file with no import of the rules of the team
-    project `tracked` gets it, in the workspace-import block above the team block
-    (`_with_import`). Could not measure as
+    block. With `add_import` it gets the import of the rules of the team project `tracked`, in
+    the workspace-import block above the team block (`_with_import`); whether it needs one is
+    the caller's to say. Could not measure as
     `workspace.placed_blocks` is, so for a broken or a second workspace-import block too when
     the import has to go in."""
     path = folder / CLAUDE_FILE
@@ -4478,7 +4478,7 @@ def placed_team_block(
     blocks: list[tuple[str, Sequence[str]]] = [(scaffold.TEAM_BLOCK, block)]
     document = None if before is None else _claude_document(path, before)
     beside = None if document is None else _import_block(document)
-    if add_import and (before is None or not _imports_rules(path, before, tracked)):
+    if add_import:
         beside = _with_import(folder, tracked, beside)
     if beside is not None:
         blocks.insert(0, (WORKSPACE_IMPORT, beside))
@@ -4634,13 +4634,15 @@ def parent_claude(
         present = False
         if not refusal:
             present = before is not None and _imports_rules(path, before, tracked)
+        # Judged with the new block in place too: the one it replaces may hold the only import.
+        if not refusal and not (present and _imports_rules(path, alone, tracked)):
             _, after = placed_team_block(
                 workspace_folder, block.lines, tracked, add_import=True
             )
             if not _imports_rules(path, after, tracked):
                 linked = _may_be_a_link(after, tracked)
                 refusal = NAME_MAY_BE_A_LINK if linked else NO_READABLE_PLACE
-                after = alone
+                present, after = False, alone
         rules = team_project.RulesImport(line, present, refusal)
     diff = _file_diff(shown(path, workspace_folder), before, after)
     return team_project.ParentClaude(
