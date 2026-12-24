@@ -252,7 +252,9 @@ each folder it:
    `command`, never which program: a command's words are whatever its author wrote. A Codex
    command rule's words are printed (each a plain word, else `-`): they name the command the rule
    governs, as a matcher names a tool, where a hook's command is the program it runs. A word holds
-   no path or URL, but a host name or a short password still passes. The person's own rules (the
+   no path or URL, but a host name still passes, and so can a password that is short, lacks letters
+   or digits, or is broken up by marks such as dots or dashes (the exact rule is at the end of this
+   item). The person's own rules (the
    user scope's, and in any scope a file that is the same file as one below `~/.codex/rules`, links
    followed) are only counted; a dotfiles repository the home folder does not link to, one it
    holds copies of among them, prints the words of the rules it keeps, because the engineer named

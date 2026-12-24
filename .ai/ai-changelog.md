@@ -17,8 +17,9 @@
   keeps the row and the reading it had. The names-only reader prints one `command rule` row per `prefix_rule()` call of
   a project or a harness: its command words, each a plain word or `-`, and its decision, never its justification or its
   examples. A word that looks like a key, or holds a credential word with a value (`deploy-token-a1b2c3`), prints `-`,
-  behind a flag's dashes or after a dot too, and none holds a path or
-  a URL, but a host name or a short password still passes. Of the person's own rules (the user scope's, and in any scope
+  behind a flag's dashes or after a dot too, and none holds a path or a URL, but a host name still passes, and so can a
+  password that is short, lacks letters or digits, or is broken up by marks such as dots or dashes.
+  Of the person's own rules (the user scope's, and in any scope
   a file that is the same file as one below `~/.codex/rules`, links followed) it prints one row per file that counts
   them and their decisions, never a word. A file it cannot read (over 32 KiB, not UTF-8, not parseable) gets an unread row, and so do
   a statement that is no such call and a call with an argument the rules page does not name; a backup or example copy

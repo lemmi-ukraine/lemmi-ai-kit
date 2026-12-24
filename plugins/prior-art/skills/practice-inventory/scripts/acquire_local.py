@@ -254,8 +254,9 @@ RULES_CAP = 32 * 1024
 RULE_KEYS = frozenset({"pattern", "decision", "justification", "match", "not_match"})
 # The decisions Codex documents; any other string is whatever the file's author wrote.
 DECISIONS = frozenset({"allow", "prompt", "forbidden"})
-# A command rule's word: a plain program, subcommand or flag name, so no path or URL; a host name
-# or a short password still passes.
+# A command rule's word: a plain program, subcommand or flag name, so no path or URL. A host name
+# still passes, and so can a password that is short, lacks letters or digits, or is broken up by
+# marks such as dots or dashes (`plain_word`).
 WORD = re.compile(r"-{0,2}[A-Za-z0-9][A-Za-z0-9._+-]{0,39}")
 # Never copied, whatever row the path is on: credential, token, history and cache files.
 NEVER_COPY = (
