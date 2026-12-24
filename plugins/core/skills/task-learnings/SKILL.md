@@ -72,7 +72,8 @@ otherwise it runs items 1 to 8 and appends no counts.
 
 **The measurement** (items 1 to 5 always at a hand-off and at the close; items 6 to 8 unless the gate holds):
 
-1. **Resolve THIS session's id** — take it from the name of this session's transcript file
+1. **Resolve THIS session's id** — on Claude Code print `CLAUDE_CODE_SESSION_ID`; where it is
+   empty, take the id from the name of this session's transcript file
    (`<SESSION-ID>.jsonl`) in the project's folder under `~/.claude/projects/`, from a task-output
    path, or from a workflow journal's `sessionId`, and confirm it by the first user message the
    extractor prints. **Never take it from the scratchpad path:** in one harness the folder that
@@ -140,7 +141,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    the replaced digest carries no marker. The danger is specific — step 6's rule 3 requires every
    count you write to be locatable in the digest, so a session re-reading it to confirm a figure
    can read **another session's numbers and attribute them to itself**. The session id is already
-   mandatory above (the name of this session's transcript file), so scoping costs nothing.
+   mandatory above (item 1), so scoping costs nothing.
    A task digest goes there too: the folder is the running session's, never one per task.
 
    Also **never `.ai/tmp/retro/`**, which a running retrospective owns.
