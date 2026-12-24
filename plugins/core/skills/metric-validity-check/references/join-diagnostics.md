@@ -1,9 +1,10 @@
 # Join diagnostics — proving the labelled set is not a biased sample
 
-Loaded on demand from `metric-validity-check` Phase B. Read this when there is no foreign key
-between the outcome label and the artifact, or when the match rate is below ~90%. (That 90% and the
-~50% floor near the end are **chosen, not derived** — no source sets them. Treat them as prompts to
-think, not thresholds to pass.)
+Loaded on demand from `metric-validity-check` Phases B and C. Read this when there is no foreign key
+between the outcome label and the artifact, when the match rate is below ~90%, or before you test a
+model judge's score ("Measurement traps from past runs" below). (That 90% and the ~50% floor near
+the end are **chosen, not derived** — no source sets them. Treat them as prompts to think, not
+thresholds to pass.)
 
 ## Why this is not paperwork
 
@@ -187,7 +188,7 @@ counting a session once when either is present, or subtract the overlap and repo
 figure. The same holds for any per-entity presence count: files touched, users affected, runs
 that hit a signal.
 
-## Four measurement traps from past runs
+## Measurement traps from past runs
 
 - **A before-run already at its ceiling can only show no harm.** When a change must show an
   improvement, pre-register at least one question the old version cannot answer beside the planted
@@ -201,4 +202,28 @@ that hit a signal.
   inputs with a control run against the old code.
 - **A measurement carries to a moved base only when its instruments and inputs are byte-equal
   there:** diff the trees and compare the digest of every instrument and input the run read; any
-  difference re-runs it.
+  difference re-runs it. **When the instrument itself changes**, run the old and the new one on one
+  corpus and write both numbers, and what changed, in one bridge entry in the series' own record
+  before the series goes on: numbers from two instruments with no bridge between them are not one
+  series.
+- **A detector of several patterns reports each pattern's count in the target group and in the
+  control group (the inputs known not to carry what it detects), each as `k of n`, not only the
+  total.** A total that separates the groups can carry a pattern that fires at the same rate in
+  both: that pattern is noise, and only its own counts show it. With no control group, say so: a
+  pattern cannot then be told from noise.
+- **Find a model judge's quotes again before you test its score.** When the metric is built from a
+  judge's findings, search the source for every quote each finding cites, verbatim once whitespace
+  and line breaks are folded, and drop a finding when any quote it cites is not there or when it
+  cites none. Read each quote that was not found once: one that says the same and differs only in
+  quote marks, letter case, an ellipsis or its language keeps its finding and is counted apart.
+  Recompute a score that is counted from the findings; one the judge gave as a whole stands.
+  Report each judge's share dropped, overall and per arm, beside every number from it (`7 of 40
+  dropped, 3 of them citing no quote; 6 of 20 in the worst arm, 1 of 20 in the best`): a large
+  share, or one that differs by arm, is a finding about the judge, stated before any verdict on
+  its score. A judge whose findings never cite a quote, or that gives only a score or a label,
+  cannot be checked this way: drop and recompute nothing, say so beside its verdict, and test its
+  score as given.
+- **A verdict is withdrawn or replaced by a mark, never by deletion.** Mark one withdrawn
+  `RETRACTED` and one a later run replaced `SUPERSEDED`, each with its date and reason, and a
+  replaced one with where its successor is: a deleted verdict leaves every document built on it
+  citing nothing.

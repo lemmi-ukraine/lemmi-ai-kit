@@ -74,6 +74,7 @@ invisible to anyone working from it.
 - [ ] Missing information added
 - [ ] Broken references fixed
 - [ ] New feature has README.md if applicable
+- [ ] The task changed a service that a team map lists (a `## Team map` heading is among the loaded instructions): its row compared with the change, and each value that differs shown with the offer to update it, or named in the report as left until the merge ("When a service changes" in `references/workspace-mode.md` of the kit-setup skill). No write of the map runs by itself
 - [ ] When the work closes a spec that has an overview: the overview's Changes after approval is complete, so every CH row has its Kind, its Agreed cell (`none needed` for a `detail`) and what was Updated, and the closing report lists the CH rows; a spec that was already under way has no overview and keeps its Deviations Log in `tasks.md` (`references/overview-and-changes.md` in the spec-driven-dev skill, "The close")
 - [ ] Results reported (updated / no change needed)
 
@@ -105,6 +106,7 @@ were modified). Checks 1 to 3 are in SKILL.md and cover a feature removed or add
 - [ ] Stated what the challenge CHANGED, including "nothing" — silence is not a result
 - [ ] Ran BEFORE the handoff is written, never after
 - [ ] The `close_state.py` line printed beside the Step Inventory, or one sentence naming which mandated steps ran and which did not: in 24 sessions of one retrospective the line alone was read as "the review ran"
+- [ ] A task that changed several repositories (a team project and its services) printed one line over all of them, each repository its own group: `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --repo <absolute team project folder> --paths <its task paths> --repo <absolute service folder> --paths <its task paths> [--running "<what still runs>"]`. Each `--paths` is relative to the `--repo` before it, and none stands before the first `--repo` (exit 2). The line names each repository by its folder name, or by its path from the working folder where two share a name; no fetch runs, so each push note reads `(cached, not fetched)`; a repository git cannot read is `state unknown` and makes the line `no`; the lesson count is the store of the working folder's kit project
 - [ ] Before a spec-driven task is called closed, a blind reader ticked the tasks' acceptance lines, file lists and the test-case table by name against the tip, and the spec's statuses were updated from it
 - [ ] A coordinator ran this review as the last step of its per-task loop, after the commit; a review deferred to a phase's end is named in the progress note with the events it covers
 - [ ] Finished artifact read end to end: the document, plan or report as it now stands, after the last edit (not its diff, not a checker's verdict); yes or no, with what was read

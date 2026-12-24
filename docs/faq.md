@@ -351,13 +351,16 @@ skill index replaces, with any skills you added carried over.
 
 For a refresh, the blocks that belong to workspace mode (below) are the exception: the team map, the
 workspace overview and the provenance block in `.ai/team-map.md`, the pointer to that file in
-the parent's `AGENTS.md`, and the import block that workspace mode adds to a `CLAUDE.md` you
-wrote. Refresh leaves them unchanged and prints the command that regenerates the team map, the
-overview and the provenance block from what your services declare now. In `.ai/team-map.md` that
-command keeps each value your team put in a cell, though one that equals what its source declares
+the parent's `AGENTS.md`, the import block that workspace mode adds to a `CLAUDE.md` you
+wrote, and the team block in that `CLAUDE.md`. Refresh leaves them unchanged and prints the
+command that regenerates the team map, the overview and the provenance block from what your
+services declare now. In `.ai/team-map.md` that command keeps each value your team put in a
+cell, though one that equals what its source declares
 becomes the kit's, and a value of the kit's follows its source; with the table still in
 `AGENTS.md`, the older layout, on the run that moves it, or for a service with a source it could
-not read, it keeps every value and only fills empty cells.
+not read, it keeps every value and only fills empty cells. A service whose source files read
+differently from what the map last recorded keeps its row as it is until you run
+the command with `--write --accept "<service>"`.
 
 Run it after you change package manager, add CI, or rename your test command.
 
@@ -433,12 +436,18 @@ rather than replace your process.
 
 ## Can I use it in a monorepo?
 
-Partly, and the untested part is worth knowing. Scaffolding per package works — run
-the helper once per package directory and each gets its own `AGENTS.md`. Whether
-your agent host actually *reads* a nested `AGENTS.md` when working inside that
-package is **untested here**;
-[situation D](adoption-guide.md#d-two-frameworks-over-one-core) in the adoption guide
-shows how to check it against your own host in about two minutes.
+Yes. Run `/lemmi-ai-kit-core:kit-setup workspace` at the repository's root. Each service
+folder becomes a row of the team map, named by its path, such as `apps/web`. The kit reads
+the folders from your repository's own workspace declarations (`package.json` `workspaces`,
+`pnpm-workspace.yaml`, `lerna.json`, uv, Cargo or `go.work`), or from a list you write,
+`.ai/service-folders.txt`. Each folder can then get its own `AGENTS.md` and `CLAUDE.md`,
+on your yes, while the repository keeps one learnings store at its root.
+
+Nested rules load on Claude Code, measured: a session started in a folder loads that
+folder's rules at launch, and a session started at the root loads them once it reads a file
+there. So a session at the root reads a file in a service folder before it creates one
+there. [Situation D](adoption-guide.md#one-monorepo--supported) in the adoption guide has
+the detail, and what Codex loads (from its documentation, unverified).
 
 ## My services live in several repositories. Can the kit set them up together?
 
@@ -446,18 +455,53 @@ Yes, if your team keeps them under one parent folder. Run
 `/lemmi-ai-kit-core:kit-setup workspace` in that folder. It reads what each service
 repository declares and proposes one team map, a row per service, and a short workspace
 overview. They go into one file, `.ai/team-map.md`, in the parent folder itself, made a git
-repository that ignores the service folders, or in a specs repository you name inside it. The
-`AGENTS.md` beside that file, which the parent folder's `CLAUDE.md` imports, gets a short
-pointer to it, so only the pointer loads in every session and a session reads the table when
-it needs it. A value it cannot find stays empty and is listed for your team to fill, never
-guessed.
+repository that ignores the service folders, or in a specs repository you name inside it.
+That repository is the *team project*. The `AGENTS.md` beside the map file gets a short
+pointer to it, so a session reads the table when it needs it. The parent folder's `CLAUDE.md`
+imports that `AGENTS.md`, and also holds a *team block*: the pointer, the team's kit release
+and the rules you write in `.ai/team-rules.md`, written inline. A session started inside a
+service loads the parent `CLAUDE.md` but, unless you allow it, not what that file imports, so
+the team block is what reaches it. A value the kit cannot find stays empty and is listed for your team to fill,
+never guessed. The map's Clone URL column records where each service is cloned from.
 
 It asks before it writes and shows you every command a team-map row would carry. A service
 repository is written only if you approve setting that service up. For every other one it
 prints the one-line `CLAUDE.md` that keeps its own `AGENTS.md` loading under the parent's
 `CLAUDE.md`, for you to add. The
 [adoption guide](adoption-guide.md#several-service-repositories-workspace-mode) walks
-through the steps.
+through the steps. A lesson written in a service that has no `.ai/` of its own lands in the
+team project, where the whole team sees it.
+
+## How does the rest of my team get the team project?
+
+The lead publishes it, shares it, and each member joins, all through their agent.
+[Working as a team](working-as-a-team.md) has the steps. In short:
+
+- **Publish.** The agent checks what the first commit would hold, creates a private remote
+  repository, reads its visibility back, and pushes one branch.
+- **Share.** The agent gives the members you name write access to the team project. It
+  grants no access to the service repositories: it lists the ones each member needs, for
+  their owners to grant.
+- **Join.** A member asks their agent to use lemmi-ai-kit's kit-setup to join the team project
+  at its address. The agent clones it, then the kit's `team-project status` command checks the
+  member's kit release against the team's, lists each service as present or missing, and prints a
+  `git clone -- <url> <folder>` line for each missing one. On the member's yes, the agent
+  clones those.
+
+Each of these steps runs only after a yes to a table that names the action and its target.
+The kit's own code never pushes, clones or grants anything, and never asks for a token:
+sign-in goes through your git host's own tool. The `git` and kit commands were run with a
+local repository standing in for the git host. On GitHub, creating a private repository for an
+organisation, reading it back and pushing to it were run on 2026-12-23. GitHub's `gh` commands
+for sharing, and the web steps for GitHub, GitLab, Azure DevOps and Bitbucket, were not run on
+those hosts and are marked unverified.
+
+## Do hand-offs reach the team?
+
+No. Hand-offs stay local by design. `.ai/handoffs/` carries a self-ignoring `.gitignore`,
+and the kit's check before the first push refuses a file under it, as it refuses one under
+`.ai/tmp/`, `.ai/retrospectives/` or `.ai/usage/`. Lessons, specs and the team map are what
+the team shares through the team project.
 
 ## Is this free? What is the license?
 

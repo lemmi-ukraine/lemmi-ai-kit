@@ -5,10 +5,15 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 `kit-setup` skill shells out to (and a dev tool for this repo):
 
 - `scaffold` — place the project-owned files (AGENTS.md, CLAUDE.md, .ai/) into a
-  project, with the CLAUDE.md skill index rendered from the shipped catalog.
+  project, with the CLAUDE.md skill index rendered from the shipped catalog; with
+  `--team-pack`, a team setup's, the team kit file `.ai/team-kit.toml` too; with
+  `--no-ai-folder`, a monorepo's service folder, AGENTS.md and CLAUDE.md alone. A target that is
+  a `.ai` folder or lies inside one, in any letter case, is refused with exit 2 in every mode.
 - `list` — print the skill catalog (name, profile, invocation, summary).
 - `lint` — validate the project's `.ai/` pipeline data files; its `learnings` target reads
-  the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`.
+  the learnings store, the legacy buffer `.ai/learnings.md` and the files of `.ai/learnings/`,
+  of the kit project as `learnings-file` resolves it (a `kit project:` note on stderr when that
+  is not `--project`; exit 2 when the kit project cannot be resolved).
   Its `instructions` target measures the instruction file Codex loads at the project root (its
   `AGENTS.override.md`, else `AGENTS.md`) against the byte budget, `project_doc_max_bytes` from
   `.codex/config.toml` or 32,768, and reports the bytes of the global one in `$CODEX_HOME` or
@@ -36,8 +41,13 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
   `<slug>--9.md`. Its only write is the one file it prints, created empty and exclusively when
-  it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent. Exit 0 printed,
-  1 the part files 2 to 9 all taken, 2 a usage error or a folder it cannot read or create.
+  it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent. The store is the
+  kit project's (`workspace.kit_project`), for a service the team map lists its team project's;
+  when that is not `--project`, the path is printed absolute, with a `kit project:` note on
+  stderr. Exit 0 printed, 1 the part files 2 to 9 all taken, 2 a usage error, a folder it cannot
+  read or create, a kit project that cannot be resolved (a team project beside the
+  service that cannot be read, two team maps that list it) or whose path stdout cannot
+  print.
 - `audit-skills` — audit a project's `.claude/skills/` (in a checkout of this kit,
   its bundled skills when that folder is absent) against the mechanical subset of
   the skill-review checklist; under `--fail-on`, a finding at the threshold exits 1,
@@ -58,14 +68,31 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `service-index` — propose a workspace's team map and overview from what each service
   repository declares, and the provenance block that records the kit's values and the source
   files each service was read from (a dry run prints the would-be block, a write prints no
-  digest); with `--write`, put the three blocks into the tracked location's `.ai/team-map.md`
-  and a pointer to it into its AGENTS.md, and write nothing else; with `--in-agents-md`, keep
-  or return to the old layout, the team map and the overview in that AGENTS.md and no block.
-  Exit 0 every declared source read, 2 could not measure or refused. See `service_index.py`.
+  digest); with `--write`, put the three blocks into the tracked location's `.ai/team-map.md`,
+  a pointer to it into its AGENTS.md and the team block into the CLAUDE.md of the folder that
+  holds the services (one it creates beside a specs repository also imports that repository's
+  AGENTS.md), and write nothing else; with `--in-agents-md`, keep or return to the old layout,
+  the team map and the overview in that AGENTS.md, no provenance block and no team block.
+  A service whose clone differs from the last write's is held until `--accept <service>`, and
+  once a team map exists a git folder with no row gets one only with `--add <name>`. In a
+  monorepo its services are the service folders its declarations or `.ai/service-folders.txt`
+  name. Exit 0 every declared source read, 2 could not measure or refused. See
+  `service_index.py`.
 - `team-map` — print a workspace's team map, or one service's row, and the file it was read
   from, found as the multi-service checks find it (`workspace.find_team_map`); then each
-  printed service's freshness, one line per service, and a sentence on what freshness cannot
-  see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
+  printed service's freshness, one line per service, a `not indexed: nested (<path>)` line for
+  each git repository one folder too deep to be a service, and a sentence on what freshness
+  cannot see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
+- `team-project` — a team member's checks of a team project: `status` compares the installed
+  kit's release with the team's, lists each service of the team map with its state and prints
+  `git clone -- <url> <folder>` for each missing one whose values pass the checks, and in the
+  specs layout says whether the workspace folder's CLAUDE.md holds the current team block and
+  imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
+  hold and refuses what must not be pushed;
+  `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
+  team block and that import in the specs layout. Read-only but for that write: it contacts no
+  remote and runs git only in the team project. Exit 0 ready, 1 something left or refused, 2
+  could not measure. See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -94,6 +121,9 @@ script portably; see `checks.py` for why that made them subcommands instead. Bot
 are read-only and write nothing, so they are safe to run from parallel sessions.
 `learnings-file` is safe there for another reason: a file it prints that is not there yet it
 creates exclusively, so two sessions that run it at once never get the same new file.
+
+Every option that takes one value is refused, exit 2, when it is given twice, before any command
+runs (`_GivenOnce`): argparse alone would keep the last value and drop the first without a word.
 """
 
 from __future__ import annotations
@@ -126,6 +156,7 @@ from lemmi_ai_kit import (
     service_index,
     spec_check,
     spec_tables,
+    team_project,
     usage_check,
     usage_commands,
     usage_report,
@@ -142,11 +173,55 @@ from lemmi_ai_kit.manifest import (
 )
 from lemmi_ai_kit.programs import find_program
 
+# The folder that holds a project's kit files. `scaffold` writes into `<target>/.ai/`, so a target
+# that is a `.ai` folder, or lies inside one, would get a second kit tree inside the first.
+_KIT_FOLDER = ".ai"
+
+# The namespace attribute where `_GivenOnce` keeps, for one parse, the options it has stored.
+_GIVEN = "_options_given"
+
+
+class _GivenOnce(argparse.Action):
+    """argparse's store action, except that an option given a second time is refused, exit 2,
+    before any command runs: argparse alone keeps the last value and drops the first without a
+    word, so `lint --project A --project B` would check B. Whether an option was given is kept
+    for the parse, never read from its value, so an option with a default given once, such as
+    `audit-skills --fail-on` (default `none`), is stored, not refused. A positional is consumed
+    once per parse and is stored as argparse stores it."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if self.option_strings:
+            given = cast("set[str]", vars(namespace).setdefault(_GIVEN, set()))
+            if self.dest in given:
+                raise argparse.ArgumentError(
+                    self, "given twice, but it takes one value: give it once"
+                )
+            given.add(self.dest)
+        setattr(namespace, self.dest, values)
+
+
+class _Parser(argparse.ArgumentParser):
+    """The program's parser. argparse registers its store action on each parser as it builds
+    it, and builds each subcommand's parser from its parent's class; this parser registers
+    `_GivenOnce` in its place, so every option added with no `action=`, under any subcommand,
+    refuses a second use. An option meant to repeat says so with `action="append"`."""
+
+    def register(self, registry_name: str, value: object, object: object) -> None:
+        if registry_name == "action" and value in (None, "store"):
+            object = _GivenOnce
+        super().register(registry_name, value, object)
+
 
 # argparse %-formats every help string when it renders one, and a subparser's own help= renders only
 # in the top-level --help, which no per-command help test reads: write %% for a literal percent.
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
+    parser = _Parser(
         prog="python -m lemmi_ai_kit",
         description=(
             "Support scripts for the lemmi-ai-kit Claude Code / Codex plugin. "
@@ -167,7 +242,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "target",
         nargs="?",
         default=".",
-        help="project root (default: current directory)",
+        help="project root (default: current directory); a .ai folder, or a folder inside one, is refused",
     )
     scaffold_p.add_argument(
         "--force",
@@ -195,6 +270,26 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     scaffold_p.add_argument(
+        "--team-pack",
+        action="append",
+        default=[],
+        choices=PACKS,
+        metavar="PACK",
+        help=(
+            "team setup in workspace mode: also seed .ai/team-kit.toml with the release part "
+            "of the installed kit's version and each pack named (repeatable)"
+        ),
+    )
+    scaffold_p.add_argument(
+        "--no-ai-folder",
+        action="store_true",
+        help=(
+            "place AGENTS.md and CLAUDE.md only, and no .ai/ folder: a monorepo's service "
+            "folder, so the repository's top folder stays the kit project (not with "
+            "--team-pack, whose file is under .ai/)"
+        ),
+    )
+    scaffold_p.add_argument(
         "--print-skills-index",
         action="store_true",
         help=(
@@ -211,7 +306,13 @@ def _build_parser() -> argparse.ArgumentParser:
         help="print the learnings store file a session writes its lessons to",
         description=(
             "Picks the one file under .ai/learnings/ a session writes its lessons to, and "
-            "prints its path from the project root. Run it once, at the first lesson, and "
+            "prints its path from the project root. The store is the kit project's: for a "
+            "service the team map lists and that holds no .ai/ of its own, its team project's. "
+            "When that is not the project root, the path printed is absolute, with a 'kit "
+            "project:' line on stderr first; a kit project that cannot be resolved (a team "
+            "project beside the service that cannot be read, two team maps that list it) or "
+            "whose path stdout cannot print exits 2, writing nothing. Run it once, at the "
+            "first lesson, and "
             "write only to that path. It picks <slug>.md when that file is absent or holds no "
             "change a commit does not hold (an untracked or ignored file holds one, and a file "
             "git cannot answer for is taken as held); otherwise the first free part file "
@@ -257,7 +358,10 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Structural and format lint for the .ai/ data files. Structural checks "
             "(heading order, append damage) always run file-wide; --since gates only "
-            "the per-entry format checks. The 'body' target, never part of 'all', reads "
+            "the per-entry format checks. The 'learnings' target reads the store of the kit "
+            "project, as learnings-file picks it: for a service the team map lists that holds "
+            "no .ai/ of its own, its team project's, named on stderr; every other target "
+            "reads --project. The 'body' target, never part of 'all', reads "
             "a pull request's text before it is posted. The 'blocks' target, never part of "
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'instructions' target, part of 'all', "
@@ -595,12 +699,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "overview, the provenance block that records the kit's values and the source "
             "files each service was read from, the pointer, the kit values it changed, the "
             "fields the team must fill and every source it could not read; with --write it "
-            "writes the three blocks into the tracked location's .ai/team-map.md, and the "
-            "pointer to it into its AGENTS.md, and nothing else, and prints no digest. With "
-            "--in-agents-md it keeps or returns to the old layout: the team map and the "
-            "overview in AGENTS.md, no provenance block, and with --write the map file "
-            "removed. Exit 0 every declared source read, 2 could not measure or refused, a "
-            "provenance block it cannot read included. Every path is absolute."
+            "writes the three blocks into the tracked location's .ai/team-map.md, the pointer "
+            "to it into its AGENTS.md and the team block into the CLAUDE.md of the folder that "
+            "holds the services, never through a link, and nothing else, and prints no digest. "
+            "A CLAUDE.md it creates beside a specs repository also imports that repository's "
+            "AGENTS.md. With --in-agents-md it keeps or returns to the old layout: the team map "
+            "and the overview in AGENTS.md, no provenance block and no team block, and with "
+            "--write the map file removed and an earlier write's team block taken out. Exit 0 "
+            "every declared source read, 2 could not measure or refused, a provenance block it "
+            "cannot read included. Every path is absolute."
         ),
     )
     service_index_p.add_argument(
@@ -622,8 +729,9 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help=(
             "write the team map, the overview and the provenance block into the tracked "
-            "location's .ai/team-map.md, and the pointer into its AGENTS.md; with "
-            "--in-agents-md, the old layout instead"
+            "location's .ai/team-map.md, the pointer into its AGENTS.md and the team block "
+            "into the CLAUDE.md of the folder that holds the services; with --in-agents-md, "
+            "the old layout instead"
         ),
     )
     service_index_p.add_argument(
@@ -633,6 +741,27 @@ def _build_parser() -> argparse.ArgumentParser:
             "keep or return to the old layout: the team map and the overview in the tracked "
             "location's AGENTS.md, and with --write its .ai/team-map.md removed, and .ai/ "
             "with it when nothing else is in it"
+        ),
+    )
+    service_index_p.add_argument(
+        "--accept",
+        action="append",
+        default=[],
+        metavar="SERVICE",
+        help=(
+            "apply the held values of SERVICE, a service whose clone differs from the last "
+            "write's, and record its clone's stamp (repeatable; names a service, never a "
+            "column); a name that is no service of the team map is refused"
+        ),
+    )
+    service_index_p.add_argument(
+        "--add",
+        action="append",
+        default=[],
+        metavar="SERVICE",
+        help=(
+            "give SERVICE, a git folder directly inside the team project that the team map "
+            "has no row for, a row (repeatable); a name that is no such folder is refused"
         ),
     )
 
@@ -665,6 +794,54 @@ def _build_parser() -> argparse.ArgumentParser:
             "the service whose row and freshness to print, named as its folder is; without "
             "it, the whole table and the freshness of each of its services"
         ),
+    )
+
+    team_project_p = sub.add_parser(
+        "team-project",
+        help=(
+            "a team member's checks of a team project: release, services, first commit, and "
+            "the parent CLAUDE.md of the specs layout"
+        ),
+        description=(
+            "status compares the installed kit's release with the team's .ai/team-kit.toml, "
+            "then lists each service of the team map as present, present with another remote, "
+            "present but not a repository, missing, refused or with no clone URL, and prints "
+            "git clone -- <url> <folder> for each missing service whose values pass the checks. "
+            "preflight lists the files a first commit of the team project would hold and "
+            "refuses a file under a service folder or a local-only folder, a URL with user "
+            "information or a password, an absolute home path, more than one branch where "
+            "nothing was pushed to origin yet, and a detached HEAD where something was. There it "
+            "reads what HEAD's unpushed commits, those of a merge in progress and the uncommitted "
+            "changes hold, and no more. It reads a git-lfs file's content where this clone has it, "
+            "and UTF-16 or UTF-32 text only after a byte order mark. "
+            "In the specs layout status also says whether the workspace folder's CLAUDE.md holds "
+            "the current team block and imports the specs repository's AGENTS.md. "
+            "parent-claude shows that CLAUDE.md with the current team block, and with the import "
+            "when it has none, and with --write writes it; it refuses in any other layout. "
+            "Both say why where no line can import that file. "
+            "Nothing else writes, nothing contacts a remote, and git runs only in the team "
+            "project. Exit 0 ready, 1 something left or refused, 2 could not measure. Every "
+            "path is absolute."
+        ),
+    )
+    team_project_p.add_argument(
+        "action",
+        choices=team_project.ACTIONS,
+        help=(
+            "status: the release, the services and the clone plan; preflight: the first "
+            "commit; parent-claude: the workspace folder's CLAUDE.md in the specs layout"
+        ),
+    )
+    team_project_p.add_argument(
+        "--project",
+        required=True,
+        metavar="DIR",
+        help="the team project, absolute: the repository that holds the team map",
+    )
+    team_project_p.add_argument(
+        "--write",
+        action="store_true",
+        help="parent-claude only: write the CLAUDE.md it shows",
     )
 
     cite_check_p = sub.add_parser(
@@ -1424,6 +1601,13 @@ def _cmd_lint(args: argparse.Namespace) -> int:
         return _lint_blocks(root)
 
     targets = checks.LINT_TARGETS if target == "all" else (target,)
+    # The learnings store is the kit project's, as `learnings-file` picks it; every other target
+    # reads `root` itself.
+    store_root = root
+    if "learnings" in targets:
+        store_root, note = _learnings_root(root)
+        if note:
+            print(checks.ascii_safe(note), file=sys.stderr)
     total = 0
     not_checked: tuple[str, ...] = ()
     for name in targets:
@@ -1434,7 +1618,7 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             if named_file is not None:
                 _print_same_task_notes(root, named_file, changed=False)
         elif name == "learnings":
-            run = _lint_learnings(root, target != "all", since, inventory_only)
+            run = _lint_learnings(store_root, target != "all", since, inventory_only)
         elif name == checks.INSTRUCTIONS_TARGET:
             if inventory_only:
                 continue
@@ -1723,15 +1907,66 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     )
 
 
+def _learnings_root(given: Path) -> tuple[Path, str]:
+    """The folder whose learnings store a run at the project root `given` uses (`learnings-file`
+    picks a file there, `lint learnings` reads it), and the note to print on stderr when that is
+    not `given` ("" otherwise): its kit project (`workspace.resolve_kit_project`), a listed
+    service's team project among them, else `given` when no folder holds `.ai/` or `.git`. What
+    keeps the kit project unknown (an entry beside the repository, its `.ai/` or a map file that
+    cannot be read, a map refused, two maps that list the service) stops the run with exit 2,
+    naming it, before anything is read or written."""
+    try:
+        found = workspace.resolve_kit_project(given)
+    except spec_tables.CouldNotMeasure as problem:
+        folder = problem.path.parent
+        raise _UsageError(
+            checks.ascii_safe(
+                f"the kit project of {given} could not be resolved: "
+                f"in {folder}, {problem.render(folder)}"
+            )
+        ) from None
+    root = found.path or given
+    if workspace.same_path(root, given):
+        return given, ""
+    service = f" (team project of service {found.service})" if found.service else ""
+    return root, f"kit project: {root}{service}"
+
+
+def _printable_root(root: Path) -> None:
+    """Refuse, before anything is created, a kit project whose absolute path stdout cannot
+    write in its encoding (`sys.stdout.encoding`, UTF-8 when it names none): the path printed
+    would not be the file picked. The rest of a printed path is ASCII by the store's name rule."""
+    encoding = sys.stdout.encoding or "utf-8"
+    try:
+        str(root).encode(encoding)
+    except UnicodeEncodeError:
+        raise _UsageError(
+            checks.ascii_safe(
+                f"the kit project's path {root} cannot be printed in stdout's encoding "
+                f"{encoding}, so no file was picked; run it where stdout writes UTF-8 "
+                "(python -X utf8)"
+            )
+        ) from None
+
+
 def _cmd_learnings_file(args: argparse.Namespace) -> int:
-    """`learnings-file`: print the store file a session writes its lessons to."""
+    """`learnings-file`: print the store file a session writes its lessons to, in the kit project
+    of its project root (`_learnings_root`). Stdout is one line: the path from the project root
+    when the kit project is that root, else the absolute path, which a relative one would not
+    name. The `kit project:` note goes to stderr first, so a pick that fails is read against the
+    folder it was made in."""
     stem = _learnings_stem(args.task, args.topic, date.today())
-    root = _project_root(args.project)
+    root, note = _learnings_root(_project_root(args.project))
+    if note:
+        print(checks.ascii_safe(note), file=sys.stderr)
+        _printable_root(root)
     picked, why, code = _pick_learnings_file(root, stem)
     if picked is None:
         prefix = "no file picked" if code == 1 else "error"
         print(checks.ascii_safe(f"{prefix}: {why}"))
         return code
+    if note:
+        picked = str(root.joinpath(*picked.split("/")))
     print(picked)
     return 0
 
@@ -2185,7 +2420,8 @@ def _print_skills_index(args: argparse.Namespace) -> int:
     """`scaffold --print-skills-index`: the kit's skill index as one marked block, and nothing
     written to disk. The block goes out as UTF-8 bytes, not through `ascii_safe`, so a
     redirect or a capture carries it byte for byte, em dashes included. The target is not
-    read, but `_cmd_scaffold` has refused one that is not a directory, as in every mode."""
+    read, but `_cmd_scaffold` has refused one that is not a directory or lies in a `.ai`
+    folder, as in every mode."""
     force: bool = args.force
     reseed: bool = args.reseed
     dry_run: bool = args.dry_run
@@ -2203,11 +2439,27 @@ def _print_skills_index(args: argparse.Namespace) -> int:
 
 
 def _cmd_scaffold(args: argparse.Namespace) -> int:
-    # Before the print mode too: a missing or mistyped target is refused there as well,
-    # rather than accepted unread with exit 0.
+    # Before the print mode too: a missing or mistyped target, or one in a `.ai` folder, is
+    # refused there as well, rather than accepted unread with exit 0.
     target = Path(args.target).resolve()
     if not target.is_dir():
         print(f"error: target is not a directory: {target}")
+        return 2
+    # The path as typed is read beside the resolved one: a `.ai` that is a link to a folder of
+    # another name shows only in the first, a link that leads into a `.ai` only in the second.
+    # Any part, in any letter case: macOS and Windows file systems ignore case by default, so
+    # `.AI` is the same folder there.
+    typed = Path(os.path.abspath(args.target))
+    typed_inside, leads_inside = (
+        any(part.casefold() == _KIT_FOLDER for part in path.parts)
+        for path in (typed, target)
+    )
+    if typed_inside or leads_inside:
+        shown = typed if typed_inside else f"{typed}, which leads to {target}"
+        print(
+            f"error: target is a {_KIT_FOLDER} folder or inside one: {shown}; give the "
+            f"project root, the folder that holds {_KIT_FOLDER}/"
+        )
         return 2
     if args.print_skills_index:
         return _print_skills_index(args)
@@ -2217,15 +2469,29 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             "--diff shows what --force or --reseed overwrites, so it needs one of them "
             "(with --dry-run, nothing is written)"
         )
+    team_packs = cast("list[str]", args.team_pack)
+    ai_folder = not cast(bool, args.no_ai_folder)
+    if team_packs and not ai_folder:
+        # The team kit file sits under .ai/, which this option never places.
+        raise _UsageError(
+            "--team-pack seeds .ai/team-kit.toml, and --no-ai-folder places no .ai/ folder; "
+            "use one of them"
+        )
     dry_run: bool = args.dry_run
     manifest = load_manifest()
-    report = scaffold.scaffold(
-        target,
-        manifest,
-        force=args.force,
-        reseed=args.reseed,
-        dry_run=dry_run,
-    )
+    try:
+        report = scaffold.scaffold(
+            target,
+            manifest,
+            force=args.force,
+            reseed=args.reseed,
+            dry_run=dry_run,
+            team_packs=team_packs,
+            ai_folder=ai_folder,
+        )
+    except ValueError as exc:  # a team setup whose kit cannot read its own release
+        print(f"error: could not measure: {exc}; nothing written")
+        return 2
 
     prefix = "[dry-run] " if dry_run else ""
     print(f"{prefix}lemmi-ai-kit {__version__} scaffold -> {target}")
@@ -2771,6 +3037,8 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
         None if tracked is None else Path(tracked),
         write=cast(bool, args.write),
         in_agents_md=cast(bool, args.in_agents_md),
+        accept=tuple(cast("list[str]", args.accept)),
+        add=tuple(cast("list[str]", args.add)),
     )
     for line in report.lines:
         print(line)
@@ -2786,8 +3054,11 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     """The lookup's lines and exit code: 0 for the table's header, delimiter and rows (or the one
     row `service` names) as the file holds them, then the file read, then a tail a reader can
     drop: one `freshness` line per printed service, in the order of its first row and once
-    however many rows name it (`service_index.verdicts`), and the sentence on what freshness
-    cannot see (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names
+    however many rows name it (`service_index.verdicts`, a monorepo's service folders taken as
+    `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for each git
+    repository one folder too deep to be a service (`service_index.nested_repositories`, which
+    lists folders and opens no file), and the sentence on what freshness cannot see
+    (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names
     `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
     `service`. Exits 1 and 2 print no freshness. A failure inside the verdicts that gives no
     reason for `unknown` is raised to `main`, which exits 2 on it. It writes nothing; it opens
@@ -2854,6 +3125,8 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     printed = list(dict.fromkeys(row.service for row in chosen))
     judged = service_index.verdicts(folder, block, printed)
     tail = [judged[name].line for name in printed]
+    # A git repository one folder too deep to be a service, named as the dry run names it.
+    tail += service_index.nested_repositories(folder)
     return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0
 
 
@@ -2865,6 +3138,20 @@ def _cmd_team_map(args: argparse.Namespace) -> int:
     for line in lines:
         print(_printable(line))
     return code
+
+
+def _cmd_team_project(args: argparse.Namespace) -> int:
+    """Print team-project's report; only `parent-claude --write` writes, with service-index's
+    composition of the team block, which team_project cannot import."""
+    outcome = team_project.run(
+        cast(str, args.action),
+        Path(cast(str, args.project)),
+        service_index.parent_claude,
+        write=cast(bool, args.write),
+    )
+    for line in outcome.lines:
+        print(_printable(line))
+    return outcome.exit_code
 
 
 def _cmd_cite_check(args: argparse.Namespace) -> int:
@@ -3002,6 +3289,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_service_index(args)
         if args.command == "team-map":
             return _cmd_team_map(args)
+        if args.command == "team-project":
+            return _cmd_team_project(args)
         if args.command == "cite-check":
             return _cmd_cite_check(args)
         if args.command == "board":

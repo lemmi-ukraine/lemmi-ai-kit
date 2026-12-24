@@ -17,6 +17,13 @@ once, at its first entry, and writes only that file. It never edits another task
 finding that repeats a recorded lesson is a new entry in the session's own file, with the field
 `- **Repeats**: <file>: <title>`.
 
+**A session in a team's service.** In a team workspace, a session started in a service
+repository that the team map lists, and that has no `.ai/` folder of its own, keeps its lessons
+in the team project's `.ai/learnings/`, not in the service: `learnings-file` prints that file's
+absolute path and names the team project on a `kit project:` line, `lint learnings` checks that
+store, and nothing is created in the service. A service set up with its own `.ai/` folder keeps
+its lessons in its own store.
+
 **How entries are added.** Each file keeps the legacy buffer's grammar: `## Category` sections
 holding `### [YYYY-MM-DD] title` entries, each with Context, Finding, Impact and Category
 fields. The categories are Architecture Decisions, Common Pitfalls, External Service Quirks,

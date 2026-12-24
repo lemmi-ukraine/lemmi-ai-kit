@@ -147,7 +147,7 @@ own (a resume continues its own); the root's check and the run's files: run-prot
 
 | Depth | When | Agents | With the two additions | Budget (sub-agent tokens as the host reports them) |
 |---|---|---|---|---|
-| quick | a text source, or at most 40 files by phase 2's count (a starting value, uncalibrated) | 3: pilot doing the one area (strong), claim checker (cheaper), writer (strong) | at most 5 | about 0.6M |
+| quick | a text source, or at most 40 files by phase 2's count (a starting value, uncalibrated) | 3: pilot doing the one area (strong), claim checker (cheaper), writer (strong) | at most 5 | about 0.7M |
 | standard | the default | 6: pilot, 3 area readers, writer (strong); claim checker (cheaper) | at most 8 | about 1.6M |
 | deep | only on the engineer's word, the estimate shown first | 7: pilot, 4 area readers, writer (strong); claim checker (cheaper) | at most 9 | about 2.5M |
 

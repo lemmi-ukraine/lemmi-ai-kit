@@ -23,6 +23,7 @@ import json
 import os
 import re
 import runpy
+import shlex
 import shutil
 import stat
 import subprocess
@@ -44,6 +45,7 @@ from test_spec_check import (
     W2_SERVICES,
     _link_to,  # pyright: ignore[reportPrivateUsage]
     _remove_tree,  # pyright: ignore[reportPrivateUsage]
+    changed_since_read,
     copy_four_language,
     copy_three_service,
     freshness_workspace,
@@ -62,9 +64,11 @@ from lemmi_ai_kit import (
     provenance,
     service_index,
     spec_tables,
+    team_project,
     workspace,
 )
 from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.manifest import PACKS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OVERVIEW = "workspace-overview"
@@ -77,6 +81,9 @@ SPECS_LOCATION = "Spec location: the specs repository `specs`, `specs/.specs/`"
 HEADER_ROW = (
     "| Service | Owner | Language | Rules file | Test command | Produces | Consumes |"
 )
+# The header this release writes: the seven columns an earlier release wrote, which the
+# fixtures' tables hold, and Clone URL appended last (team-project-collaboration, design C1).
+WRITTEN_HEADER_ROW = HEADER_ROW + " Clone URL |"
 # The fields no declared source holds, listed for every service on every run.
 ALWAYS_LISTED = ("Owner", "Consumes", "event contracts", "shared-library contracts")
 INTERFACE_UNNAMED = "name none, version none"
@@ -98,9 +105,9 @@ def no_ambient_git_config(
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
 
 
-def specs_layout(ws: Path) -> Path:
-    """A child repository `specs`, the workspace folder no repository; returns `specs`."""
-    specs = ws / "specs"
+def specs_layout(ws: Path, name: str = "specs") -> Path:
+    """A child repository `name`, the workspace folder no repository; returns it."""
+    specs = ws / name
     specs.mkdir()
     git_init(specs)
     return specs
@@ -127,6 +134,27 @@ def si(capsys: pytest.CaptureFixture[str], ws: Path | str, *flags: str) -> Run:
     """`service-index --workspace <ws> [flags]`, in-process."""
     code = main(["service-index", "--workspace", str(ws), *flags])
     return Run(code, capsys.readouterr().out)
+
+
+# The dry run's last lines (team-project-collaboration design C3, AC-31): one per file it
+# composes, saying whether a write would change it.
+FILE_REPORT_RE = re.compile(r"\S+: (?:no change|changes)")
+
+
+def file_report(run: Run) -> list[str]:
+    """The run's last lines that are `<file>: no change` or `<file>: changes`, which a dry run
+    ends with and a write never prints."""
+    count = 0
+    for line in reversed(run.lines):
+        if FILE_REPORT_RE.fullmatch(line) is None:
+            break
+        count += 1
+    return run.lines[len(run.lines) - count :]
+
+
+def before_file_report(run: Run) -> list[str]:
+    """The run's lines before `file_report`'s."""
+    return run.lines[: len(run.lines) - len(file_report(run))]
 
 
 def written(path: Path) -> str:
@@ -295,10 +323,10 @@ def test_the_snapshot_keeps_its_guard_and_skip_and_never_enters_a_link(
 def set_cell(path: Path, service: str, column: str, value: str) -> None:
     """Write `value` into one cell of the written team map, the way a team edits it."""
     lines = written(path).splitlines()
-    position = spec_tables.TEAM_MAP_COLUMNS.index(column)
+    position = service_index.KIT_COLUMNS.index(column)
     for index, line in enumerate(lines):
         cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) == len(spec_tables.TEAM_MAP_COLUMNS) and cells[0] == service:
+        if len(cells) == len(service_index.KIT_COLUMNS) and cells[0] == service:
             cells[position] = value
             lines[index] = "| " + " | ".join(cells) + " |"
             break
@@ -566,7 +594,7 @@ def test_one_row_per_service_in_the_seven_columns(
     run = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert run.code == 0, run.out
     text = written(map_of(ws))
-    assert HEADER_ROW in text.splitlines()
+    assert WRITTEN_HEADER_ROW in text.splitlines()
     rows = rows_of(text)
     assert sorted(rows) == sorted(SERVICES)
     for row in rows.values():
@@ -2001,7 +2029,9 @@ def test_the_merge_adds_a_new_row_and_keeps_a_row_whose_folder_is_gone(
 def test_the_drift_check_reports_a_new_service_until_the_index_runs_again(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-443"""
+    """multi-service-specs#TC-443. Once a team map exists a new git folder gets a row only
+    when a write names it (team-project-collaboration design C3, AC-23), so the write that
+    ends the drift names ledger with `--add`."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
@@ -2018,7 +2048,7 @@ def test_the_drift_check_reports_a_new_service_until_the_index_runs_again(
     ]
     assert len(findings) == 1 and "repo-unmapped: ledger" in findings[0], out
     assert "0 blocker(s), 1 major(s)" in out
-    run = si(capsys, ws, "--write")
+    run = si(capsys, ws, "--write", "--add", "ledger")
     assert run.code == 0, run.out
     text = written(map_of(ws))
     assert "ledger" in rows_of(text)
@@ -2066,8 +2096,10 @@ def test_write_changes_only_the_tracked_map_file_and_agents_md(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """multi-service-specs#TC-446: the two files of the tracked location, the map file and
-    `AGENTS.md`, and nothing else (team-map-on-demand-lookup, Task 5), besides the map file's
-    folder `.ai/`, which the run makes (team-map-on-demand-lookup#TC-04 rows a, b)."""
+    `AGENTS.md`, and the workspace folder's `CLAUDE.md`, which holds the team block in both
+    layouts (team-project-collaboration, design C1), and nothing else
+    (team-map-on-demand-lookup, Task 5), besides the map file's folder `.ai/`, which the run
+    makes (team-map-on-demand-lookup#TC-04 rows a, b)."""
     ws = copy_four_language(tmp_path)
     tracked = parent_layout(ws) if layout == "parent" else specs_layout(ws)
     before = snapshot(ws, skip=tracked / ".git")
@@ -2077,11 +2109,12 @@ def test_write_changes_only_the_tracked_map_file_and_agents_md(
     agents = (tracked / "AGENTS.md").relative_to(ws).as_posix()
     team_map = map_of(tracked).relative_to(ws).as_posix()
     made = f"{map_of(tracked).parent.relative_to(ws).as_posix()}/"
-    assert set(after) - set(before) == {agents, team_map, made}
+    claude = "CLAUDE.md"
+    assert set(after) - set(before) == {agents, team_map, made, claude}
     unchanged = {
         path: digest
         for path, digest in after.items()
-        if path not in (agents, team_map, made)
+        if path not in (agents, team_map, made, claude)
     }
     assert unchanged == before
     assert len(rows_of(written(map_of(tracked)))) == len(SERVICES)
@@ -2589,13 +2622,14 @@ def test_a_team_map_the_team_reordered_or_widened_keeps_its_columns_on_write(
     """multi-service-specs#CC-1: a team that swaps two columns, then adds one, keeps its header
     on each `--write`: every value stays under its own column, a row the indexer fills keeps the
     team's added cell, and the map stays readable. The first write's kit header is the control:
-    a map with no team edit is written in the kit's seven columns."""
+    a map with no team edit is written in the kit's columns, the seven and Clone URL last
+    (team-project-collaboration, design C1), which a team column then follows."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     team_map = map_of(ws)
     first = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert first.code == 0, first.out
-    assert table_header(team_map) == HEADER_ROW
+    assert table_header(team_map) == WRITTEN_HEADER_ROW
     language = rows_of(written(team_map))["billing"].language
     assert language not in ("", "-"), (
         "the fixture's billing row has no language to compare"
@@ -2611,7 +2645,10 @@ def test_a_team_map_the_team_reordered_or_widened_keeps_its_columns_on_write(
     rewrite_team_table(team_map, reorder)
     swapped = si(capsys, ws, "--tracked-location", str(ws), "--write")
     assert swapped.code == 0, swapped.out
-    reordered_header = "| Service | Language | Owner | Rules file | Test command | Produces | Consumes |"
+    reordered_header = (
+        "| Service | Language | Owner | Rules file | Test command | Produces | Consumes "
+        "| Clone URL |"
+    )
     assert table_header(team_map) == reordered_header
     billing = rows_of(written(team_map))["billing"]
     assert (billing.owner, billing.language) == ("team-billing", language)
@@ -4331,6 +4368,7 @@ def test_a_go_require_with_a_parenthesis_on_its_own_line_is_named_as_not_read(
 # are read by the file their line names (team-map-on-demand-lookup#R14).
 
 DELIMITER_ROW = "|---|---|---|---|---|---|---|"
+WRITTEN_DELIMITER_ROW = DELIMITER_ROW + "---|"
 # The rows the landing base writes for FL, in its order: a literal old layout's table.
 FL_ROWS = (
     "| billing | - | C# | billing/AGENTS.md | `dotnet test` | BillingApi@v1 | - |",
@@ -4338,6 +4376,11 @@ FL_ROWS = (
     "| portal | - | TypeScript | portal/AGENTS.md | `npm test` | portal-api@v3 | - |",
     "| shipping | - | Go | shipping/AGENTS.md | `make test` | ShippingApi@v2 | - |",
 )
+# The same rows as this release writes them from an earlier release's table: each row's bytes,
+# and its Clone URL cell, empty, appended after its last (team-project-collaboration, design
+# C1). The fixture's services have no remote.
+EMPTY_CLONE_CELL = " - |"
+WRITTEN_FL_ROWS = tuple(row + EMPTY_CLONE_CELL for row in FL_ROWS)
 # The bytes over the limit a refusal gives: the bytes to cut (team-map-on-demand-lookup#R8).
 OVER_RE = re.compile(r"(?P<over>[0-9]+) bytes? over")
 # The requirement's case past the room: refused even with only the pointer to add.
@@ -4428,7 +4471,8 @@ def test_write_puts_the_table_in_the_map_file_and_the_pointer_in_agents_md(
 ) -> None:
     """team-map-on-demand-lookup#TC-01: the map file holds its title, the table and the
     overview; `AGENTS.md` the pointer and no overview; the map file's size line comes before
-    `AGENTS.md`'s, the last line; no other file changes."""
+    `AGENTS.md`'s, the last line; no other file changes but the workspace folder's `CLAUDE.md`,
+    which takes the team block in both layouts (team-project-collaboration, design C1)."""
     ws, tracked = fl_with_map_folder(tmp_path, layout)
     location = PARENT_LOCATION if layout == "parent" else SPECS_LOCATION
     before = snapshot(ws, skip=tracked / ".git")
@@ -4438,7 +4482,12 @@ def test_write_puts_the_table_in_the_map_file_and_the_pointer_in_agents_md(
     text = written(map_file)
     assert text.splitlines()[0].startswith("# "), text
     team = [line for line in block_lines(text, workspace.TEAM_MAP) if line.strip()]
-    assert team[1:5] == ["## Team map", location, HEADER_ROW, DELIMITER_ROW], team
+    assert team[1:5] == [
+        "## Team map",
+        location,
+        WRITTEN_HEADER_ROW,
+        WRITTEN_DELIMITER_ROW,
+    ], team
     assert len(team) == 6 + len(SERVICES), team
     assert sorted(rows_of(text)) == sorted(SERVICES)
     assert text.index(TEAM_MAP_END) < text.index(block_lines(text, OVERVIEW)[0])
@@ -4455,7 +4504,8 @@ def test_write_puts_the_table_in_the_map_file_and_the_pointer_in_agents_md(
     assert map_line == f"{shown_map}: {map_file.stat().st_size} bytes after writing"
     after = snapshot(ws, skip=tracked / ".git")
     changed = {path for path, digest in after.items() if before.get(path) != digest}
-    assert changed == {shown_agents, shown_map} and set(before) <= set(after)
+    assert changed == {shown_agents, shown_map, "CLAUDE.md"}
+    assert set(before) <= set(after)
     if layout == "specs":
         assert not (ws / "AGENTS.md").exists() and not (ws / MAP_FILE).exists()
 
@@ -4591,7 +4641,8 @@ def test_the_dry_run_proposes_the_map_then_the_pointer_and_both_sizes(
 ) -> None:
     """team-map-on-demand-lookup#TC-06: nothing written; the table first, which `rows_of`
     reads (R21), then the overview, then the pointer; the map file's would-be size, and
-    `AGENTS.md`'s on the last line (R14)."""
+    `AGENTS.md`'s right before the per-file lines the dry run ends with (R14;
+    team-project-collaboration design C3, AC-31)."""
     ws, _ = fl_with_map_folder(tmp_path)
     before = snapshot(ws)
     run = si(capsys, ws, "--tracked-location", str(ws))
@@ -4615,6 +4666,12 @@ def test_the_dry_run_proposes_the_map_then_the_pointer_and_both_sizes(
     assert not [line for line in lines[pointer:pointer_end] if line.startswith("|")]
     map_line = size_line(lines, MAP_FILE.as_posix())
     assert "would be" in map_line and lines.index(map_line) < len(lines) - 1
+    assert file_report(run) == [
+        "CLAUDE.md: changes",
+        f"{MAP_FILE.as_posix()}: changes",
+        "AGENTS.md: changes",
+    ], run.out
+    lines = before_file_report(run)
     assert lines[-1] == size_line(lines, "AGENTS.md") and "would be" in lines[-1]
 
 
@@ -5056,14 +5113,15 @@ def test_the_dry_run_shows_the_move_of_an_old_layout_and_writes_nothing(
 ) -> None:
     """team-map-on-demand-lookup#TC-08 (UC-02 A2, D-03): an `AGENTS.md` written before the map
     file. The dry run, with no flag but the workspace, proposes the map file with the old
-    table's rows and the pointer, names the move, and writes nothing."""
+    table's rows, each with its empty Clone URL cell appended (team-project-collaboration,
+    design C1), and the pointer, names the move, and writes nothing."""
     ws, _ = fl_with_map_folder(tmp_path)
     write(ws / "AGENTS.md", old_layout())
     before = snapshot(ws)
     run = si(capsys, ws)
     assert run.code == 0, run.out
     assert snapshot(ws) == before
-    assert [row.text for row in rows_of(run.out).values()] == list(FL_ROWS)
+    assert [row.text for row in rows_of(run.out).values()] == list(WRITTEN_FL_ROWS)
     overview_end = run.lines.index(OVERVIEW_END)
     assert any(line.startswith(TEAM_MAP_BEGIN) for line in run.lines[overview_end:])
     assert move_lines(run), run.out
@@ -5081,8 +5139,10 @@ def test_the_first_write_moves_an_old_table_and_keeps_every_team_value(
     and the overview goes with the blank line before it; every other byte stays. Run in both
     layouts with the tracked location's `.ai/` made and missing
     (team-map-lookup-follow-ups#TC-15, AC-11): one move line names the row's two files, a
-    `created` line names `.ai/` exactly when it was missing, the specs rows leave nothing at
-    the workspace level, and `AGENTS.md`'s size line is the last."""
+    `created` line names `.ai/` exactly when it was missing, the specs rows leave no map file
+    and no `AGENTS.md` at the workspace level, and `AGENTS.md`'s size line is the last. The
+    table gains Clone URL after the team's last column, and each row its empty cell after its
+    last, an unchanged row's bytes kept before it (team-project-collaboration, design C1)."""
     if folder == "made":
         ws, tracked = fl_with_map_folder(tmp_path, layout)
     else:
@@ -5105,9 +5165,12 @@ def test_the_first_write_moves_an_old_table_and_keeps_every_team_value(
         for line in block_lines(written(map_of(tracked)), workspace.TEAM_MAP)
         if line.startswith("|")
     ]
-    assert table[0] == TEAM_HEADER
+    assert table[0] == TEAM_HEADER + " Clone URL |"
     orders, _, shipping, ledger = TEAM_ROWS
-    assert table[2:] == [orders, TEAM_BILLING, shipping, ledger, TEAM_PORTAL], table
+    assert table[2:] == [
+        row + EMPTY_CLONE_CELL
+        for row in (orders, TEAM_BILLING, shipping, ledger, TEAM_PORTAL)
+    ], table
     assert "row-without-folder: ledger (its row is kept)" in run.lines, run.out
     pointer = pointer_lines(written(agents))
     assert [line for line in pointer if line.strip()][1:3] == ["## Team map", location]
@@ -5185,13 +5248,15 @@ def test_an_older_kits_line_3_is_named_once_before_the_size_line_and_kept(
     assert ("would" in named[0]) == (row == "a"), named[0]
     if row == "d":
         assert not [line for line in run.lines if line.startswith("AGENTS.md:3")]
-    assert run.lines[-1] == size_line(run.lines, shown_agents), run.out
+    # The dry run ends with its per-file lines (team-project-collaboration design C3,
+    # AC-31); the size line and line 3's stand right before them, as they ended a write.
+    assert bool(file_report(run)) == (row == "a"), run.out
+    lines = before_file_report(run)
+    assert lines[-1] == size_line(lines, shown_agents), run.out
     shown_map = map_of(tracked).relative_to(ws).as_posix()
     moved = move_lines(run, shown_agents, shown_map)
     assert len(moved) == 1, run.out
-    assert (
-        run.lines.index(moved[0]) < run.lines.index(named[0]) == len(run.lines) - 2
-    ), run.out
+    assert lines.index(moved[0]) < lines.index(named[0]) == len(lines) - 2, run.out
     if row == "a":
         assert snapshot(ws) == before
     else:
@@ -5242,8 +5307,11 @@ def test_a_write_after_the_move_still_names_an_older_line_3(
     named = [line for line in run.lines if line.startswith("AGENTS.md:3 ")]
     assert len(named) == 1 and "by hand" in named[0], run.out
     assert "would" not in named[0], named[0]
-    assert run.lines[-1] == size_line(run.lines, "AGENTS.md"), run.out
-    assert run.lines.index(named[0]) == len(run.lines) - 2, run.out
+    # The dry run ends with its per-file lines (team-project-collaboration design C3).
+    assert bool(file_report(run)) == (row == "b"), run.out
+    lines = before_file_report(run)
+    assert lines[-1] == size_line(lines, "AGENTS.md"), run.out
+    assert lines.index(named[0]) == len(lines) - 2, run.out
     assert line_bytes(agents, 3) == planted
 
 
@@ -5348,7 +5416,8 @@ def test_a_move_frees_the_room_an_old_table_had_taken(
 ) -> None:
     """team-map-on-demand-lookup#TC-85 (UC-02 main and A2, UC-01 E3): an old layout whose team
     text took `AGENTS.md` past the limit with today's two blocks, padded from their measured
-    sizes. The dry run shows the move and a size under the limit; the write moves the table
+    sizes. The dry run shows the move and a size under the limit; the write moves the table,
+    each row with its empty Clone URL cell appended (team-project-collaboration, design C1),
     and leaves the pointer, under the limit. The landing base refuses this write."""
     ws, _ = fl_with_map_folder(tmp_path)
     agents = ws / "AGENTS.md"
@@ -5371,12 +5440,14 @@ def test_a_move_frees_the_room_an_old_table_had_taken(
     dry = si(capsys, ws)
     assert dry.code == 0, dry.out
     assert snapshot(ws) == before
-    assert [row.text for row in rows_of(dry.out).values()] == list(FL_ROWS)
+    assert [row.text for row in rows_of(dry.out).values()] == list(WRITTEN_FL_ROWS)
     assert move_lines(dry), dry.out
     assert size_in(size_line(dry.lines, "AGENTS.md")) < service_index.SIZE_LIMIT
     run = si(capsys, ws, "--write")
     assert run.code == 0, run.out
-    assert [row.text for row in rows_of(written(map_of(ws))).values()] == list(FL_ROWS)
+    assert [row.text for row in rows_of(written(map_of(ws))).values()] == list(
+        WRITTEN_FL_ROWS
+    )
     assert pointer_lines(written(agents))
     written_size = agents.stat().st_size
     assert size_in(size_line(run.lines, "AGENTS.md")) == written_size
@@ -5391,7 +5462,9 @@ def test_an_interrupted_move_whose_map_file_is_fuller_is_finished_by_the_next_wr
     cell, plus portal's row and billing's language; billing's row reads differently, its list
     cell rewritten, and the same as the merge reads cells. The next write finishes the move
     from the fuller copy: shipping's owner, which only the map file holds (a team edit after
-    the halted move, which no declared source gives back), is kept."""
+    the halted move, which no declared source gives back), is kept. Orders' row is as the
+    first write left it, its empty Clone URL cell appended (team-project-collaboration, design
+    C1)."""
     ws, _ = fl_with_map_folder(tmp_path)
     agents = ws / "AGENTS.md"
     billing = (
@@ -5415,7 +5488,10 @@ def test_an_interrupted_move_whose_map_file_is_fuller_is_finished_by_the_next_wr
     assert "portal" in rows and rows["billing"].language == "C#"
     assert rows["billing"].consumes == ("orders-api@v1", "ShippingApi@v2")
     assert rows["shipping"].owner == "team-shipping"
-    assert [rows["orders"].text, rows["shipping"].text] == [FL_ROWS[1], shipping]
+    assert [rows["orders"].text, rows["shipping"].text] == [
+        WRITTEN_FL_ROWS[1],
+        shipping,
+    ]
 
 
 @pytest.mark.parametrize(
@@ -5570,13 +5646,15 @@ def test_the_way_back_returns_the_table_to_agents_md_and_removes_the_map_file(
 ) -> None:
     """team-map-on-demand-lookup#TC-30 (UC-03 steps 1 to 5; D-04, D-10): the merged table and
     the overview stand where the pointer stood, with the team's header, owner and note; the map
-    file is gone, so one copy remains; the bytes around the kit's blocks are kept."""
+    file is gone, so one copy remains; the bytes around the kit's blocks are kept. The header
+    is the one the map file held, Clone URL before the team's Notes (team-project-collaboration,
+    design C1)."""
     ws, run, before = way_back(tmp_path, capsys)
     assert run.code == 0, run.out
     agents = ws / "AGENTS.md"
     assert not map_of(ws).exists()
     text = written(agents)
-    assert table_lines(text)[0] == HEADER_ROW.removesuffix(" |") + " | Notes |"
+    assert table_lines(text)[0] == WRITTEN_HEADER_ROW.removesuffix(" |") + " | Notes |"
     rows = rows_of(text)
     assert rows["orders"].owner == "team-orders"
     assert dict(rows["billing"].cells)["Notes"] == "note"
@@ -5609,9 +5687,10 @@ def test_a_move_and_the_way_back_give_the_table_back(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
 ) -> None:
     """team-map-on-demand-lookup#TC-32 (NFR-03; R5): with nothing for either merge to fill or
-    add, a move and the way back give back a table in the kit's header form byte for byte. A
-    delimiter written another way comes back as the kit writes it, every row line and team
-    value and the column order kept."""
+    add, a move and the way back give back a table in the kit's header form byte for byte, but
+    for the Clone URL column the move appends, empty in each row (team-project-collaboration,
+    design C1). A delimiter written another way comes back as the kit writes it, every row line
+    and team value and the column order kept."""
     ws, _ = fl_with_map_folder(tmp_path)
     agents = ws / "AGENTS.md"
     columns = TEAM_HEADER.count("|") - 1
@@ -5625,10 +5704,15 @@ def test_a_move_and_the_way_back_give_the_table_back(
     assert run.code == 0, run.out
     assert not map_of(ws).exists()
     table = table_lines(written(agents))
-    assert table[2:] == original[2:] == list(ROUND_TRIP_ROWS)
-    assert table[:2] == [TEAM_HEADER, TEAM_DELIMITER]
+    assert original[2:] == list(ROUND_TRIP_ROWS)
+    assert table[2:] == [row + EMPTY_CLONE_CELL for row in ROUND_TRIP_ROWS]
+    assert table[:2] == [TEAM_HEADER + " Clone URL |", TEAM_DELIMITER + "---|"]
     if form == "kit":
-        assert table == original
+        assert table == [
+            original[0] + " Clone URL |",
+            original[1] + "---|",
+            *(row + EMPTY_CLONE_CELL for row in original[2:]),
+        ]
 
 
 @pytest.mark.parametrize("row", list("abcd"))
@@ -5638,7 +5722,9 @@ def test_in_agents_md_keeps_or_proposes_the_old_layout(
     """team-map-on-demand-lookup#TC-33 (R3, R2): the option means the old layout. With
     `--write` and no map file it is today's write, both blocks in `AGENTS.md`, from an old
     layout (a) or from nothing (b), and no `.ai/` is made; without `--write` it is today's
-    proposal, from the map file (c) or an old layout (d), with no pointer and nothing written."""
+    proposal, from the map file (c) or an old layout (d), with no pointer and nothing written.
+    A row of the old layout's table is proposed with its empty Clone URL cell appended
+    (team-project-collaboration, design C1)."""
     ws = copy_four_language(tmp_path)
     parent_layout(ws)
     agents, folder = ws / "AGENTS.md", ws / ".ai"
@@ -5678,13 +5764,24 @@ def test_in_agents_md_keeps_or_proposes_the_old_layout(
         return
     assert snapshot(ws) == before
     source = map_of(ws) if row == "c" else agents
-    expected = [line.text for line in rows_of(written(source)).values()]
+    appended = EMPTY_CLONE_CELL if row == "d" else ""
+    expected = [line.text + appended for line in rows_of(written(source)).values()]
     assert [line.text for line in rows_of(run.out).values()] == expected
     overview_end = run.lines.index(OVERVIEW_END)
     after = run.lines[overview_end + 1 :]
     assert not [line for line in after if line.startswith("<!--")], run.out
-    assert run.lines[-1] == size_line(run.lines, "AGENTS.md"), run.out
-    assert "would be" in run.lines[-1]
+    # The dry run ends with its per-file lines (team-project-collaboration design C3):
+    # from the map file (c) the way back takes the team block out of `CLAUDE.md` and
+    # removes the map file.
+    files = (
+        ("CLAUDE.md", MAP_FILE.as_posix(), "AGENTS.md")
+        if row == "c"
+        else ("AGENTS.md",)
+    )
+    assert file_report(run) == [f"{name}: changes" for name in files], run.out
+    lines = before_file_report(run)
+    assert lines[-1] == size_line(lines, "AGENTS.md"), run.out
+    assert "would be" in lines[-1]
 
 
 def halted_way_back(
@@ -6002,7 +6099,9 @@ def test_a_service_name_with_a_pipe_stops_the_run_before_the_pointer(
     ws = first_write(tmp_path, capsys)
     map_file = map_of(ws)
     last = table_row(map_file, "shipping")
-    edit(map_file, last + "\n", last + "\n| a\\|b | - | - | - | - | - | - |\n")
+    # The map a write made has eight columns, Clone URL last (team-project-collaboration,
+    # design C1), so the team's row holds eight cells.
+    edit(map_file, last + "\n", last + "\n| a\\|b | - | - | - | - | - | - | - |\n")
     line = line_of(map_file, "| a\\|b |")
     before = snapshot(tmp_path)
     for flags in ([], ["--write"]):
@@ -6043,7 +6142,10 @@ PROVENANCE_BODIES: dict[str, tuple[str, ...]] = {
         "kit Rules file orders/AGENTS.md",
         "file pyproject.toml",
     ),
-    "unparsed": ("<<<<<<< HEAD", "| not | a record |", ">>>>>>> theirs"),
+    # Two marker lines of a conflict and no closing one: a whole conflict as git leaves
+    # one is named by every reader since team-project-collaboration (design C3), the way
+    # back too (`test_a_merge_conflict_in_the_map_file_stops_every_write`).
+    "unparsed": ("<<<<<<< HEAD", "| not | a record |", "======= theirs"),
 }
 # Each kit block's markers: the provenance block's from its module, the other two as this file
 # reads them.
@@ -6499,8 +6601,8 @@ def test_each_service_is_walked_once_and_its_stamp_lists_that_walk(
     walks: dict[str, list[list[Path]]] = {}
     real = service_index._walk  # pyright: ignore[reportPrivateUsage]
 
-    def recorded(root: Path) -> Walk:
-        walked = real(root)
+    def recorded(root: Path, inner: Sequence[Path] = ()) -> Walk:
+        walked = real(root, inner)
         walks.setdefault(root.name, []).append(list(walked.files))
         return walked
 
@@ -10202,10 +10304,13 @@ def test_a_write_merges_each_examples_row_and_records_the_kits_values(
     that name orders' column, and the entry's `kit` records of the column exactly. The case
     team-map-provenance#AC-01-row-5, M1 with nothing changed, is team-map-provenance#TC-11:
     exit 0, and `kit_changes(run) == []` holds `kit values changed: 0` once, right after the
-    last line of `values read`, with `listed for the team` on the next line."""
+    last line of `values read`, with `listed for the team` on the next line. The write names
+    `--accept orders` (team-project-collaboration design C3): a plant that edits a source of
+    orders makes its clone's stamp differ, and only an accepted write applies these rules
+    there; one with no such edit merges the same with or without the flag."""
     ws = m1(tmp_path, capsys, example.before)
     example.plant(ws)
-    run = si(capsys, ws, "--write")
+    run = si(capsys, ws, "--write", "--accept", "orders")
     assert run.code == example.code, run.out
     assert cell_of(ws, "orders", example.column) == example.cell
     assert kit_changes(run) == list(example.changed), run.out
@@ -10451,11 +10556,13 @@ def test_a_rewrite_a_removal_and_an_append_are_listed_between_values_read_and_th
     8, team-map-provenance#NFR-10): orders' admin document written once and then deleted, an
     events document added and S-make. The write and the dry run print the four lines of the
     design's printed forms, consecutively, right after the last line of `values read`, with
-    `listed for the team` after them; the dry run changes nothing."""
+    `listed for the team` after them; the dry run changes nothing. Both name `--accept
+    orders`: the plants change orders' stamp, which only an accepted write follows
+    (team-project-collaboration design C3)."""
     ws = m1(tmp_path, capsys, admin_added)
     planted(removed(ADMIN), events_added, s_make)(ws)
     before = snapshot(ws)
-    run = si(capsys, ws, *flags)
+    run = si(capsys, ws, *flags, "--accept", "orders")
     assert run.code == 0, run.out
     assert ["kit values changed: 3", *kit_changes(run)] == THREE_CHANGES
     if not flags:
@@ -10555,13 +10662,15 @@ def test_a_write_reads_the_block_of_the_tracked_locations_map_file(
     """team-map-provenance#TC-03 (team-map-provenance#UC-01 step 2): the four-language copy
     written once in either layout, then orders' version bumped. The next write rewrites the
     kit's value in that layout's map file; with the block deleted first, the control, it keeps
-    the value and reports it, so the rewrite came from the block the write read."""
+    the value and reports it, so the rewrite came from the block the write read. The next
+    write names `--accept orders`, which a stamp that differs needs
+    (team-project-collaboration design C3)."""
     ws, tracked = fl_with_map_folder(tmp_path, layout.split(",")[0])
     assert si(capsys, ws, "--tracked-location", str(tracked), "--write").code == 0
     if layout.endswith("no block"):
         without_block(tracked)
     p_edit(ws)
-    run = si(capsys, ws, "--write")
+    run = si(capsys, ws, "--write", "--accept", "orders")
     assert run.code == 0, run.out
     if layout.endswith("no block"):
         assert cell_of(tracked, "orders", PRODUCES_COLUMN) == API1
@@ -10577,7 +10686,9 @@ def test_one_write_merges_each_cell_on_its_own_and_keeps_an_untouched_rows_bytes
 ) -> None:
     """team-map-provenance#TC-04 (team-map-provenance#UC-01 step 3): in one write orders' kit
     command is rewritten, billing's team owner and command kept with their line, portal's
-    cleared Produces filled again, and shipping's row line is byte-identical."""
+    cleared Produces filled again, and shipping's row line is byte-identical. The write
+    names `--accept orders`, whose stamp the plant changes (team-project-collaboration
+    design C3); the other three are merged with their stamps equal."""
     ws = m1(tmp_path, capsys)
     s_make(ws)
     map_file = map_of(ws)
@@ -10585,7 +10696,7 @@ def test_one_write_merges_each_cell_on_its_own_and_keeps_an_untouched_rows_bytes
     set_cell(map_file, "billing", TEST_COLUMN, "`dotnet test --no-build`")
     set_cell(map_file, "portal", PRODUCES_COLUMN, "-")
     shipping = table_row(map_file, "shipping")
-    run = si(capsys, ws, "--write")
+    run = si(capsys, ws, "--write", "--accept", "orders")
     assert run.code == 0, run.out
     assert cell_of(ws, "orders", TEST_COLUMN) == MAKE
     assert cell_of(ws, "billing", "Owner") == "team-billing"
@@ -10607,14 +10718,15 @@ def test_a_write_that_rewrites_the_block_leaves_agents_md_untouched(
 ) -> None:
     """team-map-provenance#TC-07 (team-map-provenance#UC-01 step 6): W2, orders' document
     edited. The write gives its record a new digest (the positive precondition), and
-    `AGENTS.md` keeps every byte and holds nothing of the block."""
+    `AGENTS.md` keeps every byte and holds nothing of the block. The write names `--accept
+    orders`, which records a stamp that differs (team-project-collaboration design C3)."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     agents = (ws / "AGENTS.md").read_bytes()
     old = [
         line for line in entry_of(ws, "orders") if line.startswith("file openapi.yaml ")
     ]
     p_edit(ws)
-    assert si(capsys, ws, "--write").code == 0
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
     new = [
         line for line in entry_of(ws, "orders") if line.startswith("file openapi.yaml ")
     ]
@@ -10677,9 +10789,10 @@ def test_a_service_with_something_unread_is_fill_only_and_its_stamp_records_it(
     8): orders holds a document the run cannot read, so its kit value is neither rewritten nor
     removed and only its empty cell is filled; its entry keeps the value, marks the file unread
     and holds no digest for it; billing, with nothing unread, is rewritten in the same run, and
-    the run exits 2."""
+    the run exits 2. The write accepts both services, whose stamps the plants change
+    (team-project-collaboration design C3)."""
     ws = a3_workspace(tmp_path, capsys)
-    run = si(capsys, ws, "--write")
+    run = si(capsys, ws, "--write", "--accept", "orders", "--accept", "billing")
     assert run.code == 2, run.out
     unread = run_section(run, NOT_READ_SECTION)
     assert [line for line in unread if line.startswith(ADMIN.as_posix())] == unread, (
@@ -10740,7 +10853,9 @@ def test_a_folder_the_write_cannot_list_is_recorded_unread_and_never_as_a_file(
             pytest.skip(
                 "an unlistable folder can still be listed here: counted, never a pass"
             )
-        run = si(capsys, ws, "--write")
+        # Accepted: the edit and the folder change orders' stamp (team-project-collaboration
+        # design C3), and only an accepted write records the new one.
+        run = si(capsys, ws, "--write", "--accept", "orders")
     finally:
         blocked.chmod(stat.S_IRWXU)
     assert run.code == 2, run.out
@@ -10785,9 +10900,13 @@ def test_a_write_that_finds_nothing_new_gives_back_the_bytes_block_included(
         ws = m1(tmp_path, capsys)
     assert workspace.PROVENANCE in written(map_of(ws))
     before = (map_of(ws).read_bytes(), (ws / "AGENTS.md").read_bytes())
+    # The control accepts orders, whose stamp the edit changes (team-project-collaboration
+    # design C3): a write that holds it would give the bytes back too.
+    accept: list[str] = []
     if state == "control":
         p_edit(ws)
-    run = si(capsys, ws, "--write")
+        accept = ["--accept", "orders"]
+    run = si(capsys, ws, "--write", *accept)
     assert run.code == code, run.out
     after = (map_of(ws).read_bytes(), (ws / "AGENTS.md").read_bytes())
     if state == "control":
@@ -10812,45 +10931,72 @@ def test_the_fixtures_stored_block_is_the_block_a_write_makes(
 ) -> None:
     """The three-service fixture's map file holds the block a write of this kit makes
     (team-map-provenance#TC-12 (2)): the copy with its block deleted, written once, gives back
-    the stored file byte for byte, its table lines unchanged and `kit values changed: 0`; the
-    copy written as it is gives back the same bytes. Each service's one read file is its root
-    `AGENTS.md`, which holds no `Test command:` line, no Routes section and no code block that
-    never closes, so its record carries the digest of those parts, recomputed here, one value
-    for the four (team-map-provenance#CH-39)."""
+    the stored file byte for byte, its table lines unchanged but for the Clone URL column the
+    write appends, empty in each row (the fixture's services have no remote;
+    team-project-collaboration, design C1), and `kit values changed: 0`; the copy written as it
+    is gives back the same bytes. Each service's one read file is its root `AGENTS.md`, which
+    holds no `Test command:` line, no Routes section and no code block that never closes, so
+    its record carries the digest of those parts, recomputed here, one value for the four
+    (team-map-provenance#CH-39)."""
     stored = (THREE_SERVICE / MAP_FILE).read_bytes()
     assert workspace.PROVENANCE.encode() in stored
     plain = copy_three_service(tmp_path / "plain")
     without_block(plain)
     table = table_lines(written(map_of(plain)))
+    assert table[0] == HEADER_ROW, "the stored map is no longer in the earlier form"
     run = si(capsys, plain, "--write")
     assert run.code == 0, run.out
     assert kit_changes(run) == []
-    assert table_lines(written(map_of(plain))) == table
+    assert table_lines(written(map_of(plain))) == [
+        WRITTEN_HEADER_ROW,
+        WRITTEN_DELIMITER_ROW,
+        *(row + EMPTY_CLONE_CELL for row in table[2:]),
+    ]
     records = [line for line in provenance_lines(plain) if line.startswith("file ")]
     digested = [line for line in records if " sha256:" in line]
     agents = f"file AGENTS.md {parts_digest_of(markdown_parts())}"
     assert digested == [agents] * 4, records
-    assert map_of(plain).read_bytes() == stored
+    expected = with_clone_column(stored.decode("utf-8"), table).encode("utf-8")
+    assert map_of(plain).read_bytes() == expected
     kept = freshness_workspace(tmp_path / "kept", capsys, "three-service")
-    assert map_of(kept).read_bytes() == stored
+    assert map_of(kept).read_bytes() == expected
 
 
-def test_a_row_whose_folder_is_gone_is_kept_and_gets_no_entry(
+def with_clone_column(text: str, table: Sequence[str]) -> str:
+    """`text`, a map file an earlier release wrote whose table lines are `table`, with the
+    Clone URL column a write of this release appends: after the header, the delimiter and each
+    row, the rows' cells empty."""
+    header, delimiter, *rows = table
+    for old, new in (
+        (header, WRITTEN_HEADER_ROW),
+        (delimiter, WRITTEN_DELIMITER_ROW),
+        *((row, row + EMPTY_CLONE_CELL) for row in rows),
+    ):
+        assert text.count(f"\n{old}\n") == 1, old
+        text = text.replace(f"\n{old}\n", f"\n{new}\n")
+    return text
+
+
+def test_a_row_whose_folder_is_gone_is_kept_with_its_entry(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-map-provenance#TC-20 (team-map-provenance#UC-01 A4): W2 holds an entry for
-    billing; with billing's folder removed, the write keeps its row byte for byte and reports
-    it as today, and the block keeps orders' entry and none for billing."""
+    """team-map-provenance#TC-20 (team-map-provenance#UC-01 A4), as
+    team-project-collaboration design C3 changes A4: W2 holds an entry for billing; with
+    billing's folder removed, the write keeps its row byte for byte and reports it as today,
+    and the block keeps orders' entry and billing's as it was recorded, values and stamp,
+    saying so."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
-    assert entry_of(ws, "billing")
+    billing = entry_of(ws, "billing")
+    assert billing[:1] == ["service billing"], billing
     row = table_row(map_of(ws), "billing")
     _remove_tree(ws / "billing")
     run = si(capsys, ws, "--write")
     assert run.code == 0, run.out
     assert table_row(map_of(ws), "billing") == row
     assert "row-without-folder: billing (its row is kept)" in run.lines
+    assert [line for line in run.lines if line.startswith("billing: no billing folder")]
     assert entry_of(ws, "orders")[:1] == ["service orders"]
-    assert entry_of(ws, "billing") == []
+    assert entry_of(ws, "billing") == billing
 
 
 def test_a_hand_added_row_with_a_folder_is_classified_as_a_first_write(
@@ -10868,10 +11014,15 @@ def test_a_hand_added_row_with_a_folder_is_classified_as_a_first_write(
     }
     plant_repository(ws, "ledger", files)
     orders = table_row(map_of(ws), "orders")
-    ledger = "| ledger | team-ledger | Go | ledger/AGENTS.md | - | ledger-api@v1 | - |"
+    # Eight cells: the map a write made has Clone URL last (team-project-collaboration, C1).
+    ledger = (
+        "| ledger | team-ledger | Go | ledger/AGENTS.md | - | ledger-api@v1 | - | - |"
+    )
     edit(map_of(ws), f"{orders}\n", f"{orders}\n{ledger}\n")
     p_edit(ws)
-    run = si(capsys, ws, "--write")
+    # Accepted: the bump changes orders' stamp (team-project-collaboration design C3);
+    # ledger has a row and no entry, so nothing holds it.
+    run = si(capsys, ws, "--write", "--accept", "orders")
     assert run.code == 0, run.out
     assert cell_of(ws, "ledger", LANGUAGE_COLUMN) == "Go"
     assert (
@@ -10952,7 +11103,9 @@ def test_a_move_begun_again_over_a_written_block_keeps_its_values_and_changes_no
     ]
     assert kit_changes(run) == []
     assert kit_records(ws, "orders", PRODUCES_COLUMN) == [f"kit Produces {API1}"]
-    run = si(capsys, ws, "--write")
+    # The move kept orders' entry, its stamp the one before the bump, so the next write
+    # follows the source only when it accepts orders (team-project-collaboration, C3).
+    run = si(capsys, ws, "--write", "--accept", "orders")
     assert run.code == 0, run.out
     assert cell_of(ws, "orders", PRODUCES_COLUMN) == API2
     assert kit_changes(run) == [API_REWRITE]
@@ -10977,7 +11130,8 @@ def test_a_repeated_service_is_merged_at_its_first_row_and_has_one_entry(
         "Test command: dotnet test",
         "Test command: dotnet test --nologo",
     )
-    run = si(capsys, ws, "--write")
+    # Accepted: the edit changes billing's stamp (team-project-collaboration design C3).
+    run = si(capsys, ws, "--write", "--accept", "billing")
     assert run.code == 0, run.out
     rows = [
         line
@@ -11010,7 +11164,8 @@ def test_a_refused_write_changes_no_file_the_block_included(
     assert agents.stat().st_size == size
     p_edit(ws)
     before = snapshot(ws)
-    run = si(capsys, ws, "--write")
+    # Accepted: the edit changes orders' stamp (team-project-collaboration design C3).
+    run = si(capsys, ws, "--write", "--accept", "orders")
     record = [
         line for line in entry_of(ws, "orders") if line.startswith("file openapi.yaml ")
     ]
@@ -11211,18 +11366,28 @@ def test_a_file_record_that_disagrees_with_the_class_table_stops_no_write(
     one `file` record of its block made to disagree with the source classes. The dry run does
     not stop and prints the block kept aside, line for line; the write exits 0, changes no kit
     value and writes the stamps whole, giving back the map file kept aside; and so does the next
-    write. The parser's own defects stop a write (the case above)."""
+    write. The parser's own defects stop a write (the case above). Since
+    team-project-collaboration (design C3) a record that disagrees makes orders' stamp
+    differ from its walk's: a plain dry run holds orders, stopping nothing, and the runs
+    above accept it."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     aside = map_of(ws).read_bytes()
     kept = provenance_lines(ws)
     class_table_disagreement(ws, kind)
     assert map_of(ws).read_bytes() != aside
-    dry = si(capsys, ws)
+    held = si(capsys, ws)
+    assert held.code == 0, held.out
+    to_apply = (
+        "orders: to apply this and record your clone's stamp, write again with "
+        '--accept "orders"'
+    )
+    assert to_apply in held.lines, held.out
+    dry = si(capsys, ws, "--accept", "orders")
     assert dry.code == 0, dry.out
     assert "could not measure" not in dry.out
     assert printed_block(dry) == kept
     for _ in range(2):
-        run = si(capsys, ws, "--write")
+        run = si(capsys, ws, "--write", "--accept", "orders")
         assert run.code == 0, run.out
         assert run.lines[-1] != service_index.STOPPED, run.out
         assert kit_changes(run) == []
@@ -11234,10 +11399,11 @@ def test_a_cleared_cell_is_handed_back_and_then_follows_its_source(
 ) -> None:
     """team-map-provenance#TC-56 (team-map-provenance#AC-03): team-map-provenance#AC-01 row 2's
     result, the team's command, then the cell cleared by hand. The write fills it with the value read and records
-    it as the kit's; with the source put back, the next write rewrites it as the kit's."""
+    it as the kit's; with the source put back, the next write rewrites it as the kit's. The
+    writes after a source change accept orders (team-project-collaboration design C3)."""
     ws = m1(tmp_path, capsys)
     planted(cell_set(TEST_COLUMN, "`uv run pytest -x`"), s_make)(ws)
-    assert si(capsys, ws, "--write").code == 0
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
     assert kit_records(ws, "orders", TEST_COLUMN) == []
     set_cell(map_of(ws), "orders", TEST_COLUMN, "-")
     run = si(capsys, ws, "--write")
@@ -11250,7 +11416,7 @@ def test_a_cleared_cell_is_handed_back_and_then_follows_its_source(
     assert kit_records(ws, "orders", TEST_COLUMN) == [f"kit Test command {MAKE}"]
     (ws / "orders" / "Makefile").unlink()
     edit(ws / ORDERS_AGENTS, "## Commands\n\n", f"## Commands\n\n{UV_LINE}")
-    run = si(capsys, ws, "--write")
+    run = si(capsys, ws, "--write", "--accept", "orders")
     assert run.code == 0, run.out
     assert cell_of(ws, "orders", TEST_COLUMN) == UV
     assert kit_changes(run) == [
@@ -11314,7 +11480,8 @@ def test_a_folder_whose_name_a_cell_cannot_hold_gets_no_entry_and_the_block_read
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     plant_repository(ws, name, {"AGENTS.md": "# cafe\n"})
     orders = table_row(map_of(ws), "orders")
-    edit(map_of(ws), f"{orders}\n", f"{orders}\n| {name} | - | - | - | - | - | - |\n")
+    row = f"| {name} | - | - | - | - | - | - | - |"  # eight cells: the map has Clone URL last
+    edit(map_of(ws), f"{orders}\n", f"{orders}\n{row}\n")
     for _ in range(2):
         run = si(capsys, ws, "--write")
         assert run.code == 2, run.out
@@ -11398,7 +11565,9 @@ def test_the_way_back_says_once_that_the_provenance_block_went_with_the_map_file
     assert snapshot(ws) == before
     at = [n for n, line in enumerate(dry.lines) if line.startswith(WOULD_MOVE_BACK)]
     assert len(at) == 1, dry.out
-    tail = dry.lines[at[0] + 1 :]
+    # The dry run ends with its per-file lines (team-project-collaboration design C3).
+    assert file_report(dry)[-1] == "AGENTS.md: changes", dry.out
+    tail = before_file_report(dry)[at[0] + 1 :]
     assert tail[:-1] == ([BACK_DRY] if block == "held" else []), dry.out
     run = si(capsys, ws, "--write", IN_AGENTS_MD)
     assert run.code == 0, run.out
@@ -11436,15 +11605,18 @@ def test_the_block_line_stands_right_before_the_size_line_when_the_folder_stays(
     assert EMPTIED not in run.lines
 
 
-@pytest.mark.parametrize("flags", [["--write", IN_AGENTS_MD], ["--write"]])
+@pytest.mark.parametrize(
+    "flags", [["--write", IN_AGENTS_MD], ["--write", "--accept", "orders"]]
+)
 def test_the_way_back_keeps_a_filled_produces_cell_whose_source_gained_an_interface(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
 ) -> None:
     """team-map-provenance#NFR-09 (team-map-provenance#UC-02 step 2): W2, then orders gains
     `orders/api/admin.openapi.yaml`, an interface of a new name. The way back is fill-only: the
     copy it writes keeps orders' Produces cell as the write left it, while it says the block
-    went with the file. The control, an ordinary write of the same copy, appends the interface,
-    so the plant is one a merge that is not fill-only takes."""
+    went with the file. The control, an ordinary write of the same copy that accepts orders
+    (team-project-collaboration design C3: the plant changes its stamp), appends the
+    interface, so the plant is one a merge that is not fill-only takes."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
     admin_added(ws)
@@ -11605,7 +11777,9 @@ def test_two_clones_of_the_same_commits_write_the_same_map_file(
     assert workspace.PROVENANCE.encode() in held and b"sha256:" in held
     assert map_of(second).read_bytes() == held
     p_edit(second)
-    assert si(capsys, second, "--write").code == 0
+    # The control accepts orders, whose stamp the bump changes (team-project-collaboration
+    # design C3).
+    assert si(capsys, second, "--write", "--accept", "orders").code == 0
     assert map_of(second).read_bytes() != held
 
 
@@ -11816,7 +11990,7 @@ def test_each_measured_difference_names_its_file_and_leaves_the_other_service_un
     plant, files = DIFFERENCES[difference]
     plant(ws)
     assert texts(judged(ws)) == {
-        "orders": f"changed since read: {files}",
+        "orders": changed_since_read("orders", files),
         "billing": "unchanged",
     }
 
@@ -11826,7 +12000,7 @@ def test_each_measured_difference_names_its_file_and_leaves_the_other_service_un
     [
         ("dist", "unchanged"),
         (".cache", "unchanged"),
-        ("api", "changed since read: orders/api/openapi.yaml (appeared)"),
+        ("api", changed_since_read("orders", "orders/api/openapi.yaml (appeared)")),
     ],
 )
 def test_a_source_named_file_in_a_folder_the_walk_never_enters_is_no_change(
@@ -11867,7 +12041,7 @@ def by_name_edit(target: Path) -> None:
     [
         ("package-lock.json", "unchanged"),
         ("tsconfig.json", "unchanged"),
-        ("package.json", "changed since read: orders/package.json (edited)"),
+        ("package.json", changed_since_read("orders", "orders/package.json (edited)")),
     ],
 )
 def test_an_edit_to_a_file_counted_by_its_name_is_no_change(
@@ -12124,7 +12298,7 @@ def test_the_scan_passed_in_decides_each_services_folder(
     }
     assert texts(judged(ws, ("orders",), elsewhere)) == {"orders": "unchanged"}
     assert texts(judged(ws, ("orders",), own)) == {
-        "orders": "changed since read: orders/openapi.yaml (edited)"
+        "orders": changed_since_read("orders", "orders/openapi.yaml (edited)")
     }
 
 
@@ -12294,7 +12468,9 @@ def unread_marked(ws: Path, mark: str, dropped: str | None = None) -> None:
         ),
         (
             "a folder beside an edit",
-            "changed since read: orders/openapi.yaml (edited); could not read: orders/clients",
+            changed_since_read(
+                "orders", "orders/openapi.yaml (edited)", "orders/clients"
+            ),
         ),
         (
             "a stamped file with a digest",
@@ -12496,8 +12672,9 @@ def test_a_measured_difference_outranks_a_file_that_cannot_be_read_now(
     finally:
         target.chmod(stat.S_IRUSR | stat.S_IWUSR)
     assert found == {
-        "orders": "changed since read: orders/openapi.yaml (edited); "
-        "could not read: orders/README.md",
+        "orders": changed_since_read(
+            "orders", "orders/openapi.yaml (edited)", "orders/README.md"
+        ),
         "billing": "unchanged",
     }
 
@@ -12527,7 +12704,7 @@ def test_a_service_with_no_source_file_reads_unknown_by_reason_9_until_one_appea
     }
     write(ws / ORDERS_AGENTS, "# orders\n")
     assert texts(judged(ws, ("orders",))) == {
-        "orders": "changed since read: orders/AGENTS.md (appeared)"
+        "orders": changed_since_read("orders", "orders/AGENTS.md (appeared)")
     }
 
 
@@ -12557,8 +12734,10 @@ def test_the_verdicts_open_only_the_stamped_read_files_of_the_services_judged(
     block = workspace.find_team_map(ws)
     seen = opens_recorded(monkeypatch)
     assert texts(judged(ws, ("orders",), block=block)) == {
-        "orders": "changed since read: orders/api/admin.openapi.yaml (appeared), "
-        "orders/dist/openapi.yaml (gone)"
+        "orders": changed_since_read(
+            "orders",
+            "orders/api/admin.openapi.yaml (appeared), orders/dist/openapi.yaml (gone)",
+        )
     }
     assert opened_under(seen, ws / "billing") == set()
     orders = opened_under(seen, ws / "orders")
@@ -12763,3 +12942,2057 @@ def test_a_source_file_named_outside_ascii_or_with_a_line_break_is_compared_by_i
             provenance.ChangedFile("api/line%0Abreak.proto", provenance.Change.GONE),
         ),
     )
+
+
+# --- team-project-collaboration T5: team setup, the Clone URL column and the team block --------
+#
+# A team folder of two service repositories with TC-01's remotes, one of each form, made here;
+# the parent layout's `.gitignore` is step 1's. The expected Clone URLs are the remotes the case
+# sets, never values read back from the map.
+
+ORDERS_REMOTE = "https://example.test/team/orders.git"
+BILLING_REMOTE = "git@example.test:team/billing.git"
+TEAM_REMOTES: dict[str, tuple[tuple[str, str], ...]] = {
+    "orders": (("origin", ORDERS_REMOTE),),
+    "billing": (("origin", BILLING_REMOTE),),
+}
+TEAM_BLOCK = "team-block"
+LISTED_SECTION = "listed for the team"
+# The map a write of the series tip made of the four-language fixture, before team setup, its
+# billing Owner typed by the team (TC-28), and release 1.3.0's own table parser (TC-29).
+EARLIER_MAP = REPO_ROOT / "tests" / "fixtures" / "earlier-map"
+RELEASE_1_3_0_PARSER = (
+    REPO_ROOT / "tests" / "fixtures" / "release-1.3.0" / "spec_tables.py"
+)
+
+
+def team_folder(
+    tmp_path: Path,
+    remotes: Mapping[str, Sequence[tuple[str, str]]] = TEAM_REMOTES,
+) -> Path:
+    """`tmp_path/team`, no repository, holding a git repository per entry of `remotes`, each
+    with the remotes named."""
+    ws = tmp_path / "team"
+    for name, named in remotes.items():
+        git_init(ws / name)
+        for remote, address in named:
+            assert git_exit(ws / name, "remote", "add", remote, address) == 0
+    return ws
+
+
+def si_all(
+    capsys: pytest.CaptureFixture[str], ws: Path, *flags: str
+) -> tuple[Run, str]:
+    """`si`, with what the run printed on stderr too."""
+    code = main(["service-index", "--workspace", str(ws), *flags])
+    captured = capsys.readouterr()
+    return Run(code, captured.out), captured.err
+
+
+def team_block_of(folder: Path) -> list[str]:
+    """The team block of `folder`'s `CLAUDE.md`, its markers included."""
+    return block_lines(written(folder / "CLAUDE.md"), TEAM_BLOCK)
+
+
+def clone_cell(row: spec_tables.TeamMapRow) -> str:
+    return dict(row.cells)["Clone URL"]
+
+
+def kit_file(folder: Path, release: str, packs: str = '["core"]') -> None:
+    write(folder / ".ai" / "team-kit.toml", f'release = "{release}"\npacks = {packs}\n')
+
+
+def own_release() -> str:
+    release = team_project.installed_release()
+    assert release is not None, "the kit could not read its own release"
+    return release
+
+
+def test_team_setup_writes_each_clone_url_last_and_the_team_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-01: after step 1's `git init` and `.gitignore`, a write
+    leaves both services ignored, a row each whose last cell is its remote, and the parent
+    `CLAUDE.md` holding a team block with the `## Team map` heading."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out
+    assert git_exit(ws, "check-ignore", "orders", "billing") == 0
+    rows = rows_of(written(map_of(ws)))
+    assert sorted(rows) == ["billing", "orders"]
+    assert {name: row.cells[-1] for name, row in rows.items()} == {
+        "orders": ("Clone URL", ORDERS_REMOTE),
+        "billing": ("Clone URL", BILLING_REMOTE),
+    }
+    assert "## Team map" in team_block_of(ws)
+
+
+def test_the_dry_run_writes_nothing_and_names_the_column_and_the_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-02: before any write, the dry run exits 0, every file is
+    byte-identical after it, and what it proposes names the Clone URL column and the team
+    block."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    before = snapshot(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    assert snapshot(ws) == before
+    added = run_section(run, "this release adds")
+    assert any("Clone URL" in line for line in added), added
+    assert any(TEAM_BLOCK in line for line in added), added
+    assert any(
+        line.startswith("+<!-- lemmi-ai-kit:begin team-block") for line in run.lines
+    )
+
+
+@pytest.mark.parametrize("nested", ["a repository", "a plain folder"])
+def test_a_repository_one_level_deeper_is_named_and_a_plain_folder_is_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], nested: str
+) -> None:
+    """team-project-collaboration#TC-16, and its guard team-project-collaboration#TC-17: a git
+    repository at `group/billing` is named as nested with its fix, exits 0 and gets no row; a
+    folder `group/notes` holding no `.git` gets no such line."""
+    ws = team_folder(tmp_path, {"orders": TEAM_REMOTES["orders"]})
+    parent_layout(ws)
+    if nested == "a repository":
+        git_init(ws / "group" / "billing")
+    else:
+        (ws / "group" / "notes").mkdir(parents=True)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    named = [line for line in run.lines if line.startswith("not indexed: nested")]
+    if nested == "a repository":
+        assert len(named) == 1, run.out
+        assert named[0].startswith("not indexed: nested (group/billing)"), named
+        assert "move it directly into the team folder" in named[0], named
+    else:
+        assert named == [], run.out
+    assert sorted(rows_of(run.out)) == ["orders"]
+
+
+@pytest.mark.parametrize(
+    ("case", "remotes", "cell"),
+    [
+        ("TC-24", (), "-"),
+        (
+            "TC-25",
+            (("upstream", ORDERS_REMOTE), ("fork", BILLING_REMOTE)),
+            "-",
+        ),
+        (
+            "TC-163",
+            (("upstream", "https://bot:secret@example.test/team/orders.git"),),
+            ORDERS_REMOTE,
+        ),
+        ("TC-188", (("origin", "/srv/repos/x.git"),), "-"),
+    ],
+    ids=["no-remote", "two-remotes-no-origin", "one-remote-not-origin", "local-origin"],
+)
+def test_the_clone_url_is_the_cleaned_remote_or_listed_as_none(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    remotes: tuple[tuple[str, str], ...],
+    cell: str,
+) -> None:
+    """team-project-collaboration#TC-24, team-project-collaboration#TC-25,
+    team-project-collaboration#TC-163 and team-project-collaboration#TC-188: no remote, two
+    remotes and none named `origin`, and an `origin` that is a local path each leave the cell
+    `-` and list the service as having no clone URL; the one remote of a service with no
+    `origin` fills the cell, cleaned of its user information."""
+    ws = team_folder(tmp_path, {"orders": remotes})
+    parent_layout(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, (case, run.out)
+    assert clone_cell(rows_of(run.out)["orders"]) == cell, (case, run.out)
+    listed = run_section(run, LISTED_SECTION)
+    none = [
+        line for line in listed if line.startswith("orders/.git/config: no clone URL")
+    ]
+    assert len(none) == (1 if cell == "-" else 0), (case, listed)
+    assert "secret" not in run.out
+
+
+def test_a_credential_in_a_remote_is_written_nowhere_and_printed_nowhere(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-26: orders' https remote carries a user and a token, and
+    billing's http remote a user and a password (positive precondition: the token is in
+    orders' `.git/config`). The orders cell is the URL without them and the billing cell `-`,
+    listed with its reason; after the write, `git grep` over the team project's index finds
+    neither, and neither run printed them."""
+    ws = team_folder(
+        tmp_path,
+        {
+            "orders": (("origin", "https://alice:tok123@example.test/t/orders.git"),),
+            "billing": (("origin", "http://alice:pw@example.test/t/billing.git"),),
+        },
+    )
+    parent_layout(ws)
+    assert "tok123" in written(ws / "orders" / ".git" / "config")
+    dry, dry_err = si_all(capsys, ws, "--tracked-location", str(ws))
+    assert dry.code == 0, dry.out
+    run, run_err = si_all(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out
+    rows = rows_of(written(map_of(ws)))
+    assert clone_cell(rows["orders"]) == "https://example.test/t/orders.git"
+    assert clone_cell(rows["billing"]) == "-"
+    listed = run_section(dry, LISTED_SECTION)
+    assert any(
+        line.startswith("billing/.git/config: no clone URL: ") for line in listed
+    ), listed
+    assert git_exit(ws, "add", "-A") == 0
+    assert git_exit(ws, "grep", "--cached", "-q", "-e", "tok123", "-e", "alice") == 1
+    for printed in (dry.out, dry_err, run.out, run_err):
+        for secret in ("tok123", "alice", "pw@"):
+            assert secret not in printed, (secret, printed)
+
+
+@pytest.mark.parametrize("plant", ["a folder", "a line that does not parse"])
+def test_a_git_config_that_cannot_be_read_leaves_the_cell_empty_and_exits_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """team-project-collaboration#TC-27: billing's `.git/config` replaced by a folder, and
+    separately given a line that does not parse. The cell stays `-`, the file is listed as a
+    source the run could not read, and the run exits 2."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    config = ws / "billing" / ".git" / "config"
+    if plant == "a folder":
+        config.unlink()
+        config.mkdir()
+    else:
+        with config.open("a", encoding="utf-8") as appended:
+            appended.write("%% not git configuration\n")
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 2, run.out
+    assert clone_cell(rows_of(run.out)["billing"]) == "-"
+    unread = run_section(run, NOT_READ_SECTION)
+    assert any(line.startswith("billing/.git/config") for line in unread), unread
+    assert clone_cell(rows_of(run.out)["orders"]) == ORDERS_REMOTE
+
+
+def test_a_map_an_earlier_release_wrote_is_shown_what_this_release_adds(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-28: the four-language workspace with the map file and the
+    `AGENTS.md` the series tip's writer made, billing's Owner typed by the team. The dry run
+    lists, before any write, the Clone URL column, the team block, the `Team kit:` line and
+    `.ai/team-kit.toml`; after the write the Owner cell still reads `payments-team`."""
+    ws = copy_four_language(tmp_path)
+    parent_layout(ws)
+    for name in (MAP_FILE.as_posix(), "AGENTS.md"):
+        write(ws / name, (EARLIER_MAP / name).read_bytes())
+    assert "| Clone URL |" not in written(map_of(ws))
+    before = snapshot(ws)
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    assert snapshot(ws) == before
+    added = run_section(dry, "this release adds")
+    for named in ("Clone URL", TEAM_BLOCK, "Team kit:", ".ai/team-kit.toml"):
+        assert any(named in line for line in added), (named, added)
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert rows_of(written(map_of(ws)))["billing"].owner == "payments-team"
+
+
+def test_release_1_3_0s_parser_reads_a_map_this_release_wrote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-project-collaboration#TC-29: a map this release wrote, its Clone URL column and a
+    monorepo row `apps/web` (written here in the writer's form until the monorepo rows are
+    built), read by the committed copy of release 1.3.0's table parser: every row is read and
+    no parse error is raised."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    path = map_of(ws)
+    last = table_lines(written(path))[-1]
+    edit(path, f"{last}\n", f"{last}\n| apps/web | - | - | - | - | - | - | - |\n")
+    spec = importlib.util.spec_from_file_location(
+        "spec_tables_1_3_0", RELEASE_1_3_0_PARSER
+    )
+    assert spec is not None and spec.loader is not None
+    old = importlib.util.module_from_spec(spec)
+    # Process state: a dataclass reads its module from `sys.modules` while it is made.
+    monkeypatch.setitem(sys.modules, spec.name, old)
+    spec.loader.exec_module(old)
+    document = old.parse_document(path, written(path))
+    texts = [line.text for line in document.lines]
+    begin = next(at for at, text in enumerate(texts) if text.startswith(TEAM_MAP_BEGIN))
+    end = texts.index(TEAM_MAP_END)
+    columns, rows = old.read_team_map_table(
+        path, document.lines[begin + 1 : end], begin + 1
+    )
+    assert columns[-1] == "Clone URL", columns
+    assert [row.service for row in rows] == ["billing", "orders", "apps/web"]
+    assert dict(rows[1].cells)["Clone URL"] == ORDERS_REMOTE
+
+
+def test_the_team_block_holds_its_parts_in_order_and_no_machine_path(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-36: composed from a team project with a one-line
+    `.ai/team-rules.md` and a team kit file, the block holds the `## Team map` heading, the Spec
+    location line, the lookup command as an instruction the reader fills in, the `Team kit:`
+    line and the rule, in that order, and no line a `checks.PATH_PATTERNS` pattern matches,
+    which one of them is first shown to match, and no `${`: a `CLAUDE.md` is never substituted,
+    so a variable would reach the session unset. The command the lookup shows runs the kit's
+    Python module, never `team-map` as a program of its own (CH-50)."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    write(ws / ".ai" / "team-rules.md", "Ask the lead before you change billing.\n")
+    kit_file(ws, own_release())
+    composed = service_index.composed_team_block(
+        ws, ws, ["billing", "orders"], team_project.read_team_kit(ws)
+    )
+    assert composed.over is None, composed.over
+    block = list(composed.lines)
+    assert not [line for line in block if "${" in line], block
+    order = [
+        block.index("## Team map"),
+        block.index(PARENT_LOCATION),
+        next(at for at, line in enumerate(block) if "team-map --workspace" in line),
+        block.index(f"Team kit: {own_release()}, packs core"),
+        block.index("Ask the lead before you change billing."),
+    ]
+    assert order == sorted(order) and len(set(order)) == len(order), block
+    spans = re.findall(r"`([^`]+)`", block[order[2]])
+    (command,) = [span for span in spans if "--workspace" in span]
+    assert command.split()[:4] == ["python", "-m", "lemmi_ai_kit", "team-map"], command
+    planted = (
+        "/" + "Users" + "/someone/team"
+    )  # built from parts: the hygiene scan refuses one
+    assert any(pattern.search(planted) for pattern in checks.PATH_PATTERNS)
+    assert not [
+        line
+        for line in block
+        if any(pattern.search(line) for pattern in checks.PATH_PATTERNS)
+    ], block
+
+
+def rules_sized(base: Sequence[str], lines: int, size: int) -> str:
+    """`.ai/team-rules.md` such that the team block, `base` with a one-line rules file `x`, is
+    `lines` lines and `size` bytes, each line ended by a line feed, markers included."""
+    fixed_lines = len(base) - 1
+    fixed_bytes = sum(len(line.encode()) + 1 for line in base) - len(b"x\n")
+    count = lines - fixed_lines
+    last = size - fixed_bytes - 2 * (count - 1) - 1
+    assert count >= 1 and last >= 1, (count, last)
+    return "r\n" * (count - 1) + "y" * last + "\n"
+
+
+@pytest.mark.parametrize(
+    ("case", "lines", "size", "code"),
+    [
+        ("TC-38", 40, 4000, 0),
+        ("TC-39", 41, 4000, 2),
+        ("TC-40", 40, 4001, 2),
+    ],
+)
+def test_a_team_block_over_its_limit_is_refused_and_nothing_written(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    case: str,
+    lines: int,
+    size: int,
+    code: int,
+) -> None:
+    """team-project-collaboration#TC-38, team-project-collaboration#TC-39 and
+    team-project-collaboration#TC-40: a block of exactly 40 lines and 4,000 bytes is written;
+    one line more, or one byte more, stops the write with exit 2, the line naming both numbers,
+    and `CLAUDE.md` stays byte for byte."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    rules = ws / ".ai" / "team-rules.md"
+    write(rules, "x\n")
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    base = team_block_of(ws)
+    write(rules, rules_sized(base, lines, size))
+    before = (ws / "CLAUDE.md").read_bytes()
+    run = si(capsys, ws, "--write")
+    assert run.code == code, (case, run.out)
+    if code == 0:
+        block = team_block_of(ws)
+        assert len(block) == 40, case
+        assert sum(len(line.encode()) + 1 for line in block) == 4000, case
+        return
+    assert (ws / "CLAUDE.md").read_bytes() == before
+    said = [line for line in run.lines if f"{lines:,} lines" in line]
+    assert said, run.out
+    assert f"{size:,} bytes" in said[0] and "40 lines" in said[0], said
+    assert "4,000 bytes" in said[0], said
+
+
+def claude_diff(run: Run) -> list[str]:
+    """The dry run's diff of `CLAUDE.md`: from its `---` header to the blank line after it."""
+    start = next(
+        at for at, line in enumerate(run.lines) if line.startswith("--- CLAUDE.md")
+    )
+    end = run.lines.index("", start)
+    return run.lines[start:end]
+
+
+def test_a_team_written_claude_md_keeps_its_text_and_takes_only_the_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-41 and team-project-collaboration#TC-42: a `CLAUDE.md` the
+    team wrote, 12 lines of its own and no kit block. The dry run's diff adds only the marked
+    block and takes nothing out; after the write the 12 lines are byte for byte as they were
+    and the block sits between its markers; a second write with no source changed leaves the
+    file byte for byte."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    own = "".join(f"Team line {number}, the team's own.\n" for number in range(1, 13))
+    write(ws / "CLAUDE.md", own)
+    dry = si(capsys, ws, "--tracked-location", str(ws))
+    assert dry.code == 0, dry.out
+    diff = claude_diff(dry)
+    assert not [line for line in diff[2:] if line.startswith("-")], diff
+    added = [line[1:] for line in diff[2:] if line.startswith("+")]
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out
+    text = written(ws / "CLAUDE.md")
+    assert text.endswith(own), text
+    block = team_block_of(ws)
+    assert added == [*block, ""], added
+    first = (ws / "CLAUDE.md").read_bytes()
+    assert si(capsys, ws, "--write").code == 0
+    assert (ws / "CLAUDE.md").read_bytes() == first
+
+
+@pytest.mark.parametrize("release", ["0.0.1", "the installed one"])
+def test_every_run_prints_the_release_line_status_prints(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], release: str
+) -> None:
+    """team-project-collaboration#TC-89 and team-project-collaboration#TC-160: a dry run prints
+    the release lines `team-project status` prints, `differs` for 0.0.1 and `match` for the
+    installed release, and its exit code stays 0: the check is report-only. A second run, which
+    stops because `.ai/team-rules.md` cannot be read (a folder at its path), prints the same
+    lines, and its exit code is the stop's own 2."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    kit_file(ws, own_release() if release == "the installed one" else release)
+    assert main(["team-project", "status", "--project", str(ws)]) in (0, 1)
+    status = [
+        line
+        for line in capsys.readouterr().out.splitlines()
+        if line.startswith(("release:", "packs:"))
+    ]
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    printed = [line for line in dry.lines if line.startswith(("release:", "packs:"))]
+    assert printed == status and printed, (printed, status)
+    state = "release: differs" if release == "0.0.1" else "release: match"
+    assert printed[0].startswith(state), printed
+    (ws / ".ai" / "team-rules.md").mkdir()
+    stopped = si(capsys, ws)
+    assert stopped.code == 2, stopped.out
+    assert stopped.lines[-1] == service_index.STOPPED, stopped.out
+    assert any(line.startswith(".ai/team-rules.md") for line in stopped.lines), (
+        stopped.out
+    )
+    again = [line for line in stopped.lines if line.startswith(("release:", "packs:"))]
+    assert again == status, (again, status)
+
+
+def test_the_specs_layout_puts_the_block_in_the_workspace_folders_claude_md(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-165: the specs repository holds the map, the team kit
+    file and the rules; the workspace folder holds the services. A write puts the team block,
+    composed from the specs repository's files, into the workspace folder's `CLAUDE.md`."""
+    ws = team_folder(tmp_path)
+    specs = specs_layout(ws)
+    write(specs / ".ai" / "team-rules.md", "A rule the specs repository holds.\n")
+    kit_file(specs, own_release())
+    run = si(capsys, ws, "--tracked-location", str(specs), "--write")
+    assert run.code == 0, run.out
+    block = team_block_of(ws)
+    assert SPECS_LOCATION in block, block
+    assert "A rule the specs repository holds." in block, block
+    assert f"Team kit: {own_release()}, packs core" in block, block
+    assert not (specs / "CLAUDE.md").exists()
+
+
+# The block kit-setup's workspace mode writes in the specs layout, in its marker form.
+RULES_IMPORT = (
+    "<!-- lemmi-ai-kit:begin workspace-import (workspace mode writes this block; refresh "
+    "leaves it alone) -->\n@specs/AGENTS.md\n<!-- lemmi-ai-kit:end workspace-import -->\n"
+)
+
+
+@pytest.mark.parametrize("layout", ["specs", "parent"])
+def test_a_claude_md_the_write_creates_imports_the_rules_in_the_specs_layout_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """team-project-collaboration#TC-127, its run of `service-index --write` with no `CLAUDE.md`
+    (CH-50): in the specs layout the created file is the title, the `workspace-import` block
+    with `@specs/AGENTS.md` and the team block, byte for byte the file `parent-claude --write`
+    creates, and a second write changes nothing. The dry run before it names the import block
+    among what the release adds, and the one after it does not. The way back takes the team block out and
+    leaves the title and the import, which names the `AGENTS.md` that then holds the map. The
+    control, the parent layout: the created file is the title and the team block, as it was,
+    and comes back as its title."""
+    ws = team_folder(tmp_path)
+    tracked = specs_layout(ws) if layout == "specs" else parent_layout(ws)
+    claude = ws / "CLAUDE.md"
+    flags = ("--tracked-location", str(tracked), "--write")
+    added = run_section(si(capsys, ws, *flags[:2]), "this release adds")
+    named = [line for line in added if "workspace-import" in line]
+    assert len(named) == (1 if layout == "specs" else 0), added
+    assert all("CLAUDE.md: " in line and "specs/AGENTS.md" in line for line in named)
+    assert si(capsys, ws, *flags).code == 0
+    block = "".join(f"{line}\n" for line in team_block_of(ws))
+    kept = f"# CLAUDE.md\n\n{RULES_IMPORT}" if layout == "specs" else "# CLAUDE.md\n"
+    assert written(claude) == f"{kept}\n{block}"
+    created = claude.read_bytes()
+    again = si(capsys, ws, "--write")
+    assert again.code == 0, again.out
+    assert "workspace-import" not in again.out, again.out
+    assert claude.read_bytes() == created
+    if layout == "specs":
+        claude.unlink()
+        words = ["team-project", "parent-claude", "--project", str(tracked), "--write"]
+        assert main(words) == 0, capsys.readouterr().out
+        assert claude.read_bytes() == created
+    assert si(capsys, ws, IN_AGENTS_MD, "--write").code == 0
+    assert written(claude) == kept
+
+
+@pytest.mark.parametrize(
+    ("name", "line"),
+    [
+        ("specs.v2", "@specs.v2/AGENTS.md"),
+        ("team specs", "@team\\ specs/AGENTS.md"),
+        ("(specs)", "@./(specs)/AGENTS.md"),
+    ],
+)
+def test_both_writers_and_status_agree_on_a_specs_folder_whose_name_needs_care(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, line: str
+) -> None:
+    """team-project-collaboration#TC-127 and team-project-collaboration#TC-198, end to end: from
+    a workspace folder with no `CLAUDE.md`, `service-index --write` writes the import in the form
+    Claude Code loads, and the path in it, a backslash before a space read as that space, is the
+    specs repository's `AGENTS.md`; `parent-claude --write` then has nothing to write, and
+    creates the same bytes in its place; `status` says the import is present."""
+    ws = team_folder(tmp_path)
+    specs = specs_layout(ws, name)
+    claude = ws / "CLAUDE.md"
+    run = si(capsys, ws, "--tracked-location", str(specs), "--write")
+    assert run.code == 0, run.out
+    created = claude.read_bytes()
+    (said,) = (text for text in written(claude).splitlines() if text.startswith("@"))
+    assert said == line
+    path = ws / said[1:].replace("\\ ", " ")
+    assert os.path.samefile(path, specs / "AGENTS.md")
+    words = ["team-project", "parent-claude", "--project", str(specs), "--write"]
+    assert main(words) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "parent-claude: current"
+    claude.unlink()
+    assert main(words) == 0
+    assert claude.read_bytes() == created
+    capsys.readouterr()
+    main(["team-project", "status", "--project", str(specs)])
+    out = capsys.readouterr().out
+    assert f"rules import: present in {claude}" in out.splitlines(), out
+
+
+# Folder names as the real client was measured on them: the import of each of the first loads, in
+# the form the kit writes, and of each of the second in no form.
+LOADED_NAMES = (
+    "specs", "team specs", "a  b", " lead", "team (specs)", "specs.v2", "_specs", "a_b_c", "+specs",
+    "@specs", "[specs]", "[a][b]", "[a](b c)", "<a", "a<b c>", "a<3>b", "*a", "a*b", "a**b",
+    "a* b*", "_a _b", "a_ _b", "a`b", "a``b", "~~specs~~", "a&amp;b", "a|b", "a\u200bb",
+)  # fmt: skip
+NOT_LOADED_NAMES = (
+    "a#b", "#a", "a\\b", "a\\ b", "a\tb", "a\u00a0b", "a\u2003b", "\ufeffa", "_specs_", "__specs__",
+    "_a b_", "a _b_ c", "-_a_-", "*specs*", "**a**", "sp*e*cs", "a*b*c", "a*b*", "<specs>", "a<b>c",
+    "[a](b)", "![a](b)", "`ab`", "a`b`c",
+)  # fmt: skip
+
+
+def test_a_name_gets_an_import_exactly_when_claude_code_was_seen_to_load_one() -> None:
+    """team-project-collaboration#TC-127, the folder names the end-to-end cases cannot make on
+    every system: the kit refuses each name of `NOT_LOADED_NAMES`, and of `LOADED_NAMES` none,
+    since a team with such a folder would be told to rename it for nothing."""
+    ws = Path("ws")
+    refused = {
+        name
+        for name in (*LOADED_NAMES, *NOT_LOADED_NAMES)
+        if service_index._name_refusal(ws / name)  # pyright: ignore[reportPrivateUsage]
+    }
+    assert refused == set(NOT_LOADED_NAMES)
+
+
+def test_a_write_adds_no_import_to_a_claude_md_that_is_there(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-195 in the specs layout (CH-50): the workspace folder's
+    `CLAUDE.md` is the team's own and imports nothing. `service-index --write` puts the team
+    block in and no import, which workspace mode's own step adds on the lead's yes, and the way
+    back gives the file back byte for byte."""
+    ws = team_folder(tmp_path)
+    specs = specs_layout(ws)
+    claude = ws / "CLAUDE.md"
+    first = "# Our folder\nThe team's own line.\n"
+    write(claude, first)
+    dry = si(capsys, ws, "--tracked-location", str(specs))
+    added = run_section(dry, "this release adds")
+    assert not any("workspace-import" in line for line in added), added
+    run = si(capsys, ws, "--tracked-location", str(specs), "--write")
+    assert run.code == 0, run.out
+    assert team_block_of(ws)
+    assert "workspace-import" not in written(claude)
+    assert si(capsys, ws, IN_AGENTS_MD, "--write").code == 0
+    assert written(claude) == first
+
+
+@pytest.mark.parametrize("kind", ["symlink", "hard link"])
+def test_a_claude_md_that_is_a_link_takes_no_block_and_stops_no_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """team-project-collaboration, design C1 (where the team block goes, a `CLAUDE.md` that is a
+    link), at the edge a write must never stop at: a workspace whose `CLAUDE.md` is a link to
+    its `AGENTS.md`, a symlink and then a hard link, the forms the scaffold keeps. The write
+    exits 0 and writes the map and the pointer; the link stays a link, no team block is written
+    through it, the dry run says so, and a dry run after the write proposes no change to
+    `CLAUDE.md`. Skipped, and counted, where the system makes no such link."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    agents, claude = ws / "AGENTS.md", ws / "CLAUDE.md"
+    write(agents, "# AGENTS.md\n")
+    try:
+        if kind == "symlink":
+            claude.symlink_to("AGENTS.md")
+        else:
+            os.link(agents, claude)
+    except OSError as error:
+        pytest.skip(f"no file {kind} here ({type(error).__name__}): counted")
+    assert os.path.samefile(claude, agents)  # positive precondition: one file
+    dry = si(capsys, ws, "--tracked-location", str(ws))
+    assert dry.code == 0, dry.out
+    added = run_section(dry, "this release adds")
+    assert any(line.startswith("CLAUDE.md: ") and "link" in line for line in added), (
+        added
+    )
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out
+    assert os.path.samefile(claude, agents)
+    assert pointer_lines(written(agents))
+    assert TEAM_BLOCK not in written(agents)
+    again = si(capsys, ws)
+    assert again.code == 0, again.out
+    assert not any(line.startswith("CLAUDE.md: the change") for line in again.lines), (
+        again.out
+    )
+
+
+def block_bytes(lines: Sequence[str]) -> int:
+    """The size the team block's limit counts: each line ended by a line feed."""
+    return sum(len(line.encode()) + 1 for line in lines)
+
+
+def test_a_large_team_keeps_its_write_and_only_long_rules_stop_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-192 and team-project-collaboration#TC-193: a team of 220
+    services with synthetic names, whose names alone are more than the team block's 4,000
+    bytes (positive precondition). A write exits 0 and writes the map, and the block's
+    `Services:` line gives the count alone and fits the limit, while the pointer in `AGENTS.md`
+    still names all 220. Then a `.ai/team-rules.md` of 41 lines keeps the block over its limit
+    with the count: a write exits 2, its line naming the block's lines and bytes, the limit, and
+    the rules file as the part that is over, and `CLAUDE.md` and the map file are byte for byte
+    as they were."""
+    names = [f"service-{number:03d}-orders" for number in range(220)]
+    ws = team_folder(tmp_path, {name: () for name in names})
+    parent_layout(ws)
+    assert block_bytes([f"Services: {', '.join(names)}"]) > 4000
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out[-3000:]
+    assert sorted(rows_of(written(map_of(ws)))) == names
+    block = team_block_of(ws)
+    assert "Services: 220 services; the lookup lists them" in block, block
+    assert len(block) <= 40 and block_bytes(block) <= 4000, block
+    assert sorted(services_named(pointer_lines(written(ws / "AGENTS.md")))) == names
+    claude, team_map = (ws / "CLAUDE.md").read_bytes(), map_of(ws).read_bytes()
+    rules = [f"Rule {number}: ask the lead first." for number in range(41)]
+    write(ws / ".ai" / "team-rules.md", "".join(f"{rule}\n" for rule in rules))
+    refused = si(capsys, ws, "--write")
+    assert refused.code == 2, refused.out[-3000:]
+    lines = len(block) + 1 + len(rules)
+    size = block_bytes(block) + 1 + block_bytes(rules)
+    said = [
+        line for line in refused.lines if f"{lines:,} lines and {size:,} bytes" in line
+    ]
+    assert said, refused.out[-3000:]
+    assert "40 lines and 4,000 bytes" in said[0], said
+    assert ".ai/team-rules.md" in said[0].partition("4,000 bytes")[2], said
+    assert (ws / "CLAUDE.md").read_bytes() == claude
+    assert map_of(ws).read_bytes() == team_map
+
+
+def test_with_no_team_rules_the_block_fits_its_limit_at_its_largest(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-193, why its line may name the rules file as the part over
+    the limit: with no `.ai/team-rules.md` no part of the team block can take it over. Composed
+    at its largest: a specs repository whose name is as long as a folder name may be (255
+    bytes), 220 services with names that long, and a `Team kit:` line with a commit id and every
+    pack. The block fits its 40 lines and 4,000 bytes, its `Services:` line giving the count."""
+    longest = "s" * 255
+    services = [f"{number:03d}{longest[3:]}" for number in range(220)]
+    kit = team_project.TeamKit("", "0" * 40, "", tuple(PACKS), "")
+    block = service_index.composed_team_block(
+        tmp_path, tmp_path / longest, services, kit
+    )
+    assert "Services: 220 services; the lookup lists them" in block.lines, block.lines
+    assert block.over is None, block.over
+    assert len(block.lines) <= 40 and block_bytes(block.lines) <= 4000, block.lines
+
+
+@pytest.mark.parametrize("claude", ["none", "the team's own"])
+def test_the_old_layout_says_it_gets_no_team_block_and_writes_no_claude_md(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], claude: str
+) -> None:
+    """team-project-collaboration#TC-194: a fresh team folder with two service repositories. An
+    `--in-agents-md` dry run, then a write, each exit 0 and print one line saying the old
+    layout gets no team block; no `CLAUDE.md` is written: none is made where there was none,
+    and one the team wrote, holding no team block, stays byte for byte (a run the way back
+    must never stop or touch). The write itself happened: `AGENTS.md` holds the table."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    path = ws / "CLAUDE.md"
+    if claude == "the team's own":
+        write(path, "# CLAUDE.md\n\nThe team's own line.\n")
+    before = path.read_bytes() if path.exists() else None
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, "--tracked-location", str(ws), IN_AGENTS_MD, *flags)
+        assert run.code == 0, (flags, run.out)
+        said = [
+            line for line in run.lines if TEAM_BLOCK in line and "old layout" in line
+        ]
+        assert len(said) == 1, (flags, run.out)
+        assert (path.read_bytes() if path.exists() else None) == before, flags
+    assert sorted(rows_of(written(ws / "AGENTS.md"))) == ["billing", "orders"]
+
+
+# A `CLAUDE.md` before the first write, in each place a write puts the team block, which the
+# way back must give back byte for byte: the seeded file, its import right under the title; a
+# team's file whose workspace-import block has the team's line right below it; a file with no
+# title; and the seeded file with CRLF line endings and a byte order mark.
+WAY_BACK_FORMS = {
+    "seeded": b"# CLAUDE.md\n@AGENTS.md\n\nThe team's own line.\n",
+    "workspace-import": (
+        b"# CLAUDE.md\n\n<!-- lemmi-ai-kit:begin workspace-import (workspace mode writes this "
+        b"block; refresh leaves it alone) -->\n@AGENTS.md\n"
+        b"<!-- lemmi-ai-kit:end workspace-import -->\nThe team's own line.\n"
+    ),
+    "no title": b"@AGENTS.md\n\nThe team's own line.\n",
+    "CRLF and a byte order mark": (
+        b"\xef\xbb\xbf# CLAUDE.md\r\n@AGENTS.md\r\n\r\nThe team's own line.\r\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("form", list(WAY_BACK_FORMS))
+def test_the_way_back_gives_claude_md_back_as_it_was_before_the_first_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """team-project-collaboration#TC-195: a write put the team block into a `CLAUDE.md` (each
+    form of `WAY_BACK_FORMS`). The way back's dry run changes nothing and its proposal names the
+    block's removal; `--in-agents-md --write` then takes the block out with the blank lines the
+    write put beside it, so `CLAUDE.md` is byte for byte the file before the first write, its
+    line endings and byte order mark included, and removes the map file. A second way back
+    leaves the file byte for byte."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    path = ws / "CLAUDE.md"
+    first = WAY_BACK_FORMS[form]
+    write(path, first)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    assert f"lemmi-ai-kit:begin {TEAM_BLOCK}".encode() in path.read_bytes()
+    before = snapshot(ws)
+    dry = si(capsys, ws, IN_AGENTS_MD)
+    assert dry.code == 0, dry.out
+    assert snapshot(ws) == before
+    proposed = size_line(dry.lines, "CLAUDE.md")
+    assert f"{TEAM_BLOCK} block taken out" in proposed, proposed
+    assert any(
+        line.startswith(f"-<!-- lemmi-ai-kit:begin {TEAM_BLOCK}") for line in dry.lines
+    )
+    run = si(capsys, ws, IN_AGENTS_MD, "--write")
+    assert run.code == 0, run.out
+    assert path.read_bytes() == first
+    assert not map_of(ws).exists()
+    done = size_line(run.lines, "CLAUDE.md")
+    assert f"{TEAM_BLOCK} block taken out" in done, done
+    again = si(capsys, ws, IN_AGENTS_MD, "--write")
+    assert again.code == 0, again.out
+    assert path.read_bytes() == first
+
+
+def test_the_way_back_stops_at_a_fence_that_never_closes_above_the_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-195, its run with an unclosed fence: after a write, a line
+    holding only three backticks is added under the title, above the team block, so a reader
+    that takes it as it stands sees no block. The way back's dry run and its write each exit 2
+    naming `CLAUDE.md`, and every file of the workspace is byte for byte as it was, the block
+    and the map file kept; a forward write stops there too, as it did."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    path = ws / "CLAUDE.md"
+    write(path, WAY_BACK_FORMS["seeded"])
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    edit(path, "# CLAUDE.md\n", "# CLAUDE.md\n```\n")
+    before = snapshot(ws)
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, IN_AGENTS_MD, *flags)
+        assert run.code == 2, (flags, run.out)
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        assert any(line.startswith("CLAUDE.md:") for line in run.lines), run.out
+        assert snapshot(ws) == before, flags
+    assert si(capsys, ws, "--write").code == 2
+
+
+def test_the_way_back_keeps_apart_the_lines_around_a_block_a_person_moved(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-195, a block where no write puts one: after a write, a
+    person moves the team block between two paragraphs of the team's text, a blank line on each
+    side. The way back takes it out with one of those blank lines, so the paragraphs stay apart
+    and `CLAUDE.md` is byte for byte the file before the first write."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    path = ws / "CLAUDE.md"
+    first = (
+        "# CLAUDE.md\n@AGENTS.md\n\nThe team's first line.\n\nThe team's second line.\n"
+    )
+    write(path, first)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    block = "".join(f"{line}\n" for line in team_block_of(ws))
+    edit(path, f"\n{block}\n", "")
+    assert written(path) == first
+    edit(path, "first line.\n\n", f"first line.\n\n{block}\n")
+    run = si(capsys, ws, IN_AGENTS_MD, "--write")
+    assert run.code == 0, run.out
+    assert written(path) == first
+
+
+def test_a_team_kit_file_that_cannot_be_read_stops_the_run_and_keeps_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-196: after a write that put the `Team kit:` line into the
+    team block and the pointer, `.ai/team-kit.toml` is replaced by a folder. The dry run and
+    the write each exit 2 naming the kit file, and `CLAUDE.md`, `AGENTS.md` and the map file are
+    byte for byte as they were, their `Team kit:` line kept. Who it must never stop: the old
+    layout, which reads no value of the file, exits 0 with the folder there; and with the file
+    gone rather than unreadable, a write exits 0."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    kit_file(ws, own_release())
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    kit_line = f"Team kit: {own_release()}, packs core"
+    assert kit_line in team_block_of(ws)
+    assert kit_line in pointer_lines(written(ws / "AGENTS.md"))
+    files = [ws / "CLAUDE.md", ws / "AGENTS.md", map_of(ws)]
+    before = [path.read_bytes() for path in files]
+    kit = ws / ".ai" / "team-kit.toml"
+    kit.unlink()
+    kit.mkdir()
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, *flags)
+        assert run.code == 2, (flags, run.out)
+        assert run.lines[-1] == service_index.STOPPED, run.out
+        assert any(line.startswith(".ai/team-kit.toml: ") for line in run.lines), (
+            run.out
+        )
+        assert [path.read_bytes() for path in files] == before, flags
+    assert si(capsys, ws, IN_AGENTS_MD).code == 0
+    kit.rmdir()
+    assert si(capsys, ws, "--write").code == 0
+
+
+def test_a_clone_url_the_team_typed_is_kept_and_reported(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-197: after a write, the team types a mirror URL into
+    orders' Clone URL cell by hand. A second write keeps the team's URL, reports it `kept as`
+    beside what the remote gives, and changes no other cell of any row."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    path = map_of(ws)
+    mirror = "https://mirror.example.test/team/orders.git"
+    edit(path, f"| {ORDERS_REMOTE} |", f"| {mirror} |")
+    typed = {name: row.cells for name, row in rows_of(written(path)).items()}
+    assert dict(typed["orders"])["Clone URL"] == mirror
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert {name: row.cells for name, row in rows_of(written(path)).items()} == typed
+    listed = run_section(run, LISTED_SECTION)
+    assert any(
+        line.startswith(f"orders: Clone URL kept as {mirror}; ")
+        and line.endswith(f" reads {ORDERS_REMOTE}")
+        for line in listed
+    ), listed
+
+
+# --- team-project-collaboration, design C3: several writers ----------------------------------
+#
+# Each member writes the map from their own clones. W2 (orders and billing) written once is the
+# last write; a plant then makes this member's clone differ from it, lack a folder, or hold a
+# git folder the map has no row for.
+
+
+# The sections of several writers, written out as design C3 words them, so a case fails on
+# a run that prints none for its behaviour, not for a missing name.
+HELD_SECTION = "held, your clone differs from the last write's"
+KEPT_SECTION = "kept without a folder"
+STRAY_SECTION = "git folders with no row"
+NOT_IN_MAP = "not in the team map"
+
+
+def section_lines(run: Run, title: str) -> list[str]:
+    """The lines of the run's `<title>` section, by the count its heading states; none when
+    the run prints no such section."""
+    heads = [at for at, line in enumerate(run.lines) if line.startswith(f"{title}: ")]
+    if not heads:
+        return []
+    (head,) = heads
+    count = int(run.lines[head].rpartition(": ")[2])
+    return run.lines[head + 1 : head + 1 + count]
+
+
+def held_lines(run: Run) -> list[str]:
+    """The lines of the run's `held` section."""
+    return section_lines(run, HELD_SECTION)
+
+
+def test_a_row_with_no_folder_keeps_its_row_and_entry_and_the_dry_run_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-62: W2 with billing's row and its entry of 4 kit values;
+    billing's folder removed. The dry run says billing's row, its 4 recorded values and its
+    stamp are kept; after the write the row and the entry are byte-identical."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    entry = entry_of(ws, "billing")
+    assert len([line for line in entry if line.startswith("kit ")]) == 4, entry
+    row = table_row(map_of(ws), "billing")
+    _remove_tree(ws / "billing")
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    assert section_lines(dry, KEPT_SECTION) == [
+        "billing: no billing folder in this workspace; its row and its 4 recorded values "
+        "and stamp are kept; clone it to check them"
+    ], dry.out
+    assert si(capsys, ws, "--write").code == 0
+    assert table_row(map_of(ws), "billing") == row
+    assert entry_of(ws, "billing") == entry
+
+
+def test_a_value_the_members_clone_reads_differently_is_held_and_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-63: the recorded Produces of orders is `orders-api@v1`
+    and this member's `orders/openapi.yaml` reads `orders-api@v2`. The dry run names the value
+    that would be set back as not applied, with the file and line read, the clone-state cause
+    and the flag; the write leaves the map file byte-identical."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    before = map_of(ws).read_bytes()
+    p_edit(ws)
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    line = line_of(ws / ORDERS_OPENAPI, "version: v2")
+    assert held_lines(dry) == [
+        "orders: your clone differs from the last write's: orders/openapi.yaml (edited); "
+        "this can mean your orders clone is at another commit than the last writer's, or "
+        "holds uncommitted edits; its row and recorded values are kept",
+        f"orders: Produces {API1} -> {API2} not applied; "
+        f"orders/openapi.yaml:{line - 2} reads {API2}",
+        "orders: to apply this and record your clone's stamp, write again with "
+        '--accept "orders"',
+    ], dry.out
+    assert kit_changes(dry) == []
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert map_of(ws).read_bytes() == before
+
+
+def test_accept_applies_the_held_values_of_the_service_it_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-64: as TC-63, then `--write --accept orders`: the row
+    reads `orders-api@v2` and the stamp records the document's new digest."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    p_edit(ws)
+    run = si(capsys, ws, "--write", "--accept", "orders")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API2
+    digest = digest_of((ws / ORDERS_OPENAPI).read_bytes())
+    assert f"file openapi.yaml {digest}" in entry_of(ws, "orders")
+    assert "held, your clone differs" not in run.out
+
+
+def comment_added(ws: Path) -> None:
+    """A comment line appended to orders' OpenAPI document: its bytes change, its values do
+    not."""
+    path = ws / ORDERS_OPENAPI
+    write(path, written(path) + "# a comment the readers skip\n")
+
+
+def test_a_stamp_that_differs_with_no_value_held_names_no_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-65: as TC-63, but only a comment line of orders'
+    document changed. Orders is held, and the dry run names no value change for it."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    comment_added(ws)
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    held = held_lines(dry)
+    assert held[1:] == [
+        "orders: no value differs; only the stamp would change",
+        "orders: to apply this and record your clone's stamp, write again with "
+        '--accept "orders"',
+    ], dry.out
+    assert " not applied" not in dry.out
+
+
+@pytest.mark.parametrize("column", [TEST_COLUMN, PRODUCES_COLUMN])
+def test_a_held_cell_a_source_would_now_fill_is_named_not_applied(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], column: str
+) -> None:
+    """team-project-collaboration#TC-65, its CH-28 runs: W2 written while orders' source gave
+    no value of `column` (its `Test command:` line taken out of `AGENTS.md`, or its OpenAPI
+    document removed), so the cell is `-`; then the source names one again (the line back, or a
+    new `.proto`). Orders is held, the dry run names the cell as not applied with the file and
+    line it read, and never says no value differs; the control, `--accept orders`, fills it."""
+    ws = w2_before_its_write(tmp_path)
+    if column == TEST_COLUMN:
+        edit(ws / ORDERS_AGENTS, UV_LINE, "")
+    else:
+        (ws / ORDERS_OPENAPI).unlink()
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    assert cell_of(ws, "orders", column) == "-"
+    if column == TEST_COLUMN:
+        edit(ws / ORDERS_AGENTS, "## Commands\n\n", f"## Commands\n\n{UV_LINE}")
+        new, where = (
+            UV,
+            f"orders/AGENTS.md:{line_of(ws / ORDERS_AGENTS, UV_LINE.strip())}",
+        )
+    else:
+        proto = ws / "orders" / "api" / "orders.proto"
+        write(proto, 'syntax = "proto3";\npackage orders.v1;\nservice OrdersApi {}\n')
+        new, where = "OrdersApi@v1", "orders/api/orders.proto:3"
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    held = held_lines(dry)
+    assert f"orders: {column} - -> {new} not applied; {where} reads {new}" in held, (
+        dry.out
+    )
+    assert "orders: no value differs; only the stamp would change" not in held, dry.out
+    assert cell_of(ws, "orders", column) == "-"
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
+    assert cell_of(ws, "orders", column) == new
+
+
+def test_accept_with_no_value_held_records_the_stamp_and_changes_no_cell(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-158: as TC-65, then `--write --accept orders`: the stamp
+    records the document's new digest, and no row of the table changes."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    rows = table_lines(written(map_of(ws)))
+    comment_added(ws)
+    run = si(capsys, ws, "--write", "--accept", "orders")
+    assert run.code == 0, run.out
+    digest = digest_of((ws / ORDERS_OPENAPI).read_bytes())
+    assert f"file openapi.yaml {digest}" in entry_of(ws, "orders")
+    assert table_lines(written(map_of(ws))) == rows
+
+
+def test_with_equal_stamps_a_hand_edit_of_a_cell_takes_over(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-66: the stamps equal, the team edits orders' Owner cell
+    and its Test command cell by hand; the write keeps both, the command reported `kept as`
+    and no longer recorded as the kit's: the merge runs as before when nothing is held."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    map_file = map_of(ws)
+    set_owner(map_file, "orders", "team-orders")
+    set_cell(map_file, "orders", TEST_COLUMN, "`uv run pytest -x`")
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert "held, your clone differs" not in run.out
+    assert cell_of(ws, "orders", "Owner") == "team-orders"
+    assert cell_of(ws, "orders", TEST_COLUMN) == "`uv run pytest -x`"
+    assert kit_records(ws, "orders", TEST_COLUMN) == []
+    assert any(
+        line.startswith("orders: Test command kept as `uv run pytest -x`; ")
+        for line in run.lines
+    ), run.out
+
+
+def test_accept_names_a_service_and_leaves_every_other_held(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-159: orders held as in TC-63, and billing's declared
+    README changed too. `--write --accept billing` applies billing; orders stays held, its row
+    and its entry byte for byte. Its two CH-26 runs: `--write --accept bilings`, no service of
+    the map, exits 2 naming it, every file byte-identical; then `--write --accept billing`
+    again, billing now with nothing held (its stamp the one just recorded): one line saying so,
+    and the run goes on, exit 0, orders still held."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    orders_row = table_row(map_of(ws), "orders")
+    orders_entry = entry_of(ws, "orders")
+    p_edit(ws)
+    edit(
+        ws / "billing" / "README.md",
+        "Test command: dotnet test",
+        "Test command: dotnet test --nologo",
+    )
+    run = si(capsys, ws, "--write", "--accept", "billing")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "billing", TEST_COLUMN) == "`dotnet test --nologo`"
+    assert table_row(map_of(ws), "orders") == orders_row
+    assert entry_of(ws, "orders") == orders_entry
+    assert held_lines(run)[0].startswith("orders: your clone differs"), run.out
+    assert "nothing is held for" not in run.out
+    before = snapshot(ws)
+    typo = si(capsys, ws, "--write", "--accept", "bilings")
+    assert typo.code == 2, typo.out
+    assert typo.lines[-1] == service_index.STOPPED, typo.out
+    assert stop_line(typo).startswith(
+        'could not measure: --accept "bilings": the team map has no service bilings'
+    ), typo.out
+    assert snapshot(ws) == before
+    again = si(capsys, ws, "--write", "--accept", "billing")
+    assert again.code == 0, again.out
+    said = [line for line in again.lines if "nothing is held for" in line]
+    assert said == [
+        '--accept "billing": nothing is held for billing, so the flag changes nothing; '
+        "the run "
+        "goes on"
+    ], again.out
+    assert held_lines(again)[0].startswith("orders: your clone differs"), again.out
+    assert snapshot(ws) == before
+
+
+def conflict_planted(map_file: Path, around: str) -> tuple[int, int]:
+    """A git merge conflict as git leaves one, put in place of the one line of `map_file` that
+    starts with `around`: that line on our side, the same line with `v1` made `v2` on theirs.
+    Returns the numbers of its first and last lines."""
+    lines = written(map_file).split("\n")
+    (at,) = [n for n, line in enumerate(lines) if line.startswith(around)]
+    theirs = lines[at].replace("v1", "v2")
+    assert theirs != lines[at], lines[at]
+    lines[at : at + 1] = [
+        "<<<<<<< HEAD",
+        lines[at],
+        "=======",
+        theirs,
+        ">>>>>>> theirs",
+    ]
+    write(map_file, "\n".join(lines))
+    return at + 1, at + 5
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [["--write"], [], ["--write", IN_AGENTS_MD]],
+    ids=["write", "dry", "way back"],
+)
+def test_a_merge_conflict_in_the_map_file_stops_every_write(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    """team-project-collaboration#TC-68: W2 with a git merge conflict inside its provenance
+    block (orders' Produces record on both sides). The write, its dry run and the way back
+    each exit 2 naming the conflict's lines and the recovery, and write nothing."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    first, last = conflict_planted(map_of(ws), f"kit Produces {API1}")
+    before = snapshot(ws)
+    run = si(capsys, ws, *flags)
+    assert run.code == 2, run.out
+    assert run.lines[-1] == service_index.STOPPED, run.out
+    stop = stop_line(run)
+    assert stop.startswith(
+        f"{MAP_FILE.as_posix()}:{first}: could not measure: a git merge conflict, "
+        f"lines {first} to {last}; "
+    ), stop
+    assert "during a merge `git checkout --theirs -- .ai/team-map.md`" in stop, stop
+    assert "during a rebase `git checkout --ours -- .ai/team-map.md`" in stop, stop
+    assert "`git add .ai/team-map.md`" in stop, stop
+    assert snapshot(ws) == before
+
+
+@pytest.mark.parametrize("place", ["over the team block", "below it"])
+def test_a_conflict_in_claude_md_stops_a_write_only_over_the_team_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], place: str
+) -> None:
+    """team-project-collaboration#TC-68 on the parent `CLAUDE.md`, as design C3's "Which files"
+    (CH-28) words it: a file the team also writes by hand. A conflict over the team block's
+    `Services:` line stops the write with exit 2, naming `CLAUDE.md`'s range and a recovery by
+    hand, never `git checkout`, and writes nothing; one below the block stops nothing, and the
+    write exits 0 keeping the team's lines."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    claude = ws / "CLAUDE.md"
+    if place == "below it":
+        write(claude, f"{written(claude)}\nA note the team wrote.\n")
+        starts = "A note the team wrote."
+    else:
+        starts = "Services:"
+    lines = written(claude).split("\n")
+    (at,) = [n for n, line in enumerate(lines) if line.startswith(starts)]
+    lines[at : at + 1] = [
+        "<<<<<<< HEAD",
+        lines[at],
+        "=======",
+        f"{lines[at]} theirs",
+        ">>>>>>> theirs",
+    ]
+    write(claude, "\n".join(lines))
+    before = snapshot(ws)
+    run = si(capsys, ws, "--write")
+    if place == "below it":
+        assert run.code == 0, run.out
+        assert "merge conflict" not in run.out
+        assert ">>>>>>> theirs" in written(claude)
+        return
+    assert run.code == 2, run.out
+    stop = stop_line(run)
+    assert stop.startswith(
+        f"CLAUDE.md:{at + 1}: could not measure: a git merge conflict, lines {at + 1} to "
+        f"{at + 5}, over its {TEAM_BLOCK} block; "
+    ), stop
+    assert "Resolve this conflict in CLAUDE.md by hand" in stop, stop
+    assert "git checkout" not in stop, stop
+    assert snapshot(ws) == before
+
+
+def stray_added(ws: Path, name: str = "scratch") -> None:
+    """A git folder of the member's own beside the services, with a source file."""
+    git_init(ws / name)
+    write(ws / name / "AGENTS.md", f"# {name}\n")
+
+
+def test_a_git_folder_with_no_row_is_listed_and_gets_no_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-72: W2's map holds orders and billing; a git folder
+    `scratch` is added. The dry run lists it as not in the team map; after the write there is
+    no scratch row and no scratch entry."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    stray_added(ws)
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    assert section_lines(dry, STRAY_SECTION) == [
+        "not in the team map: scratch: it gets a row only when a write names it: "
+        '--add "scratch"'
+    ], dry.out
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert sorted(rows_of(written(map_of(ws)))) == ["billing", "orders"]
+    assert entry_of(ws, "scratch") == []
+
+
+def test_the_printed_add_command_quotes_a_name_and_runs_as_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-72, its CH-28 run: as TC-72 with a git folder `my scratch`.
+    The printed `--add` command quotes the name, and that command, split as a shell splits it
+    and run as printed, writes the row."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    stray_added(ws, "my scratch")
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    (line,) = section_lines(dry, STRAY_SECTION)
+    assert line == (
+        "not in the team map: my scratch: it gets a row only when a write names it: "
+        '--add "my scratch"'
+    ), dry.out
+    words = shlex.split(line.rpartition(": ")[2])
+    assert words == ["--add", "my scratch"]
+    run = si(capsys, ws, "--write", *words)
+    assert run.code == 0, run.out
+    assert sorted(rows_of(written(map_of(ws)))) == ["billing", "my scratch", "orders"]
+
+
+def test_add_gives_a_named_git_folder_a_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-73: as TC-72, then `--write --add scratch`: a scratch row
+    exists, with its entry."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    stray_added(ws)
+    run = si(capsys, ws, "--write", "--add", "scratch")
+    assert run.code == 0, run.out
+    assert sorted(rows_of(written(map_of(ws)))) == ["billing", "orders", "scratch"]
+    assert entry_of(ws, "scratch")[:1] == ["service scratch"]
+    assert NOT_IN_MAP not in run.out
+
+
+def test_the_first_write_takes_every_child_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-74: no map yet; orders, billing and a git folder scratch.
+    The first write gives three rows: before a map exists every child is a service. And so does
+    the old layout, which design C3 keeps as before (CH-26): with the map written and a second
+    git folder `notes` added, the way back (`--in-agents-md --write`) gives `notes` a row too,
+    listing nothing as not in the team map."""
+    ws, _ = fl_with_map_folder(tmp_path)
+    for name in ("shipping", "portal"):
+        _remove_tree(ws / name)
+    stray_added(ws)
+    run = si(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert run.code == 0, run.out
+    assert sorted(rows_of(written(map_of(ws)))) == ["billing", "orders", "scratch"]
+    assert NOT_IN_MAP not in run.out
+    stray_added(ws, "notes")
+    back = si(capsys, ws, "--write", IN_AGENTS_MD)
+    assert back.code == 0, back.out
+    assert sorted(rows_of(written(ws / "AGENTS.md"))) == [
+        "billing",
+        "notes",
+        "orders",
+        "scratch",
+    ]
+    assert NOT_IN_MAP not in back.out
+
+
+def test_add_of_a_name_that_is_no_folder_is_refused_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-166 (Q-03): as TC-72, then `--write --add scrach`, a
+    name no folder of the team project has: exit 2, the line naming `scrach` as no folder of
+    the team project, and the map file and the parent `CLAUDE.md` byte-identical. The positive
+    precondition, in the same fixture: `--add scratch` writes a row."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    stray_added(ws)
+    claude = ws / "CLAUDE.md"
+    before = (map_of(ws).read_bytes(), claude.read_bytes())
+    run = si(capsys, ws, "--write", "--add", "scrach")
+    assert run.code == 2, run.out
+    assert run.lines[-1] == service_index.STOPPED, run.out
+    stop = stop_line(run)
+    assert stop.startswith('could not measure: --add "scrach": '), stop
+    assert "no folder scrach that is a service repository" in stop, stop
+    assert (map_of(ws).read_bytes(), claude.read_bytes()) == before
+    assert si(capsys, ws, "--write", "--add", "scratch").code == 0
+    assert "scratch" in rows_of(written(map_of(ws)))
+
+
+def test_a_dry_run_right_after_a_write_says_no_file_changes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-79 (AC-31): right after a write, the dry run ends with
+    `<file>: no change` for each file it composes, and a second write leaves the map file,
+    `AGENTS.md` and `CLAUDE.md` byte-identical. The control, an edit of orders accepted in the
+    dry run, says the map file changes."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    files = (map_of(ws), ws / "AGENTS.md", ws / "CLAUDE.md")
+    before = [path.read_bytes() for path in files]
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    assert file_report(dry) == [
+        "CLAUDE.md: no change",
+        f"{MAP_FILE.as_posix()}: no change",
+        "AGENTS.md: no change",
+    ], dry.out
+    assert si(capsys, ws, "--write").code == 0
+    assert [path.read_bytes() for path in files] == before
+    p_edit(ws)
+    control = si(capsys, ws, "--accept", "orders")
+    assert f"{MAP_FILE.as_posix()}: changes" in file_report(control), control.out
+
+
+def test_the_old_layout_names_a_linked_claude_md_that_still_holds_a_team_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-194, its CH-24 run: a team folder after a write, its
+    `CLAUDE.md` holding the team block then given a second name (a hard link), so it is a link
+    that still holds the block. An `--in-agents-md` dry run, then a write, each exit 0 and
+    print one line saying the old layout gets no team block, that `CLAUDE.md` is a link left as
+    it is with its block; `CLAUDE.md` is byte-identical. Skipped and counted where the system
+    cannot make a hard link."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    path = ws / "CLAUDE.md"
+    assert team_block_of(ws), "the positive precondition: the write left a team block"
+    try:
+        os.link(path, ws / "CLAUDE-second-name.md")
+    except OSError as error:
+        pytest.skip(f"no hard link here ({type(error).__name__}): counted")
+    before = path.read_bytes()
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, IN_AGENTS_MD, *flags)
+        assert run.code == 0, (flags, run.out)
+        said = [
+            line for line in run.lines if TEAM_BLOCK in line and "old layout" in line
+        ]
+        assert len(said) == 1, (flags, run.out)
+        assert (
+            "CLAUDE.md is a link, left as it is with the team-block block an earlier "
+            "write left there" in said[0]
+        ), said
+        assert path.read_bytes() == before, flags
+
+
+def test_a_held_cell_filled_from_two_files_names_each_file_with_its_own_value(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-65, its CH-29 run: W2 written while orders declared no
+    interface (its OpenAPI document removed), so its Produces cell is `-`; then two `.proto`
+    files each declare one service. Orders is held, and the line of that cell names each file
+    and line with the value read there, never one file with the whole cell."""
+    ws = w2_before_its_write(tmp_path)
+    (ws / ORDERS_OPENAPI).unlink()
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == "-"
+    proto = 'syntax = "proto3";\npackage orders.v1;\nservice {name} {{}}\n'
+    write(ws / "orders" / "api" / "a.proto", proto.format(name="OrdersApi"))
+    write(ws / "orders" / "api" / "b.proto", proto.format(name="RefundsApi"))
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    held = [line for line in held_lines(dry) if " not applied" in line]
+    assert held == [
+        "orders: Produces - -> OrdersApi@v1, RefundsApi@v1 not applied; "
+        "orders/api/a.proto:3 reads OrdersApi@v1; orders/api/b.proto:3 reads RefundsApi@v1"
+    ], dry.out
+
+
+# --- team-project-collaboration, design C2: monorepo services ----------------------------------
+#
+# A monorepo is one repository whose service folders its own declarations, or the lead's list
+# `.ai/service-folders.txt`, name. Each case builds one under `tmp_path`, `git add`s the files
+# it says are tracked, and runs the discovery or `service-index` on its top folder.
+
+SERVICE_FOLDERS_SECTION = "service folders"
+LEAD_LIST = ".ai/service-folders.txt"
+
+
+def monorepo(
+    root: Path, files: Mapping[str, str], untracked: Sequence[str] = ()
+) -> Path:
+    """A repository at `root` holding `files`, every one of them tracked by git (`git add`)
+    but those `untracked` names; returns `root`."""
+    for relative, text in files.items():
+        write(root / relative, text)
+    git_init(root)
+    tracked = [name for name in files if name not in untracked]
+    for start in range(0, len(tracked), 500):
+        done = subprocess.run(
+            ["git", "-C", str(root), "add", "--", *tracked[start : start + 500]],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode == 0, done.stderr
+    return root
+
+
+def package(name: str, test: str | None = None) -> str:
+    """A `package.json` named `name`, with `scripts.test` when `test` is given."""
+    body: dict[str, object] = {"name": name}
+    if test is not None:
+        body["scripts"] = {"test": test}
+    return json.dumps(body, indent=2) + "\n"
+
+
+def workspaces(*patterns: str) -> str:
+    """A root `package.json` whose `workspaces` lists `patterns`."""
+    return json.dumps({"name": "shop", "workspaces": list(patterns)}, indent=2) + "\n"
+
+
+def discovered(root: Path) -> list[str]:
+    """The service folders the discovery finds at `root`, by name."""
+    repositories, _ = service_index.discover_service_folders(root)
+    return [repository.name for repository in repositories]
+
+
+def refusal(root: Path) -> str:
+    """What stops the discovery at `root`: it must stop, listing no folder."""
+    with pytest.raises(spec_tables.CouldNotMeasure) as stopped:
+        service_index.discover_service_folders(root)
+    return stopped.value.what
+
+
+def test_npm_workspaces_with_an_exclusion_find_the_declared_folders(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-03: `package.json` `"workspaces": ["apps/*",
+    "!apps/legacy"]`, and `apps/web`, `apps/admin` and `apps/legacy` each with a tracked
+    `package.json`: `apps/admin` and `apps/web` are found, `apps/legacy` is not."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*", "!apps/legacy"),
+            "apps/web/package.json": package("web"),
+            "apps/admin/package.json": package("admin"),
+            "apps/legacy/package.json": package("legacy"),
+        },
+    )
+    assert discovered(root) == ["apps/admin", "apps/web"]
+
+
+def test_yarns_packages_object_form_is_read(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-04: `"workspaces": {"packages": ["services/*"]}` finds
+    the tracked `services/api`."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": json.dumps({"workspaces": {"packages": ["services/*"]}}),
+            "services/api/package.json": package("api"),
+        },
+    )
+    assert discovered(root) == ["services/api"]
+
+
+def test_a_pnpm_block_sequence_with_a_globstar_and_an_exclusion(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-05: `pnpm-workspace.yaml` `packages:` as a block sequence
+    `- 'packages/**'` and `- '!**/test/**'`; `packages/core` and `packages/core/test` hold
+    tracked manifests: `packages/core` is found, `packages/core/test` is not."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "pnpm-workspace.yaml": "packages:\n  - 'packages/**'\n  - '!**/test/**'\n",
+            "packages/core/package.json": package("core"),
+            "packages/core/test/package.json": package("core-test"),
+        },
+    )
+    assert discovered(root) == ["packages/core"]
+
+
+def test_lerna_packages_are_read(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-06: `lerna.json` `"packages": ["libs/*"]` finds the
+    tracked `libs/a`."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "lerna.json": json.dumps({"packages": ["libs/*"]}),
+            "libs/a/package.json": package("a"),
+        },
+    )
+    assert discovered(root) == ["libs/a"]
+
+
+def test_uv_members_and_exclude_and_the_root_is_only_noted(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-07: `[tool.uv.workspace]` `members = ["packages/*"]`,
+    `exclude = ["packages/seeds"]`; `packages/billing` is found, `packages/seeds` is not, and
+    the root is noted, never a row."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "pyproject.toml": (
+                '[project]\nname = "shop"\n\n[tool.uv.workspace]\n'
+                'members = ["packages/*"]\nexclude = ["packages/seeds"]\n'
+            ),
+            "packages/billing/pyproject.toml": '[project]\nname = "billing"\n',
+            "packages/seeds/pyproject.toml": '[project]\nname = "seeds"\n',
+        },
+    )
+    repositories, lines = service_index.discover_service_folders(root)
+    assert [repository.name for repository in repositories] == ["packages/billing"]
+    assert any(
+        line.startswith("pyproject.toml: ") and "top folder" in line for line in lines
+    ), lines
+
+
+def test_cargo_members_with_a_question_mark_and_exclude(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-08: Cargo `members = ["crates/*", "tools/gen?"]`,
+    `exclude = ["crates/old"]`: `crates/orders` and `tools/gen1` are found, `crates/old` is
+    not."""
+    crate = '[package]\nname = "{name}"\nversion = "0.1.0"\n'
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "Cargo.toml": (
+                '[workspace]\nmembers = ["crates/*", "tools/gen?"]\n'
+                'exclude = ["crates/old"]\n'
+            ),
+            "crates/orders/Cargo.toml": crate.format(name="orders"),
+            "crates/old/Cargo.toml": crate.format(name="old"),
+            "tools/gen1/Cargo.toml": crate.format(name="gen1"),
+        },
+    )
+    assert discovered(root) == ["crates/orders", "tools/gen1"]
+
+
+def test_go_work_uses_and_the_root_is_noted(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-09: `go.work` `use (./services/orders ./services/billing
+    .)` with a `go.mod` in each folder: both services are found; `.` is noted as the root and
+    is no row."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "go.work": "go 1.22\n\nuse (\n\t./services/orders\n\t./services/billing\n\t.\n)\n",
+            "go.mod": "module example.test/shop\n",
+            "services/orders/go.mod": "module example.test/orders\n",
+            "services/billing/go.mod": "module example.test/billing\n",
+        },
+    )
+    repositories, lines = service_index.discover_service_folders(root)
+    assert [repository.name for repository in repositories] == [
+        "services/billing",
+        "services/orders",
+    ]
+    assert "go.work:6: . names the repository's top folder" in "\n".join(lines), lines
+
+
+def test_an_untracked_manifest_adds_no_folder(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-12: as TC-03, plus `apps/scratch/package.json` that git
+    does not track: `apps/scratch` is not found. The control, the same file tracked, is."""
+    files = {
+        "package.json": workspaces("apps/*", "!apps/legacy"),
+        "apps/web/package.json": package("web"),
+        "apps/admin/package.json": package("admin"),
+        "apps/scratch/package.json": package("scratch"),
+    }
+    root = monorepo(tmp_path / "shop", files, untracked=["apps/scratch/package.json"])
+    assert discovered(root) == ["apps/admin", "apps/web"]
+    control = monorepo(tmp_path / "control", files)
+    assert discovered(control) == ["apps/admin", "apps/scratch", "apps/web"]
+
+
+def test_a_nested_service_folder_is_skipped_by_the_outer_ones_walk(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-152: `packages/core` and `packages/core/plugin` both
+    declared, each with its own manifest and OpenAPI document: `packages/core`'s Language and
+    Produces are read without the files under `packages/core/plugin`, which its own row
+    reads."""
+    api = "openapi: 3.0.0\ninfo:\n  title: {name}\n  version: v1\n"
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("packages/core", "packages/core/plugin"),
+            "packages/core/package.json": package("core"),
+            "packages/core/openapi.yaml": api.format(name="core-api"),
+            "packages/core/plugin/package.json": package("plugin"),
+            "packages/core/plugin/pyproject.toml": '[project]\nname = "plugin"\n',
+            "packages/core/plugin/openapi.yaml": api.format(name="plugin-api"),
+        },
+    )
+    indexes = {
+        index.repository.name: index
+        for index in service_index.index_workspace(root, root)
+    }
+    assert sorted(indexes) == ["packages/core", "packages/core/plugin"]
+    core = indexes["packages/core"]
+    assert core.cell(service_index.PRODUCES) == "core-api@v1"
+    assert core.cell(service_index.LANGUAGE) == "JavaScript"
+    assert all("plugin" not in path.as_posix() for path in core_paths(core)), (
+        core_paths(core)
+    )
+    plugin = indexes["packages/core/plugin"]
+    assert plugin.cell(service_index.PRODUCES) == "plugin-api@v1"
+    assert plugin.cell(service_index.LANGUAGE) == "Python"
+
+
+def core_paths(index: service_index.RepositoryIndex) -> list[Path]:
+    """Every file `index` took a value from or listed, relative to its folder."""
+    root = index.repository.path
+    return [item.path.relative_to(root) for item in (*index.found, *index.listed)]
+
+
+def test_a_link_met_by_a_pattern_is_named_and_never_entered(tmp_path: Path) -> None:
+    """team-project-collaboration#TC-134: `apps/linked` is a link to a folder outside the
+    repository; pattern `apps/*`, and `apps/**`: the link is named and not entered, so no
+    folder under it is listed. Skipped, and counted, where no link can be made."""
+    outside = tmp_path / "outside"
+    write(outside / "inner" / "package.json", package("inner"))
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*"),
+            "apps/web/package.json": package("web"),
+        },
+    )
+    _link_to(root / "apps" / "linked", outside)
+    skipped = frozenset({"node_modules"})
+    for parts in (("apps", "*"), ("apps", "**")):
+        expansion = workspace.expand_pattern(root, parts, skipped)
+        assert expansion.links == ("apps/linked",), parts
+        assert all(
+            "linked" not in folder.relative_to(root).as_posix()
+            for folder in expansion.folders
+        ), (parts, expansion.folders)
+    repositories, lines = service_index.discover_service_folders(root)
+    assert [repository.name for repository in repositories] == ["apps/web"]
+    assert any("meets the link apps/linked" in line for line in lines), lines
+
+
+# Each refused shape, the file that holds it, and the words of its reason.
+REFUSED_SHAPES = {
+    "TC-132": ({"package.json": workspaces("../outside/*")}, "a .. segment"),
+    "TC-133": ({"go.work": "go 1.22\n\nuse /abs/mod\n"}, "an absolute path"),
+    "TC-135": (
+        {"pnpm-workspace.yaml": "packages: &a\n  - 'apps/*'\n"},
+        "an anchor",
+    ),
+    "TC-144": ({"package.json": workspaces("apps\\web")}, "a backslash"),
+    "TC-145": ({"package.json": workspaces("apps/{a,b}")}, "braces"),
+    "TC-146": ({"package.json": workspaces("apps/[ab]")}, "a character class"),
+    "TC-147": ({"package.json": workspaces("apps/\u0007web")}, "a control character"),
+    "TC-148": ({"pnpm-workspace.yaml": "packages: |\n  apps/*\n"}, "a block scalar"),
+    "TC-149": (
+        {"pnpm-workspace.yaml": "packages:\n  - *a\n"},
+        "an anchor, an alias",
+    ),
+    "TC-150": ({"pnpm-workspace.yaml": "packages: !!str apps/*\n"}, "a tag"),
+}
+
+
+@pytest.mark.parametrize("case", sorted(REFUSED_SHAPES))
+def test_a_refused_pattern_or_form_stops_the_discovery_naming_why(
+    tmp_path: Path, case: str
+) -> None:
+    """team-project-collaboration#TC-132, #TC-133, #TC-135 and #TC-144 to #TC-150: each refused
+    shape stops the discovery with its reason, and no folder is listed: a folder `apps/web`
+    with a tracked `package.json` and `go.mod`, which a pattern the reader accepts finds (the
+    control), is not returned. Nothing is listed outside the repository either: the `..` case's
+    target holds a manifest of its own."""
+    files, reason = REFUSED_SHAPES[case]
+    write(tmp_path / "outside" / "evil" / "package.json", package("evil"))
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            **files,
+            "apps/web/package.json": package("web"),
+            "apps/web/go.mod": "module example.test/web\n",
+        },
+    )
+    assert reason in refusal(root), refusal(root)
+    control = monorepo(
+        tmp_path / "control",
+        {
+            "package.json": workspaces("apps/*"),
+            "apps/web/package.json": package("web"),
+        },
+    )
+    assert discovered(control) == ["apps/web"]
+
+
+# TC-10's monorepo: two declared service folders, each with an `AGENTS.md` and a test script, and
+# the root lock file that names npm.
+MONOREPO_FILES: Mapping[str, str] = {
+    "package.json": workspaces("apps/*", "services/api"),
+    "package-lock.json": "{}\n",
+    "apps/web/package.json": package("web", "vitest run"),
+    "apps/web/AGENTS.md": "# web\n",
+    "services/api/package.json": package("api", "jest"),
+    "services/api/AGENTS.md": "# api\n",
+}
+
+
+def written_monorepo(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], **extra: str
+) -> Path:
+    """TC-10's monorepo, with `extra` files, written once with `--write`."""
+    root = monorepo(tmp_path / "shop", {**MONOREPO_FILES, **extra})
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 0, run.out
+    return root
+
+
+def test_a_monorepos_declared_folders_become_rows_and_the_root_claude_md_takes_the_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-10: a repository whose `package.json` declares `apps/web`
+    and `services/api`, each with an `AGENTS.md` and a test script. `--write` gives 2 rows with
+    Rules files `apps/web/AGENTS.md` and `services/api/AGENTS.md`, a test command each and
+    Clone URL `-`; the repository root's `CLAUDE.md` holds the team block, and no service
+    folder gets a `CLAUDE.md`."""
+    root = written_monorepo(tmp_path, capsys)
+    rows = rows_of(written(map_of(root)))
+    assert list(rows) == ["apps/web", "services/api"]
+    for name, row in rows.items():
+        cells = dict(row.cells)
+        assert cells["Rules file"] == f"{name}/AGENTS.md", cells
+        assert cells["Test command"] == f"`npm test` in {name}", cells
+        assert clone_cell(row) == "-", cells
+    block = team_block_of(root)
+    assert "## Team map" in block and "Services: apps/web, services/api" in block, block
+    for name in rows:
+        assert not (root / name / "CLAUDE.md").exists(), name
+
+
+def test_the_leads_list_is_the_only_source_and_names_the_declaration_left_unread(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-11: as TC-10, plus `.ai/service-folders.txt` holding
+    `apps/web`: the dry run proposes the row `apps/web` only and names `package.json` as a
+    declaration it did not read."""
+    root = monorepo(
+        tmp_path / "shop",
+        {**MONOREPO_FILES, LEAD_LIST: "# the lead's list\napps/web\n"},
+    )
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert list(rows_of(dry.out)) == ["apps/web"], dry.out
+    listed = run_section(dry, SERVICE_FOLDERS_SECTION)
+    assert f"apps/web: from {LEAD_LIST}:2 apps/web" in listed, listed
+    assert f"package.json: not read: {LEAD_LIST} is the only source" in listed, listed
+
+
+def test_the_first_dry_run_lists_every_declared_folder_with_its_source(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-13: as TC-03, plus a tracked library member `packages/ui`
+    declared by `"packages/*"`: the first dry run lists `packages/ui` among the candidates,
+    naming `package.json` as its source."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*", "!apps/legacy", "packages/*"),
+            "apps/web/package.json": package("web"),
+            "apps/admin/package.json": package("admin"),
+            "apps/legacy/package.json": package("legacy"),
+            "packages/ui/package.json": package("ui"),
+        },
+    )
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    listed = run_section(dry, SERVICE_FOLDERS_SECTION)
+    line = line_of(root / "package.json", '"workspaces"')
+    assert f"packages/ui: from package.json:{line} packages/*" in listed, listed
+    assert not any(item.startswith("apps/legacy") for item in listed), listed
+
+
+def test_a_repository_with_no_declaration_and_no_list_stops_naming_the_list_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-14: a repository with folders `a` and `b` and no
+    declaration or `.ai/service-folders.txt`: `--write` exits 2, the stop line names the list
+    file, and no file is created or changed."""
+    root = monorepo(tmp_path / "shop", {"a/main.py": "", "b/main.py": ""})
+    before = snapshot(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 2, run.out
+    stop = next(line for line in run.lines if "could not measure" in line)
+    assert LEAD_LIST in stop, stop
+    assert snapshot(root) == before
+
+
+def test_flow_style_in_pnpm_workspace_stops_the_run_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-15: `pnpm-workspace.yaml` holding `packages: [a, b]`:
+    `service-index` exits 2 with a line saying flow style is not read, and `--write` writes
+    nothing."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "pnpm-workspace.yaml": "packages: [a, b]\n",
+            "a/package.json": package("a"),
+            "b/package.json": package("b"),
+        },
+    )
+    before = snapshot(root)
+    for flags in ((), ("--write",)):
+        run = si(capsys, root, "--tracked-location", str(root), *flags)
+        assert run.code == 2, run.out
+        stop = next(line for line in run.lines if "could not measure" in line)
+        assert "pnpm-workspace.yaml:1" in stop and "flow style" in stop, stop
+        assert snapshot(root) == before
+
+
+def test_a_service_folder_with_no_lock_file_reads_the_root_one_and_names_its_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-153: a root `pnpm-lock.yaml`, and `apps/web/package.json`
+    with a `test` script and no lock file of its own: the dry run writes the row's test
+    command, naming the folder it runs from. The control, no root lock file, lists it instead."""
+    files = {
+        "package.json": workspaces("apps/*"),
+        "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+        "apps/web/package.json": package("web", "vitest run"),
+    }
+    root = monorepo(tmp_path / "shop", files)
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert dict(rows_of(dry.out)["apps/web"].cells)["Test command"] == (
+        "`pnpm test` in apps/web"
+    ), dry.out
+    control = monorepo(
+        tmp_path / "control",
+        {name: text for name, text in files.items() if name != "pnpm-lock.yaml"},
+    )
+    unlocked = si(capsys, control, "--tracked-location", str(control))
+    assert dict(rows_of(unlocked.out)["apps/web"].cells)["Test command"] == "-"
+
+
+def many_folders(root: Path, count: int, manifest: bool) -> None:
+    """`count` folders `apps/s00001` and on under `root`, each with a `package.json` when
+    `manifest`, else empty."""
+    for number in range(1, count + 1):
+        folder = root / "apps" / f"s{number:05}"
+        folder.mkdir(parents=True)
+        if manifest:
+            (folder / "package.json").write_text(package(folder.name), encoding="utf-8")
+
+
+def test_more_than_200_service_folders_stops_the_run_with_nothing_written(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-167: `"workspaces": ["apps/*"]` with 201 folders each
+    holding a tracked `package.json`: `--write` exits 2, its line naming the pattern `apps/*`
+    and the bound of 200 found, and every file is byte-identical. The positive precondition:
+    the same fixture with 200 folders gives 200 candidates."""
+    root = tmp_path / "shop"
+    many_folders(root, 200, manifest=True)
+    monorepo(root, {"package.json": workspaces("apps/*")})
+    git_add_all(root)
+    assert len(discovered(root)) == 200
+    write(root / "apps" / "s00201" / "package.json", package("s00201"))
+    git_add_all(root)
+    before = snapshot(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 2, run.out
+    stop = next(line for line in run.lines if "could not measure" in line)
+    assert "apps/*" in stop and "200" in stop, stop
+    assert snapshot(root) == before
+
+
+def git_add_all(root: Path) -> None:
+    done = subprocess.run(
+        ["git", "-C", str(root), "add", "-A"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_a_pattern_listing_more_than_20000_folders_stops_the_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-168: `"workspaces": ["apps/*"]`, one tracked
+    `apps/web/package.json` and 20,000 empty folders under `apps/`, so `apps/*` lists 20,001:
+    `--write` exits 2, its line naming the pattern `apps/*` and the bound of 20,000 listed,
+    every file byte-identical. The positive precondition: with 19,999 empty folders (20,000
+    listed) the run goes to the end."""
+    root = monorepo(
+        tmp_path / "shop",
+        {"package.json": workspaces("apps/*"), "apps/web/package.json": package("web")},
+    )
+    many_folders(root, 19_999, manifest=False)
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert list(rows_of(dry.out)) == ["apps/web"]
+    (root / "apps" / "s20000").mkdir()
+    before = snapshot(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 2, run.out
+    stop = next(line for line in run.lines if "could not measure" in line)
+    assert "apps/*" in stop and "20,000" in stop, stop
+    assert snapshot(root) == before
+
+
+def test_a_monorepo_service_folder_is_scaffolded_with_no_ai_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-30: a monorepo root with a folder `apps/web` holding only
+    `package.json`: `scaffold --no-ai-folder "<abs>/apps/web"` writes `apps/web/AGENTS.md` and
+    `apps/web/CLAUDE.md`, and `apps/web/.ai` does not exist. The control, the same scaffold
+    with no option, places `.ai/`; and the option with `--team-pack` is refused, nothing
+    written."""
+    root = monorepo(
+        tmp_path / "shop",
+        {"package.json": workspaces("apps/*"), "apps/web/package.json": package("web")},
+    )
+    web = root / "apps" / "web"
+    assert main(["scaffold", "--no-ai-folder", str(web)]) == 0
+    capsys.readouterr()
+    assert (web / "AGENTS.md").is_file() and (web / "CLAUDE.md").is_file()
+    assert not (web / ".ai").exists()
+    both = root / "apps" / "both"
+    both.mkdir()
+    assert main(["scaffold", "--no-ai-folder", "--team-pack", "core", str(both)]) == 2
+    capsys.readouterr()
+    assert list(both.iterdir()) == []
+    control = root / "apps" / "admin"
+    control.mkdir()
+    assert main(["scaffold", str(control)]) == 0
+    capsys.readouterr()
+    assert (control / ".ai").is_dir()
+
+
+UNTRACKED_NOTE = "not read: untracked; it changes no row"
+
+
+def test_an_untracked_lead_list_is_named_and_the_tracked_declaration_is_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-11, its CH-34 run (AC-31): as TC-10, plus a member's
+    `.ai/service-folders.txt` holding `apps/web` that git does not track. The dry run proposes
+    both declared rows, as `package.json` gives them, and names the list `not read: untracked`;
+    the control, the same list tracked, is TC-11's run: `apps/web` alone."""
+    files = {**MONOREPO_FILES, LEAD_LIST: "apps/web\n"}
+    root = monorepo(tmp_path / "shop", files, untracked=[LEAD_LIST])
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert list(rows_of(dry.out)) == ["apps/web", "services/api"], dry.out
+    listed = run_section(dry, SERVICE_FOLDERS_SECTION)
+    assert f"{LEAD_LIST}: {UNTRACKED_NOTE}" in listed, listed
+    control = monorepo(tmp_path / "control", files)
+    tracked = si(capsys, control, "--tracked-location", str(control))
+    assert list(rows_of(tracked.out)) == ["apps/web"], tracked.out
+
+
+def test_an_untracked_declaration_adds_no_row_and_is_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-12, its CH-34 run (AC-31): a repository whose only
+    declaration, a root `package.json` declaring `apps/*`, is a member's file git does not
+    track, with `apps/web` tracked. The run takes no row from it: it stops naming the list file,
+    and names `package.json` as `not read: untracked`, nothing written. The control, the same
+    file tracked, gives the row."""
+    files = {
+        "package.json": workspaces("apps/*"),
+        "apps/web/package.json": package("web"),
+    }
+    root = monorepo(tmp_path / "shop", files, untracked=["package.json"])
+    assert discovered(root) == []
+    before = snapshot(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 2, run.out
+    stop = next(line for line in run.lines if "could not measure" in line)
+    assert LEAD_LIST in stop and f"package.json: {UNTRACKED_NOTE}" in stop, stop
+    assert snapshot(root) == before
+    control = monorepo(tmp_path / "control", files)
+    assert discovered(control) == ["apps/web"]
+
+
+def test_a_lead_list_line_naming_no_tracked_folder_is_noted_with_its_spelling(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-11, its second CH-34 run: the lead's list names `apps/web`,
+    `apps/wbe`, which is no folder, and `Apps/Admin`, a folder spelled `apps/admin` on disk.
+    Only `apps/web` is a row, on every system: a literal line matches its folder's spelling
+    exactly. Each other line gets a note naming the file and line, the second with the on-disk
+    spelling; `apps/web`'s line gets none."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            LEAD_LIST: "apps/web\napps/wbe\nApps/Admin\n",
+            "apps/web/package.json": package("web"),
+            "apps/admin/package.json": package("admin"),
+        },
+    )
+    dry = si(capsys, root, "--tracked-location", str(root))
+    assert dry.code == 0, dry.out
+    assert list(rows_of(dry.out)) == ["apps/web"], dry.out
+    listed = run_section(dry, SERVICE_FOLDERS_SECTION)
+    dead = [line for line in listed if "names no folder git tracks" in line]
+    assert dead == [
+        f"{LEAD_LIST}:2: apps/wbe names no folder git tracks; it adds no row",
+        f"{LEAD_LIST}:3: Apps/Admin names no folder git tracks; it adds no row; on disk "
+        "it is spelled apps/admin",
+    ], listed

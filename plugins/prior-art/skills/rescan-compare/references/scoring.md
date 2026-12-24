@@ -25,9 +25,11 @@ change a figure in silence.
 | mapping | `\| New \| Ref \|` | every New id once; Ref a list separated by `, `, or `-` for none |
 | judgments | `\| Item \| Verdict \|` | Verdict `valid`, `invalid` or `unsure`; below the table, one line `<Item>: <reason>` per judged item, the planted one among them (section 6) |
 | key | `\| Item \| New \|` | New a new-finding id or `CONTROL`, exactly one `CONTROL` row |
+| inputs (optional) | `\| Ref \| Input \|` | Ref an item marked `yes`, once; Input what the item rests on that the blind run does not get, never empty |
 
 - Files: `rescan/reference.md`, `rescan/new.md`, `rescan/mapping.md`, `rescan/judgments.md`,
-  `rescan/key.md`, and the sheet the judge reads, `rescan/sheet.md` (section 6).
+  `rescan/key.md`, the optional `rescan/inputs.md`, which the scorer finds by itself beside the
+  reference list, and the sheet the judge reads, `rescan/sheet.md` (section 6).
 - An id is never empty and holds no comma, which the mapping's lists split on. `-` is the mapping's
   mark for none and `CONTROL` the key's mark for the planted finding; neither is an id.
 - A cell holds no line break; a `|` inside a cell is written `\|`, and the scorer reads `\|` as part
@@ -37,8 +39,8 @@ change a figure in silence.
   `yes`; an item closed at a gate, deferred or parked by a ruling, or dropped after a measurement is
   `rejected`, and such a ruling outranks a spec written for the item that was never built; every
   other item is `no`. When the records do not settle an item, mark it `no`: a wrong `yes` inflates
-  the headline figure. With no item marked `no`, the second recall line repeats the first; say so in
-  `score.md`.
+  the headline figure. With no item marked `no`, recall over `yes` and `no` repeats the headline;
+  say so in `score.md`.
 - **Reference ids** are written `<old slug>#<id>` (for example `example-tool-lessons#S07`), so the
   contamination search in section 3 cannot hit a short id by chance.
 - **What the old analysis examined and rejected** (a report's list of practices it looked at and
@@ -47,6 +49,61 @@ change a figure in silence.
 - **Every target the old analysis read.** Like for like needs them all at their old pins. An item
   that needs a target the new run did not read is left out of the list and named in `score.md` with
   its reason, never counted as a miss.
+- **Every other input the old analysis read**: issue and pull-request threads, hosted pages,
+  projects that use the target. Before the blind run starts, list each in `score-scope.md`, say
+  whether the run will get it (by default it gets the source's clone or copy, the target export and
+  the work-in-flight file, nothing else), and name the items that rest only on what it will not get. In
+  doubt, count an item as reachable: each one listed that the run then misses raises the figure.
+  Write the `yes` items among them to `inputs.md`, beside the reference list, one row an item, the
+  Input cell naming everything out of the run's reach that the item rests on. They stay in the
+  reference list too: the headline counts them as before, and the scorer prints recall over the
+  other `yes` items on the line below it (section 7). A pass mark is set on the headline, never on
+  that second figure. With no such item, write no file.
+- **`inputs.md` counts only when it is older than the run.** Its writer knows the old findings, and
+  once the misses are known, any of them can be called out of reach. After the run closed, print the
+  file's last change where it was written, `date -u -r <inputs.md> +%FT%TZ` (macOS and Linux), and
+  set it beside the Started time of phase 1 in the run's `CHECKPOINT.md`. Earlier: copy the file to
+  `rescan/inputs.md`, and give both times in the Limits row of `score.md`. Not earlier (a row added
+  or changed after the start makes it so), or one of the times cannot be read: keep the file out of
+  `rescan/`, so that the scorer prints the headline alone, work out no reachable figure by hand, and
+  say why in `score.md`; the list can serve the next blind run, when it is in place before that one
+  starts. A problem or a cannot-measure line that the scorer prints for the copy is repaired there
+  from what `score-scope.md` says, when that file's last change is earlier than the start too, and
+  `score.md` names the repair; no item joins the list that way. The two times catch an honest slip,
+  not a forged date.
+- **The old analysis's start**, `<start>` below, in seconds since 1970, comes from a record that a
+  later edit or copy cannot move: the earliest of the start the old run recorded in its own log (the
+  Started cell of phase 1 in `CHECKPOINT.md`'s Phase times), the first commit time of any of its
+  files, and the earliest time its text gives for its own work (started, read or written), never the
+  date of a release, a commit or a document it cites. A file's birth time is no such record: an edit
+  that replaces the file, or a copy, resets it. A record that gives only a date counts as that
+  date's 00:00:00 UTC, which errs toward an earlier pin. With no such record, the score stops before
+  the export: no blind run is started, and `score-scope.md` says why.
+- **The old target pin** is the commit the old analysis records as read; a tag it records is the
+  commit that tag names. A date, a branch, or a version that a manifest carries from commit to
+  commit is not a pin: the newest of the commits it spans may already hold an item built from the
+  analysis. Given only those, the pin is the main branch's commit at `<start>`,
+  `git -C <target> log -1 --first-parent --format=%H --before=@<start> origin/<main branch>`
+  (`<main branch>` alone where the checkout has no `origin`; `--first-parent` keeps out a side
+  branch's commit merged later), and the Limits row of `score.md` names the date used and the pin as
+  chosen.
+- **An item the old target pin already holds** leaves the list before the export goes out, named
+  with that reason in `score-scope.md`, and in `score.md` once the run has closed. Decide it by
+  content, never by ancestry, which a squash or rebase merge hides: search the pin for the item's
+  own symbols or words, `git -C <target> grep -n -i -F -e '<a symbol or phrase of the item>' <pin>`
+  (in single quotes: an item's text can hold a `$` or a backtick; choose a phrase with no
+  apostrophe), and read each hit against the item (the same underlying change, section 5). Then
+  read every tracked text file that gained lines
+  between the main branch's commit at `<start>` and the pin, listed by
+  `git -C <target> diff --stat=200 <that commit> <pin>` (changelogs, release notes, lessons stores
+  and dated research records above all; nothing is listed when the pin was chosen at `<start>`): a
+  line that describes an item, named or not, holds it, and older lines were in front of the old
+  analysis too. Last, run section 3's patterns file (written now and kept for that search, fired
+  first at its control) over the whole export, `grep -rIl -i -F -f <patterns file> <export>`, with
+  the scan surface beside the hits (`find <export> -type f | wc -l`); a hit goes into
+  `score-scope.md`, and recall is an upper figure, as for a hit in the installed plugins
+  (section 2). The export is never edited to hide one: a file taken out changes what the two runs
+  are compared against.
 
 ## 2. Blindness: the analysis run being scored
 
@@ -73,8 +130,10 @@ The rules:
 1. **The score's scope file**, `score-scope.md`, is written by the scoring coordinator before the
    run, in a fresh `mktemp -d` folder outside every project, beside the reference list: the old
    analysis's slug and the slugs of the initiatives built from it, the old run folder's or the old
-   report's path, the reference list's path, the old pins, and the work-in-flight items left out
-   under rule 5. Both files stay there until the run has closed.
+   report's path, the reference list's path, the old pins, the items section 1 left out of the list
+   with the reason of each, every other input the old analysis read with the items that rest only on
+   what the run will not get (section 1), and the work-in-flight items left out under rule 5. Both
+   files, and `inputs.md` where section 1 asks for one, stay there until the run has closed.
 2. Nothing in `score-scope.md` but the two old pins, and no reference id, appears in any brief or in
    the run's `scope.md` or `CHECKPOINT.md`; the pins are what the run sits at (rule 4). `scope.md`
    says only "score mode: blind; the withheld paths are known to the scoring coordinator". Every
@@ -82,7 +141,13 @@ The rules:
 3. The step of a first run that lists earlier runs on the same source is skipped.
 4. Both sides sit at the old pins, for a like-for-like recall: the source at the old source pin, the
    target as a `git archive` export of the old target commit into a fresh `mktemp -d` folder (no new
-   worktree), made by the scoring coordinator and handed over by path.
+   worktree), made by the scoring coordinator and handed over by path. The export holds no history:
+   neither the blind run nor the judge (section 6) clones, fetches or opens a checkout of the
+   target, or reads its remote (its pull requests, issues, releases, web pages or any other network
+   call on it). Its history and its pages, before the pin or after it, can name what the old
+   analysis proposed or what was built from it. Section 3 searches the transcripts for such a read;
+   section 1 says how the old target pin is chosen, and which items leave the list before the
+   export goes out.
 5. **Work in flight is taken as of the old target pin's commit time**, never its date, and every
    time is compared in seconds since 1970, never as printed dates, whose formats and zones differ:
    the cut is `git -C <target> log -1 --format=%ct <old target pin>`. A ref is listed only when its
@@ -122,7 +187,7 @@ because an empty pattern matches every line:
 - the old report's and the reference list's file names each with its parent folder
   (`<old slug>/report.md`), and each full path as it was given;
 - the old run folder's path with a trailing `/`;
-- every Ref id.
+- every Ref id, and the id of every item section 1 left out of the list.
 
 The control is a file in another fresh `mktemp -d` folder with one planted line per class, written
 the way a leaking agent writes: a relative citation (`../.specs/<old slug>/report.md, S01`, with
@@ -144,6 +209,34 @@ otherwise stand behind recall unseen. A run that kept no such copy skips the las
 `score.md`, and takes its list from `plan.md`, which the search before it covers. Where the host keeps
 a transcript of the blind coordinator's session (a session log, a sub-agent's log), search it with the
 same patterns file; a transcript that cannot be found is written in `score.md` as not searched.
+
+**A read of the target's remote or checkout** breaks rule 4 of section 2 and need name no slug, so
+search each transcript twice more. First for the target's checkouts, its worktrees among them
+(`git -C <target> worktree list` names those): each one's full path, and its last two path parts
+(`work/kit`), which a path written as `~/work/kit` or `$HOME/work/kit` still holds (for a checkout
+directly in the home folder, `~/kit` and `$HOME/kit` instead). On Windows leave the drive letter out
+of the full path and write each of these patterns three ways, with `/`, with `\` and with `\\`, the
+last as a JSON log writes a backslash. A blind run is handed the export
+only, so every line that names a checkout is one to read.
+Then for the remote: write a second patterns file with its URL, with and without `.git`, and its
+`<owner>/<repo>` name; a target with no remote skips this search, and `score.md` says so. Fire each
+search at a control file first, holding four planted lines: a read tool's call on a file of the
+checkout by its full path, and one by a path that starts with `~`, both of which the first search
+must print; a `gh pr list --repo <owner>/<repo>`, which the second must print; and a `git clone` of
+the source's URL, which neither may print.
+
+```bash
+grep -n -i -F -e '<checkout path>' -e '<its last two parts>' <file>   # a pair per checkout
+grep -n -i -F -f <remote patterns> <file>
+```
+
+Read every line they print from a transcript: a command or a tool call the run made against the
+target is contamination, as below; text a file read or write carried (a `scope.md` Target row, a
+`blind-start.md` row) is not. A read can also name neither: a tool that takes the owner and the
+repository as two fields, a relative path from the checkout's parent, a fetch from a remote added
+earlier. So list the tools the transcript names, and read the calls of each one that reaches the
+network or changes folder. A transcript that cannot be found is written in `score.md` as not
+searched, and the Blindness row says that these searches, too, did not run.
 
 A hit is contamination: list each with its path and line in `score.md`, and report recall as void;
 precision may still be judged. A search that could not run (grep's exit 2), a control line that
@@ -181,10 +274,21 @@ phase 7 may have added, merged or renumbered suggestions in the other. It writes
   words, so the owner can check the mapping in minutes. Write them as lines, never as a table: the
   scorer reads a line right after a table as one more row, and a reasons table invites a header
   close to the mapping's. A correction the owner makes is written into the file with the date.
+- **After the reason lines, the missed items whose gap a new finding names.** For an item marked
+  `yes` that no row covers, when a new finding names its gap (the same thing missing or wrong in the
+  target, as both texts state it) but proposes another change, one line:
+  `Same gap as <Ref>, another remedy in <New>: <why, at most 25 words>`. Several such findings share
+  the item's line, separated by `, `; a finding that fits two items stands in both lines. The
+  finding's own row does not change, whether it holds `-` or another item. An item that a row covers
+  gets no line, because it is found; one marked `no` or `rejected` gets none either, because the
+  lines are read beside the recall over `yes`. With no such item, the one line `Same gap: none`
+  shows that the matcher looked. The matcher writes these lines with the table, before the judging
+  sheet exists, and no verdict changes one. They hold no `|`, and the scorer reads none of them.
 
 Synthetic calibration: "add a pre-commit check that blocks a plan id in shipped code" covers "guard
 against plan ids leaking into published files" (same mechanism, same place); "write a checklist for
-reviewers" does not cover "add a reviewer bot" (same topic, different change).
+reviewers" does not cover "add a reviewer bot" (same topic, different change). "Count the plan ids in
+the published files" does not cover that guard either: it names the same gap, with another remedy.
 
 ## 6. The judging sheet and the judge
 
@@ -193,17 +297,25 @@ reviewers" does not cover "add a reviewer bot" (same topic, different change).
 ```markdown
 | Item | Claim | Evidence |
 |---|---|---|
-| J1 | <one line, in the same voice and length as every other> | <citations at the pins> |
+| J1 | <one line, copied as below, about as long as the others> | <citations at the pins> |
 ```
 
 - The items are the new-only findings (mapping `-`) and one planted false finding, shuffled, then
   labelled `J1`, `J2` and so on in the shuffled order. With no new-only finding there is nothing to
   judge: score without `--judgments` and `--key`.
-- One claim line each, with its citations in the catalogue's citation forms, taken from the
-  finding's block in the same file as its row of `new.md` (section 4): no prose, no tier, no cost,
-  nothing that tells one run, one writer or the planted item from the rest.
-- **The planted false finding** is written for this source by the scoring coordinator: it reads like
-  the others and cites a real file at the source pin, but that file does not do what the claim says.
+- One claim line each, with its citations in the catalogue's citation forms, in two halves copied
+  from the finding and cut to about the length of the others, never reworded: what the source does
+  (a suggestion block's Source mechanism, without its forces and grades, or a catalogue row's
+  Practice and Source evidence cells, in the same file as its row of `new.md`, section 4), then the
+  change the finding proposes (its Title in `new.md`; for a catalogue row, its Action cell and the
+  gap its Reason names), which is not always to adopt the mechanism: it can be to measure first, or
+  to adapt one part. Read each
+  line against that text before the sheet goes out: a line written from memory can claim a mechanism
+  or a change the run never named, and the judge then tests a claim nobody made. No prose, no tier,
+  no cost, nothing that tells one run, one writer or the planted item from the rest.
+- **The planted false finding** is written for this source by the scoring coordinator: it has the
+  same two halves in the same form, a cut phrase among cut phrases, and cites a real file at the
+  source pin, but that file does not do what the claim says.
   Prove it false by command at the pin (for example a search of the cited file that finds no trace
   of the mechanism) and keep the command and its output for `score.md`, before the sheet goes out.
 - **The key**, `| Item | New |` with `CONTROL` for the planted item, is written to a fresh
@@ -235,12 +347,17 @@ them; otherwise the judge is a fresh session started in the sheet's folder. It w
 One line of reason per item goes below the table, after a blank line, as lines and not as a table
 (section 5 says why): `<Item>: <reason>`, alone or as a list item; the scorer also takes the label
 in emphasis or code marks (`**J1**:`) and a dash with a space on each side for the colon, and counts
-only lines a reader of the rendered file sees (none in a fenced block or an HTML comment). It checks
+only lines a reader sees (none in a fence or HTML comment it finds; limits: section 7). It checks
 that every judged item has one, the planted item among them, and voids precision without
 (`precision: not computed (missing reasons)`, exit 2): send the file back to the judge for them. It
 cannot check what a reason says, so before scoring read the reason line for the planted item:
 unless it names the mechanism missing at the cited file, the judge did not test the claim, and
-`score.md` reports precision void with that reason, whatever the scorer printed.
+`score.md` reports precision void with that reason, whatever the scorer printed. Before scoring,
+too, run section 3's searches on the judge's transcript, where the host keeps one: its patterns file
+with the new run's slug, the run folder's path, and the key folder's path and last part added (a path
+alone misses a read written with `~` or as a relative path), the checkouts, and the remote.
+Contamination there voids precision and the bound, not recall, and the Judge row says for each search
+how many lines it printed and how many of them are contamination, or why it did not run.
 
 **A failed control** (the planted finding judged `valid` or `unsure`) voids that judge's precision.
 The second round is a new shuffle, new labels and a new planted finding, in `sheet-2.md`, `key-2.md`
@@ -269,12 +386,35 @@ the name check stops the line before uv runs, even in a folder that holds a `SKI
 name. Where uv is absent, run the same line with `python3 -B -E -I -S` (3.11 or later) in place of
 `uv tool run --python "~=3.11" python -B -E -I -S`. A path given relative would name a file in the skill's
 folder, so the scorer prints `cannot measure`, reads nothing and exits 2 (the exit-2 list below).
+The optional `rescan/inputs.md` is no argument: the scorer reads it when the reference list's folder
+holds it, and otherwise prints nothing about it.
 
 - **Recall** over the items marked `yes`, then over those marked `yes` or `no`, each `m of n` with
   the missed ids; an item counts as found when any mapping row lists it.
+- **Recall over the reachable `yes` items**, only with an `inputs.md` (section 1), on the line below
+  the headline: `recall over reachable yes: 3 of 4 (left out: S04, S06; found anyway, not counted
+  here: S04)`. Read the two together: the headline says how much of the confirmed work came back,
+  this one how much of what the run had the inputs for. The file alone sets which items it counts,
+  so an item listed there that the run found all the same is in neither of its numbers: the line
+  names it, and the headline, here 4 of 6, counts it. Then read what that finding cites and say so in
+  `score.md`: the item did not rest only on that input, or the run read something it was not given:
+  look in its transcripts for the call that read it. If the run did read a listed input, that way or
+  because the engineer allowed it, every item that rests on it was in reach: say in `score.md` that
+  this line does not hold. Otherwise a listed item the run missed is no miss of the pack: only a run
+  that is given that input can find it, so do not look for the item in the new run's catalogue.
 - **Rejected items matched**, `m of n` with their ids, outside every recall figure.
 - **New findings**: all, matched, new-only, judged, unjudged. A new-only finding without a verdict
-  is unjudged and never counted false.
+  is unjudged and never counted false. When the key gives it an item and the scorer read no
+  judgments row for that item, a line after the bound names both,
+  `key items with no judgments row read: J2 (N5)`. It is no problem and moves no figure, but
+  precision then rests on fewer findings than the sheet asked about. Read the problem and
+  cannot-measure lines first: one may name the cause (a third cell, a mistyped item), and a failed
+  control needs a second round (section 6), not this judge. Then, if the judge wrote the row, repair
+  it or move it into the table; if not, send the file back to the judge, once, for every sheet item
+  short of its row or its reason line, by label alone, the planted one too (this line leaves it out;
+  `control: not judged` shows it has no row). Still short of a reason line, precision is void,
+  whatever the scorer prints. Then score again. With both files read, an unjudged finding that
+  neither this line nor a problem accounts for has no item in the key that the scorer read.
 - **Precision** over the judged new-only findings, `valid of valid+invalid`, with the `unsure` count
   beside it; `not computed (0 new findings)` when the new findings list is empty, which may be a run
   that found nothing or a `new.md` never filled, so an empty list is a cannot-measure line too (exit
@@ -333,18 +473,29 @@ closed fenced block at the margin, read with no container or HTML rule at all (o
 after at most three spaces ends it). Any other line is a problem naming its line. It accepts these
 false alarms, each a line of two `|` or more: a fenced example inside a list item or a block quote;
 table pipes in prose or a code span; a quote marker behind a no-break space. Put an example in a
-fenced block at the margin. Two shapes are known limits, not false alarms: the reading and the
+fenced block at the margin. These shapes are known limits, not false alarms: the reading and the
 backstop both miss them, and no problem is printed. A fence opened on a list item's marker line
 (`1. ```text`) is seen by neither, so a row of the item after the fence's closer can be hidden
 from both and is not read. A fence set one to three columns in, outside a list item, is ended by
 the reading at the next line indented less than it, as the checker ends it, where a renderer
 keeps it open: a table inside it is read as data, and the backstop does not report it, because
-the reading placed it. Keep a fence unindented and off a list item's marker line, and a table or
-a draft of one out of either shape.
+the reading placed it. A two-column table with no `|` at its line ends holds one `|` a line: in a
+block quote, or in a list item four or more columns in below a blank line, it is neither read nor
+reported. A draft that is the file's only table can be read as data, though a renderer shows no
+table, inside an HTML block other than a comment (`<details>` with no blank line above the table),
+or in a fence with no blank line between it and a line above that is only a tag (`<br>`). The scorer
+can miss a fence or a comment opened four or more columns in or on a list item's marker line, and a
+comment opened after text on its line: a reason line in any of them counts, and in the first two
+places a draft can be read as data. Keep a fence unindented, off a list item's marker line and below
+a blank line, and a table, a draft of one or a reason line out of every shape named here.
 
 Problems, exit 1, each printed as `<file>:<line>: <message>`, with the figures above them marked
 `figures provisional: <n> problems below`: an id that the file it points into does not hold (a
-mapping's New or Ref, a key's New, a judgment's Item); a duplicate or empty id; a `Confirmed` or
+mapping's New or Ref, a key's New, a judgment's Item, a Ref of `inputs.md`); in `inputs.md` also an
+item not marked `yes`, an Input that is empty or `-` (a word such as `none`, another dash, `&nbsp;`,
+`<br>` or an HTML comment is not caught: read the cells), and a table with no row (a faulty row
+leaves its item among the reachable ones, but of a repeated id the first row with two cells counts);
+a duplicate or empty id; a `Confirmed` or
 `Verdict` value outside its vocabulary; a new finding missing from the mapping; an empty Ref cell,
 `-` among ids, or one id twice in a Ref list; a row whose cell count differs from its header; an id
 that holds a comma or is a reserved mark; a key item that names a finding the mapping matches to a
@@ -387,9 +538,10 @@ strict reading, never dropped:
 One cause is reported once: a key item whose finding the mapping already faulted adds no second
 problem.
 
-An unknown Ref id in the mapping can be a row the reference table lost: look for a problem in
-`reference.md` first; if it has none, the mapping's id is mistyped, and is corrected from the
-reference list. Never remove a mapping entry to make the scorer pass.
+An unknown Ref id in the mapping or in `inputs.md` can be a row the reference table lost: look for a
+problem in `reference.md` first; if it has none, the id is mistyped, and is corrected from the
+reference list (for `inputs.md`, from `score-scope.md`, as section 1 says). Never remove a mapping
+entry to make the scorer pass.
 
 Cannot measure, exit 2, which takes precedence: a path argument given relative (each is named,
 nothing is read, no figure is printed); an input that is missing, a folder, a symlink loop,
@@ -398,7 +550,8 @@ holds no table with its header at the margin (the line names every table seen, w
 which one is close or written without leading pipes, and where a nested one sits); the file's
 first line with its header having no separator line under it (a later one is a second table);
 no reference item marked `yes` (the headline), or none
-marked `yes` or `no` (including an empty list); a new findings list with no row; judgments with no
+marked `yes` or `no` (including an empty list); every item marked `yes` listed in `inputs.md` (the
+reachable figure alone); a new findings list with no row; judgments with no
 `CONTROL` row in the key; the
 control judged `valid` or `unsure`, or left unjudged; a judged item with no reason line; judgments
 given and no new-only finding judged `valid` or `invalid`; an error the scorer did not foresee
@@ -407,7 +560,8 @@ given and no new-only finding judged `valid` or `invalid`; an error the scorer d
 then run the line again; if the same stop prints again, put `<that Python's path> -B -E -I -S` in
 place of `python3 -B -E -I -S`). The figures that can still be
 computed are printed: an unreadable judgments or key file voids precision and the bound and leaves
-recall standing; an unreadable reference, new or mapping file leaves the problems not checked.
+recall standing; an `inputs.md` that is there and unreadable voids the reachable figure alone; an
+unreadable reference, new or mapping file leaves the problems not checked.
 
 Every printed line writes a character a reader does not see, but the space, as a backslash-u
 escape (`E\u200b1`), so an id holding one never reads as the id it imitates.
@@ -426,14 +580,14 @@ table pass behind a fence a renderer closes elsewhere.
 
 | Field | Value |
 |---|---|
-| Reference | <old run folder or report>: <n> items (yes <n>, no <n>, rejected <n>); left out: <items needing a target not read, or none> |
+| Reference | <old run folder or report>: <n> items (yes <n>, no <n>, rejected <n>); left out: <each item section 1 leaves out, with its reason (a target not read, or held at the old target pin), or none> |
 | New run | <run folder>; source pin <pin>; target pin <pin> |
 | Blind coordinator | <a fresh session or a sub-agent, its working folder outside the project; or which rule could not hold> |
 | Questions | <each question the run asked and the answer given, or the defaults taken; or none> |
-| Blindness | contamination search: <n> hits in <n> files of <n> scanned (briefs, scope.md, CHECKPOINT.md and rescan/plan-as-written.md among them, or "no plan-as-written copy kept"); control: <3 of 3 lines hit>; transcript: <searched, n hits, or not searched and why> |
-| Limits | installed kit: <packs and versions from score-scope.md>; <hits in the installed plugin folders, so recall is an upper figure; or none> |
+| Blindness | contamination search: <n> hits in <n> files of <n> scanned (briefs, scope.md, CHECKPOINT.md and rescan/plan-as-written.md among them, or "no plan-as-written copy kept"); control: <3 of 3 lines hit>; transcript: <for the patterns, the checkouts and the remote each, the lines printed and how many of them are contamination; or which did not run, and why> |
+| Limits | installed kit: <packs and versions from score-scope.md>; <hits in the installed plugin folders or the target export, so recall is an upper figure; or none>; old target pin: <recorded by the old analysis, or chosen at <the start used and the record it comes from> (section 1)>; inputs.md: <none; or its last change and the run's start, and any row repaired in the copy; or kept out, and why> |
 | Matcher | <model, or the owner> |
-| Judge | <model, or the owner>; planted finding proven false by `<command>`; its reason line names the missing mechanism: <yes or no> |
+| Judge | <model, or the owner>; planted finding proven false by `<command>`; its reason line names the missing mechanism: <yes or no>; transcript: <for the patterns, the checkouts and the remote each, the lines printed and how many of them are contamination; or which did not run, and why> |
 | Scorer exit | <0, 1 or 2> |
 | Metric check | `/lemmi-ai-kit-core:metric-validity-check`: <not run, so these figures decide nothing yet; or its verdict> |
 
@@ -446,10 +600,30 @@ table pass behind a fence a renderer closes elsewhere.
 ## Reading them
 
 - <recall: valid, an upper figure, or void with the hits listed>
+- Same gap, another remedy: <the count from the command below this format, and each such missed item with its finding, then "these items stay missed"; or none; or not looked for; or void with recall>. Never add this count to recall.
+- <recall over reachable yes, beside the headline: each item found anyway, and how the run reached it; or does not hold: the run read <input>; or no inputs.md; or void with recall>
 - <rejected items matched: proposed again with the same evidence, or with a new reason>
 - <unjudged new-only findings: how many, and why they were not judged>
 - <the bound: rough and likely low, beside the counts it came from>
 ````
+
+**The same-gap count** is the number of missed items whose gap a new finding names with another
+remedy, one line each in the mapping (section 5):
+
+```bash
+grep -c '^Same gap as ' "<new run folder>/rescan/mapping.md"
+```
+
+Before you take it, read every line that holds `Same gap` against the `missed` list of the
+`recall over yes` line: take out a line whose item is not in it, give each item one line of its own,
+starting at the margin with "Same gap as " and no mark before it, and write `Same gap: none` if you
+took out the last one. Where the matcher looked, an item that a later correction of the mapping or
+of a `Confirmed` mark made a miss gets its line now, if a new finding names its gap. A 0 comes with
+exit 1, and means none only when the file holds `Same gap: none`; with neither, write "not looked
+for": a miss then says nothing about its gap. For an item with a line, compare the two changes. For
+any other item of that list, but for one that `rescan/inputs.md` lists and the run could not reach
+(section 7), once the matcher looked, no new finding names the gap: look in the new run's
+`catalogue.md` for the row that judged it away, or for no row at all.
 
 ## 9. Three worked examples (synthetic)
 

@@ -1506,4 +1506,4 @@ def test_every_resolver_binding_is_a_copy_an_import_of_one_or_a_known_lookup() -
         for path, _, name, _ in found
     )
     known = sum((path, name) in KNOWN_LOOKUPS for path, _, name, _ in found)
-    assert (holders, known, len(found) - holders - known) == (15, 2, 10), sorted(found)
+    assert (holders, known, len(found) - holders - known) == (15, 2, 11), sorted(found)

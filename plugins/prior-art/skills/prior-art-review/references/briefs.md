@@ -89,7 +89,7 @@ Inputs:
   pin <pin>; Target <locator> (<packs>); Target pin <pin>; Taxonomy prior-art 1
 [release window] - The window's changed files: <run>/rescan/source-changes.md; its releases and notes: <run>/scope.md, Releases; header value Source window <old release> (<old pin>) -> <new release> (<new pin>), <N> releases.
 [delta, report] - The files changed between the report's pins <old source pin> and <source pin>: <run>/rescan/source-changes.md.
-[local folder] - Hooks, MCP servers and enabled plugins, by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks and MCP servers only there.
+[local folder] - Hooks, MCP servers, enabled plugins and Codex command rules (those of `~/.codex/rules/`, counts), by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks, MCP servers and command rules only there.
 [quick] - <the area reader's Inputs, pasted here without the inherited claims, for area A>
 
 Output: <run>/map.md.
@@ -139,7 +139,7 @@ Do:
    | its docs | | |
    | its config files | | |
 
-[onboarding] 5. The local items table in map.md, `| Item | Scope | Path | Carrier |`: one row per skill folder, instruction or rule file, hook binding, command, agent and MCP server, as practice-inventory's area-protocol.md says; a hook binding or MCP server's Path is `<folder>/bindings.md#<name>`, the folder `project`, `user` or `user/project` (the personal files). A hook or MCP line whose Name is `-` and whose Detail is not `in <path>` (its name redacted) is an item of its own, Path `<folder>/bindings.md:<line>`, the line it is on, so a row resting on it has an item to come from; a manifest's `in <path>` line is none, as the named file's own lines are the items. A `frontmatter` row of bindings.md is no item either: it lists by name only the frontmatter keys the copy dropped from a file, which is an item of its own.
+[onboarding] 5. The local items table in map.md, `| Item | Scope | Path | Carrier |`: one row per skill folder, instruction or rule file, hook binding, command, agent, MCP server and command rule, as practice-inventory's area-protocol.md says; a hook binding, MCP server or command rule's Path is `<folder>/bindings.md#<name>`, the folder `project`, `user` or `user/project` (the personal files). A hook, MCP or command-rule line whose Name is `-` and whose Detail is not `in <path>` (its name redacted) is an item of its own, Path `<folder>/bindings.md:<line>`, the line it is on, so a row resting on it has an item to come from; a manifest's `in <path>` line is none, as the named file's own lines are the items. A `frontmatter` row of bindings.md is no item either: it lists by name only the frontmatter keys the copy dropped from a file, which is an item of its own.
 6. The partition: at most <n> areas, each a disjoint file set with a letter (A, B, C, D) and a one-line
    scope. Every surface to read is in exactly one area, or listed unread with its reason.
 [standard or deep] 7. For each area, five facts a reader can settle only by reading its files (what a file holds, a count, a behaviour), each with its `<path>:<line>` at the pin, under the area's letter in <facts folder>/area-facts.md. Write none of them into map.md.
@@ -181,7 +181,7 @@ Inputs:
   Source pin <pin>; Target <locator> (<packs>); Target pin <pin>; Taxonomy prior-art 1
 [release window] - Header value Source window <old release> (<old pin>) -> <new release> (<new pin>), <N> releases; the window's changed files: <run>/rescan/source-changes.md
 [delta, report] - The files changed between the report's pins: the rows of <run>/rescan/source-changes.md whose Area is <letter>, less any path scope.md or map.md lists unread.
-[local folder] - Hooks, MCP servers and enabled plugins, by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks and MCP servers only there.
+[local folder] - Hooks, MCP servers, enabled plugins and Codex command rules (those of `~/.codex/rules/`, counts), by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks, MCP servers and command rules only there.
 [fresh areas] - Ids: your rows are <letter>.01, <letter>.02, and so on.
 [delta, old run] - Ids: a re-judged row keeps its old id; a new row's id continues after your area's highest old id: <the next id, such as A.48>, then on.
 
@@ -356,7 +356,7 @@ Inputs, read-only:
 - For context, the old analysis' text of each reference item: <the old report, or the old run's plan.md>
 - For context, the new plan's block of each new finding, in the plan as its writer left it: <run>/rescan/plan-as-written.md
 
-Output: <run>/rescan/mapping.md, these three parts in this order, a blank line between each two, and
+Output: <run>/rescan/mapping.md, these four parts in this order, a blank line between each two, and
 nothing else:
 1. Your checkpoint section (worker rule 1), written as lines, never as a table.
 2. One table with the header `| New | Ref |` and the separator `|---|---|`: every New id of the new
@@ -364,17 +364,26 @@ nothing else:
 3. One line per matched row (Ref not `-`): the row's New id, a colon and a space, then why it matches,
    at most 25 words. Write them as lines, never as a table: the scorer reads a line right after the
    table as one more row, and a reasons table invites a header close to the mapping's.
+4. One line per item marked `yes` that no row covers but whose gap a new finding names (the same
+   thing missing or wrong in the target, as both texts state it) while proposing another change:
+   `Same gap as <Ref>, another remedy in <New>: <why, at most 25 words>`. Several such findings share
+   the item's line, separated by `, `; a finding that fits two items stands in both lines. With no
+   such item, the one line `Same gap: none`. Put no `|` in these lines and no list mark before them,
+   and start no other line of the file with `Same gap`.
 
 Do:
 1. Your checkpoint first (worker rule 1).
 2. Map by "same underlying change", not by shared words: one new finding may cover several reference
    items, and several new findings one item.
 3. A new finding that covers no reference item maps to `-`; it is new-only, not wrong.
-4. Before you return, count: the table's rows equal the new findings' rows, and the reason lines equal
-   the rows whose Ref is not `-`.
+4. Then take each item marked `yes` that no row covers, and look for a new finding, mapped or not,
+   that names its gap; the same topic alone is not the same gap. A same-gap line changes no Ref.
+5. Before you return, count: the table's rows equal the new findings' rows, the reason lines equal
+   the rows whose Ref is not `-`, and `grep -c '^Same gap as ' "<run>/rescan/mapping.md"` prints
+   the number of same-gap lines you wrote.
 
 Return: the path and at most 10 lines: findings mapped, findings new-only, reference items covered,
-reason lines written.
+reason lines written, same-gap lines written.
 
 <the worker rules>
 ```
