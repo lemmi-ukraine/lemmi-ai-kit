@@ -642,12 +642,12 @@ def _checked_packs(value: object) -> tuple[tuple[str, ...] | None, str]:
     return tuple(dict.fromkeys(names)), ""
 
 
-def printed(text: str) -> str:
-    """`text` with a `?` for each character that does not print: a control character, a line or a
-    paragraph separator of any script, a mark without width. Blanks other than the space, and the
+def printed(text: str, instead: str = "?") -> str:
+    """`text` with `instead` for each character that does not print: a control character, a line or
+    a paragraph separator of any script, a mark without width. Blanks other than the space, and the
     two joiners that some scripts and emoji are spelled with, stay: a folder may be named so."""
     return "".join(
-        "?"
+        instead
         if unicodedata.category(char) in _NOT_PRINTED and char not in _JOINERS
         else char
         for char in text

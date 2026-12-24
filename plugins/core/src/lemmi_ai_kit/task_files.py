@@ -48,11 +48,6 @@ _SPECS = ".specs"
 _PLAN = "tasks.md"
 _NOT_READABLE = "spec not readable"
 
-# What is taken out of a text from a file: control characters, the marks that turn the direction of
-# the text after them, the two line ends of Unicode, and what is left of a name that is no UTF-8.
-_HIDDEN_RE = re.compile(
-    "[\\x00-\\x1f\\x7f-\\x9f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069\\ud800-\\udfff]"
-)
 # The files of a commit that are read, and what may stand in their way: a link has no files below it
 # in a commit, so it is listed itself.
 _NEEDED_RE = re.compile(
@@ -87,8 +82,9 @@ class Files:
 
 
 def plain(text: str) -> str:
-    """`text` without the characters that hide or turn it."""
-    return _HIDDEN_RE.sub("", text)
+    """`text` without the characters that do not print, some of which hide or turn the text after
+    them."""
+    return team_project.printed(text, "")
 
 
 def code(text: str) -> str:

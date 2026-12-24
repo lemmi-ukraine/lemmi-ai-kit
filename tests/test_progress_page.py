@@ -802,6 +802,8 @@ def test_letters_outside_ascii_stay_and_control_characters_go(
         "one": "\u041e\u043f\u043b\u0430\u0442\u0430 \u043a\u0430\u0440\u0442\u043a\u043e\u044e",
         "two": "\u30aa\u30f3\u30e9\u30a4\u30f3\u3000\u6c7a\u6e08",
         "three": "red \x1b[31malert\u202e\u2066\u2028\x85\x9b",
+        "four": "pay\u200b\u200e\u200f\u2060\ufeff\u00adment",
+        "five": "\u0915\u094d\u200d\u0937 \u0646\u0627\u0645\u0647\u200c\u0627\u06cc",
     }
     project = team(root, {file(slug): task(title=t) for slug, t in titles.items()})
     settings = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
@@ -811,7 +813,7 @@ def test_letters_outside_ascii_stay_and_control_characters_go(
     cells = {
         row.slug: text_of(row.cells["Title"]) for row in rows(content.decode("utf-8"))
     }
-    assert cells == {**titles, "three": "red [31malert"}
+    assert cells == {**titles, "three": "red [31malert", "four": "payment"}
 
 
 def test_a_hostile_file_name_is_code_on_the_page_and_in_the_messages(
