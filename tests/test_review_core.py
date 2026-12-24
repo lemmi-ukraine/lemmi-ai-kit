@@ -1145,7 +1145,8 @@ def test_a_repository_git_lists_as_one_changed_path_is_not_checked(
     assert (clean.result.returncode, _told(clean)) == (0, []), clean.lines
     _write(root / "sub" / "src" / "app.py", "x = 1\n")
     _base_repo(root / "other")
-    for flags in ([], ["--plan", str(_plan_file(tmp_path, "sub", "other/"))]):
+    plan = _plan_file(tmp_path, "sub", "other/", "sub/tests/test_app.py")
+    for flags in ([], ["--plan", str(plan)]):
         run = _run(root, *flags)
         assert run.result.returncode == 2, run.result.stderr
         assert _told(run) == ["NOT CHECKED other/, sub/"], run.lines
@@ -1153,6 +1154,9 @@ def test_a_repository_git_lists_as_one_changed_path_is_not_checked(
         assert run.lines[-1].endswith(
             f" 1 NOT CHECKED; {int(not flags)} skipped (not asked)"
         )
+    planned = "\n".join([*_section(run, 2), *_section(run, 7)])
+    assert "in plan, not changed (0): none" in planned, "not read is not unchanged"
+    assert "planned test paths not changed (0): none" in planned, planned
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="a link needs a right there")

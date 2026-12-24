@@ -404,6 +404,12 @@ def _in_work_tree(entry: str) -> bool:
     )
 
 
+def _in_inner_repository(root: Path, entry: str) -> bool:
+    """Whether a plan entry is in a repository inside this one. Section 1 names it as not read, so
+    no comparison may list it as not changed."""
+    return _in_work_tree(entry) and _repository_of(root, entry) is not None
+
+
 def _in_plan(entries: list[str], path: str) -> bool:
     return any(_covers(entry, path) for entry in entries)
 
@@ -925,6 +931,7 @@ def _test_changes(
             entry
             for entry in planned
             if not any(_covers(entry, path) for path in changed)
+            and not _in_inner_repository(root, entry)
         ]
         print(f"plan: {len(planned)} of {len(entries)} plan path(s) are test paths")
         print(
@@ -1253,6 +1260,7 @@ def main(argv: list[str] | None = None) -> int:
             entry
             for entry in entries
             if not any(_covers(entry, path) for path in changed)
+            and not _in_inner_repository(root, entry)
         ]
         print(f"plan: {len(entries)} path(s) in {plan_name}")
         print(
