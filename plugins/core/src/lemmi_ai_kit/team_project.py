@@ -2247,8 +2247,9 @@ def find_team_project(start: Path) -> TeamProject | None:
     - None from a service while the map is kept in `AGENTS.md`, the old layout, and from one whose
       folder is a link or whose name in the map is a path or is spelled otherwise than on the disk:
       in upper or lower case, or composed and decomposed.
-    - None from a repository inside a service, such as a submodule or a worktree beside a bare store,
-      and from a plain folder inside the team folder of the specs layout.
+    - None from a repository inside a service or the specs repository, such as a submodule or a
+      worktree beside a bare store, and from a plain folder inside the team folder of the specs
+      layout.
     - Could not measure from a worktree of a service that is a submodule.
     - A specs repository that is a link is not seen from its neighbours, and its services are looked
       for beside the place it leads to.
@@ -2288,11 +2289,8 @@ def find_team_project(start: Path) -> TeamProject | None:
         block = block or _map_for(start, None, top is None, broken, unread)
         if block is not None:
             return _described(block)
-    if broken:
-        raise broken[0]
-    if unread:
-        # An `AGENTS.md` last: it is the least likely to hold the map.
-        raise min(unread, key=lambda problem: problem.path.name == workspace.RULES_FILE)
+    if broken or unread:
+        raise (broken or unread)[0]
     return None
 
 

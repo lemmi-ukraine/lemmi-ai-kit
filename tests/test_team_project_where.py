@@ -929,6 +929,16 @@ def a_worktree_in_a_team_folder_before_a_service_is_cloned(
     return {"other": None, "other/specs": answer(team, change)}
 
 
+def a_worktree_in_a_plain_folder_before_a_service_is_cloned(
+    root: Path,
+) -> dict[str, Told]:
+    team = made(root, "specs")
+    change = root / "pay" / "specs"
+    git(team.project, "worktree", "add", "-q", "-b", "pay", str(change))
+    there = answer(team, change)
+    return {"pay": there, "pay/specs": there}
+
+
 def a_submodule_in_a_plain_folder_of_no_team(root: Path) -> dict[str, Told]:
     team = made(root, "specs")
     alone = repository(root / "alone", commit=True)
@@ -984,6 +994,7 @@ def a_declaration_that_git_does_not_track(root: Path) -> dict[str, Told]:
         a_team_folder_in_git_before_a_service_is_cloned,
         a_submodule_of_a_team_folder_before_a_service_is_cloned,
         a_worktree_in_a_team_folder_before_a_service_is_cloned,
+        a_worktree_in_a_plain_folder_before_a_service_is_cloned,
         a_submodule_in_a_plain_folder_of_no_team,
         a_worktree_of_the_team_folders_own_repository,
         a_name_that_begins_with_a_dot,
@@ -1108,20 +1119,25 @@ def test_a_service_whose_map_is_in_the_rules_file_is_no_team_folder_either(
 def test_a_link_of_a_service_to_the_teams_map_stands_in_the_way_of_that_service_alone(
     root: Path, capsys: pytest.CaptureFixture[str], layout: str, name: str
 ) -> None:
-    """Without the link, which the answer names, that service has its answer too."""
+    """Without the link, which the answer names, that service has its answer too. No service is
+    known by the link, so a repository that the team's map does not list is still told so."""
     team = made(root, layout)
+    repository(team.services / "mine", commit=True)
     api = team.services / "api"
     (api / ".ai").rename(root / "kept apart")
     (api / name).parent.mkdir(exist_ok=True)
     link = api / name
     link.symlink_to(os.path.relpath(team.project / name, link.parent))
-    others = {start: answer(team) for start in (".", "web", "web/src")}
-    others[os.path.relpath(team.project, team.services)] = answer(team)
+    project = os.path.relpath(team.project, team.services)
+    others: dict[str, Told] = {
+        start: answer(team) for start in (".", project, "web", "web/src")
+    }
+    others["mine"] = None
     assert_each_told(team.services, capsys, others)
     for start in ("api", "api/src"):
         run = where(capsys, team.services / start)
         assert_told(run, Unread(api / MAP))
-        assert name in run.out, run.out
+        assert f" {name} " in run.out, run.out
     link.unlink()
     assert_each_told(team.services, capsys, {**others, "api": answer(team)})
 
@@ -1139,6 +1155,18 @@ def test_a_link_of_a_service_that_leads_to_no_map_stops_that_service_alone(
     told: dict[str, Told] = {start: answer(team) for start in (".", "specs", "web")}
     assert_each_told(team.services, capsys, told)
     told = {"api": answer(team) if target == "absent" else Unread(api / MAP)}
+    assert_each_told(team.services, capsys, told)
+
+
+def test_a_map_that_a_link_of_the_specs_repository_leads_out_to_is_not_read(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It lies in a plain folder, so no other repository answers for it."""
+    team = made(root, "specs")
+    (team.project / ".ai").rename(team.services / "shared")
+    (team.project / ".ai").symlink_to(Path("..", "shared"))
+    unread = Unread(team.project / MAP)
+    told = {start: unread for start in (".", "specs", "api")}
     assert_each_told(team.services, capsys, told)
 
 
