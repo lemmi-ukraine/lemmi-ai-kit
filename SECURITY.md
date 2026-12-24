@@ -115,7 +115,17 @@ Worth knowing, none of it a vulnerability report:
    shipped beside it, an integrity check rather than a signature
    ([FFF file search](plugins/core/README.md#fff-file-search)). Orchestration's
    delegation skills start other agent command-line tools, such as a headless
-   `claude -p` session, when you ask them to delegate.
+   `claude -p` session, when you ask them to delegate. Some skills also use the
+   network by design. The research and documentation look-up skills use your
+   agent's own web search and fetch. The skills that work with branches, pull
+   requests, releases or a team's repositories run the GitHub CLI, `gh`, and git
+   commands that reach your project's own remotes, such as `git fetch`,
+   `git ls-remote`, `git clone` and `git push`. The Google Cloud examples of
+   `analyze-logs` run `gcloud` on the project you name. The skills that review
+   requirements, test cases or a release, and the one that plans tests, can read
+   a ticket or a page through a connector your session already has. The close check of
+   `post-task-review` runs `git fetch` by itself; its option `--no-fetch` skips
+   that.
 5. **A project does not choose the Python that runs the kit's own code.** The
    kit starts its hooks, its file-search server and its skill scripts with
    `uv tool run`, which ignores a `.venv`, a `.python-version`, a `uv.toml` and
