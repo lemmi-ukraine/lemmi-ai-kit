@@ -2179,6 +2179,74 @@ def test_a_default_branch_without_tasks_gives_no_verdict(
     assert verdicts(run) == Verdicts({}, [], [], {}, 0, 0, 0, [])
 
 
+def a_refused_docs_home(project: Path) -> None:
+    write_text(project / ".ai" / "team-kit.toml", 'docs-home = "../elsewhere"\n')
+
+
+@pytest.mark.parametrize(
+    "damage", [no_team_map, a_broken_team_map, no_tasks_folder, a_refused_docs_home]
+)
+def test_what_is_wrong_on_disk_stops_no_comparison(
+    root: Path, capsys: pytest.CaptureFixture[str], damage: Callable[[Path], None]
+) -> None:
+    """All that is compared comes from the default branch, its team map included. The same damage on
+    that branch is seen, but for the docs home, of which the comparison says nothing."""
+    project = shared(root, {LIMITS: with_pulls("in-progress", f"{PULL}1")})
+    given = states(root, (f"{PULL}1", "MERGED"))
+    sound = compare(capsys, project, given)
+    assert (sound.code, list(verdicts(sound).differs)) == (0, names("card-limits"))
+    damage(project)
+    assert compare(capsys, project, given) == sound
+    commit(project)
+    assert compare(capsys, project, given) == sound
+    git(project, "push", "-q", "origin", "HEAD:main")
+    head = git(project, "rev-parse", "HEAD").strip()
+    run = compare(capsys, project, given)
+    if damage is a_refused_docs_home:
+        assert (run.code, list(verdicts(run).differs)) == (0, names("card-limits"))
+    else:
+        assert_not_built(run, head)
+
+
+def test_a_folder_that_is_not_the_team_project_gives_no_verdict(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    built = made(root, "specs")
+    given = states(root)
+    (root / "loop").symlink_to("loop")
+    before = snapshot(root)
+    for folder in (
+        built.services,
+        built.services / "api",
+        built.project / ".ai",
+    ):
+        run = compare(capsys, folder, given)
+        assert_not_built(run, f"--project {built.project}")
+    assert_not_built(compare(capsys, root, given), "team map")
+    assert_not_built(compare(capsys, root / "nowhere", given), "not a folder")
+    assert_not_built(compare(capsys, root / "loop", given), "could not be read")
+    assert_not_built(compare(capsys, Path("team"), given), "relative")
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize(("days", "noted"), [(0, False), (30, True)])
+def test_a_closing_day_to_come_is_noted_and_changes_no_verdict(
+    root: Path, capsys: pytest.CaptureFixture[str], days: int, noted: bool
+) -> None:
+    """`--compare` takes no day, so the day to come is one after today."""
+    closed = (date.today() + timedelta(days=days)).isoformat()
+    text = with_pulls("done", f"{PULL}1").replace(
+        f"closed: {ago(3)}", f"closed: {closed}"
+    )
+    assert closed in text  # positive precondition
+    run = compare(
+        capsys, shared(root, {LIMITS: text}), states(root, (f"{PULL}1", "MERGED"))
+    )
+    assert (run.code, verdicts(run).agrees) == (0, names("card-limits")), run.err
+    notes = [line for line in run.err.splitlines() if line.startswith("note: ")]
+    assert len(notes) == noted and all(closed in note for note in notes), run.err
+
+
 def test_a_task_file_that_does_not_read_makes_the_comparison_incomplete(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
