@@ -477,7 +477,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "skills/ whole, so the plugin manifest (.claude-plugin/plugin.json or "
             ".codex-plugin/plugin.json) and the files a SKILL.md links outside its own "
             "folder, such as the pack README.md, come with it; otherwise the copy's "
-            "location shows up as ghost listings and missing links"
+            "location shows up as ghost listings, missing links and shared names"
         ),
     )
     audit_p.add_argument(
