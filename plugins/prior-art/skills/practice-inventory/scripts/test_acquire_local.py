@@ -1155,6 +1155,26 @@ LIMIT = 3
     assert ".Codex is a host's user-level folder" in refused.done.stderr
 
 
+@_POSIX_ONLY
+def test_a_link_in_the_users_rules_folder_is_listed_and_skipped_with_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    _own_home(monkeypatch, home)
+    rules, linked = ".codex/rules/default.rules", ".codex/rules/team"
+    _put(home / rules, 'prefix_rule(pattern = ["make"])\n')
+    _put(tmp_path / "dots/default.rules", 'prefix_rule(pattern = ["okapi"])\n')
+    _link(home / linked, tmp_path / "dots")
+
+    run = _acquire("user", home, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    # The link's own name ends in no `.rules`: a list of rules files alone would drop it unseen.
+    assert run.lines("listed.txt") == {rules, linked}
+    assert run.skipped() == {linked: "symlink, not followed"}
+
+
 def test_a_rules_file_that_cannot_be_read_is_unread_and_the_next_one_is_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
