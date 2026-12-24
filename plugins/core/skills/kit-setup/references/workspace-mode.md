@@ -447,10 +447,13 @@ service with `--add` gives it a row and keeps the team's values ([Several writer
 
 ## A monorepo
 
-Where no repository sits directly inside the tracked location and it names its service folders, the
-services are folders of the one repository, each a row of the team map keyed by its path
-(`apps/web`). That repository is the workspace folder, the tracked location and the team project
-together: give the same absolute path to `--workspace` and `--tracked-location`.
+Where the tracked location commits the lead's list (below), or no repository sits directly inside it
+and it names its service folders, the services are folders of the one repository, each a row of the
+team map keyed by its path (`apps/web`). That repository is the workspace folder, the tracked
+location and the team project together: give the same absolute path to `--workspace` and
+`--tracked-location`. With a repository inside, such as a submodule, and no committed list, only the
+repositories inside count as services: a `not read:` line names each declaration left unread and the
+list to commit.
 
 - **Where the folders come from, in this order.** The lead's list, `.ai/service-folders.txt`: one
   relative path or pattern a line, `#` comments and `!` exclusions; when it is there it is the only

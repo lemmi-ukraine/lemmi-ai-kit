@@ -70,7 +70,7 @@ import re
 import stat
 import sys
 import tomllib
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeAlias, cast
@@ -560,29 +560,35 @@ def _mapping(value: object) -> dict[str, object] | None:
     return cast("dict[str, object]", value) if isinstance(value, dict) else None
 
 
-def declares_service_folders(
+def declaring_files(
     folder: Path, tracked: Collection[str] | None = None
-) -> bool:
-    """Whether the repository whose top folder is `folder` names its service folders, as a
-    monorepo does: it holds the lead's list (`SERVICE_FOLDERS_FILE`), a `pnpm-workspace.yaml` or
-    a `go.work`, or one of the other declarations holding its key (`DECLARATION_KEYS`). A
-    declaration that is there and cannot be read counts, so the discovery names why. With
-    `tracked`, the paths git tracks under `folder`, a file git does not track counts for
-    nothing: a member's local file never makes a monorepo. A folder of the parent layout holds
-    none of them, with one known limit: its root may commit a declaration of its own, and then
-    reads as a monorepo while no service repository is cloned beside it. Could not measure when
-    the system will not say what is there."""
+) -> Iterator[str]:
+    """The files of the repository whose top folder is `folder` that name its service folders:
+    the lead's list (`SERVICE_FOLDERS_FILE`), a `pnpm-workspace.yaml` or a `go.work`, and each of
+    the other declarations that holds its key (`DECLARATION_KEYS`). A declaration that is there
+    and cannot be read counts, so the discovery names why. With `tracked`, the paths git tracks
+    under `folder`, a file git does not track counts for nothing: a member's local file never
+    makes a monorepo. Could not measure when the system will not say what is there."""
     for name in (SERVICE_FOLDERS_FILE, PNPM_WORKSPACE, GO_WORK):
         if present(folder / name) and (tracked is None or name in tracked):
-            return True
+            yield name
     for name, keys in DECLARATION_KEYS:
         path = folder / name
         if not present(path) or (tracked is not None and name not in tracked):
             continue
         table = _declaration_data(folder, path)
         if table is None or _holds_keys(table, keys):
-            return True
-    return False
+            yield name
+
+
+def declares_service_folders(
+    folder: Path, tracked: Collection[str] | None = None
+) -> bool:
+    """Whether the repository whose top folder is `folder` names its service folders, as a
+    monorepo does: one of its files does (`declaring_files`). A folder of the parent layout holds
+    none of them, with one known limit: its root may commit a declaration of its own, and then
+    reads as a monorepo while no service repository is cloned beside it."""
+    return next(declaring_files(folder, tracked), None) is not None
 
 
 def case_spelling(root: Path, parts: Sequence[str]) -> str | None:

@@ -232,12 +232,14 @@ with no line of context, names what this release adds that the team project lack
 git repository one folder too deep to be a service. Every run that finds a usable tracked
 location prints the release lines `team-project status` prints, a stopped one too, report-only.
 
-**A monorepo.** Where no repository sits directly inside the tracked location, that location is
-the workspace folder, and it names its service folders (`workspace.declares_service_folders`),
-the services are folders of the one repository (`service_scan`, which the freshness verdicts,
-the lookup and `spec-check` take too). They come from the lead's list,
-`.ai/service-folders.txt`, when it is there, the only source then, every declaration named as
-not read; else from the repository's workspace declarations, each read with a parser the kit
+**A monorepo.** Where the tracked location is the workspace folder and git tracks the lead's list
+in it, `.ai/service-folders.txt`, or no repository sits directly inside it and it names its
+service folders (`workspace.declares_service_folders`), the services are folders of the one
+repository (`service_scan`, which the freshness verdicts, the lookup and `spec-check` take too).
+With the list, a repository inside, such as a submodule, changes nothing; without it, one makes
+the run read the child repositories and name each declaration it left unread, with the list to
+commit. The folders come from that list when it is there, the only source then, every declaration
+named as not read; else from the repository's workspace declarations, each read with a parser the kit
 already has (`package.json` `workspaces`, `pnpm-workspace.yaml` `packages` as a block sequence,
 `lerna.json` `packages`, uv's and Cargo's `members` and `exclude`, `go.work` `use`), their own
 exclusions honoured. Only a list or a declaration git tracks is read: one a member keeps only in
@@ -1927,11 +1929,14 @@ def service_scan(
     workspace_folder: Path, tracked_location: Path | None = None
 ) -> workspace.WorkspaceScan:
     """The workspace's services, as every reader takes them: its child repositories
-    (`workspace.scan_workspace`), or, where none sits directly inside the tracked location and
-    that location is the workspace folder and holds a file that may name its service folders
-    (`workspace.declares_service_folders`), a monorepo's service folders
-    (`discover_service_folders`), which reads only such files as git tracks and names the
-    others. Could not measure as either is.
+    (`workspace.scan_workspace`), or a monorepo's service folders (`discover_service_folders`,
+    which reads only such files as git tracks and names the others) where the tracked location
+    is the workspace folder and either git tracks the lead's list there
+    (`team_project.service_list_tracked`), whatever repository sits inside it, or none sits
+    directly inside it and it holds a file that may name its service folders
+    (`workspace.declares_service_folders`). A declaration left unread because a repository sits
+    inside and no such list is there is named by the run (`team_project.declaration_not_read`).
+    Could not measure as either is.
 
     Known limit: a parent-layout team project whose own root declares service folders (a
     `workspaces` key in a `package.json` it commits, say) reads as a monorepo while no service
@@ -1939,10 +1944,13 @@ def service_scan(
     are told apart by the child repositories alone."""
     scan = workspace.scan_workspace(workspace_folder, tracked_location)
     if (
-        scan.repositories
-        or tracked_location is None
+        tracked_location is None
         or not workspace.same_path(tracked_location, workspace_folder)
         or not workspace.declares_service_folders(workspace_folder)
+        or (
+            scan.repositories
+            and not team_project.service_list_tracked(workspace_folder)
+        )
     ):
         return scan
     repositories, lines = discover_service_folders(workspace_folder)
@@ -6117,6 +6125,9 @@ def _evidence_order(item: Evidence, root: Path) -> tuple[str, int]:
 
 
 def _warnings(prepared: _Prepared) -> list[str]:
+    if workspace.same_path(prepared.tracked, prepared.workspace):
+        unread = team_project.declaration_not_read(prepared.tracked)
+        return [] if unread is None else [unread]
     specs = prepared.scan.specs_repository
     source = None if specs is None else _language_source(specs.path)
     if specs is None or source is None:

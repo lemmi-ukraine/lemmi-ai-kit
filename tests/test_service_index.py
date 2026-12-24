@@ -14996,3 +14996,83 @@ def test_a_lead_list_line_naming_no_tracked_folder_is_noted_with_its_spelling(
         f"{LEAD_LIST}:3: Apps/Admin names no folder git tracks; it adds no row; on disk "
         "it is spelled apps/admin",
     ], listed
+
+
+# --- a repository inside a monorepo's root -----------------------------------------------------
+
+
+def team_project_run(
+    capsys: pytest.CaptureFixture[str], action: str, folder: Path, *flags: str
+) -> Run:
+    """`team-project <action> --project <folder> [flags]`, in-process."""
+    code = main(["team-project", action, "--project", str(folder), *flags])
+    return Run(code, capsys.readouterr().out)
+
+
+def repository_inside(root: Path, name: str) -> Path:
+    """A repository of its own at `<root>/<name>` with one commit, as a submodule or a member's
+    clone is; `git add` in `root` would record it as a gitlink."""
+    inside = root / name
+    write(inside / "README.md", f"# {name}\n")
+    git_init(inside)
+    git_add_all(inside)
+    git_done(
+        inside,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-q",
+        "-m",
+        "first",
+    )
+    return inside
+
+
+@pytest.mark.parametrize("submodule", [True, False], ids=["submodule", "clone"])
+def test_a_tracked_lead_list_keeps_a_monorepo_one_whatever_repository_sits_inside_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], submodule: bool
+) -> None:
+    """A monorepo whose lead's list git tracks holds a repository of its own at `tools`: the
+    index gives the list's rows and none for `tools`, the lookup measures the service folder, and
+    `team-project status` checks the team block and lists no service."""
+    root = monorepo(tmp_path / "shop", {**MONOREPO_FILES, LEAD_LIST: "apps/web\n"})
+    repository_inside(root, "tools")
+    if submodule:
+        git_add_all(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 0, run.out
+    assert list(rows_of(written(map_of(root)))) == ["apps/web"], run.out
+    git_add_all(root)
+    assert main(["team-map", "--workspace", str(root), "--service", "apps/web"]) == 0
+    looked_up = capsys.readouterr()
+    assert "freshness apps/web: unchanged" in looked_up.out, looked_up
+    status = team_project_run(capsys, "status", root)
+    assert "team block: current" in status.out, status.out
+    assert "services in" not in status.out and "apps/web:" not in status.out, status.out
+
+
+@pytest.mark.parametrize("untracked_list", [False, True], ids=["none", "untracked"])
+def test_a_repository_inside_with_no_tracked_list_leaves_the_declaration_unread_and_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], untracked_list: bool
+) -> None:
+    """The same monorepo with no lead's list, or with one git does not track: the child
+    repository is read as the one service, and one line names the declaration left unread and the
+    list to commit, in the index and in `team-project status`. The control, no repository
+    inside, prints no such line."""
+    files = dict(MONOREPO_FILES)
+    if untracked_list:
+        files[LEAD_LIST] = "apps/web\n"
+    root = monorepo(tmp_path / "shop", files, untracked=[LEAD_LIST])
+    control = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert control.code == 0, control.out
+    assert not [line for line in control.lines if "tools" in line], control.out
+    repository_inside(root, "tools")
+    dry = si(capsys, root, "--tracked-location", str(root))
+    status = team_project_run(capsys, "status", root)
+    for run in (dry, status):
+        named = [line for line in run.lines if line.startswith("not read: ")]
+        assert len(named) == 1, run.out
+        assert "package.json" in named[0] and "tools" in named[0], named
+        assert LEAD_LIST in named[0] and "commit" in named[0], named

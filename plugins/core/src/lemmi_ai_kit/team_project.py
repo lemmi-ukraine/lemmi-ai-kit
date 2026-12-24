@@ -859,30 +859,64 @@ def _team_block_check(
     )
 
 
-def is_monorepo(tracked: Path) -> bool:
-    """Whether the team project `tracked`, whose map names it as the folder its services sit in,
-    is a monorepo: no repository sits directly inside it and a file git tracks there names its
-    service folders (`workspace.declares_service_folders`), the rule service-index takes its
-    services by. Only when such a file is there does it list what git tracks, read-only, in the
-    team project alone, so a member's untracked file never makes one. A parent-layout team
-    project names none, so a member's clone with no service cloned yet is never one; the known
-    limit is one whose root commits a declaration of its own, which reads as a monorepo until a
-    service is cloned beside it. Could not measure as `workspace.scan_workspace` and that rule
-    are, and when git cannot list the tracked files."""
-    if workspace.scan_workspace(tracked, tracked).repositories:
-        return False
-    if not workspace.declares_service_folders(tracked):
-        return False
+def _tracked_names(tracked: Path, *paths: str) -> frozenset[str]:
+    """The paths git tracks in the team project `tracked`, only those of `paths` when some are
+    given. Could not measure when git cannot say."""
     try:
-        listed = _git(tracked, "ls-files", "-z")
+        listed = _git(tracked, "ls-files", "-z", "--", *paths)
     except _GitFailed as failed:
         raise CouldNotMeasure(
             tracked, None, f"the files git tracks could not be listed: {failed.line}"
         ) from None
-    names = {
+    return frozenset(
         name for name in listed.decode("utf-8", "surrogateescape").split("\0") if name
-    }
-    return workspace.declares_service_folders(tracked, names)
+    )
+
+
+def service_list_tracked(folder: Path) -> bool:
+    """Whether the lead's list of service folders (`workspace.SERVICE_FOLDERS_FILE`) is in
+    `folder`, the top folder of its repository, and git tracks it. Such a list decides for every
+    reader, service-index's scan and `is_monorepo` alike: the repository is a monorepo whatever
+    other repository sits inside it, a submodule or a member's own clone. It asks git nothing
+    when no list is there. Could not measure when git cannot say."""
+    name = workspace.SERVICE_FOLDERS_FILE
+    return workspace.present(folder / name) and name in _tracked_names(folder, name)
+
+
+def declaration_not_read(tracked: Path) -> str | None:
+    """The line naming each file of `tracked` that names service folders and is not read, since
+    a repository sits directly inside `tracked` and no list git tracks says otherwise
+    (`service_list_tracked`), with the list to commit; None when nothing is left unread so."""
+    names = list(workspace.declaring_files(tracked))
+    inside = workspace.scan_workspace(tracked, tracked).repositories if names else ()
+    if not inside or service_list_tracked(tracked):
+        return None
+    return (
+        f"not read: {', '.join(names)}: {inside[0].name} is a repository directly inside this "
+        "folder, so only such repositories are read as its services; if this folder is a "
+        f"monorepo, name its service folders in {workspace.SERVICE_FOLDERS_FILE} and commit "
+        "that file"
+    )
+
+
+def is_monorepo(tracked: Path) -> bool:
+    """Whether the team project `tracked`, whose map names it as the folder its services sit in,
+    is a monorepo, by the rule service-index takes its services by: git tracks the lead's list
+    (`service_list_tracked`), or no repository sits directly inside it and a file git tracks
+    there names its service folders (`workspace.declares_service_folders`). Only when such a
+    file is there does it list what git tracks, read-only, in the team project alone, so a
+    member's untracked file never makes one. A parent-layout team project names none, so a
+    member's clone with no service cloned yet is never one; the known limit is one whose root
+    commits a declaration of its own, which reads as a monorepo until a service is cloned beside
+    it. Could not measure as `workspace.scan_workspace` and that rule are, and when git cannot
+    list the tracked files."""
+    if not workspace.declares_service_folders(tracked):
+        return False
+    if service_list_tracked(tracked):
+        return True
+    if workspace.scan_workspace(tracked, tracked).repositories:
+        return False
+    return workspace.declares_service_folders(tracked, _tracked_names(tracked))
 
 
 def _monorepo_status(
@@ -948,8 +982,12 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         folder = services_folder(block)
         tracked = block.tracked_location
         release = release_check(tracked)
-        if workspace.same_path(folder, tracked) and is_monorepo(tracked):
+        same = workspace.same_path(folder, tracked)
+        if same and is_monorepo(tracked):
             return _monorepo_status(release, tracked, _services_of(rows), compose)
+        # A row naming a folder inside a folder is a monorepo's, so its services are no clones.
+        inner = same and any("/" in row.service for row in rows)
+        unread = declaration_not_read(tracked) if inner else None
         services = _judged(folder, rows)
     except CouldNotMeasure as problem:
         release = release_check(project)
@@ -957,9 +995,12 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
             (*release.lines, problem.render(project), "status: could not measure"), 2
         )
     team_block = None
-    if not workspace.same_path(folder, tracked):
+    if not same:
         team_block = _team_block_check(folder, tracked, _services_of(rows), compose)
-    return _status_lines(release, folder, services, team_block)
+    outcome = _status_lines(release, folder, services, team_block)
+    if unread is None:
+        return outcome
+    return Outcome((unread, *outcome.lines), outcome.exit_code)
 
 
 def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> Outcome:
