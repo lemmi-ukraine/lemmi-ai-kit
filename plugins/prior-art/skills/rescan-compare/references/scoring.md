@@ -572,11 +572,12 @@ Before you take it, read every line that holds `Same gap` against the `missed` l
 `recall over yes` line: take out a line whose item is not in it, give each item one line of its own,
 starting at the margin with "Same gap as " and no mark before it, and write `Same gap: none` if you
 took out the last one. Where the matcher looked, an item that a later correction of the mapping or
-of a `Confirmed` mark made a miss gets its line now, if a new finding names its gap. A 0 comes with
-exit 1, and means none only when the file holds `Same gap: none`; with neither, write "not looked
-for": a miss then says nothing about its gap. For an item with a line, compare the two changes. For
-any other item of that list, once the matcher looked, no new finding names the gap: look in the new
-run's `catalogue.md` for the row that judged it away, or for no row at all.
+of a `Confirmed` mark made a miss gets its line now, if a new finding names its gap, and that line
+replaces a `Same gap: none`. A 0 comes with exit 1, and means none only when the file holds
+`Same gap: none`; with neither, write "not looked for": a miss then says nothing about its gap. For
+an item with a line, compare the two changes. For any other item of that list, once the matcher
+looked, no new finding names the gap: look in the new run's `catalogue.md` for the row that judged
+it away, or for no row at all.
 
 ## 9. Three worked examples (synthetic)
 
