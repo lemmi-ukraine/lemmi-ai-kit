@@ -495,6 +495,53 @@ def test_the_scan_surface_check_goes_red_on_a_planted_gap(
         test_the_scan_surface_is_every_pack_and_is_counted()
 
 
+_HEADER_KEY = re.compile(r"['\x22]?([\w-]+)['\x22]?\s*:(.*)")
+_SHELL_GRANT = re.compile(r"\b(?:Bash|PowerShell)\b(?:\(([^)]*)\))?")
+
+
+def _grants_of_any_command(skill: str) -> list[str]:
+    """The entries of a skill's `allowed-tools` that approve every shell command in advance: a shell
+    tool with no command, or with nothing but a wildcard. The value runs to the next key at the
+    start of a line, so it is read on one line, as a list and between brackets."""
+    found: list[str] = []
+    inside = False
+    for line in skill.split("\n---", 1)[0].splitlines()[1:]:
+        key = _HEADER_KEY.match(line)
+        if key:
+            inside, line = key[1] == "allowed-tools", key[2]
+        if inside:
+            grants = _SHELL_GRANT.finditer(re.sub(r"(^|\s)#.*", "", line))
+            found += [g[0] for g in grants if not (g[1] or "").strip(" :*")]
+    return found
+
+
+def test_no_shipped_skill_approves_every_shell_command() -> None:
+    """`allowed-tools` approves in advance and the person is not asked, so a skill names the
+    commands it runs. The planted headers show what the search finds and what it leaves alone."""
+    for grant, found in (
+        ("allowed-tools: Read, Bash, Write", 1),
+        ("allowed-tools: Bash(*)", 1),
+        ('"allowed-tools" : Bash', 1),
+        ("allowed-tools:\n  - Read\n\n# the shell\n  - Bash", 1),
+        ("allowed-tools: [\nRead,\nBash\n]", 1),
+        ("allowed-tools: Bash(git add *), Bash(git commit *)", 0),
+        ("allowed-tools: Bash(echo Bash *)", 0),
+        ("allowed-tools: Read  # not Bash", 0),
+        ("allowed-tools: Read, Grep\ndescription: Bash", 0),
+    ):
+        planted = f"---\nname: x\n{grant}\n---\nRun it with Bash.\n"
+        assert len(_grants_of_any_command(planted)) == found, grant
+
+    skills = [f for f in _payload_files() if f.endswith("/SKILL.md")]
+    assert skills, "no shipped skill found"
+    wide = [
+        f
+        for f in skills
+        if _grants_of_any_command((_REPO_ROOT / f).read_text(encoding="utf-8"))
+    ]
+    assert not wide, f"skills whose allowed-tools approve every shell command: {wide}"
+
+
 def test_no_shipped_text_carries_an_injection_pattern() -> None:
     violations: list[str] = []
     for relative in _searched_files():
