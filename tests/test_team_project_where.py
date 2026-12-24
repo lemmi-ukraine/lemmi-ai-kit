@@ -242,6 +242,18 @@ def test_the_specs_repository_is_found_beside_a_repository_with_a_map_of_its_own
         assert_found(where(capsys, team.services / start), answer(team))
 
 
+def test_a_copy_of_the_specs_repository_without_git_is_no_team_project(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Such as an archive of it that was unpacked beside it."""
+    team = made(root, "specs")
+    write(
+        team.services / "copy" / MAP, (team.project / MAP).read_text(encoding="utf-8")
+    )
+    for start in (".", "api"):
+        assert_found(where(capsys, team.services / start), answer(team))
+
+
 @pytest.mark.parametrize("with_a_service", [False, True])
 def test_a_service_that_holds_the_specs_repository_as_a_submodule_is_no_team_folder(
     root: Path, capsys: pytest.CaptureFixture[str], with_a_service: bool
@@ -655,6 +667,8 @@ def test_a_map_of_another_team_that_does_not_read_does_not_hide_the_team_project
     repository(team.services / "billing", commit=True)
     assert_map_not_read(where(capsys, team.services / "billing"), other)
     assert_map_not_read(where(capsys, unlisted), other)
+    # Now that a service of the other team is here too, a service of this one still has its answer.
+    assert_found(where(capsys, team.services / "api"), answer(team))
 
 
 def test_of_two_files_that_do_not_read_the_map_is_named(
@@ -1120,6 +1134,20 @@ def test_a_docs_home_that_a_link_leads_to_such_a_folder_is_refused(
     (team.project / target).mkdir(parents=True, exist_ok=True)
     (team.project / "docs").symlink_to(target, target_is_directory=True)
     assert_not_measured(where(capsys, team.project), "team-kit.toml", "docs-home")
+
+
+def test_a_docs_home_that_is_the_folder_itself_is_refused_without_git_too(
+    root: Path,
+) -> None:
+    """No `.git` is on the way there that would refuse it."""
+    (root / "pages").mkdir()
+    docs = root / "docs"
+    docs.symlink_to("pages", target_is_directory=True)
+    assert team_project.read_team_kit(root).docs_home == "docs"  # positive precondition
+    docs.unlink()
+    docs.symlink_to(".", target_is_directory=True)
+    kit = team_project.read_team_kit(root)
+    assert (kit.docs_home, "docs-home" in kit.docs_home_problem) == (None, True)
 
 
 @pytest.mark.parametrize("line", ["", 'docs-home = "handbook/team"\n'])
