@@ -124,6 +124,7 @@ creates exclusively, so two sessions that run it at once never get the same new 
 
 Every option that takes one value is refused, exit 2, when it is given twice, before any command
 runs (`_GivenOnce`): argparse alone would keep the last value and drop the first without a word.
+A blank project or target folder is refused there too.
 """
 
 from __future__ import annotations
@@ -180,6 +181,11 @@ _KIT_FOLDER = ".ai"
 # The namespace attribute where `_GivenOnce` keeps, for one parse, the options it has stored.
 _GIVEN = "_options_given"
 
+# The options and the positional that name the folder a command reads. A blank value is what a shell
+# passes for a variable that is not set, and `Path("")` is the working directory: under `uv
+# --directory` that is the kit's own folder, which would be checked in the project's place.
+_FOLDERS = ("project", "target")
+
 
 class _GivenOnce(argparse.Action):
     """argparse's store action, except that an option given a second time is refused, exit 2,
@@ -203,6 +209,11 @@ class _GivenOnce(argparse.Action):
                     self, "given twice, but it takes one value: give it once"
                 )
             given.add(self.dest)
+        if self.dest in _FOLDERS and isinstance(values, str) and not values.strip():
+            raise argparse.ArgumentError(
+                self,
+                "is blank, as a variable that is not set gives it: name the folder",
+            )
         setattr(namespace, self.dest, values)
 
 
