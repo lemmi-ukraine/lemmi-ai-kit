@@ -258,7 +258,7 @@ def _said(files: Files, day: date) -> list[str]:
         placed(
             f"{TASKS}/{name}",
             None,
-            f"`closed` is {task.closed}, and this page is built for {day}: no task is closed on a day "
+            f"`closed` is {task.closed}, which is after {day}: no task is closed on a day "
             "to come; to fix, write the day it was closed",
         )
         for name, task in files.tasks.items()
