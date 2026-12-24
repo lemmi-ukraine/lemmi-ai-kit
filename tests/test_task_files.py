@@ -147,6 +147,14 @@ def a_new_link_for_a_spec(project: Path) -> None:
     link.symlink_to("online-payment", target_is_directory=True)
 
 
+def a_link_for_a_spec_that_leads_elsewhere(project: Path) -> None:
+    a_new_link_for_a_spec(project)
+    commit(project)
+    link = project / ".specs" / "gift-cards"
+    link.unlink()
+    link.symlink_to("card-limits", target_is_directory=True)
+
+
 def a_renamed_spec_that_is_staged(project: Path) -> None:
     git(project, "mv", ".specs/online-payment", ".specs/online-refund")
 
@@ -162,6 +170,7 @@ def a_renamed_spec_that_is_staged(project: Path) -> None:
         an_edited_file_without_a_header,
         a_team_map_never_added,
         a_new_link_for_a_spec,
+        a_link_for_a_spec_that_leads_elsewhere,
         a_renamed_spec_that_is_staged,
     ],
 )
