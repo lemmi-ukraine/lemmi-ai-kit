@@ -98,10 +98,10 @@ session picks for itself becomes the default.
    named, whoever made it. When the task made that change, give that repository its own `--repo` group in the
    `close_state.py` line (Step 9 of `review-checklist.md`): the line covers only the paths it is given.
    One deeper in such a folder is seen only when `start` got it as `--repo`. Work built in a separate
-   clone elsewhere, in an export or on another machine is outside it: run the full review. It also misses a commit made on the detached HEAD of a worktree that was then removed, and
-   a commit that no branch, tag, stash entry or worktree HEAD holds when no HEAD reflog lists it since the
-   start (reflogs expire, and a commit dated before the start is dated so in its reflog). Commits a fetch
-   brings in do not count.
+   clone elsewhere, in an export or on another machine is outside it: run the full review. It also misses
+   a commit made on the detached HEAD of a worktree that was then removed, and a commit that no branch,
+   tag, stash entry or worktree HEAD holds when no HEAD reflog lists it since the start (reflogs expire, and
+   a commit dated before the start is dated so in its reflog). Commits a fetch brings in do not count.
 
 The task's own close always runs every step, whatever `check` prints. This weight is not the Light gate
 level of `spec-driven-dev`'s phased execution.
