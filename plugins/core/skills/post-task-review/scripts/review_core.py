@@ -411,9 +411,10 @@ def _in_work_tree(entry: str) -> bool:
 
 
 def _in_inner_repository(root: Path, entry: str) -> bool:
-    """Whether a plan entry is in a repository inside this one. Section 1 names it as not read, so
-    no comparison may list it as not changed."""
-    return _in_work_tree(entry) and _repository_of(root, entry) is not None
+    """Whether a plan entry, absolute or not, is in a repository inside this one. Section 1 names it
+    as not read, so no comparison may list it as not changed."""
+    path = _from_root(root, Path(entry)).as_posix()
+    return _in_work_tree(path) and _repository_of(root, path) is not None
 
 
 def _in_plan(entries: list[str], path: str) -> bool:

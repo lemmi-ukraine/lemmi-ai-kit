@@ -1145,7 +1145,8 @@ def test_a_repository_git_lists_as_one_changed_path_is_not_checked(
     assert (clean.result.returncode, _told(clean)) == (0, []), clean.lines
     _write(root / "sub" / "src" / "app.py", "x = 1\n")
     _base_repo(root / "other")
-    plan = _plan_file(tmp_path, "sub", "other/", "sub/tests/test_app.py")
+    inner = f"{root.as_posix()}/sub/tests/test_app.py"
+    plan = _plan_file(tmp_path, "sub", "other/", "sub/tests/test_app.py", inner)
     for flags in ([], ["--plan", str(plan)]):
         run = _run(root, *flags)
         assert run.result.returncode == 2, run.result.stderr
