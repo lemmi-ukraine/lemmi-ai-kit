@@ -239,13 +239,15 @@ def test_a_team_map_that_only_the_commit_has_is_a_change(
 
 
 @pytest.mark.parametrize(
-    "leads_to", [".specs/kit", "nowhere", "../../elsewhere", "/a/b"]
+    "leads_to", [".specs/kit", "nowhere", "../.specs/other", "/.specs/other"]
 )
 def test_a_linked_kit_folder_without_a_team_map_changes_nothing(
     root: Path, capsys: pytest.CaptureFixture[str], leads_to: str
 ) -> None:
-    """The map is in the rules file, so no link is on the way to it."""
-    project = team(root, {**GOOD, RULES: API_MAP, ".specs/kit/notes.md": "# Notes\n"})
+    """The map is in the rules file, so no link is on the way to it. A way that leaves the project
+    does not come back to a file of the same name."""
+    files = {".specs/kit/notes.md": "# Notes\n", ".specs/other/team-map.md": API_MAP}
+    project = team(root, {**GOOD, RULES: API_MAP, **files})
     (project / MAP).unlink()
     (project / ".ai").rmdir()
     (project / ".ai").symlink_to(leads_to, target_is_directory=True)
@@ -254,6 +256,18 @@ def test_a_linked_kit_folder_without_a_team_map_changes_nothing(
     assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
     assert UNCOMMITTED not in run.out
     assert board(capsys, project, "--ref", "HEAD") == run
+
+
+def test_a_kit_folder_that_is_a_link_to_itself_stops_no_page_of_a_commit(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, {**GOOD, RULES: API_MAP})
+    (project / MAP).unlink()
+    (project / ".ai").rmdir()
+    (project / ".ai").symlink_to(".ai", target_is_directory=True)
+    commit(project)
+    run = board(capsys, project, "--ref", "HEAD")
+    assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
 
 
 def test_a_name_that_git_and_the_disk_write_in_two_ways_is_the_same_file(
@@ -434,6 +448,11 @@ def test_a_service_is_no_team_project_in_a_commit_either(
         (".ai", ".specs/kit", {}),
         (".ai", ".specs/kit", {RULES: map_text([("api", url("api")), ("web", "-")])}),
         (".ai", ".specs/way", {}),  # a link to the folder
+        (
+            ".ai",
+            "./.specs/way/",
+            {RULES: map_text([("api", url("api")), ("web", "-")])},
+        ),
         (RULES, ".specs/kit/team-map.md", {}),
     ],
 )
