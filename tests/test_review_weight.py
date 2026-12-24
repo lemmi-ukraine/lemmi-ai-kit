@@ -968,6 +968,7 @@ def _set_start(root: Path, epoch: float) -> None:
         ("svc-a", "hidden"),
         ("svc-a", "submodule"),
         ("svc-a", "stash"),
+        ("svc-a", "orphan"),
     ],
 )
 def test_a_change_in_a_repository_the_record_does_not_hold_is_named(
@@ -993,8 +994,13 @@ def test_a_change_in_a_repository_the_record_does_not_hold_is_named(
         _write(clone, "src/a.py", "a = 2\n")
         if not _WINDOWS:
             os.utime(clone / "src" / "a.py", (0, 0))  # as a tool that keeps times does
-    if change == "commit":
+    if change in ("commit", "orphan"):
         _git(clone, "commit", "-qam", "w")
+    if change == "orphan":
+        # An empty branch with no commit: git reads no HEAD reflog there.
+        _git(clone, "checkout", "-q", "--orphan", "pages")
+        _git(clone, "rm", "-rfq", ".")
+        assert _git(clone, "status", "--porcelain") == "", "control: a clean tree"
     if change == "stash":  # by path, which writes no HEAD reflog entry
         _git(clone, "stash", "push", "-q", "--", "src/a.py")
         assert _git(clone, "status", "--porcelain") + _git(clone, "reflog") == ""
@@ -1008,8 +1014,10 @@ def test_a_change_in_a_repository_the_record_does_not_hold_is_named(
 def test_what_changes_no_file_of_an_unrecorded_repository_is_light(
     tmp_path: Path,
 ) -> None:
-    """A fetch, a file edited and restored, and its own `.ai/` are no offence there."""
+    """A fetch, a file edited and restored, and its own `.ai/` are no offence there, and neither is
+    a repository with no commit yet."""
     root = _workspace(tmp_path, "svc-a")
+    _git(root, "init", "-q", "svc-new")
     clone = root / "svc-a"
     source = tmp_path / "source"
     _git(tmp_path, "clone", "-q", str(clone), str(source))

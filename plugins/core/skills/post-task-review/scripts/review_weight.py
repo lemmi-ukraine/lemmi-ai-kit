@@ -626,6 +626,11 @@ def worked_on(tree: Path, head: str | None, epoch: float) -> bool:
     stashed = ("stash", "list", "--format=%H", f"--since=@{max(int(epoch) - 1, 0)}")
     if reflog_commits([Tree(tree, head, False)], epoch) or git(tree, *stashed):
         return True
+    if head is None:
+        # On a branch with no commit git reads no reflog, but its file is still there.
+        log = tree / text(git(tree, "rev-parse", "--git-path", "logs/HEAD")).strip()
+        if log.is_file() and log.stat().st_mtime > epoch - 1:
+            return True
     for name in [*status_paths(tree), *hidden_paths(tree)]:
         place = tree / name
         while not os.path.lexists(place):
