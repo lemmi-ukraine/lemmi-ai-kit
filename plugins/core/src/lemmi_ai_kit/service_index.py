@@ -4080,17 +4080,27 @@ def measured_team_kit(tracked: Path) -> team_project.TeamKit:
 def team_rules(folder: Path, tracked: Path) -> list[str]:
     """The lines of the team project's `TEAM_RULES_FILE`, verbatim; none when there is no such
     file. Could not measure, as `read_document` reads a Markdown file (not UTF-8, a code fence
-    that never closes), for a path that is no file, and for a kit marker outside a fence, which
-    would end or nest a block inside the one that quotes it."""
+    that never closes), for a path that is no file, for a link, which could name a private file
+    of this machine and copy its lines into a shared one, for a git merge conflict, whose
+    markers every session would load, and for a kit marker outside a fence, which would end or
+    nest a block inside the one that quotes it."""
     path = tracked / TEAM_RULES_FILE
     if not workspace.present(path):
         return []
+    if workspace.is_link(path):
+        raise CouldNotMeasure(
+            path, None, "it is a link; replace it with a file of its own"
+        )
     opened = workspace.guard(folder, path).path
     if opened is None:
         raise CouldNotMeasure(path, None, workspace.NOT_OPENED)
     if not workspace.is_file(opened, path):
         raise CouldNotMeasure(path, None, "it is not a file")
     document = read_document(path, opened)
+    for first, last in workspace.conflict_hunks(document):
+        raise CouldNotMeasure(
+            path, first, f"a git merge conflict, lines {first} to {last}"
+        )
     for line in document.lines:
         if not line.fenced and workspace.MARKER_RE.fullmatch(line.text):
             raise CouldNotMeasure(

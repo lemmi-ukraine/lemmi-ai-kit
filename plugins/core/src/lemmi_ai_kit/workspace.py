@@ -695,7 +695,7 @@ def _in_closed_fences(document: Document) -> set[int]:
     }
 
 
-def _conflict_hunks(document: Document) -> list[tuple[int, int]]:
+def conflict_hunks(document: Document) -> list[tuple[int, int]]:
     """Each git merge conflict of `document` as the numbers of its first and last lines: a line
     that opens with `CONFLICT_OPEN` outside every code block that closes, and the next line
     after it that opens with `CONFLICT_CLOSE`, found on the raw lines, so a side that opens a
@@ -725,7 +725,7 @@ def _conflict_hunks(document: Document) -> list[tuple[int, int]]:
 
 def _marker_lines(document: Document, block: str) -> list[tuple[int, str]]:
     """The `block` marker lines of `document` outside every code block that closes, each with
-    its edge, `begin` or `end`, read on the raw lines as `_conflict_hunks` reads them."""
+    its edge, `begin` or `end`, read on the raw lines as `conflict_hunks` reads them."""
     examples = _in_closed_fences(document)
     found: list[tuple[int, str]] = []
     for line in document.lines:
@@ -787,7 +787,7 @@ def merge_conflict(document: Document, block: str) -> CouldNotMeasure | None:
     """The git merge conflict of `document` that stops a reader of its `block` block, named at
     its first line with its line range and the recovery; None when there is none.
 
-    Conflicts are found on the raw lines (`_conflict_hunks`), so an example inside a code block
+    Conflicts are found on the raw lines (`conflict_hunks`), so an example inside a code block
     that closes is text and a side that opens a fence it never closes is still a conflict. Only
     a file that holds a `block` marker is this reader's, so a service's own `AGENTS.md` in the
     middle of a merge stops no lookup. In a map file, which only the kit writes, any conflict
@@ -799,7 +799,7 @@ def merge_conflict(document: Document, block: str) -> CouldNotMeasure | None:
     markers = _marker_lines(document, block)
     if not markers:
         return None
-    hunks = _conflict_hunks(document)
+    hunks = conflict_hunks(document)
     if not hunks:
         return None
     path = document.path

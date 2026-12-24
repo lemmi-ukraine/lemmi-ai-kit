@@ -255,6 +255,8 @@ reads.
 - **Size.** At most 40 lines and 4,000 bytes. Over that, the `Services:` line first gives the count
   alone; still over, the run stops with exit 2, says by how much and which part is over (usually
   `.ai/team-rules.md`), and writes nothing, the dry run too.
+- **A `.ai/team-rules.md` that is a link**, or that holds a git merge conflict or a kit marker outside
+  a code fence, stops the run with exit 2, naming the file and line, and nothing is written.
 - **A `CLAUDE.md` the team wrote** gets the block inside its markers only, shown in the dry run as a
   diff; every other byte stays.
 - **A `CLAUDE.md` that is a link** (a symlink, a junction or a hard link) is never written through:

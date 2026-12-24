@@ -13419,6 +13419,72 @@ def test_the_specs_layout_puts_the_block_in_the_workspace_folders_claude_md(
     assert not (specs / "CLAUDE.md").exists()
 
 
+@pytest.mark.parametrize("place", ["a service", "outside the workspace"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_team_rules_that_are_a_link_stop_every_write_and_no_line_of_the_file_shows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, place: str
+) -> None:
+    """`.ai/team-rules.md` is a link to a file the team never shares, a service's `.env` or a file
+    outside the workspace folder. The index's dry run and write, and `parent-claude` in the specs
+    layout, exit 2 naming the rules file; the linked file's text is printed nowhere and nothing is
+    written. Skipped, and counted, where the system makes no link."""
+    ws = team_folder(tmp_path)
+    specs = layout == "specs"
+    tracked = specs_layout(ws) if specs else parent_layout(ws)
+    secret = "BILLING_KEY=planted-value"
+    private = ws / "billing" / ".env" if place == "a service" else tmp_path / "private"
+    write(private, f"{secret}\n")
+    rules = tracked / ".ai" / "team-rules.md"
+    rules.parent.mkdir(exist_ok=True)
+    _link_to(rules, private)
+    location = ("--tracked-location", str(tracked))
+    before = snapshot(ws)
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, *location, *flags)
+        assert run.code == 2, run.out
+        assert ".ai/team-rules.md: could not measure: " in stop_line(run), run.out
+        assert secret not in run.out
+        assert snapshot(ws) == before
+    if not specs:
+        return
+    rules.unlink()
+    assert si(capsys, ws, *location, "--write").code == 0
+    (ws / "CLAUDE.md").unlink()
+    _link_to(rules, private)
+    before = snapshot(ws)
+    parent = team_project_run(capsys, "parent-claude", tracked, "--write")
+    assert parent.code == 2, parent.out
+    assert "team-rules.md" in parent.out and secret not in parent.out, parent.out
+    assert snapshot(ws) == before
+
+
+TEAM_BLOCK_END = f"<!-- lemmi-ai-kit:end {TEAM_BLOCK} -->"
+
+
+def test_a_kit_marker_in_the_team_rules_stops_a_write_unless_a_code_fence_holds_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A map is written; then `.ai/team-rules.md` holds the team block's end marker on its line
+    2. A write exits 2 naming that line, and `CLAUDE.md` stays byte for byte. The same marker
+    inside a code fence is text: two writes in a row exit 0, so the first left a file the second
+    can read."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    rules, claude = ws / ".ai" / "team-rules.md", ws / "CLAUDE.md"
+    before = claude.read_bytes()
+    write(rules, f"Ask the lead first.\n{TEAM_BLOCK_END}\n")
+    refused = si(capsys, ws, "--write")
+    assert refused.code == 2, refused.out
+    assert stop_line(refused).startswith(".ai/team-rules.md:2: could not measure: ")
+    assert claude.read_bytes() == before
+    write(rules, f"Ask the lead first.\n```text\n{TEAM_BLOCK_END}\n```\n")
+    for _ in range(2):
+        run = si(capsys, ws, "--write")
+        assert run.code == 0, run.out
+    assert written(claude).count(TEAM_BLOCK_END) == 2, written(claude)
+
+
 # The block kit-setup's workspace mode writes in the specs layout, in its marker form.
 RULES_IMPORT = (
     "<!-- lemmi-ai-kit:begin workspace-import (workspace mode writes this block; refresh "
@@ -14128,6 +14194,28 @@ def test_a_merge_conflict_in_the_map_file_stops_every_write(
     assert "during a merge `git checkout --theirs -- .ai/team-map.md`" in stop, stop
     assert "during a rebase `git checkout --ours -- .ai/team-map.md`" in stop, stop
     assert "`git add .ai/team-map.md`" in stop, stop
+    assert snapshot(ws) == before
+
+
+@pytest.mark.parametrize("flags", [["--write"], []], ids=["write", "dry"])
+def test_a_merge_conflict_in_the_team_rules_stops_the_write_naming_its_lines(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    """A git merge conflict in `.ai/team-rules.md`, whose lines the team block quotes: the write
+    and its dry run exit 2 naming the conflict's lines, and no file changes, so no conflict
+    marker reaches the `CLAUDE.md` every session loads."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    rules = ws / ".ai" / "team-rules.md"
+    write(rules, "The team's rules.\nBilling answers on v1 alone.\n")
+    assert si(capsys, ws, "--write").code == 0
+    first, last = conflict_planted(rules, "Billing answers")
+    before = snapshot(ws)
+    run = si(capsys, ws, *flags)
+    assert run.code == 2, run.out
+    assert stop_line(run).startswith(
+        f".ai/team-rules.md:{first}: could not measure: a git merge conflict, lines "
+        f"{first} to {last}"
+    ), run.out
     assert snapshot(ws) == before
 
 
