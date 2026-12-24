@@ -67,11 +67,12 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   which you let finish, because a checkout stopped halfway leaves changed files that nobody edited
   and refuses to run again; start the stopped lane again once memory is back above the idle line. Two
   lanes that run gates (a full suite, a type check) never run together, whatever memory reads: one
-  gate run at a time,
-  between waves of workers and not inside one, as
-  [suite verdicts](../../parallel-session-safety/references/suite-verdicts.md) says; light read-only
-  lanes may run beside it. Until the project has written its lines, or where its host has no
-  command, run one heavy lane at a time, counted the same way. A token budget does not show this: a
+  gate run at a time, between waves of workers and not inside one, as
+  [suite verdicts](../../parallel-session-safety/references/suite-verdicts.md) says, so each brief
+  of a wave names the targeted tests its worker runs and leaves the full suite and the type check
+  out; light read-only lanes may run beside a gate run. Until the project has written its lines, or
+  where its host has no command, run one heavy lane at a time, counted the same way. A token budget
+  does not show this: a
   full local gate run failed out of memory and ended the session's previous process, two tests
   failed when git ran out of memory beside a measurement job and passed alone, and two runs held
   their gates to targeted tests or one full run per chain at about 3 to 4 GB free (observed, in the
