@@ -1831,6 +1831,8 @@ def test_each_task_gets_the_verdict_of_its_status_and_its_pull_requests(
         file(slug): with_pulls(status, *held[slug])
         for slug, (status, _) in planted.items()
     }
+    # By its file's name this one comes first; the list goes by the slug that a person sees.
+    files["tasks/BUG-three.md"] = files.pop(file("three"))
     project = shared(root, files)
     given = states(root, *(pair for each in held.values() for pair in each.items()))
     before = snapshot(root)
