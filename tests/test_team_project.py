@@ -7,9 +7,10 @@ real temporary folders and the real `git`. The team map is written by hand in th
 data-model form, the `Clone URL` column after `Consumes`, because the writer of that column comes
 in a later task; `status` on a map that writer wrote is that task's case.
 
-An autouse fixture points git at an empty global configuration of the test's own and turns the
+An autouse fixture points git at a global configuration of the test's own and turns the
 system one off: process state, so no developer's git settings (an excludes file, a URL rewrite, a
-default branch) change what git lists here. The join cases (the plan's TS-02) write into that file
+default branch) change what git lists here. It also clears the variables that point git at another
+repository, which a git hook sets, and has git speak in the C locale. The join cases (the plan's TS-02) write into that file
 the `insteadOf` rewrite that sends `https://example.test/team/<name>.git` to a local bare
 repository, so no case contacts a remote.
 """
@@ -47,6 +48,19 @@ IDENTITY = ("-c", "user.name=kit", "-c", "user.email=kit@example.invalid")
 # The global configuration every case starts from: no transport but git's own and file://, so a
 # URL the join's rewrite missed is refused by git itself and never reaches the network.
 NO_NETWORK = '[protocol "https"]\n\tallow = never\n[protocol "http"]\n\tallow = never\n'
+# A commit starts `git maintenance run --auto --detach`, whose process holds
+# `.git/objects/maintenance.lock` and can end after the commit does, so a listing of a
+# repository taken right after one could hold that file or not.
+NO_MAINTENANCE = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
+# The variables that point git at another repository. git sets them for a hook it runs, so with
+# them a suite started from a hook would commit into the developer's own repository.
+ANOTHER_REPOSITORY = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+)
 
 
 def c_locale() -> dict[str, str]:
@@ -68,14 +82,17 @@ class Run:
 
 @pytest.fixture(autouse=True)
 def own_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A global git configuration of the test's own that allows no http or https transport,
-    the system one turned off."""
+    """A global git configuration of the test's own that allows no http or https transport and
+    starts no maintenance, the system one turned off."""
     config = tmp_path / "gitconfig"
-    config.write_text(NO_NETWORK, encoding="utf-8")
-    # Process state: git reads these two variables, so the developer's own git settings stay
-    # out of every case.
+    config.write_text(NO_NETWORK + NO_MAINTENANCE, encoding="utf-8")
+    # Process state: git reads these variables, so the developer's own git settings, repository
+    # and language stay out of every case.
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("LC_ALL", "C")
+    for name in ANOTHER_REPOSITORY:
+        monkeypatch.delenv(name, raising=False)
     return config
 
 
