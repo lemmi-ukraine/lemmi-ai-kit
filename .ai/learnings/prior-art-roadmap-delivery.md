@@ -2,7 +2,7 @@
 
 ### [2026-12-24] Two changes that each passed every review broke each other: one gave a folder's existence a meaning, the other creates that folder
 - **Context**: prior-art-roadmap-delivery: 32 build tasks, each with its own plan review, patch review and completion review, then one combined read of everything since the last release.
-- **Finding**: Workspace mode sends a service's lessons to the team project only while the service holds no `.ai/` folder. The weight record that every task writes at its start creates `.ai/tmp/` where it runs. So the first task started in a service ended the rule for that service, exit 0, with no message. No review of either change opened the other; the combined read found it by asking which other text writes the path that the new rule reads, and reproduced it in a planted team in one script.
+- **Finding**: Workspace mode sends a service's lessons to the team project only while the service holds no `.ai/` folder. The weight record that every task writes at its start creates `.ai/tmp/` where it runs. So the first task started in a service ended the rule for that service, exit 0, with no message. No review of either change asked which scripts create that folder, though the newer one's design cites the weight script for another reason; the combined read found it by asking which other text writes the path that the new rule reads, and reproduced it in a planted team in one script.
 - **Impact**: When a change gives the presence or absence of a path a meaning, list every script and every instruction that creates that path, before the patch review. When a series of branches is ready, have one reader look only for what a branch-by-branch review cannot see, before anyone is asked to merge it.
 - **Category**: pitfall
 - **Entity**: LAK-S006, LAK-C013, LAK-S001
@@ -13,7 +13,7 @@
 
 ### [2026-12-24] An edit script that wrapped paragraphs again joined tables and list items into running text in five files, and its word check passed each time
 - **Context**: prior-art-roadmap-delivery: a script put a reader's replacements into pull request texts and hand-off notes and wrapped each changed paragraph to one width.
-- **Finding**: It took a table, or new list items without a blank line before them, for one paragraph. The check after it compared the words before and after, and line breaks are no words, so all five files passed; three had been accepted before the damage was seen on a rendered page.
+- **Finding**: It took a table, or new list items without a blank line before them, for one paragraph. The check after it compared the words before and after, and line breaks are no words, so all five files passed; three had been accepted before the damage was seen.
 - **Impact**: After an automated edit of Markdown, compare the number of table rows, list items, headings and fences too, and fire the check on a file with a table right under a paragraph.
 - **Category**: pitfall
 - **Entity**: cc:Bash
@@ -35,7 +35,7 @@
 
 ### [2026-12-24] Deleting only the conflict markers in a changelog can take the last line from the entry above
 - **Context**: prior-art-roadmap-delivery: two branches each add an entry at the top of `CHANGELOG.md`, and both entries end with the same `Adopter action` line.
-- **Finding**: git keeps a line that both sides end with once, below the conflict. With the markers deleted, the upper entry has lost its last line and still reads as whole; the changelog lint catches it only where that field is required.
+- **Finding**: git keeps a line that both sides end with once, below the conflict. With the markers deleted, the upper entry has lost its last line and still reads as whole; no lint catches it; only this repository's own test of `CHANGELOG.md` does (`tests/test_changelog_adopter_action.py`).
 - **Impact**: Settle such a conflict by moving the incoming entry whole from its own commit, then count the entries and their `Adopter action` lines against both parents.
 - **Category**: pitfall
 - **Entity**: LAK-S037, LAK-S015
@@ -45,7 +45,7 @@
 - **Scope**: durable
 
 ### [2026-12-24] A fix noted for a crash, tried alone, turned the traceback into exit 0 with the unread part only in a note
-- **Context**: prior-art-roadmap-delivery, on nested-repository-weight-check's open Minor: a path that climbs out of a service with `..` ends `review_core.py` in a traceback.
+- **Context**: prior-art-roadmap-delivery, on nested-repository-weight-check's open Minor: a path that holds `..` and leads two or more levels down into a service ends `review_core.py` in a traceback.
 - **Finding**: The one-line fix in the review record removed the crash and with it the only sign that the service was not read: the run then passed. A record that points to an untried fix hands the next session a worse state.
 - **Impact**: Try a proposed fix on a planted case before a record names it, and check that a cannot-measure still exits non-zero after it.
 - **Category**: pitfall
@@ -69,8 +69,8 @@
 ## Interaction & Workflow Friction
 
 ### [2026-12-24] Usage limits stopped a coordinator's agents 54 times in one session, and a restart waited for a person until continuations were scheduled
-- **Context**: prior-art-roadmap-delivery: one coordinator session started 259 sub-agents over two days; the counts are the session extractor's.
-- **Finding**: Each stop ended with the operator typing "proceed", because nothing restarts a session after the window resets. Once continuations were scheduled for just after each reset, with the standing limits written into their text, the work went on through a night. The agents that had written a checkpoint file lost only their last step.
+- **Context**: prior-art-roadmap-delivery: one coordinator session started 259 sub-agents in about 25 hours; the counts are the session extractor's.
+- **Finding**: At first the work went on only when the operator typed "proceed" (three times), because nothing restarts a session after the window resets. Once continuations were scheduled for just after each reset, with the standing limits written into their text, the work went on through a night. The agents that had written a checkpoint file lost only their last step.
 - **Impact**: Before a run that will cross a usage window, schedule the continuation for after the reset and write into it what stays forbidden (push, merge, spending), since the person is not there to be asked.
 - **Category**: interaction
 - **Entity**: LAK-S028, LAK-S029
