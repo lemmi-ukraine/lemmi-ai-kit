@@ -13,8 +13,9 @@ synthetic and built at run time (`_plant`), so this file holds none.
 
 Two tests load the program by path and run its main() in this process, once as it runs here
 and once with `FD_SAFE` set false, to run the path-checked walk a platform without
-descriptor-relative opening gets. The shell-free command runs everywhere; tests that make a
-FIFO, a link or a name Windows refuses skip there.
+descriptor-relative opening gets. A third runs it there with Windows' own lookup of the home
+folder. The shell-free command runs everywhere; tests that make a FIFO, a link or a name Windows
+refuses skip there.
 
 Run from the kit's repository root:
 
@@ -27,6 +28,7 @@ import ast
 import contextlib
 import importlib.util
 import json
+import ntpath
 import os
 import re
 import shlex
@@ -974,7 +976,7 @@ def test_the_user_file_prints_the_servers_of_the_analysed_project_only(
 _RULES_CAP = 32 * 1024
 
 
-def _own_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
+def _own_home(monkeypatch: pytest.MonkeyPatch, home: Path | str) -> None:
     """The home folder the program asks for the person's own rules, never this machine's: in `HOME`
     alone, as the printed line passes it on, so Windows' own variables are not there either."""
     monkeypatch.setenv("HOME", str(home))
@@ -1157,21 +1159,51 @@ LIMIT = 3
     assert ".Codex is a host's user-level folder" in refused.done.stderr
 
 
+# The printed line passes an empty `HOME` when the shell has none, which Python reads as `/`.
+@pytest.mark.parametrize("home", ["~", ""])
 def test_a_home_folder_that_cannot_be_found_stops_the_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home: str
 ) -> None:
-    dots = tmp_path / "dots"
+    dots, plain = tmp_path / "dots", tmp_path / "plain"
     _put(dots / ".codex/rules/default.rules", 'prefix_rule(pattern = ["okapi-tool"])\n')
+    _put(plain / "skills/s/SKILL.md", "okapi\n")
     _git("init", "-q", str(dots))
-    # `~` is no path: whether these rules are the person's own, and whether this harness is their
-    # home folder, cannot be told, so no word may print.
-    _own_home(monkeypatch, Path("~"))
-    for scope in ("harness", "project"):
-        run = _acquire(scope, dots, tmp_path / scope)
+    # Whether these rules are the person's own, and whether a harness is their home folder, cannot
+    # be told, so no word may print. The second harness has no rules file: only the check that a
+    # harness is not the home folder can stop it.
+    _own_home(monkeypatch, home)
+    for number, (scope, folder) in enumerate(
+        [("project", dots), ("harness", dots), ("harness", plain)]
+    ):
+        run = _acquire(scope, folder, tmp_path / f"t{number}")
 
-        assert run.done.returncode == 2, scope
+        at = f"{scope} {folder.name}"
+        assert run.done.returncode == 2, at
         assert run.done.stderr.startswith("stopped: the home folder"), run.done.stderr
-        assert not [text for text in _written(run) if "okapi" in text], scope
+        assert not [text for text in _written(run) if "okapi" in text], at
+
+
+def test_the_home_folder_comes_from_home_where_pythons_own_lookup_does_not_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    _put(home / ".codex/rules/default.rules", 'prefix_rule(pattern = ["okapi-tool"])\n')
+    _put(tmp_path / "h/skills/s/SKILL.md", "x\n")
+    _own_home(monkeypatch, home)
+    # Windows' own lookup, on every system: with `HOME` alone, as the printed line passes it on, it
+    # gives `~` back, and only the Windows runs would show that.
+    monkeypatch.setattr(os.path, "expanduser", ntpath.expanduser)
+    assert os.path.expanduser("~") == "~"
+    main = cast("Callable[[list[str]], int]", _MODULE.main)
+    codes: list[int] = []
+    for name in ("h", "home"):
+        tmp = tmp_path / f"t-{name}"
+        tmp.mkdir()
+        codes.append(main(["harness", str(tmp_path / name), str(tmp)]))
+
+    errors = capsys.readouterr().err
+    assert codes == [0, 2], errors
+    assert "a harness is never the home folder" in errors
 
 
 @_POSIX_ONLY

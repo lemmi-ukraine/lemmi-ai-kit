@@ -694,9 +694,11 @@ def inside(path: str, folder: str) -> bool:
 
 def home_folder() -> str:
     """The person's home folder, or Stop: without it neither their own command rules nor a harness
-    that is their home folder can be told. The printed line passes on `HOME` alone, which Python
-    does not read on Windows: `expanduser` gives `~` back there, so `HOME` is asked next."""
-    for path in (os.path.expanduser("~"), os.environ.get("HOME", "")):
+    that is their home folder can be told. The printed line passes on `HOME` alone, empty when the
+    shell has none. `expanduser` reads an empty one as `/`, so it is not asked then, and Python does
+    not read `HOME` on Windows: `expanduser` gives `~` back there, so `HOME` is asked next."""
+    given = os.environ.get("HOME")
+    for path in (os.path.expanduser("~") if given != "" else "", given or ""):
         if os.path.isabs(path):
             return path
     raise Stop("the home folder cannot be found: HOME must hold its absolute path")
