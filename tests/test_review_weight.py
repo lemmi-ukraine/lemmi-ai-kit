@@ -927,6 +927,13 @@ def test_commits_a_fetch_brings_in_are_not_the_tasks_work(tmp_path: Path) -> Non
     assert done.returncode == 0, done.stdout
 
 
+def _aged(clone: Path) -> Path:
+    """The clone committed long ago, with no reflog entry: what a test does there is all that is new."""
+    _git_dated_long_ago(clone, "commit", "-q", "--amend", "--no-edit")
+    _git(clone, "reflog", "expire", "--expire=now", "--all")
+    return clone
+
+
 def _workspace(tmp_path: Path, *clones: str) -> Path:
     """A repository that git-ignores the folders its clones are in, each clone committed long ago."""
     root = _repo(tmp_path)
@@ -934,9 +941,7 @@ def _workspace(tmp_path: Path, *clones: str) -> Path:
         stream.write("/svc-*\n/services/\n")
     for rel in clones:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        clone = _repo(root, rel)
-        _git_dated_long_ago(clone, "commit", "-q", "--amend", "--no-edit")
-        _git(clone, "reflog", "expire", "--expire=now", "--all")
+        _aged(_repo(root, rel))
     return root
 
 
@@ -1056,6 +1061,23 @@ def test_an_unrecorded_repository_git_cannot_read_is_never_light(
     _write(clone, "src/a.py", "a = 2\n")
     done = _check(root)
     assert done.returncode == 1 and len(done.stdout.splitlines()) == 2, done.stdout
+
+
+def test_a_change_in_a_repository_of_a_recorded_workspace_folder_is_named(
+    tmp_path: Path,
+) -> None:
+    """The folder is no repository, so nothing there reports a service that `start` was not given."""
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    for name in ("svc-a", "svc-b", ".specs"):
+        _aged(_repo(parent, name))
+    root = _started(parent / "svc-a", "--workspace", str(parent))
+    _write(parent, ".specs/src/a.py", "a = 2\n")
+    done = _check(root)
+    assert done.returncode == 0, f"control: only `.specs` changed: {done.stdout}"
+    _write(parent, "svc-b/src/a.py", "a = 2\n")
+    done = _check(root)
+    assert (done.returncode, _named(done)) == (1, ["svc-b"]), done.stdout
 
 
 def test_every_worktree_of_an_unrecorded_repository_is_judged(tmp_path: Path) -> None:
