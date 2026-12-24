@@ -390,6 +390,8 @@ def test_blocked_tasks_that_wait_for_each_other_are_each_named(
     write_text(project / LIMITS, record)
     control = board(capsys, project)
     assert (control.code, problems(control)) == (0, []), control.err
+    cells = {row.slug: row.cells["Waits for"] for row in rows(control.out)}
+    assert cells["card-limits"] == "-"
     assert total(control.out) == Total(3 + len(waits), False)
 
 
@@ -446,22 +448,26 @@ def link_to_a_good_task(path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "damage",
+    ("damage", "said"),
     [
-        not_utf_8,
+        (not_utf_8, "UTF-8"),
         pytest.param(
             no_read_right,
+            "PermissionError",
             marks=pytest.mark.skipif(
                 sys.platform == "win32" or os.geteuid() == 0,
                 reason="this user reads every file",
             ),
         ),
-        broken_link,
-        link_to_a_good_task,
+        (broken_link, "is a link"),
+        (link_to_a_good_task, "is a link"),
     ],
 )
 def test_a_file_that_cannot_be_read_is_never_without_a_header(
-    root: Path, capsys: pytest.CaptureFixture[str], damage: Callable[[Path], None]
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    damage: Callable[[Path], None],
+    said: str,
 ) -> None:
     """team-progress-and-docs#TC-22; a link is never followed, wherever it leads."""
     project = team(root, {**GOOD, LIMITS: task()})
@@ -470,7 +476,7 @@ def test_a_file_that_cannot_be_read_is_never_without_a_header(
     waiting = task("blocked", depends_on="card-limits")
     write_text(project / file("card-shop"), waiting)
     run = board(capsys, project)
-    assert_named(run, "FEATURE-card-limits.md", "to fix")
+    assert_named(run, "FEATURE-card-limits.md", said, "to fix")
     assert_named(run, "FEATURE-card-shop.md", "does not read")
     assert counts(run) == (3, 0, 2)
 
@@ -902,6 +908,48 @@ def test_a_commit_gives_the_bytes_that_its_files_on_disk_give(
     assert board(capsys, project, "--ref", "HEAD").out != run.out  # the control
 
 
+def staged_entry(project: Path, mode: str, held: str, path: str) -> None:
+    """Puts `path` into the index alone, so a disk that cannot hold it is not asked."""
+    git(project, "update-index", "--add", "--cacheinfo", f"{mode},{held},{path}")
+
+
+def test_a_repository_inside_a_commit_is_no_file_and_no_spec(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, GOOD)
+    held = git(project, "rev-parse", "HEAD").strip()
+    for path in ("tasks/FEATURE-folder.md", ".specs/gift-cards"):
+        staged_entry(project, "160000", held, path)
+    git(project, "commit", "-q", "-m", "two repositories inside this one")
+    run = board(capsys, project, "--ref", "HEAD")
+    assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
+
+
+def test_two_files_of_a_commit_that_this_disk_holds_as_one_are_never_one_task_less(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, GOOD)
+    held = git(project, "rev-parse", f"HEAD:{file('gift-cards')}").strip()
+    staged_entry(project, "100644", held, "tasks/feature-gift-cards.md")
+    git(project, "commit", "-q", "-m", "a name in small letters")
+    run = board(capsys, project, "--ref", "HEAD")
+    if (project / "TASKS").exists():
+        assert_not_built(run, "gift-cards.md", "temporary folder")
+    else:
+        assert (run.code, counts(run)) == (1, (3, 0, 1)), run.err
+
+
+def test_a_commit_with_only_a_folder_in_tasks_has_no_task_as_on_disk(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, {"tasks/archive/FEATURE-gift-cards.md": task()})
+    (project / "tasks" / ".gitkeep").unlink()
+    commit(project)
+    run = board(capsys, project, "--ref", "HEAD")
+    assert (run.code, counts(run)) == (0, (0, 0, 0)), run.err
+    assert run == board(capsys, project)
+
+
 def test_a_commit_is_checked_against_its_own_team_map(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -912,7 +960,9 @@ def test_a_commit_is_checked_against_its_own_team_map(
     assert (run.code, total(run.out)) == (0, Total(1, False)), run.err
 
 
-@pytest.mark.parametrize("ref", ["nowhere", "", "--all", "HEAD:tasks", "f" * 40])
+@pytest.mark.parametrize(
+    "ref", ["nowhere", "", "--all", "--since=yesterday", "HEAD:tasks", "f" * 40]
+)
 def test_a_ref_that_names_no_commit_is_refused(
     root: Path, capsys: pytest.CaptureFixture[str], ref: str
 ) -> None:
@@ -1146,6 +1196,18 @@ def test_a_page_that_differs_only_in_commit_and_day_is_not_written_again(
     commit(project)
     board(capsys, project, "--write")
     assert "uncommitted" not in (project / PAGE).read_text(encoding="utf-8")
+
+
+def test_a_title_that_looks_like_the_line_of_the_build_is_still_a_change(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    titles = [f"Built for {day} from commit `abc`" for day in (ago(2), ago(1))]
+    project = team(root, {LIMITS: task(title=titles[0])})
+    write_page(capsys, project)
+    write_text(project / LIMITS, task(title=titles[1]))
+    commit(project)
+    page = write_page(capsys, project).decode("utf-8")
+    assert [text_of(row.cells["Title"]) for row in rows(page)] == titles[1:]
 
 
 def test_a_page_with_the_line_ends_of_windows_is_still_the_kits(
