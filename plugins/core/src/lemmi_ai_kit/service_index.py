@@ -215,10 +215,10 @@ lookup, when a row needs an update, which `.ai/` folder a service's session uses
 line of `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` verbatim),
 goes into the workspace folder's `CLAUDE.md`, beside its import,
 never through a link (a symlink, a junction or a hard link), nor into the file that `AGENTS.md`
-is a link to (`_link_in_the_way`). In the specs layout, a `CLAUDE.md`
-the write creates also holds, above the team block, the `workspace-import` block that imports the
-specs repository's `AGENTS.md`; one that is there gets no import from this command, and
-`team-project parent-claude --write` adds a missing one. Over 40 lines or 4,000 bytes, the team
+is a link to (`_link_in_the_way`). A `CLAUDE.md` the write creates
+also holds, above the team block, the `workspace-import` block that imports the team project's
+`AGENTS.md`, the one beside it or the specs repository's; one that is there gets no import from
+this command, and in the specs layout `team-project parent-claude --write` adds a missing one. Over 40 lines or 4,000 bytes, the team
 block's `Services:` line first gives the count of services alone; still over, it stops the write,
 nothing written, the dry run too, naming the part that is over. A team kit file that is there
 and cannot be read stops the run too, so the `Team kit:` line it gave is never dropped. The old
@@ -227,8 +227,8 @@ takes out the one an earlier write left with the blank lines that write put besi
 other byte kept; a `CLAUDE.md` that is a link and still holds one is named as a link left as it
 is, with its block. The way back has two limits: where a blank line of the team's already stood
 beside the block, the write left the same bytes as when none did, so that one line may not come
-back; and a `CLAUDE.md` the write created comes back as its title line, in the specs layout with
-its `workspace-import` block, whose import still names the `AGENTS.md` that then holds the map.
+back; and a `CLAUDE.md` the write created comes back as its title line and its `workspace-import`
+block, whose import still names the `AGENTS.md` that then holds the map.
 The dry run shows that file's change as a diff
 with no line of context, names what this release adds that the team project lacks, and names a
 git repository one folder too deep to be a service. Every run that finds a usable tracked
@@ -4259,7 +4259,8 @@ def rules_import_line(folder: Path, tracked: Path) -> str | None:
     the team project `tracked`, a specs repository inside it: `@<specs folder>/AGENTS.md`, each
     space of the name written as `\\ `, and `./` before a name Claude Code reads only so
     (`BARE_NAME_RE`). None where the two are one folder (the parent layout and a monorepo),
-    whose `CLAUDE.md` is the team project's own and imports the `AGENTS.md` beside it."""
+    whose `CLAUDE.md` is the team project's own: one a write creates imports the `AGENTS.md`
+    beside it (`_with_import`), and in one the team wrote the import is the team's to add."""
     if workspace.same_path(folder, tracked):
         return None
     return f"@{_needed_prefix(tracked)}{_import_name(tracked)}/{RULES_FILE}"
@@ -4435,10 +4436,13 @@ def _with_import(
     """`beside`, the workspace-import block of the `CLAUDE.md` of the workspace folder `folder`
     (None when there is none), with the import of the specs repository `tracked` in it: a new
     block of that one line, or the line and a blank line added first in the block that is there,
-    so that none of its own lines, which stay, can hide it. `beside` itself in the other layouts,
-    and for a name no import can hold (`UNIMPORTABLE`)."""
+    so that none of its own lines, which stay, can hide it. In the other layouts the line imports
+    the `AGENTS.md` beside that `CLAUDE.md`. `beside` itself for a name no import can hold
+    (`UNIMPORTABLE`)."""
     line = rules_import_line(folder, tracked)
-    if line is None or _name_refusal(tracked):
+    if line is None:
+        line = f"@{RULES_FILE}"
+    elif _name_refusal(tracked):
         return beside
     if beside is None:
         return [WORKSPACE_IMPORT_BEGIN, line, WORKSPACE_IMPORT_END]
@@ -5729,7 +5733,7 @@ def _with_claude(
     kit: team_project.TeamKit | None,
 ) -> _Composed:
     """`composed` with the parent `CLAUDE.md`'s change: the team block of `services` and `kit`
-    in place, below the import of the rules in a file the write creates in the specs layout
+    in place, below the import of the rules in a file the write creates
     (`placed_team_block`; an existing file's imports stay as they are); or, in the old layout
     (`kit` None), the team block an earlier write left there taken out, and no change when it
     holds none. A `CLAUDE.md` that is a link (a symlink, a junction or a hard link), as one to
@@ -5821,8 +5825,7 @@ def _release_adds(
 ) -> list[str]:
     """What this release adds that the team project does not hold yet, each named before any
     write: the Clone URL column, the team block in the parent `CLAUDE.md`, the
-    `workspace-import` block of one the write creates in the specs layout, the `Team kit:` line
-    in the pointer, and the team kit file, which kit-setup's team setup seeds."""
+    `workspace-import` block of one the write creates, the `Team kit:` line in the pointer, and the team kit file, which kit-setup's team setup seeds."""
     root = prepared.workspace
     table = prepared.map_file if composed.map_file is not None else prepared.agents
     lines: list[str] = []

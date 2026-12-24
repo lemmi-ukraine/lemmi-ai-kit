@@ -13494,28 +13494,28 @@ RULES_IMPORT = (
 
 
 @pytest.mark.parametrize("layout", ["specs", "parent"])
-def test_a_claude_md_the_write_creates_imports_the_rules_in_the_specs_layout_alone(
+def test_a_claude_md_the_write_creates_imports_the_team_projects_rules(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """team-project-collaboration#TC-127, its run of `service-index --write` with no `CLAUDE.md`
-    (CH-50): in the specs layout the created file is the title, the `workspace-import` block
-    with `@specs/AGENTS.md` and the team block, byte for byte the file `parent-claude --write`
-    creates, and a second write changes nothing. The dry run before it names the import block
-    among what the release adds, and the one after it does not. The way back takes the team block out and
-    leaves the title and the import, which names the `AGENTS.md` that then holds the map. The
-    control, the parent layout: the created file is the title and the team block, as it was,
-    and comes back as its title."""
+    (CH-50): the created file is the title, the `workspace-import` block and the team block, and
+    a second write changes nothing. The block imports `@specs/AGENTS.md` in the specs layout,
+    where the file is byte for byte the one `parent-claude --write` creates, and `@AGENTS.md`,
+    the file beside it, in the parent layout. The dry run before it names the import block among
+    what the release adds, and the one after it does not. The way back takes the team block out
+    and leaves the title and the import, which names the `AGENTS.md` that then holds the map."""
     ws = team_folder(tmp_path)
     tracked = specs_layout(ws) if layout == "specs" else parent_layout(ws)
     claude = ws / "CLAUDE.md"
     flags = ("--tracked-location", str(tracked), "--write")
     added = run_section(si(capsys, ws, *flags[:2]), "this release adds")
     named = [line for line in added if "workspace-import" in line]
-    assert len(named) == (1 if layout == "specs" else 0), added
-    assert all("CLAUDE.md: " in line and "specs/AGENTS.md" in line for line in named)
+    rules = "specs/AGENTS.md" if layout == "specs" else "AGENTS.md"
+    assert len(named) == 1, added
+    assert "CLAUDE.md: " in named[0] and named[0].endswith(f" {rules}"), named
     assert si(capsys, ws, *flags).code == 0
     block = "".join(f"{line}\n" for line in team_block_of(ws))
-    kept = f"# CLAUDE.md\n\n{RULES_IMPORT}" if layout == "specs" else "# CLAUDE.md\n"
+    kept = f"# CLAUDE.md\n\n{RULES_IMPORT}".replace("@specs/AGENTS.md", f"@{rules}")
     assert written(claude) == f"{kept}\n{block}"
     created = claude.read_bytes()
     again = si(capsys, ws, "--write")

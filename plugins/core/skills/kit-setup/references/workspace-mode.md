@@ -169,10 +169,10 @@ to the team map:
 ```
 
 On a no, nothing in this step is written. Step 5's `--write` still writes the parent `CLAUDE.md`, as
-its dry run shows; only `--in-agents-md` creates none. In the parent layout a file that write creates
-imports nothing, so a session there gets the team block and not `AGENTS.md`. Claude Code (v2.1.277 or
-later) reads the tracked location's `AGENTS.md` by itself only where no `CLAUDE.md` is above the
-session. It also counts a `CLAUDE.local.md` or a `.claude/CLAUDE.md` here (your own
+its dry run shows; only `--in-agents-md` creates none. A file that write creates holds the
+marked block above too, so a no to the kit's files keeps the team's own `AGENTS.md` loaded: Claude
+Code (v2.1.277 or later) reads the tracked location's `AGENTS.md` by itself only where no `CLAUDE.md`
+is above the session. It also counts a `CLAUDE.local.md` or a `.claude/CLAUDE.md` here (your own
 `~/.claude/CLAUDE.md` does not count): if you keep one at or above the tracked location, your sessions
 stop reading `AGENTS.md`, the pointer to the team map included, unless you set
 **Project instructions** to `claude-md-and-agents-md`.
