@@ -349,7 +349,11 @@ machine and in any locale. Record the date.
 list stays there when `<tmp>` is deleted, so a later rescan can tell which files changed
 (rescan-compare's `references/delta.md`, section 2). A resume with a pin in `scope.md` puts `<tmp>`
 in place of `<run>`. If it prints the same pin, the list stays as it is, and a missing one stays
-missing. If it prints another, the folder changed: delete the run's `harness-files.sha256`, since
+missing. Another pin over a copy that was still there may only mean that the system's clean-up took
+files from it: move `<tmp>/src` and `<tmp>/lists` aside (`mv "<tmp>/src" "<tmp>/src-stopped-<UTC time>"`,
+and `lists` the same way), since the program refuses a folder that holds files, make the copy again as
+phase 2 did, and pin that one. If a copy just made prints another pin, the folder changed: delete the
+run's `harness-files.sha256`, since
 its rows may now rest on two states of the folder, leave the pin as it is, and say so before any
 reader resumes. For a target pinned by snapshot (practice-fit's `target-index.md`), keep no list:
 end the first line with `| shasum -a 256` in place of `> "<run>/harness-files.sha256"` and leave
