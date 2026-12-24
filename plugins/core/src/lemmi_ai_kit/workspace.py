@@ -70,7 +70,7 @@ import re
 import stat
 import sys
 import tomllib
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeAlias, cast
@@ -131,13 +131,15 @@ class Repository:
     """A service: a repository directly inside the workspace, named by its folder, or a service
     folder of a monorepo, named by its path from the repository's top folder (`apps/web`).
     A monorepo's service folder carries the folders of the other services inside it (`inner`),
-    which its walk skips, and the repository's top folder (`top`), whose lock files its test
-    command may read; a repository carries neither."""
+    which its walk skips, and the repository's top folder (`top`) with the names of the lock files
+    git tracks there (`top_locks`), which its test command may read; a repository carries none of
+    them."""
 
     name: str  # the folder name, or a monorepo folder's path, the service's name everywhere
     path: Path
     inner: tuple[Path, ...] = ()
     top: Path | None = None
+    top_locks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -560,29 +562,35 @@ def _mapping(value: object) -> dict[str, object] | None:
     return cast("dict[str, object]", value) if isinstance(value, dict) else None
 
 
-def declares_service_folders(
+def declaring_files(
     folder: Path, tracked: Collection[str] | None = None
-) -> bool:
-    """Whether the repository whose top folder is `folder` names its service folders, as a
-    monorepo does: it holds the lead's list (`SERVICE_FOLDERS_FILE`), a `pnpm-workspace.yaml` or
-    a `go.work`, or one of the other declarations holding its key (`DECLARATION_KEYS`). A
-    declaration that is there and cannot be read counts, so the discovery names why. With
-    `tracked`, the paths git tracks under `folder`, a file git does not track counts for
-    nothing: a member's local file never makes a monorepo. A folder of the parent layout holds
-    none of them, with one known limit: its root may commit a declaration of its own, and then
-    reads as a monorepo while no service repository is cloned beside it. Could not measure when
-    the system will not say what is there."""
+) -> Iterator[str]:
+    """The files of the repository whose top folder is `folder` that name its service folders:
+    the lead's list (`SERVICE_FOLDERS_FILE`), a `pnpm-workspace.yaml` or a `go.work`, and each of
+    the other declarations that holds its key (`DECLARATION_KEYS`). A declaration that is there
+    and cannot be read counts, so the discovery names why. With `tracked`, the paths git tracks
+    under `folder`, a file git does not track counts for nothing: a member's local file never
+    makes a monorepo. Could not measure when the system will not say what is there."""
     for name in (SERVICE_FOLDERS_FILE, PNPM_WORKSPACE, GO_WORK):
         if present(folder / name) and (tracked is None or name in tracked):
-            return True
+            yield name
     for name, keys in DECLARATION_KEYS:
         path = folder / name
         if not present(path) or (tracked is not None and name not in tracked):
             continue
         table = _declaration_data(folder, path)
         if table is None or _holds_keys(table, keys):
-            return True
-    return False
+            yield name
+
+
+def declares_service_folders(
+    folder: Path, tracked: Collection[str] | None = None
+) -> bool:
+    """Whether the repository whose top folder is `folder` names its service folders, as a
+    monorepo does: one of its files does (`declaring_files`). A folder of the parent layout holds
+    none of them, with one known limit: its root may commit a declaration of its own, and then
+    reads as a monorepo while no service repository is cloned beside it."""
+    return next(declaring_files(folder, tracked), None) is not None
 
 
 def case_spelling(root: Path, parts: Sequence[str]) -> str | None:
@@ -689,7 +697,7 @@ def _in_closed_fences(document: Document) -> set[int]:
     }
 
 
-def _conflict_hunks(document: Document) -> list[tuple[int, int]]:
+def conflict_hunks(document: Document) -> list[tuple[int, int]]:
     """Each git merge conflict of `document` as the numbers of its first and last lines: a line
     that opens with `CONFLICT_OPEN` outside every code block that closes, and the next line
     after it that opens with `CONFLICT_CLOSE`, found on the raw lines, so a side that opens a
@@ -719,7 +727,7 @@ def _conflict_hunks(document: Document) -> list[tuple[int, int]]:
 
 def _marker_lines(document: Document, block: str) -> list[tuple[int, str]]:
     """The `block` marker lines of `document` outside every code block that closes, each with
-    its edge, `begin` or `end`, read on the raw lines as `_conflict_hunks` reads them."""
+    its edge, `begin` or `end`, read on the raw lines as `conflict_hunks` reads them."""
     examples = _in_closed_fences(document)
     found: list[tuple[int, str]] = []
     for line in document.lines:
@@ -747,15 +755,17 @@ def _overlaps_block(hunk: tuple[int, int], markers: Sequence[tuple[int, str]]) -
 
 
 def _map_file_conflict(path: Path, first: int, last: int) -> CouldNotMeasure:
-    """The stop on a conflict in a map file, which only the kit writes: take the whole file from
-    the side the team pushed and write again."""
+    """The stop on a conflict in a map file, which only the kit writes: take the whole file as
+    the team pushed it and write again. The version is named by its ref, since which side of a
+    conflict it stands on differs between a pull, a merge of a branch of one's own, a rebase and
+    a `git stash pop`."""
     name = f"{MAP_FOLDER}/{path.name}"
     return CouldNotMeasure(
         path,
         first,
         f"a git merge conflict, lines {first} to {last}; nothing is read from this file "
-        "until it is resolved. Keep the version the team pushed: during a merge "
-        f"`git checkout --theirs -- {name}`, during a rebase `git checkout --ours -- {name}`; "
+        "until it is resolved. Keep the version the team pushed: "
+        f"`git checkout origin/<default branch> -- {name}`; "
         "then run the team-map write again, read its dry run, redo any cell you had edited "
         f"by hand, `git add {name}` and finish the merge or rebase",
     )
@@ -781,19 +791,19 @@ def merge_conflict(document: Document, block: str) -> CouldNotMeasure | None:
     """The git merge conflict of `document` that stops a reader of its `block` block, named at
     its first line with its line range and the recovery; None when there is none.
 
-    Conflicts are found on the raw lines (`_conflict_hunks`), so an example inside a code block
+    Conflicts are found on the raw lines (`conflict_hunks`), so an example inside a code block
     that closes is text and a side that opens a fence it never closes is still a conflict. Only
     a file that holds a `block` marker is this reader's, so a service's own `AGENTS.md` in the
     middle of a merge stops no lookup. In a map file, which only the kit writes, any conflict
     stops the reader, from its first line to the last conflict's end, and the recovery takes the
-    whole file from one side. In any other file (the tracked `AGENTS.md`, a `CLAUDE.md` holding
+    whole file as the team pushed it. In any other file (the tracked `AGENTS.md`, a `CLAUDE.md` holding
     the team block), which the team also writes by hand, a conflict stops the reader only when
     it overlaps a `block` block (`_overlaps_block`), and the recovery is by hand; a conflict
     outside every kit block stops nothing. The text quotes nothing of the file's lines."""
     markers = _marker_lines(document, block)
     if not markers:
         return None
-    hunks = _conflict_hunks(document)
+    hunks = conflict_hunks(document)
     if not hunks:
         return None
     path = document.path

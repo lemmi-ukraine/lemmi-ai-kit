@@ -327,4 +327,4 @@ As of: 2026-12-22
 | a service's clone URL | the service's `.git/config` | the team map's Clone URL column | `service_index.with_clone_url` |
 | team rules for every session | `.ai/team-rules.md` | the team block | the team by hand; the copy by `service_index.team_block` |
 | monorepo service folders | `.ai/service-folders.txt`, else the repository's workspace declaration | the team map's rows | the lead by hand; the rows by `service_index.service_scan` |
-| the specs layout's parent `CLAUDE.md` | the specs repository's committed team files | the team folder's `CLAUDE.md` on each machine | `team-project parent-claude --write` |
+| the specs layout's parent `CLAUDE.md` | the specs repository's team files | the team folder's `CLAUDE.md` on each machine | `team-project parent-claude --write` |

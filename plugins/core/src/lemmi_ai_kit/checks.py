@@ -3255,12 +3255,14 @@ def lint_handoff(
 # --- instructions: the bytes Codex loads at the root, against its budget -------------------
 #
 # Report-only: a file over the budget is a NOTE, never a failure, and only a
-# file the check cannot read, the root's instruction file or the config, changes the exit, to the
-# NOT CHECKED 2. Only the project's file spends the budget: Codex loads the global file whole,
-# outside `project_doc_max_bytes`, so its bytes are reported on a line of their own, and a global
-# file that cannot be read is a NOTE, since the verdict does not depend on it. The default
-# budget is the caller's to pass: it is `service_index.SIZE_LIMIT`, and `service_index` imports
-# this module, so importing it here would be circular.
+# file the check cannot read, an instruction file or the config, changes the exit, to the
+# NOT CHECKED 2. Only the project's files spend the budget, and in a folder of a repository, such
+# as a monorepo's service folder, those of the folders above it, up to the repository's top one,
+# spend it first. Codex loads the global file whole, outside `project_doc_max_bytes`, so its
+# bytes are reported on a line of their own, and a global file that cannot be read is a NOTE,
+# since the verdict does not depend on it. The default budget is the caller's to pass: it is
+# `service_index.SIZE_LIMIT`, and `service_index` imports this module, so importing it here would
+# be circular.
 
 INSTRUCTIONS_TARGET = "instructions"
 INSTRUCTIONS_FILE = "AGENTS.md"
@@ -3296,10 +3298,12 @@ class InstructionsFile:
 class InstructionFiles:
     """What Codex loads for a session started at the project root, as far as it could be read.
 
-    `found` is False only when nothing stands at the root's `AGENTS.override.md` or `AGENTS.md`:
-    the target is then not found, as a missing data file is. `unreadable` holds the root's file
-    when it could not be read, as `(where, why)`: a file that cannot be measured is never measured
-    as absent. Only `root_file` spends the budget; `global_file` is loaded whole beside it, and
+    `above` holds the files of the folders above the root (`_folders_above`), the repository's top
+    folder first, which Codex reads before the root's own and out of the same budget. `found` is
+    False only when nothing stands at the root's `AGENTS.override.md` or `AGENTS.md`:
+    the target is then not found, as a missing data file is. `unreadable` holds the root's file and
+    those above it that could not be read, as `(where, why)`: a file that cannot be measured is
+    never measured as absent. `global_file` is loaded whole beside them, outside the budget, and
     `global_unreadable` is the global file that could not be read, as `(where, why)`, which
     withholds no verdict, since it spends none of the budget."""
 
@@ -3308,14 +3312,15 @@ class InstructionFiles:
     global_file: InstructionsFile | None
     unreadable: tuple[tuple[str, str], ...]
     global_unreadable: tuple[str, str] | None = None
+    above: tuple[InstructionsFile, ...] = ()
 
 
 @dataclass(frozen=True)
 class InstructionsBudget:
-    """The budget the root file is measured against. `configured` is True when
-    `.codex/config.toml` set it; `tracking` is how git holds that file when it is read, else
-    None; `problem` is why a config that was read could not be used, the budget then being the
-    default; `unreadable` is why a config that is present could not be read at all, and then no
+    """The budget the files are measured against. `configured` is True when the
+    `.codex/config.toml` at `where` set it; `tracking` is how git holds that file when it is
+    read, else None; `problem` is why a config that was read could not be used, the budget then
+    being the default; `unreadable` is why a config that is present could not be read at all, and then no
     budget is known and the check gives no verdict."""
 
     size: int
@@ -3323,6 +3328,21 @@ class InstructionsBudget:
     tracking: str | None
     problem: str | None
     unreadable: str | None = None
+    where: str = CODEX_CONFIG
+
+
+def _folders_above(root: Path) -> tuple[tuple[Path, str], ...]:
+    """The folders above `root` whose instruction files and configs Codex reads too, the
+    repository's top folder, the nearest that holds `.git`, first, each with its path from `root`
+    as printed (`../`). None when `root` is that folder, or when no folder above holds `.git`."""
+    at = Path(os.path.abspath(root))
+    found: list[tuple[Path, str]] = []
+    while not _standing(at / ".git")[0]:
+        if at.parent == at:
+            return ()
+        at = at.parent
+        found.append((at, "../" * (len(found) + 1)))
+    return tuple(reversed(found))
 
 
 def _read_standing(path: Path) -> tuple[bool, bytes | None, str | None]:
@@ -3361,9 +3381,10 @@ def _instructions_file(
 
 def read_instruction_files(root: Path) -> InstructionFiles:
     """Read the instruction files Codex loads for a session started at `root`: the root's own
-    file, and the global file in `$CODEX_HOME`, or in `~/.codex` when that variable is unset or
-    empty. A nested folder's file is not read: a session at the root does not load it. The global
-    file is looked for only when the root has a file of its own."""
+    file, those of the folders above it in its repository (`_folders_above`), and the global file in
+    `$CODEX_HOME`, or in `~/.codex` when that variable is unset or empty. A nested folder's file is
+    not read: a session at the root does not load it. The files above and the global one are looked
+    for only when the root has a file of its own."""
     found, root_file, root_problem = _instructions_file(root, "", is_global=False)
     if not found:
         return InstructionFiles(False, None, None, ())
@@ -3373,8 +3394,19 @@ def read_instruction_files(root: Path) -> InstructionFiles:
     else:
         home, shown = Path.home() / ".codex", "~/.codex/"
     _, global_file, global_problem = _instructions_file(home, shown, is_global=True)
-    problems = (root_problem,) if root_problem is not None else ()
-    return InstructionFiles(True, root_file, global_file, problems, global_problem)
+    above = [
+        _instructions_file(folder, prefix, is_global=False)
+        for folder, prefix in _folders_above(root)
+    ]
+    problems = [problem for _, _, problem in above] + [root_problem]
+    return InstructionFiles(
+        True,
+        root_file,
+        global_file,
+        tuple(problem for problem in problems if problem is not None),
+        global_problem,
+        tuple(file for _, file, _ in above if file is not None),
+    )
 
 
 def _config_tracking(root: Path) -> str:
@@ -3409,8 +3441,24 @@ def _config_table(data: bytes) -> tuple[dict[str, object] | None, str | None]:
 
 
 def codex_budget(root: Path, default: int) -> InstructionsBudget:
-    """The budget: `project_doc_max_bytes` from `.codex/config.toml` when that file is present,
-    tracked or not, else `default`. A config that is present but cannot be read (an `OSError`, a
+    """The budget: `project_doc_max_bytes` from the nearest `.codex/config.toml` that sets it, the
+    root's own, then those of the folders above it in its repository (`_folders_above`), else
+    `default`. The first config that cannot be read or used ends the search (`_config_budget`)."""
+    first: InstructionsBudget | None = None
+    for folder, prefix in ((root, ""), *reversed(_folders_above(root))):
+        budget = _config_budget(folder, f"{prefix}{CODEX_CONFIG}", default)
+        if budget is None:
+            continue
+        if budget.configured or budget.problem or budget.unreadable:
+            return budget
+        first = first or budget
+    return first or InstructionsBudget(default, False, None, None)
+
+
+def _config_budget(folder: Path, where: str, default: int) -> InstructionsBudget | None:
+    """The budget the `.codex/config.toml` of `folder`, printed as `where`, gives: its
+    `project_doc_max_bytes`, tracked or not, else `default`; None when no such file is there. A
+    config that is present but cannot be read (an `OSError`, a
     folder, a link that names nothing) is `unreadable`: its budget is unknown and may be smaller
     than the default, so no verdict may be given against it. A value of 0 is a budget
     of 0, as Codex reads it: its loader returns no project instructions at 0
@@ -3419,27 +3467,30 @@ def codex_budget(root: Path, default: int) -> InstructionsBudget:
     though Python counts it an `int`), leaves the default and says why. Codex loads a project's
     config only for a trusted project, which no file here can show, so the report says so beside a
     configured budget."""
-    path = root.joinpath(*CODEX_CONFIG.split("/"))
+    path = folder.joinpath(*CODEX_CONFIG.split("/"))
     there, data, blocked = _read_standing(path)
     if not there:
-        return InstructionsBudget(default, False, None, None)
+        return None
     if data is None:
-        return InstructionsBudget(default, False, None, None, blocked or "OSError")
-    tracking = _config_tracking(root)
+        why = blocked or "OSError"
+        return InstructionsBudget(default, False, None, None, why, where)
+    tracking = _config_tracking(folder)
     table, problem = _config_table(data)
     if table is None:
-        return InstructionsBudget(default, False, tracking, problem)
+        return InstructionsBudget(default, False, tracking, problem, None, where)
     value = table.get(CODEX_BUDGET_KEY)
     if value is None:
-        return InstructionsBudget(default, False, tracking, None)
+        return InstructionsBudget(default, False, tracking, None, None, where)
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
-        return InstructionsBudget(value, True, tracking, None)
+        return InstructionsBudget(value, True, tracking, None, None, where)
     shown = repr(value)[:_SHOWN_VALUE_CHARS]
     return InstructionsBudget(
         default,
         False,
         tracking,
         f"sets {CODEX_BUDGET_KEY} to {shown}, which is not an integer of 0 or more",
+        None,
+        where,
     )
 
 
@@ -3473,17 +3524,26 @@ def instructions_report(
     files: InstructionFiles, budget: InstructionsBudget
 ) -> tuple[list[str], list[LintFinding]]:
     """The report of instruction files read in full: its lines, then its NOTEs, each a finding
-    that never fails the run. The root file alone is measured against the budget; the global
-    file's bytes stand on a line of their own, outside it, since Codex loads that file whole and
-    spends `project_doc_max_bytes` on project files only, and a global file that cannot be read
-    is a NOTE beside the verdict. Every `#` heading from the cut line on is listed, the heading on
+    that never fails the run. The root file is measured against what the files above it, each on a
+    line of its own, leave of the budget, and the verdict is on the sum; the global file's bytes
+    stand on a line of their own, outside it, since Codex loads that file whole and spends
+    `project_doc_max_bytes` on project files only, and a global file that cannot be read is a NOTE
+    beside the verdict. Every `#` heading from the cut line on is listed, the heading on
     the cut line among them (the spec's G-9): its section is lost. At a budget of 0 the cut is
     before line 1, and every heading is listed."""
     root_file = files.root_file
     if root_file is None:
         raise ValueError("a report needs the root file read in full")
-    total = len(root_file.data)
-    lines = [f"{INSTRUCTIONS_TARGET}: {root_file.where}: {total} bytes"]
+    spent = sum(len(file.data) for file in files.above)
+    total = spent + len(root_file.data)
+    lines = [
+        f"{INSTRUCTIONS_TARGET}: {root_file.where}: {len(root_file.data)} bytes",
+        *(
+            f"{INSTRUCTIONS_TARGET}: {file.where}: {len(file.data)} bytes, read before it out "
+            "of the same budget"
+            for file in files.above
+        ),
+    ]
     if files.global_file is not None:
         lines.append(
             f"{INSTRUCTIONS_TARGET}: global file {files.global_file.where}: "
@@ -3507,26 +3567,31 @@ def instructions_report(
     if budget.problem is not None:
         findings.append(
             LintFinding(
-                CODEX_CONFIG,
+                budget.where,
                 1,
-                f"NOTE: {CODEX_CONFIG} {budget.problem}, so the budget is Codex's default, "
+                f"NOTE: {budget.where} {budget.problem}, so the budget is Codex's default, "
                 f"{budget.size} bytes",
                 note=True,
             )
         )
     verdict = f"{INSTRUCTIONS_TARGET}: {total} of {budget.size} bytes, "
-    cut_line = instructions_cut(root_file.data, budget.size)
-    if cut_line is None:
+    if total <= budget.size:
         lines.append(f"{verdict}fits")
         return lines, findings
+    left = max(budget.size - spent, 0)
+    cut_line = instructions_cut(root_file.data, left) or 1
     where = root_file.where
-    if budget.size > 0:
+    if left > 0:
         ends = f"the budget ends on {where} line {cut_line}"
         gets = f"gets it only up to line {cut_line}"
         listed = "listed from there on"
     else:
         ends = f"the budget ends before {where} line {cut_line}"
-        gets = "gets none of it at a budget of 0"
+        gets = (
+            "gets none of it, since the files above it spend the whole budget"
+            if spent
+            else "gets none of it at a budget of 0"
+        )
         listed = "listed"
     lines.append(f"{verdict}over by {total - budget.size}: {ends}")
     lost = [
@@ -3542,8 +3607,10 @@ def instructions_report(
         LintFinding(
             where,
             cut_line,
-            f"NOTE: {where} is {total - budget.size} bytes over Codex's budget: a session "
-            f"started at the root {gets}, and the {len(lost)} heading(s) {listed} are cut",
+            f"NOTE: {where}{' with the files above it' if spent else ''} is "
+            f"{total - budget.size} bytes over Codex's budget: a session started "
+            f"{'in this folder' if spent else 'at the root'} {gets}, and the {len(lost)} "
+            f"heading(s) {listed} are cut",
             note=True,
         )
     )
@@ -3552,7 +3619,7 @@ def instructions_report(
 
 def _budget_line(budget: InstructionsBudget) -> str:
     stated = f"{INSTRUCTIONS_TARGET}: budget {budget.size} bytes, "
-    config = f"{CODEX_CONFIG} ({budget.tracking})"
+    config = f"{budget.where} ({budget.tracking})"
     if budget.configured:
         return (
             f"{stated}from {config}; a project's config applies only when the project is "

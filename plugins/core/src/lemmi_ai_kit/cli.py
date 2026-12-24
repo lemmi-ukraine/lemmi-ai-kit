@@ -366,7 +366,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
-            "measures the root's file against the byte budget."
+            "measures the root's file against the byte budget; in a folder of a repository, such "
+            "as a monorepo's service folder, together with those of the folders above it."
         ),
     )
     lint_p.add_argument(
@@ -1714,7 +1715,8 @@ def _lint_body(root: Path, args: argparse.Namespace) -> int:
 
 def _lint_instructions(root: Path, named: bool) -> _LintRun:
     """The `instructions` target: the instruction file Codex loads at the project root, measured
-    against its byte budget, and the global file's bytes beside it, outside that budget.
+    against its byte budget, with those of the folders above it in its repository, which spend the
+    same budget first, and the global file's bytes beside it, outside that budget.
     Report-only: a file over the budget is a NOTE.
 
     With nothing at the root's `AGENTS.override.md` or `AGENTS.md` it is not found, as a
@@ -1737,7 +1739,7 @@ def _lint_instructions(root: Path, named: bool) -> _LintRun:
     budget = checks.codex_budget(root, service_index.SIZE_LIMIT)
     unreadable = list(files.unreadable)
     if budget.unreadable is not None:
-        unreadable.append((checks.CODEX_CONFIG, budget.unreadable))
+        unreadable.append((budget.where, budget.unreadable))
     if unreadable:
         for where, why in unreadable:
             print(checks.ascii_safe(f"NOT CHECKED: {where} cannot be read ({why})"))
@@ -3057,11 +3059,14 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     however many rows name it (`service_index.verdicts`, a monorepo's service folders taken as
     `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for each git
     repository one folder too deep to be a service (`service_index.nested_repositories`, which
-    lists folders and opens no file), and the sentence on what freshness cannot see
-    (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names
+    lists folders and opens no file; none in a monorepo, whose services are folders of the one
+    repository), and the sentence on what freshness cannot see (`provenance.BLIND_SPOT`),
+    whatever the verdicts; 1, one line, when no row names
     `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
-    `service`. Exits 1 and 2 print no freshness. A failure inside the verdicts that gives no
-    reason for `unknown` is raised to `main`, which exits 2 on it. It writes nothing; it opens
+    `service`. Exits 1 and 2 print no freshness. Where the services or a verdict cannot
+    be measured, such as a monorepo's declaration no reader can read, the rows still print and
+    each verdict is `unknown` with what could not be measured; any other failure is raised to
+    `main`, which exits 2 on it. It writes nothing; it opens
     the search's files, each through the workspace guard, and the read files of the printed
     services that the provenance block holds a digest for, as `verdicts` opens them."""
     if not given.is_absolute():
@@ -3120,13 +3125,21 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
             f"{where}: a character outside ASCII or a control character is printed as ?"
         )
     # The tail a reader can drop: one verdict per printed service, in the order of its first
-    # row, a repeated Service once, then the sentence once. Only the failures that give a reason
-    # for `unknown` are caught inside `verdicts`; any other leaves the lookup for `main`.
+    # row, a repeated Service once, then the sentence once. The map is committed and was read, so
+    # a scan that cannot be made takes only the verdicts away, never the rows.
     printed = list(dict.fromkeys(row.service for row in chosen))
-    judged = service_index.verdicts(folder, block, printed)
-    tail = [judged[name].line for name in printed]
-    # A git repository one folder too deep to be a service, named as the dry run names it.
-    tail += service_index.nested_repositories(folder)
+    try:
+        scan = service_index.service_scan(folder, block.tracked_location)
+        judged = service_index.verdicts(folder, block, printed, scan)
+        tail = [judged[name].line for name in printed]
+    except spec_tables.CouldNotMeasure as problem:
+        whole = problem.path == folder
+        reason = problem.what if whole else problem.render(folder)
+        tail = [f"freshness {name}: unknown: {reason}" for name in printed]
+    else:
+        # A git repository one folder too deep to be a service, named as the dry run names it.
+        if scan.service_folders is None:
+            tail += service_index.nested_repositories(folder)
     return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0
 
 
