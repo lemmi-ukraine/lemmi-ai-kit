@@ -128,6 +128,7 @@ Exit codes: 0 acquired (each path skipped or left out is listed with its reason)
 a usage error, Python older than 3.11, a folder given as a relative path, a source or
 temporary folder that is missing, cannot be listed or overlaps the other (a source given as a
 link is followed: `/var` is one on macOS), a harness that is a user-level or home folder, a
+home folder that cannot be found where a harness or a Codex rules file needs it, a
 link or a file where the run makes a folder below `<tmp>`, a copy or lists folder that is not
 empty, no git listing for the project scope, or an error the program did not foresee. Nothing
 is printed from a file's contents.
@@ -690,6 +691,16 @@ def inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
+def home_folder() -> str:
+    """The person's home folder, or Stop: without it neither their own command rules nor a harness
+    that is their home folder can be told. The printed line passes on `HOME` alone, which Python
+    does not read on Windows: `expanduser` gives `~` back there, so `HOME` is asked next."""
+    for path in (os.path.expanduser("~"), os.environ.get("HOME", "")):
+        if os.path.isabs(path):
+            return path
+    raise Stop("the home folder cannot be found: HOME must hold its absolute path")
+
+
 def same_folder(one: str, other: str) -> bool:
     """Whether two folder names from a settings file and the command line are the same real folder."""
     try:
@@ -1140,7 +1151,7 @@ def named(path: str, key: str, value: object, files: set[str]) -> Iterator[Row]:
 def own_rules() -> set[tuple[int, int]]:
     """The device and inode of all that `~/.codex/rules` holds, links followed, each folder once."""
     found: set[tuple[int, int]] = set()
-    waiting = [os.path.join(os.path.expanduser("~"), ".codex", "rules")]
+    waiting = [os.path.join(home_folder(), ".codex", "rules")]
     while waiting:
         path = waiting.pop()
         with contextlib.suppress(OSError):  # not there, or a link that leads nowhere
@@ -2049,7 +2060,7 @@ def prepare(scope: str, folder: str, tmp: str) -> tuple[str, str, str, tuple[str
             scope, ("user", "project")
         )
         return root, scope, "", ("src", *copy)
-    home = os.path.realpath(os.path.expanduser("~"))
+    home = os.path.realpath(home_folder())
     if name.casefold() in HOST_FOLDERS:
         raise Stop(
             f"{name} is a host's user-level folder: acquire it as the user scope, its parent the home folder"

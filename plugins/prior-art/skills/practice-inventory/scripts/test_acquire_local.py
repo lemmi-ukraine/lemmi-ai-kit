@@ -975,9 +975,11 @@ _RULES_CAP = 32 * 1024
 
 
 def _own_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
-    """The home folder the program asks for the person's own rules, never this machine's."""
-    for name in ("HOME", "USERPROFILE"):
-        monkeypatch.setenv(name, str(home))
+    """The home folder the program asks for the person's own rules, never this machine's: in `HOME`
+    alone, as the printed line passes it on, so Windows' own variables are not there either."""
+    monkeypatch.setenv("HOME", str(home))
+    for name in ("USERPROFILE", "HOMEDRIVE", "HOMEPATH"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_a_projects_command_rules_give_words_and_decisions_and_are_never_copied(
@@ -1153,6 +1155,23 @@ LIMIT = 3
     refused = _acquire("harness", tmp_path / "other/.Codex", tmp_path / "refused")
     assert refused.done.returncode == 2
     assert ".Codex is a host's user-level folder" in refused.done.stderr
+
+
+def test_a_home_folder_that_cannot_be_found_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    dots = tmp_path / "dots"
+    _put(dots / ".codex/rules/default.rules", 'prefix_rule(pattern = ["okapi-tool"])\n')
+    _git("init", "-q", str(dots))
+    # `~` is no path: whether these rules are the person's own, and whether this harness is their
+    # home folder, cannot be told, so no word may print.
+    _own_home(monkeypatch, Path("~"))
+    for scope in ("harness", "project"):
+        run = _acquire(scope, dots, tmp_path / scope)
+
+        assert run.done.returncode == 2, scope
+        assert run.done.stderr.startswith("stopped: the home folder"), run.done.stderr
+        assert not [text for text in _written(run) if "okapi" in text], scope
 
 
 @_POSIX_ONLY
@@ -2291,17 +2310,17 @@ def test_a_link_in_the_temporary_folder_is_never_followed(
     assert not (tmp / "src/h/skills").exists()
 
 
-def test_the_home_folder_is_never_a_harness(tmp_path: Path) -> None:
+def test_the_home_folder_is_never_a_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     home = tmp_path / "home"
+    _own_home(monkeypatch, home)
     _put(home / "skills/s/SKILL.md", "x\n")
     tmp = tmp_path / "t"
     tmp.mkdir()
     command = _command("harness", {"<harness folder>": str(home), "<tmp>": str(tmp)})
-    environment = {**os.environ, "HOME": str(home)}
 
-    done = subprocess.run(
-        command, cwd=tmp, env=environment, capture_output=True, text=True, check=False
-    )
+    done = subprocess.run(command, cwd=tmp, capture_output=True, text=True, check=False)
 
     assert done.returncode == 2 and "home folder" in done.stderr
     assert not (tmp / "src").exists()

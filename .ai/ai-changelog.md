@@ -21,7 +21,8 @@
   password that is short, lacks letters or digits, or is broken up by marks such as dots or dashes.
   Of the person's own rules (the user scope's, and in any scope
   a file that is the same file as one below `~/.codex/rules`, links followed) it prints one row per file that counts
-  them and their decisions, never a word. A file it cannot read (over 32 KiB, not UTF-8, not parseable) gets an unread row, and so do
+  them and their decisions, never a word; where it cannot find the home folder it stops, because it cannot tell which
+  rules are the person's own. A file it cannot read (over 32 KiB, not UTF-8, not parseable) gets an unread row, and so do
   a statement that is no such call and a call with an argument the rules page does not name; a backup or example copy
   of a rules file that a harness or the user folder holds is read too, and the parser's warnings are silenced. A
   harness that is a host's user-level folder is now refused in any letter case (`.Codex`). Onboarding lists each

@@ -307,7 +307,8 @@ skipped listed with its reason, which `scope.md` lists unread, with the row it f
 engineer may name a left-out or skipped file to copy after reading it, and `scope.md` says so.
 Exit 2: stopped, with `stopped: <why>` on standard error (Python older than 3.11, a folder given
 as a relative path, a source or temporary folder that is missing, cannot be listed or overlaps
-the other, a refused harness, a link or a file where a folder goes below `<tmp>`, a copy or
+the other, a refused harness, a harness or a rules file read while `HOME` holds no absolute path (it
+cannot tell the person's own), a link or a file where a folder goes below `<tmp>`, a copy or
 lists folder that already holds files, no git listing beside it);
 nothing was acquired for the scope, so fix the cause and run it again into a fresh `<tmp>` (for
 the interpreter, install Python 3.11 or later; if the same stop prints again, put
