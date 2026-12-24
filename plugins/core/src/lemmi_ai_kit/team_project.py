@@ -12,17 +12,19 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   service's remote is read from its `.git/config` in process and is the map's when both name one
   host and path, by whatever scheme, user or port (`_address`), and a folder in a `present, ...`
   state is never touched; only a team project that holds a monorepo declaration has the files
-  git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when the map's Spec location line
-  names the workspace folder, and beside it when the line names a specs repository. In that
-  specs layout it also says whether the workspace folder's `CLAUDE.md` holds the current team
-  block, which no commit carries there; a `CLAUDE.md` that is a link never does, and is named
-  with its fix. A second line, `rules import:`, says whether that `CLAUDE.md` imports the specs
-  repository's `AGENTS.md`, without which a session at the workspace folder loads none of the
-  team's rules, or why no line can import it (that `AGENTS.md` not there included); a file that
-  is absent or a link gets the team block's line alone. In a monorepo
-  (`is_monorepo`), whose service folders come with the one clone, it lists no service and no
-  clone plan: only the release and whether the repository's own `CLAUDE.md` holds the current
-  team block, which `service-index --write` writes.
+  git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when
+  the map's Spec location line names the workspace folder, and beside it when the line names a
+  specs repository. In that specs layout it also says whether the workspace folder's `CLAUDE.md`
+  holds the current team block, which no commit carries there; a `CLAUDE.md` that is a link never
+  does, and is named with its fix. A second line, `rules import:`, says whether that `CLAUDE.md`
+  imports the specs repository's `AGENTS.md`, without which a session at the workspace folder
+  loads none of the team's rules, or why no line can import it (that `AGENTS.md` not there
+  included); a file that is absent or a link gets the team block's line alone. In a monorepo
+  (`is_monorepo`), whose service folders come with the one clone, it lists no service and no clone
+  plan: only the release and whether the repository's own `CLAUDE.md` holds the current team
+  block, which `service-index --write` writes. Where a repository sits directly inside and git
+  tracks no list of service folders, a first line, `not read:`, names each declaration left unread
+  and the list to commit.
   Exit 0 when nothing is left, 1 when anything is (a release other than a match, a team block
   that is not current and a missing rules import count), 2 when it cannot measure (a team kit
   file, a service or a team block it cannot read included).
@@ -48,20 +50,20 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   only when it is a regular file reached through no link inside the project; a link is judged by
   its target text, never followed. A git-lfs pointer that would be sent is read with the content
   it names, from the working copy and from git-lfs's store in the git folder; a store that
-  `lfs.storage` puts elsewhere is not read. Text is read as UTF-8 and, only after a byte order mark, as UTF-16 or UTF-32. Its
-  git never fetches: in a partial clone an object that is not local is could not measure. It
-  refuses with exit 1, naming each: a file under a service folder (a folder with a `.git` of its
-  own, at any depth, unless the `.gitmodules` that git tracks names it, and one the map names, in
-  a monorepo, whose service folders are part of it, only with a clone URL); a file under a
-  local-only folder, at any depth, other than that folder's own `.gitignore`; a file or a commit
-  message holding an http or https URL with user information or any URL with a password (an ssh
-  user such as `git@` is allowed, and each slash may be escaped, as JSON can write it); one
-  holding an absolute home path (`_PATH_PATTERNS`: a folder named `home` in a relative path or in
-  a web address is none; in binary content a drive letter counts only before `Users`); more than
-  one local branch on a first push, since it sends exactly one; and a detached `HEAD` on a later
-  one. It names each of the team's own files (`_TEAM_FILES`) that git ignores in a `left out:`
-  line, which changes no exit code, since a team may mean it. It runs git only in the team
-  project, read-only, and a git error is printed with exit 2.
+  `lfs.storage` puts elsewhere is not read. Text is read as UTF-8 and, only after a byte order
+  mark, as UTF-16 or UTF-32. Its git never fetches: in a partial clone an object that is not
+  local is could not measure. It refuses with exit 1, naming each: a file under a service folder
+  (a folder with a `.git` of its own, at any depth, unless the `.gitmodules` that git tracks names
+  it, and one the map names, in a monorepo, whose service folders are part of it, only with a
+  clone URL); a file under a local-only folder, at any depth, other than that folder's own
+  `.gitignore`; a file or a commit message holding an http or https URL with user information or
+  any URL with a password (an ssh user such as `git@` is allowed, and each slash may be escaped,
+  as JSON can write it); one holding an absolute home path (`_PATH_PATTERNS`: a folder named
+  `home` in a relative path or in a web address is none; in binary content a drive letter counts
+  only before `Users`); more than one local branch on a first push, since it sends exactly one;
+  and a detached `HEAD` on a later one. It names each of the team's own files (`_TEAM_FILES`) that
+  git ignores in a `left out:` line, which changes no exit code, since a team may mean it. It runs
+  git only in the team project, read-only, and a git error is printed with exit 2.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the

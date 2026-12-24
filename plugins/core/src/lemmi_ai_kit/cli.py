@@ -70,8 +70,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   files each service was read from (a dry run prints the would-be block, a write prints no
   digest); with `--write`, put the three blocks into the tracked location's `.ai/team-map.md`,
   a pointer to it into its AGENTS.md and the team block into the CLAUDE.md of the folder that
-  holds the services (one it creates beside a specs repository also imports that repository's
-  AGENTS.md), and write nothing else; with `--in-agents-md`, keep or return to the old layout,
+  holds the services (one it creates also imports the team project's AGENTS.md), and write
+  nothing else; with `--in-agents-md`, keep or return to the old layout,
   the team map and the overview in that AGENTS.md, no provenance block and no team block.
   A service whose clone differs from the last write's is held until `--accept <service>`, and
   once a team map exists a git folder with no row gets one only with `--add <name>`. In a
@@ -703,9 +703,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "writes the three blocks into the tracked location's .ai/team-map.md, the pointer "
             "to it into its AGENTS.md and the team block into the CLAUDE.md of the folder that "
             "holds the services, never through a link, and nothing else, and prints no digest. "
-            "A CLAUDE.md it creates beside a specs repository also imports that repository's "
-            "AGENTS.md. With --in-agents-md it keeps or returns to the old layout: the team map "
-            "and the overview in AGENTS.md, no provenance block and no team block, and with "
+            "A CLAUDE.md it creates also imports the team project's AGENTS.md. With "
+            "--in-agents-md it keeps or returns to the old layout: the team map and the overview "
+            "in AGENTS.md, no provenance block and no team block, and with "
             "--write the map file removed and an earlier write's team block taken out. Exit 0 "
             "every declared source read, 2 could not measure or refused, a provenance block it "
             "cannot read included. Every path is absolute."
@@ -809,12 +809,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "present but not a repository, missing, refused or with no clone URL, and prints "
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
             "preflight lists the files a first commit of the team project would hold and "
-            "refuses a file under a service folder or a local-only folder, a URL with user "
-            "information or a password, an absolute home path, more than one branch where "
-            "nothing was pushed to origin yet, and a detached HEAD where something was. There it "
+            "refuses a file under a service folder (one the map names, or a repository at any "
+            "depth that the .gitmodules git tracks does not name) or a local-only folder, a URL "
+            "with user information or a password and an absolute home path, each in a file or in "
+            "the message of a commit the push would send, more than one branch where nothing was "
+            "pushed to origin yet, and a detached HEAD where something was. There it "
             "reads what HEAD's unpushed commits, those of a merge in progress and the uncommitted "
             "changes hold, and no more. It reads a git-lfs file's content where this clone has it, "
-            "and UTF-16 or UTF-32 text only after a byte order mark. "
+            "and UTF-16 or UTF-32 text only after a byte order mark. A 'left out:' line names a "
+            "team file git ignores and changes no exit code. "
             "In the specs layout status also says whether the workspace folder's CLAUDE.md holds "
             "the current team block and imports the specs repository's AGENTS.md. "
             "parent-claude shows that CLAUDE.md with the current team block, and with the import "
