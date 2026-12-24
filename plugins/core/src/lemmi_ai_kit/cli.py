@@ -93,9 +93,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   team block and that import in the specs layout; `where` prints the team project that the folder
   of `--from` belongs to: its path, layout, default branch and docs home, and the folder of its
   services. Read-only but for that write: it contacts no remote and runs git only in the team
-  project, and for `where` in a service's worktree to find its main checkout. Exit 0 ready, 1
-  something left or refused, or no team project found, 2 could not measure. See
-  `team_project.py`.
+  project, and for `where` in a service whose `.git` is a file (a worktree, a submodule) to find
+  its main checkout. Exit 0 ready, 1 something left or refused, or no team project found, 2 could
+  not measure. See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -841,12 +841,12 @@ def _build_parser() -> argparse.ArgumentParser:
             "team project's path, its layout (parent, specs or monorepo), its default branch, its "
             "docs home inside it and the folder of its services. When only the default branch is "
             "not known, that line says how to correct it and the exit code is 2. A repository "
-            "inside a service, a service that is a link and one in another letter case than the "
-            "team map's are not found. "
+            "inside a service, a service folder that is a link and, while the team map is kept in "
+            "AGENTS.md, every service are not found. "
             "Nothing else writes, nothing contacts a remote, and git runs only in the team "
-            "project, and for where in a service's worktree to find its main checkout. Exit 0 "
-            "ready, 1 something left or refused, or for where no team project found, 2 could not "
-            "measure. Every path is absolute."
+            "project, and for where in a service whose .git is a file (a worktree, a submodule) "
+            "to find its main checkout. Exit 0 ready, 1 something left or refused, or for where "
+            "no team project found, 2 could not measure. Every path is absolute."
         ),
     )
     team_project_p.add_argument(
