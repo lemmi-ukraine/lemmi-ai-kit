@@ -1,0 +1,5 @@
+.specs/broken/tasks.md: 0 of 3 closed | closed: none | ready: none | blocked: 1 (by 2), 2 (by 1), 3 (by 2, 9)
+.specs/broken/tasks.md:17: broken graph: task 3 depends on 9, which this plan does not have
+.specs/broken/tasks.md:7: broken graph: a dependency cycle through tasks 1, 2
+note: .specs/broken/tasks.md: no stale check, its project has no .ai/handoffs/ folder
+Progress: 0 of 3 plan tasks closed; ETA unknown

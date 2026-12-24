@@ -1,0 +1,3 @@
+.specs/unreadable/tasks.md:8: could not measure: task 1: the Status bullet begins with neither [x] nor [ ]; to fix, begin it with `[ ]` (open) or `[x]` (closed, a lower-case x)
+.specs/unreadable/tasks.md:15: could not measure: a task heading the board does not count: tasks are the level-3 headings under ## Task List; to fix, make it a level-3 heading (`### Task <id>: <title>`) at the margin under ## Task List, outside any list or quote, or reword it so it does not read as a task
+.specs/unreadable/tasks.md:17: could not measure: task 2 has a second Depends on bullet; to fix, keep one
