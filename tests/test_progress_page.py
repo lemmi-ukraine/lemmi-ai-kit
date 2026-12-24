@@ -1423,6 +1423,7 @@ def test_a_page_that_the_kit_did_not_write_is_left_as_it_is(
     before = (snapshot(project), kept.read_bytes(), (project / PAGE).is_symlink())
     run = board(capsys, project, "--write", "--ref", "HEAD")
     assert_not_built(run, PAGE)
+    assert counts(run) == (3, 0, 0)  # what was read is said all the same
     after = (snapshot(project), kept.read_bytes(), (project / PAGE).is_symlink())
     assert after == before
 
