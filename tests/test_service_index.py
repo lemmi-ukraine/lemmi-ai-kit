@@ -14198,6 +14198,28 @@ def test_a_merge_conflict_in_the_map_file_stops_every_write(
 
 
 @pytest.mark.parametrize("flags", [["--write"], []], ids=["write", "dry"])
+def test_a_merge_conflict_in_the_team_kit_file_stops_the_write_and_keeps_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    """A git merge conflict in `.ai/team-kit.toml`, which is then no TOML: the write and its dry
+    run exit 2 naming the file, and no file changes, so the `Team kit:` line an earlier write put
+    into `CLAUDE.md` and `AGENTS.md` stays in both."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    kit_file(ws, own_release())
+    assert si(capsys, ws, "--write").code == 0
+    for name in ("CLAUDE.md", "AGENTS.md"):
+        assert f"Team kit: {own_release()}, packs core" in written(ws / name), name
+    kit = ws / ".ai" / "team-kit.toml"
+    ours = written(kit)
+    write(kit, f"<<<<<<< HEAD\n{ours}=======\n{ours}>>>>>>> theirs\n")
+    before = snapshot(ws)
+    run = si(capsys, ws, *flags)
+    assert run.code == 2, run.out
+    assert stop_line(run).startswith(".ai/team-kit.toml: could not measure: "), run.out
+    assert snapshot(ws) == before
+
+
+@pytest.mark.parametrize("flags", [["--write"], []], ids=["write", "dry"])
 def test_a_merge_conflict_in_the_team_rules_stops_the_write_naming_its_lines(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
 ) -> None:

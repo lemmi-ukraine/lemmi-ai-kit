@@ -4063,13 +4063,14 @@ def team_kit_line(kit: team_project.TeamKit) -> str | None:
 def measured_team_kit(tracked: Path) -> team_project.TeamKit:
     """The team kit file of the team project `tracked`, as `team_project.read_team_kit` reads
     it. Could not measure for a file that is there and cannot be read (a folder at its path, a
-    read the system refuses): composed without its values, the team block and the pointer would
-    lose the `Team kit:` line an earlier write gave them. A file that is not there gives no
-    values and stops nothing."""
+    read the system refuses, text that is not TOML, as in the middle of a merge): composed
+    without its values, the team block and the pointer would lose the `Team kit:` line an
+    earlier write gave them. A file that is not there gives no values and stops nothing."""
     kit = team_project.read_team_kit(tracked)
-    if not kit.measured:
+    path = tracked / team_project.TEAM_KIT_FILE
+    if not kit.measured or (kit.problem and workspace.present(path)):
         raise CouldNotMeasure(
-            tracked / team_project.TEAM_KIT_FILE,
+            path,
             None,
             f"the team kit file cannot be read ({kit.problem}), so the Team kit: line of the "
             f"{scaffold.TEAM_BLOCK} block and of the pointer cannot be composed",

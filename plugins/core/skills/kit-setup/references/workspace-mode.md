@@ -256,7 +256,8 @@ reads.
   alone; still over, the run stops with exit 2, says by how much and which part is over (usually
   `.ai/team-rules.md`), and writes nothing, the dry run too.
 - **A `.ai/team-rules.md` that is a link**, or that holds a git merge conflict or a kit marker outside
-  a code fence, stops the run with exit 2, naming the file and line, and nothing is written.
+  a code fence, stops the run with exit 2, naming the file and line, and nothing is written. So does
+  a `.ai/team-kit.toml` that cannot be read as TOML, whose `Team kit:` line would be lost.
 - **A `CLAUDE.md` the team wrote** gets the block inside its markers only, shown in the dry run as a
   diff; every other byte stays.
 - **A `CLAUDE.md` that is a link** (a symlink, a junction or a hard link) is never written through:
