@@ -908,7 +908,8 @@ def is_monorepo(tracked: Path) -> bool:
     member's untracked file never makes one. A parent-layout team project names none, so a
     member's clone with no service cloned yet is never one; the known limit is one whose root
     commits a declaration of its own, which reads as a monorepo until a service is cloned beside
-    it. Could not measure as `workspace.scan_workspace` and that rule are, and when git cannot
+    it; `status` still lists its services where a row of its map holds a clone URL. Could not
+    measure as `workspace.scan_workspace` and that rule are, and when git cannot
     list the tracked files."""
     if not workspace.declares_service_folders(tracked):
         return False
@@ -983,7 +984,13 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         tracked = block.tracked_location
         release = release_check(tracked)
         same = workspace.same_path(folder, tracked)
-        if same and is_monorepo(tracked):
+        # A row with a clone URL names a repository to clone, which only the lead's list outweighs.
+        cloned = any(_clone_cell(row) is not None for row in rows)
+        if (
+            same
+            and is_monorepo(tracked)
+            and (not cloned or service_list_tracked(tracked))
+        ):
             return _monorepo_status(release, tracked, _services_of(rows), compose)
         # A row naming a folder inside a folder is a monorepo's, so its services are no clones.
         inner = same and any("/" in row.service for row in rows)

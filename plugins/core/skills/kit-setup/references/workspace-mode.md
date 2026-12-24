@@ -490,8 +490,10 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
 - **A session at the repository's top** reads a file in a service folder before it creates one
   there, since that folder's own `AGENTS.md` loads only in a session started at or below it.
-- **Known limit.** A parent-layout team project whose root declares service folders (a `workspaces`
-  key) reads as a monorepo until its first service is cloned beside it.
+- **Known limit.** To `service-index`, a parent-layout team project whose root declares service
+  folders (a `workspaces` key, a `go.work`) reads as a monorepo until its first service is cloned
+  beside it. The `status` action of `team-project` still prints its clone plan, since its map holds
+  clone URLs.
 
 ## Several writers
 

@@ -15053,6 +15053,33 @@ def test_a_tracked_lead_list_keeps_a_monorepo_one_whatever_repository_sits_insid
     assert "services in" not in status.out and "apps/web:" not in status.out, status.out
 
 
+@pytest.mark.parametrize("lead_list", [False, True], ids=["declaration", "lead-list"])
+def test_status_lists_the_services_whose_rows_hold_a_clone_url_unless_the_lead_list_is_tracked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], lead_list: bool
+) -> None:
+    """A parent-layout team project whose root commits a `go.work` of its own, its one service not
+    cloned yet: `team-project status` lists the service as missing with its clone line, since its
+    row holds a clone URL. With the lead's list tracked too, the root is a monorepo and no service
+    is listed."""
+    address = "https://git.example.com/shop/orders.git"
+    files = {
+        "go.work": "go 1.22\n\nuse ./orders\n",
+        ".ai/team-map.md": (
+            "<!-- lemmi-ai-kit:begin team-map -->\n"
+            f"{PARENT_LOCATION}\n\n{WRITTEN_HEADER_ROW}\n{'| --- ' * 8}|\n"
+            f"| orders | - | - | - | - | - | - | {address} |\n{TEAM_MAP_END}\n"
+        ),
+    }
+    if lead_list:
+        files[LEAD_LIST] = "orders\n"
+    root = monorepo(tmp_path / "team", files)
+    status = team_project_run(capsys, "status", root)
+    assert status.code == 1, status.out
+    assert ("orders: missing" in status.lines) is not lead_list, status.out
+    assert (f"git clone -- {address} orders" in status.lines) is not lead_list
+    assert ("team block:" in status.out) is lead_list, status.out
+
+
 @pytest.mark.parametrize("untracked_list", [False, True], ids=["none", "untracked"])
 def test_a_repository_inside_with_no_tracked_list_leaves_the_declaration_unread_and_names_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], untracked_list: bool
