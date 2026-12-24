@@ -439,11 +439,12 @@ def check_clone_value(url: str, folder: str, taken: Collection[str]) -> str | No
     The URL takes one of three forms, `https://host[:port]/path`, `ssh://[user@]host[:port]/path`
     or `user@host:path`, never starts with `-` and neither does its user or its scp-like path,
     carries no user information in an https URL and no password in any, and holds no character a
-    shell reads, a `%` that begins no percent-encoded byte included. The folder is one name directly
-    inside the team folder: no `/`, `\\`, drive letter or `..`, no leading `.` (which keeps out
-    `.git`, `.claude`, `.codex` and `.vscode`), `-`, `=` or `@`, no device name Windows
-    reserves, no character a shell reads (`%` included), and no case-folded match with a name in `taken`, the entries
-    already in the team folder, other than itself. The reason names the rule, never the value."""
+    shell reads, a `%` that begins no percent-encoded byte included. The folder is one name
+    directly inside the team folder: no `/`, `\\`, drive letter or `..`, no leading `.` (which
+    keeps out `.git`, `.claude`, `.codex` and `.vscode`), `-`, `=` or `@`, no device name Windows
+    reserves, no character a shell reads (`%` included), and no case-folded match with a name in
+    `taken`, the entries already in the team folder, other than itself. The reason names the rule,
+    never the value."""
     return _url_refusal(url) or _folder_refusal(folder, taken)
 
 
@@ -1688,8 +1689,8 @@ def _embedded(project: Path, paths: Sequence[str]) -> frozenset[str]:
 
 def _local_only(parts: Sequence[str]) -> str | None:
     """The local-only folder a path lies under, at any depth, since a service folder of a monorepo
-    has its own `.ai/`; or None. That folder's own `.gitignore` is meant to be committed and lies
-    under none."""
+    can hold an `.ai/` of its own; or None. That folder's own `.gitignore` is meant to be
+    committed and lies under none."""
     for at in range(1, len(parts)):
         if parts[at - 1].casefold() != ".ai":
             continue
