@@ -72,13 +72,17 @@ class Run:
 @pytest.fixture(autouse=True)
 def own_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A global git configuration of the test's own that allows no http or https transport,
-    the system one turned off."""
+    the system one turned off, and none of the developer's own git variables: no repository
+    named by one, and an editor that returns at once."""
     config = tmp_path / "gitconfig"
     config.write_text(NO_NETWORK, encoding="utf-8")
-    # Process state: git reads these two variables, so the developer's own git settings stay
-    # out of every case.
+    # Process state: git reads these variables, so the developer's own git settings stay out of
+    # every case, and no case writes into a repository `GIT_DIR` names.
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_EDITOR", "true")
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"):
+        monkeypatch.delenv(name, raising=False)
     return config
 
 
@@ -94,6 +98,7 @@ def git(
         text=True,
         env={**os.environ, "LC_ALL": "C"},
         check=False,
+        timeout=60,
     )
     if check:
         assert done.returncode == 0, (
