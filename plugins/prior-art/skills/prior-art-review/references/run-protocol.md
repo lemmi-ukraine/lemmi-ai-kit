@@ -887,7 +887,8 @@ source has no folder to check.
    temporary folder still exists, and a repository source's clone (`<tmp>/src`, `<tmp>` the folder the
    table's source clone row names, less a trailing `/src`) counts as missing unless
    `git -C "<tmp>/src" rev-parse HEAD` prints `scope.md`'s `Source pin` and
-   `git -C "<tmp>/src" status --porcelain` prints nothing, since a stop during its checkout can leave
+   `git -C "<tmp>/src" status --porcelain` prints nothing, or only the ` M` lines `CHECKPOINT.md`
+   records for a fresh clone (step 3), since a stop during its checkout can leave
    the pin with some or none of its files; and every agent row's rendered brief is on disk (`ls
    "<run>/briefs/"`).
 2. Rewrite your running line with the resume time, then repeat the one-run check and the deletion of a
@@ -896,7 +897,10 @@ source has no folder to check.
    (a clone that counts as missing is first moved aside in its folder,
    `mv "<tmp>/src" "<tmp>/src-stopped-<UTC time as YYYYMMDDTHHMMSSZ>"`, then cloned again into
    `<tmp>/src`, so every rendered brief's absolute path still holds; the moved folder goes with the
-   temp area), the target exported again at its pin. A key or facts folder that is gone takes its
+   temp area), the target exported again at its pin. Clone once a resume, and never judge the new clone
+   by its status: two names that differ only in case, on a disk that ignores case, or line endings that
+   disagree with `.gitattributes`, print ` M <path>` on every whole clone. Write those lines into
+   `CHECKPOINT.md`, so the next resume keeps the clone. A key or facts folder that is gone takes its
    control with it:
    write a new planted claim before the agent it tests runs again.
 4. Relaunch only the agents whose output file is missing or whose checkpoint is not done, each from its

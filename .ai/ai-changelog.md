@@ -16,8 +16,10 @@
 - **What:** `references/run-protocol.md`: score mode's step 2 makes the run home with no character but letters,
   digits, `-`, `/`, `\` and `:` in its path, ignores `.ai/usage/` and `.ai/tmp/` beside `.specs/`, and makes one empty
   commit there; "Resuming a stopped run" counts a repository source's clone as missing unless it is at the recorded
-  pin with an empty `git status --porcelain`, moves it aside and clones it again at the same path, so every rendered
-  brief's path still holds; "When something goes wrong" gains a row for a printed command the host refused: the run
+  pin with an empty `git status --porcelain`, moves it aside and clones it again at the same path, once a resume, so
+  every rendered brief's path still holds, and records the ` M` lines that a source with names differing only in case,
+  or with line endings against its `.gitattributes`, prints on every whole clone, so the next resume keeps that clone;
+  "When something goes wrong" gains a row for a printed command the host refused: the run
   stops, the line is never run in another form, and the engineer is told that the auto permission mode, with an
   `--allowedTools` list, ran an earlier form the don't-ask mode refused, and that the current form has run only in the
   pack's tests. practice-inventory's `references/source-kinds.md` says the same of a clone that outlived a stop.
