@@ -26,7 +26,7 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   that is not current and a missing rules import count), 2 when it cannot measure (a team kit
   file, a service or a team block it cannot read included).
 - `parent-claude` shows, and with `--write` writes, the workspace folder's `CLAUDE.md` with the
-  current team block, composed from the specs repository's committed files, and above it the
+  current team block, composed from the specs repository's files, and above it the
   `workspace-import` block that imports that repository's `AGENTS.md`, unless the file has that
   import already or no line can import it, which it says with the way out; every other line of
   the file stays. It refuses with

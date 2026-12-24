@@ -242,7 +242,7 @@ session, and a session reads the map on demand.
 
 **The team block.** The same run keeps the `team-block` block in one `CLAUDE.md`, beside its
 `@AGENTS.md` import: the tracked location's own in the parent layout and in a monorepo, and the
-workspace folder's in the specs layout. Its text comes only from what the team project commits: the
+workspace folder's in the specs layout. Its text comes only from the team project's own files: the
 pointer's lines, the lookup command, a sentence on when a row needs an update, the `Team kit:` line
 of `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` word for word. So
 two members writing from the same commits write the same bytes, and the block holds no absolute

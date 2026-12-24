@@ -210,7 +210,7 @@ its only one, read from its `.git/config` in process and cleaned of user informa
 A row of an earlier map gains the cell after its last, its bytes kept only while the cell stays
 `-`: once the merge fills it, the row is written again from its cells, as any row whose cells
 change is, so the values the team wrote are kept, not the row's bytes. The team block
-(`team_block`), composed only from what the team project commits (the pointer's lines, the
+(`team_block`), composed only from the team project's own files (the pointer's lines, the
 lookup, the `Team kit:` line of `.ai/team-kit.toml` once its values pass their checks, and
 `.ai/team-rules.md` verbatim), goes into the workspace folder's `CLAUDE.md`, beside its import,
 never through a link (a symlink, a junction or a hard link). In the specs layout, a `CLAUDE.md`
@@ -3912,11 +3912,11 @@ def services_line(services: Sequence[str]) -> str:
 # --- the team block --------------------------------------------------------------------------
 
 # The block service-index writes into the parent `CLAUDE.md`, which every session started at or
-# below the workspace folder loads with no import to approve. It is composed only from what the
-# team project commits, so two members writing from the same commits write the same bytes.
+# below the workspace folder loads with no import to approve. It is composed only from the team
+# project's own files, so two members writing from the same commits write the same bytes.
 TEAM_BLOCK_BEGIN = (
     f"<!-- lemmi-ai-kit:begin {scaffold.TEAM_BLOCK} (service-index writes this block from "
-    "the team project's committed files; edits are overwritten) -->"
+    "the team project's files; edits are overwritten) -->"
 )
 TEAM_BLOCK_END = f"<!-- lemmi-ai-kit:end {scaffold.TEAM_BLOCK} -->"
 # The block's limit, begin marker to end marker, each line ended by a line feed: it is loaded
@@ -4414,8 +4414,8 @@ def _with_import(
 def _file_diff(shown_path: str, before: bytes | None, after: bytes) -> list[str]:
     """A unified diff of a file's text before and after, line endings and a byte order mark
     aside, the file's absence being no lines. It shows no line of context: the lines it adds or
-    takes out are the team block's, composed from committed files, and the title and the import
-    the kit writes, and a line of the team's own text beside them is never printed."""
+    takes out are the team block's, composed from the team project's files, and the title and the
+    import the kit writes, and a line of the team's own text beside them is never printed."""
     old = (
         [] if before is None else split_lines(before.decode("utf-8", errors="replace"))
     )
