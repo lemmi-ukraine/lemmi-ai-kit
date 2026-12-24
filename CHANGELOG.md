@@ -41,7 +41,8 @@ blocks.
 - **What:** `post-task-review`'s `review_weight.py check` also looks at each repository the record does not hold in a
   git-ignored folder of a recorded worktree, directly inside such a folder or directly inside a recorded `--workspace`
   folder; a link to a folder counts as that folder. A HEAD reflog or stash entry, or an uncommitted file, newer than the start there makes the stop `full`
-  (exit 1) and is named; one git cannot read could not be measured (exit 2). Git rewrites no index there and starts no
+  (exit 1) and is named; one git cannot read, or whose settings say `core.bare` over
+  checked-out files, could not be measured (exit 2). Git rewrites no index there and starts no
   file-system monitor. `review_core.py` prints NOT CHECKED and exits 2 when a changed path or a `--plan`, `--roots` or
   `--tests` path is in a repository inside this one. A run with nothing changed here and no `--plan` exits 2 in a
   workspace and names the repositories it did not read; when something differs here, a NOTE names them. A submodule or a
@@ -56,7 +57,7 @@ blocks.
   `tests/test_review_core.py`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the Core pack's
   `plugin.json` stamps
 - **Affected workflows:** post-task review at a stop before a task's close, and its mechanical checks, in a repository or a workspace folder that holds others
-- **Adopter action:** none; a script that gates on `review_core.py` at a workspace's root runs it in the changed services; if a stop names a broken leftover `.git` in a git-ignored folder, remove that `.git`, or each stop stays full
+- **Adopter action:** none; a script that gates on `review_core.py` at a workspace's root runs it in the changed services; if a stop names a broken leftover `.git`, remove that `.git`, and if it names `core.bare` set over checked-out files, run `git config core.bare false` in that repository, or each stop stays full
 
 ### CONV-MODIFIED: The seeded `AGENTS.md` starts about 3,900 bytes smaller
 - **What:**

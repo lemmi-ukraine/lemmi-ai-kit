@@ -661,8 +661,15 @@ def unrecorded_work(record: Start) -> list[str]:
             # First, because over a broken `.git` the next call climbs to the outer repository.
             at = git(folder, "rev-parse", "--resolve-git-dir", str(folder / ".git"))
             common = real(common_dir(folder))
+            if common in known:
+                continue
             own = real(text(at).strip()) == common  # not a linked worktree
-            for tree in worktrees(folder) if common not in known else []:
+            bare = git(folder, "rev-parse", "--is-bare-repository").strip() == b"true"
+            # Of a repository it takes for bare, git lists files only when told where they are.
+            held = git(folder, "--work-tree=.", "ls-files", "-z") if bare else b""
+            if any(os.path.lexists(folder / name) for name in nul_fields(held)):
+                raise Unmeasured("core.bare is set over checked-out files")
+            for tree in worktrees(folder):
                 # Git takes the main worktree's path from the git folder's: of a submodule, or
                 # of a git folder kept elsewhere, that is not where the files are.
                 main = real(tree.path) == common or (

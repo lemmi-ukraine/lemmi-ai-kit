@@ -1080,6 +1080,27 @@ def test_a_change_in_a_repository_of_a_recorded_workspace_folder_is_named(
     assert (done.returncode, _named(done)) == (1, ["svc-b"]), done.stdout
 
 
+def test_a_repository_set_bare_over_its_files_is_never_light(tmp_path: Path) -> None:
+    """git lists it as bare and reports none of its files. Two layouts are bare on purpose: a bare
+    clone in `.git`, and a clone whose files were removed, which keeps its index; both have their
+    files in a worktree."""
+    root = _workspace(tmp_path, "svc-a", "svc-old")
+    _git(root, "clone", "-q", "--bare", "svc-a", "svc-hub/.git")
+    _git(root / "svc-old", "config", "core.bare", "true")
+    for name in ("src", ".ai"):
+        shutil.rmtree(root / "svc-old" / name)
+    for name in ("svc-hub", "svc-old"):
+        _git_dated_long_ago(root / name, "worktree", "add", "-q", "main", "-b", "wt")
+    _started(root)
+    done = _check(root)
+    assert done.returncode == 0, f"control: bare on purpose: {done.stdout}"
+    _write(root, "svc-a/src/a.py", "a = 2\n")
+    _git(root / "svc-a", "config", "core.bare", "true")
+    done = _check(root)
+    assert done.returncode == 2, done.stdout
+    assert "svc-a" in done.stdout and "core.bare" in done.stdout, done.stdout
+
+
 def test_every_worktree_of_an_unrecorded_repository_is_judged(tmp_path: Path) -> None:
     """One elsewhere, one beside a bare repository, one behind a link, one in a linked worktree's
     ignored folder, and two whose git folder is kept elsewhere, one as `.git`. Not named: a worktree
