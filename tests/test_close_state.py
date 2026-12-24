@@ -1544,6 +1544,23 @@ def test_tc59_a_repository_git_cannot_read_is_state_unknown_and_never_yes(
 
 
 @pytest.mark.usefixtures("isolated_git")
+def test_tc59_a_folder_that_is_gone_is_state_unknown_beside_the_others_reasons(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-59, a repository that is no longer there: a group names a
+    worktree that was already removed, with a code path. That is one repository's `state unknown`,
+    and the line still names the uncommitted work of the other."""
+    team = _three_repositories(tmp_path)
+    gone = ["--repo", str(tmp_path / "gone"), "--paths", "y.py"]
+    done = _team_close(team, "--repo", ".", "--paths", "a.md", *gone)
+
+    assert (done.returncode, done.stderr) == (0, ""), done
+    assert done.stdout.startswith(
+        "Safe to close: no - team: 1 uncommitted task path(s): a.md; gone: state unknown: "
+    ), done.stdout
+
+
+@pytest.mark.usefixtures("isolated_git")
 def test_tc59_a_folder_inside_another_repository_is_not_read_as_that_repository(
     tmp_path: Path,
 ) -> None:

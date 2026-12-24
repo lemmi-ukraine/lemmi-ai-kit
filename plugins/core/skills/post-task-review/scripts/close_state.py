@@ -1323,7 +1323,9 @@ def from_root(root: Path, path: str) -> Path | None:
     through a link or in another letter case, so the file system compares the folders above it."""
     full = Path(os.path.normpath(root / path))
     for folder in (*reversed(full.parents), full):
-        if os.path.exists(folder) and os.path.samefile(folder, root):
+        # `samefile` raises for a folder that is gone, and a group may name one: git then says so.
+        both = os.path.exists(folder) and os.path.exists(root)
+        if both and os.path.samefile(folder, root):
             return full.relative_to(folder)
     return None
 
