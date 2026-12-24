@@ -27,9 +27,12 @@ from pathlib import Path
 import pytest
 from test_kit_project import (
     NO_BLOCK,
+    OUTSIDE_LINK,
+    OVER_THE_LIMIT,
     TEAM_BLOCK_CLAUDE,
     linked_worktree,
     refuse,
+    specs_layout_with_an_unread_map,
     specs_team_layout,
     team_folder_inside,
     team_layout,
@@ -771,6 +774,77 @@ def test_a_specs_map_the_kit_refuses_stops_with_exit_2_and_writes_nothing(
     assert "could not measure: " in line, line
     assert _everything(ws) == before
     assert not (orders / ".ai").exists()
+
+
+@pytest.mark.parametrize(
+    "how",
+    [
+        pytest.param(
+            OUTSIDE_LINK,
+            marks=pytest.mark.skipif(
+                sys.platform == "win32",
+                reason="a link there needs a right most users do not have",
+            ),
+        ),
+        OVER_THE_LIMIT,
+    ],
+)
+def test_a_specs_map_the_kit_does_not_read_stops_with_exit_2_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], how: str
+) -> None:
+    """The specs layout under `.ai/` at `<ws>`, its specs map a link to a file outside `<ws>`, and
+    separately one byte over the size limit: exit 2, the stop line names the map, and nothing is
+    written, in `<ws>/.ai/` neither, where rule 3 alone would send the lesson. Positive control:
+    with the same map as a plain file within the limit, the run answers under `<ws>/specs`."""
+    ws = specs_layout_with_an_unread_map(tmp_path / "team", how)
+    orders, specs = ws / "orders", ws / "specs"
+    team_map = specs / ".ai" / "team-map.md"
+    before = _everything(ws)
+
+    code, out, err = _team_pick(capsys, orders)
+
+    assert code == 2, (out, err)
+    (line,) = out
+    assert line.startswith("error: "), line
+    assert f"in {team_map.parent}, {team_map.name}: could not measure: " in line, line
+    assert _everything(ws) == before
+
+    data = team_map.read_bytes()
+    team_map.unlink()
+    team_map.write_bytes(data.rstrip(b"x"))
+    code, out, err = _team_pick(capsys, orders)
+    picked = specs / ".ai" / "learnings" / f"{_TEAM_TASK}.md"
+    assert (code, out) == (0, [str(picked)]), err
+
+
+@_MODES
+def test_a_workspace_folder_that_cannot_be_listed_stops_with_exit_2_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The specs layout under `.ai/` at `<ws>`, which the user may enter but not list (mode 111),
+    so no team map is found there: exit 2, the stop line names `<ws>`, and nothing is written.
+    Positive control: with the mode restored, the same run answers under `<ws>/specs`."""
+    ws = specs_team_layout(tmp_path / "team")
+    (ws / ".ai").mkdir()
+    orders = ws / "orders"
+    before = _everything(ws)
+    mode = ws.stat().st_mode
+    ws.chmod(0o111)
+    try:
+        code, out, err = _team_pick(capsys, orders)
+    finally:
+        ws.chmod(mode)
+
+    assert code == 2, (out, err)
+    (line,) = out
+    assert line.startswith("error: "), line
+    assert f"in {ws.parent}, {ws.name}: could not measure: " in line, line
+    assert "could not be listed" in line, line
+    assert _everything(ws) == before
+
+    code, out, err = _team_pick(capsys, orders)
+    picked = ws / "specs" / ".ai" / "learnings" / f"{_TEAM_TASK}.md"
+    assert (code, out) == (0, [str(picked)]), err
 
 
 def test_a_team_folders_own_map_the_kit_refuses_stops_with_exit_2_and_writes_nothing(

@@ -48,6 +48,7 @@ from test_spec_check import (
 from lemmi_ai_kit.checks import find_project_root
 from lemmi_ai_kit.spec_tables import CouldNotMeasure, read_team_map_table
 from lemmi_ai_kit.workspace import (
+    MAP_BYTES,
     KitProject,
     find_team_map,
     kit_project,
@@ -557,6 +558,26 @@ TEAM_BLOCK_CLAUDE = (
 )
 
 
+# Each way a map the kit would take as written is one it does not read.
+OUTSIDE_LINK = "a link to a file outside the workspace"
+OVER_THE_LIMIT = "one byte over the limit"
+
+
+def specs_layout_with_an_unread_map(root: Path, how: str) -> Path:
+    """The specs layout under `root`, its workspace folder holding `.ai/`, a sign of a team, and
+    its specs map, unchanged in what it lists, made `how`. Returns the workspace folder."""
+    ws = specs_team_layout(root)
+    (ws / ".ai").mkdir()
+    team_map = ws / "specs" / MAP_FILE
+    if how == OUTSIDE_LINK:
+        team_map.symlink_to(team_map.rename(ws.parent / "the-map-outside.md"))
+    else:
+        data = team_map.read_bytes()
+        assert data.endswith(b"\n")
+        team_map.write_bytes(data + b"x" * (MAP_BYTES + 1 - len(data)))
+    return ws
+
+
 def plant_refused_maps(root: Path) -> dict[str, Path]:
     """The folders asked about where a map is refused or two maps list one service, each layout in
     a folder of its own under `root`, by what each is:
@@ -566,6 +587,8 @@ def plant_refused_maps(root: Path) -> dict[str, Path]:
       `kit_project` stops, naming the map;
     - the specs layout with no `CLAUDE.md` and no `.ai/` at `<ws>`, its map's `orders` row holding
       a stray cell, where only the map's rows, read leniently, show that it counts: it stops;
+    - the specs layout under `.ai/` at `<ws>`, its map one the kit does not read (a link out of
+      `<ws>`, where this system lets a test make one, and a map over the size limit): it stops;
     - the parent layout with the team folder's own map refused (its end marker removed): it stops;
     - three team repositories side by side whose maps list `orders` twice (#TC-175): it stops,
       naming both maps;
@@ -581,6 +604,11 @@ def plant_refused_maps(root: Path) -> dict[str, Path]:
             (ws / "CLAUDE.md").write_bytes(TEAM_BLOCK_CLAUDE.encode("utf-8"))
         refuse(ws / "specs" / MAP_FILE, refusal)
         asked[f"the specs map refused, {refusal}"] = ws / "orders" / "src"
+    for how in (OUTSIDE_LINK, OVER_THE_LIMIT):
+        if how == OUTSIDE_LINK and sys.platform == "win32":
+            continue  # a link there needs a right most users do not have
+        ws = specs_layout_with_an_unread_map(root / f"specs, {how}", how)
+        asked[f"the specs map not read, {how}"] = ws / "orders" / "src"
     team = team_layout(root / "parent, end marker removed")
     refuse(team / MAP_FILE, "end marker removed")
     asked["the team folder's own map refused"] = team / "orders" / "src"
@@ -713,6 +741,37 @@ def test_every_standalone_copy_answers_as_kit_project_does(
         for name, folder in folders.items()
         if (answer := copy_answer_of(module, folder)) != expected[name]
     ] == []
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="file modes decide the case: POSIX only, and root ignores them",
+)
+def test_a_workspace_folder_that_cannot_be_listed_stops_every_reader(
+    tmp_path: Path,
+) -> None:
+    """The specs layout under `.ai/` at `<ws>`, which the user may enter but not list (mode 111):
+    the specs repository is not found there, so which project `orders` belongs to is unknown.
+    `workspace.kit_project` and every copy stop naming `<ws>`, and none answers `<ws>`, which rule
+    3 gives. Control: with the mode restored, all answer `specs`."""
+    ws = specs_team_layout(tmp_path / "unlistable")
+    (ws / ".ai").mkdir()
+    orders = ws / "orders"
+    copies = [load_copy(relative) for relative in COPIES]
+
+    def answers() -> set[tuple[str, Path | None]]:
+        return {answer_of(orders), *(copy_answer_of(copy, orders) for copy in copies)}
+
+    mode = ws.stat().st_mode
+    ws.chmod(0o111)
+    try:
+        assert find_project_root(orders) == ws
+        stopped = answers()
+    finally:
+        ws.chmod(mode)
+
+    assert stopped == {(UNKNOWN, ws)}
+    assert answers() == {(ANSWER, ws / "specs")}
 
 
 # --- a map that is a named pipe --------------------------------------------------------------------
