@@ -35,6 +35,27 @@ blocks.
 
 ---
 
+## 2026-12-24
+
+### INFRA-MODIFIED: The docs say what belongs to the whole company, to one team and to one service, and how to set the three up
+- **What:** the README gains two parts. "A company with several teams", last in the install step, gives the order: the
+  company's plugin repository once, then each team's lead, then each member. "Company, team and service" says what
+  belongs on each level, who changes it, how a change reaches people, and that no level reliably wins when two
+  disagree. The adoption guide's section 8 gains "A plugin for the whole company": the three files of a base plugin,
+  the commands to publish, install and update it, what each host's documentation says about two levels that disagree,
+  and what the kit does not know about such a plugin; situation D points to it for the rules two teams share, and the
+  not-built list gains a row. "Working as a team" tells the lead to install the base plugin first and to tell the
+  members about it, and a member to install the same plugins as the lead.
+- **Why:** the parts were described on separate pages, and no page joined them, so a reader did not learn what belongs
+  in a plugin for the whole company, what in the team's repository and what in one service. The page's commands were
+  run as printed on 2026-12-24 with Claude Code 2.1.357, with a local repository standing in for the git host. A
+  plugin repository on a real private git host was not run, nor any Codex step, and the pages say so.
+- **Known gap:** `.ai/team-kit.toml` accepts only this kit's packs, so the release check and a member's join do not
+  name a company's plugin. The pages give the way round it, a line in `.ai/team-rules.md`.
+- **Files:** `README.md`, `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `CHANGELOG.md`
+- **Affected workflows:** none; no skill, hook or command changed
+- **Adopter action:** none
+
 ## 2026-12-23
 
 ### SKILL-MODIFIED: prior-art-review makes a score run home its close can measure, re-acquires a clone a stop left partly checked out, and says which mode ran an earlier form of a refused command

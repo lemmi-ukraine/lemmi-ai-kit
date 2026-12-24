@@ -164,6 +164,21 @@ To install every pack, add **"Install all six kit packs."** to either prompt, or
 you want, for example **"Also install Orchestration."** To install by hand instead, see
 [Install details](#install).
 
+#### A company with several teams
+
+One project, or one team, needs nothing from this part. When several teams need the same rules and
+skills, the company keeps them in a plugin repository of its own. Its **base plugin** is installed
+beside this kit's packs; nobody forks the kit. Set it up from the top down:
+
+1. **The company, once:** create the plugin repository, add the base plugin and publish it
+   privately ([the steps](docs/adoption-guide.md#a-plugin-for-the-whole-company)).
+2. **Each team's lead:** install the kit's packs and the base plugin, then paste the team prompt
+   above in the team folder or the monorepo.
+3. **Each member:** install the same plugins, then join the team project with the sentence the lead
+   sends.
+
+[Company, team and service](#company-team-and-service) says what belongs on each level.
+
 ### 3. Start your first task
 
 | To | In Claude Code, type |
@@ -895,6 +910,36 @@ flowchart LR
     b --> map
 ```
 
+### Company, team and service
+
+When a company has several teams, its rules and skills sit on three levels. Put each one on the
+lowest level that covers everybody who needs it:
+
+| Level | Where it lives | What belongs there | Who changes it | How a change reaches people |
+|---|---|---|---|---|
+| **Company** | a plugin repository of the company's own (a *marketplace*), with a base plugin everybody installs and optional ones | rules and skills every team needs, such as one format for API errors | the people who maintain that repository | each person updates the plugin, or has turned auto-update on |
+| **Team** | the [team project](#a-team-with-several-service-repositories): the team folder, a specs repository or the monorepo | the team map, `.ai/team-rules.md`, specs, lessons and the team's kit release | anyone who can push to the team project | the lead runs workspace mode again when the team rules change, and pushes; each member pulls, and in the specs layout their agent also rewrites the team folder's `CLAUDE.md` |
+| **Service** | the service's own `AGENTS.md`, under `### Project rules`, with the one-line `CLAUDE.md` that imports it | what is true for one service only | the people who work on that service | with the service's code, on the next pull |
+
+```mermaid
+flowchart LR
+    kit["This kit's packs"] -- "each person installs them" --> session["A session in one service"]
+    base["Company · the base plugin"] -- "each person installs it" --> session
+    team["Team · the team block in the team folder's CLAUDE.md"] -- "loads in the team folder and below it" --> session
+    service["Service · its own AGENTS.md"] -- "loads in that service" --> session
+```
+
+- **When two levels disagree, do not count on either one winning.** Claude Code joins the
+  instruction files it finds, from the highest folder down to yours, and
+  [its documentation](https://code.claude.com/docs/en/memory) says that if two instructions
+  contradict each other it may pick one arbitrarily. Codex differs, and in a service with a
+  repository of its own it does not read the team's files at all; that is from its documentation,
+  not from a run. The adoption guide has
+  [both hosts in detail](docs/adoption-guide.md#which-rule-wins-when-two-levels-disagree).
+- **So keep each rule on one level.** When a service needs an exception, say in its
+  `### Project rules` which rule it replaces. That section comes last in its own `AGENTS.md`, which
+  does not rank it above another level's files.
+
 ## How this differs from a prompt library
 
 | A folder of prompts | This kit |
@@ -950,6 +995,7 @@ the practice on its own merits rather than on ours.
 | Put this into a repository, especially one that already has conventions | [Adoption guide](docs/adoption-guide.md) — install, the seam, four worked situations, and an explicit list of what is not built yet |
 | A short answer to one question | [FAQ](docs/faq.md) |
 | Set up, publish, share and join a team project, and work in it day to day | [Working as a team](docs/working-as-a-team.md) — the three layouts, the commit, close and push per repository, moving the team release, and what the kit never does |
+| Share rules and skills among several teams of one company | [A plugin for the whole company](docs/adoption-guide.md#a-plugin-for-the-whole-company) — the company's own plugin repository, its base plugin, updates, and what was not run here |
 | Move an existing install off the older single `lemmi-ai-kit` plugin | [Migrating from 0.1.0](docs/migrating-from-0.1.0.md) — the renamed prefixes, and the files in your own repository that do not fix themselves |
 | Upgrade 0.1.x packs to the optional families | [Migrating to 0.2.0](docs/migrating-to-0.2.0.md) — preserve moved skills and update their namespaces |
 | Report a bug, propose a skill, or open a pull request | [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |

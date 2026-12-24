@@ -19,7 +19,8 @@ instead of inventing one — those places are collected in
 5. [The seam — where your conventions attach](#5-the-seam--where-your-conventions-attach)
 6. [Four situations](#6-four-situations) — start here if you already have an `AGENTS.md`
 7. [Staying up to date](#7-staying-up-to-date)
-8. [Your project's own skills](#8-your-projects-own-skills-on-both-hosts)
+8. [Your project's own skills](#8-your-projects-own-skills-on-both-hosts), and
+   [a plugin for the whole company](#a-plugin-for-the-whole-company)
 9. [What is not built yet](#what-is-not-built-yet-and-what-is-not-verified)
 
 ---
@@ -989,6 +990,9 @@ with the framework differences staying in each repository's `### Project rules`.
 There is no `-angular` and no `-vue` pack, and there is not meant to be: the axis
 is language.
 
+Such a pack holds a language's conventions. Rules that are your company's own go somewhere
+else: see [Rules both teams share](#rules-both-teams-share).
+
 #### One monorepo — supported
 
 Run workspace mode at the repository's root, as
@@ -1017,6 +1021,16 @@ What each host loads in a folder:
   root gets only the root's. Codex never reads `CLAUDE.md`, so it never gets the team block: a
   Codex member reads `.ai/team-rules.md` for the team's rules. This is from Codex's
   documentation and was not run on Codex (unverified).
+
+#### Rules both teams share
+
+Some rules hold for both teams because they belong to one company: a format for API errors, or a
+skill that both use. Keep them in one place, a
+[plugin for the whole company](#a-plugin-for-the-whole-company), which everybody installs beside
+the kit's packs. A rule that only one team needs stays with that team, and a rule for one app stays
+in that app's `### Project rules`. The README's
+[Company, team and service](../README.md#company-team-and-service) shows the three levels side by
+side.
 
 ---
 
@@ -1100,7 +1114,8 @@ Keep one real copy of each skill, and choose how the second host reaches it:
 Claude Code 2.1.341 in a clean configuration. The skills were not called in a session: what
 a session loads in a worktree, or when two skills share a name, comes from Claude Code's
 documentation. Every Codex step follows Codex's documentation, read the same day, and is
-unverified.
+unverified. [A plugin for the whole company](#a-plugin-for-the-whole-company) was run later and
+has a note of its own.
 
 ### Committed links
 
@@ -1215,6 +1230,7 @@ each clone. On Codex the steps are `codex plugin marketplace add .` and
 - **For several repositories**, give the marketplace a repository of its own, which each
   person adds by its `owner/repo` name or its git address. The git address was run here
   with a repository on the same machine; a private repository on a host was not.
+  [A plugin for the whole company](#a-plugin-for-the-whole-company) has the steps.
 - **In a git marketplace, leave `version` out of the manifest, or raise it with every
   change.** Claude Code keeps the copy it installed for as long as the `version` is the
   same, so a teammate would not get an edited skill. With no `version`, each commit counts
@@ -1222,6 +1238,144 @@ each clone. On Codex the steps are `codex plugin marketplace add .` and
   `claude plugin marketplace update <your-marketplace>`, then
   `claude plugin update <your-plugin>@<your-marketplace>`. A marketplace added from a local
   folder is read in place and needs neither.
+
+### A plugin for the whole company
+
+When several teams need the same rules and skills, keep them in one plugin repository of the
+company's own. It is a marketplace, as in [A plugin of your own](#a-plugin-of-your-own), with a
+repository to itself. It holds a **base plugin**, which everybody installs beside this kit's packs,
+and any optional plugins that only some teams want. Do not fork the kit for this: the two
+marketplaces sit side by side, and each updates on its own. What belongs here, in a team's
+repository or in one service is in the README's
+[Company, team and service](../README.md#company-team-and-service).
+
+**How verified this is.** The commands were run on 2026-12-24 with Claude Code 2.1.357 in a clean
+configuration, with git sending the example address to a repository on the same machine. **A plugin
+repository on a real private git host was never run here:** creating it, giving people access to it
+and installing from it are unverified. So is every Codex step.
+
+#### The company, once
+
+Create an empty private repository on your git host and give every developer read access to it
+(unverified). Then write three files in an empty folder on your machine:
+
+```text
+.claude-plugin/marketplace.json                     the catalog
+plugins/company-base/.claude-plugin/plugin.json     the base plugin's manifest
+plugins/company-base/skills/error-format/SKILL.md   a skill that every team gets
+```
+
+The catalog names the marketplace and each plugin in it. An optional plugin is one more entry, with
+a folder of its own under `plugins/`:
+
+```json
+{
+  "name": "your-company",
+  "owner": { "name": "Your company" },
+  "plugins": [{ "name": "company-base", "source": "./plugins/company-base" }]
+}
+```
+
+The manifest has no `version`, on purpose:
+
+```json
+{ "name": "company-base", "description": "Rules and skills every team uses" }
+```
+
+The skill holds one company rule, for example which fields every API error returns. A `SKILL.md`
+opens with its `name` and `description` between two `---` lines, and the rule follows. The
+description tells the agent when to load it. The Skill Authoring pack's
+`/lemmi-ai-kit-skill-authoring:skill-creator` helps you write one.
+
+**Write a company rule as a skill, not in a `CLAUDE.md`.** Claude Code does not load a `CLAUDE.md`
+that a plugin holds, and
+[its documentation](https://code.claude.com/docs/en/plugins/components#skills) says to use a hook
+for a rule that must hold every time.
+
+Check the files and push them, with your repository's address in place of the example one:
+
+```sh
+git init -b main
+claude plugin validate .
+git add .claude-plugin plugins
+git commit -m "Add the company base plugin"
+git remote add origin https://git.example.com/your-company/company-plugins.git
+git push -u origin main
+```
+
+The check passes with warnings. One asks for a `version`: leave it out. For Codex, add the two files
+that [A plugin of your own](#a-plugin-of-your-own) describes (unverified).
+
+#### Each lead and each member
+
+Install the kit's packs as [section 3](#3-install) says, then the base plugin:
+
+```sh
+claude plugin install company-base --marketplace https://git.example.com/your-company/company-plugins.git
+```
+
+The command adds the marketplace, then installs the plugin from it. By Claude Code's documentation
+it needs version 2.1.292 or later.
+
+- **Keep the default scope, `user`.** The plugin then loads in every folder on that person's
+  machine, their own projects included. Installed with `--scope project` in the team folder, it did
+  not load in a session started in a service repository inside that folder. A service's worktree
+  outside the team folder got nothing from the team's files, so there the plugin is the only shared
+  level. All three were measured on 2026-12-24 with Claude Code 2.1.357, in non-interactive sessions.
+- **Sign in to your git host first.** By
+  [Claude Code's documentation](https://code.claude.com/docs/en/plugins/host-marketplace#grant-access-to-a-private-marketplace),
+  it runs git with prompts turned off and uses the sign-in your machine already holds. On GitHub the
+  short form `<owner>/<repository>` works in place of the address. Neither was run here with a
+  private repository (unverified).
+- **On Codex,** add the marketplace by its address, then the plugin, with the two commands that
+  [section 3](#codex) uses for the kit (unverified).
+
+The lead then runs `/lemmi-ai-kit-core:kit-setup workspace` in the team folder or the monorepo, and
+each member joins the team project: [Working as a team](working-as-a-team.md) has both.
+
+#### When the base plugin changes
+
+A change is a commit in the plugin repository. Review it as you would review code: it changes what
+every developer's agent reads, and a hook in the plugin runs on their machines. It reaches a person
+when they run these and start a new session:
+
+```sh
+claude plugin marketplace update your-company
+claude plugin update company-base
+```
+
+- **With a fixed `version` in the manifest, an edit stays hidden.** In the run, the second command
+  answered that the plugin was already at the latest version, and the old text stayed.
+- **A person can turn auto-update on** for this marketplace
+  ([the host's instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)),
+  and an administrator can require the marketplace and its plugins on every machine through
+  [managed settings](https://code.claude.com/docs/en/plugins/org). Neither was run here.
+
+#### Which rule wins when two levels disagree
+
+Do not count on either one winning.
+
+- **Claude Code** joins the instruction files it finds, from the highest folder down to the one you
+  started in, and none replaces another. When two instructions contradict each other, it may pick
+  one arbitrarily ([its documentation](https://code.claude.com/docs/en/memory)). The pages read for
+  this guide give a plugin's skill no rank above or below those files. By default an `AGENTS.md` is
+  read by itself only where no `CLAUDE.md` sits in your folder or above it. So below a team folder,
+  a service needs the one-line `CLAUDE.md` (`@AGENTS.md`) that workspace mode prints, or its own
+  rules do not load at all.
+- **Codex** joins the `AGENTS.md` files from the project root down to the folder you started in, and
+  a file closer to that folder overrides the ones before it
+  ([its documentation](https://learn.chatgpt.com/docs/agent-configuration/agents-md), not run here).
+  The project root is usually the git root. So a session started in a service repository does not
+  read the files of the team folder above it, and no team rule reaches it that way.
+
+So keep each rule on one level. When one service needs an exception, say in its `### Project rules`
+which rule it replaces and why. When most services need the same exception, change the rule instead.
+
+#### What the kit does not know about it
+
+`.ai/team-kit.toml` cannot name a company plugin: its `packs` list takes this kit's packs only. So
+neither the release check nor a member's join mentions the base plugin, and the lead tells the
+members to install it. [Working as a team](working-as-a-team.md#set-up-the-lead) says how.
 
 ### Names
 
@@ -1242,7 +1396,8 @@ wastes your afternoon.
 | Gap | What it means for you |
 |---|---|
 | **Pack authoring assumes a clone** | The template, the `new-pack` command and [the authoring document](authoring-a-pack.md) all exist. What the document does not carry is the contents of the files it asks you to create, so it reads as a checklist next to a checkout rather than a standalone spec. The assumption is hard: `new-pack` exits non-zero outside a git checkout. Fine if you are working from a clone; a wall if you are not |
-| **A pack served from a private repository is untested** | [Section 8](#a-plugin-of-your-own) walks through a plugin of your own from a local folder on Claude Code. Serving it from a private git host should work, because both hosts document it, but nobody has run it here |
+| **A pack served from a private repository is untested** | [Section 8](#a-plugin-of-your-own) walks through a plugin of your own from a local folder on Claude Code, and [a plugin for the whole company](#a-plugin-for-the-whole-company) from a git address that led to a repository on the same machine. Serving either from a private git host should work, because both hosts document it, but nobody has run it here |
+| **The team's release file cannot name a company plugin** | `packs` in `.ai/team-kit.toml` takes this kit's packs only, so neither the release check nor a member's join mentions your company's base plugin. The lead tells members to install it: see [Working as a team](working-as-a-team.md#set-up-the-lead) |
 | **No Go, TypeScript or Rust conventions pack** | Those languages use project rules or a contributed language pack. See [C](#c-your-language-has-no-pack) |
 | **No pre-merge review of contributed packs** | The path itself is now documented — see [CONTRIBUTING.md](../CONTRIBUTING.md) for where a pack goes, how first-party packs are named, and what to do about a merged pack that turns out to be harmful. What does **not** exist is a review bar: **merged does not mean vetted.** Since a skill is instructions an agent follows — and can direct shell commands inside whoever installs it — read a third-party pack before you install it, exactly as you would a dependency |
 | **No guided onboarding interview** | `kit-setup` does the *detection* half well — it reads your manifests, lockfiles and CI. It does not yet do the *interview* half: asking you about your project, your existing conventions, and your architecture, then producing a project map and derived conventions from your actual code. Today you get detection plus whatever you write into `### Project rules` yourself |

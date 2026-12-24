@@ -13,6 +13,10 @@ The steps, with every command, are in kit-setup's
 [workspace mode](../plugins/core/skills/kit-setup/references/workspace-mode.md). Words in **bold**
 on first use are in the [terms table](#terms).
 
+This page is about one team. Rules that several teams of a company share go into a plugin, and rules
+for one service go into that service's `AGENTS.md`: see the README's
+[Company, team and service](../README.md#company-team-and-service).
+
 ## Contents
 
 - [Choose a layout](#choose-a-layout)
@@ -52,6 +56,11 @@ on:** it is a second stop if an agent ever runs one without your yes.
 
 ### Set up (the lead)
 
+**If your company has a base plugin, install it first,** beside the kit's packs
+([the steps](adoption-guide.md#a-plugin-for-the-whole-company)). Keep the default scope: installed
+with `--scope project` in the team folder, it does not load in a session started in a service
+repository inside it (measured on Claude Code 2.1.357, in non-interactive sessions).
+
 Open the team folder (in the monorepo layout, the repository's root) and use the **team prompt** of
 the README's [Quick start](../README.md#a-team-with-several-repositories). Workspace mode proposes
 the team files and writes them on your yes:
@@ -76,6 +85,16 @@ the team files and writes them on your yes:
   count. Each row is named by its path and has no clone URL, since one clone brings them all. A
   service folder set up with the kit gets its own `AGENTS.md` and `CLAUDE.md` and no `.ai/`, so the
   repository root stays the kit project.
+
+**The kit does not know your company's plugin, so tell your members about it.** The `packs` list in
+`.ai/team-kit.toml` takes this kit's packs only. With a company plugin in it, the release check
+reads `packs: unknown: pack company-base`, and the next write of the team map drops the `Team kit:`
+line from the team block and the pointer. Write a line in `.ai/team-rules.md` instead, which the team block carries
+to every Claude Code session below the team folder:
+
+```markdown
+- Our company's base plugin is company-base, from the marketplace your-company. If it is not installed, say so.
+```
 
 ### Publish (the lead)
 
@@ -115,7 +134,8 @@ none of them.** It ends with the one sentence each member gives their agent:
 "Use lemmi-ai-kit's kit-setup to join the team project at `<address>`, in the folder `<folder>`."
 In the specs layout it ends instead with "at `<address>`: clone it as `<specs folder>` inside the
 folder `<folder>`." The agent fills in the address and the specs folder; each member puts in their own
-`<folder>`.
+`<folder>`. If your company has a base plugin, send its install command with that sentence: the kit
+does not add it.
 
 - **Parent and specs layouts.** Share the team project, then give each member access to the services
   they work on, by your usual means.
@@ -128,6 +148,10 @@ folder `<folder>`." The agent fills in the address and the specs folder; each me
 know a team project's files, so it cannot check them (see
 [what it shows](#what-an-earlier-kit-release-shows)). The move uses your host's own commands, which
 the agent prints for you, and it changes the kit in all your projects.
+
+**Install the same plugins as your lead:** the kit's packs the team uses and, if your company has
+one, its base plugin, with the command the lead sent. The join checks your kit's release. It does
+not check for the base plugin.
 
 Give your agent the sentence the lead sent you, word for word, with your own folder, a new or an empty
 one, in place of `<folder>`: **"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`,
