@@ -50,7 +50,9 @@ blocks.
   rules are the person's own. A file it cannot read (over 32 KiB, not UTF-8, not parseable) gets an unread row, and so do
   a statement that is no such call and a call with an argument the rules page does not name; a backup or example copy
   of a rules file that a harness or the user folder holds is read too, and the parser's warnings are silenced. A
-  harness that is a host's user-level folder is now refused in any letter case (`.Codex`). Onboarding lists each
+  harness that is a host's user-level folder is now refused in any letter case (`.Codex`). In the project scope a link
+  in place of a configuration folder (`.codex/rules`, `.claude/skills`) is listed and skipped as a link; before, it was
+  on no list. Onboarding lists each
   command rule as a local item, and the Codex rows of the host table name the folder, with the rules page as read on
   2026-12-22.
 - **Why:** the project scope lists only census rows 03 to 10, and none named the folder, so one onboarding evaluation

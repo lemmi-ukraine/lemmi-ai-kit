@@ -2326,6 +2326,27 @@ def test_the_home_folder_is_never_a_harness(
     assert not (tmp / "src").exists()
 
 
+@_POSIX_ONLY
+def test_a_link_in_place_of_a_configuration_folder_is_listed_and_not_followed(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "team"
+    _put(project / "shared/okapi.md", "Notes.\n")
+    # git lists each link as one path, which no census row matches: its rows name the files below.
+    linked = {".codex/rules", ".claude/skills", "agents"}
+    for name in (*linked, "notes"):  # the last is no configuration folder's name
+        _link(project / name, project / "shared")
+    _git("init", "-q", str(project))
+
+    run = _acquire("project", project, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    assert run.lines("listed.txt") == linked
+    assert run.skipped() == dict.fromkeys(linked, "symlink, not followed")
+    assert not [text for text in _written(run) if "okapi" in text]
+
+
 def test_an_untracked_nested_repository_is_named_as_such(tmp_path: Path) -> None:
     project = tmp_path / "team"
     _put(project / ".claude/skills/own/SKILL.md", "x\n")

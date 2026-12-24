@@ -373,7 +373,10 @@ the host's session history, transcripts, caches, credential stores or installed 
   outside a clone (section 5); the program reads that list, deletes it (it holds every name raw)
   and starts no program, so a line whose check fails writes nothing. In a folder that is not a git
   repository git fails and the program does not run: acquire such a folder as a harness. A folder
-  git lists whole (an untracked nested repository) is skipped with that reason:
+  git lists whole (an untracked nested repository) is skipped with that reason. A link where those
+  rows name a folder's files (`.claude/skills`, `.codex/rules`) is listed and skipped, `symlink, not
+  followed`; a link at `.claude` or `.codex` itself, and a submodule in place of such a folder, is on
+  no list, so check for one before you report a zero:
 
 ```sh
 # acquire the project scope

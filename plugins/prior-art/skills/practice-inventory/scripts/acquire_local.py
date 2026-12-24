@@ -25,7 +25,8 @@ case), the home folder or a folder above it. The project scope: the files the pr
 to `<tmp>/project-files.z` (NUL-separated, so no name is quoted or split; the repository's file
 monitor off; deleted once read, as it holds every name raw), each checked below the root as any
 other, that census rows 03 to 10 match
-in any letter case, less the personal files. The user scope: the user-level paths of
+in any letter case, less the personal files, and each link where those rows name a folder's files
+(`.claude/skills`), skipped as a link. The user scope: the user-level paths of
 `USER_PATHS` below the home folder, of `.codex/rules` only the rules files. The personal scope:
 every `CLAUDE.local.md` and
 `settings.local.json` below the repository root, and every link there, listed and not
@@ -988,6 +989,16 @@ def project_listing(tmp: str) -> list[str]:
     )
 
 
+def linked_folder(tree: Tree, shown: str, parts: tuple[str, ...]) -> bool:
+    """Whether a path is a link where a census row names the files of a folder: git lists the link
+    alone, as one path that no such row matches."""
+    if not any(PROJECT_RE.search(shown + name) for name in ("/x.md", "/x.rules")):
+        return False
+    with contextlib.suppress(OSError, Unread):
+        return is_link(tree.lstat(parts))
+    return False
+
+
 def list_project(walk: Walk, tmp: str) -> None:
     for path in project_listing(tmp):
         folder = path.endswith("/")
@@ -995,7 +1006,7 @@ def list_project(walk: Walk, tmp: str) -> None:
         shown = "/".join(escaped(part) for part in parts) + ("/" if folder else "")
         if (
             GIT in parts
-            or not PROJECT_RE.search(shown)
+            or not (PROJECT_RE.search(shown) or linked_folder(walk.tree, shown, parts))
             or parts[-1].casefold() in PERSONAL_FOLDED
         ):
             continue
