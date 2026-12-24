@@ -142,7 +142,8 @@ left unset, unresolved facts, and any restart needed to load new tools. Do not
 commit, push or deploy.
 ```
 
-Once setup is done, the lead publishes the team project as a private repository and shares it.
+Once setup is done, the lead publishes the team project as a private repository and shares it. The
+1.4.0 tag has none of these steps, so every machine of the team needs a kit release later than 1.4.0.
 Start a new session in the same folder and paste:
 
 ```text

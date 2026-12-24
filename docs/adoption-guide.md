@@ -265,7 +265,8 @@ edits `release` and commits it. The file pins no one's install: each member stil
 with the steps above. The kit's `team-project status` command compares a member's installed release
 with the file. When they differ, it prints these steps with the team's tag, then Codex's command,
 which pins the tag with `--ref <tag>` and is marked unverified, then the line "this applies to all
-your projects". It never reads a release it cannot check as a match.
+your projects". It never reads a release it cannot check as a match. The 1.4.0 tag has
+none of the team project's steps, so every machine of the team needs a kit release later than 1.4.0.
 
 ### How verified each of these is
 
