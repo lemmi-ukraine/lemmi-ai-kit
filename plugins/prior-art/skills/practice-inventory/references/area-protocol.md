@@ -81,7 +81,9 @@ with the same header makes it exit 2.
 - **Fit cells** (kit status, kit evidence, action, reason, reopen trigger, lands in): empty at stage
   `inventory`; filled by the verdict rules when the brief also names `practice-fit`.
 - **In a release window:** a row only for a mechanism the window added or changed, cited at the
-  new pin; a mechanism the window removed is a lesson with its `commit:` citation (section 5).
+  new pin, then the window commit or commits whose diff added or changed it, each as
+  `commit:<hex>`: the Releases table credits the row by them. A mechanism the window removed is a
+  lesson with its `commit:` citation (section 5).
 - **From a local folder** (a harness, or a team's configuration in onboarding): hooks and MCP
   servers are read in the copy's `bindings.md` and cited there, never in a settings file, which
   is not in the copy. The copy holds Markdown and plain text only, a frontmatter's name and

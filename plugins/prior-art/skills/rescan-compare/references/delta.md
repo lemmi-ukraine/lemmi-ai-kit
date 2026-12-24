@@ -384,7 +384,8 @@ case for each shape below.
 6. **The changes.** Section 2's repository commands between the old and the new pin, into
    `rescan/source-changes.md`, with the pilot's new `map.md` giving the areas. Sections 3 and 4 do
    not apply: there are no old rows. The area readers write rows only for mechanisms the window added
-   or changed; a mechanism it removed is a lesson with its `commit:` citation.
+   or changed, each citing the window commit that did it (step 7 credits the row by it); a mechanism
+   it removed is a lesson with its `commit:` citation.
 7. **`delta.md`, release-window form.** The section 6 format with `Old run` `none: release window`,
    `Target pins` one pin, `Old rows`, `Re-judged` and `Kept` 0, Change `new`, `changed` or
    `removed` (a removed mechanism's Id `lesson <n>`), and one more section:
