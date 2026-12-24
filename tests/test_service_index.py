@@ -13659,6 +13659,54 @@ def test_a_claude_md_that_is_a_link_takes_no_block_and_stops_no_write(
     )
 
 
+def test_an_agents_md_linked_to_claude_md_keeps_the_team_block_out_and_every_run_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A monorepo whose `AGENTS.md` is a link to its `CLAUDE.md`, so the two are one file and the
+    write of each undid the other's. The write puts the pointer into it and no team block, and
+    says that the block is not written because `AGENTS.md` is a link; a second write changes
+    nothing; `status` names the link and its way out, and exits 1."""
+    root = monorepo(tmp_path / "shop", {**MONOREPO_FILES, "CLAUDE.md": "# The shop\n"})
+    agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
+    _link_to(agents, claude)
+    where = ("--tracked-location", str(root))
+    said = "CLAUDE.md: the team-block block, which is not written: AGENTS.md is a link"
+    added = run_section(si(capsys, root, *where), "this release adds")
+    assert [line for line in added if line.startswith(said)], added
+    assert si(capsys, root, *where, "--write").code == 0
+    assert agents.is_symlink() and pointer_lines(written(claude)), written(claude)
+    assert TEAM_BLOCK not in written(claude) and "# The shop" in written(claude)
+    first = snapshot(root)
+    assert si(capsys, root, "--write").code == 0
+    assert snapshot(root) == first
+    status = team_project_run(capsys, "status", root)
+    assert status.code == 1, status.out
+    (line,) = [line for line in status.lines if line.startswith("team block:")]
+    assert f"{agents}: it is a link" in line and "a file of its own" in line, line
+
+
+def test_the_way_back_keeps_the_table_where_agents_md_is_a_link_to_claude_md(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A written map with an Owner the team typed; then the team puts its `AGENTS.md` into
+    `CLAUDE.md` and links the one to the other. The way back moves the table into that one file:
+    the row and its Owner are there, the lookup reads them, and the run says to take the old
+    team block out by hand."""
+    root = written_monorepo(tmp_path, capsys)
+    set_cell(map_of(root), "apps/web", "Owner", "Payments team")
+    agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
+    write(claude, f"{written(claude)}\n{written(agents)}")
+    agents.unlink()
+    _link_to(agents, claude)
+    back = si(capsys, root, IN_AGENTS_MD, "--write")
+    assert back.code == 0, back.out
+    assert not map_of(root).exists()
+    assert rows_of(written(claude))["apps/web"].owner == "Payments team", back.out
+    by_hand = [line for line in back.lines if "take that block out by hand" in line]
+    assert len(by_hand) == 1 and "AGENTS.md is a link" in by_hand[0], back.out
+    assert main(["team-map", "--workspace", str(root)]) == 0, capsys.readouterr()
+
+
 def block_bytes(lines: Sequence[str]) -> int:
     """The size the team block's limit counts: each line ended by a line feed."""
     return sum(len(line.encode()) + 1 for line in lines)

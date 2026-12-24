@@ -214,7 +214,8 @@ change is, so the values the team wrote are kept, not the row's bytes. The team 
 lookup, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:`
 line of `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` verbatim),
 goes into the workspace folder's `CLAUDE.md`, beside its import,
-never through a link (a symlink, a junction or a hard link). In the specs layout, a `CLAUDE.md`
+never through a link (a symlink, a junction or a hard link), nor into the file that `AGENTS.md`
+is a link to (`_link_in_the_way`). In the specs layout, a `CLAUDE.md`
 the write creates also holds, above the team block, the `workspace-import` block that imports the
 specs repository's `AGENTS.md`; one that is there gets no import from this command, and
 `team-project parent-claude --write` adds a missing one. Over 40 lines or 4,000 bytes, the team
@@ -4219,6 +4220,17 @@ def _linked_file(path: Path) -> bool:
     return stat.S_ISREG(status.st_mode) and status.st_nlink > 1
 
 
+def _link_in_the_way(path: Path, tracked: Path) -> Path | None:
+    """The link that keeps the team block out of the `CLAUDE.md` at `path`: that file itself
+    (`_linked_file`), or the `AGENTS.md` of the team project `tracked` where it is a link to that
+    file, since the two are then one file and the write of one would undo the other's; None when
+    there is none. Could not measure as `_linked_file` is."""
+    if _linked_file(path):
+        return path
+    rules = tracked / RULES_FILE
+    return rules if _same_folder(str(path), rules) else None
+
+
 def _claude_document(path: Path, data: bytes) -> Document | None:
     """The `CLAUDE.md` whose bytes are `data`; None when it is not UTF-8 text or holds a code
     fence that never closes, which `workspace.placed_blocks`, reading the file again, names."""
@@ -4596,8 +4608,9 @@ def parent_claude(
     """`team_project.ComposeParentClaude`: the workspace folder's `CLAUDE.md` with the team block
     of the team project `tracked` in place, composed as a write of the map composes it, and in
     the specs layout with the import of its rules, added when the file has none. A
-    `CLAUDE.md` that is a link, a hard link included (`_linked_file`), is never written
-    through: it comes back marked `link`, with no bytes. Could not measure when the block cannot
+    `CLAUDE.md` that is a link, a hard link included, or one file with the `AGENTS.md` linked to
+    it, is never written: the link (`_link_in_the_way`) comes back marked `link`, with no bytes.
+    Could not measure when the block cannot
     be composed (the team kit file, as `measured_team_kit` reads it, included), and when it is
     over its limit. An import that would load nothing (`_no_import_reason`), or that would not be
     read where the file's own kit blocks stand (`NO_READABLE_PLACE`, `NAME_MAY_BE_A_LINK`), is not
@@ -4608,8 +4621,9 @@ def parent_claude(
     if block.over is not None:
         raise CouldNotMeasure(tracked / TEAM_RULES_FILE, None, block.over)
     path = workspace_folder / CLAUDE_FILE
-    if _linked_file(path):
-        return team_project.ParentClaude(path, False, b"", (), link=True)
+    link = _link_in_the_way(path, tracked)
+    if link is not None:
+        return team_project.ParentClaude(link, False, b"", (), link=True)
     before, alone = placed_team_block(
         workspace_folder, block.lines, tracked, add_import=False
     )
@@ -5716,16 +5730,16 @@ def _with_claude(
     in place, below the import of the rules in a file the write creates in the specs layout
     (`placed_team_block`; an existing file's imports stay as they are); or, in the old layout
     (`kit` None), the team block an earlier write left there taken out, and no change when it
-    holds none. A `CLAUDE.md` that is a link (`_linked_file`: a symlink, a junction or a hard
-    link), as one to `AGENTS.md` is, is never written through:
-    a write would land in the file it links to, so the run goes on without it. In the old
+    holds none. A `CLAUDE.md` that is a link (a symlink, a junction or a hard link), as one to
+    `AGENTS.md` is, or that `AGENTS.md` is a link to (`_link_in_the_way`), is never written: a
+    write would land in the other file, or be undone by it, so the run goes on without it. In the old
     layout such a file is read through the guard only to say whether it still holds a team
     block, which stays (`linked_block`); one the guard refuses or that cannot be read never
     stops the run. Could not measure as `composed_team_block`, `placed_team_block` and
     `taken_out_team_block` are."""
     root = prepared.workspace
     path = root / CLAUDE_FILE
-    if _linked_file(path):
+    if _link_in_the_way(path, prepared.tracked) is not None:
         if kit is None and _holds_block(
             path, _bytes_now(root, path), scaffold.TEAM_BLOCK
         ):
@@ -5754,18 +5768,21 @@ def _with_claude(
 
 def _old_layout(prepared: _Prepared, composed: _Composed) -> str:
     """The old layout's line on the parent `CLAUDE.md`: it gets no team block, and the one an
-    earlier write left there is taken out; or, when the file is a link that still holds one,
-    that it is left as it is with its block, since no write goes through a link."""
+    earlier write left there is taken out; or, when a link is in the way (`_link_in_the_way`) and
+    the file still holds one, that it is left as it is with its block."""
     root = prepared.workspace
     claude = shown(root / CLAUDE_FILE, root)
     said = f"{claude}: no {scaffold.TEAM_BLOCK} block: the old layout (--in-agents-md) gets none"
     if composed.team_block_removed:
         return f"{said}, so the one an earlier write left there is taken out"
-    if composed.linked_block:
+    link = _link_in_the_way(root / CLAUDE_FILE, prepared.tracked)
+    if composed.linked_block and link is not None:
+        name = shown(link, root)
+        left = "left" if name == claude else f"so {claude} is left"
         return (
-            f"{said}; {claude} is a link, left as it is with the {scaffold.TEAM_BLOCK} block "
-            "an earlier write left there: no write goes through a link, so take that block "
-            "out by hand"
+            f"{said}; {name} is a link, {left} as it is with the {scaffold.TEAM_BLOCK} block "
+            "an earlier write left there: no write takes it out of such a file, so take that "
+            "block out by hand"
         )
     return said
 
@@ -5822,10 +5839,11 @@ def _release_adds(
             f"{shown(claude, root)}: the {WORKSPACE_IMPORT} block, which imports "
             f"{shown(rules, root)}"
         )
-    if composed.map_file is not None and composed.claude is None:
+    link = _link_in_the_way(claude, prepared.tracked)
+    if composed.map_file is not None and link is not None:
         lines.append(
             f"{shown(claude, root)}: the {scaffold.TEAM_BLOCK} block, which is not written: "
-            "the file is a link; make it a file of its own to take the block"
+            f"{shown(link, root)} is a link; make it a file of its own to take the block"
         )
     pointer = prepared.found.pointer
     body = () if pointer is None else pointer.body

@@ -262,7 +262,8 @@ reads.
 - **A `CLAUDE.md` the team wrote** gets the block inside its markers only, shown in the dry run as a
   diff; every other byte stays.
 - **A `CLAUDE.md` that is a link** (a symlink, a junction or a hard link) is never written through:
-  the run leaves it and says so.
+  the run leaves it and says so. The same holds where the tracked location's `AGENTS.md` is a link to
+  that `CLAUDE.md`: make each a file of its own to take the block.
 - **The old layout** (`--in-agents-md`) writes no team block and says so, and its way back takes out
   a block an earlier write left.
 - **In the specs layout** the workspace folder's `CLAUDE.md` is in no repository, so each member
