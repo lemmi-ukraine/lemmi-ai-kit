@@ -116,6 +116,12 @@ Derive the counts per area from this table by command when `delta.md` is written
 git -C <target> diff --name-status -M <old target pin> <new target pin>
 ```
 
+When either target pin is a snapshot (an installed kit, a plain folder), this command cannot compare
+the two, and no run keeps a target's file list. Equal pins: no file changed. Otherwise which files
+changed cannot be told: write every target path that an old row's Kit evidence cites into
+`rescan/target-changes.md` as `changed`, so that rules 2 and 4 of section 4 select those rows, and say
+in `delta.md`, under Not compared, that the target was not compared file by file.
+
 Then the work in flight: build the new list as `practice-fit`'s
 [target-index.md](../../practice-fit/references/target-index.md) says, and set it beside the old
 `scope.md`'s list. A branch or pull request that merged, closed or started, and a spec or task that
