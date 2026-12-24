@@ -1966,7 +1966,12 @@ SHELL_AND_DASH: tuple[tuple[str, str, str], ...] = (
             url("x"),
             "the folder name holds a character a shell or a file system reads",
         )
-        for folder in ("a;id", "b$(id)", "c d", "ab:c")
+        for folder in ("a;id", "b$(id)", "c d", "ab:c", "=ls", "@args", "%TEMP%")
+    ),
+    (
+        "percent",
+        "https://example.test/%TEMP%/x.git",
+        "the clone URL holds a character a shell reads",
     ),
 )
 
@@ -1974,14 +1979,18 @@ SHELL_AND_DASH: tuple[tuple[str, str, str], ...] = (
 def test_shell_characters_and_a_leading_dash_are_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-181: each row refused, with its reason, beside one good
-    row that gets its clone command (the positive control)."""
+    """team-project-collaboration#TC-181: each row refused, with its reason, beside two good
+    rows that get their clone commands (the positive control), one with a percent-encoded
+    character in its URL."""
     rows = [(folder, clone) for folder, clone, _ in SHELL_AND_DASH]
-    project = team(tmp_path, [*rows, ("orders", url("orders"))])
+    good = [("orders", url("orders")), ("spaced", url("a%20b"))]
+    project = team(tmp_path, [*rows, *good])
     run = cli(capsys, "status", project)
     for folder, _, reason in SHELL_AND_DASH:
         assert f"{folder}: refused: {reason}" in run.lines, (folder, run.out)
-    assert clone_commands(run) == [["git", "clone", "--", url("orders"), "orders"]]
+    assert clone_commands(run) == [
+        ["git", "clone", "--", clone, folder] for folder, clone in good
+    ]
     assert run.code == 1, run.out
 
 

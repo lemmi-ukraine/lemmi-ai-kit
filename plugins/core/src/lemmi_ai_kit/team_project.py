@@ -147,6 +147,8 @@ _SCHEME_RE = re.compile(
     r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<rest>.*)", re.DOTALL
 )
 _DRIVE_RE = re.compile(r"[A-Za-z]:")
+# A `%` that begins no percent-encoded byte: cmd.exe reads the text between two as a variable.
+_BARE_PERCENT_RE = re.compile(r"%(?![0-9A-Fa-f]{2})")
 # Names Windows reserves for devices, whatever their case and extension.
 _RESERVED = frozenset(
     (
@@ -390,7 +392,7 @@ def _url_refusal(url: str) -> str | None:
         return "the clone URL's user or path starts with -"
     if not any(form.fullmatch(url) for form in _CLONE_FORMS):
         return f"the clone URL is not an allowed form ({_ALLOWED_FORMS})"
-    if shlex.quote(url) != url:
+    if shlex.quote(url) != url or _BARE_PERCENT_RE.search(url):
         return "the clone URL holds a character a shell reads"
     return None
 
@@ -415,7 +417,14 @@ def _folder_refusal(folder: str, taken: Collection[str]) -> str | None:
         return "the folder name starts with -"
     if _reserved(folder):
         return "the folder name is a device name Windows reserves"
-    if ":" in folder or shlex.quote(folder) != folder:
+    # What `shlex.quote` leaves alone and another shell reads: zsh a leading `=`, PowerShell a
+    # leading `@`, cmd.exe a `%`.
+    if (
+        ":" in folder
+        or "%" in folder
+        or folder.startswith(("=", "@"))
+        or shlex.quote(folder) != folder
+    ):
         return "the folder name holds a character a shell or a file system reads"
     folded = folder.casefold()
     if any(name != folder and name.casefold() == folded for name in taken):
@@ -430,10 +439,10 @@ def check_clone_value(url: str, folder: str, taken: Collection[str]) -> str | No
     The URL takes one of three forms, `https://host[:port]/path`, `ssh://[user@]host[:port]/path`
     or `user@host:path`, never starts with `-` and neither does its user or its scp-like path,
     carries no user information in an https URL and no password in any, and holds no character a
-    shell reads. The folder is one name directly
+    shell reads, a `%` that begins no percent-encoded byte included. The folder is one name directly
     inside the team folder: no `/`, `\\`, drive letter or `..`, no leading `.` (which keeps out
-    `.git`, `.claude`, `.codex` and `.vscode`) or `-`, no device name Windows reserves, no
-    character a shell reads, and no case-folded match with a name in `taken`, the entries
+    `.git`, `.claude`, `.codex` and `.vscode`), `-`, `=` or `@`, no device name Windows
+    reserves, no character a shell reads (`%` included), and no case-folded match with a name in `taken`, the entries
     already in the team folder, other than itself. The reason names the rule, never the value."""
     return _url_refusal(url) or _folder_refusal(folder, taken)
 
