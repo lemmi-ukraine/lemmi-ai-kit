@@ -373,7 +373,7 @@ def compare(folder: Path, states: Path) -> Outcome:
         folder = _top(folder)
         given = task_compare.read_states(states, folder)
         commit = task_files.commit_of(folder, task_files.DEFAULT)
-        files = task_files.read_commit(folder, commit, lambda _: False)
+        files = task_files.read_commit(folder, commit, None)
     except CouldNotMeasure as problem:
         return _not_built(problem, folder, ())
     text = task_compare.render(files, commit, given)

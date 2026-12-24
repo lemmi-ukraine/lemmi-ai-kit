@@ -6,7 +6,7 @@ a task waits for, and blocked tasks that wait for each other. The files are read
 changed, and never given up as a whole: a file that is not readable is named in `Files.unreadable`
 with what is wrong and how to fix it, and is in no other part of the answer.
 
-There is one reader. The files of a commit that it reads, and no others, are copied into a temporary
+There is one reader. The files of a commit that it may read, and no others, are copied into a temporary
 folder and read there, the team map of that commit included, so nothing in the project changes and a
 commit gives what the same files on disk give. No link is followed, neither `tasks/` and the files in
 it nor the way to a spec: a commit holds only where a link leads, so the two could not agree. A team
@@ -279,9 +279,9 @@ def _services_of(folder: Path) -> tuple[str, ...]:
     return team_project.map_services(block)
 
 
-def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool]) -> Files:
+def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool] | None) -> Files:
     """What the files below `folder`, the team project or the copy of a commit, say. The spec of a task
-    is read when `with_spec` says so."""
+    is read when `with_spec` says so, and none without a `with_spec`."""
     services = _services_of(folder)
     read = _read_tasks(folder)
     unreadable: dict[str, Sequence[Finding]] = {
@@ -295,7 +295,9 @@ def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool]) -> Files:
         for name, found in read.items()
         if isinstance(found, TeamTask) and name not in unreadable
     }
-    slugs = sorted({task.slug for task in tasks.values() if with_spec(task)})
+    slugs = sorted(
+        {task.slug for task in tasks.values() if with_spec and with_spec(task)}
+    )
     return Files(
         services=services,
         names=tuple(read),
@@ -433,7 +435,7 @@ def _map_of(project: Path, entries: Collection[_Entry], folder: Path) -> str:
     return team_map
 
 
-def _copy(project: Path, commit: str, folder: Path) -> None:
+def _copy(project: Path, commit: str, folder: Path, with_specs: bool) -> None:
     """Puts the files of `commit` that are read into the empty `folder`. A link of the commit becomes
     one that leads to its own folder: it is only ever refused."""
     entries = _tree_entries(project, commit)
@@ -445,7 +447,7 @@ def _copy(project: Path, commit: str, folder: Path) -> None:
         and (
             entry.path in (team_map, TASKS)
             or _is_task_file(entry.path)
-            or _SPEC_RE.fullmatch(entry.path)
+            or (with_specs and _SPEC_RE.fullmatch(entry.path))
         )
     ]
     blobs = _blobs(project, sorted({entry.object_id for entry in needed}))
@@ -478,19 +480,25 @@ def _not_copied(error: OSError) -> str:
 
 
 def read_commit(
-    project: Path, commit: str, with_spec: Callable[[TeamTask], bool]
+    project: Path, commit: str, with_spec: Callable[[TeamTask], bool] | None
 ) -> Files:
     """What the files of `commit` say, as `read_folder` would of the same files on disk."""
     folder = project
+    in_part = (
+        "; to fix, when this is a partial clone, run git fetch --refetch --no-filter origin in the "
+        f"folder {project}"
+    )
     try:
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name).resolve()
-            _copy(project, commit, folder)
+            _copy(project, commit, folder, with_spec is not None)
             return read_folder(folder, with_spec)
     except CouldNotMeasure as problem:
-        what = reason(problem, folder)
+        # Only of an object that git does not hold here is the project itself named.
+        missing = problem.path == project
+        what = f"{problem.what}{in_part}" if missing else reason(problem, folder)
     except _GitFailed as failed:
-        what = failed.line
+        what = f"{failed.line}{in_part}"
     except OSError as error:
         what = f"the files {_not_copied(error)}"
     raise CouldNotMeasure(project, None, f"in the commit {commit}, {what}")

@@ -20,11 +20,13 @@ from test_progress_page import (
     NOT_FOR_ROOT,
     PAGE,
     POSIX_ONLY,
+    PULL,
     Total,
     assert_named,
     assert_not_built,
     board,
     commit,
+    compare,
     counts,
     file,
     in_a_process,
@@ -34,9 +36,12 @@ from test_progress_page import (
     rows,
     spec_cells,
     staged_entry,
+    states,
     task,
     team,
     total,
+    verdicts,
+    with_pulls,
 )
 from test_team_project import Run, git, map_text, snapshot, url
 from test_team_project import write as write_text
@@ -494,6 +499,54 @@ def test_a_commit_is_copied_no_further_than_it_is_read(root: Path) -> None:
     run = Run(done.returncode, done.stdout.decode(), done.stderr.decode())
     assert_not_built(run, "NOTES.MD", os.strerror(errno.EFBIG))
     assert "--ref out" not in run.err
+
+
+def partial(project: Path, kept: str) -> Path:
+    """A clone of `project` that leaves out what the filter `kept` leaves out. Its host lies in a
+    path of ASCII letters: git on macOS was seen to leave the filter out for another one."""
+    host = project.parent.parent / "host.git"
+    git(project, "clone", "-q", "--bare", "--no-local", str(project), str(host))
+    git(host, "config", "uploadpack.allowFilter", "true")
+    folder = project.parent / "partial"
+    asked = ("--no-checkout", f"--filter={kept}", host.as_uri(), str(folder))
+    git(project, "clone", "-q", *asked)
+    return folder
+
+
+@pytest.mark.parametrize("kept", ["blob:none", "tree:0"])
+@pytest.mark.parametrize("compared", [False, True])
+def test_a_partial_clone_is_refused_once_and_its_way_out_works(
+    root: Path, capsys: pytest.CaptureFixture[str], kept: str, compared: bool
+) -> None:
+    project = partial(team(root, GOOD), kept)
+
+    def built() -> Run:
+        if compared:
+            return compare(capsys, project, states(root))
+        return board(capsys, project, "--ref", "default")
+
+    run = built()
+    way_out = "git fetch --refetch --no-filter origin"
+    assert_not_built(run, f"run {way_out} in the folder {project}")
+    assert run.err.count("could not measure") == 1, run.err
+    git(project, *way_out.split()[1:])
+    run = built()
+    assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
+
+
+def test_the_comparison_asks_for_no_spec(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A clone that lacks one spec, a big one, has all that a comparison needs; the page is the
+    control."""
+    files = {
+        file("online-payment"): with_pulls("done", f"{PULL}1"),
+        PLAN: plan(4, 9) + "x" * 100_000,
+    }
+    project = partial(team(root, files), "blob:limit=50k")
+    run = compare(capsys, project, states(root, (f"{PULL}1", "MERGED")))
+    assert (run.code, len(verdicts(run).agrees)) == (0, 1), run.err
+    assert_not_built(board(capsys, project, "--ref", "default"), "partial clone")
 
 
 # --- the slug of a file that does not read --------------------------------------------------
