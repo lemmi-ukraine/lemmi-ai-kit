@@ -34,6 +34,7 @@ import pytest
 
 import lemmi_ai_kit
 from lemmi_ai_kit import (
+    git_objects,
     scaffold,
     service_index,
     spec_tables,
@@ -770,7 +771,7 @@ def test_a_git_that_gives_no_answer_in_time_is_could_not_measure(
     """team-project-collaboration#TC-156, the time limit: no git answers within 0 s."""
     project = set_up(tmp_path, capsys)
     # Lowers a limit to reach the branch behind it, which no real repository reaches quickly.
-    monkeypatch.setattr(team_project, "_GIT_TIMEOUT_SECONDS", 0)
+    monkeypatch.setattr(git_objects, "_GIT_TIMEOUT_SECONDS", 0)
     run = cli(capsys, "preflight", project)
     assert run.lines == [
         "could not measure: git rev-parse gave no answer within 0 s",
@@ -1636,6 +1637,9 @@ def test_the_local_only_folders_are_the_ones_the_scaffold_seeds() -> None:
 NETWORK_GIT = frozenset({"fetch", "push", "pull", "clone", "ls-remote"})
 # The calls that start a program, and the module's own git runner.
 RUNNERS = frozenset({"run", "Popen", "call", "check_call", "check_output", "_git"})
+# Each module the scan reads, with the fewest program starts and git calls it must see there: as
+# many as the module held when it was added here, so a scan that goes blind turns red.
+SCANNED = {"team_project.py": 8, "git_objects.py": 3}
 
 
 def _callee(call: ast.Call) -> str:
@@ -1672,23 +1676,28 @@ def network_git_words(source: str) -> tuple[list[tuple[int, str]], int]:
 def test_the_module_runs_no_network_git_command_and_the_scan_catches_a_planted_fetch(
     tmp_path: Path,
 ) -> None:
-    """team-project-collaboration#TC-157"""
-    source = Path(team_project.__file__).read_text(encoding="utf-8")
-    found, starts = network_git_words(source)
-    print(f"team_project.py: {starts} program starts and git calls read")
-    assert starts >= 4, "the scan read too few calls to be believed"
-    assert "git clone -- " in source, (
+    """team-project-collaboration#TC-157 and team-progress-and-docs#TC-130"""
+    package = Path(lemmi_ai_kit.__file__).parent
+    sources = {name: (package / name).read_text(encoding="utf-8") for name in SCANNED}
+    assert "git clone -- " in sources["team_project.py"], (
         "the printed clone line the scan must not read is gone"
     )
-    assert found == []
-    planted = source + (
-        "\n\ndef _planted(project: Path) -> bytes:\n"
-        '    return _git(project, "fetch", "origin")\n'
-    )
-    copy = tmp_path / "team_project.py"
-    copy.write_text(planted, encoding="utf-8")
-    line = len(planted.splitlines())
-    assert network_git_words(copy.read_text(encoding="utf-8"))[0] == [(line, "fetch")]
+    for name, source in sources.items():
+        found, starts = network_git_words(source)
+        print(f"{name}: {starts} program starts and git calls read")
+        assert starts >= SCANNED[name], f"the scan read too few calls in {name}"
+        assert found == [], name
+        planted = source + (
+            "\n\ndef _planted(project: Path) -> bytes:\n"
+            '    return _git(project, "fetch", "origin")\n'
+        )
+        copy = tmp_path / name
+        copy.write_text(planted, encoding="utf-8")
+        line = len(planted.splitlines())
+        assert network_git_words(copy.read_text(encoding="utf-8")) == (
+            [(line, "fetch")],
+            starts + 1,
+        )
 
 
 # --- the join across three remotes (End-to-end, the plan's TS-02) ---------------------------
@@ -2359,9 +2368,9 @@ def test_a_cat_file_answer_that_does_not_read_is_could_not_measure(
         return answer
 
     # Replaces code to prove a guard bites: git itself never answers in these shapes.
-    monkeypatch.setattr(team_project, "_git", cut_answer)
+    monkeypatch.setattr(git_objects, "_git", cut_answer)
     with pytest.raises(spec_tables.CouldNotMeasure) as raised:
-        team_project._blobs(tmp_path, ["abc"])  # pyright: ignore[reportPrivateUsage]
+        git_objects._blobs(tmp_path, ["abc"])  # pyright: ignore[reportPrivateUsage]
     assert raised.value.what == f"git cat-file could not read {said}"
 
 
