@@ -812,8 +812,8 @@ def test_preflight_refuses_a_url_with_a_credential_and_allows_an_ssh_user(
 def test_preflight_reads_a_password_that_holds_a_slash_and_a_url_with_escaped_ones(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-97, a password with a `/`, `?` or `#` left unencoded, which
-    clients of other schemes than http take, and a URL in JSON whose writer escapes each slash.
+    """team-project-collaboration#TC-97, a password with a `/`, `?`, `#` or quote left unencoded,
+    which clients of other schemes than http take, and a URL in JSON whose writer escapes each slash.
     The controls, not refused: an escaped URL with no user, and a port and a path before an
     `@`."""
     project = set_up(tmp_path, capsys)
@@ -821,6 +821,7 @@ def test_preflight_reads_a_password_that_holds_a_slash_and_a_url_with_escaped_on
         "amqp.txt": "amqp://u:p?q@mq.example.test\n",
         "escaped.json": '{"origin": "https:\\/\\/u:p@example.test\\/x.git"}\n',
         "hash.txt": "postgres://app:pa#ss@db.example.test/orders\n",
+        "quote.txt": "postgres://app:pa'ss@db.example.test/orders\n",
         "slash.txt": "postgres://app:ab/cd+ef==@db.example.test/orders\n",
     }
     free = {
@@ -1932,6 +1933,12 @@ def test_preflight_refuses_a_repository_at_any_depth_unless_it_is_a_submodule(
     )
     write(member / ".gitmodules", modules)
     assert refused(cli(capsys, "preflight", member)) == staged  # not tracked yet
+    write(member / ".gitmodules", "")
+    git(member, "add", ".gitmodules")
+    write(member / ".gitmodules", modules)
+    assert (
+        refused(cli(capsys, "preflight", member)) == staged
+    )  # git tracks an empty one
     git(member, "add", ".gitmodules")
     registered = cli(capsys, "preflight", member)
     assert (registered.code, refused(registered)) == (0, []), registered.out
