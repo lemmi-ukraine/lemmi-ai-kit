@@ -375,7 +375,7 @@ After creating the skill files:
    nothing in `orchestrate`, `AGENTS.md` or the workflow doc referenced any of the four, and the
    operator caught it, not the build. For any skill meant to be a pipeline step, the definition of
    done includes the caller edit (the invoking skill's phase, the workflow doc's pointer, the
-   AGENTS.md pipeline diagram) **and the reverse pointer being true in both directions**. Check it
+   AGENTS.md Pipeline Overview) **and the reverse pointer being true in both directions**. Check it
    directly: grep the tracked tree for the skill's name outside its own directory and the ledgers —
    zero non-listing hits means it is unreachable. "Wire it later" ships a skill whose own text lies
    about how it is reached.

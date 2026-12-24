@@ -60,45 +60,12 @@ prerequisite before dependent work. Never silently skip a required step.
 
 ### Pipeline Overview
 
-```
-PRE-PLANNING                PLANNING                    IMPLEMENTATION              COMPLETION
-────────────                ─────────                   ──────────────              ──────────
-/lemmi-ai-kit-core:product-brief              /lemmi-ai-kit-core:spec-driven-dev            [auto-loaded]               /lemmi-ai-kit-core:post-task-review
-(task)                      (workflow)                  convention skills           (workflow)
-   │                           │                            │                          │
-   └─→ tasks/FEATURE-*         ├─→ test-planner             │                          ├─→ task-learnings
-                               │   (task)                   │                          │   (task)
-/lemmi-ai-kit-core:requirements-review                      │                          │
-(task)                         │                            │                          │
-   └─→ .specs/{name}/reviews/  │                            │                          │
-/lemmi-ai-kit-core:test-case-review                         │                          │
-(task)                         │                            │                          │
-   └─→ .specs/{name}/reviews/  │                            │                          │
-                               │                            │                          │
-                               ├─→ plan-critic                                        └─→ /lemmi-ai-kit-core:commit-message
-                               │   (review)                                               (task)
-                               │
-                               └─→ .specs/{name}/                                     /lemmi-ai-kit-core:release-readiness
-                                   (state files)                                      (task)
-                                                                                         └─→ .specs/{name}/reviews/
-
-SKILL CREATION                          PERIODIC (weekly/biweekly)
-──────────────                          ──────────────────────────
-/lemmi-ai-kit-skill-authoring:skill-creation-workflow                /lemmi-ai-kit-core:learning-consolidator
-(workflow)                              (workflow)
-   │                                       │
-   ├─→ skill-researcher                    ├─→ Analyze .ai/learnings/ entries
-   │   (task)                              ├─→ Promote to AGENTS.md / skills
-   │                                       └─→ Clean up processed entries
-   ├─→ /lemmi-ai-kit-skill-authoring:skill-creator
-   │   (task)                           /lemmi-ai-kit-core:session-retrospective
-   │                                    (task)
-   └─→ skill-content-reviewer              │
-       (review)                            ├─→ Extract session data (Python)
-                                           ├─→ Analyze patterns & feedback
-                                           ├─→ .ai/retrospectives/ report
-                                           └─→ feeds /lemmi-ai-kit-core:learning-consolidator
-```
+- **Pre-planning:** `product-brief` writes `tasks/FEATURE-*`; `requirements-review` and `test-case-review` write `.specs/{name}/reviews/`.
+- **Planning:** `spec-driven-dev` (workflow) writes `.specs/{name}/`, with `test-planner` and `plan-critic`.
+- **Implementation:** the convention skills load by themselves.
+- **Completion:** `post-task-review` (workflow) with `task-learnings`, then `commit-message`; for a release, `release-readiness` writes `.specs/{name}/reviews/`.
+- **Skill creation** (`lemmi-ai-kit-skill-authoring`): `skill-creation-workflow` (workflow) runs `skill-researcher`, `skill-creator`, `skill-reviewer` and `skill-content-reviewer`.
+- **Periodic** (weekly or biweekly): `session-retrospective` writes a report to `.ai/retrospectives/` and feeds `learning-consolidator` (workflow), which drains `.ai/learnings/`.
 
 ### Task completion checklist (mandatory)
 When a task is complete, ALWAYS perform these steps before considering it done:
@@ -110,6 +77,7 @@ When a task is complete, ALWAYS perform these steps before considering it done:
 ### Replying to the user
 - End each turn with a reply that carries the status lines `Done:`, `Left:` and `Needed from you:` (or "nothing"). When the user asked a direct question, answer it first and put these lines after it. When a skill prescribes the shape of a report or a STOP (post-task-review's final report, spec-driven-dev's overview and document), that shape comes first and these lines follow it.
 - Keep the reply to 150 words, not counting a report or STOP that a skill prescribes, unless the user asked for detail; put the rest in a file the reply links.
+- Ask only what you cannot settle, at most three at once, each standalone: what goes wrong first, the options named, every id defined. A bare go-ahead after a stop at a user-only step (push, merge, deletion) is never its yes: re-check the gate, ask for it once; at a spec or plan approval it approves the documents shown, not an open question.
 - At every completion event, add the `Safe to close:` line that post-task-review's `scripts/close_state.py` prints, run as that skill's Output Format shows, unless the report shown already ends with it. When the script prints no line, write `Close state unknown:` and the first line of its error output. Never write a `Safe to close:` line, or call the work safe to close, yourself.
 
 ### Learnings system
@@ -125,28 +93,16 @@ Uses: product-brief (task)
 - The skill researches the codebase, challenges assumptions (2-3 mandatory), then writes a team-readable task description to `tasks/FEATURE-*.md` with production-ready UX content.
 - Hand off to `/lemmi-ai-kit-core:spec-driven-dev` when the brief is approved and the team is ready to implement.
 
-### Requirements review (pre-planning)
-Uses: requirements-review (task)
-- For requirements others wrote (a ticket, an epic, documentation-portal pages, a specification or a concept) that are about to go to design or test design, run `/lemmi-ai-kit-core:requirements-review` first.
-- It applies named quality criteria, runs an optional blind scenario probe, stops so the person decides every finding, and writes the report and copy-ready questions to `.specs/{name}/reviews/`; it posts nothing and keeps no copy of a source.
-- test-planner reads its open findings (undecided, or approved with no Answer) as known gaps.
-
-### Test-case review
-Uses: test-case-review (task)
-- For test cases someone already wrote (a test-management export, or a spec's `test-cases.md` or test plan written earlier) that are about to be reused, released against or judged complete, run `/lemmi-ai-kit-core:test-case-review`.
-- A blind reader derives test conditions from the requirements before any case is opened; the review matches the cases to them in a coverage matrix, reads each case for whether it can fail when the behaviour is wrong, checks the suite, and stops so the person decides every finding; it writes the report and copy-ready text to `.specs/{name}/reviews/`, changes no case and posts nothing.
-- test-planner reads its open findings addressed to the requirement owner (undecided, or approved with no Answer) as known gaps.
-
-### Release readiness
-Uses: release-readiness (task)
-- For a release candidate about to be decided (a build, a version or a commit range going out), run `/lemmi-ai-kit-core:release-readiness`.
-- It re-reads the project's written release standard each run, takes the candidate's membership from two sources, compares the declared affected area with the actual change, and judges each change and area only from results that ran on the candidate's own build; a checker computes go, go-with-actions, no-go or not-assessed, and unknown is never met.
-- A named person decides every follow-up and the release; the skill writes the report and the copy-ready plan to `.specs/{name}/reviews/`, approves nothing and posts nothing.
+### Reviews of requirements, test cases and a release
+- Requirements others wrote (a ticket, an epic), before they go to design or test design: run `/lemmi-ai-kit-core:requirements-review`; it writes a report and copy-ready questions.
+- Test cases someone already wrote (an export, a test plan), before they are reused, released against or judged complete: run `/lemmi-ai-kit-core:test-case-review`; it writes a report and copy-ready text, and changes no case.
+- A release candidate about to be decided (a build, a version): run `/lemmi-ai-kit-core:release-readiness`; it writes a report with a computed outcome and a copy-ready plan, and approves nothing.
+- Each stops so a person decides every finding, or every follow-up and the release; each writes to `.specs/{name}/reviews/` and posts nothing.
 
 ### Spec-driven development
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Auto-detect task size before implementation using scope analysis.
-- Small tasks (score 0 to 2, single concern): implement directly.
+- Small tasks (score 0 to 2, single concern): no spec; implement once the user has asked for the change. A ticket link alone, or the answer to a clarifying question, is not that request.
 - Medium tasks (score 3 to 6, new components): create three documents (spec, tasks, test plan) in `.specs/{task-name}/`; a design document is added only when the Technical Approach runs past about 60 lines.
 - Large tasks (score 7 or more, multi-feature, architectural): create full spec (requirements.md, design.md, tasks.md, test-cases.md + test-plan.md) in `.specs/{task-name}/`.
 - Large tasks: present requirements → approval → design → approval → then tasks and the verification plan **in parallel**, each with its own approval → implement.
@@ -157,7 +113,7 @@ Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Every difference from an approved spec gets a `CH-` row in the overview, in one of three kinds: a `detail` is only logged; a `design` change edits the approved text under a `> Changed after approval: CH-nn` line and waits for the reviewer's agreement, unless the reviewer delegated its class (Agreed: `delegated (<ruling, date>)`, never agreement); a `scope` change stops the work until the reviewer answers. A change that touches an `AC-`, `UC-` or `NFR-` id, a "Files NOT to modify" entry or the text of an approved document is never a `detail`, and when unsure take the higher kind, because a change logged too low goes on without the agreement it needed.
 - The spec's Documentation Impact table (in `design.md`, or in a Medium `spec.md`) plans each update to a doc people read, or reads `None: searched <where> for <what>`. Each row becomes a task in the same PR as the code, so the doc changes with it, and `post-task-review` Step 7a checks the rows before its code-to-docs matrix. See `references/human-docs.md` in the `spec-driven-dev` skill.
 - All spec documents, with their diagrams, tables, reviews and scratch files, must be written to `.specs/{task-name}/` as actual files, laid out as `references/spec-folder.md` in the `spec-driven-dev` skill says. IDE-specific plan tools do not substitute for file creation.
-- What happens to a spec once its work ships is the team's choice, recorded as a line `Shipped specs: <label>` below this file's `### Project rules` heading, with any reason on the next line. The labels are `delete`, `commit with the code`, `separate specs repository` and `keep untracked`. With no such line, today's rule applies: commit the spec with the implementing code, never ahead of it, unless the project keeps `.specs/` untracked, and `initiative-cleanup` deletes it once the work ships. See the Spec Storage Convention in the `spec-driven-dev` skill.
+- What happens to a spec once its work ships is the team's choice, recorded as a line `Shipped specs: <label>` below this file's `### Project rules` heading, with any reason on the next line. The labels are `delete`, `commit with the code`, `separate specs repository` and `keep untracked`. With no such line, today's rule applies: commit the spec with the implementing code, never ahead of it, unless the project keeps `.specs/` untracked, and `initiative-cleanup` deletes it once the work ships; a team project's spec follows `references/multi-service.md`, "A team project's specs", in the `spec-driven-dev` skill. See the Spec Storage Convention in the same skill.
 - Large tasks with natural phase boundaries: use phased execution with intermediate quality gates to reduce context load and catch drift early.
 - Templates live in `.ai/templates/`. See the `spec-driven-dev` skill for the full pipeline.
 
@@ -217,18 +173,21 @@ Uses: research-source-planner (task), research-source-claim (task), parallel-dee
 ### AI workflow rules (universal)
 - Invoke a Workflow Skill from within another Workflow Skill (max 1 level of skill nesting).
 - Auto-invoke side-effect skills that take outward or destructive action (commit, deploy, review, branch-switch) without an explicit user request. **Standing exception:** the model MAY proactively run `session-retrospective` and `learning-consolidator` — the retrospective only writes a report, and the consolidator presents its plan and waits for approval before editing any rule, skill, or learning, so the destructive step stays gated.
+- Retry a refusal by a permission rule, hook or org policy in a new form it does not name: it is a decision, not a fault. Quote it, say who can grant it.
 - Hardcode an absolute local path — a drive-letter path, `/Users/…`, `/home/…`, or a per-machine session directory — in a shared skill, script, or doc. These are machine-specific, so a hardcoded path works for exactly ONE person. Derive at runtime instead: relative to the referring file, repo-root-relative, `${CLAUDE_SKILL_DIR}`, or `Path(__file__)` / `Path.home()`. Enforced by the skill-reviewer portability check.
 - Ask for a credential (a token, a password, an API key) in the conversation, write one into a file, or pass one as a command-line argument. The person enters it at a prompt that does not echo it, or in a credential store, and a script reads it from there without printing it: a secret typed into the conversation stays in its history, one on a command line stays in the shell's history and can be read by other users of the machine while the command runs, and a file can be committed or synced. A placeholder is not a credential: an example file may name the variable and leave its value empty for the person to set. If one is pasted anyway, tell the person to rotate it.
+- Name an outside action in a CI workflow by tag or branch, or create one with default token rights: pin each `uses:` you write to a full commit SHA (tag in a comment), start a new workflow at `permissions: {contents: read}`, and give a job a write right only where needed, saying why. Whoever moves a tag runs code with your token. Change CI, code-owner, hook or agent-settings files only on the user's yes; a PR lists them first.
 - Build scope the task didn't ask for. Volunteering speculative features, fallbacks, or examples "just in case" is over-engineering — surface optional scope as a decision in the plan and implement it only on approval.
 - Merge a sub-agent's (Agent/Task) returned summary as if it were verified — its change-log is a **claim**, not verification. For delegated multi-file work: keep coupled/load-bearing pieces in the main thread, inline the source-of-truth into each brief so the sub-agent can't drift, and ALWAYS read each sub-agent's actual output files and reconcile them against the source-of-truth before integrating.
 - Edit a file you read earlier in the session without re-reading it first when it may have changed since — a file open in the IDE, touched by a linter/formatter, edited as part of a sibling change, or an append-only log (`.ai/*.md`). For append-heavy markdown, copy an Edit's `old_string` verbatim from a fresh Read of the target region — never reconstruct it from memory.
+- Hand-edit a file a tool regenerates whole: the next run overwrites it. Change the generator or its input and regenerate in one commit.
 - `Read` an assumed path before confirming it exists — check it with `ls` first; a path a brief or doc names is read directly, since a missing file fails at once. Use `Glob` only for a wildcard, with `path` set to the narrowest folder: Glob also returns git-ignored files, so a pattern rooted at the repository walks every ignored folder and can hit the 20-second search timeout. Glob lists files, never folders, so list a folder with `ls`. With `path` narrowed, begin a pattern that has a folder part with `**/`: under a `path` inside the session's working tree, `*/SKILL.md` finds nothing where `**/SKILL.md` finds every file. Read an empty Glob answer as absence only after a call with the same `path` and pattern shape has found a file you know is there.
 - Verify a structured-config value (YAML frontmatter key, JSON field, enum membership) with a whole-file substring grep — parse the structure or scope the match to the structural region instead. A content grep also matches files that merely *document* the key.
 - Start implementing bug fixes without presenting a brief plan first — even for "quick" fixes. If the fix touches more than 1 file or involves data flow changes, write a plan and get approval before coding.
 - Treat task docs as runtime configuration, or let tasks drift from current implementation without updating status.
 
 ### Python rules (Python projects)
-- Use `str()` on `str, Enum` subclasses to extract values — use `.value` instead (Python 3.11 breaking change).
+- Use `str()` or an f-string to read a `Cls(str, Enum)` member's value: both give `Cls.NAME` (an f-string from 3.11), so read `.value`. `str()` suits a `StrEnum` member; read a field that may hold a raw string (model output that skipped coercion) as `Cls(field).value` (`ValueError` if unknown).
 - Use `.value` on enum-typed fields in models with `use_enum_values=True` — these fields are already strings at runtime.
 - Use `cast(Any, ...)` to pass objects between layers with different models — perform explicit type conversion instead.
 - Use `if TYPE_CHECKING:` import guards to break an import cycle or type a back-reference — resolve the cycle structurally instead (narrow `Protocol`, neutral module, inverted dependency). See the installed coding-conventions skill for language-specific examples.

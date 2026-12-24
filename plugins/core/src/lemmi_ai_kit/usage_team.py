@@ -32,7 +32,10 @@ disagree. Nothing here prints, writes or exits: every outcome is a returned valu
   service the map lists is a repository directly inside F, and none is one directly inside the
   tracked location. So a team workspace repository kept in a personal code folder takes nothing
   from that folder. An entry that cannot be listed or stat'ed gives no candidate and no reason,
-  and nothing here raises for it.
+  and nothing here raises for it. These map rules are `workspace.team_map_at` and, for P's parent,
+  the single-map test `workspace.listing_tracked_location`, which the share keeps; the kit
+  project judges every map that counts at the parent instead (`workspace.listing_team_project`).
+  A map they cannot read is no map here.
 - **The team file.** `.ai/team-usage/<YYYY-MM>/<YYYYMMDD>T<HHMMSS>Z-<event>-<8 hex>.jsonl`: the
   share's one reading of the UTC clock in whole seconds, in the month folder of that reading;
   the writing run's kind; 8 random lowercase hex digits. No `:`, which Windows forbids, and no
@@ -65,13 +68,13 @@ import re
 import secrets
 import stat
 import tomllib
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
 from typing import cast
 
-from lemmi_ai_kit.spec_tables import CouldNotMeasure, read_team_map_table
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
 
 # `_AT_RE` and `_DAY_RE` are the ledger gate's own shapes for an `at` and a day, imported so a
 # date rule here applies to exactly the values the gate lets through. The byte-order mark, the
@@ -92,7 +95,7 @@ from lemmi_ai_kit.usage_ledger import (
     parse_ledger_lines,
     record_problem,
 )
-from lemmi_ai_kit.workspace import find_team_map, map_path, same_path
+from lemmi_ai_kit.workspace import listing_tracked_location, same_path, team_map_at
 
 # --- the opt-in ---------------------------------------------------------------------------------
 
@@ -227,58 +230,20 @@ def _listed(labels: list[str]) -> str:
     )
 
 
-@dataclass(frozen=True)
-class _TeamMap:
-    """A team map that counts at a folder: its tracked location and the services it lists."""
-
-    tracked_location: Path
-    services: frozenset[str]
+def _tracked_location_at(folder: Path) -> Path | None:
+    """The tracked location of the team map that counts at `folder` (`workspace.team_map_at`)."""
+    found = team_map_at(folder)
+    return None if found is None else found.tracked_location
 
 
-def _map_file_near(folder: Path) -> bool:
-    """Whether the map file sits in `folder` or in a repository directly inside it: one `stat`
-    per entry, and one more for an entry that holds the file. A folder that cannot be listed
-    holds no map the kit's search could read."""
+def _quietly(read: Callable[[Path], Path | None], folder: Path) -> Path | None:
+    """`read(folder)`, one of the map reads `workspace` keeps, with a map the kit's search refuses
+    or cannot complete, or a table its reader refuses, taken as no map: a share never stops for
+    it."""
     try:
-        with os.scandir(folder) as entries:
-            names = [entry.name for entry in entries]
-    except OSError:
-        return False
-    return os.path.lexists(map_path(folder)) or any(
-        os.path.lexists(map_path(folder / name)) and _holds_git_entry(folder / name)
-        for name in names
-    )
-
-
-def _is_folder_name(name: str) -> bool:
-    """A service name that names one folder: no separator, and neither `.` nor `..`."""
-    return bool(name) and name not in (".", "..") and not ({"/", "\\"} & set(name))
-
-
-def _has_repository(folder: Path, services: frozenset[str]) -> bool:
-    """Whether a service in `services` is a repository directly inside `folder`: one `stat` each."""
-    return any(_holds_git_entry(folder / name) for name in services)
-
-
-def _team_map_at(folder: Path) -> _TeamMap | None:
-    """The team map that counts at `folder`, or None: no map file near it, a map the kit's search
-    refuses or cannot complete, a table its reader refuses, or a map whose workspace `folder` is
-    not."""
-    if not _map_file_near(folder):
-        return None
-    try:
-        block = find_team_map(folder)
-        rows = read_team_map_table(block.path, block.body, block.begin_line)[1]
+        return read(folder)
     except (CouldNotMeasure, OSError):
         return None
-    tracked = block.tracked_location
-    services = frozenset(row.service for row in rows if _is_folder_name(row.service))
-    if same_path(tracked, folder):
-        return _TeamMap(tracked, services)
-    beside = same_path(tracked.parent, folder) and _has_repository(folder, services)
-    if beside and not _has_repository(tracked, services):
-        return _TeamMap(tracked, services)
-    return None
 
 
 def _label(folder: Path, project: Path) -> str:
@@ -311,14 +276,12 @@ def team_candidates(project: Path) -> TeamCandidates:
             mistyped.append(Mistyped(_label(folder, project), verdict.reason))
 
     consider(project)
-    here = _team_map_at(project)
+    here = _quietly(_tracked_location_at, project)
     if here is not None:
-        consider(here.tracked_location)
-    parent = project.parent
-    if parent != project:
-        above = _team_map_at(parent)
-        if above is not None and project.name in above.services:
-            consider(above.tracked_location)
+        consider(here)
+    above = _quietly(listing_tracked_location, project)
+    if above is not None:
+        consider(above)
     return TeamCandidates(tuple(candidates), tuple(mistyped))
 
 

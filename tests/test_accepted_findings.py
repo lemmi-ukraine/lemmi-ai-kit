@@ -1566,7 +1566,10 @@ def orders_accepted_then_written(
     assert wrote.code == 0, wrote.out
     assert accepted_findings.read(ws, place) == {EXEMPT_ORDERS: 1}
     write_entries(place, EXEMPT_ORDERS, OTHER_GHOST)
-    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    # Accepted: the edit changed orders' stamp, which a write follows only when it names the
+    # service (team-project-collaboration design C3).
+    written = ["service-index", "--workspace", str(ws), "--write", "--accept", "orders"]
+    assert main(written) == 0
     capsys.readouterr()
     return ws
 
@@ -1587,6 +1590,31 @@ def test_an_accepted_changed_since_read_entry_after_the_next_write_is_stale_with
     scan = scan_line(0, 2, (2, 0, 0)).removesuffix(" ---") + segment
     tail = [provenance.BLIND_SPOT, spec_check.WORKSPACE_ONLY]
     assert (run.code, run.lines, run.err) == (0, [*stale, scan, *tail], ""), run.out
+
+
+def test_a_plain_write_holds_orders_and_its_accepted_entry_stays_matched(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-63 with an accepted-findings file (CH-33): W2 with orders'
+    OpenAPI document edited and its `changed-since-read` finding accepted by the file, then a
+    plain `service-index --write`, which names no service with `--accept`. The write exits 0 and
+    holds orders, so the finding is still there and the file's entry still matches it: it prints
+    after `pre-existing:`, no stale line names orders, exit 0. The control is TC-111's write,
+    which accepts orders and leaves that entry stale."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    bumped(ws)
+    wrote = spec_run(capsys, ws, "--write-baseline")
+    assert wrote.code == 0, wrote.out
+    assert accepted_findings.read(ws, ws / FILE) == {EXEMPT_ORDERS: 1}
+    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    assert "held, your clone differs" in capsys.readouterr().out
+    run = spec_run(capsys, ws, "--baseline")
+    assert run.code == 0, run.out
+    assert [(p.kind, p.subject) for p in pre_existing(run)] == [
+        (EXEMPT, "orders: orders/openapi.yaml (edited)")
+    ], run.out
+    assert run.findings == [], run.out
+    assert not [line for line in opened_with(run, "stale") if "orders" in line], run.out
 
 
 def reversioned(ws: Path, old: str, new: str) -> None:
@@ -1615,7 +1643,9 @@ def test_a_stale_changed_since_read_entry_accepts_the_next_finding_until_a_write
     assert [(p.kind, p.subject) for p in pre_existing(again)] == [finding], again.out
     assert again.findings == [], again.out
     assert not [line for line in opened_with(again, "stale") if "orders" in line]
-    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    # Accepted, as in `orders_accepted_then_written` (team-project-collaboration design C3).
+    written = ["service-index", "--workspace", str(ws), "--write", "--accept", "orders"]
+    assert main(written) == 0
     capsys.readouterr()
     wrote = spec_run(capsys, ws, "--write-baseline")
     assert wrote.code == 0, wrote.out

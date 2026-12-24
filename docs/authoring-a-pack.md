@@ -50,7 +50,7 @@ release bump. The full placeholder table is in
 **`--skill` takes one name and is not repeatable.** It names the pack's *first*
 skill. A multi-skill pack is one `new-pack` run plus a directory per additional
 skill, each registered by hand in step 4 below — there is no repeat form, and
-passing `--skill` twice keeps only the last. `--author` is a bare string
+passing `--skill` twice is refused with exit 2. `--author` is a bare string
 (`--author "Some Team"`), paired with `--author-url`.
 
 ### What the two manifests actually contain

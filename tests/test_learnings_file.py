@@ -17,16 +17,29 @@ files 2 to 8 are taken, and for the default file by the row whose peer creates i
 before this call's create.
 """
 
+import os
+import shutil
 import subprocess
 import sys
 from datetime import date
 from pathlib import Path
 
 import pytest
+from test_kit_project import (
+    NO_BLOCK,
+    TEAM_BLOCK_CLAUDE,
+    refuse,
+    specs_team_layout,
+    team_folder_inside,
+    team_layout,
+    team_repository,
+)
 from test_lint_learnings_store import commit_all, write_files
 
 from lemmi_ai_kit import cli
+from lemmi_ai_kit.checks import find_project_root
 from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.workspace import find_team_map
 
 _SLUG = "alpha-task"
 _FOLDER = ".ai/learnings"
@@ -543,3 +556,423 @@ def test_a_default_file_a_peer_creates_first_sends_the_pick_to_the_first_part_fi
         _DEFAULT: _PEER.encode("utf-8"),
         _part(2): b"",
     }, "the peer's file is untouched and the part file is created empty"
+
+
+# --- the kit project: a listed service's lessons go to its team project -------------------------
+
+_TEAM_TASK = "demo-task"
+_TEAM_FILE = f"{_FOLDER}/{_TEAM_TASK}.md"
+_MODES = pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="a file mode decides the case: POSIX only, and root ignores modes",
+)
+
+
+def _team_pick(
+    capsys: pytest.CaptureFixture[str], project: Path
+) -> tuple[int, list[str], str]:
+    """`learnings-file --task demo-task --project <project>`: its exit code, its stdout's lines
+    and its stderr."""
+    code = main(["learnings-file", "--task", _TEAM_TASK, "--project", str(project)])
+    captured = capsys.readouterr()
+    return code, captured.out.splitlines(), captured.err
+
+
+def test_a_listed_services_lesson_file_is_picked_in_the_team_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-48: the parent layout, `orders` listed and holding no `.ai/`.
+    Stdout is one line, the absolute path of `<team>/.ai/learnings/demo-task.md`, which is
+    created; stderr names the kit project; the service gains no file and no folder."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    files, folders = _files(orders), _folders(orders)
+
+    code, out, err = _team_pick(capsys, orders)
+
+    picked = team / ".ai" / "learnings" / f"{_TEAM_TASK}.md"
+    assert (code, out) == (0, [str(picked)]), err
+    assert picked.is_file()
+    assert "kit project:" in err
+    assert str(team) in err
+    assert not (orders / ".ai").exists()
+    assert (_files(orders), _folders(orders)) == (files, folders)
+
+
+def test_a_project_with_no_team_map_still_gets_the_relative_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-49: a repository no team map lists: stdout is one line, the
+    relative path `.ai/learnings/demo-task.md`, as before the kit project, and stderr is empty."""
+    root = _repo(tmp_path / "project", {})
+
+    code, out, err = _team_pick(capsys, root)
+
+    assert (code, out, err) == (0, [_TEAM_FILE], "")
+    assert root.joinpath(*_TEAM_FILE.split("/")).is_file()
+
+
+@_MODES
+def test_a_team_map_nobody_may_read_stops_with_exit_2_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-53: the parent layout with the team folder's
+    `.ai/team-map.md` at mode 000: exit 2, the stop line names that file, and nothing is written
+    in the service or in the team folder. Twin: once the map is readable again, the same run
+    picks the team project's file."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    team_map = team / ".ai" / "team-map.md"
+    before = (_files(orders), _folders(orders), _folders(team))
+    mode = team_map.stat().st_mode
+    team_map.chmod(0)
+    try:
+        code, out, err = _team_pick(capsys, orders)
+        after = (_files(orders), _folders(orders), _folders(team))
+    finally:
+        team_map.chmod(mode)
+
+    assert code == 2, (out, err)
+    (line,) = out
+    assert line.startswith("error: "), line
+    assert str(team / ".ai") in line and "team-map.md" in line, line
+    assert "could not be read" in line, line
+    assert after == before
+    assert not (orders / ".ai").exists()
+    twin, picked, _ = _team_pick(capsys, orders)
+    assert (twin, picked) == (0, [str(team / ".ai" / "learnings" / f"{_TEAM_TASK}.md")])
+
+
+def _everything(root: Path) -> set[str]:
+    """Every file and folder under `root`, `.git` included, by relative path."""
+    return {path.relative_to(root).as_posix() for path in root.rglob("*")}
+
+
+def test_a_listed_services_lesson_file_is_picked_in_the_specs_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-174, the `learnings-file` half: the specs layout, where
+    `checks.find_project_root(<ws>/orders)` answers `orders`, so only rule 2 picks `specs`: stdout
+    is the absolute path `<ws>/specs/.ai/learnings/demo-task.md`, and `<ws>/orders/.ai` never
+    exists."""
+    ws = specs_team_layout(tmp_path)
+    orders = ws / "orders"
+
+    code, out, err = _team_pick(capsys, orders)
+
+    picked = ws / "specs" / ".ai" / "learnings" / f"{_TEAM_TASK}.md"
+    assert (code, out) == (0, [str(picked)]), err
+    assert picked.is_file()
+    assert "kit project:" in err and str(ws / "specs") in err, err
+    assert not (orders / ".ai").exists()
+
+
+@_MODES
+def test_a_specs_repository_nobody_may_read_stops_with_exit_2_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-172: the specs layout. First with no `CLAUDE.md` and no `.ai/`
+    at `<ws>`, so the readable specs map that lists `orders`, a map that counts at `<ws>`, is the
+    only sign of a team, and a second repository `<ws>/extra` at mode 000. Then with `<ws>/CLAUDE.md`
+    holding the `team-block` block (the sign `parent-claude --write` leaves), with `<ws>/specs` at
+    mode 000, and separately with `<ws>/specs/.ai` at mode 000. Every run exits 2, its stop line
+    names the folder it could not read, and nothing is written. Positive precondition: with
+    everything readable, the same run answers under `<ws>/specs`."""
+    ws = specs_team_layout(tmp_path)
+    orders, specs = ws / "orders", ws / "specs"
+    extra = _repo(ws / "extra", {})
+    assert not (ws / ".ai").exists() and not (ws / "CLAUDE.md").exists()
+    code, out, _ = _team_pick(capsys, orders)
+    assert (code, out) == (0, [str(specs / ".ai" / "learnings" / f"{_TEAM_TASK}.md")])
+    before = _everything(ws)
+
+    for locked in (extra, specs, specs / ".ai"):
+        if locked == specs:
+            (ws / "CLAUDE.md").write_bytes(TEAM_BLOCK_CLAUDE.encode("utf-8"))
+            before = _everything(ws)
+        mode = locked.stat().st_mode
+        locked.chmod(0)
+        try:
+            code, out, err = _team_pick(capsys, orders)
+        finally:
+            locked.chmod(mode)
+
+        assert code == 2, (out, err)
+        (line,) = out
+        assert line.startswith("error: "), line
+        assert f"in {locked.parent}, {locked.name}: could not measure: " in line, line
+        assert "could not be read" in line, line
+        assert _everything(ws) == before
+        assert not (orders / ".ai").exists()
+
+
+@pytest.mark.parametrize(
+    ("refusal", "team_block"),
+    [
+        ("end marker removed", True),
+        ("Service column renamed", True),
+        ("bytes not UTF-8", True),
+        ("a stray cell in the orders row", False),
+        (NO_BLOCK, True),
+    ],
+)
+def test_a_specs_map_the_kit_refuses_stops_with_exit_2_and_writes_nothing(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    refusal: str,
+    team_block: bool,
+) -> None:
+    """team-project-collaboration#TC-172, the runs with a map the kit refuses: the specs layout,
+    its map readable but refused by the kit, with its end marker removed, its `Service` column
+    renamed or its bytes not UTF-8, each with `<ws>/CLAUDE.md` holding the `team-block` block;
+    and with a stray cell in its `orders` row and no `CLAUDE.md` and no `.ai/` at `<ws>`, where
+    only the map's rows, read leniently, show that it counts at `<ws>`; and with both marker lines
+    of its `team-map` block removed and the `team-block` block present, a map file that holds no
+    such block at all. Every run exits 2, its stop line names the map, and nothing is written.
+    Positive precondition: with the map as written, the same run answers under `<ws>/specs`."""
+    ws = specs_team_layout(tmp_path)
+    orders, specs = ws / "orders", ws / "specs"
+    team_map = specs / ".ai" / "team-map.md"
+    code, out, _ = _team_pick(capsys, orders)
+    assert (code, out) == (0, [str(specs / ".ai" / "learnings" / f"{_TEAM_TASK}.md")])
+    if team_block:
+        (ws / "CLAUDE.md").write_bytes(TEAM_BLOCK_CLAUDE.encode("utf-8"))
+    assert not (ws / ".ai").exists() and (ws / "CLAUDE.md").exists() == team_block
+    refuse(team_map, refusal)
+    before = _everything(ws)
+
+    code, out, err = _team_pick(capsys, orders)
+
+    assert code == 2, (out, err)
+    (line,) = out
+    assert line.startswith("error: "), line
+    assert f"in {team_map.parent}, {team_map.name}" in line, line
+    assert "could not measure: " in line, line
+    assert _everything(ws) == before
+    assert not (orders / ".ai").exists()
+
+
+def test_a_team_folders_own_map_the_kit_refuses_stops_with_exit_2_and_writes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-172, the parent-layout run: `<team>/.ai/team-map.md`, the
+    team folder's own map, with a broken marker (its end marker removed), and `orders` inside
+    `<team>`: exit 2, the stop line names the map, and nothing is written. Positive
+    precondition: with the map as written, the same run answers under `<team>`."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    team_map = team / ".ai" / "team-map.md"
+    code, out, _ = _team_pick(capsys, orders)
+    assert (code, out) == (0, [str(team / ".ai" / "learnings" / f"{_TEAM_TASK}.md")])
+    refuse(team_map, "end marker removed")
+    before = _everything(team)
+
+    code, out, err = _team_pick(capsys, orders)
+
+    assert code == 2, (out, err)
+    (line,) = out
+    assert line.startswith("error: "), line
+    assert f"in {team_map.parent}, {team_map.name}" in line, line
+    assert "no end marker" in line, line
+    assert _everything(team) == before
+    assert not (orders / ".ai").exists()
+
+
+@_MODES
+def test_a_folder_nobody_may_read_beside_a_repository_of_no_team_stops_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-189: a parent folder with no sign of a team (no `.ai/`, no
+    readable map that counts there, no `team-block` in a `CLAUDE.md`), holding the repository
+    `notes`, with no `.ai/`, and a folder `locked` at mode 000: exit 0 and the answer
+    `checks.find_project_root` gives, as before this work; nothing stops on `locked`. Positive
+    precondition: with `locked` readable, the same answer. Second run: the parent holds `.ai/`,
+    a sign of a team, and the unreadable folder is `.locked`, a dot-entry rule 2 never looks at:
+    exit 0 again, with the answer `checks.find_project_root` now gives, the parent. Third run:
+    `.ai/` gone, `locked` again, and beside `notes` a parent-layout team folder `team` whose
+    services sit inside it, its map readable, then malformed (refused by the table reader), then
+    with its end marker removed (refused before the table is read): that map does not count at
+    the parent, so it is no sign and its refusal stops nothing; exit 0 with the first answer each
+    time. Fourth run: in place of `team`, a team repository cloned alone, its map readable and
+    listing services cloned nowhere near, neither beside it nor inside it: its map does not
+    count at the parent either; exit 0 with the first answer."""
+    parent = (tmp_path / "parent").resolve()
+    notes = _repo(parent / "notes", {})
+    locked = parent / "locked"
+    locked.mkdir()
+    assert find_project_root(notes) == notes, "a folder above holds .ai/ or .git"
+
+    code, readable, err = _team_pick(capsys, notes)
+    assert (code, readable, err) == (0, [_TEAM_FILE], "")
+    shutil.rmtree(notes / ".ai")
+    mode = locked.stat().st_mode
+    locked.chmod(0)
+    try:
+        code, out, err = _team_pick(capsys, notes)
+    finally:
+        locked.chmod(mode)
+
+    assert (code, out, err) == (0, readable, "")
+    assert notes.joinpath(*_TEAM_FILE.split("/")).is_file()
+
+    shutil.rmtree(notes / ".ai")
+    (parent / ".ai").mkdir()
+    hidden = locked.rename(parent / ".locked")
+    assert find_project_root(notes) == parent
+    hidden.chmod(0)
+    try:
+        code, out, err = _team_pick(capsys, notes)
+    finally:
+        hidden.chmod(mode)
+
+    assert (code, out) == (0, [str(parent.joinpath(*_TEAM_FILE.split("/")))]), err
+    assert err.startswith("kit project: "), err
+    assert not (notes / ".ai").exists()
+
+    shutil.rmtree(parent / ".ai")
+    locked = hidden.rename(parent / "locked")
+    team = team_folder_inside(parent)
+    team_map = team / ".ai" / "team-map.md"
+    as_written = team_map.read_bytes()
+    assert find_project_root(notes) == notes
+    for refusal in (None, "a stray cell in the orders row", "end marker removed"):
+        if refusal is not None:
+            team_map.write_bytes(as_written)
+            refuse(team_map, refusal)
+        locked.chmod(0)
+        try:
+            code, out, err = _team_pick(capsys, notes)
+        finally:
+            locked.chmod(mode)
+
+        assert (code, out, err) == (0, readable, ""), refusal
+        shutil.rmtree(notes / ".ai")
+
+    shutil.rmtree(team)
+    alone = team_repository(parent / "team", ["orders", "billing"])
+    assert find_team_map(alone).path == alone / ".ai" / "team-map.md"
+    assert not any(
+        (folder / name).exists()
+        for folder in (parent, alone)
+        for name in ("orders", "billing")
+    )
+    locked.chmod(0)
+    try:
+        code, out, err = _team_pick(capsys, notes)
+    finally:
+        locked.chmod(mode)
+
+    assert (code, out, err) == (0, readable, "")
+
+
+@_MODES
+@pytest.mark.parametrize("refusal", ["bytes not UTF-8", "Service column renamed"])
+def test_a_lone_team_repositorys_map_with_no_readable_name_stops_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], refusal: str
+) -> None:
+    """team-project-collaboration#TC-189, the runs with a map of which nothing can be read: a
+    parent folder with no sign of a team, holding the repository `notes`, with no `.ai/`, the
+    folder `locked` at mode 000, and a team repository cloned alone, its map listing services
+    cloned nowhere near; its map's bytes not UTF-8, and separately its `Service` column renamed.
+    No service name of the map reads leniently, so the map counts as an entry that cannot be
+    read, which stops nothing where the parent shows no team: exit 0 and the answer
+    `checks.find_project_root` gives, as before this work. Positive precondition: with the map
+    as written, the same answer."""
+    parent = (tmp_path / "parent").resolve()
+    notes = _repo(parent / "notes", {})
+    locked = parent / "locked"
+    locked.mkdir()
+    team = team_repository(parent / "team", ["orders", "billing"])
+    team_map = team / ".ai" / "team-map.md"
+    assert find_project_root(notes) == notes, "a folder above holds .ai/ or .git"
+    mode = locked.stat().st_mode
+
+    answers: list[tuple[int, list[str], str]] = []
+    for change in (None, refusal):
+        if change is not None:
+            refuse(team_map, change)
+        locked.chmod(0)
+        try:
+            answers.append(_team_pick(capsys, notes))
+        finally:
+            locked.chmod(mode)
+        shutil.rmtree(notes / ".ai", ignore_errors=True)
+
+    assert answers == [(0, [_TEAM_FILE], "")] * 2
+
+
+# Runs the CLI in a process of its own whose stdout and stderr write `sys.argv[1]`'s encoding:
+# the encoding is set on the streams themselves before anything is printed.
+_IN_ENCODING = (
+    "import sys\n"
+    "for stream in (sys.stdout, sys.stderr):\n"
+    "    stream.reconfigure(encoding=sys.argv[1], write_through=True)\n"
+    "from lemmi_ai_kit.cli import main\n"
+    "sys.exit(main(sys.argv[2:]))\n"
+)
+
+
+def _pick_in_process_of_its_own(
+    project: Path, encoding: str = "utf-8"
+) -> tuple[int, list[str]]:
+    """`learnings-file --task demo-task --project <project>` run as its own unbuffered process
+    whose stdout and stderr write `encoding`, stderr merged into stdout, so the printed order is
+    the order of the prints."""
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-u",
+            "-c",
+            _IN_ENCODING,
+            encoding,
+            "learnings-file",
+            "--task",
+            _TEAM_TASK,
+            "--project",
+            str(project),
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+        check=False,
+    )
+    return done.returncode, done.stdout.splitlines()
+
+
+@_MODES
+def test_a_pick_that_fails_in_the_team_project_names_it_first_and_writes_nothing(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-176: the parent layout, with `<team>/.ai` read-only (mode 555:
+    at mode 000 the map in it cannot be read, so the run stops before it knows the team project,
+    as #TC-53 and #TC-172 hold); and, separately, a team folder whose absolute path holds a
+    Cyrillic letter, run with stdout's encoding set to cp1252, which cannot write it. Both exit 2, the
+    `kit project:` note comes before the stop line, and no file or folder is created anywhere."""
+    team = team_layout(tmp_path / "read-only")
+    kit = team / ".ai"
+    before = _everything(tmp_path)
+    mode = kit.stat().st_mode
+    kit.chmod(0o555)
+    try:
+        code, lines = _pick_in_process_of_its_own(team / "orders")
+    finally:
+        kit.chmod(mode)
+
+    assert code == 2, lines
+    assert [line.split(":")[0] for line in lines] == ["kit project", "error"], lines
+    assert str(team) in lines[0], lines
+    assert ".ai/learnings cannot be created" in lines[1], lines
+    assert _everything(tmp_path) == before
+
+    named = team_layout(tmp_path / "\u0434")
+    before = _everything(tmp_path)
+
+    code, lines = _pick_in_process_of_its_own(named / "orders", "cp1252")
+
+    assert code == 2, lines
+    assert [line.split(":")[0] for line in lines] == ["kit project", "error"], lines
+    assert "cannot be printed in stdout's encoding cp1252" in lines[1], lines
+    assert _everything(tmp_path) == before
