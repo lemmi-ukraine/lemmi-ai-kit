@@ -73,12 +73,16 @@ session picks for itself becomes the default.
    Add `--repo <dir>` for each other repository the task touches (this one is always recorded) and
    `--workspace <dir>` for a folder with no commit of its own. It writes one record per task, in the main
    worktree of the repository (`.ai/tmp/review-starts/<slug>.json`); a session that resumes the task
-   finds it by the slug. The record holds absolute paths of this machine: never commit it. Add `.ai/tmp/`
+   finds it by the slug. In a service that a team map lists and that has no `.ai/` folder, add
+   `--record "<team project>/.ai/tmp/review-starts/<task slug>.json"` to `start` and to every `check`: the
+   default place creates `.ai/` in the service, and from then on its lessons and usage stay there instead of
+   in the team project. The record holds absolute paths of this machine: never commit it. Add `.ai/tmp/`
    to `.git/info/exclude` (or to `.gitignore`) before `start`, or the record itself shows as a change.
    Files already modified or untracked at `start` make every stop full, so start on a clean tree.
 2. At each hand-off, gate report or precondition stop, run the command with `check` in place of `start`,
-   from the repository where `start` ran and with only `--slug` (the record holds the repositories and
-   workspace folders), and read its last line. Only `Close weight: light` (exit 0) is light. `full`
+   from the repository where `start` ran and with only `--slug`, and the `--record` that `start` got (the
+   record holds the repositories and workspace folders), and read its last line.
+   Only `Close weight: light` (exit 0) is light. `full`
    (exit 1) lists the paths that made it full. `could not measure` (exit 2), a missing record included,
    is full too. A `start` run after the work began covers later stops only. The folders that count as
    light are fixed (`.ai/`, `.specs/`, `tasks/`): a project that keeps code in one of them gets a light
@@ -91,10 +95,10 @@ session picks for itself becomes the default.
 5. The script sees the repositories and workspace folders recorded at the start. In a recorded worktree it
    also looks at each repository the record does not hold, in a git-ignored folder or directly inside one: a
    HEAD reflog or stash entry, or an uncommitted file, newer than the start there makes the stop full and is
-   named, whoever made it. When the task made that change, run `close_state.py` in that repository too: its
-   line covers only the paths it is given. One deeper in such a folder is seen only when `start` got it as
-   `--repo`. Work built in a separate clone elsewhere, in an export or on another machine is outside it: run
-   the full review. It also misses a commit made on the detached HEAD of a worktree that was then removed, and
+   named, whoever made it. When the task made that change, give that repository its own `--repo` group in the
+   `close_state.py` line (Step 9 of `review-checklist.md`): the line covers only the paths it is given.
+   One deeper in such a folder is seen only when `start` got it as `--repo`. Work built in a separate
+   clone elsewhere, in an export or on another machine is outside it: run the full review. It also misses a commit made on the detached HEAD of a worktree that was then removed, and
    a commit that no branch, tag, stash entry or worktree HEAD holds when no HEAD reflog lists it since the
    start (reflogs expire, and a commit dated before the start is dated so in its reflog). Commits a fetch
    brings in do not count.

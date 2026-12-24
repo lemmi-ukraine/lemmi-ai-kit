@@ -317,8 +317,8 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
 - **A rescan of a local folder needs the earlier run's file digests.** An earlier run whose folder holds no
   `harness-files.sha256` matching its pin has every row judged again, and files added since are not found. No rescan
   of a local folder has run for real yet.
-- **A run's close in a folder with no git commit.** When the folder a run starts in holds no commit (a blind run's
-  fresh folder, or a folder no repository holds), the closing review's blast-radius step and its close line cannot
+- **A run's close in a folder with no git commit.** When the folder a run starts in holds no commit (a folder no
+  repository holds, or a new repository), the closing review's blast-radius step and its close line cannot
   be computed there.
 
 ## Core prerequisite and the other packs
