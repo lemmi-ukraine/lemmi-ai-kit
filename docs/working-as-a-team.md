@@ -65,7 +65,7 @@ the team files and writes them on your yes:
 | `.ai/team-kit.toml` | the **team release** (the kit release the team works on) and its packs | all three |
 | `.ai/team-rules.md` | rules the team wants in every session; you write it, the kit copies it | all three, optional |
 | `.ai/service-folders.txt` | your list of service folders, one per line; when it is there, it is the only source | monorepo only, optional |
-| `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, when a row needs an update, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
+| `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
 
 - **Parent layout.** The team folder becomes a repository whose `.gitignore` ignores every service
   folder. Each row's clone URL is read from that service's `.git/config`. A password is removed,
@@ -320,7 +320,7 @@ As of: 2026-12-22
 | Term | Meaning here | Not to be confused with | Decided by |
 |---|---|---|---|
 | team project | the one repository holding the team's kit files and the team map; workspace mode calls it the tracked location | the **team repository** of [sharing usage](sharing-usage-with-a-team.md), which holds shared usage records and is often, but not always, the same repository | `workspace.kit_project`; `team_project.services_folder` |
-| team block | the kit-marked block of text in a `CLAUDE.md` that every session started below it loads: the pointer, the lookup command, when a row needs an update, the `Team kit:` line and the team rules | the team-map pointer block in `AGENTS.md`, which holds no team rules | `service_index.team_block` |
+| team block | the kit-marked block of text in a `CLAUDE.md` that every session started below it loads: the pointer, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and the team rules | the team-map pointer block in `AGENTS.md`, which holds no team rules | `service_index.team_block` |
 | team release | the kit release, or commit, the team works on, in `.ai/team-kit.toml` | the release a member has installed, which the check compares with it | `team_project.release_check` |
 | team rules | the rules in `.ai/team-rules.md` that the team block carries to every session | the `### Project rules` section of a repository's own `AGENTS.md` ([adoption guide](adoption-guide.md#5-the-seam--where-your-conventions-attach)) | `service_index.team_block` |
 | clone URL | the team map's last column: a service's `origin` remote, or its only remote, with any password removed, and for an http or https URL its user name too (an ssh user such as `git@` is kept); `-` when there is none | a service's remote as git holds it, which may carry a credential | `service_index.with_clone_url`; `team_project.check_clone_value` |
