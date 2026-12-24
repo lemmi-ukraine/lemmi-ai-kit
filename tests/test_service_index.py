@@ -13237,9 +13237,9 @@ def test_the_team_block_holds_its_parts_in_order_and_no_machine_path(
 ) -> None:
     """team-project-collaboration#TC-36: composed from a team project with a one-line
     `.ai/team-rules.md` and a team kit file, the block holds the `## Team map` heading, the Spec
-    location line, the lookup command as an instruction the reader fills in, the `Team kit:`
-    line and the rule, in that order, and no line a `checks.PATH_PATTERNS` pattern matches,
-    which one of them is first shown to match, and no `${`: a `CLAUDE.md` is never substituted,
+    location line, the lookup command as an instruction the reader fills in, the line that keeps
+    a service with no `.ai/` from getting one, the `Team kit:` line and the rule, in that order,
+    and no line a `checks.PATH_PATTERNS` pattern matches, which one of them is first shown to match, and no `${`: a `CLAUDE.md` is never substituted,
     so a variable would reach the session unset. The command the lookup shows runs the kit's
     Python module, never `team-map` as a program of its own (CH-50)."""
     ws = team_folder(tmp_path)
@@ -13256,6 +13256,7 @@ def test_the_team_block_holds_its_parts_in_order_and_no_machine_path(
         block.index("## Team map"),
         block.index(PARENT_LOCATION),
         next(at for at, line in enumerate(block) if "team-map --workspace" in line),
+        block.index(service_index.AI_FOLDER_LINE),
         block.index(f"Team kit: {own_release()}, packs core"),
         block.index("Ask the lead before you change billing."),
     ]

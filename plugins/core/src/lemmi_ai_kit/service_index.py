@@ -211,8 +211,9 @@ A row of an earlier map gains the cell after its last, its bytes kept only while
 `-`: once the merge fills it, the row is written again from its cells, as any row whose cells
 change is, so the values the team wrote are kept, not the row's bytes. The team block
 (`team_block`), composed only from the team project's own files (the pointer's lines, the
-lookup, the `Team kit:` line of `.ai/team-kit.toml` once its values pass their checks, and
-`.ai/team-rules.md` verbatim), goes into the workspace folder's `CLAUDE.md`, beside its import,
+lookup, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:`
+line of `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` verbatim),
+goes into the workspace folder's `CLAUDE.md`, beside its import,
 never through a link (a symlink, a junction or a hard link). In the specs layout, a `CLAUDE.md`
 the write creates also holds, above the team block, the `workspace-import` block that imports the
 specs repository's `AGENTS.md`; one that is there gets no import from this command, and
@@ -3945,6 +3946,14 @@ UPDATE_LINE = (
     "calls, its row of the map may be out of date: say so before you call the task done, and offer "
     "to update it with kit-setup's workspace mode."
 )
+# Where a session started in a service keeps the kit's files. The kit's checks take the nearest
+# `.ai/` folder for the project, so one a skill's step makes in a service would keep that
+# service's later lessons and usage from the team.
+AI_FOLDER_LINE = (
+    "In a service that has no `.ai/` folder of its own, never create one: read and write every "
+    "`.ai/` path the kit's skills name in the team project's `.ai/`, the folder that holds the "
+    "map file."
+)
 # A parent `CLAUDE.md` the run creates; the team's own text, and the import kit-setup's
 # workspace mode puts there, stay as they are when there is one.
 CLAUDE_FILE = scaffold.CLAUDE_MD
@@ -4118,9 +4127,11 @@ def team_block(
 ) -> list[str]:
     """The team block, begin marker to end marker: the lines `pointer` holds between its
     markers (a pointer composed with no `Team kit:` line), the lookup command, when a row needs
-    an update, the `Team kit:` line when there is one, and the team's rules, each part a
-    paragraph of its own."""
-    lines = [TEAM_BLOCK_BEGIN, *pointer[1:-1], "", LOOKUP_LINE, "", UPDATE_LINE]
+    an update, which `.ai/` folder a service's session uses, the `Team kit:` line when there is
+    one, and the team's rules, each part a paragraph of its own."""
+    lines = [TEAM_BLOCK_BEGIN, *pointer[1:-1]]
+    for line in (LOOKUP_LINE, UPDATE_LINE, AI_FOLDER_LINE):
+        lines += ["", line]
     if team_kit is not None:
         lines += ["", team_kit]
     if rules:

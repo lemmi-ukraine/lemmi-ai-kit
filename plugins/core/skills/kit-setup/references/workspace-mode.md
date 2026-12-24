@@ -19,7 +19,7 @@ the team project, share it and join it, read [team-project.md](team-project.md) 
 | child, service | a git repository directly inside the workspace, named by its folder; the specs repository is not a service |
 | set-up child | a child that holds `.ai/` and an `AGENTS.md` carrying a kit marker block (`<!-- lemmi-ai-kit:begin`) |
 | team project | the tracked location once it is the repository the team publishes and shares |
-| team block | the `team-block` block of a `CLAUDE.md` that a `service-index` write keeps: the pointer's lines, the lookup command, when a row needs an update, the `Team kit:` line and the team's rules, as text, so it loads in a session started in a service with no approval (step 5) |
+| team block | the `team-block` block of a `CLAUDE.md` that a `service-index` write keeps: the pointer's lines, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and the team's rules, as text, so it loads in a session started in a service with no approval (step 5) |
 | team files | `.ai/team-kit.toml` (the team release and packs), `.ai/team-rules.md` (rules every session gets, written by the lead) and, in a monorepo, `.ai/service-folders.txt` (the lead's list of service folders), all committed in the team project |
 
 Every write waits for the yes of the member who runs it. Any member the team lead allows may write
@@ -243,10 +243,11 @@ session, and a session reads the map on demand.
 **The team block.** The same run keeps the `team-block` block in one `CLAUDE.md`, beside its
 `@AGENTS.md` import: the tracked location's own in the parent layout and in a monorepo, and the
 workspace folder's in the specs layout. Its text comes only from the team project's own files: the
-pointer's lines, the lookup command, a sentence on when a row needs an update, the `Team kit:` line
-of `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` word for word. So
-two members writing from the same commits write the same bytes, and the block holds no absolute
-path. It is text, not an import, because a session started inside a service loads the parent's
+pointer's lines, the lookup command, a sentence on when a row needs an update, one that keeps the
+kit's files of a service with no `.ai/` in the team project's `.ai/`, the `Team kit:` line of
+`.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` word for word. So two
+members writing from the same commits write the same bytes, and the block holds no absolute path.
+It is text, not an import, because a session started inside a service loads the parent's
 `CLAUDE.md` text but not the files that text imports, unless the member allows them: a terminal asks
 once per repository, and `claude -p` does not ask (the hosts, below). It is trusted as any
 repository's `CLAUDE.md` is: whoever can push to the team project can change what every session
