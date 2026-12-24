@@ -94,7 +94,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   of `--from` belongs to: its path, layout, default branch and docs home, and the folder of its
   services. Read-only but for that write: it contacts no remote and runs git only in the team
   project, and for `where` in a service's worktree to find its main checkout. Exit 0 ready, 1
-  something left or refused, or no team project, 2 could not measure. See `team_project.py`.
+  something left or refused, or no team project found, 2 could not measure. See
+  `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -825,13 +826,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "parent-claude shows that CLAUDE.md with the current team block, and with the import "
             "when it has none, and with --write writes it; it refuses in any other layout. "
             "Both say why where no line can import that file. "
-            "where prints, from any folder of a team, a line each for the team project's path, its "
-            "layout (parent, specs or monorepo), its default branch, its docs home inside it and "
-            "the folder of its services. When only the default branch is not known, that line "
-            "says how to correct it and the exit code is 2. "
+            "where prints, from a folder of the team project or of a service, a line each for the "
+            "team project's path, its layout (parent, specs or monorepo), its default branch, its "
+            "docs home inside it and the folder of its services. When only the default branch is "
+            "not known, that line says how to correct it and the exit code is 2. A repository "
+            "inside a service, a service that is a link and one in another letter case than the "
+            "team map's are not found. "
             "Nothing else writes, nothing contacts a remote, and git runs only in the team "
             "project, and for where in a service's worktree to find its main checkout. Exit 0 "
-            "ready, 1 something left or refused, or for where no team project, 2 could not "
+            "ready, 1 something left or refused, or for where no team project found, 2 could not "
             "measure. Every path is absolute."
         ),
     )
@@ -3195,11 +3198,9 @@ def _cmd_team_project(args: argparse.Namespace) -> int:
         write=cast(bool, args.write),
     )
     if action == team_project.WHERE:
-        lines = [spec_tables.UNPRINTABLE_RE.sub("?", line) for line in outcome.lines]
         sys.stdout.flush()
-        # A name that is no UTF-8 reaches Python as surrogates; this gives its own bytes back.
-        text = "".join(f"{line}\n" for line in lines)
-        sys.stdout.buffer.write(text.encode("utf-8", "surrogateescape"))
+        text = "".join(f"{team_project.printed(line)}\n" for line in outcome.lines)
+        sys.stdout.buffer.write(text.encode("utf-8"))
         sys.stdout.buffer.flush()
         return outcome.exit_code
     for line in outcome.lines:
