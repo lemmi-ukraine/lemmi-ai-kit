@@ -366,26 +366,26 @@ def deeper_in_the_team_folder(team: Team) -> Path:
 
 
 @pytest.mark.parametrize(
-    ("state", "looked_at"),
+    "state",
     [
-        (inside_a_service, "api/vendor/lib"),
-        (beside_a_bare_store, "api/fix"),
-        (behind_a_link, "elsewhere"),
-        (in_other_letter_case, "API"),
-        (deeper_in_the_team_folder, "notes"),
+        inside_a_service,
+        beside_a_bare_store,
+        behind_a_link,
+        in_other_letter_case,
+        deeper_in_the_team_folder,
     ],
 )
 def test_a_folder_no_rule_ties_to_a_team_is_told_what_was_looked_at(
     root: Path,
     capsys: pytest.CaptureFixture[str],
     state: Callable[[Team], Path],
-    looked_at: str,
 ) -> None:
     """Each is part of a team, so the text may not deny that: it names the repository whose map and
-    name were looked at. The team project's own folder, where it sends the member, answers."""
+    name were looked at, which behind a link lies elsewhere. The team project's own folder, where
+    the text sends the member, answers."""
     team = made(root, "specs")
     start = state(team)
-    assert_no_team(where(capsys, start), str(start), looked_at)
+    assert_no_team(where(capsys, start), str(start), str(start.resolve()))
     assert_found(where(capsys, team.project), answer(team))
 
 
