@@ -496,15 +496,15 @@ list to commit.
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute service folder>" --no-ai-folder --dry-run
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute service folder>" --no-ai-folder
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint instructions --project "<absolute service folder>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint instructions --project "<absolute service folder, as the project root>"
 ```
 
 - **Codex's byte budget.** The last command counts the folder's `AGENTS.md` together with those above
-  it, which Codex reads first. Two seeded files pass its default of 32,768 bytes together, so the
-  end of the folder's, its `### Project rules` included, is lost there. Name the remedy to the lead,
-  who applies it: `project_doc_max_bytes = 65536`, or the sum the command prints when that is larger,
-  in the top folder's `.codex/config.toml`, once for the repository. Never shorten the seeded file for it: a Claude Code session started in the folder
-  may not load the top one.
+  it, which Codex reads first. Two seeded files pass its default of 32,768 bytes together, so the end
+  of the folder's, its `### Project rules` included, is lost there. Name the remedy to the lead, who
+  applies it: `project_doc_max_bytes = 65536`, or the sum the command prints when that is larger, in
+  the top folder's `.codex/config.toml`, once for the repository. Never shorten the seeded file for
+  it: a Claude Code session started in the folder may not load the top one.
 - **A session at the repository's top** reads a file in a service folder before it creates one
   there, since that folder's own `AGENTS.md` loads only in a session started at or below it.
 - **Known limit.** To `service-index`, a parent-layout team project whose root declares service
