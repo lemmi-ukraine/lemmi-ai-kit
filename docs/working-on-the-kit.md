@@ -525,8 +525,8 @@ trap test`, with a 10-minute limit. That test starts the hooks, the search serve
 print for their scripts and the flow check's helper in front of files a project could plant to choose
 the Python that runs the kit's own code, and the last two also with a `PYTHONPATH` set that names a
 module. Inside the suite its result would be easy to miss, since the Windows suite has known failures
-and runs close to its time limit, so it gets its own step; the suite step still runs after it,
-whatever it shows. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
+and a long log, so it gets its own step; the suite step still runs after it, whatever it shows, with
+a limit of 120 minutes. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
 the suite and blocks. Before merging a change to how the kit starts Python (the hook commands, the
 server's declaration in `plugins/core/.mcp.json`, `helper_command` and `_bounded_run` in flow-mapping's
 `scripts/code_index.py`, the probe starts of `validate_flow_map.py` and `validate_register.py` there, or
