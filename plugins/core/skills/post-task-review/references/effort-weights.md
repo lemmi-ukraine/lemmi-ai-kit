@@ -73,13 +73,20 @@ session picks for itself becomes the default.
    Add `--repo <dir>` for each other repository the task touches (this one is always recorded) and
    `--workspace <dir>` for a folder with no commit of its own. It writes one record per task, in the main
    worktree of the repository (`.ai/tmp/review-starts/<slug>.json`); a session that resumes the task
-   finds it by the slug. In a service that a team map lists (the `## Team map` block of the `CLAUDE.md` in
-   the folder above the service names the map, which lists them) and that has no `.ai/` folder, add
+   finds it by the slug. In a service that a team map lists and that has no `.ai/` folder, add
    `--record "<team project>/.ai/tmp/review-starts/<task slug>.json"` to `start` and to every `check`: the
    default place creates `.ai/` in the service, and from then on its lessons and usage stay there instead of
-   in the team project, the repository whose `.ai/team-map.md` that is. The record holds absolute paths of
-   this machine: never commit it. Add `.ai/tmp/` to `.git/info/exclude` (or to `.gitignore`) of the
-   repository that holds the record before `start`, or the record itself shows as a change.
+   in the team project. To see whether this repository is such a service, run
+   `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute main worktree root>"`:
+   there it prints `kit project: <team project> (team project of service <service>)` on stderr, whatever its
+   exit code. In a linked worktree, wherever it sits, ask for the main worktree too, because the default
+   record goes there. When `start` with that path says that a record exists, run `check` with it: if it says
+   `this repository is not one of the record's repositories`, a session in another service of the same task
+   holds it, so give this service its own,
+   `--record "<team project>/.ai/tmp/review-starts/<service>/<task slug>.json"`, in `start` and in every
+   `check`. The record holds absolute paths of this machine: never commit it. Add `.ai/tmp/` to
+   `.git/info/exclude` (or to `.gitignore`) of the repository that holds the record before `start`, or the
+   record itself shows as a change.
    Files already modified or untracked at `start` make every stop full, so start on a clean tree.
 2. At each hand-off, gate report or precondition stop, run the command with `check` in place of `start`,
    from the repository where `start` ran and with only `--slug`, plus the `--record` that `start` got, if
