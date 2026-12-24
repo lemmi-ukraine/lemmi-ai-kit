@@ -66,9 +66,9 @@
 - **Verify-at**: plugins/prior-art/skills/practice-inventory/scripts/test_acquire_local.py
 - **Scope**: durable
 
-### [2026-12-23] A wait loop on `pgrep -f '<pattern>'` matches its own command line and never ends
+### [2026-12-23] A wait loop on `pgrep -f '<pattern>'` can match a waiting shell instead of the suite, and never end
 - **Context**: prior-art-roadmap-delivery, waiting for another test suite to finish before starting a gate.
-- **Finding**: `pgrep -f` searches whole command lines, and the shell that runs the wait loop holds the pattern in its own, so the loop finds itself.
+- **Finding**: `pgrep -f` searches whole command lines, so it also finds a shell that only waits for the pattern, such as a second wait loop. macOS leaves out the caller's own ancestors by default; where `pgrep` does not, the loop finds itself.
 - **Impact**: Write the pattern with a bracketed first letter, `'[p]ytest -q'`, which matches the suite but not the text of the loop.
 - **Category**: pitfall
 - **Entity**: cc:Bash
@@ -83,7 +83,6 @@
 - **Entity**: cc:Bash
 - **Enforce-via**: prose
 - **Scope**: durable
-- **Repeats**: .ai/learnings.md: [2026-12-10] A background gate that looked hung was the machine: 4 minutes of pytest took 43 minutes of wall time while the directory service sat at 116% CPU
 
 ### [2026-12-23] A closed bug note said a check already reported the case, and planting the case showed it did not
 - **Context**: prior-art-roadmap-delivery, planning the skill-copy-drift-audit row.
