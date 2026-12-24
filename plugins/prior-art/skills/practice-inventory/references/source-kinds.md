@@ -378,8 +378,9 @@ the host's session history, transcripts, caches, credential stores or installed 
   rows name a folder's files (`.claude/skills`, `.codex/rules`) is listed and skipped, `symlink, not
   followed`. On no list are a link at a folder above such a one (a host's own folder, `.agents`,
   `.claude`, `.codex`, `.cursor`, `.gemini`, `.github` or `.kiro`, or one higher up), a submodule in
-  place of either, and a link that git wrote as a small text file (a checkout with
-  `core.symlinks=false`, as some on Windows are), so check for each before you report a zero:
+  place of either, and a link in place of either that git wrote as a small text file (a checkout with
+  `core.symlinks=false`, as some on Windows are), so check for each before you report a zero. In such
+  a checkout a linked file is listed and copied, and its text is only the path it leads to:
 
 ```sh
 # acquire the project scope
