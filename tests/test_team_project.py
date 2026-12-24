@@ -1634,12 +1634,13 @@ def test_the_local_only_folders_are_the_ones_the_scaffold_seeds() -> None:
 
 # --- the command contacts no remote (Function) ----------------------------------------------
 
-NETWORK_GIT = frozenset({"fetch", "push", "pull", "clone", "ls-remote"})
+# `git remote set-head origin --auto` asks the host; the kit prints it and never runs it.
+NETWORK_GIT = frozenset({"fetch", "push", "pull", "clone", "ls-remote", "set-head"})
 # The calls that start a program, and the module's own git runner.
 RUNNERS = frozenset({"run", "Popen", "call", "check_call", "check_output", "_git"})
 # Each module the scan reads, with the fewest program starts and git calls it must see there: as
-# many as the module held when it was added here, so a scan that goes blind turns red.
-SCANNED = {"team_project.py": 8, "git_objects.py": 3}
+# many as the module held when its number was written, so a scan that goes blind turns red.
+SCANNED = {"team_project.py": 8, "git_objects.py": 5}
 
 
 def _callee(call: ast.Call) -> str:
@@ -1689,14 +1690,15 @@ def test_the_module_runs_no_network_git_command_and_the_scan_catches_a_planted_f
         assert found == [], name
         planted = source + (
             "\n\ndef _planted(project: Path) -> bytes:\n"
+            '    _git(project, "remote", "set-head", "origin", "--auto")\n'
             '    return _git(project, "fetch", "origin")\n'
         )
         copy = tmp_path / name
         copy.write_text(planted, encoding="utf-8")
         line = len(planted.splitlines())
         assert network_git_words(copy.read_text(encoding="utf-8")) == (
-            [(line, "fetch")],
-            starts + 1,
+            [(line - 1, "set-head"), (line, "fetch")],
+            starts + 2,
         )
 
 

@@ -1,5 +1,5 @@
-"""Read a repository through git: one runner and the readers of a commit's files that several
-commands share.
+"""Read a repository through git: one runner, the readers of a commit's files and the default
+branch of `origin`, which several commands share.
 
 Every call is read-only and stays on this machine: the runner takes no optional lock, looks for no
 repository above the folder it is given, and never fetches, so in a partial clone an object that is
@@ -13,6 +13,7 @@ import os
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from enum import Enum
 from pathlib import Path
 
 from lemmi_ai_kit.programs import find_program
@@ -39,6 +40,10 @@ _REDIRECTING = frozenset(
         "GIT_LITERAL_PATHSPECS",
     )
 )
+
+# Where git keeps its copies of the branches of `origin`, and the name of the default one.
+_ORIGIN_BRANCHES = "refs/remotes/origin/"
+_ORIGIN_HEAD = f"{_ORIGIN_BRANCHES}HEAD"
 
 
 class _GitFailed(Exception):
@@ -149,3 +154,47 @@ def _blobs(project: Path, object_ids: Sequence[str]) -> dict[str, bytes]:
         blobs[fields[0]] = out[start : start + size]
         at = start + size + 1
     return blobs
+
+
+class BranchState(Enum):
+    KNOWN = "known"
+    NOT_KNOWN = "not known"
+    NO_ORIGIN = "no remote origin"
+
+
+@dataclass(frozen=True)
+class DefaultBranch:
+    """The default branch of the remote `origin`, as the repository knows it: its name on the host,
+    or none in the two states where it is not known."""
+
+    state: BranchState
+    name: str = ""
+
+
+def default_branch(repository: Path) -> DefaultBranch:
+    """The default branch of `origin` as `refs/remotes/origin/HEAD` names it in the repository whose
+    top folder is `repository`; it is never guessed.
+
+    Not known when that ref is absent, as after a first push, and when it names a branch the
+    repository has no copy of, as after the host renamed it: `branch_not_known` words both. A
+    repository without the remote `origin` is an answer of its own, because no command run there
+    corrects it. While the copy of a renamed branch is still here, nothing shows the rename, so a
+    caller prints the name it used. Raises `_GitFailed` when git cannot read the repository."""
+    if b"origin" not in _git(repository, "remote").splitlines():
+        return DefaultBranch(BranchState.NO_ORIGIN)
+    # For a ref that is absent, or that names a branch which is gone, git lists nothing.
+    listed = _git(repository, "for-each-ref", "--format=%(symref)", _ORIGIN_HEAD)
+    named = os.fsdecode(listed.strip(b"\n"))
+    if not named.startswith(_ORIGIN_BRANCHES):
+        return DefaultBranch(BranchState.NOT_KNOWN)
+    return DefaultBranch(BranchState.KNOWN, named.removeprefix(_ORIGIN_BRANCHES))
+
+
+def branch_not_known(repository: Path) -> str:
+    """What to print for `BranchState.NOT_KNOWN`, with the way out. It names the folder, so that
+    nobody runs the commands in another repository, and it fetches first, because git sets only a
+    branch that was fetched."""
+    return (
+        f"the default branch of origin is not known; in the folder {repository} run "
+        "git fetch, then git remote set-head origin --auto"
+    )
