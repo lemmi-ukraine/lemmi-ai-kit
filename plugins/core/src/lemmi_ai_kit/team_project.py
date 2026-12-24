@@ -56,7 +56,7 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   with a clone URL), a file under a local-only folder, at any depth, other than that folder's own
   `.gitignore`, a file or a commit message holding an http
   or https URL with user information or any URL with a password (an ssh user such as `git@` is
-  allowed), one holding an absolute home path (`checks.PATH_PATTERNS`; in binary content a
+  allowed, and a slash may be escaped, as JSON writes it), one holding an absolute home path (`checks.PATH_PATTERNS`; in binary content a
   drive letter counts only before `Users`), more than one local
   branch on a first push, since it sends exactly one, and a
   detached `HEAD` on a later one. It runs git only in the team project, read-only, and a git
@@ -162,6 +162,14 @@ _RESERVED = frozenset(
 # password. `git@host:path` and `ssh://git@host/path` hold neither.
 _USERINFO_RE = re.compile(r"\bhttps?://[^\s/?#@]+@", re.IGNORECASE)
 _PASSWORD_RE = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#@:]*:[^\s/?#@]*@")
+# A password with a `/`, `?` or `#` in it, which clients of other schemes than http take as it is.
+# Digits before the first of these are a port, so a password that begins so is not found.
+_RAW_PASSWORD_RE = re.compile(
+    r"\b(?!https?:)[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#@:]*:"
+    r"(?![0-9]+(?:[/?#]|$))[^\s\"'`<>@]*@",
+    re.IGNORECASE,
+)
+_URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)
 
 # The team map's Spec location line, as service-index writes it: the parent layout names the
 # workspace folder, the specs layout a specs repository directly inside it.
@@ -1402,7 +1410,9 @@ def _reasons(data: bytes) -> frozenset[str]:
     patterns = _BINARY_PATTERNS if binary else checks.PATH_PATTERNS
     found: set[str] = set()
     for text in _texts(data):
-        if "://" in text and (_USERINFO_RE.search(text) or _PASSWORD_RE.search(text)):
+        # JSON may escape each slash of a URL.
+        plain = text.replace("\\/", "/")
+        if "://" in plain and any(pattern.search(plain) for pattern in _URL_PATTERNS):
             found.add(_HOLDS_A_URL)
         if any(pattern.search(text) for pattern in patterns):
             found.add(_HOLDS_A_PATH)

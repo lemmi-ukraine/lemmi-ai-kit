@@ -778,6 +778,33 @@ def test_preflight_refuses_a_url_with_a_credential_and_allows_an_ssh_user(
     assert run.code == 1, run.out
 
 
+def test_preflight_reads_a_password_that_holds_a_slash_and_a_url_with_escaped_ones(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-97, a password with a `/`, `?` or `#` left unencoded, which
+    clients of other schemes than http take, and a URL in JSON whose writer escapes each slash.
+    The controls, not refused: an escaped URL with no user, and a port and a path before an
+    `@`."""
+    project = set_up(tmp_path, capsys)
+    held = {
+        "amqp.txt": "amqp://u:p?q@mq.example.test\n",
+        "escaped.json": '{"origin": "https:\\/\\/u:p@example.test\\/x.git"}\n',
+        "hash.txt": "postgres://app:pa#ss@db.example.test/orders\n",
+        "slash.txt": "postgres://app:ab/cd+ef==@db.example.test/orders\n",
+    }
+    free = {
+        "clean.json": '{"origin": "https:\\/\\/example.test\\/x.git"}\n',
+        "digest.txt": "docker://reg.example.test:5000/image@sha256:aa\n",
+        "port.txt": "http://localhost:8080/a@b https://localhost:8443/a@b\n",
+        "query.txt": "redis://localhost:6379/0?name=a@b\n",
+    }
+    for name, text in {**held, **free}.items():
+        write(project / name, text)
+    run = cli(capsys, "preflight", project)
+    assert set(held) | set(free) <= set(listed(run)), run.out
+    assert refused(run) == [holds_a_url(name) for name in held], run.out
+
+
 def test_preflight_refuses_a_committed_home_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
