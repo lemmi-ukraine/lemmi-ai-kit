@@ -26,7 +26,7 @@
 
 ### [2026-12-23] A sentence that says what a skill supports is a claim about every command already in it, and the patch that adds it changes none of them
 - **Context**: go-ahead-and-host-wording: the plan's stop on other hosts said "github.com or a GitHub Enterprise host", and two plan reviews and the build passed it.
-- **Finding**: The commands were older than the patch and in none of its hunks, so no check of the diff read them. The patch review ran each `gh` call of both skills against an Enterprise remote and found the one Major of the task: the calls went to the wrong host. The fix read then found that an older note named a token variable such a host does not use.
+- **Finding**: The `gh api` commands were older than the patch and in none of its hunks, so no check of the diff read them. The patch review ran `gh pr view`, a comment read, a GraphQL query and the review post against an Enterprise remote and found the one Major of the patch: the `gh api` calls went to the wrong host. The fix read then found that an older note named a token variable such a host does not use.
 - **Impact**: When a change says that a skill works on a platform, a host or a version, list every command of the skill and its references (`git grep -n 'gh ' -- <skill folder>`) and run each one there, or name in the sentence what was not run.
 - **Category**: pitfall
 - **Entity**: LAK-S013, LAK-S035, LAK-S034
