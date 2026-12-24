@@ -1289,7 +1289,10 @@ def test_a_map_of_a_repository_inside_a_service_is_not_the_map_of_that_service(
         for start in ("api", "api/src")
     }
     assert_each_told(team.services, capsys, told)
-    assert_told(where(capsys, alone), None if in_rules else Unread(alone / MAP))
+    run = where(capsys, alone)
+    assert_told(run, None if in_rules else Unread(alone / MAP))
+    if not in_rules:  # The link itself is named, since it is what has to go.
+        assert f" {name} " in run.out, run.out
 
 
 @pytest.mark.parametrize("in_git", [True, False])
@@ -1566,6 +1569,27 @@ def test_a_worktree_inside_a_checkout_of_a_bare_repository_has_the_services_of_t
         assert_found(where(capsys, folder), answer(team, folder))
     for folder in (team.services / "api", team.services / "web"):
         assert_found(where(capsys, folder), answer(team))
+
+
+def test_a_worktree_inside_one_that_lost_its_git_file_stands_for_itself(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Git still lists the lost one, but it is a plain folder now."""
+    team = made(root, "specs", cloned=False)
+    store = root / "store.git"
+    git(root, "clone", "-q", "--bare", "--no-local", str(team.host), store.name)
+    git(store, "config", "remote.origin.fetch", "+refs/heads/*:refs/remotes/origin/*")
+    git(store, "fetch", "-q")
+    git(store, "remote", "set-head", "origin", "--auto")
+    lost = root / "other" / "lost"
+    change = lost / "changes" / "payment-flow"
+    for number, folder in enumerate((lost, change)):
+        git(store, "worktree", "add", "-q", "-b", f"change-{number}", str(folder))
+    around = Team(team.layout, change, lost.parent, team.host)
+    assert_found(where(capsys, change), answer(around))
+    (lost / ".git").unlink()
+    alone = Team(team.layout, change, change.parent, team.host)
+    assert_found(where(capsys, change), answer(alone))
 
 
 def test_a_service_that_is_a_submodule_is_found(
