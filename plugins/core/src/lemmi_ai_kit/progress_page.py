@@ -321,21 +321,30 @@ def _top(folder: Path) -> Path:
     return folder.resolve()
 
 
-def _elsewhere(folder: Path) -> str:
-    """Where the team project is, when `folder` is another folder of the team: the page would be
-    written where nobody asked for it, as in the main checkout of a worktree."""
+def _elsewhere(folder: Path, of_a_commit: bool) -> Path | None:
+    """The team project, when `folder` is another folder of the team: the page would be written where
+    nobody asked for it, as in the main checkout of a worktree. A worktree is no other folder for the
+    page of a commit, which needs no team map there."""
     try:
         found = team_project.find_team_project(folder) if folder.is_absolute() else None
         if found is None or os.path.samefile(found.path, folder):
-            return ""
+            return None
+        if of_a_commit and task_files.same_repository(found.path, folder):
+            return None
     except (CouldNotMeasure, OSError, RuntimeError):  # the last for a loop of links
-        return ""
-    return f"; the team map is in {found.path}: give --project {found.path}"
+        return None
+    return found.path
 
 
-def _not_built(problem: CouldNotMeasure, folder: Path, said: Iterable[str]) -> Outcome:
+def _not_built(
+    problem: CouldNotMeasure, folder: Path, of_a_commit: bool, said: Iterable[str]
+) -> Outcome:
+    """Of a wrong folder nothing else is said: a way out would be taken there."""
     what = task_files.reason(problem, folder)
-    lines = [*said, f"could not measure: {what}{_elsewhere(folder)}"]
+    if right := _elsewhere(folder, of_a_commit):
+        what = "--project must name the top folder of the team project, which holds the team map: "
+        what += f"give --project {right}"
+    lines = [*said, f"could not measure: {what}"]
     return Outcome("", tuple(map(task_files.plain, lines)), 2)
 
 
@@ -361,7 +370,7 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
         if write:
             said.append(_write(folder, page))
     except CouldNotMeasure as problem:
-        return _not_built(problem, folder, said)
+        return _not_built(problem, folder, ref is not None, said)
     faulty = files.unreadable or any(spec.problems for spec in files.specs.values())
     return Outcome("" if write or check else page, tuple(said), 1 if faulty else 0)
 
@@ -376,7 +385,7 @@ def compare(folder: Path, states: Path) -> Outcome:
         commit = task_files.commit_of(folder, task_files.DEFAULT)
         files = task_files.read_commit(folder, commit, None)
     except CouldNotMeasure as problem:
-        return _not_built(problem, folder, ())
+        return _not_built(problem, folder, True, ())
     text = task_compare.render(files, commit, given)
     # The day decides no verdict. It is today's for one note, on a closing day that is still to come.
     said = _said(files, date.today(), task_compare.not_used(files, given))

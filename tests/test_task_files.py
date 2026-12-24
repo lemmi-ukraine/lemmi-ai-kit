@@ -33,6 +33,7 @@ from test_progress_page import (
     own_git_config,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     plan,
     problems,
+    published,
     rows,
     spec_cells,
     staged_entry,
@@ -468,6 +469,27 @@ def test_a_link_with_a_path_from_the_root_leads_to_nothing_a_commit_holds(
     run = board(capsys, project)
     assert run.code == 0 and UNCOMMITTED in run.out, run.err
     assert_not_built(board(capsys, project, "--ref", "HEAD"), "`.ai` is a link")
+
+
+def test_a_worktree_of_the_team_project_is_no_wrong_folder_for_a_commit(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Also one from before the team map: what is wrong is said of it, and not that the page should
+    be built, and written, in the main checkout."""
+    first = team(root, {**GOOD, "README.md": "# A team\n"})
+    git(first, "rm", "-q", MAP)
+    git(first, "commit", "-q", "-m", "no map")
+    project = published(first, root / "member")
+    old = root / "old"
+    git(project, "worktree", "add", "-q", "--detach", str(old), "HEAD")
+    git(project, "revert", "--no-edit", "HEAD")
+    assert_not_built(board(capsys, old, "--write"), f"--project {project}")
+    for run in (
+        board(capsys, old, "--ref", "nowhere", "--write"),
+        compare(capsys, old, root / "none.json"),
+    ):
+        assert_not_built(run, "nowhere" if "nowhere" in run.err else "none.json")
+        assert "--project" not in run.err
 
 
 # --- the copy of a commit ---------------------------------------------------------------------

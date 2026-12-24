@@ -1646,18 +1646,36 @@ def test_a_path_that_leads_to_the_team_project_through_a_link_is_the_same(
     assert board(capsys, root / "link") == board(capsys, project)
 
 
+FORMS = [
+    *((), ("--write",), ("--check",), ("--ref", "HEAD"), ("--ref", "nowhere")),
+    *(("--ref", "default"), ("--ref", "default", "--write")),
+]
+
+
+def assert_only_named(run: Run, project: Path, root: Path) -> None:
+    """The run is refused with the folder to give, `project`, and no other below `root`, and with
+    nothing to type for another one."""
+    assert_not_built(run, "team map", f"give --project {project}")
+    assert run.err.count(str(project)) == run.err.count(str(root)) == 1, run.err
+    assert " git " not in run.err, run.err
+
+
 def test_a_folder_that_is_not_the_team_project_itself_is_refused(
     root: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     built = made(root, "specs")
+    given = states(root)
     before = snapshot(root)
-    for folder in (
-        built.services,
-        built.services / "api",
-        built.project / ".ai",
-    ):
-        run = board(capsys, folder, "--write")
-        assert_not_built(run, f"--project {built.project}")
+    wrong = (built.services, built.services / "api", built.project / ".ai")
+    for folder in wrong:
+        for options in FORMS:
+            assert_only_named(board(capsys, folder, *options), built.project, root)
+        assert_only_named(compare(capsys, folder, given), built.project, root)
+    # Nor the way out of a default branch that is not known, which is of the wrong folder.
+    git(built.services / "api", "remote", "set-head", "origin", "--delete")
+    before = snapshot(root)
+    run = board(capsys, built.services / "api", "--ref", "default")
+    assert_only_named(run, built.project, root)
     assert_not_built(board(capsys, root, "--write"), "team map")
     assert_not_built(board(capsys, root / "nowhere", "--write"), "not a folder")
     # Process state: a relative path is never looked up from here, where it would be a service.
@@ -2229,17 +2247,9 @@ def test_what_is_wrong_on_disk_stops_no_comparison(
 def test_a_folder_that_is_not_the_team_project_gives_no_verdict(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    built = made(root, "specs")
     given = states(root)
     (root / "loop").symlink_to("loop")
     before = snapshot(root)
-    for folder in (
-        built.services,
-        built.services / "api",
-        built.project / ".ai",
-    ):
-        run = compare(capsys, folder, given)
-        assert_not_built(run, f"--project {built.project}")
     assert_not_built(compare(capsys, root, given), "team map")
     assert_not_built(compare(capsys, root / "nowhere", given), "not a folder")
     assert_not_built(compare(capsys, root / "loop", given), "could not be read")

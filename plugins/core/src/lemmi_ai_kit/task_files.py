@@ -332,6 +332,19 @@ def commit_of(project: Path, ref: str | None) -> str:
         raise CouldNotMeasure(project, None, what) from None
 
 
+def same_repository(first: Path, second: Path) -> bool:
+    """Whether two folders are checkouts of one repository, as its worktrees are."""
+    try:
+        stores = [
+            folder
+            / os.fsdecode(_git(folder, "rev-parse", "--git-common-dir")).rstrip("\n")
+            for folder in (first, second)
+        ]
+    except _GitFailed:
+        return False
+    return os.path.samefile(*stores)
+
+
 def _way(path: str, leads_to: Callable[[str], str | None]) -> tuple[set[str], str]:
     """The links on the way to `path`, and the file it ends at, all from the top of the project.
     `leads_to` gives the text of a link, None for what is none. The end is empty after a loop, and
