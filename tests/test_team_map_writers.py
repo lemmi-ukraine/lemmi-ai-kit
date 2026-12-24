@@ -223,9 +223,13 @@ def printed(run: Run, pattern: str) -> str:
     return found[0]
 
 
+PUSHED_VERSION = r"`(git checkout origin/<default branch> -- [^`]+)`"
+
+
 def run_printed(ws: Path, command: str) -> None:
-    """A git command as the recovery prints it, run in the team project."""
-    words = shlex.split(command)
+    """A git command as the recovery prints it, run in the team project, whose default branch is
+    `main`."""
+    words = shlex.split(command.replace("<default branch>", "main"))
     assert words[0] == "git", command
     git(ws, *words[1:])
 
@@ -342,9 +346,7 @@ def test_a_merge_conflict_in_the_map_file_is_named_and_its_printed_recovery_work
     stopped = lookup(capsys, b)
     assert stopped.code == 2, stopped.out
     assert "a git merge conflict, lines " in stopped.out
-    run_printed(
-        b, printed(stopped, r"during a merge `(git checkout --theirs -- [^`]+)`")
-    )
+    run_printed(b, printed(stopped, PUSHED_VERSION))
     dry = service_index(capsys, b)
     assert dry.code == 0, dry.out
     assert service_index(capsys, b, "--write").code == 0
@@ -360,7 +362,7 @@ def test_a_rebase_over_adjacent_accepted_rows_keeps_both_values_by_the_printed_r
 ) -> None:
     """team-project-collaboration#TC-142 (the measured rebase): A accepts a new value of `api`
     and B a new value of `billing`, two adjacent rows; both commit, A pushes first, and B's
-    `git pull --rebase` stops on the map file. The recovery printed for a rebase (`--ours`, the
+    `git pull --rebase` stops on the map file. The printed recovery (the pushed version, the
     write with `--accept billing`, `git add`, `git rebase --continue`) ends with the lookup
     exiting 0 and the map holding A's api value and B's billing value."""
     remotes = team_world(tmp_path, capsys, own_git_config)
@@ -379,11 +381,61 @@ def test_a_rebase_over_adjacent_accepted_rows_keeps_both_values_by_the_printed_r
     assert has_conflict_marks(b / MAP_FILE)
     stopped = lookup(capsys, b)
     assert stopped.code == 2, stopped.out
-    run_printed(
-        b, printed(stopped, r"during a rebase `(git checkout --ours -- [^`]+)`")
-    )
+    run_printed(b, printed(stopped, PUSHED_VERSION))
     assert service_index(capsys, b, "--write", "--accept", "billing").code == 0
     run_printed(b, printed(stopped, r"`(git add [^`]+)`"))
     git(b, "rebase", "--continue")
     assert lookup(capsys, b).code == 0
     assert produces(b) == {"api": ("orders@v2",), "billing": ("Invoices@v2",)}
+
+
+def owner(ws: Path, service: str) -> str | None:
+    """The Owner cell of `service`'s row of the member's map file."""
+    block = workspace.find_team_map(ws)
+    rows = spec_tables.read_team_map(block.path, block.body, block.begin_line)
+    return {row.service: row.owner for row in rows}[service]
+
+
+def set_owner(ws: Path, service: str, name: str) -> None:
+    """`name` in the empty Owner cell of `service`'s row, as a member writes it by hand."""
+    path = ws / MAP_FILE
+    text = path.read_text(encoding="utf-8")
+    assert text.count(f"\n| {service} | - | ") == 1, text
+    write(path, text.replace(f"\n| {service} | - | ", f"\n| {service} | {name} | "))
+
+
+@pytest.mark.parametrize("way", ["merge of an own branch", "stash pop"])
+def test_the_printed_recovery_keeps_the_pushed_row_whichever_side_it_stands_on(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path, way: str
+) -> None:
+    """A teammate pushed an Owner for `api`, and B holds another one: on a branch of B's own,
+    merged into the updated `main`, or in a stash popped after the pull. In both the pushed
+    version is the conflict's own side, not the incoming one. The recovery the lookup prints,
+    followed step by step, ends with the pushed Owner in the row."""
+    remotes = team_world(tmp_path, capsys, own_git_config)
+    a = member(remotes, "A", SERVICES)
+    b = member(remotes, "B", SERVICES)
+    set_owner(a, "api", "team-pushed")
+    commit_map(a, "team map: the owner of api")
+    git(a, "push", "-q", "origin", "main")
+    branch = way != "stash pop"
+    if branch:
+        git(b, "switch", "-q", "-c", "own")
+    set_owner(b, "api", "team-member")
+    if branch:
+        commit_map(b, "team map: another owner of api")
+        git(b, "switch", "-q", "main")
+    else:
+        git(b, "stash", "push", "-q")
+    git(b, "pull", "-q", "--no-rebase", "origin", "main")
+    words = ("merge", "own") if branch else ("stash", "pop")
+    assert git(b, *words, check=False).returncode != 0
+    assert has_conflict_marks(b / MAP_FILE)  # positive precondition
+    stopped = lookup(capsys, b)
+    assert stopped.code == 2, stopped.out
+    run_printed(b, printed(stopped, PUSHED_VERSION))
+    assert owner(b, "api") == "team-pushed"
+    assert service_index(capsys, b, "--write").code == 0
+    run_printed(b, printed(stopped, r"`(git add [^`]+)`"))
+    assert lookup(capsys, b).code == 0
+    assert owner(b, "api") == "team-pushed"

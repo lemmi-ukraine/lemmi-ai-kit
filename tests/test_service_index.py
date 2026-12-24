@@ -14192,8 +14192,7 @@ def test_a_merge_conflict_in_the_map_file_stops_every_write(
         f"{MAP_FILE.as_posix()}:{first}: could not measure: a git merge conflict, "
         f"lines {first} to {last}; "
     ), stop
-    assert "during a merge `git checkout --theirs -- .ai/team-map.md`" in stop, stop
-    assert "during a rebase `git checkout --ours -- .ai/team-map.md`" in stop, stop
+    assert "`git checkout origin/<default branch> -- .ai/team-map.md`" in stop, stop
     assert "`git add .ai/team-map.md`" in stop, stop
     assert snapshot(ws) == before
 

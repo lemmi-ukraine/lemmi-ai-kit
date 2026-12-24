@@ -7115,7 +7115,9 @@ def test_spec_check_names_a_merge_conflict_in_the_table_with_its_lines(
         f"{MAP_SHOWN}:{first}: could not measure: a git merge conflict, "
         f"lines {first} to {last}; "
     ), run.out
-    assert "`git checkout --theirs -- .ai/team-map.md`" in run.lines[0], run.out
+    assert (
+        "`git checkout origin/<default branch> -- .ai/team-map.md`" in run.lines[0]
+    ), run.out
 
 
 def test_a_changed_service_finding_names_the_members_clone_and_stays_major(

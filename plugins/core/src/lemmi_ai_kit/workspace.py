@@ -753,15 +753,17 @@ def _overlaps_block(hunk: tuple[int, int], markers: Sequence[tuple[int, str]]) -
 
 
 def _map_file_conflict(path: Path, first: int, last: int) -> CouldNotMeasure:
-    """The stop on a conflict in a map file, which only the kit writes: take the whole file from
-    the side the team pushed and write again."""
+    """The stop on a conflict in a map file, which only the kit writes: take the whole file as
+    the team pushed it and write again. The version is named by its ref, since which side of a
+    conflict it stands on differs between a pull, a merge of a branch of one's own, a rebase and
+    a `git stash pop`."""
     name = f"{MAP_FOLDER}/{path.name}"
     return CouldNotMeasure(
         path,
         first,
         f"a git merge conflict, lines {first} to {last}; nothing is read from this file "
-        "until it is resolved. Keep the version the team pushed: during a merge "
-        f"`git checkout --theirs -- {name}`, during a rebase `git checkout --ours -- {name}`; "
+        "until it is resolved. Keep the version the team pushed: "
+        f"`git checkout origin/<default branch> -- {name}`; "
         "then run the team-map write again, read its dry run, redo any cell you had edited "
         f"by hand, `git add {name}` and finish the merge or rebase",
     )
@@ -792,7 +794,7 @@ def merge_conflict(document: Document, block: str) -> CouldNotMeasure | None:
     a file that holds a `block` marker is this reader's, so a service's own `AGENTS.md` in the
     middle of a merge stops no lookup. In a map file, which only the kit writes, any conflict
     stops the reader, from its first line to the last conflict's end, and the recovery takes the
-    whole file from one side. In any other file (the tracked `AGENTS.md`, a `CLAUDE.md` holding
+    whole file as the team pushed it. In any other file (the tracked `AGENTS.md`, a `CLAUDE.md` holding
     the team block), which the team also writes by hand, a conflict stops the reader only when
     it overlaps a `block` block (`_overlaps_block`), and the recovery is by hand; a conflict
     outside every kit block stops nothing. The text quotes nothing of the file's lines."""

@@ -3160,8 +3160,8 @@ def test_the_lookup_names_a_merge_conflict_in_the_table_and_its_recovery(
 ) -> None:
     """team-project-collaboration#TC-67: W2's table holds a git merge conflict around orders'
     row. The lookup exits 2 with one line: the map file at the conflict's first line, `a git
-    merge conflict, lines <first> to <last>`, and the recovery in its order: `git checkout
-    --theirs` during a merge or `--ours` during a rebase, then the write, then `git add`."""
+    merge conflict, lines <first> to <last>`, and the recovery in its order: `git checkout`
+    of the pushed version, then the write, then `git add`."""
     ws = w2(tmp_path, capsys)
     first, last = conflict_in(map_of(ws), "| orders |")
     run = lookup(capsys, ws)
@@ -3172,8 +3172,7 @@ def test_the_lookup_names_a_merge_conflict_in_the_table_and_its_recovery(
         f"lines {first} to {last}; "
     ), line
     order = [
-        "during a merge `git checkout --theirs -- .ai/team-map.md`",
-        "during a rebase `git checkout --ours -- .ai/team-map.md`",
+        "`git checkout origin/<default branch> -- .ai/team-map.md`",
         "run the team-map write again",
         "`git add .ai/team-map.md`",
     ]

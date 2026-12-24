@@ -521,10 +521,10 @@ writer's. So a write never takes one member's clone state for the team's:
   rows after it. A row deleted from the map file stays out until a write names it with `--add`; in
   the old layout it comes back with the next write.
 - **A merge conflict** in the map file stops the lookup, the write and `spec-check` with exit 2,
-  naming its lines and the recovery: keep the version the team pushed, during a merge
-  `git checkout --theirs -- .ai/team-map.md` and during a rebase
-  `git checkout --ours -- .ai/team-map.md`, then run the write again, read its dry run, redo any cell
-  you had edited by hand, `git add` it and finish the merge or rebase. A conflict over a kit block
+  naming its lines and the recovery: keep the version the team pushed,
+  `git checkout origin/<default branch> -- .ai/team-map.md` in a merge, a rebase and a `git stash pop`
+  alike, then run the write again, read its dry run, redo any cell you had edited by hand,
+  `git add` it and finish the merge or rebase. A conflict over a kit block
   of `AGENTS.md` or a `CLAUDE.md` is resolved by hand in that file, keeping your own edits.
 
 ```bash
