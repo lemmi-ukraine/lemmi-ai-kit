@@ -38,10 +38,10 @@ blocks.
 ## 2026-12-23
 
 ### INFRA-MODIFIED: three tests of the interpreter-start fix measure on Windows and macOS what they say they measure
-- **What:** the stand-in helper of the two flow-parser tests writes bytes, so Windows no longer turns its line ending into CRLF and fails the output comparison before the `PYTHONPATH` assertion is reached. The copied-launcher test of the bundled file finder starts, on macOS and Linux, with one link to a Python on `PATH` and an empty `UV_PYTHON_INSTALL_DIR`, and prints uv's reason when the start fails
-- **Why:** in CI's report-only portability cells the Windows run failed both parser tests on the line ending, leaving the `PYTHONPATH` protection unmeasured there, and the macOS run found no Python: `uv tool run` skips virtual environments, and that runner has no Python that uv manages
+- **What:** the stand-in helper of the two flow-parser tests writes bytes, so Windows no longer turns its line ending into CRLF and fails the output comparison before the `PYTHONPATH` assertion is reached. The copied-launcher test of the bundled file finder starts, on macOS and Linux, with one link to a Python on `PATH` and an empty `UV_PYTHON_INSTALL_DIR`, and prints uv's reason when the start fails. It also compares the launcher's path as a path, on every system
+- **Why:** in CI's report-only portability cells the Windows run failed both parser tests on the line ending, leaving the `PYTHONPATH` protection unmeasured there, and failed the launcher test before the start, because the argument it looked for joins a Windows folder to forward slashes. The macOS run found no Python: `uv tool run` skips virtual environments, and that runner has no Python that uv manages
 - **Files:** `tests/test_interpreter_traps.py`, `tests/test_fff.py`, `CHANGELOG.md`
-- **Affected workflows:** the kit's own suite: the two parser tests on Windows, the launcher test on macOS and Linux, the gating `checks` job included; nothing an adopter installs changes
+- **Affected workflows:** the kit's own suite: the two parser tests on Windows, the launcher test on all three systems, the gating `checks` job included; nothing an adopter installs changes
 - **Adopter action:** none
 
 ### SKILL-MODIFIED: worked examples in thirteen skills use names any project could hold

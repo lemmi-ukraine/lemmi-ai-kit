@@ -114,7 +114,8 @@ def test_copied_launcher_runs_without_fff_on_path(tmp_path: Path) -> None:
         str(word).replace("${CLAUDE_PLUGIN_ROOT}", str(copied))
         for word in cast(list[Any], declared["args"])
     ]
-    assert str(launcher) in arguments, arguments
+    # Compared as paths: on Windows the substituted argument joins the folder to forward slashes.
+    assert launcher in [Path(word) for word in arguments], arguments
     result = subprocess.run(
         [uv, *arguments, "--version"],
         cwd=tmp_path,
