@@ -447,7 +447,7 @@ def _raw_project(command: str) -> str | None:
 # path resolves inside the plugin there too, so every path argument is absolute. Their
 # printed placeholders say so: `<absolute workspace folder>`, `<absolute spec folder>`,
 # `<absolute flow document>`, `<absolute folder>` for service-index's tracked location. `--from`
-# is the folder `team-project where` asks about.
+# is the folder `team-project where` asks about, `--compare` the states file of `board --page`.
 _PATH_FLAGS = (
     "--workspace",
     "--spec",
@@ -455,6 +455,7 @@ _PATH_FLAGS = (
     "--tracked-location",
     "--aggregate",
     "--from",
+    "--compare",
 )
 _ABSOLUTE_PLACEHOLDER = re.compile(r"^<absolute [^<>]+>$")
 
@@ -1041,6 +1042,13 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
     (
         "relative-project",
         _CORE,
+        _fence(
+            f'{_UV} board --page --project "<absolute team project>" --compare <file>'
+        ),
+    ),
+    (
+        "relative-project",
+        _CORE,
         _fence(f'{_UV} lint all --project "<project root>"'),
     ),
     ("relative-project", _CORE, _fence(f"{_UV} audit-skills --project .")),
@@ -1144,6 +1152,7 @@ _CLEAN: tuple[tuple[str, str], ...] = (
             "--page --check",
             "--page --write --date <YYYY-MM-DD>",
             "--page --ref default",
+            '--page --compare "<absolute states file>"',
         )
     ),
     (
