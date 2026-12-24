@@ -17,7 +17,8 @@
   git-ignored folder of a recorded worktree, directly inside such a folder or directly inside a recorded `--workspace`
   folder; a link to a folder counts as that folder. A HEAD reflog or stash entry, or an uncommitted file, newer than
   the start there makes the stop `full` (exit 1) and is named; one git cannot read, or whose settings say `core.bare`
-  over checked-out files, could not be measured (exit 2). Git rewrites no index there and starts no file-system
+  over checked-out files, could not be measured (exit 2). `start` and `check` also refuse a recorded repository whose
+  main folder is set so, reached through a linked worktree. Git rewrites no index there and starts no file-system
   monitor. `review_core.py` prints NOT CHECKED and exits 2 when a changed path or a `--plan`, `--roots` or `--tests`
   path is in a repository inside this one, also one typed through a link to this one. A run with nothing changed here
   and no `--plan` exits 2 in a workspace and names the repositories it did not read; when something differs here, a

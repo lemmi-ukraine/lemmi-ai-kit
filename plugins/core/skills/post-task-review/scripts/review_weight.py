@@ -73,9 +73,9 @@ EXIT CODES
     0  light: nothing outside the allowed paths changed. Only this status means light.
     1  full: the offenders are listed
     2  could not measure (no record, a record that does not check out, a repository that is not in the
-       record, bad arguments, git missing, failing or slower than 60 seconds, a git older than the
-       options used: `worktree list -z` needs 2.36 and `--path-format` 2.31, any other error): the stop
-       runs the full review
+       record, `core.bare` set over checked-out files, bad arguments, git missing, failing or slower
+       than 60 seconds, a git older than the options used: `worktree list -z` needs 2.36 and
+       `--path-format` 2.31, any other error): the stop runs the full review
 
 Python 3.11 or later, standard library only. Every path comes from git's NUL-separated output or from
 the file system; git's own settings that change its output (`log.diffMerges`, `log.showRoot`,
@@ -242,8 +242,24 @@ class Tree:
         self.prunable = prunable
 
 
+def refuse_files_under_bare(any_folder: Path, listed: Path) -> None:
+    """Raise Unmeasured when files are checked out in the main folder of a repository git lists as
+    bare: core.bare is set there by mistake, and git reports nothing of them. `listed`, the path in
+    git's list, is that folder, also when `any_folder` is a linked worktree. Of a git folder kept
+    elsewhere it is not; `any_folder`, when bare itself, always is."""
+    bare = git(any_folder, "rev-parse", "--is-bare-repository").strip() == b"true"
+    place = any_folder if bare else listed
+    if not os.path.lexists(place / ".git"):
+        return
+    # Of a repository it takes for bare, git lists files only when told where they are.
+    held = nul_fields(git(place, "--work-tree=.", "ls-files", "-z"))
+    if any(os.path.lexists(place / name) for name in held):
+        raise Unmeasured(f"core.bare is set over checked-out files in {place}")
+
+
 def worktrees(any_folder: Path) -> list[Tree]:
-    """The repository's worktrees, bare entries left out; prunable ones are marked."""
+    """The repository's worktrees, a bare entry left out when it holds no checked-out file; prunable
+    ones are marked."""
     out: list[Tree] = []
     path: Path | None = None
     head: str | None = None
@@ -252,7 +268,9 @@ def worktrees(any_folder: Path) -> list[Tree]:
     listing = text(git(any_folder, "worktree", "list", "--porcelain", "-z"))
     for line in [*listing.split("\0"), ""]:
         if line == "":
-            if path is not None and not bare:
+            if path is not None and bare:
+                refuse_files_under_bare(any_folder, path)
+            elif path is not None:
                 out.append(Tree(path, head, prunable))
             path, head, prunable, bare = None, None, False, False
         elif line.startswith("worktree "):
@@ -670,11 +688,6 @@ def unrecorded_work(record: Start) -> list[str]:
             if common in known:
                 continue
             own = real(text(at).strip()) == common  # not a linked worktree
-            bare = git(folder, "rev-parse", "--is-bare-repository").strip() == b"true"
-            # Of a repository it takes for bare, git lists files only when told where they are.
-            held = git(folder, "--work-tree=.", "ls-files", "-z") if bare else b""
-            if any(os.path.lexists(folder / name) for name in nul_fields(held)):
-                raise Unmeasured("core.bare is set over checked-out files")
             for tree in worktrees(folder):
                 # Git takes the main worktree's path from the git folder's: of a submodule, or
                 # of a git folder kept elsewhere, that is not where the files are.

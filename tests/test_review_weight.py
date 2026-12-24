@@ -1088,10 +1088,13 @@ def test_a_change_in_a_repository_of_a_recorded_workspace_folder_is_named(
     assert (done.returncode, _named(done)) == (1, ["svc-b"]), done.stdout
 
 
-def test_a_repository_set_bare_over_its_files_is_never_light(tmp_path: Path) -> None:
-    """git lists it as bare and reports none of its files. Two layouts are bare on purpose: a bare
-    clone in `.git`, and a clone whose files were removed, which keeps its index; both have their
-    files in a worktree."""
+@pytest.mark.parametrize("kept_elsewhere", [False, True])
+def test_a_repository_set_bare_over_its_files_is_never_light(
+    tmp_path: Path, kept_elsewhere: bool
+) -> None:
+    """git lists it as bare and reports none of its files; when its git folder is kept elsewhere,
+    git lists that folder. Two layouts are bare on purpose: a bare clone in `.git`, and a clone
+    whose files were removed, which keeps its index; both have their files in a worktree."""
     root = _workspace(tmp_path, "svc-a", "svc-old")
     _git(root, "clone", "-q", "--bare", "svc-a", "svc-hub/.git")
     _git(root / "svc-old", "config", "core.bare", "true")
@@ -1099,6 +1102,9 @@ def test_a_repository_set_bare_over_its_files_is_never_light(tmp_path: Path) -> 
         shutil.rmtree(root / "svc-old" / name)
     for name in ("svc-hub", "svc-old"):
         _git_dated_long_ago(root / name, "worktree", "add", "-q", "main", "-b", "wt")
+    if kept_elsewhere:
+        shutil.move(root / "svc-a" / ".git", tmp_path / "kept")
+        _write(root, "svc-a/.git", f"gitdir: {(tmp_path / 'kept').as_posix()}\n")
     _started(root)
     done = _check(root)
     assert done.returncode == 0, f"control: bare on purpose: {done.stdout}"
@@ -1107,6 +1113,43 @@ def test_a_repository_set_bare_over_its_files_is_never_light(tmp_path: Path) -> 
     done = _check(root)
     assert done.returncode == 2, done.stdout
     assert "svc-a" in done.stdout and "core.bare" in done.stdout, done.stdout
+
+
+def test_a_folder_set_bare_over_its_files_is_not_light_from_its_linked_worktree(
+    tmp_path: Path,
+) -> None:
+    """Reached there, as the task's own repository or as a service of a workspace, the main folder
+    is a bare entry of git's list, and its files are in no worktree git names. The controls are bare
+    on purpose; `dot` keeps its git folder in `.bare`, with an index that names a file `config`."""
+    root = _workspace(tmp_path)
+    main, old, dot = (_repo(tmp_path, name) for name in ("main", "old", "dot"))
+    _write(dot, "config", "a tracked file\n")
+    _git(dot, "add", "config")
+    for folder in (main, old, dot):
+        _aged(folder)
+    _git(tmp_path, "clone", "-q", "--bare", "main", "hub/.git")
+    for folder in (old, dot):
+        _git(folder, "config", "core.bare", "true")
+        for name in ("src", ".ai"):
+            shutil.rmtree(folder / name)
+    (dot / "config").unlink()
+    (dot / ".git").rename(dot / ".bare")
+    _write(dot, ".git", "gitdir: ./.bare\n")
+    for folder in (main, old, dot, tmp_path / "hub"):
+        place = str(root / f"svc-{folder.name}")
+        _git_dated_long_ago(folder, "worktree", "add", "-q", place, "-b", "wt")
+    for folder in (root / "svc-old", root / "svc-hub", root):
+        done = _check(_started(folder))
+        assert done.returncode == 0, f"control: bare on purpose: {done.stdout}"
+    _git(main, "config", "core.bare", "true")
+    _write(main, "src/a.py", "a = 2\n")
+    done = _check(root)
+    assert done.returncode == 2, done.stdout
+    said = "core.bare is set over checked-out files in "
+    assert Path(done.stdout.strip().partition(said)[2]).name == "main", done.stdout
+    refused = _start(root / "svc-main")
+    assert refused.returncode == 2 and said in refused.stderr, refused
+    assert not _record(main).exists(), "a start that cannot see them records nothing"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="the system refuses such a name")
