@@ -17,6 +17,8 @@ The cases, in the order of their conditions:
 - a language with no parser (the JavaScript of `symbols/no-parser`) makes the cited symbol NOT
   CHECKED with exit 2, and a `--check` that reads no symbol keeps today's exit code;
 - `verify_no_code_change.py` names a non-Python file NOT CHECKED and exits 2;
+- a byte-order mark at the start of a Python file is no code: neither that script nor the index
+  rejects the file;
 - a toy parser handed to `validate()` is used by the unchanged checks, each of the interface's two
   exceptions enters `not_checked`, and a finding is flagged only where the index answered no;
 - a rejected Python file is named NOT CHECKED, or in a note when no finding needed it;
@@ -610,6 +612,38 @@ def test_verify_no_code_change_names_a_non_python_file_not_checked(
     if "mod.py" in files:
         assert "identical=1" in done.stdout and "CODE-CHANGED" not in done.stdout
     assert done.returncode == 2, done.stdout + done.stderr
+
+
+# As some Windows editors save it: with a byte-order mark before the first character.
+MARKED_LEDGER = (
+    "\ufeff# one entry a call\nclass Ledger:\n    def post(self):\n        return 1\n"
+)
+
+
+def test_a_byte_order_mark_is_no_code_to_the_change_check_and_to_the_index(
+    installation: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A marked file with only its comment edited is unchanged, whether the mark stays or goes;
+    a real change in it is still found, and the index reads its symbols."""
+    installed, _project = installation
+    repo = committed_repository(tmp_path, {"src/ledger.py": MARKED_LEDGER})
+
+    def check(edited: str) -> subprocess.CompletedProcess[str]:
+        (repo / "src/ledger.py").write_text(edited, encoding="utf-8", newline="\n")
+        script = installed / "scripts/verify_no_code_change.py"
+        return run(script, repo, "HEAD", "src/ledger.py")
+
+    commented = MARKED_LEDGER.replace("one entry", "two entries")
+    for edited in (commented, commented.removeprefix("\ufeff")):
+        done = check(edited)
+        assert done.returncode == 0, done.stdout + done.stderr
+    done = check(MARKED_LEDGER.replace("return 1", "return 2"))
+    assert done.returncode == 1 and "CODE-CHANGED   src/ledger.py" in done.stdout
+
+    code_index = load_code_index(installed, monkeypatch)
+    index = code_index.CodeIndex.build(repo / "src", display_root=repo)
+    assert index.not_checked == []
+    assert index.locate("ledger.Ledger.post") == [("src/ledger.py", 3, "method")]
 
 
 # --- C-514, C-515, C-518: a toy parser through the unchanged checks --------------------------
