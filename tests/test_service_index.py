@@ -13733,6 +13733,33 @@ def test_the_way_back_keeps_the_table_where_agents_md_is_a_link_to_claude_md(
     assert main(["team-map", "--workspace", str(root)]) == 0, capsys.readouterr()
 
 
+@pytest.mark.parametrize("state", ["ignored", "tracked all the same", "not ignored"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_claude_md_the_team_project_ignores_is_warned_about(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, state: str
+) -> None:
+    """The team project's `.gitignore` names `CLAUDE.md`, the file the team block goes into, so
+    no other member would get it. The dry run and the write say so in one line with the rule that
+    re-includes it, and exit 0. No line where git tracks the file all the same, where no rule
+    names it, and in the specs layout, whose `CLAUDE.md` is in no repository by design."""
+    ws = team_folder(tmp_path)
+    tracked = specs_layout(ws) if layout == "specs" else parent_layout(ws)
+    ignore = tracked / ".gitignore"
+    before = written(ignore) if ignore.exists() else ""
+    if state == "tracked all the same":
+        write(tracked / "CLAUDE.md", "# CLAUDE.md\n")
+        assert git_exit(tracked, "add", "CLAUDE.md") == 0
+    if state != "not ignored":
+        write(ignore, f"{before}CLAUDE.md\n")
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, "--tracked-location", str(tracked), *flags)
+        assert run.code == 0, run.out
+        said = [line for line in run.lines if "ignores CLAUDE.md" in line]
+        warned = layout == "parent" and state == "ignored"
+        assert len(said) == (1 if warned else 0), run.out
+        assert not warned or "!/CLAUDE.md" in said[0], said
+
+
 def block_bytes(lines: Sequence[str]) -> int:
     """The size the team block's limit counts: each line ended by a line feed."""
     return sum(len(line.encode()) + 1 for line in lines)

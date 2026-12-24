@@ -5659,7 +5659,7 @@ def run(
     added = _release_adds(prepared, composed, kit_line)
     if added:
         lines += _section(RELEASE_ADDS, added)
-    lines += _warnings(prepared)
+    lines += _warnings(prepared, composed)
     lines += release
     lines += _surface(indexes, not in_agents_md)
     if in_agents_md:
@@ -6176,10 +6176,31 @@ def _evidence_order(item: Evidence, root: Path) -> tuple[str, int]:
     return (shown(item.path, root), -1 if item.line is None else item.line)
 
 
-def _warnings(prepared: _Prepared) -> list[str]:
+def _ignored_claude(tracked: Path) -> str | None:
+    """The line saying that the team project `tracked` ignores its own `CLAUDE.md`, which holds
+    the team block, so no other member gets it, or that git could not say; None when the file is
+    shared, a tracked one that a rule names included. No hook of the repository runs."""
+    ignored = _git(
+        tracked, "-c", "core.fsmonitor=false", "check-ignore", "-q", CLAUDE_FILE
+    )
+    if ignored.returncode == 1:
+        return None
+    if ignored.returncode != 0:
+        return f"git could not say whether this repository ignores {CLAUDE_FILE}"
+    return (
+        f"warning: this repository ignores {CLAUDE_FILE}, so the {scaffold.TEAM_BLOCK} block "
+        "and the team's rules in it stay on this machine and reach no other member; re-include "
+        f"it with a line !/{CLAUDE_FILE} in .gitignore"
+    )
+
+
+def _warnings(prepared: _Prepared, composed: _Composed) -> list[str]:
     if workspace.same_path(prepared.tracked, prepared.workspace):
-        unread = team_project.declaration_not_read(prepared.tracked)
-        return [] if unread is None else [unread]
+        said = [team_project.declaration_not_read(prepared.tracked)]
+        # The specs layout's `CLAUDE.md` is in no repository by design.
+        if composed.team_block:
+            said.append(_ignored_claude(prepared.tracked))
+        return [line for line in said if line is not None]
     specs = prepared.scan.specs_repository
     source = None if specs is None else _language_source(specs.path)
     if specs is None or source is None:
