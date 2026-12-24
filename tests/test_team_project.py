@@ -2058,6 +2058,56 @@ def test_a_service_whose_remote_cannot_be_read_is_could_not_measure(
     assert run.code == 2, run.out
 
 
+def test_a_value_continued_on_the_next_line_does_not_hide_the_remote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-114, a service whose own git configuration holds an alias of
+    three lines, each ended by a backslash: git reads its remote, and so does status."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = repository(project / "orders", origin=url("orders"))
+    config = orders / ".git" / "config"
+    alias = '[alias]\n\tlog3 = "log \\\n--oneline \\\n-3"\n'
+    write(config, alias + config.read_text(encoding="utf-8"))
+    # Positive preconditions: git reads both.
+    assert git(orders, "config", "alias.log3") == "log --oneline -3\n"
+    assert git(orders, "remote", "get-url", "origin").strip() == url("orders")
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+    assert run.code == 0, run.out
+
+
+@pytest.mark.parametrize(
+    ("line", "read"),
+    [
+        ("url = one\\\\", "one\\"),
+        ("url = one # a note \\", "one"),
+        ("# a note \\\n\turl = one", "one"),
+        ("url = on\\\ne", "one"),
+        ('url = "one;\\\n#two"', "one;#two"),
+    ],
+    ids=[
+        "an escaped backslash",
+        "a comment behind a value",
+        "a comment line",
+        "continued",
+        "continued in quotes",
+    ],
+)
+def test_only_a_backslash_git_reads_as_a_continuation_joins_two_lines(
+    tmp_path: Path, line: str, read: str
+) -> None:
+    """team-project-collaboration#TC-183, the reader behind it, against git's own reading: a
+    backslash another one escapes, and one in a comment, end their line, so the next section is
+    still a section."""
+    config = tmp_path / "config"
+    write(config, f'[remote "a"]\n\t{line}\n[remote "b"]\n\turl = two\n')
+    for name, value in (("a", read), ("b", "two")):
+        said = git(tmp_path, "config", "--file", str(config), f"remote.{name}.url")
+        assert said == f"{value}\n"  # positive precondition
+    text = config.read_text(encoding="utf-8")
+    assert team_project.remote_urls(config, text) == {"a": read, "b": "two"}
+
+
 def test_status_in_the_specs_layout_reads_the_services_beside_the_specs_repository(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -471,6 +471,23 @@ def _config_value(raw: str) -> str:
     return "".join(out).strip()
 
 
+def _continues(line: str) -> bool:
+    """Whether git reads the next line as part of `line`: it ends in a backslash that no other one
+    escapes and that stands in no comment."""
+    quoted = False
+    escaped = False
+    for char in line:
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == '"':
+            quoted = not quoted
+        elif char in "#;" and not quoted:
+            return False
+    return escaped
+
+
 def _remote_name(section: re.Match[str]) -> str | None:
     """The remote a section header names: `[remote "<name>"]`, or the older `[remote.<name>]`;
     None for any other section."""
@@ -485,13 +502,18 @@ def _remote_name(section: re.Match[str]) -> str | None:
 
 def remote_urls(path: Path, text: str) -> dict[str, str]:
     """Each remote's first `url` in the git configuration `text` of the file `path`, by remote
-    name. Could not measure, naming the line, for a line that does not parse as git
-    configuration or a key before any section."""
+    name, a value continued on the next line read as git reads it (`_continues`). Could not
+    measure, naming the line, for a line that does not parse as git configuration or a key before
+    any section."""
     remotes: dict[str, str] = {}
     current: str | None = None
     in_section = False
-    for number, line in enumerate(text.splitlines(), start=1):
-        rest = line.strip()
+    lines = enumerate(text.splitlines(), start=1)
+    for number, line in lines:
+        whole = line
+        while _continues(whole):
+            whole = whole[:-1] + next(lines, (0, ""))[1]
+        rest = whole.strip()
         section = _SECTION_RE.fullmatch(rest)
         if section is not None:
             current = _remote_name(section)
