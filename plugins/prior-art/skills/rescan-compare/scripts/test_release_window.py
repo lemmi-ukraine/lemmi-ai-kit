@@ -12,6 +12,8 @@ Run with:
     uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_release_window.py"
 """
 
+import hashlib
+import itertools
 import os
 import re
 import shlex
@@ -553,3 +555,30 @@ def test_a_commit_date_that_runs_backwards_does_not_move_a_credit(
     assert _window_holds(clone, releases, 3) == (True, {"1.6.0", "1.5.0", "1.4.0"})
     credits = [_credited(clone, releases, 3, commit) for commit in commits]
     assert credits == [None, "1.4.0", "1.5.0", "1.6.0"]
+
+
+def test_a_short_id_another_object_shares_is_credited_by_its_commit(
+    tmp_path: Path,
+) -> None:
+    origin = _origin(tmp_path)
+    for name, time, tag in (("a", 100, "1.3.0"), ("b", 200, "1.4.0")):
+        _git(origin, "tag", tag, _commit(origin, name, time))
+    clone = _clone(origin, tmp_path)
+    commit = _commit_of(clone, "1.4.0")
+    short = commit[:4]
+    # A blob whose id starts with the same 4 digits: about 65,000 tries on average.
+    algorithm = _git(clone, "rev-parse", "--show-object-format").strip()
+    body = next(
+        body
+        for body in (b"%d" % number for number in itertools.count())
+        if hashlib.new(algorithm, b"blob %d\0%b" % (len(body), body))
+        .hexdigest()
+        .startswith(short)
+    )
+    (tmp_path / "blob").write_bytes(body)
+    blob = _git(clone, "hash-object", "-w", str(tmp_path / "blob")).strip()
+    # Control: the short id names both objects, so only a command that asks for a commit reads it.
+    shared = _git(clone, "rev-parse", f"--disambiguate={short}").split()
+    assert sorted(shared) == sorted([commit, blob])
+    releases = _releases(_tagged(clone, "origin/main"))
+    assert _credited(clone, releases, 1, short) == "1.4.0"
