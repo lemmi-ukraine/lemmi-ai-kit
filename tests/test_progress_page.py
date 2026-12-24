@@ -529,6 +529,23 @@ def test_files_without_a_header_are_counted_and_no_error(
     assert "gift-cards" not in run.out and "card-" not in run.out
 
 
+def test_a_header_typed_with_capitals_is_named_with_the_spelling_to_write(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-155, where the author meets it: on the page and on the error output,
+    each time beside the line to change."""
+    typed = "---\nStatus: ready\nServices: [api]\n---\n\n# A title\n"
+    project = team(root, {**GOOD, LIMITS: typed})
+    run = board(capsys, project)
+    assert (run.code, counts(run)) == (1, (3, 0, 1)), run.err
+    assert total(run.out) == Total(3, True)
+    for lines in (unreadable(run.out), problems(run)):
+        status, services = lines
+        for line, name, at in ((status, "Status", 2), (services, "Services", 3)):
+            assert f"`{LIMITS}`, line {at}" in line, line
+            assert f"`{name}`" in line and f"write `{name.lower()}`" in line, line
+
+
 def test_a_misspelt_field_is_a_note_and_the_task_counts(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

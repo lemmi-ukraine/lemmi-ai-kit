@@ -16,10 +16,11 @@ a value run in a folder of their own, and one planted case shows that the comman
 when a shell does get it.
 """
 
+import re
 import shutil
 import string
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
@@ -327,6 +328,75 @@ def test_a_misspelt_required_field_is_named_beside_what_is_missing(
     read = _refused(_write(tmp_path, ("stauts: ready", "services: [api]")))
     assert [problem.line for problem in read.problems] == [1]
     assert [(note.line, "`stauts`" in note.text) for note in read.notes] == [(2, True)]
+
+
+_SIX = (
+    "status: in-progress",
+    "services: [api]",
+    "owner: octocat",
+    "depends-on: [refund-table]",
+    f"pull-requests: [{_PULL}]",
+    "closed:",
+)
+
+
+def _retyped(line: str, change: Callable[[str], str]) -> str:
+    """`line` with `change` made to the name of its field."""
+    name, colon, value = line.partition(":")
+    return f"{change(name)}{colon}{value}"
+
+
+@pytest.mark.parametrize(
+    ("header", "refused"),
+    [
+        (tuple(_retyped(line, str.upper) for line in _SIX), [2, 3]),
+        (tuple(_retyped(line, str.capitalize) for line in _SIX), [2, 3]),
+        (tuple(_retyped(line, str.title) for line in _SIX), [2, 3]),
+        (("Status: ready", "services: [api]"), [2]),
+        (("status: ready", "  Services : [api]"), [3]),
+        (("status: in-progress", "services: [api]", "Owner: octocat"), [4]),
+        (("status: dropped", "services: [api]", "Closed:2026-12-24"), [4]),
+    ],
+    ids=[
+        "all in capitals",
+        "a capital first",
+        "each word with a capital",
+        "only the status",
+        "only the services",
+        "only the owner a status needs",
+        "only the day a status needs",
+    ],
+)
+def test_a_field_name_with_a_capital_is_named_with_its_spelling(
+    tmp_path: Path, header: tuple[str, ...], refused: list[int]
+) -> None:
+    """team-progress-and-docs#TC-155: a phone types them so. Doing what each message says, in its
+    line and nowhere else, gives a header that reads."""
+    read = _refused(_write(tmp_path, header))
+    assert [problem.line for problem in read.problems] == refused
+    fixed = list(header)
+    for found in (*read.problems, *read.notes):
+        typed = header[found.line - 2].partition(":")[0].strip()
+        assert f"`{typed}`" in found.text and typed != typed.lower()
+        what, _, fix = found.text.partition("; to fix, ")
+        assert (f"`{typed.lower()}`" in what) is (found in read.problems)
+        assert re.findall("`([^`]+)`", fix) == [typed.lower()]
+        fixed[found.line - 2] = _retyped(header[found.line - 2], str.lower)
+    assert _task(_write(tmp_path, fixed)).notes == ()
+
+
+def test_a_name_in_small_letters_goes_before_the_same_one_with_a_capital(
+    tmp_path: Path,
+) -> None:
+    """The one with a capital is an unknown field, as any other, wherever it stands."""
+    task = _task(_write(tmp_path, ("Status: done", *_READY)))
+    assert (task.status, [note.line for note in task.notes]) == ("ready", [2])
+    # An empty field is there, so what is missing is its value.
+    read = _refused(_write(tmp_path, ("status:", "services: [api]", "Status: done")))
+    assert [problem.line for problem in read.problems] == [2]
+    # Of two such lines the first is named.
+    header = ("Status: done", "STATUS: idea", "services: [api]")
+    _refused_once(_write(tmp_path, header), 2, "`Status`")
 
 
 # --- what is refused ------------------------------------------------------------------------
@@ -995,12 +1065,13 @@ def test_a_header_that_never_closes_is_refused_and_not_passed_over(
 @pytest.mark.parametrize(
     "field", ["status", "services", "owner", "depends-on", "pull-requests", "closed"]
 )
+@pytest.mark.parametrize("typed", [str, str.capitalize, str.upper])
 def test_one_field_is_enough_to_make_a_block_a_header(
-    tmp_path: Path, field: str
+    tmp_path: Path, field: str, typed: Callable[[str], str]
 ) -> None:
-    path = _write(tmp_path, ("title: a brief", f"{field}:"))
+    path = _write(tmp_path, ("title: a brief", f"{typed(field)}:"))
     _refused(path)
-    path.write_text(f"---\ntitle: a brief\n{field}:\n", encoding="utf-8")
+    path.write_text(f"---\ntitle: a brief\n{typed(field)}:\n", encoding="utf-8")
     _refused_once(path, 1, "`---`")
 
 
@@ -1031,6 +1102,8 @@ def test_a_header_whose_closing_line_is_missing_above_a_rule_in_the_text_is_refu
         "----\nstatus: ready\nservices: [api]\n---\n",
         "---\ntitle: a brief\n\n```yaml\nstatus: ready\n```\n---\n",
         "---\n\nA brief.\n\n```yaml\nstatus: ready\n```\n",
+        "---\nTitle: a brief\nState: ready\n---\n",
+        "---\nTitle: a brief\n\n```yaml\nStatus: ready\n```\n---\n",
     ],
     ids=[
         "empty",
@@ -1041,6 +1114,8 @@ def test_a_header_whose_closing_line_is_missing_above_a_rule_in_the_text_is_refu
         "four signs",
         "in a code block",
         "in a code block, no closing line",
+        "other names with a capital",
+        "with a capital, in a code block",
     ],
 )
 def test_a_file_without_one_of_the_fields_on_top_has_no_header(

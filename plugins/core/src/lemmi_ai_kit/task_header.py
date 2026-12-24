@@ -27,10 +27,13 @@ with its line and how to fix it. Three rules hold, because the page counts what 
    then: when it stands deeper than the field, or when a text follows its own colon with no space, as
    in `git.example.test:8443/team/api/pull/3`.
 3. **A file that was meant as a task is never passed over.** A block with at least one of the six
-   fields, outside a code block, is a header, and then a missing closing line or a file name of another
-   kind makes the file not readable, as does a byte that is not UTF-8 text or a NUL. Every other file
-   is without a header.
-   Not seen: a `---` block below an empty line, or one where every field name has a capital letter.
+   names, in small or capital letters, outside a code block, is a header, and then a missing closing
+   line or a file name of another kind makes the file not readable, as does a byte that is not UTF-8
+   text or a NUL. Every other file is without a header.
+   A name with a capital letter is still no field: `Status`, as a phone types it, is an unknown one.
+   Where `status` is missing then, the problem names that line and the spelling, because its author
+   sees the field filled in.
+   Not seen: a `---` block below an empty line.
 
 What needs another file is not checked here: whether the team map has a service, whether a task has
 the slug that another waits for, and tasks that wait for each other.
@@ -88,6 +91,8 @@ _RULE = "---"  # the line above the header, and the one below it
 _KNOWN_FIELD_RE = re.compile(
     rf"(?P<indent>\s*)(?P<name>{'|'.join(FIELDS)})\s*:(?P<value>.*)"
 )
+# One of the six names, whichever of its letters are capitals.
+_NAME_IN_ANY_CASE_RE = re.compile(rf"\s*(?P<name>(?ai:{'|'.join(FIELDS)}))\s*:.*")
 # Another name and a colon. Before `//` it is the start of an address that belongs to a line above.
 _UNKNOWN_FIELD_RE = re.compile(
     r"(?P<indent>\s*)(?P<name>[^\W\d_][\w .-]*):(?!//)(?P<joined>\S?).*"
@@ -202,11 +207,22 @@ class _Header:
         self.file = file
         self.slug = slug_of(file)
         self.fields: dict[str, _Field] = {}
+        # For each field, the first line that has its name with a capital letter, and that name.
+        self.with_capitals: dict[str, tuple[int, str]] = {}
         self.problems: list[Finding] = []
         self.notes: list[Finding] = []
 
     def refuse(self, line: int, what: str, fix: str) -> None:
         self.problems.append(Finding(self.file, line, f"{what}; to fix, {fix}"))
+
+    def refuse_missing(self, name: str, line: int, what: str, fix: str) -> None:
+        """Refuses the header for the field `name`, which is not there or empty. When only a line that
+        has the name with a capital letter is there, that line is named and the spelling to write."""
+        if name not in self.fields and name in self.with_capitals:
+            line, typed = self.with_capitals[name]
+            what = f"there is no `{name}`, because `{typed}` has a capital letter"
+            fix = f"write `{name}`"
+        self.refuse(line, what, fix)
 
     def unreadable(self) -> Unreadable:
         problems = sorted(self.problems, key=lambda problem: problem.line)
@@ -239,6 +255,9 @@ class _Header:
         for line in lines:
             known = _KNOWN_FIELD_RE.fullmatch(line.text)
             unknown = None if known else _UNKNOWN_FIELD_RE.fullmatch(line.text)
+            if not known and (typed := _NAME_IN_ANY_CASE_RE.fullmatch(line.text)):
+                name = str(typed["name"])
+                self.with_capitals.setdefault(name.lower(), (line.number, name))
             as_a_field = ""
             if unknown is not None and waiting is not None:
                 deeper = len(unknown["indent"]) > waiting
@@ -291,9 +310,11 @@ class _Header:
             self.fields[name] = replace(self.fields[name], value=None)
 
     def _note_unknown(self, line: int, name: str) -> None:
+        small = name.lower()
+        right = f"`{small}`" if small in FIELDS else f"one of {', '.join(FIELDS)}"
         text = (
             f"`{_shown(name)}` is no field of a task header and is not read; to fix, spell it as "
-            f"one of {', '.join(FIELDS)}, or take the line out"
+            f"{right}, or take the line out"
         )
         self.notes.append(Finding(self.file, line, text))
 
@@ -306,20 +327,21 @@ class _Header:
         for status in STATUSES:
             if value == status:
                 return status
-        self.refuse(
-            self.line(STATUS),
-            f"`{STATUS}` is {self.shown(STATUS, value)}, which is no status"
-            if value
-            else f"there is no `{STATUS}`",
-            f"write `{STATUS}: ` with one of {', '.join(STATUSES)}",
-        )
+        line = self.line(STATUS)
+        fix = f"write `{STATUS}: ` with one of {', '.join(STATUSES)}"
+        if value:
+            what = f"`{STATUS}` is {self.shown(STATUS, value)}, which is no status"
+            self.refuse(line, what, fix)
+        else:
+            self.refuse_missing(STATUS, line, f"there is no `{STATUS}`", fix)
         return None
 
     def check_needs(self, status: Status | None) -> None:
         """Refuses a header without `services`, a field that `status` needs and that is empty, and a
         day in `closed` while the task is open. With no status only the first is known."""
         if SERVICES not in self.fields:
-            self.refuse(
+            self.refuse_missing(
+                SERVICES,
                 1,
                 f"there is no `{SERVICES}`",
                 f"write `{SERVICES}: []`, with the names of its services between the brackets",
@@ -329,7 +351,8 @@ class _Header:
         for name in _NEEDS.get(status, ()):
             found = self.fields.get(name)
             if found is None or found.value == "":
-                self.refuse(
+                self.refuse_missing(
+                    name,
                     self.line(STATUS if found is None else name),
                     f"`{name}` is not filled in, and a task that is `{status}` needs it",
                     _FIX_EMPTY[name],
@@ -503,7 +526,7 @@ def read_task(name: str, content: bytes) -> TeamTask | Unreadable | None:
     end = rules[1] if len(rules) > 1 else None
     inside = lines[1:end]
     if not any(
-        _KNOWN_FIELD_RE.fullmatch(line.text) for line in inside if not line.fenced
+        _NAME_IN_ANY_CASE_RE.fullmatch(line.text) for line in inside if not line.fenced
     ):
         return None
     if header.slug is None:
