@@ -753,10 +753,7 @@ def test_the_planted_command_does_leave_a_file_when_a_shell_gets_it(
     assert [entry.name for entry in tmp_path.iterdir()] == ["pwned"]
 
 
-@pytest.mark.parametrize(
-    "field", ["status", "owner", "depends-on", "pull-requests", "closed"]
-)
-@pytest.mark.parametrize(
+_AROUND_A_PASSWORD = pytest.mark.parametrize(
     ("before", "after"),
     [
         ("https://octocat:", "@git.example.test/team/api/pull/3"),
@@ -766,6 +763,12 @@ def test_the_planted_command_does_leave_a_file_when_a_shell_gets_it(
     ],
     ids=["user", "query", "fragment", "semicolon"],
 )
+
+
+@pytest.mark.parametrize(
+    "field", ["status", "owner", "depends-on", "pull-requests", "closed"]
+)
+@_AROUND_A_PASSWORD
 def test_an_address_that_may_hold_a_password_is_refused_and_not_shown(
     tmp_path: Path, field: str, before: str, after: str
 ) -> None:
@@ -788,6 +791,26 @@ def test_an_address_that_may_hold_a_password_is_refused_and_not_shown(
     path = _write(tmp_path, [f"{name}: {value}" for name, value in header.items()])
     [problem] = _refused(path).problems
     assert "`https://git.example.test/made-up`" in problem.text
+
+
+@_AROUND_A_PASSWORD
+def test_a_service_reads_as_typed_and_a_message_about_it_shows_no_password(
+    tmp_path: Path, before: str, after: str
+) -> None:
+    """The team map judges the names, so the one who does names them by the reader's rule."""
+    parts = ("made-up", "value")
+    for secret in (parts[0], ",".join(parts)):
+        typed = f"{before}{secret}{after}"
+        path = _write(tmp_path, ("status: ready", f"services: [api, {typed}]"))
+        names = _task(path).services
+        assert names == ("api", *typed.split(","))
+        for name in names:
+            shown = task_header.shown_value(", ".join(names), name)
+            assert shown and not [part for part in parts if part in shown], shown
+    assert task_header.shown_value("api, web", "web") == "`web`"
+    plain = "https://git.example.test/made-up"
+    assert task_header.shown_value(plain, plain) == f"`{plain}`"
+    assert task_header.shown_value("we\u202eb", "we\u202eb") == "`we?b`"
 
 
 def test_every_problem_of_a_file_is_named_in_the_order_of_its_lines(

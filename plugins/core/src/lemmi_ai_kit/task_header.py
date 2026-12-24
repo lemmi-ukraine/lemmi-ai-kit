@@ -38,6 +38,10 @@ from a file: whoever puts it on a page shows it as code, like a title or a wait.
 value, or a part of one, when the value holds `://` together with `@`, `?`, `#` or `;`: an address of
 that shape may carry a password or a token. In `pull-requests` one of those four signs is enough. A
 secret of any other shape is not known here, and is shown like any refused value.
+
+The names in `services` are given as they were typed, because only the team map says which are right,
+so one of them may be such an address. Whoever names one in a message takes its text from
+`shown_value`, the one rule for every message.
 """
 
 from __future__ import annotations
@@ -165,6 +169,15 @@ def _shown(value: str) -> str:
     return "".join(char if char.isprintable() else "?" for char in value)
 
 
+def shown_value(value: str, part: str) -> str:
+    """`part` of a field's whole `value`, as a message names it: between backticks, or not at all when
+    the value may hold a password. The whole value decides, because a comma inside a password cuts it
+    into two entries; for a name in `services` that is all the names of the task, joined."""
+    if "://" in value and _SECRET_SIGN_RE.search(value):
+        return "an address (not shown, because it may hold a password)"
+    return f"`{_shown(part)}`"
+
+
 @dataclass(frozen=True)
 class _Field:
     line: int
@@ -200,12 +213,8 @@ class _Header:
         return "" if found is None or found.value is None else found.value
 
     def shown(self, name: str, part: str) -> str:
-        """`part` of the value of a field, as a message names it. The whole value decides whether it
-        is shown, because a comma inside a password cuts it into two entries."""
-        value = self.value(name)
-        if "://" in value and _SECRET_SIGN_RE.search(value):
-            return "an address (not shown, because it may hold a password)"
-        return f"`{_shown(part)}`"
+        """`part` of the value of a field, as `shown_value` names it."""
+        return shown_value(self.value(name), part)
 
     def read_lines(self, lines: Sequence[SourceLine]) -> None:
         """Keeps each field, and refuses each line that is none. Lines that are none and follow one
