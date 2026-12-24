@@ -21,7 +21,8 @@ import os
 import re
 import stat
 import tempfile
-from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+import unicodedata
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,7 +55,6 @@ _NEEDED_RE = re.compile(
     rf"{re.escape(workspace.MAP_FILE)}|{re.escape(workspace.RULES_FILE)}|{TASKS}(?:/[^/]*)?"
     rf"|{re.escape(_SPECS)}(?:/[a-z0-9-]+(?:/{re.escape(_PLAN)})?)?"
 )
-_TASK_FILE_RE = re.compile(rf"{TASKS}/[^/]+\.md", re.IGNORECASE)
 _LINK = "120000"
 _GITLINK = "160000"
 
@@ -63,6 +63,7 @@ _GITLINK = "160000"
 class Spec:
     figure: str  # `<closed> of <all>`, `_NOT_READABLE`, or empty when there is no plan
     problems: tuple[str, ...] = ()
+    source: str = ""  # the file, or the link on the way to it, that says so
 
 
 @dataclass(frozen=True)
@@ -71,6 +72,7 @@ class Files:
     without a header."""
 
     services: tuple[str, ...]  # the names the team map has
+    names: tuple[str, ...]  # of every Markdown file in `tasks/`
     tasks: Mapping[str, TeamTask]
     unreadable: Mapping[str, Sequence[Finding]]
     without_header: int
@@ -113,6 +115,12 @@ def reason(problem: CouldNotMeasure, folder: Path) -> str:
 # --- reading --------------------------------------------------------------------------------
 
 
+def _is_task_file(path: str) -> bool:
+    """Whether `path` is a Markdown file directly in `tasks/`."""
+    folder, _, name = path.partition("/")
+    return folder == TASKS and "/" not in name and name.casefold().endswith(".md")
+
+
 def _content(path: Path) -> bytes | str | None:
     """The bytes of the file at `path`, or why they are not read; None for a folder."""
     try:
@@ -147,7 +155,7 @@ def _read_tasks(folder: Path) -> dict[str, TeamTask | Unreadable | None]:
         raise CouldNotMeasure(folder, None, what) from None
     read: dict[str, TeamTask | Unreadable | None] = {}
     for name in names:
-        if not name.casefold().endswith(".md"):
+        if not _is_task_file(f"{TASKS}/{name}"):
             continue
         content = _content(tasks / name)
         if isinstance(content, bytes):
@@ -251,14 +259,15 @@ def _read_spec(folder: Path, slug: str) -> Spec:
         ]
     else:
         found = plan_board.read_plan(path)
+    source = path.relative_to(folder).as_posix()
     if isinstance(found, plan_board.Plan):
         closed = sum(task.closed for task in found.tasks)
-        return Spec(f"{closed} of {len(found.tasks)}")
+        return Spec(f"{closed} of {len(found.tasks)}", source=source)
     problems = (
         placed(spec_tables.shown(each.path, folder), each.line, each.what)
         for each in found
     )
-    return Spec(_NOT_READABLE, tuple(problems))
+    return Spec(_NOT_READABLE, tuple(problems), source)
 
 
 def read_folder(
@@ -281,6 +290,7 @@ def read_folder(
     slugs = sorted({task.slug for task in tasks.values() if with_spec(task)})
     return Files(
         services=services,
+        names=tuple(read),
         tasks=tasks,
         unreadable=dict(sorted(unreadable.items())),
         without_header=sum(found is None for found in read.values()),
@@ -312,27 +322,49 @@ def commit_of(project: Path, ref: str | None) -> str:
         raise CouldNotMeasure(project, None, what) from None
 
 
-def differs(project: Path, slugs: Iterable[str]) -> bool:
-    """Whether a task file, the team map or the plan of a slug of `slugs` is another on disk than in
-    the current commit, or is on one side only. git is asked, because it knows how it writes line ends
-    and file names. A file it is told not to look at counts as different: nobody can say that it is
-    the same."""
-    has_file = workspace.present(workspace.map_path(project))
-    team_map = workspace.MAP_FILE if has_file else workspace.RULES_FILE
-    where = ("--", TASKS, _SPECS, team_map)
-    status = ("--porcelain", "-z", "--no-renames", "--untracked-files=all")
+def _one_form(name: str) -> str:
+    """`name` with each accent joined to its letter: a Mac may keep the two apart where git joins
+    them."""
+    return unicodedata.normalize("NFC", name)
+
+
+def differs(project: Path, files: Files) -> bool:
+    """Whether a file that `files` was read from, on disk, is another one than in the current commit,
+    or is on one side only. git is asked, because it knows how it writes line ends. Its list of names
+    is compared too: it says nothing of a file inside a repository of its own, nor of a name that this
+    disk calls equal to another. A file it is told not to look at counts as different: nobody can say
+    that it is the same."""
+    team_map = workspace.map_path(project)
+    if not workspace.present(team_map):
+        team_map = project / workspace.RULES_FILE
+    # Its file too when it is a link, which leads to a file of the project or was refused.
+    maps = {
+        path.relative_to(project).as_posix() for path in (team_map, team_map.resolve())
+    }
+    where = ("--", TASKS, _SPECS, *sorted(maps))
+    status = ("--porcelain", "-z", "--no-renames", "--untracked-files=no")
     try:
-        changed = _git(project, "status", *status, "--ignored=traditional", *where)
-        held = _git(project, "ls-files", "-v", "-z", *where)
+        changed = _git(project, "status", *status, *where)
+        listed = _git(project, "ls-files", "-v", "--stage", "-z", *where)
     except _GitFailed as failed:
         raise CouldNotMeasure(project, None, failed.line) from None
-    names = [record[3:] for record in changed.split(b"\0")]
-    names += [entry[2:] for entry in held.split(b"\0") if not entry.startswith(b"H")]
-    used = {team_map, *(f"{_SPECS}/{slug}/{_PLAN}" for slug in slugs)}
-    return any(
-        name in used or _TASK_FILE_RE.fullmatch(name) is not None
-        for name in map(os.fsdecode, names)
-    )
+    names = [record[3:] for record in os.fsdecode(changed).split("\0")]
+    held: list[str] = []
+    for record in os.fsdecode(listed).split("\0")[:-1]:
+        entry, _, name = record.partition("\t")
+        tag, mode = entry.split(" ")[:2]
+        if tag != "H":
+            names.append(name)
+        if mode != _GITLINK:
+            held.append(_one_form(name))
+    tasks = sorted(_one_form(f"{TASKS}/{name}") for name in files.names)
+    if tasks != sorted(name for name in held if _is_task_file(name)):
+        return True
+    sources = {spec.source for spec in files.specs.values() if spec.source}
+    if not (maps | sources).issubset(held):
+        return True
+    used = maps | sources | {f"{_SPECS}/{slug}/{_PLAN}" for slug in files.specs}
+    return any(name in used or _is_task_file(name) for name in names)
 
 
 def _not_copied(error: OSError) -> str:

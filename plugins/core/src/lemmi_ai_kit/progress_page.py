@@ -321,7 +321,7 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
         commit = task_files.commit_of(folder, ref)
         if ref is None:
             files = task_files.read_folder(folder, tuple(project.services), listed)
-            uncommitted = task_files.differs(folder, files.specs)
+            uncommitted = task_files.differs(folder, files)
         else:
             files = task_files.read_commit(folder, commit, listed)
             uncommitted = False

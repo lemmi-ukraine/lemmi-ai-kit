@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from test_progress_page import (
     GOOD,
+    IGNORE,
     LIMITS,
     PAGE,
     POSIX_ONLY,
@@ -19,18 +20,23 @@ from test_progress_page import (
     assert_named,
     assert_not_built,
     board,
+    commit,
+    counts,
+    file,
     in_a_process,
     own_git_config,  # noqa: F401  # pyright: ignore[reportUnusedImport]
     plan,
     problems,
     rows,
     spec_cells,
+    staged_entry,
     task,
     team,
     total,
 )
-from test_team_project import Run, map_text, url
+from test_team_project import Run, git, map_text, url
 from test_team_project import write as write_text
+from test_team_project_where import MAP
 
 UNCOMMITTED = "plus uncommitted changes"
 PLAN = ".specs/online-payment/tasks.md"
@@ -44,6 +50,164 @@ def root(tmp_path: Path) -> Path:
     folder = tmp_path.resolve() / "\u00c9quipe \u043e\u043f\u043b\u0430\u0442\u0430"
     folder.mkdir()
     return folder
+
+
+# --- files that are in no commit ------------------------------------------------------------
+
+
+def never_added(project: Path, folder: str) -> None:
+    git(project, "commit", "-q", "-m", "the folder left the project")
+
+
+def ignored(project: Path, folder: str) -> None:
+    write_text(project / ".gitignore", f"{IGNORE}/{folder}/\n")
+    git(project, "add", ".gitignore")
+    never_added(project, folder)
+
+
+def a_submodule(project: Path, folder: str) -> None:
+    held = git(project / folder, "rev-parse", "HEAD").strip()
+    staged_entry(project, "160000", held, folder)
+    never_added(project, folder)
+
+
+@pytest.mark.parametrize("held_as", [never_added, ignored, a_submodule])
+@pytest.mark.parametrize("folder", [".specs", ".specs/online-payment", "tasks"])
+def test_a_folder_that_is_a_repository_of_its_own_is_in_no_commit_of_the_project(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    folder: str,
+    held_as: Callable[[Path, str], None],
+) -> None:
+    """git says the name of such a folder at most, and never of a file in it."""
+    project = team(root, {**GOOD, PLAN: plan(4, 9)})
+    assert UNCOMMITTED not in board(capsys, project).out  # the control
+    git(project, "rm", "-r", "-q", "--cached", folder)
+    git(project / folder, "init", "-q", "-b", "main")
+    commit(project / folder)
+    held_as(project, folder)
+    run = board(capsys, project)
+    assert (run.code, spec_cells(run.out)["online-payment"]) == (0, "4 of 9"), run.err
+    assert UNCOMMITTED in run.out
+
+
+def held_under(project: Path, path: str, name: str) -> None:
+    """The commit has the file `path` under `name`; the disk keeps `path`."""
+    held = git(project, "rev-parse", f"HEAD:{path}").strip()
+    git(project, "rm", "-q", "--cached", path)
+    staged_entry(project, "100644", held, name)
+    git(project, "commit", "-q", "-m", "another name")
+
+
+def tasks_in_capitals(project: Path) -> None:
+    for path in GOOD:
+        held_under(project, path, path.replace("tasks/", "Tasks/"))
+
+
+def a_spec_in_capitals(project: Path) -> None:
+    held_under(project, PLAN, PLAN.replace("online", "Online"))
+
+
+def a_file_this_disk_does_not_hold(project: Path) -> None:
+    held = git(project, "rev-parse", f"HEAD:{file('gift-cards')}").strip()
+    staged_entry(project, "100644", held, "tasks/feature-gift-cards.md")
+    git(project, "commit", "-q", "-m", "a name in small letters")
+
+
+def nothing_in_tasks_committed(project: Path) -> None:
+    git(project, "rm", "-r", "-q", "--cached", "tasks")
+    git(project, "commit", "-q", "-m", "no task yet")
+
+
+def a_new_file_with_no_name_but_its_ending(project: Path) -> None:
+    write_text(project / "tasks" / ".md", "# Notes\n")
+
+
+def an_edited_file_without_a_header(project: Path) -> None:
+    write_text(project / "tasks" / "NOTES.MD", task())
+
+
+def a_team_map_never_added(project: Path) -> None:
+    git(project, "rm", "-q", "--cached", MAP)
+    git(project, "commit", "-q", "-m", "no team map")
+
+
+def a_new_link_for_a_spec(project: Path) -> None:
+    link = project / ".specs" / "gift-cards"
+    link.symlink_to("online-payment", target_is_directory=True)
+
+
+def a_renamed_spec_that_is_staged(project: Path) -> None:
+    git(project, "mv", ".specs/online-payment", ".specs/online-refund")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        tasks_in_capitals,
+        a_spec_in_capitals,
+        a_file_this_disk_does_not_hold,
+        nothing_in_tasks_committed,
+        a_new_file_with_no_name_but_its_ending,
+        an_edited_file_without_a_header,
+        a_team_map_never_added,
+        a_new_link_for_a_spec,
+        a_renamed_spec_that_is_staged,
+    ],
+)
+def test_a_page_of_files_the_commit_does_not_have_says_so(
+    root: Path, capsys: pytest.CaptureFixture[str], change: Callable[[Path], None]
+) -> None:
+    """Also where git sees no change, because this disk calls two names equal."""
+    files = {**GOOD, PLAN: plan(4, 9), "tasks/NOTES.MD": "# Notes\n"}
+    project = team(root, files)
+    assert UNCOMMITTED not in board(capsys, project).out  # the control
+    change(project)
+    assert UNCOMMITTED in board(capsys, project).out
+
+
+@pytest.mark.parametrize("held_in", [MAP, RULES])
+def test_an_edit_of_the_team_map_is_seen_wherever_the_team_keeps_it(
+    root: Path, capsys: pytest.CaptureFixture[str], held_in: str
+) -> None:
+    """As a file, and as a link to a file of the project."""
+    project = team(root, GOOD)
+    (project / MAP).unlink()
+    write_text(project / held_in, API_MAP)
+    commit(project)
+    edited = map_text([(name, url(name)) for name in ("api", "search")])
+    assert UNCOMMITTED not in board(capsys, project).out
+    write_text(project / held_in, edited)
+    assert UNCOMMITTED in board(capsys, project).out
+
+    def lead_to(name: str) -> None:
+        (project / held_in).unlink()
+        target = project / ".specs" / name
+        (project / held_in).symlink_to(
+            os.path.relpath(target, (project / held_in).parent)
+        )
+
+    for name in ("map.md", "other.md"):
+        write_text(project / ".specs" / name, API_MAP)
+    lead_to("map.md")
+    commit(project)
+    assert UNCOMMITTED not in board(capsys, project).out
+    lead_to("other.md")
+    assert UNCOMMITTED in board(capsys, project).out
+    lead_to("map.md")
+    assert UNCOMMITTED not in board(capsys, project).out
+    write_text(project / ".specs" / "map.md", edited)
+    assert UNCOMMITTED in board(capsys, project).out
+
+
+def test_a_name_that_git_and_the_disk_write_in_two_ways_is_the_same_file(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A letter and its accent, which macOS keeps as two characters and git there as one."""
+    project = team(root, {**GOOD, "tasks/re\u0301sume\u0301.md": "# Notes\n"})
+    run = board(capsys, project)
+    assert (run.code, counts(run)) == (0, (3, 1, 0)), run.err
+    assert UNCOMMITTED not in run.out
 
 
 # --- what nobody may read ---------------------------------------------------------------------
