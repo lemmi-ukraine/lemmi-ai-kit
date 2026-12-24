@@ -108,7 +108,8 @@ their decisions, never a word; from `.claude.json` the user's servers and those 
 count). Never a value, an argument (a command rule's words aside), a URL, a header or a link's
 target: a name that is not a plain string or looks like a key prints `-`, and so does a command
 rule's word that looks like one without its dashes, without a short flag's letter
-(`-p<password>`) or in a piece between `.`, `_`, `+` and `-`. A file it cannot read or parse, an
+(`-p<password>`) or in a piece between `.`, `_`, `+` and `-`, or that holds a credential word with
+a value (`NAME_CREDENTIAL`). A file it cannot read or parse, an
 entry of a shape it does not know (a `prefix_rule` call with an argument Codex does not document,
 or one given twice), a file it finds nothing in, a rules file over `RULES_CAP` and a statement in
 one that is no `prefix_rule` call get an `unread` row with the reason.
@@ -1152,13 +1153,12 @@ def own_rules() -> set[tuple[int, int]]:
 
 def plain_word(node: ast.expr) -> str:
     """One word, or `-`. A word may carry a value, so it is checked for a key without its dashes,
-    without a short flag's letter (`-p<password>`) and piece by piece too."""
+    without a short flag's letter (`-p<password>`) and piece by piece too, and for all that a
+    file's name is refused for (`deploy-token-a1b2c3`)."""
     word = label(node.value, WORD) if isinstance(node, ast.Constant) else "-"
     forms = [word, word.lstrip("-"), re.sub(r"^-[^-]", "", word)]
     forms += re.split(r"[._+-]", word)
-    return (
-        "-" if any(keyish(form) or NAME_SECRET.search(form) for form in forms) else word
-    )
+    return "-" if any(keyish(form) or secret_in_name(form) for form in forms) else word
 
 
 def rule_word(node: ast.expr) -> str:

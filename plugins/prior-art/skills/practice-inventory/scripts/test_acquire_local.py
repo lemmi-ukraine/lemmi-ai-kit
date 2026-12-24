@@ -995,7 +995,9 @@ def test_a_projects_command_rules_give_words_and_decisions_and_are_never_copied(
     pieces = [f"zz{mark}{run_of}" for mark in "._+-"]
     pieces += [f"--zz.{run_of}", f"{run_of}.zz", f"zz.{run_of}.zz"]
     pieces += ["zz." + "hf_" + "FAKEword" * 4]
-    bad = [_plant(973), "zz;qq", "w" * 41, "zz/qq", "zz=qq", *dashed, *pieces]
+    # A credential word with a value behind it, as a file's name is refused for one.
+    valued = ["deploy-" + "token-" + "a1b2c3", "password-" + "hunter22"]
+    bad = [_plant(973), "zz;qq", "w" * 41, "zz/qq", "zz=qq", *dashed, *pieces, *valued]
     # Each the second element of a rule of its own, a word or a union, so the rule's Name is `-`.
     refused = [f'"{word}"' for word in bad]
     refused += [f'["view", "{word}"]' for word in (_plant(974), "zz;qq")]

@@ -280,7 +280,9 @@ each folder it:
    characters with a digit and no dot. A command rule's word is checked further: without its
    dashes, without a short flag's letter (`-p<password>`), in each piece between `.`, `_`, `+` and
    `-`, and for a token of a known shape, so such a run prints `-` wherever it stands in the word (a
-   token straight behind another letter or digit can still print, a short flag's letter aside). In
+   token straight behind another letter or digit can still print, a short flag's letter aside). A
+   word that holds a credential word with a value, as item 2 refuses a file's name
+   (`deploy-token-a1b2c3`), prints `-` too, and so does a flag of that shape (`--key-sha256`). In
    any other name a run behind a dot or a dash can still print. A file it cannot open or parse (YAML
    included), an entry of a shape it does
    not know (a `prefix_rule()` call with an argument the rules page does not name, or with one given

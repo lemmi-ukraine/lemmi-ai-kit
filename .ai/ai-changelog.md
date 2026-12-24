@@ -16,7 +16,8 @@
 - **What:** the `.rules` files under `.codex/rules/` join census row 10 and the user-level paths; any other file there
   keeps the row and the reading it had. The names-only reader prints one `command rule` row per `prefix_rule()` call of
   a project or a harness: its command words, each a plain word or `-`, and its decision, never its justification or its
-  examples. A word that looks like a key prints `-`, behind a flag's dashes or after a dot too, and none holds a path or
+  examples. A word that looks like a key, or holds a credential word with a value (`deploy-token-a1b2c3`), prints `-`,
+  behind a flag's dashes or after a dot too, and none holds a path or
   a URL, but a host name or a short password still passes. Of the person's own rules (the user scope's, and in any scope
   a file that is the same file as one below `~/.codex/rules`, links followed) it prints one row per file that counts
   them and their decisions, never a word. A file it cannot read (over 32 KiB, not UTF-8, not parseable) gets an unread row, and so do
