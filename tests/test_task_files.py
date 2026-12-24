@@ -204,6 +204,52 @@ def test_an_edit_of_the_team_map_is_seen_wherever_the_team_keeps_it(
     assert UNCOMMITTED in board(capsys, project).out
 
 
+def test_each_link_on_the_way_to_the_team_map_is_looked_at(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, GOOD)
+    for name in ("one.md", "two.md"):
+        write_text(project / ".specs" / name, API_MAP)
+    between = project / ".specs" / "map.md"
+    between.symlink_to("one.md")
+    (project / MAP).unlink()
+    (project / MAP).symlink_to("../.specs/./map.md")
+    commit(project)
+    assert UNCOMMITTED not in board(capsys, project).out
+    between.unlink()
+    between.symlink_to("two.md")
+    assert UNCOMMITTED in board(capsys, project).out
+
+
+def test_a_team_map_that_only_the_commit_has_is_a_change(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The page is then built from the one in the rules file, which nobody changed."""
+    project = team(root, {**GOOD, RULES: API_MAP})
+    assert UNCOMMITTED not in board(capsys, project).out
+    (project / MAP).unlink()
+    run = board(capsys, project)
+    assert run.code == 0 and UNCOMMITTED in run.out, run.err
+
+
+@pytest.mark.parametrize(
+    "leads_to", [".specs/kit", "nowhere", "../../elsewhere", "/a/b"]
+)
+def test_a_linked_kit_folder_without_a_team_map_changes_nothing(
+    root: Path, capsys: pytest.CaptureFixture[str], leads_to: str
+) -> None:
+    """The map is in the rules file, so no link is on the way to it."""
+    project = team(root, {**GOOD, RULES: API_MAP, ".specs/kit/notes.md": "# Notes\n"})
+    (project / MAP).unlink()
+    (project / ".ai").rmdir()
+    (project / ".ai").symlink_to(leads_to, target_is_directory=True)
+    commit(project)
+    run = board(capsys, project)
+    assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
+    assert UNCOMMITTED not in run.out
+    assert board(capsys, project, "--ref", "HEAD") == run
+
+
 def test_a_name_that_git_and_the_disk_write_in_two_ways_is_the_same_file(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -375,25 +421,48 @@ def test_a_service_is_no_team_project_in_a_commit_either(
     assert snapshot(root) == before
 
 
-@pytest.mark.parametrize("link", [MAP, ".ai", RULES])
+@pytest.mark.parametrize(
+    ("link", "leads_to", "more"),
+    [
+        (MAP, "../.specs/kit/team-map.md", {}),
+        (".ai", ".specs/kit", {}),
+        (".ai", ".specs/kit", {RULES: map_text([("api", url("api")), ("web", "-")])}),
+        (".ai", ".specs/way", {}),  # a link to the folder
+        (RULES, ".specs/kit/team-map.md", {}),
+    ],
+)
 def test_a_commit_whose_team_map_is_a_link_says_that_it_is_one(
-    root: Path, capsys: pytest.CaptureFixture[str], link: str
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    link: str,
+    leads_to: str,
+    more: dict[str, str],
 ) -> None:
     """The disk follows it; a commit holds where it leads, and not what is there."""
-    project = team(root, GOOD)
-    inner = ".specs/kit/team-map.md" if link == ".ai" else ".specs/map.md"
-    write_text(project / inner, API_MAP)
+    project = team(root, {**GOOD, ".specs/kit/team-map.md": API_MAP, **more})
+    (project / ".specs" / "way").symlink_to("kit", target_is_directory=True)
     (project / MAP).unlink()
     if link == ".ai":
         (project / ".ai").rmdir()
-    target = project / (".specs/kit" if link == ".ai" else inner)
-    (project / link).symlink_to(
-        os.path.relpath(target, (project / link).parent),
-        target_is_directory=target.is_dir(),
-    )
+    (project / link).symlink_to(leads_to, target_is_directory=link == ".ai")
     commit(project)
-    assert board(capsys, project).code == 0  # the control
+    run = board(capsys, project)
+    assert run.code == 0 and UNCOMMITTED not in run.out, run.err
     assert_not_built(board(capsys, project, "--ref", "HEAD"), f"`{link}` is a link")
+
+
+def test_a_link_with_a_path_from_the_root_leads_to_nothing_a_commit_holds(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """What it leads to is a file of this machine, wherever it lies."""
+    project = team(root, {**GOOD, ".specs/kit/team-map.md": API_MAP})
+    (project / MAP).unlink()
+    (project / ".ai").rmdir()
+    (project / ".ai").symlink_to(project / ".specs" / "kit", target_is_directory=True)
+    commit(project)
+    run = board(capsys, project)
+    assert run.code == 0 and UNCOMMITTED in run.out, run.err
+    assert_not_built(board(capsys, project, "--ref", "HEAD"), "`.ai` is a link")
 
 
 # --- the copy of a commit ---------------------------------------------------------------------

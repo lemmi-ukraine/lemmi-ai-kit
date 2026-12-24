@@ -10,7 +10,8 @@ There is one reader. The files of a commit that it reads, and no others, are cop
 folder and read there, the team map of that commit included, so nothing in the project changes and a
 commit gives what the same files on disk give. No link is followed, neither `tasks/` and the files in
 it nor the way to a spec: a commit holds only where a link leads, so the two could not agree. A team
-map that is a link is read on disk, where `team-project` reads it too, and refused in a commit.
+map that is reached through a link is read on disk, where `team-project` reads it too, and refused in
+a commit.
 
 Every text of a file is shown through `code`. Each function that cannot answer raises `CouldNotMeasure`,
 whose text `reason` gives.
@@ -36,6 +37,7 @@ from lemmi_ai_kit import (
 )
 from lemmi_ai_kit.git_objects import (
     _blobs,  # pyright: ignore[reportPrivateUsage]
+    _Entry,  # pyright: ignore[reportPrivateUsage]
     _git,  # pyright: ignore[reportPrivateUsage]
     _GitFailed,  # pyright: ignore[reportPrivateUsage]
     _tree_entries,  # pyright: ignore[reportPrivateUsage]
@@ -54,6 +56,7 @@ _NOT_READABLE = "spec not readable"
 _SPEC_RE = re.compile(rf"{re.escape(_SPECS)}(?:/[a-z0-9-]+(?:/{re.escape(_PLAN)})?)?")
 _LINK = "120000"
 _GITLINK = "160000"
+_MOST_LINKS = 40  # on the way to one file, as Linux has it; more are a loop
 
 
 @dataclass(frozen=True)
@@ -327,6 +330,37 @@ def commit_of(project: Path, ref: str | None) -> str:
         raise CouldNotMeasure(project, None, what) from None
 
 
+def _way(path: str, leads_to: Callable[[str], str | None]) -> tuple[set[str], str]:
+    """The links on the way to `path`, and the file it ends at, all from the top of the project.
+    `leads_to` gives the text of a link, None for what is none. The end is empty after a loop, and
+    after a link that leaves the project, by `..` or by a path from the root: whatever is there, no
+    commit holds it."""
+    links: set[str] = set()
+    followed = 0
+    ahead = path.split("/")[::-1]
+    place: list[str] = []
+    while ahead:
+        part = ahead.pop()
+        if part in ("", "."):
+            continue
+        if part == "..":
+            if not place:
+                return links, ""
+            place.pop()
+            continue
+        here = "/".join((*place, part))
+        target = leads_to(here)
+        if target is None:
+            place.append(part)
+            continue
+        links.add(here)
+        followed += 1
+        if target.startswith("/") or followed > _MOST_LINKS:
+            return links, ""
+        ahead += target.split("/")[::-1]
+    return links, "/".join(place)
+
+
 def _one_form(name: str) -> str:
     """`name` with each accent joined to its letter: a Mac may keep the two apart where git joins
     them."""
@@ -339,14 +373,19 @@ def differs(project: Path, files: Files) -> bool:
     is compared too: it says nothing of a file inside a repository of its own, nor of a name that this
     disk calls equal to another. A file it is told not to look at counts as different: nobody can say
     that it is the same."""
-    team_map = workspace.map_path(project)
-    if not workspace.present(team_map):
-        team_map = project / workspace.RULES_FILE
-    # Its file too when it is a link, which leads to a file of the project or was refused.
-    maps = {
-        path.relative_to(project).as_posix() for path in (team_map, team_map.resolve())
-    }
-    where = ("--", TASKS, _SPECS, *sorted(maps))
+
+    def leads_to(path: str) -> str | None:
+        link = project / path
+        return Path(os.readlink(link)).as_posix() if workspace.is_link(link) else None
+
+    in_map_file = workspace.present(workspace.map_path(project))
+    team_map = workspace.MAP_FILE if in_map_file else workspace.RULES_FILE
+    links, followed = _way(team_map, leads_to)
+    if not followed:
+        return True
+    maps = {*links, followed}
+    # The map file is asked for in any case: when only the commit has it, its map is another one.
+    where = ("--", TASKS, _SPECS, *sorted({*maps, workspace.MAP_FILE}))
     status = ("--porcelain", "-z", "--no-renames", "--untracked-files=no")
     try:
         changed = _git(project, "status", *status, *where)
@@ -368,22 +407,37 @@ def differs(project: Path, files: Files) -> bool:
     sources = {spec.source for spec in files.specs.values() if spec.source}
     if not (maps | sources).issubset(held):
         return True
-    used = maps | sources | {f"{_SPECS}/{slug}/{_PLAN}" for slug in files.specs}
+    plans = {f"{_SPECS}/{slug}/{_PLAN}" for slug in files.specs}
+    used = {workspace.MAP_FILE, *maps, *sources, *plans}
     return any(name in used or _is_task_file(name) for name in names)
+
+
+def _map_of(project: Path, entries: Collection[_Entry], folder: Path) -> str:
+    """The file of a commit that holds its team map, as `own_team_map` finds it on disk. Could not
+    measure when it is a link, or lies behind one."""
+    held = {entry.path: entry.mode for entry in entries}
+    links = {entry.path: entry.object_id for entry in entries if entry.mode == _LINK}
+    in_map_file = workspace.MAP_FILE in held
+    team_map = workspace.MAP_FILE if in_map_file else workspace.RULES_FILE
+    link = team_map
+    if workspace.MAP_FOLDER in links:
+        texts = _blobs(project, sorted({*links.values()}))
+        to = {path: os.fsdecode(texts[object_id]) for path, object_id in links.items()}
+        behind_it = _way(workspace.MAP_FILE, to.get)[1] in held
+        if behind_it or workspace.RULES_FILE not in held:
+            link = workspace.MAP_FOLDER
+    if link in links:
+        what = f"{code(link)} is a link, and a commit holds only where it leads; to fix, commit "
+        what += f"the team map itself as {workspace.MAP_FILE}"
+        raise CouldNotMeasure(folder, None, what)
+    return team_map
 
 
 def _copy(project: Path, commit: str, folder: Path) -> None:
     """Puts the files of `commit` that are read into the empty `folder`. A link of the commit becomes
     one that leads to its own folder: it is only ever refused."""
     entries = _tree_entries(project, commit)
-    modes = {entry.path: entry.mode for entry in entries}
-    in_map_file = workspace.MAP_FILE in modes
-    team_map = workspace.MAP_FILE if in_map_file else workspace.RULES_FILE
-    for path in (workspace.MAP_FOLDER, team_map):
-        if modes.get(path) == _LINK:
-            what = f"{code(path)} is a link, and a commit holds only where it leads; to fix, commit "
-            what += f"the team map itself as {workspace.MAP_FILE}"
-            raise CouldNotMeasure(folder, None, what)
+    team_map = _map_of(project, entries, folder)
     needed = [
         entry
         for entry in entries
