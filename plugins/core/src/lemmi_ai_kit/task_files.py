@@ -1,8 +1,8 @@
 """What the task files of a team project say, on disk or in one commit.
 
 A task is a Markdown file directly in `tasks/`. `task_header` reads the header of one file; what needs
-the other files is checked here: whether the team map has a service, whether one task that reads has
-the slug another waits for, and blocked tasks that wait for each other. The files are read, never
+the other files is checked here: whether the team map has a service, whether one file has the slug that
+a task waits for, and blocked tasks that wait for each other. The files are read, never
 changed, and never given up as a whole: a file that is not readable is named in `Files.unreadable`
 with what is wrong and how to fix it, and is in no other part of the answer.
 
@@ -181,7 +181,9 @@ def _circles(tasks: Mapping[str, TeamTask]) -> dict[str, str]:
 def _across(
     read: Mapping[str, TeamTask | Unreadable | None], services: Collection[str]
 ) -> dict[str, list[Finding]]:
-    """The problems of each task that only the team map and the other files show."""
+    """The problems of each task that only the team map and the other files show. A task may wait for
+    one whose own file does not read: that file is named, and is in no circle, since nobody knows
+    what it waits for."""
     tasks = {name: task for name, task in read.items() if isinstance(task, TeamTask)}
     holders: dict[str, list[str]] = {}
     for name, found in read.items():
@@ -219,8 +221,6 @@ def _across(
             elif len(files) > 1:
                 what = f"`{slug}`, and {len(files)} files have this slug: {shown}; to fix, rename "
                 what += "all but one of them"
-            elif files[0] not in tasks:
-                what = f"`{slug}`, whose file {shown} does not read; to fix, correct that file"
             else:
                 continue
             refuse(name, task.depends_on_line, f"`depends-on` names {what}")

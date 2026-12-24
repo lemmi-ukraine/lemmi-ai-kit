@@ -407,23 +407,36 @@ def test_a_wait_for_a_slug_that_two_files_have_is_refused(
     assert total(run.out).tasks == 2
 
 
-def test_a_wait_for_a_file_that_does_not_read_says_so_and_not_that_no_task_has_it(
-    root: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("options", [(), ("--ref", "HEAD")])
+def test_a_task_that_waits_for_a_file_that_does_not_read_stays_on_the_page(
+    root: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]
 ) -> None:
-    project = team(
-        root,
-        {
-            **GOOD,
-            LIMITS: task("doing"),
-            file("card-shop"): task("blocked", depends_on="card-limits"),
-            file("card-table"): task("blocked", depends_on="card-colour"),
-        },
+    """The file is there, so its slug is a task's. Only the broken file is a problem, and no circle is
+    claimed over it, though its own line waits for one of the two."""
+    waits = "[card-limits, card-table]"
+    files = {
+        **GOOD,
+        LIMITS: task("blocked", services=None, depends_on="card-shop"),
+        file("card-shop"): task("blocked", depends_on="card-limits"),
+        file("card-table"): task("blocked", depends_on="card-shop"),
+        file("card-colour"): task("blocked", depends_on=waits),
+    }
+    project = team(root, files)
+    run = board(capsys, project, *options)
+    assert_named(run, "FEATURE-card-limits.md", "no `services`")
+    assert (run.code, len(problems(run)), counts(run)) == (1, 1, (6, 0, 1)), run.err
+    assert total(run.out) == Total(6, True)
+    cells = {row.slug: row.cells["Waits for"] for row in rows(run.out)}
+    assert (cells["card-shop"], cells["card-colour"]) == (
+        "`card-limits`",
+        "`card-limits`, `card-table`",
     )
-    run = board(capsys, project)
-    named = {line.split("`")[1]: line for line in unreadable(run.out)}
-    assert "does not read" in named[file("card-shop")], named
-    assert "no task" not in named[file("card-shop")], named
-    assert "no task" in named[file("card-table")], named
+    # The control: once the file reads, the circle is there for everyone to see.
+    write_text(project / LIMITS, task("blocked", depends_on="card-shop"))
+    commit(project)
+    run = board(capsys, project, *options)
+    assert (run.code, counts(run)) == (1, (5, 0, 2)), run.err
+    assert_named(run, "FEATURE-card-limits.md", "`card-shop`", "circle")
 
 
 # --- files that cannot be read, and files that are no task ----------------------------------
@@ -477,8 +490,8 @@ def test_a_file_that_cannot_be_read_is_never_without_a_header(
     write_text(project / file("card-shop"), waiting)
     run = board(capsys, project)
     assert_named(run, "FEATURE-card-limits.md", said, "to fix")
-    assert_named(run, "FEATURE-card-shop.md", "does not read")
-    assert counts(run) == (3, 0, 2)
+    assert "card-shop" in [row.slug for row in rows(run.out)]
+    assert (counts(run), len(problems(run))) == ((4, 0, 1), 1), run.err
 
 
 def test_files_without_a_header_are_counted_and_no_error(
