@@ -1,7 +1,8 @@
 # Host surfaces: the census of a repository or an agent harness
 
 The surfaces each host or open format defines, as their documentation described them when
-read on **2026-12-18** (project level) and **2026-12-19** (user level). The census in `map.md`
+read on **2026-12-18** (project level) and **2026-12-19** (user level), Codex's command rules page
+on **2026-12-22**. The census in `map.md`
 counts every file of the source once, row by row, so a skipped surface shows as a zero beside its
 pattern instead of as silence, and nothing falls between the rows.
 
@@ -23,7 +24,7 @@ announced that its tool had been replaced. So the tables are a starting set, not
   section 2 before the census, add any surface a page now lists, and write in `map.md` the date
   read and what changed. Fetching the source is the only outside call a run makes unasked.
 - Otherwise take the census from these tables and write in `map.md`:
-  `host pages not re-read; surfaces as read on 2026-12-18 and 2026-12-19`.
+  `host pages not re-read; surfaces as read on 2026-12-18, 2026-12-19 and 2026-12-22`.
 - A host fact used in a row's Reason is cited to the page, never stated from memory.
 
 ## 2. The surfaces by host, and the user level
@@ -33,7 +34,7 @@ announced that its tool had been replaced. So the tables are a starting set, not
 | Claude Code plugin | manifest `.claude-plugin/plugin.json` (optional); `skills/<name>/SKILL.md`; `commands/` (flat, legacy; the page prefers `skills/`); `agents/`; `hooks/hooks.json`; `.mcp.json`; `.lsp.json`; `output-styles/`; `workflows/`; `themes/`; `monitors/monitors.json`; `bin/` (on the shell's path while the plugin is enabled); manifest-only `userConfig`, `channels`, `dependencies`. A plugin's root `CLAUDE.md` is not loaded as context | code.claude.com/docs/en/plugins-reference |
 | Claude Code project | `CLAUDE.md` and `CLAUDE.local.md` up the tree, nested ones loaded on demand; `.claude/rules/*.md` (path-scoped); `.claude/settings.json` and `.claude/settings.local.json` (hooks, permissions, env); `.mcp.json`; `.claude/skills/`; `.claude/agents/` | code.claude.com/docs/en/memory; code.claude.com/docs/en/permissions |
 | AGENTS.md (open format) | `AGENTS.md` at any depth; the closest one takes precedence | agents.md |
-| Codex | `AGENTS.override.md` or `AGENTS.md` per folder from the root down to the working folder, with fallback names; at most one file per folder; concatenated root down, 32 KiB by default (`project_doc_max_bytes`); skills, hooks, sub-agents and rules have pages of their own, not read on that date | learn.chatgpt.com/docs/agent-configuration/agents-md (moved from developers.openai.com/codex/guides/agents-md) |
+| Codex | `AGENTS.override.md` or `AGENTS.md` per folder from the root down to the working folder, with fallback names; at most one file per folder; concatenated root down, 32 KiB by default (`project_doc_max_bytes`); `.codex/rules/*.rules` (*settings*: command rules, Starlark `prefix_rule()` calls that allow, prompt for or forbid a command prefix run outside the sandbox; a project's rules load only when its `.codex/` layer is trusted); skills, hooks and sub-agents have pages of their own, not read on that date | learn.chatgpt.com/docs/agent-configuration/agents-md (moved from developers.openai.com/codex/guides/agents-md); learn.chatgpt.com/docs/agent-configuration/rules (read 2026-12-22; moved from developers.openai.com/codex/rules) |
 | Cursor | `.cursor/rules/*.mdc` with `description`, `globs`, `alwaysApply`; four rule types (always, intelligently, to specific files, manually); user and team rules outside the repository; `AGENTS.md` | docs.grok.com/build/agents-window/rules (where the Cursor rules page redirected on that date) |
 | GitHub Copilot | `.github/copilot-instructions.md`; `.github/instructions/*.instructions.md` with `applyTo`; `AGENTS.md` at any depth; a root `CLAUDE.md` or `GEMINI.md`; agent skills | docs.github.com, the page "Adding repository custom instructions for GitHub Copilot" |
 | Agent Skills (open format) | `SKILL.md` with `name` and `description` (required), `license`, `compatibility`, `metadata`, `allowed-tools` (experimental); `scripts/`, `references/`, `assets/` | agentskills.io/specification |
@@ -52,13 +53,14 @@ inline block it names is a census row of its own, and a zero beside a default fo
 
 **The user level** (read 2026-12-19): where each host keeps a person's own configuration, the
 paths relative to the home folder. A copy of a user-level folder keeps these paths (source-kinds.md,
-section 3), so the census patterns of section 4 match it. A file marked *settings* holds hook or
-MCP bindings and values: from any local folder it is never copied, only read into `bindings.md`.
+section 3), so the census patterns of section 4 match it. A file marked *settings*
+holds hook, MCP or command-rule bindings and values: from any local folder it is never
+copied, only read into `bindings.md`.
 
 | Host or format | User level | Doc page (read 2026-12-19) |
 |---|---|---|
 | Claude Code | `.claude/CLAUDE.md`; `.claude/rules/`; `.claude/skills/`; `.claude/agents/`; `.claude/commands/`; `.claude/settings.json` (*settings*: hooks, permissions, env, `enabledPlugins`); `.claude.json` (*settings*: user and per-project MCP servers, beside account details); a project's `CLAUDE.local.md` and `.claude/settings.local.json` (*settings*) are personal too. Not the harness: `.claude/projects/` (transcripts and memory), `.claude/plugins/` (installed plugins), backups and caches | code.claude.com/docs/en/settings; .../memory; .../mcp; .../skills; .../sub-agents |
-| Codex | `.codex/AGENTS.md` or `.codex/AGENTS.override.md`; `.codex/config.toml` (*settings*: MCP servers) | learn.chatgpt.com/docs/agent-configuration/agents-md; developers.openai.com/codex/config-basic |
+| Codex | `.codex/AGENTS.md` or `.codex/AGENTS.override.md`; `.codex/config.toml` (*settings*: MCP servers); `.codex/rules/*.rules` (*settings*: command rules, where the host writes each command the person allowed in its terminal interface; read as counts only, never a word) | learn.chatgpt.com/docs/agent-configuration/agents-md; developers.openai.com/codex/config-basic; learn.chatgpt.com/docs/agent-configuration/rules (read 2026-12-22) |
 | Gemini CLI | `.gemini/GEMINI.md`; `.gemini/settings.json` (*settings*). Not the harness: `.gemini/tmp/` (history) | geminicli.com/docs/cli/gemini-md; geminicli.com/docs/reference/configuration |
 | Kiro | `.kiro/steering/`; `.kiro/settings/mcp.json` (*settings*). Not the harness: `.kiro/secrets.json` (a credential file, never copied) | kiro.dev/docs/steering; kiro.dev/docs/mcp/configuration |
 | Cursor | user rules live in the app's settings, not in files: listed unread with that reason | the rules page still redirected elsewhere on 2026-12-19 |
@@ -119,7 +121,7 @@ print the pattern used; keep the order and the last row.
 | 07 | commands | `(^\|/)\.(claude\|gemini\|codex)/(commands\|prompts)/\|(^\|/)\.github/prompts/\|(^\|/)commands/[^/]+\.(md\|toml)$` | `command` | yes |
 | 08 | hooks | `(^\|/)hooks/\|(^\|/)hooks\.json$` | `hook` | yes |
 | 09 | MCP and LSP | `(^\|/)\.?mcp\.json$\|(^\|/)\.lsp\.json$` | `mcp` | yes (*settings*) |
-| 10 | host settings and plugin manifests | `(^\|/)\.claude/settings(\.local)?\.json$\|(^\|/)\.claude\.json$\|(^\|/)\.codex/config\.toml$\|(^\|/)\.gemini/settings\.json$\|(^\|/)\.kiro/settings/\|(^\|/)\.[a-z]+-plugin/` | `config` | yes (*settings*) |
+| 10 | host settings and plugin manifests | `(^\|/)\.claude/settings(\.local)?\.json$\|(^\|/)\.claude\.json$\|(^\|/)\.codex/config\.toml$\|(^\|/)\.codex/rules/.+\.rules$\|(^\|/)\.gemini/settings\.json$\|(^\|/)\.kiro/settings/\|(^\|/)\.[a-z]+-plugin/` | `config` | yes (*settings*) |
 | 11 | CI | `(^\|/)\.github/workflows/\|(^\|/)\.gitlab-ci\.yml$\|(^\|/)\.circleci/\|(^\|/)Jenkinsfile$` | `ci` | |
 | 12 | history | `(^\|/)(CHANGELOG\|CHANGES\|HISTORY\|RELEASE[-_]?NOTES)[^/]*$` | `history` | |
 | 13 | tests and evals | `(^\|/)(tests?\|evals?\|__tests__)/\|(^\|/)test_[^/]+$\|(^\|/)[^/]+(_test\|\.test\|\.spec)\.[^/]+$` | `test` | |

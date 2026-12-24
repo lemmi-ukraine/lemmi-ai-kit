@@ -10,9 +10,10 @@ description: >
 when_to_use: >
   "does this metric actually measure anything", "our dashboard looks fine but users complain", "is
   the harness predictive", "validate this metric", "does the score track satisfaction", "join the
-  ratings to the sessions", "we have no foreign key between the survey and the run". NOT for scoring
-  a corpus against a rubric (a judge-based audit is a different instrument), and NOT for checking
-  that a checker can see at all (`probe_checker.py` in `post-task-review`).
+  ratings to the sessions", "we have no foreign key between the survey and the run". NOT for running
+  a rubric audit over a corpus (that is a different instrument; whether a model judge's score tracks
+  an outcome is in scope), and NOT for checking that a checker can see at all (`probe_checker.py` in
+  `post-task-review`).
 argument-hint: "<metric or harness> <outcome label source>"
 allowed-tools: Read, Grep, Glob, Bash, Write
 metadata:
@@ -54,7 +55,7 @@ This skill is the check. It is deliberately small and standalone so it gets run.
 | Not this | Because |
 | --- | --- |
 | `probe_checker.py` (post-task-review) | That certifies **sight** — can the checker see a positive, does it over-match a negative. Two fixtures. It cannot tell you whether what the checker sees *matters*. Run both: sight first, validity second. |
-| A rubric-judge corpus audit | Measures a corpus against a rubric with parallel judges. Its golden-set re-judge compares the judge to **its own frozen verdicts** — that is stability, not validity. |
+| A rubric-judge corpus audit | Measures a corpus against a rubric with parallel judges. Its golden-set re-judge compares the judge to **its own frozen verdicts** — that is stability, not validity. Whether that judge's score tracks an outcome is this check. |
 | A/B test analysis | You are not testing a change. You are testing the **ruler**. |
 | Model eval accuracy | Accuracy against labels *you* wrote measures well-formedness. This measures whether the construct tracks a real user reaction. |
 
@@ -150,6 +151,14 @@ measures what you think, it must separate groups you already know differ.
 > nonchurchgoers. Two groups you already know differ; one metric; does it tell them apart. That is
 > the whole move — everything below is bookkeeping so the answer survives scrutiny.
 
+**When a metric is a model judge's score**, first find the quotes its findings cite again in the
+source, and put the share dropped beside its verdict: "Measurement traps from past runs" in
+[references/join-diagnostics.md](references/join-diagnostics.md) says how, and what to do with a
+judge that cites none.
+
+**When a metric counts several patterns, its instrument changed in mid-series, or you withdraw or
+replace a verdict**, read the same traps first.
+
 1. **Take the label's extremes**, not its middle. Worst-rated vs best-rated. The middle band dilutes.
 2. **Run every metric in the suite, not the one you expect to win.** The suite is what is being
    tested. Reporting only the metric that separated is the whole failure mode, restaged.
@@ -224,6 +233,8 @@ Window sensitivity: {W1: r1 · W2: r2 · W3: r3}
 Coverage per arm: {low arm x% · high arm y%}
 
 ## Known-groups results
+A model judge's findings dropped, quote not found or none cited: {judge: k of n · worst arm k of n · best arm k of n, or "quotes nothing: not checkable", or "no model judge"}
+
 | metric | worst arm (n=) | best arm (n=) | direction | test | p | verdict |
 
 ## What this licenses
@@ -269,7 +280,8 @@ Coverage per arm: {low arm x% · high arm y%}
 - `${CLAUDE_PLUGIN_ROOT}/skills/post-task-review/scripts/probe_checker.py` — the **sight** gate.
   Different question, run first.
 - [references/join-diagnostics.md](references/join-diagnostics.md) — linkage detail, the
-  write-up format, and counting recorded commands.
+  write-up format, counting recorded commands, and measurement traps (read them before testing a
+  model judge's score or changing an instrument in the middle of a series).
 - The audit this method comes from is not shipped with the kit; every claim above that cites it is a
   measurement of that one corpus, and Phase A's label-blind list is what keeps it from being
   generalised past its evidence.

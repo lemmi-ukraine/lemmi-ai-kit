@@ -3,12 +3,19 @@
 The listing, copy and names-only reading of a local folder are one program, acquire_local.py,
 whose own tests run the printed command (test_acquire_local.py). What stays here are the other
 printed commands that touch a team's configuration or the temporary folder: the template filter
-that rewrites a copy, the deletion of a copy a stopped run left, the environment check, and the
-line that compares a resumed onboarding session's folder with the one the run recorded (printed in
-prior-art-review's run-protocol.md, in this pack); plus a check over every
+that rewrites a copy, the snapshot pin that lists its files' digests, the deletion of a copy a
+stopped run left, the environment check, and the line that compares a resumed onboarding session's
+folder with the one the run recorded (printed in prior-art-review's run-protocol.md, in this
+pack); plus a check over every
 printed line that no git command runs in a copy, in a local source, or on a local folder's
 history. Each command is taken from the reference as printed (a fenced block found by its
 first-line comment), only its placeholders are filled, and it is fired at planted cases.
+
+One test reads every Markdown and Python file of the pack: each line that runs one of its
+scripts with the kit's launcher must carry the wrapper the pack's README promises, the `cd`
+into the skill's folder, the check that the folder holds that skill, `env -i` and `-I -S`. It
+reads line by line, so a run split before its script's path can go unjudged: keep the wrapper,
+the launcher and the path on one line.
 
 The shell commands need a POSIX shell; those tests are skipped on Windows, where the reference
 names Git Bash. The template filter runs under this interpreter everywhere.
@@ -20,6 +27,7 @@ Run from the kit's repository root:
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -286,6 +294,60 @@ def test_the_template_filter_rewrites_only_a_copy_inside_the_temporary_folder(
         "A team line.\n<!-- lemmi-ai-kit:begin x -->\nKit line two.\n<!-- lemmi-ai-kit:end x -->\n"
     )
     assert "3 template lines left out, 4 kept" in done.stdout
+
+
+def _digest_list(folder: Path) -> str:
+    """The list the printed pin digests, made without the shell: each file's SHA-256 digest, two
+    blanks and its path from `folder`, one a line, in the byte order of the paths."""
+    files = {
+        f"./{path.relative_to(folder).as_posix()}": path
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+    return "".join(
+        f"{hashlib.sha256(files[name].read_bytes()).hexdigest()}  {name}\n"
+        for name in sorted(files, key=os.fsencode)
+    )
+
+
+@_POSIX_ONLY
+def test_the_snapshot_pin_keeps_its_list_in_the_run_folder_for_a_rescan(
+    tmp_path: Path,
+) -> None:
+    """The list outlives the temporary folder, which the close deletes: two runs over a copy with one
+    file changed between them leave two lists that differ in that file's line only. The pin is the
+    digest of the list's content, so the folder that holds the list does not move it."""
+    system = "/usr/bin:/bin"
+    environment = {"PATH": system, "LANG": "en_US.UTF-8"}
+    tmp = tmp_path / "a t"
+    changed = tmp / "src" / "kit" / "skills" / "two words" / "SKILL.md"
+    for name in ("README.md", "bindings.md", "skills/caf\u00e9/SKILL.md"):
+        _put(tmp / "src" / "kit" / name, f"{name}\n")
+    script = _fence("snapshot pin").replace("<tmp>", str(tmp))
+    if shutil.which("shasum", path=system) is None:  # as the reference says for Linux
+        script = script.replace("shasum -a 256", "sha256sum")
+    for shell in _shells():
+        lists: list[set[str]] = []
+        for number in ("1", "2"):
+            _put(changed, f"text {number}\n")
+            run = tmp_path / "my runs" / Path(shell).name / number
+            run.mkdir(parents=True)
+            filled = script.replace("<run>", str(run))
+            # Pinned twice into one folder: the second list replaces the first.
+            _run(shell, filled, tmp_path, environment)
+            done = _run(shell, filled, tmp_path, environment)
+            assert done.returncode == 0, (shell, done)
+            kept = run / "harness-files.sha256"
+            assert kept.is_file(), (shell, "no list in the run folder")
+            text = kept.read_text(encoding="utf-8")
+            assert text == _digest_list(tmp / "src"), (shell, text)
+            pin = hashlib.sha256(text.encode()).hexdigest()
+            assert done.stdout.split()[0] == pin, (shell, done.stdout)
+            lists.append(set(text.splitlines()))
+        assert len(lists[0]) == len(lists[1]) == 4, (shell, lists)
+        moved = {line.partition("  ")[2] for line in lists[0] ^ lists[1]}
+        assert moved == {"./kit/skills/two words/SKILL.md"}, (shell, moved)
+    assert [path.name for path in tmp.iterdir()] == ["src"]
 
 
 # --- the session's environment and the names a printed line takes from the source -----------------
@@ -734,3 +796,92 @@ def test_the_partition_lines_take_each_areas_patterns_from_a_file(
     assert not (tmp_path / "GFSHELL").exists()
     assert (tmp / "area-A.txt").read_text(encoding="utf-8") == f"{shell_name}\n"
     assert done.stdout.split() == ["2", "2"]
+
+
+# --- every line that runs one of the pack's scripts carries its wrapper -------------------------
+
+_PACK = _SKILL.parent.parent
+# The kit's launcher, any options but `-c` and `-m` (they run no script file), then anything but an
+# option or a code span's closing backtick: a printed run of a script, however its path is spelled
+# (absolute as in Core's lines, in a variable).
+_LAUNCHER = re.escape('uv tool run --python "~=3.11" python -B -E')
+_RUNS_A_SCRIPT = re.compile(
+    r'uv tool run --python "~=3\.11"\s+python[\d.]*(?:\s+-(?![cm]\b)[^\s`]+)*\s+[^\s`-]'
+)
+# The README's "The scripts run guarded and isolated", part by part: the skill's own folder (the
+# `/` keeps an unset variable from leaving the line in the session's folder), a check that the
+# folder holds that skill and gates the rest (only a git listing may stand between), only PATH and
+# HOME passed on, and Python's isolated mode (one `-X` option may follow it).
+_WRAPPED = re.compile(
+    r'\(cd "\$\{CLAUDE_SKILL_DIR\}/[^"]*" && grep -q \'\^name: [a-z0-9-]+\$\' SKILL\.md && '
+    r'(?:git [^;|()]*? && )?env -i PATH="\$PATH" HOME="\$HOME" '
+    + _LAUNCHER
+    + r' -I -S(?: -X ?\S+)? "scripts/'
+)
+
+
+def _bare(text: str) -> bool:
+    """Whether a run on this line lacks a part of the wrapper."""
+    return len(_WRAPPED.findall(text)) != len(_RUNS_A_SCRIPT.findall(text))
+
+
+def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None:
+    files = [p for p in sorted(_PACK.rglob("*")) if p.suffix in (".md", ".py")]
+    runs = {
+        (path.relative_to(_PACK), number): line
+        for path in files
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if _RUNS_A_SCRIPT.search(line)
+    }
+    assert len(files) > 20 and len(runs) > 20, f"{len(files)} files, {len(runs)} lines"
+    assert {path.suffix for path, _ in runs} == {".md", ".py"}  # usage text is read too
+    bare = [f"{p}:{n}" for (p, n), text in runs.items() if _bare(text)]
+    assert bare == [], bare
+    line = next(  # a plain run: the plants below are cut from it
+        text
+        for text in runs.values()
+        if '(cd "${CLAUDE_SKILL_DIR}/" ' in text
+        and ' -I -S "' in text
+        and text.count("uv tool run") == 1
+    )
+    core = re.sub(r"\(cd .*(?=uv tool run)", "", line)
+    core = core.replace('"scripts/', '"${CLAUDE_SKILL_DIR}/scripts/')  # Core's form
+    planted = (
+        line.replace('${CLAUDE_SKILL_DIR}/"', '${CLAUDE_SKILL_DIR}"'),  # the `/`
+        re.sub(r'\(cd "[^"]*" && ', "(", line),  # the cd
+        re.sub(r"grep -q '[^']*' SKILL\.md && ", "", line),  # the name check
+        line.replace("SKILL.md && ", "SKILL.md && true; "),  # gates nothing
+        line.replace('env -i PATH="$PATH" HOME="$HOME" ', ""),  # env -i
+        line.replace("env -i ", "env "),  # its -i alone
+        line.replace(' -I -S "', ' "'),  # Python's isolated mode
+        line.replace(' -I -S "', ' -I "'),  # half of it
+        line.replace(' -I -S "', ' -S "'),  # the other half
+        # one more variable passed on, a name check that any file passes, another folder
+        line.replace('HOME="$HOME" ', 'HOME="$HOME" A="$A" '),
+        re.sub(r"grep -q '[^']*'", "grep -q ''", line),
+        line.replace('"${CLAUDE_SKILL_DIR}/"', '"$PWD/"'),
+        core,
+        # Core's form with the quote closed early, and with the path in a variable
+        re.sub(r'"([^"/]*)/(scripts/[^"]*)"', r'"\1"/\2', core),
+        re.sub(r'"[^"]*/scripts/[^"]*"', '"$CHECK"', core),
+        core.replace(" -B -E", " -B -E -X utf8"),  # Core's form with an option added
+        core.replace(" -B -E", " -B -E -Xfrozen_modules=off"),  # its value attached
+        core.replace(" -B -E", " -B -E --check-hash-based-pycs never"),  # a long one
+        core.replace(" python ", " python3 "),  # and with python3
+        f"{line} && {core}",  # a second run on the line
+    )
+    for plant in planted:  # each is judged, and fails
+        assert plant != line and _RUNS_A_SCRIPT.search(plant), plant
+        assert _bare(plant), plant
+    for whole in (  # and these carry every part
+        f"{line} && {line}",
+        f"{line}, in place of `uv tool run`",
+        line.replace(' -I -S "', ' -I -S -X utf8 "'),
+        line.replace(' -I -S "', ' -I -S -Xutf8 "'),
+    ):
+        assert whole != line and not _bare(whole), whole
+    for text in (  # a sentence that names the launcher, and a run of no script file
+        'in place of `uv tool run --python "~=3.11" python -B -E -I -S`, keeping',
+        'uv tool run --python "~=3.11" python -B -E -P -c "print(1)"',
+    ):
+        assert not _RUNS_A_SCRIPT.search(text), text

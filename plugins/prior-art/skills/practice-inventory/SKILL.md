@@ -176,7 +176,7 @@ census is the list of practices it describes, each with the claims it rests on.
    threads only when the engineer allowed outside reads. A text source or a local folder (a harness,
    a git repository too, or a team's configuration) has no history (source-kinds.md, section 3).
 6. **Local items** (onboarding only): one row per skill, instruction or rule file, command,
-   agent, hook binding and MCP server (area-protocol.md, section 11).
+   agent, hook binding, MCP server and command rule (area-protocol.md, section 11).
 7. **Partition** (Step 5).
 8. **Self-challenge:** what the map did not read, and why.
 
@@ -227,8 +227,8 @@ way [area-protocol.md](references/area-protocol.md) lays it out:
 - **Read the code, not the README.** A README promises; the code, the hook or the rule file does.
   A row that rests on a README alone says so in the self-challenge.
 - **In a release window,** rows only for mechanisms the window added or changed; a removed one is
-  a lesson. **In onboarding,** each row lies within one local item, and hooks and MCP servers are
-  read in `bindings.md` only (area-protocol.md, section 3).
+  a lesson. **In onboarding,** each row lies within one local item, and hooks, MCP servers and
+  command rules are read in `bindings.md` only (area-protocol.md, section 3).
 
 Then run practice-fit's checker on the area file: stage `inventory` when you leave the six fit
 cells empty, stage `verdicts` when your brief has you set them.

@@ -699,6 +699,210 @@ def test_it_says_not_checked_with_the_cause_and_exits_2_when_it_cannot_see(
         )
 
 
+def test_a_project_whose_path_holds_a_dot_is_found_in_the_folder_the_host_names(
+    short_tmp: Path,
+) -> None:
+    """The host names the folder of a path that holds a dot with each dot replaced by a hyphen
+    too, and the script reads it once one of its transcripts records the project as the
+    directory it started in: until then the folder may be another directory's, and it is NOT
+    CHECKED. The name with the dot kept, which the fixture writes, is still tried first: where
+    both folders exist, that one is read."""
+    world = _World(short_tmp / "dotted.v2")
+    kept = world.folder
+    dashed = kept.with_name(kept.name.replace(".", "-"))
+    kept.rename(dashed)
+    world.folder, world.memory = dashed, dashed / "memory"
+    records = [
+        world.cite(_HOOK_BUILD),
+        *world.note_write(world.note("alpha.md"), "call-alpha", line=True),
+    ]
+    world.transcript("session-one", records)
+
+    unproven = world.run()
+
+    assert unproven.returncode == 2, unproven.stdout + unproven.stderr
+    assert "holds no readable session that records the directory" in unproven.stdout, (
+        unproven.stdout
+    )
+    started = {**records[0], "cwd": str(world.project)}
+    world.transcript("session-one", [started, *records[1:]])
+
+    done = world.run()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    counts = _counts(done.stdout)
+    assert counts["note-write calls in the window, all sessions"] == "1", done.stdout
+
+    world.folder, world.memory = kept, kept / "memory"
+    world.memory.mkdir(parents=True)
+    world.transcript(
+        "session-two",
+        [
+            world.cite(_HOOK_BUILD),
+            *world.note_write(world.note("beta.md"), "call-beta", line=True),
+            *world.note_write(world.note("gamma.md"), "call-gamma", line=True),
+        ],
+    )
+
+    done = world.run()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    counts = _counts(done.stdout)
+    assert counts["note-write calls in the window, all sessions"] == "2", done.stdout
+
+
+def test_a_dotted_twin_is_not_checked_when_its_dashed_name_finds_another_directorys_folder(
+    short_tmp: Path,
+) -> None:
+    """A directory the host never ran in whose path, each dot replaced, names another
+    directory's folder is NOT CHECKED: that folder's transcripts record the other directory as
+    the one they started in. Here the twin has a dot where its neighbour has a hyphen; the home
+    directory's folder is the same case, as this script has no rule of its own for the home
+    directory. The neighbour's folder, named as the host names it, is read from the neighbour."""
+    world = _World(short_tmp / "x.y" / "a-b")
+    named = world.folder.with_name(world.folder.name.replace(".", "-"))
+    world.folder.rename(named)
+    world.folder, world.memory = named, named / "memory"
+    world.transcript(
+        "session-one",
+        [
+            {**world.cite(_HOOK_BUILD), "cwd": str(world.project)},
+            *world.note_write(world.note("alpha.md"), "call-alpha", line=True),
+        ],
+    )
+    # The folder is read from the directory its sessions started in.
+    assert world.run().returncode == 0
+    world.project = short_tmp / "x.y" / "a.b" / "project"
+    world.project.mkdir(parents=True)
+
+    done = world.run()
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert done.stdout.startswith("NOT CHECKED: "), done.stdout
+    assert "those that record one started in another one" in done.stdout, done.stdout
+    assert "note-write calls" not in done.stdout, done.stdout
+
+
+def _named_as_the_host_names_it(world: _World) -> _World:
+    """`world` with its folder renamed as the host names a path that holds a dot."""
+    named = world.folder.with_name(world.folder.name.replace(".", "-"))
+    world.folder.rename(named)
+    world.folder, world.memory = named, named / "memory"
+    return world
+
+
+def _started(world: _World, directory: object) -> dict:
+    """A record on the hook's build that carries `directory` as its working directory."""
+    return {**world.cite(_HOOK_BUILD), "cwd": str(directory)}
+
+
+def test_a_dotted_folder_is_asked_through_each_main_session_where_it_started(
+    short_tmp: Path,
+) -> None:
+    """Only a main-session transcript counts, by the first directory it records, and any one of
+    them is enough: a session that started in the twin and later moved here, and a sub-agent that
+    started here, do not make the folder this project's; a later main session that started here
+    does."""
+    world = _named_as_the_host_names_it(_World(short_tmp / "w" / "a.b"))
+    twin = short_tmp / "w" / "a-b" / "project"
+    twin.mkdir(parents=True)
+    world.transcript(
+        "session-one",
+        [
+            _started(world, twin),
+            *world.note_write(world.note("alpha.md"), "call-alpha", line=True),
+            _started(world, world.project),
+        ],
+    )
+    world.transcript(
+        "session-one/subagents/agent-one", [_started(world, world.project)]
+    )
+
+    refused = world.run()
+
+    assert refused.returncode == 2, refused.stdout + refused.stderr
+    assert "started in another" in refused.stdout, refused.stdout
+
+    world.transcript(
+        "session-two",
+        [world.cite(_HOOK_BUILD), _started(world, world.project)],
+    )
+    world.transcript("session-zed", [_started(world, twin)])
+
+    done = world.run()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_a_recorded_directory_that_cannot_be_a_path_does_not_hide_the_folder(
+    short_tmp: Path,
+) -> None:
+    """A transcript whose first `cwd` holds a NUL character, read before the project's own
+    session, names no directory: the folder is still read."""
+    world = _named_as_the_host_names_it(_World(short_tmp / "dotted.v2"))
+    world.transcript("session-one", [{"type": "user", "cwd": "/x\u0000y"}])
+
+    assert "started in another" in world.run().stdout
+
+    world.transcript(
+        "session-two",
+        [
+            _started(world, world.project),
+            *world.note_write(world.note("alpha.md"), "call-alpha", line=True),
+        ],
+    )
+
+    done = world.run()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_a_byte_that_is_not_utf_8_does_not_hide_the_recorded_directory(
+    short_tmp: Path,
+) -> None:
+    """The line that carries the `cwd` of the only transcript holds one byte that is not UTF-8:
+    the directory is still read from it, as the extractor reads it, and so is the folder."""
+    world = _named_as_the_host_names_it(_World(short_tmp / "dotted.v2"))
+    path = world.transcript(
+        "session-one",
+        [
+            {"type": "user", "cwd": str(world.project), "note": "BADBYTE"},
+            world.cite(_HOOK_BUILD),
+            *world.note_write(world.note("alpha.md"), "call-alpha", line=True),
+        ],
+    )
+    path.write_bytes(path.read_bytes().replace(b"BADBYTE", b"\xff"))
+
+    done = world.run()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+
+
+def test_the_advice_to_run_elsewhere_is_given_only_for_a_session_started_elsewhere(
+    short_tmp: Path,
+) -> None:
+    """With no recorded directory, nothing shows that another folder is the right one, so the
+    advice is not printed; it is when a session that was read started in another one."""
+    world = _named_as_the_host_names_it(_World(short_tmp / "dotted.v2"))
+    records = [
+        world.cite(_HOOK_BUILD),
+        *world.note_write(world.note("alpha.md"), "call-alpha", line=True),
+    ]
+    world.transcript("session-one", records)
+
+    silent = world.run()
+
+    assert silent.returncode == 2, silent.stdout + silent.stderr
+    assert "run from the folder" not in silent.stdout, silent.stdout
+
+    world.transcript("session-one", [_started(world, short_tmp), *records])
+
+    advised = world.run()
+
+    assert advised.returncode == 2, advised.stdout + advised.stderr
+    assert "run from the folder" in advised.stdout, advised.stdout
+
+
 def test_a_missing_memory_folder_or_an_undecodable_transcript_is_not_checked_and_names_nothing(
     short_tmp: Path,
 ) -> None:

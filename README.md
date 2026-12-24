@@ -112,7 +112,7 @@ new tools. Do not commit, push or deploy.
 Open the parent folder that holds the service repositories and paste the **team prompt**. Setup
 first asks where the team map and specs live (the parent folder made a git repository, or a specs
 repository inside it), then proposes one [team map](#a-team-with-several-service-repositories) of
-the services. It writes nothing into a service repository unless you approve setting that service up.
+the services. For one monorepo, open its root folder instead: each service folder becomes a row. It writes nothing into a service repository unless you approve setting that service up.
 
 ```text
 Install and set up Lemmi AI Kit for the team whose service repositories sit in
@@ -141,6 +141,24 @@ what was installed, the files created or updated in each folder, the services
 left unset, unresolved facts, and any restart needed to load new tools. Do not
 commit, push or deploy.
 ```
+
+Once setup is done, the lead publishes the team project as a private repository and shares it.
+Start a new session in the same folder and paste:
+
+```text
+Publish the team project as a private repository, then share it with the
+team. Follow the installed kit-setup instructions for the team project. Show
+me each command and its target in a table before you run it, and run it only
+after my yes. Never ask for, print or store a token. Then tell me which
+service repositories each member also needs, and the one sentence a member
+gives their agent to join.
+```
+
+Each member then gives their agent the sentence the lead sends, with their own folder in it:
+**"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`, in the folder `<folder>`."**
+For a specs repository the sentence also names that repository's folder. The
+[Working as a team](docs/working-as-a-team.md) guide covers the three layouts (a parent folder, a
+specs repository, one monorepo) from set-up to everyday work.
 
 To install every pack, add **"Install all six kit packs."** to either prompt, or name the packs
 you want, for example **"Also install Orchestration."** To install by hand instead, see
@@ -177,7 +195,7 @@ Ask for a change of medium size:
 ## How it works
 
 The work moves through five stages. You start a stage's skill, or the agent loads it when
-the stage comes up; a small change skips the spec and goes straight to building.
+the stage comes up; a small change skips the spec and is built when you ask for the change.
 
 ```mermaid
 flowchart LR
@@ -348,7 +366,7 @@ Specs sized to the change, approval gates and a verification plan; [test-planner
 
 ```mermaid
 flowchart TB
-    a["sizing, which you can override"] -- "small: build it directly" --> f["build"]
+    a["sizing, which you can override"] -- "small: you asked for the change, or say yes to a short plan" --> f["build"]
     a -- "medium: you answer any blocking questions" --> b["spec, tasks, test plan"]
     b -- "you approve" --> f
     a -- "large: you answer any blocking questions" --> c["requirements"]
@@ -387,10 +405,10 @@ ran on a synthetic service and is untried on a real one.
 
 #### Map a team of service repositories
 
-- **When:** Your product is split across several service repositories under one parent folder
+- **When:** Your product is split across several service repositories under one parent folder, or across the service folders of one monorepo
 - **Skill:** Core · [kit-setup](plugins/core/skills/kit-setup/SKILL.md), workspace mode
 - **You type:** `/lemmi-ai-kit-core:kit-setup workspace`, in the parent folder
-- **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](#a-team-with-several-service-repositories)
+- **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](#a-team-with-several-service-repositories), and [how a team publishes, shares and joins it](docs/working-as-a-team.md)
 
 #### Plan an initiative of several slices
 
@@ -821,20 +839,34 @@ they run in; pass `--project <path>` when you run them from anywhere else
 
 ### A team with several service repositories
 
-When your services live in separate repositories under one parent folder, run this in that
-folder instead:
+When a team shares several services, run this in the team folder instead (in a monorepo, at the
+repository's root):
 
 ```
 /lemmi-ai-kit-core:kit-setup workspace
 ```
 
-- **It reads** what each service repository declares: its build file, its `AGENTS.md` or
-  `README.md`, OpenAPI, `.proto` and GraphQL files, route tables.
+It sets up one **team project**, the repository that holds the team's kit files and its team map,
+in one of three layouts:
+
+| Layout | The team project is | A team-map row is |
+|---|---|---|
+| A parent folder of service repositories (recommended) | the parent folder, made a git repository that ignores the service folders | each service repository |
+| A specs repository beside the service repositories | the specs repository; the parent folder is no repository | each service repository |
+| One monorepo | the repository itself | each service folder its workspace declaration or your list names, such as `apps/web` |
+
+- **It reads** what each service declares: its build file, its `AGENTS.md` or `README.md`,
+  OpenAPI, `.proto` and GraphQL files, route tables, and the clone URL from its git configuration,
+  with any credential removed.
 - **It proposes one team map**, a row per service plus a short workspace overview, in
-  `.ai/team-map.md` beside the `AGENTS.md` that the parent folder's `CLAUDE.md` imports.
-- **Only a pointer loads in every session.** That `AGENTS.md` holds the kit's rules and a short
-  pointer to the map, and a session reads the table when it needs it.
-- **Nothing is guessed.** What it cannot find stays empty and is listed for your team to fill.
+  `.ai/team-map.md`, and records the team's kit release in `.ai/team-kit.toml`.
+- **A short team block loads in every session.** The team project's `CLAUDE.md` (in the specs
+  layout, the parent folder's) holds, as text, a pointer to the map, the `Team kit:` line and the
+  rules you put in `.ai/team-rules.md`. A Claude Code session started in any service gets it with no
+  approval, and reads the table when it needs it.
+- **Nothing is guessed.** What it cannot find stays empty and is listed. When your own `AGENTS.md` or
+  `CLAUDE.md` already describes the services, the agent proposes those values from it, with the file
+  and line, and asks you only for the rest.
 - **It asks before it writes**, and writes into a service repository only if you approve setting
   that service up; for the others it prints the one-line `CLAUDE.md` that keeps a service's own
   `AGENTS.md` loading.
@@ -842,7 +874,9 @@ folder instead:
   the overview unchanged and prints the command that regenerates them.
 
 The [adoption guide](docs/adoption-guide.md#several-service-repositories-workspace-mode) walks
-through it.
+through it. [Working as a team](docs/working-as-a-team.md) takes it further: publishing the team
+project as a private repository, sharing it, each member joining with one request to their agent,
+and the commit, close and push of a task that spans several repositories.
 
 ```mermaid
 flowchart LR
@@ -915,6 +949,7 @@ the practice on its own merits rather than on ours.
 |---|---|
 | Put this into a repository, especially one that already has conventions | [Adoption guide](docs/adoption-guide.md) — install, the seam, four worked situations, and an explicit list of what is not built yet |
 | A short answer to one question | [FAQ](docs/faq.md) |
+| Set up, publish, share and join a team project, and work in it day to day | [Working as a team](docs/working-as-a-team.md) — the three layouts, the commit, close and push per repository, moving the team release, and what the kit never does |
 | Move an existing install off the older single `lemmi-ai-kit` plugin | [Migrating from 0.1.0](docs/migrating-from-0.1.0.md) — the renamed prefixes, and the files in your own repository that do not fix themselves |
 | Upgrade 0.1.x packs to the optional families | [Migrating to 0.2.0](docs/migrating-to-0.2.0.md) — preserve moved skills and update their namespaces |
 | Report a bug, propose a skill, or open a pull request | [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |

@@ -80,8 +80,8 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/extract_
 - **`<session-dir>` is derived from the working directory — omit it (as above).** Start in the
   project root, the directory Claude Code was launched in: the extractor finds THIS project's dir
   under `~/.claude/projects/<encoded>`. Claude Code names that dir after the project's absolute
-  path with every `/`, `\`, `:` replaced by `-`, so it is machine-specific (drive letter, username,
-  and clone location differ per engineer) — **never hardcode one engineer's session dir.** The home
+  path with every `/`, `\`, `:` and `.` replaced by `-` (other characters unmeasured), so it is
+  machine-specific (drive letter, username, clone location) — **never hardcode one engineer's session dir.** The home
   directory, a subdirectory or a launch directory with no dir of its own is refused with exit 1:
   pass the session dir as the first argument then, as `… extract_sessions.py "<session-dir>"
   ".ai/tmp/retro/" …`. The run prints `Using session dir: …` to stderr — confirm it is this project.
@@ -107,7 +107,7 @@ The output schema is documented in [references/extractor-output-schema.md](refer
 
 ### Phase 2 — Load Context
 
-1. **`.ai/tmp/retro/aggregate.json`** — the primary data (taxonomy + per-session behavior).
+1. **`.ai/tmp/retro/aggregate.json`** — the primary data (taxonomy + per-session behavior), under the kit project the extractor names on stderr (`kit project: <path>`), else the project root; each `.ai/tmp/retro/` path below lies there too.
 2. **The learnings store** (`.ai/learnings/`, and a legacy `.ai/learnings.md`) — to avoid re-discovering known findings AND to date-check "recurred
    despite a rule" claims later (Phase 5).
 3. **`AGENTS.md`** — to identify convention gaps (rules the user enforces that aren't captured, or

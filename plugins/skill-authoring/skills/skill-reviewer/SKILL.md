@@ -52,7 +52,7 @@ You have two modes:
 > greps in Step 6, plus a domain-marker sweep to catch calibration-example leakage into a
 > shareable artifact. To audit a copy, copy the folder that holds `skills/` whole, so the plugin
 > manifest and the files a SKILL.md links outside its own folder (the pack `README.md`) come with
-> it, or the copy's location shows up as ghost listings and missing links; audit a set of fixes to
+> it, or the copy's location shows up as ghost listings, missing links and shared names; audit a set of fixes to
 > one SKILL.md together on such a copy before writing any of them, because each can fit the line
 > cap alone and cross it together.
 
@@ -150,8 +150,9 @@ Decision tree (kit recommendation — validate against the FLEET, not only theor
 
 **Skill precedence** (from Claude Code docs): When skills share the same name across
 scopes, higher-priority locations win: enterprise > personal > project. Plugin skills
-use a `plugin-name:skill-name` namespace and cannot conflict. Check for name collisions
-across scopes during composability review.
+use a `plugin-name:skill-name` namespace, so a project skill of the same name loads beside
+the plugin's and takes the bare name (`audit-skills` lists the names shared with the kit in a
+NOTE). Check for name collisions across scopes during composability review.
 
 **Permission rules** (from Claude Code docs): Projects can control Claude's skill access
 via permission rules: `Skill(name)` for exact match, `Skill(name *)` for prefix match.
