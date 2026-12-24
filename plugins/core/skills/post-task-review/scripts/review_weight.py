@@ -55,7 +55,8 @@ stash list or its own HEAD reflog has an entry since the start, or if git status
 to hide, a path outside the three folders that is newer than the start (for a deleted one, the nearest
 folder still there) or that is a repository itself, such as a changed submodule; one that git cannot read
 could not be measured. Not seen there: a repository deeper in such a folder, in an ignored folder of
-a submodule or behind a link git tracks, files that a `core.worktree` setting keeps elsewhere, a change
+a submodule or behind a link git tracks, files that a `core.worktree` setting keeps elsewhere, a main
+folder whose git folder is kept elsewhere and says `core.bare`, when only a linked worktree of it is recorded, a change
 staged with no file written (`git rm --cached`), work stashed inside a submodule, a repository that was
 removed, a change undone before
 the check, a commit that no HEAD reflog there dates since the start, and an edit made while the file
