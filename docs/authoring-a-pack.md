@@ -263,7 +263,9 @@ Unknown profiles must fail validation; do not let them fall through to Core.
 
 This kit now permits shared workflow families as well as language conventions
 packs. A proposed family should have a clear optional capability and a native
-installation boundary. Keep framework and team rules in project-owned files
-unless reuse across repositories justifies a pack; settle that scope in the
-contribution issue before registration. Python's auto-loaded conventions remain
-optional and do not require Core.
+installation boundary. Keep framework rules in project-owned files unless reuse
+across repositories justifies a pack; settle that scope in the contribution issue
+before registration. Rules that one team or one company shares do not go in a pack:
+[the adoption guide](adoption-guide.md#2-you-probably-do-not-need-to-author-a-pack)
+names the place for each. Python's auto-loaded conventions remain optional and do
+not require Core.

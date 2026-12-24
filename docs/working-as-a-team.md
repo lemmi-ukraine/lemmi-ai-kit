@@ -86,10 +86,11 @@ the team files and writes them on your yes:
   service folder set up with the kit gets its own `AGENTS.md` and `CLAUDE.md` and no `.ai/`, so the
   repository root stays the kit project.
 
-**The kit does not know your company's plugin, so tell your members about it.** The `packs` list in
-`.ai/team-kit.toml` takes this kit's packs only. With a company plugin in it, the release check
-reads `packs: unknown: pack company-base`, and the next write of the team map drops the `Team kit:`
-line from the team block and the pointer. Write a line in `.ai/team-rules.md` instead:
+**The kit does not know a plugin of your company's or your team's own, so tell your members about
+it.** The `packs` list in `.ai/team-kit.toml` takes this kit's packs only. With such a plugin in it,
+here `company-base`, the release check reads `packs: unknown: pack company-base`, and the next write
+of the team map drops the `Team kit:` line from the team block and the pointer. Write a line in
+`.ai/team-rules.md` instead:
 
 ```markdown
 - Our company's base plugin is company-base, from the marketplace your-company. If it is not installed, say so.
