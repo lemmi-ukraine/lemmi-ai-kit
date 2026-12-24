@@ -115,9 +115,9 @@ def reason(problem: CouldNotMeasure, folder: Path) -> str:
 
 def _content(path: Path) -> bytes | str | None:
     """The bytes of the file at `path`, or why they are not read; None for a folder."""
-    if workspace.is_link(path):
-        return "the file is a link, which is never followed; to fix, put the file itself here"
     try:
+        if workspace.is_link(path):
+            return "the file is a link, which is never followed; to fix, put the file itself here"
         mode = os.lstat(path).st_mode
         if stat.S_ISDIR(mode):
             return None
@@ -133,18 +133,17 @@ def _read_tasks(folder: Path) -> dict[str, TeamTask | Unreadable | None]:
     """What `read_task` says of each Markdown file directly in the `tasks/` of `folder`. A file whose
     bytes cannot be read is not readable."""
     tasks = folder / TASKS
-    if workspace.is_link(tasks):
-        what = (
-            f"{TASKS}/ is a link, which is never followed; make it a folder of its own"
-        )
-        raise CouldNotMeasure(folder, None, what)
-    if not workspace.is_folder(tasks):
-        what = f"there is no folder {TASKS}/; make it, and keep one file per task in it"
-        raise CouldNotMeasure(folder, None, what)
     try:
+        if workspace.is_link(tasks):
+            what = f"{TASKS}/ is a link, which is never followed; make it a folder of its own"
+            raise CouldNotMeasure(folder, None, what)
+        if not workspace.is_folder(tasks):
+            what = f"there is no folder {TASKS}/; make it, and keep one file per task in it"
+            raise CouldNotMeasure(folder, None, what)
         names = sorted(os.listdir(tasks))
+        os.lstat(os.path.join(tasks, "."))  # refused when no file in it may be read
     except OSError as error:
-        what = f"{TASKS}/ could not be listed ({type(error).__name__})"
+        what = f"{TASKS}/ could not be read ({type(error).__name__}); to fix, make it readable"
         raise CouldNotMeasure(folder, None, what) from None
     read: dict[str, TeamTask | Unreadable | None] = {}
     for name in names:
@@ -234,16 +233,22 @@ def _read_spec(folder: Path, slug: str) -> Spec:
     """How many tasks of the plan of `slug` are closed. No plan is no error: a spec may not have
     one yet."""
     path = folder
+    fix = "make it readable"
     try:
         for part in (_SPECS, slug, _PLAN):
             path = path / part
-            if workspace.is_link(path):
-                what = "it is a link, which is never followed; to fix, put the spec itself here"
-                raise CouldNotMeasure(path, None, what)
             if not workspace.present(path):
                 return Spec("")
+            if workspace.is_link(path):
+                fix = "put the spec itself here"
+                raise CouldNotMeasure(
+                    path, None, "it is a link, which is never followed"
+                )
     except CouldNotMeasure as problem:
-        found: plan_board.Plan | list[CouldNotMeasure] = [problem]
+        what = f"{problem.what}; to fix, {fix}"
+        found: plan_board.Plan | list[CouldNotMeasure] = [
+            CouldNotMeasure(path, None, what)
+        ]
     else:
         found = plan_board.read_plan(path)
     if isinstance(found, plan_board.Plan):

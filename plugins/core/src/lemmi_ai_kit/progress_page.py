@@ -263,12 +263,16 @@ def _without_the_build(lines: Iterable[str]) -> list[str]:
 def _write(project: Path, page: str) -> str:
     """Writes the page into the project, or leaves the one that is there; says which."""
     path = project / PAGE
-    if workspace.is_link(path):
-        what = f"{PAGE} is a link, which is never written through; take the link away"
-        raise CouldNotMeasure(project, None, what)
     try:
+        if workspace.is_link(path):
+            what = (
+                f"{PAGE} is a link, which is never written through; take the link away"
+            )
+            raise CouldNotMeasure(project, None, what)
         if workspace.present(path):
-            old = spec_tables.split_lines(path.read_bytes().decode("utf-8", "replace"))
+            # A named pipe is not read: nobody may ever write to it.
+            text = path.read_bytes() if path.is_file() else b""
+            old = spec_tables.split_lines(text.decode("utf-8", "replace"))
             if old[:1] != [MARK]:
                 what = (
                     f"{PAGE} was not written by this command, so it stays as it is; give it "
