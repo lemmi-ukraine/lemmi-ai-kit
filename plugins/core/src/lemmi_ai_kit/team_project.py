@@ -1219,6 +1219,9 @@ _BINARY_PATTERNS = (
     re.compile(checks.PATH_PATTERNS[0].pattern + r"[\\/]?(?i:users)[\\/]"),
     *_PATH_PATTERNS[1:],
 )
+# How many objects one `git cat-file` is asked for: their contents are held together until each
+# is judged, and a first push reads every version of every file.
+_OBJECTS_AT_ONCE = 64
 # The size in bytes from which a content is cut at its next line end (`_texts`).
 _PIECE = 1 << 20
 # The byte order marks after which a content is read in another encoding too.
@@ -1482,9 +1485,15 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
     held = list(dict.fromkeys(_unsent_entries(project, push.commits)))
     wanted = {entry.object_id for entry in index if entry.mode != _GITLINK}
     wanted |= {entry.object_id for entry in held if entry.kind == "blob"}
-    blobs = _blobs(project, sorted(wanted))
     git_folder = _git_folder(project, "--git-common-dir")
-    judged = {name: _blob_reasons(git_folder, blob) for name, blob in blobs.items()}
+    judged: dict[str, frozenset[str]] = {}
+    pointers: set[str] = set()
+    ordered = sorted(wanted)
+    for at in range(0, len(ordered), _OBJECTS_AT_ONCE):
+        for name, blob in _blobs(project, ordered[at : at + _OBJECTS_AT_ONCE]).items():
+            judged[name] = _blob_reasons(git_folder, blob)
+            if blob.startswith(_LFS_POINTER):
+                pointers.add(name)
     tracked = [entry.path for entry in every]
     if push.parents:
         changed = set(_listed(project, "-m"))
@@ -1494,7 +1503,7 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
             if (
                 entry.path in changed
                 or not entry.compared
-                or blobs.get(entry.object_id, b"").startswith(_LFS_POINTER)
+                or entry.object_id in pointers
             )
             and workspace.present(project / entry.path)
         ]

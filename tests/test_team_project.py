@@ -1275,6 +1275,25 @@ def test_preflight_misses_nothing_where_it_cuts_a_long_file(
     assert refused(run) == [holds_a_url(name) for name in ("across.txt", "last.txt")]
 
 
+def test_preflight_misses_nothing_where_it_reads_the_objects_in_slices(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-191, more objects than git is asked for at once: a file with
+    a home path in every object is refused in every slice, the last, shorter one included."""
+    member = pushed_member(tmp_path)
+    count = 2 * team_project._OBJECTS_AT_ONCE + 1  # pyright: ignore[reportPrivateUsage]
+    names = [f"notes/{number:03}.md" for number in range(count)]
+    for name in names:
+        write(member / name, f"{name}\n{HOME_LINE}")
+    git(member, "add", "-A")
+    for name in names:
+        (member / name).unlink()  # the index copy alone is left
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == [
+        f"refused: {name}: holds an absolute home path" for name in names
+    ], run.out
+
+
 def test_preflight_reads_git_lfs_content_for_a_pointer_alone(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
