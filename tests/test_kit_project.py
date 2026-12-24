@@ -782,6 +782,39 @@ def test_a_map_that_is_a_named_pipe_is_an_entry_that_cannot_be_read_and_nothing_
     assert stopped == [f"could not measure {alpha / MAP_FILE}"] * len(sources)
 
 
+def test_a_long_run_of_spaces_in_place_of_a_maps_delimiter_row_holds_no_reader(
+    tmp_path: Path,
+) -> None:
+    """The specs layout, the map's delimiter row replaced by 100,000 spaces and `x|`, which is no
+    delimiter row: the hooks read this map on every call, so telling that must not take longer than
+    reading the line. Asked in a process of its own with a time limit, `workspace.kit_project` and
+    every copy stop at the refused map well inside it. Control: with the row as written, the
+    answer is `specs`."""
+    ws = specs_team_layout(tmp_path / "long")
+    team_map = ws / "specs" / MAP_FILE
+    script = tmp_path / "ask.py"
+    script.write_text(_ASK, encoding="utf-8")
+
+    def answers() -> set[str]:
+        return {
+            subprocess.run(
+                [sys.executable, "-B", str(script), source, str(ws / "orders")],
+                capture_output=True,
+                text=True,
+                timeout=30,
+                check=True,
+            ).stdout.strip()
+            for source in ("workspace", *(str(REPO_ROOT / copy) for copy in COPIES))
+        }
+
+    assert answers() == {f"answer {ws / 'specs'}"}
+    lines = team_map.read_text(encoding="utf-8").splitlines(keepends=True)
+    (row,) = (place for place, line in enumerate(lines) if set(line) == set("|-\n"))
+    lines[row] = f"{' ' * 100_000}x|\n"
+    team_map.write_bytes("".join(lines).encode("utf-8"))
+    assert answers() == {f"could not measure {team_map}"}
+
+
 # --- the hooks run through the rule --------------------------------------------------------------
 
 HOOKS = REPO_ROOT / "plugins" / "core" / "hooks"
