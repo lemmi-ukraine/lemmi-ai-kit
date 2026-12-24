@@ -64,8 +64,9 @@ git -C "<clone>" diff --name-status -M "<old pin>" "<new pin>"
 run's `harness-files.sha256`, each file with its SHA-256 digest, against the old run folder's, if it
 holds one whose own digest (`shasum -a 256`) starts with the old pin's 12 characters: added, removed
 and changed files follow from the two lists. A file the new copy skipped (a link, a file in a git
-folder: `<tmp>/lists/<scope>/skipped.txt`) is unread, not removed. If the old list was not kept, or
-is not the old pin's, which files changed cannot be told: every file an old row cites is read again,
+folder: `<tmp>/lists/<scope>/skipped.txt`) is unread, not removed. If either list is missing (a resume
+deletes the new run's when the folder changed), or the old one is not the old pin's, which files
+changed cannot be told: every file an old row cites is read again,
 and `delta.md` says the delta was taken per row, not per file.
 
 **A text source.** Fetch it again and compare the digest. Equal: nothing changed. Different: the old
