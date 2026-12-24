@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from test_kit_project import team_layout
+from test_kit_project import linked_worktree, specs_team_layout, team_layout
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = (
@@ -1191,6 +1191,45 @@ def test_a_listed_services_close_counts_the_team_projects_lessons(
     assert str(team_map) in refused, refused
     assert re.search(r"\d+ lesson", refused) is None, refused
     assert not (orders / ".ai").exists()
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_close_in_a_worktree_of_a_listed_service_looks_in_the_team_project(
+    tmp_path: Path,
+) -> None:
+    """The specs layout, the session in a linked worktree inside `orders`: its lessons and its
+    team usage files go to the specs repository, which stands neither above the worktree nor
+    beside it. The line counts the lessons there, and an uncommitted team file there makes it
+    `no`, as it does for a session in `orders`. Control: with that file committed it is `yes`."""
+    ws = specs_team_layout(tmp_path)
+    orders, specs = ws / "orders", ws / "specs"
+    for repository in (orders, specs):
+        _git(repository, "config", "user.name", "fixture")
+        _git(repository, "config", "user.email", "fixture@example.invalid")
+        _git(repository, "add", "-A")
+        _git(repository, "commit", "-q", "-m", "base")
+    worktree = linked_worktree(orders, orders / ".claude" / "worktrees" / "fix")
+    store = specs / ".ai" / "learnings"
+    store.mkdir()
+    (store / f"{_SLUG}.md").write_text(
+        _entry("A team lesson", f"{_SLUG}: a finding", "pitfall"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _plant(specs, _FIRST)
+
+    named: list[str] = []
+    for folder, label in ((worktree, "../../../../specs"), (orders, "../specs")):
+        done = _run(folder, "--paths", "AGENTS.md", "--no-fetch")
+        assert done.stdout.startswith(
+            f"Safe to close: no - 1 uncommitted team usage file(s) in {label}: {_FIRST}; "
+        ), done
+        named.append(done.stdout)
+    assert all(f"1 lesson(s) for {_SLUG} in " in line for line in named), named
+
+    _commit_team_files(specs, _FIRST)
+    done = _run(worktree, "--paths", "AGENTS.md", "--no-fetch")
+    assert done.stdout.startswith("Safe to close: yes - "), done
 
 
 # --- Several repositories: one `--repo <dir> --paths ...` group each ------------------------------

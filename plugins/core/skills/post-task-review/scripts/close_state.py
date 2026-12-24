@@ -72,8 +72,9 @@ over it, so a staged change of an ignored path counts like any other uncommitted
 
 It is `no` too while a team usage file is uncommitted: a team's sharing run writes its records as a
 new file in the team repository, and a file left uncommitted never reaches the team. The script
-looks for a `.ai/team-usage/` folder in the repository root, in the root's parent folder and in each
-git repository directly inside either. Every file git's status lists there (untracked, changed,
+looks for a `.ai/team-usage/` folder in the repository root, in the root's parent folder, in each
+git repository directly inside either, and in the kit project of the working folder, where a linked
+worktree of a listed service shares from however far away it stands. Every file git's status lists there (untracked, changed,
 staged or deleted) counts, whatever the folder's sharing setting, in the reason "N uncommitted team
 usage file(s) in <folder>: <up to 3 paths>", with the folder relative to the root and the paths
 relative to its repository. Git failing there, or passing its 30-second limit, is the reason "team
@@ -1056,7 +1057,7 @@ def push_note(root: Path, fetch: bool) -> str:
     return note if fetch else f"{note} (cached, not fetched)"
 
 
-def team_folders(root: Path) -> list[tuple[str, Path]]:
+def team_folders(root: Path, kit: Path | None = None) -> list[tuple[str, Path]]:
     """Each folder near the repository that holds a `.ai/team-usage/`, as (label, folder).
 
     A team's sharing run writes into the team repository's `.ai/team-usage/`, which for a session
@@ -1067,7 +1068,9 @@ def team_folders(root: Path) -> list[tuple[str, Path]]:
     `Path.exists()` raises PermissionError on Python 3.11 to 3.13; listing a folder the user may
     enter but not list raises it too, and that folder's entries are skipped. Both are skipped
     silently, as the share skips them: no team folder was found there. The root, which its parent
-    lists again, is looked at once."""
+    lists again, is looked at once. `kit`, the kit project when it is another folder than the
+    root, is looked at too, named by its path from the root: a linked worktree of a listed service
+    shares from there, and it may stand near none of these."""
     parent = root.parent
     places = [(".", root), ("..", parent)]
     for prefix, folder in (("", root), ("../", parent)):
@@ -1080,6 +1083,8 @@ def team_folders(root: Path) -> list[tuple[str, Path]]:
             for name in names
             if os.path.lexists(os.path.join(folder, name, ".git"))
         ]
+    if kit is not None:
+        places.append((Path(shown_path(str(kit), str(root))).as_posix(), kit))
     found: list[tuple[str, Path]] = []
     seen: set[str] = set()
     for label, place in places:
@@ -1122,14 +1127,15 @@ def uncommitted_team_files(root: Path, place: Path) -> list[str] | None:
     return [line[3:] for line in status.stdout.splitlines() if line.strip()]
 
 
-def team_reasons(root: Path) -> list[str]:
-    """A reason for each team folder near the repository with a file git has not committed.
+def team_reasons(root: Path, kit: Path | None = None) -> list[str]:
+    """A reason for each team folder near the repository, or in the kit project `kit`, with a file
+    git has not committed.
 
     Every such file counts, a share's leftover temporary file included, whichever run wrote it and
     whatever the folder's sharing setting: each belongs in the team repository. With no team folder
     found there is no reason, so the line is what it was before this check."""
     reasons: list[str] = []
-    for label, place in team_folders(root):
+    for label, place in team_folders(root, kit):
         files = uncommitted_team_files(root, place)
         if files is None:
             reasons.append(f"team usage files could not be checked in {label}")
@@ -1680,8 +1686,8 @@ def report(args: argparse.Namespace) -> int:
     nested_reasons, nested_notes = nested_states(root, nested)
     reasons += nested_reasons
     reasons += [f"still running: {what}" for what in args.running]
-    reasons += team_reasons(root)
     kit, unknown = kit_store(root)
+    reasons += team_reasons(root, kit)
     if unknown is not None:
         reasons.append(f"kit project unknown: {unknown}")
     pushed = push_note(root, fetch=not args.no_fetch)
