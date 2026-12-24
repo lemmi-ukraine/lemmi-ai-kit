@@ -11,7 +11,7 @@ hold:
    nothing is built, exit 2.
 2. **The page says what it was built from.** The commit, the day, and "plus uncommitted changes" when
    a file it was built from is another one in that commit, or is in none. With `--ref` it is built
-   from a commit alone. The same files, commit and day give the same bytes.
+   from a commit alone, whatever is on disk. The same files, commit and day give the same bytes.
 3. **A text from a file stays text.** Titles, waits, owners, names of services and of files, and every
    message are shown as code. Only a slug, which holds nothing but letters, digits and hyphens, is
    the text and the target of a link.
@@ -289,22 +289,30 @@ def _write(project: Path, page: str) -> str:
     return f"{PAGE} written"
 
 
-def _project(folder: Path) -> team_project.TeamProject:
-    """The team project whose top folder is `folder`. Another folder of the team is refused: the page
-    would be written where nobody asked for it, as in the main checkout of a worktree."""
+def _top(folder: Path) -> Path:
+    """`folder`, links resolved, when it is the top of a repository, as a team project is. Its team map
+    is looked for where the tasks are, so that a commit is asked for its own."""
     if not folder.is_absolute():
         what = f"--project {folder} is a relative path; every path argument is absolute"
         raise CouldNotMeasure(folder, None, what)
     if not workspace.is_folder(folder):
         raise CouldNotMeasure(folder, None, f"--project {folder} is not a folder")
-    found = team_project.find_team_project(folder)
-    if found is None:
-        what = f"the folder {folder} holds no team map and belongs to no team project"
+    if not workspace.present(folder / workspace.GIT_ENTRY):
+        what = f"the folder {folder} is not a git repository of its own with a team map"
         raise CouldNotMeasure(folder, None, what)
-    if not os.path.samefile(found.path, folder):
-        what = f"the folder {folder} is not the team project itself; give --project {found.path}"
-        raise CouldNotMeasure(folder, None, what)
-    return found
+    return folder.resolve()
+
+
+def _elsewhere(folder: Path) -> str:
+    """Where the team project is, when `folder` is another folder of the team: the page would be
+    written where nobody asked for it, as in the main checkout of a worktree."""
+    try:
+        found = team_project.find_team_project(folder) if folder.is_absolute() else None
+        if found is None or os.path.samefile(found.path, folder):
+            return ""
+    except (CouldNotMeasure, OSError, RuntimeError):  # the last for a loop of links
+        return ""
+    return f"; the team map is in {found.path}: give --project {found.path}"
 
 
 def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> Outcome:
@@ -316,11 +324,10 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
 
     said: list[str] = []
     try:
-        project = _project(folder)
-        folder = project.path
+        folder = _top(folder)
         commit = task_files.commit_of(folder, ref)
         if ref is None:
-            files = task_files.read_folder(folder, tuple(project.services), listed)
+            files = task_files.read_folder(folder, listed)
             uncommitted = task_files.differs(folder, files)
         else:
             files = task_files.read_commit(folder, commit, listed)
@@ -330,7 +337,8 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
         if write:
             said.append(_write(folder, page))
     except CouldNotMeasure as problem:
-        said.append(f"could not measure: {task_files.reason(problem, folder)}")
+        what = task_files.reason(problem, folder)
+        said.append(f"could not measure: {what}{_elsewhere(folder)}")
         return Outcome("", tuple(map(task_files.plain, said)), 2)
     faulty = files.unreadable or any(spec.problems for spec in files.specs.values())
     return Outcome("" if write or check else page, tuple(said), 1 if faulty else 0)

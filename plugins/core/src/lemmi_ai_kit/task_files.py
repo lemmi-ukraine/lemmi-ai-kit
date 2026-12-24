@@ -6,10 +6,11 @@ a task waits for, and blocked tasks that wait for each other. The files are read
 changed, and never given up as a whole: a file that is not readable is named in `Files.unreadable`
 with what is wrong and how to fix it, and is in no other part of the answer.
 
-There is one reader. The files of a commit are copied into a temporary folder and read there, the team
-map of that commit included, so nothing in the project changes and a commit gives what the same files
-on disk give. No link is followed, neither `tasks/` and the files in it nor the way to a spec: a commit
-holds only where a link leads, so the two could not agree.
+There is one reader. The files of a commit that it reads, and no others, are copied into a temporary
+folder and read there, the team map of that commit included, so nothing in the project changes and a
+commit gives what the same files on disk give. No link is followed, neither `tasks/` and the files in
+it nor the way to a spec: a commit holds only where a link leads, so the two could not agree. A team
+map that is a link is read on disk, where `team-project` reads it too, and refused in a commit.
 
 Every text of a file is shown through `code`. Each function that cannot answer raises `CouldNotMeasure`,
 whose text `reason` gives.
@@ -49,12 +50,8 @@ _SPECS = ".specs"
 _PLAN = "tasks.md"
 _NOT_READABLE = "spec not readable"
 
-# The files of a commit that are read, and what may stand in their way: a link has no files below it
-# in a commit, so it is listed itself.
-_NEEDED_RE = re.compile(
-    rf"{re.escape(workspace.MAP_FILE)}|{re.escape(workspace.RULES_FILE)}|{TASKS}(?:/[^/]*)?"
-    rf"|{re.escape(_SPECS)}(?:/[a-z0-9-]+(?:/{re.escape(_PLAN)})?)?"
-)
+# The way to a plan. In a commit nothing is below a link, so the link itself is listed.
+_SPEC_RE = re.compile(rf"{re.escape(_SPECS)}(?:/[a-z0-9-]+(?:/{re.escape(_PLAN)})?)?")
 _LINK = "120000"
 _GITLINK = "160000"
 
@@ -270,11 +267,19 @@ def _read_spec(folder: Path, slug: str) -> Spec:
     return Spec(_NOT_READABLE, tuple(problems), source)
 
 
-def read_folder(
-    folder: Path, services: tuple[str, ...], with_spec: Callable[[TeamTask], bool]
-) -> Files:
-    """What the files below `folder`, the team project or the copy of a commit, say. `services` are the
-    names of its team map; the spec of a task is read when `with_spec` says so."""
+def _services_of(folder: Path) -> tuple[str, ...]:
+    block = team_project.own_team_map(folder)
+    if block is None:
+        what = "there is no team map: neither "
+        what += f"{workspace.MAP_FILE} nor {workspace.RULES_FILE} holds one"
+        raise CouldNotMeasure(folder, None, what)
+    return team_project.map_services(block)
+
+
+def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool]) -> Files:
+    """What the files below `folder`, the team project or the copy of a commit, say. The spec of a task
+    is read when `with_spec` says so."""
+    services = _services_of(folder)
     read = _read_tasks(folder)
     unreadable: dict[str, Sequence[Finding]] = {
         name: found.problems
@@ -367,19 +372,27 @@ def differs(project: Path, files: Files) -> bool:
     return any(name in used or _is_task_file(name) for name in names)
 
 
-def _not_copied(error: OSError) -> str:
-    what = f"could not be copied into a temporary folder ({type(error).__name__})"
-    return f"{what}; check that commit out and leave --ref out"
-
-
 def _copy(project: Path, commit: str, folder: Path) -> None:
     """Puts the files of `commit` that are read into the empty `folder`. A link of the commit becomes
     one that leads to its own folder: it is only ever refused."""
     entries = _tree_entries(project, commit)
+    modes = {entry.path: entry.mode for entry in entries}
+    in_map_file = workspace.MAP_FILE in modes
+    team_map = workspace.MAP_FILE if in_map_file else workspace.RULES_FILE
+    for path in (workspace.MAP_FOLDER, team_map):
+        if modes.get(path) == _LINK:
+            what = f"{code(path)} is a link, and a commit holds only where it leads; to fix, commit "
+            what += f"the team map itself as {workspace.MAP_FILE}"
+            raise CouldNotMeasure(folder, None, what)
     needed = [
         entry
         for entry in entries
-        if _NEEDED_RE.fullmatch(entry.path) and entry.mode != _GITLINK
+        if entry.mode != _GITLINK
+        and (
+            entry.path in (team_map, TASKS)
+            or _is_task_file(entry.path)
+            or _SPEC_RE.fullmatch(entry.path)
+        )
     ]
     blobs = _blobs(project, sorted({entry.object_id for entry in needed}))
     if any(entry.path.startswith(f"{TASKS}/") for entry in entries):
@@ -395,17 +408,19 @@ def _copy(project: Path, commit: str, folder: Path) -> None:
                 continue
             with path.open("xb") as stream:  # never over a name this disk calls equal
                 stream.write(blobs[entry.object_id])
+        except FileExistsError:
+            what = f"{code(entry.path)} and another file have names that this disk cannot tell "
+            what += "apart; to fix, rename one of the two in git"
+            raise CouldNotMeasure(folder, None, what) from None
         except OSError as error:
             what = f"{code(entry.path)} {_not_copied(error)}"
             raise CouldNotMeasure(folder, None, what) from None
 
 
-def _services_of(folder: Path) -> tuple[str, ...]:
-    """The services of the team map in the copy of a commit, found as it is found in a project."""
-    block = team_project.own_team_map(folder)
-    if block is None:
-        raise CouldNotMeasure(folder, None, "it holds no team map")
-    return team_project.map_services(block)
+def _not_copied(error: OSError) -> str:
+    why = error.strerror or str(error)
+    what = f"could not be copied into a temporary folder ({why}); to fix, make room there, or "
+    return f"{what}rename the file in git when this disk refuses its name"
 
 
 def read_commit(
@@ -417,7 +432,7 @@ def read_commit(
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name).resolve()
             _copy(project, commit, folder)
-            return read_folder(folder, _services_of(folder), with_spec)
+            return read_folder(folder, with_spec)
     except CouldNotMeasure as problem:
         what = reason(problem, folder)
     except _GitFailed as failed:

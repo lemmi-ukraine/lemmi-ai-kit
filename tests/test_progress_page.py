@@ -1105,7 +1105,7 @@ def test_two_files_of_a_commit_that_this_disk_holds_as_one_are_never_one_task_le
     git(project, "commit", "-q", "-m", "a name in small letters")
     run = board(capsys, project, "--ref", "HEAD")
     if (project / "TASKS").exists():
-        assert_not_built(run, "gift-cards.md", "temporary folder")
+        assert_not_built(run, "gift-cards.md", "rename one of the two")
     else:
         assert (run.code, counts(run)) == (1, (3, 0, 1)), run.err
 

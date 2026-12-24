@@ -5,6 +5,7 @@ of `test_progress_page.py`, whose helpers build and read every case here.
 
 from __future__ import annotations
 
+import errno
 import os
 from collections.abc import Callable
 from pathlib import Path
@@ -13,6 +14,7 @@ import pytest
 from test_progress_page import (
     GOOD,
     IGNORE,
+    LIMITED,
     LIMITS,
     PAGE,
     POSIX_ONLY,
@@ -34,9 +36,9 @@ from test_progress_page import (
     team,
     total,
 )
-from test_team_project import Run, git, map_text, url
+from test_team_project import Run, git, map_text, snapshot, url
 from test_team_project import write as write_text
-from test_team_project_where import MAP
+from test_team_project_where import MAP, made
 
 UNCOMMITTED = "plus uncommitted changes"
 PLAN = ".specs/online-payment/tasks.md"
@@ -297,6 +299,129 @@ def test_a_project_path_that_leads_in_a_circle_is_refused(
 ) -> None:
     (root / "loop").symlink_to("loop")
     assert_not_built(board(capsys, root / "loop", *options), "could not be read")
+
+
+# --- a commit, and not the files on disk ----------------------------------------------------
+
+
+def no_map(project: Path) -> None:
+    (project / MAP).unlink()
+
+
+def a_map_in_a_merge_conflict(project: Path) -> None:
+    text = (project / MAP).read_text(encoding="utf-8")
+    ours, theirs = "<<<<<<< HEAD\n| api |", ">>>>>>> other\n| web |"
+    text = text.replace("| api |", ours, 1).replace("| web |", theirs, 1)
+    write_text(project / MAP, text)
+
+
+def no_tasks(project: Path) -> None:
+    (project / "tasks").rename(project / "kept")
+
+
+def a_refused_docs_home(project: Path) -> None:
+    write_text(project / ".ai" / "team-kit.toml", 'docs-home = "../elsewhere"\n')
+
+
+@pytest.mark.parametrize(
+    ("damage", "built"),
+    [
+        (no_map, False),
+        (a_map_in_a_merge_conflict, False),
+        (no_tasks, False),
+        (a_refused_docs_home, True),
+    ],
+)
+def test_the_page_of_a_commit_needs_no_file_on_disk(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    damage: Callable[[Path], None],
+    built: bool,
+) -> None:
+    """And the page of the files on disk needs no more than what it reads."""
+    project = team(root, GOOD)
+    whole = board(capsys, project, "--ref", "HEAD")
+    assert (whole.code, counts(whole)) == (0, (3, 0, 0)), whole.err
+    damage(project)
+    assert (board(capsys, project).code == 0) is built
+    assert board(capsys, project, "--ref", "HEAD") == whole
+
+
+def test_a_worktree_from_before_the_team_map_builds_the_page_of_a_later_commit(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, GOOD)
+    git(project, "rm", "-q", MAP)
+    git(project, "commit", "-q", "-m", "no map")
+    old = root / "old"
+    git(project, "worktree", "add", "-q", "--detach", str(old), "HEAD")
+    git(project, "revert", "--no-edit", "HEAD")
+    assert_not_built(board(capsys, old), "team map", f"--project {project}")
+    run = board(capsys, old, "--ref", "main")
+    assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
+
+
+def test_a_service_is_no_team_project_in_a_commit_either(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    built = made(root, "specs")
+    before = snapshot(root)
+    for folder in (built.services, built.services / "api", built.project / ".ai"):
+        run = board(capsys, folder, "--ref", "HEAD", "--write")
+        assert_not_built(run, "team map", f"--project {built.project}")
+    assert snapshot(root) == before
+
+
+@pytest.mark.parametrize("link", [MAP, ".ai", RULES])
+def test_a_commit_whose_team_map_is_a_link_says_that_it_is_one(
+    root: Path, capsys: pytest.CaptureFixture[str], link: str
+) -> None:
+    """The disk follows it; a commit holds where it leads, and not what is there."""
+    project = team(root, GOOD)
+    inner = ".specs/kit/team-map.md" if link == ".ai" else ".specs/map.md"
+    write_text(project / inner, API_MAP)
+    (project / MAP).unlink()
+    if link == ".ai":
+        (project / ".ai").rmdir()
+    target = project / (".specs/kit" if link == ".ai" else inner)
+    (project / link).symlink_to(
+        os.path.relpath(target, (project / link).parent),
+        target_is_directory=target.is_dir(),
+    )
+    commit(project)
+    assert board(capsys, project).code == 0  # the control
+    assert_not_built(board(capsys, project, "--ref", "HEAD"), f"`{link}` is a link")
+
+
+# --- the copy of a commit ---------------------------------------------------------------------
+
+
+def test_only_two_names_of_files_that_are_read_can_stop_a_commit(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, {**GOOD, "tasks/board.png": "one\n"})
+    held = git(project, "rev-parse", "HEAD:tasks/board.png").strip()
+    staged_entry(project, "100644", held, "tasks/BOARD.PNG")
+    git(project, "commit", "-q", "-m", "two pictures")
+    run = board(capsys, project, "--ref", "HEAD")
+    assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
+
+
+@POSIX_ONLY
+def test_a_commit_is_copied_no_further_than_it_is_read(root: Path) -> None:
+    """The limit holds for every file that the process writes, so a big one that it copies stops
+    it; the last run is the control."""
+    big = "x" * 100_000
+    project = team(root, {**GOOD, RULES: big, "tasks/board.png": big})
+    driver = LIMITED.format(limit=50_000)
+    done = in_a_process(project, "--ref", "HEAD", driver=driver)
+    assert done.returncode == 0, done.stderr
+    write_text(project / "tasks" / "NOTES.MD", f"# Notes\n\n{big}")
+    commit(project)
+    done = in_a_process(project, "--ref", "HEAD", driver=driver)
+    run = Run(done.returncode, done.stdout.decode(), done.stderr.decode())
+    assert_not_built(run, "NOTES.MD", os.strerror(errno.EFBIG))
+    assert "--ref out" not in run.err
 
 
 # --- the slug of a file that does not read --------------------------------------------------
