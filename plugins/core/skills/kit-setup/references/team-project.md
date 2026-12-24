@@ -484,7 +484,10 @@ asked once per repository, and what Yes adds, come from Claude Code's documentat
 **A1, monorepo.** Step 2 is the only clone. `status` lists no services and no clone plan, so steps
 4 to 7 are skipped. It also prints the `team block` line. One that is not current is the lead's to
 fix, with the `service-index` write of workspace mode and a commit, since that `CLAUDE.md` comes with
-the clone.
+the clone. Where a repository, such as a submodule or one of the member's own, sits directly inside and
+the team committed no list of service folders, `status` starts with a `not read:` line and lists the
+map's services as if each were a repository of its own, `refused` most often. Clone nothing and report
+the line: the lead commits the `.ai/service-folders.txt` it asks for.
 
 **A2, a service folder already there with the same remote.** `status` reads `present`; it is left as
 it is and reported as present.
