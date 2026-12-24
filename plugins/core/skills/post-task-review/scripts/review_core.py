@@ -306,6 +306,15 @@ class _Report:
         return 2 if self.not_checked else 0
 
 
+def _from_root(root: Path, path: Path) -> Path:
+    """An absolute path under the root, relative to it, also when it is typed through a link: git
+    prints the root with every link resolved. Any other path as given."""
+    for above in (path, *path.parents) if path.is_absolute() else ():
+        if os.path.isdir(above) and os.path.samefile(above, root):
+            return path.relative_to(above)
+    return path
+
+
 def _repository_of(root: Path, path: str) -> str | None:
     """The first folder below the root on the way down to `path` that holds a `.git`, if any."""
     folder = ""
@@ -1163,10 +1172,7 @@ def main(argv: list[str] | None = None) -> int:
     for entry in beyond:
         print(f"NOTE: plan entry outside the work tree, not looked up in it: {entry}")
     given: list[str] = [*beyond, *args.roots, *(args.tests or [])]
-    paths = [
-        Path(p).relative_to(root) if Path(p).is_relative_to(root) else Path(p)
-        for p in given
-    ]
+    paths = [_from_root(root, Path(p)) for p in given]
     asked = [*local, *filter(_in_work_tree, (path.as_posix() for path in paths))]
     homes = {f"{path.rstrip('/')}/" for path in whole}
     homes |= {home for path in asked if (home := _repository_of(root, path))}
@@ -1350,7 +1356,15 @@ def main(argv: list[str] | None = None) -> int:
     listing = ("ls-files", "-zoi", "--exclude-standard")
     # `.git`, which git never lists: a root deep in another repository alone makes git fail.
     roots = [*args.roots, ".git"] if homes else args.roots
-    hidden = _split_nul(_git(root, *listing, "--", *roots))
+    hidden: list[str] = []
+    unsearched = "an unknown number of"
+    try:
+        hidden = _split_nul(_git(root, *listing, "--", *roots))
+        unsearched = str(len(hidden))
+    except _GitError as exc:
+        report.fail(
+            f"dependents: the git-ignored files under the roots could not be listed ({exc})"
+        )
     top = set(_split_nul(_git(root, *listing, "--directory")))
     sizes: Counter[str] = Counter()
     for p in hidden:
@@ -1362,7 +1376,7 @@ def main(argv: list[str] | None = None) -> int:
         "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
         "not named, nor, outside Python, a method with no keyword, a constant typed with no colon, or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
-        f"not searched: {len(hidden)} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
+        f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
     )
     print(

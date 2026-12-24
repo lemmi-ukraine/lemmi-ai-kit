@@ -1068,23 +1068,43 @@ def _told(run: _Run) -> list[str]:
         ["--roots", "src", "./svc-a/src"],
         ["--tests", "svc-a/tests/"],
         ["--roots", "ROOT/svc-a/src"],
+        ["--roots", "LINK/svc-a/src/app.py"],
+        ["--tests", "LINK/svc-a/tests/"],
     ],
 )
 def test_a_given_path_inside_another_repository_is_not_checked(
     tmp_path: Path, flags: list[str]
 ) -> None:
-    """Even when the work there is committed; the plan's own paths alone are the control."""
+    """Even when the work there is committed, or the path is typed through a link to the root; the
+    plan's own paths alone are the control."""
+    if sys.platform == "win32" and "LINK" in flags[1]:
+        pytest.skip("making a link needs a right the user may lack")
     root = _workspace(tmp_path)
     _do_task(root)
     plan = _plan_file(tmp_path, "src/app.py", "svc-a/src/app.py", "docs/")
     top = _git(root, "rev-parse", "--show-toplevel").strip()
-    flags = [flag.replace("ROOT", top) for flag in flags]
+    link = tmp_path / "link"
+    if "LINK" in flags[1]:
+        link.symlink_to(root)
+    flags = [flag.replace("ROOT", top).replace("LINK", str(link)) for flag in flags]
     run = _run(root, *(str(plan) if flag == "PLAN" else flag for flag in flags))
     assert run.result.returncode == 2, run.lines
     assert _told(run)[0] == "NOT CHECKED svc-a/", run.lines
     assert "svc-a/" not in "".join(_told(run)[1:]), "named once"
     own = _run(root, "--plan", str(_plan_file(tmp_path, "src/app.py", "docs/")))
     assert (own.result.returncode, _told(own)) == (0, []), "control: its own paths"
+
+
+def test_a_root_git_cannot_list_under_is_not_checked(tmp_path: Path) -> None:
+    """A path with `..` in it is not looked up, and git fails on this one: no traceback, no zero."""
+    root = _workspace(tmp_path)
+    _do_task(root)
+    run = _run(root, "--roots", "src/../svc-a/src/app.py")
+    assert run.result.returncode == 2, run.result.stderr
+    dependents = "\n".join(_section(run, 3))
+    assert "NOT CHECKED: dependents: the git-ignored files" in dependents, run.lines
+    assert "not searched: an unknown number of git-ignored" in dependents, run.lines
+    assert run.lines[-1].startswith("review_core: "), run.lines
 
 
 def test_a_repository_in_a_git_ignored_folder_is_named_as_not_read(
