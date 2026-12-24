@@ -437,7 +437,8 @@ def test_the_pair_picked_after_the_scope_question_is_checked_again(
 def _credited(
     clone: Path, releases: list[Release], count: int, cited: str
 ) -> str | None:
-    """Step 7: the oldest window release that holds `cited`, or None when it credits nothing."""
+    """Step 7: the oldest window release that holds `cited`, which is the lowest of their lines in
+    the tag list, or None when it credits nothing."""
     resolved = _run(
         'rev-parse --verify --quiet "<cited commit>', clone, cited_commit=cited
     )
@@ -449,9 +450,12 @@ def _credited(
     old, _new = _window(releases, count)
     if tags & set(old.tags):
         return None
-    for release in reversed(releases[:count]):
-        if tags & set(release.tags):
-            return release.name
+    names = {r.commit: r.name for r in releases[:count] if tags & set(r.tags)}
+    for commit, _seconds, _tags in reversed(
+        _tagged_lines(_tagged(clone, "origin/main"))
+    ):
+        if commit in names:
+            return names[commit]
     return None
 
 
@@ -487,7 +491,7 @@ def test_a_maintenance_commit_is_credited_to_its_own_release_never_the_newest(
     respelled = _releases(_tagged(clone, "origin/main"))
     assert respelled[1].name == "1.3.1" and respelled[1].tags == ("v1.3.1",)
     assert _credited(clone, respelled, 2, fix) == "1.3.1"
-    # So is the old pin's; and the oldest release is step 2's, not the lowest version.
+    # So is the old pin's; and the oldest release is the tag list's, not the lowest version.
     _git(clone, "tag", "v1.4.0", old_pin)
     _git(clone, "tag", "-d", "1.4.0")
     _git(clone, "tag", "1.6.0", merge)
@@ -521,3 +525,31 @@ def test_a_commit_merged_forward_is_credited_once_to_the_oldest_release_that_hol
     window = list(reversed(releases[:3]))
     two_dots = _git(clone, "diff", "--name-only", window[0].commit, window[1].commit)
     assert "fix.txt" in two_dots.split()
+
+
+def _skewed(tmp_path: Path) -> tuple[Path, list[str]]:
+    """1.3.0, 1.4.0, 1.5.0 and 1.6.0 in one line at 100, 250, 240 and 400, so 1.5.0's commit is
+    dated before the 1.4.0 it descends from. The clone, and the four commits."""
+    origin = _origin(tmp_path)
+    commits: list[str] = []
+    for name, time, tag in (
+        ("a", 100, "1.3.0"),
+        ("b", 250, "1.4.0"),
+        ("c", 240, "1.5.0"),
+        ("d", 400, "1.6.0"),
+    ):
+        commits.append(_commit(origin, name, time))
+        _git(origin, "tag", tag, commits[-1])
+    return _clone(origin, tmp_path), commits
+
+
+def test_a_commit_date_that_runs_backwards_does_not_move_a_credit(
+    tmp_path: Path,
+) -> None:
+    clone, commits = _skewed(tmp_path)
+    releases = _releases(_tagged(clone, "origin/main"))
+    # By commit time 1.4.0 is newer than 1.5.0, which descends from it, and the check passes.
+    assert [r.name for r in releases] == ["1.6.0", "1.4.0", "1.5.0", "1.3.0"]
+    assert _window_holds(clone, releases, 3) == (True, {"1.6.0", "1.5.0", "1.4.0"})
+    credits = [_credited(clone, releases, 3, commit) for commit in commits]
+    assert credits == [None, "1.4.0", "1.5.0", "1.6.0"]

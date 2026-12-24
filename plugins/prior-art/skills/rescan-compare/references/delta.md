@@ -411,13 +411,15 @@ case for each shape below.
    A commit that a tag of the old pin's release holds came before the window and credits nothing.
    Any other tag that names no window release (not a version, a pre-release not named, a tag step 2
    set aside, a release outside the window) is ignored, and a commit no window release holds
-   credits nothing. Any other commit is credited to the oldest window release, in step 2's order,
-   that one of its tags holds. So a maintenance release cut from an older one keeps its own commits,
-   and the newest release is never credited with a commit an older one of the window holds. (A
-   release outside the window, such as one cut from a branch never merged, may have shipped it
-   before.) A row is credited once to each release that is the oldest to hold one of its commits. A
-   row none of whose commits is credited (none cited, none in the window, or none that resolves) goes
-   on one line under the table, `Not credited: <ids>` (or `Not credited: none`), and in the plan a
-   block that holds such a row says `release not credited: <ids>` beside the releases it names, so
-   the block is not read as adding nothing elsewhere. Release is the release's name, Date its commit
-   date. Every count is derived by command, never typed.
+   credits nothing. Any other commit is credited to the oldest window release that one of its tags
+   holds: the one whose line stands lowest in `tagged.txt`, whatever the dates say, because
+   `--date-order` prints no commit above one that descends from it, while a commit can be dated
+   before its parent. So a maintenance release cut from an older one keeps its own commits, and the
+   newest release is never credited with a commit an older one of the window holds. (A release
+   outside the window, such as one cut from a branch never merged, may have shipped it before.) A row
+   is credited once to each release that is the oldest to hold one of its commits. A row none of
+   whose commits is credited (none cited, none in the window, or none that resolves) goes on one line
+   under the table, `Not credited: <ids>` (or `Not credited: none`), and in the plan a block that
+   holds such a row says `release not credited: <ids>` beside the releases it names, so the block is
+   not read as adding nothing elsewhere. Release is the release's name, Date its commit date. Every
+   count is derived by command, never typed.
