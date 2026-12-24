@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import errno
 import os
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -16,6 +17,7 @@ from test_progress_page import (
     IGNORE,
     LIMITED,
     LIMITS,
+    NOT_FOR_ROOT,
     PAGE,
     POSIX_ONLY,
     Total,
@@ -227,7 +229,7 @@ def no_right(request: pytest.FixtureRequest) -> Callable[[Path, int], None]:
     return take
 
 
-@POSIX_ONLY
+@NOT_FOR_ROOT
 @pytest.mark.parametrize(
     ("refused", "mode"),
     [
@@ -252,10 +254,11 @@ def test_a_spec_nobody_may_read_is_said_in_its_row(
     assert spec_cells(run.out)["online-payment"] == "spec not readable"
     assert total(run.out) == Total(3, False)
     said = [line for line in problems(run) if ".specs/online-payment" in line]
-    assert len(said) == 1 and "PermissionError" in said[0] and "to fix" in said[0]
+    assert len(said) == 1 and "PermissionError" in said[0]
+    assert re.search("make (it|the file) readable", said[0]), said[0]
 
 
-@POSIX_ONLY
+@NOT_FOR_ROOT
 @pytest.mark.parametrize("mode", [0o000, 0o444, 0o333])
 def test_a_tasks_folder_nobody_may_read_is_no_page_without_tasks(
     root: Path,
@@ -437,7 +440,7 @@ def no_read_right(path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "refused", [a_link, pytest.param(no_read_right, marks=POSIX_ONLY)]
+    "refused", [a_link, pytest.param(no_read_right, marks=NOT_FOR_ROOT)]
 )
 @pytest.mark.parametrize(
     ("name", "holds"),

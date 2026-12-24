@@ -61,6 +61,10 @@ POSIX_ONLY = pytest.mark.skipif(
     sys.platform == "win32", reason="Windows has no such permission or limit"
 )
 
+NOT_FOR_ROOT = pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="this user reads every file"
+)
+
 
 @pytest.fixture(autouse=True)
 def own_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -262,8 +266,8 @@ class Total:
 
 def total(page: str) -> Total:
     (line,) = (line for line in page.splitlines() if line.startswith("**"))
-    count = re.match(r"\*\*(\d+) tasks?\*\*", line)
-    assert count is not None, line
+    count = re.match(r"\*\*(\d+) (tasks?)\*\*", line)
+    assert count is not None and (count[1] == "1") == (count[2] == "task"), line
     return Total(int(count[1]), "incomplete" in line)
 
 
@@ -478,10 +482,7 @@ def link_to_a_good_task(path: Path) -> None:
         pytest.param(
             no_read_right,
             "PermissionError",
-            marks=pytest.mark.skipif(
-                sys.platform == "win32" or os.geteuid() == 0,
-                reason="this user reads every file",
-            ),
+            marks=NOT_FOR_ROOT,
         ),
         (broken_link, "is a link"),
         (link_to_a_good_task, "is a link"),
@@ -569,6 +570,7 @@ def test_the_order_is_status_then_first_service_then_slug(
     """team-progress-and-docs#TC-26, in each shape; the file names sort another way."""
     planted = [
         ("TECH", "b-one", "in-progress", "[api]"),
+        ("FEATURE", "b-two", "in-progress", "[api, web]"),  # ordered by its first alone
         ("BUG", "c-two", "in-progress", "[api]"),
         ("FEATURE", "a-three", "in-progress", "[web, api]"),
         ("TECH", "a-four", "blocked", "[api]"),
@@ -588,7 +590,7 @@ def test_the_order_is_status_then_first_service_then_slug(
         assert [row.slug for row in own] == [slug for _, slug, _, _ in planted]
         return
     api = [row.slug for row in own if row.place[0] == "Service `api`"]
-    assert api == ["b-one", "c-two", "a-three", "a-four", "z-five", "a-eight"]
+    assert api == ["b-one", "b-two", "c-two", "a-three", "a-four", "z-five", "a-eight"]
 
 
 def test_a_new_team_project_has_a_page_with_no_task(
@@ -687,6 +689,8 @@ def test_a_spec_that_does_not_read_is_said_and_gives_no_number(
     assert total(run.out) == Total(3, False)
     assert len(problems(run)) == problems_said
     assert all(".specs/online-payment" in line for line in problems(run))
+    linked = damage is not two_statuses_the_board_does_not_read
+    assert ("put the spec itself here" in run.err) is linked
     assert board(capsys, project, "--ref", "HEAD") == run
 
 
@@ -2009,6 +2013,15 @@ def test_an_empty_list_of_states_names_every_address_to_read_once(
             {},
         ),
         ([ELSEWHERE], [], [], {ELSEWHERE: "github.com"}),
+        (
+            [ELSEWHERE, ELSEWHERE.replace("example/", "Example/")],
+            [],
+            [],
+            {
+                ELSEWHERE.replace("example/", "Example/"): "github.com",
+                ELSEWHERE: "/pull/",
+            },
+        ),
     ],
     ids=[
         "one of two missing",
@@ -2023,6 +2036,7 @@ def test_an_empty_list_of_states_names_every_address_to_read_once(
         "a page of the pull request",
         "a letter that only looks equal",
         "another host in GitHub's form",
+        "two letter cases on another host",
     ],
 )
 def test_a_state_that_is_not_known_is_never_a_verdict(
