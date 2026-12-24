@@ -299,6 +299,10 @@ Traps met in this repository's own suite; each cost a red run or a false green.
 - Set `GIT_OPTIONAL_LOCKS=0` only around commands that must not write a shared checkout, never for a
   test run: a control in `tests/test_close_state.py` needs git to rewrite the index. Run pytest with
   `env -u GIT_OPTIONAL_LOCKS`.
+- `tests/conftest.py` starts every test under `tests/` with git's setting `maintenance.auto` off,
+  because git runs its own maintenance in the background after a commit and the lock file of that run
+  appears between two snapshots of a test; the setting does not reach a test that drops the `GIT_*`
+  variables, nor the repository that receives a push.
 
 ## Mutants and planted controls
 
