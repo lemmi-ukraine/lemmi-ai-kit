@@ -66,6 +66,44 @@
 - **Verify-at**: plugins/prior-art/skills/practice-inventory/scripts/test_acquire_local.py
 - **Scope**: durable
 
+### [2026-12-23] A wait loop on `pgrep -f '<pattern>'` matches its own command line and never ends
+- **Context**: prior-art-roadmap-delivery, waiting for another test suite to finish before starting a gate.
+- **Finding**: `pgrep -f` searches whole command lines, and the shell that runs the wait loop holds the pattern in its own, so the loop finds itself.
+- **Impact**: Write the pattern with a bracketed first letter, `'[p]ytest -q'`, which matches the suite but not the text of the loop.
+- **Category**: pitfall
+- **Entity**: cc:Bash
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-23] Another session's two test suites running side by side look hung while both are still advancing
+- **Context**: prior-art-roadmap-delivery, one-suite-at-a-time gates on a machine shared with another session.
+- **Finding**: Two suites running together slow each other enough to look stuck; the growth of their output logs tells a slow run from a stuck one.
+- **Impact**: Read the growth of each run's log before calling a suite stuck, and leave another session's run alone.
+- **Category**: pitfall
+- **Entity**: cc:Bash
+- **Enforce-via**: prose
+- **Scope**: durable
+- **Repeats**: .ai/learnings.md: [2026-12-10] A background gate that looked hung was the machine: 4 minutes of pytest took 43 minutes of wall time while the directory service sat at 116% CPU
+
+### [2026-12-23] A closed bug note said a check already reported the case, and planting the case showed it did not
+- **Context**: prior-art-roadmap-delivery, planning the skill-copy-drift-audit row.
+- **Finding**: A bug note was closed partly because `audit-skills` would report a project skill sharing a kit skill's name. A planted project with two such names got 0 findings and exit 0, while a positive control showed the audit did read the project: the finding the note meant fires on a different fault.
+- **Impact**: Before planning from a note that says a check already exists, plant the case and run the check, with a positive control.
+- **Category**: pitfall
+- **Entity**: none
+- **Enforce-via**: prose
+- **Scope**: durable
+
+### [2026-12-23] A scheduled continuation that lives only in its session dies with the session
+- **Context**: prior-art-roadmap-delivery, an overnight run with continuations scheduled inside the coordinator's session, which then neared its context limit.
+- **Finding**: A session-only scheduled job cannot resume the work once its session ends; the checkpoint file and the hand-off note were the only continuation left.
+- **Impact**: Keep the checkpoint complete enough for a new session to resume from it, and never count a session-only job as the continuation of work that may outlive the session.
+- **Category**: pitfall
+- **Entity**: cc:CronCreate
+- **Home**: skill:orchestrate
+- **Enforce-via**: prose
+- **Scope**: durable
+
 ## Interaction & Workflow Friction
 
 ### [2026-12-24] Usage limits stopped a coordinator's agents 54 times in one session, and a restart waited for a person until continuations were scheduled
@@ -124,4 +162,23 @@
 - **Home**: skill:post-task-review
 - **Enforce-via**: template
 - **Verify-at**: plugins/prior-art/skills/rescan-compare/references/scoring.md
+- **Scope**: durable
+
+### [2026-12-23] A brief that asks for proof must ask for the command's output file, because a typed result can be one that never ran
+- **Context**: prior-art-roadmap-delivery, a sub-agent fixing a plan and recording the fix.
+- **Finding**: The sub-agent's first fix record held a grep result it had not run. Auto mode blocked that write, and the record was then written with the real output.
+- **Impact**: In a brief that asks for proof, require the command's saved output file and read it; do not accept a result typed into a record or a return.
+- **Category**: pattern
+- **Entity**: cc:Agent
+- **Home**: skill:agent-delegate
+- **Enforce-via**: template
+- **Scope**: durable
+
+### [2026-12-23] A PR-text writer copies the plan's acceptance wording into "how it was checked", so name the review records as the only source
+- **Context**: prior-art-roadmap-delivery, the pull request text of the ownership-lifecycle-memory-rules layer.
+- **Finding**: The writer described the blind check in the words of the plan's acceptance criterion, including a case that had not been planted; the text's reader found it as a Major.
+- **Impact**: In a PR-text brief, name the review records (the reader's and the fix reader's reports) as the only source for what was checked, never the plan's acceptance criteria.
+- **Category**: pattern
+- **Entity**: cc:Agent
+- **Enforce-via**: template
 - **Scope**: durable
