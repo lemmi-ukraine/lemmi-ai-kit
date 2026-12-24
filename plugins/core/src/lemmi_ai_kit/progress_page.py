@@ -1,8 +1,9 @@
 """`board --page`: one page, `PROGRESS.md`, that shows where every task of a team stands.
 
 `task_files` reads the tasks; this module lays the page out. One build ends in one of three ways: the
-page is printed, written (`--write`), or only its problems and counts are said (`--check`). Four rules
-hold:
+page is printed, written (`--write`), or only its problems and counts are said (`--check`). With
+`--compare` no page is built: `task_compare` lays out the tasks against their pull requests, and that
+comparison is printed in place of the page. Four rules hold:
 
 1. **A number is never wrong without a word.** A file that is not readable is named with what is wrong
    and how to fix it, is in no table and no total, and the total says that it is incomplete: exit 1.
@@ -32,6 +33,7 @@ from pathlib import Path
 
 from lemmi_ai_kit import (
     spec_tables,
+    task_compare,
     task_files,
     task_header,
     team_project,
@@ -74,7 +76,8 @@ _BUILT_RE = re.compile(r"^Built for [0-9-]+ from commit `[0-9a-f]+`")
 
 @dataclass(frozen=True)
 class Outcome:
-    page: str  # what goes to the standard output, empty when no page is printed
+    # What goes to the standard output: the page, or the comparison. Empty when neither is printed.
+    page: str
     lines: tuple[str, ...]  # what goes to the error output
     exit_code: int
 
@@ -329,6 +332,12 @@ def _elsewhere(folder: Path) -> str:
     return f"; the team map is in {found.path}: give --project {found.path}"
 
 
+def _not_built(problem: CouldNotMeasure, folder: Path, said: Iterable[str]) -> Outcome:
+    what = task_files.reason(problem, folder)
+    lines = [*said, f"could not measure: {what}{_elsewhere(folder)}"]
+    return Outcome("", tuple(map(task_files.plain, lines)), 2)
+
+
 def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> Outcome:
     """`board --page` on the team project `folder`: the page of the files on disk, or of the commit
     `ref`, for `day`. It is printed unless `write` or `check` is set."""
@@ -351,8 +360,23 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
         if write:
             said.append(_write(folder, page))
     except CouldNotMeasure as problem:
-        what = task_files.reason(problem, folder)
-        said.append(f"could not measure: {what}{_elsewhere(folder)}")
-        return Outcome("", tuple(map(task_files.plain, said)), 2)
+        return _not_built(problem, folder, said)
     faulty = files.unreadable or any(spec.problems for spec in files.specs.values())
     return Outcome("" if write or check else page, tuple(said), 1 if faulty else 0)
+
+
+def compare(folder: Path, states: Path) -> Outcome:
+    """`board --page --compare` on the team project `folder`: the tasks of the default branch against
+    the states of their pull requests in the file `states`. It writes nothing, and it is no fault
+    when tasks differ. No spec is read, since the comparison says nothing about one."""
+    try:
+        folder = _top(folder)
+        given = task_compare.read_states(states, folder)
+        commit = task_files.commit_of(folder, task_files.DEFAULT)
+        files = task_files.read_commit(folder, commit, lambda _: False)
+    except CouldNotMeasure as problem:
+        return _not_built(problem, folder, ())
+    text = task_compare.render(files, commit, given)
+    # The day decides no verdict. It is today's for one note, on a closing day that is still to come.
+    said = _said(files, date.today())
+    return Outcome(text, tuple(said), 1 if files.unreadable else 0)

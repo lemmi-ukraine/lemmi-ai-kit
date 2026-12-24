@@ -1,5 +1,5 @@
-"""`board --page`: one page that shows where every task of a team stands (team-progress-and-docs,
-design 3 without `--compare`).
+"""`board --page`: one page that shows where every task of a team stands, and with `--compare` the
+tasks against their pull requests (team-progress-and-docs, design 3).
 
 Every case drives the real CLI over a real repository in the test's own folder. The page is read back
 here by a reader of its own (`rows`, `text_of`), which splits a table as GitHub documents it: a pipe
@@ -12,6 +12,7 @@ and starts no maintenance, whose lock file could appear between two readings of 
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -1672,6 +1673,13 @@ def test_a_folder_that_is_not_the_team_project_itself_is_refused(
         (["PLAN", "--date", DAY], "--page"),
         (["PLAN", "--write"], "--page"),
         (["PLAN", "--check"], "--page"),
+        (["PLAN", "--compare", "FILE"], "--page"),
+        (["--page", "--compare", "FILE"], "--project"),
+        (["PLAN", "--page", "--project", "DIR", "--compare", "FILE"], "leave out"),
+        *(
+            (["--page", "--project", "DIR", "--compare", "FILE", *more], more[0])
+            for more in (["--ref", "main"], ["--date", DAY], ["--write"], ["--check"])
+        ),
         (["--write", "--project", "DIR"], "--page"),
         (["--project", "DIR"], "PLAN"),
     ],
@@ -1681,7 +1689,11 @@ def test_wrong_use_is_refused_with_what_to_type(
 ) -> None:
     project = team(root, {**GOOD, "tasks.md": plan(4, 9)})
     before = snapshot(project)
-    given = {"PLAN": str(project / "tasks.md"), "DIR": str(project)}
+    given = {
+        "PLAN": str(project / "tasks.md"),
+        "DIR": str(project),
+        "FILE": str(states(root)),
+    }
     code = main(["board", *(given.get(word, word) for word in words)])
     captured = capsys.readouterr()
     assert code == 2 and captured.out.startswith("error: "), captured.out
@@ -1711,3 +1723,474 @@ def test_without_a_day_the_page_is_built_for_today(
     after = date.today()
     assert code == 0
     assert before.isoformat() in page or after.isoformat() in page
+
+
+# --- the tasks against their pull requests ---------------------------------------------------
+
+PULL = "https://github.com/example/api/pull/"
+ELSEWHERE = "https://git.example.test/example/api/pull/3"
+
+
+def with_pulls(status: str, *addresses: str, title: str = "A title") -> str:
+    return task(status, title, pull_requests=f"[{', '.join(addresses)}]")
+
+
+def states(root: Path, *entries: tuple[str, str]) -> Path:
+    """A states file as an agent writes it: what `gh pr view <address> --json url,state` prints, in
+    one list."""
+    path = root / "states.json"
+    held = [{"state": state, "url": address} for address, state in entries]
+    path.write_text(json.dumps(held), encoding="utf-8")
+    return path
+
+
+def shared(root: Path, files: Mapping[str, str]) -> Path:
+    """A member's clone of a team project whose default branch holds `files`."""
+    return published(team(root, files), root / "member")
+
+
+def compare(capsys: pytest.CaptureFixture[str], project: Path, file: Path) -> Run:
+    code = main(["board", "--page", "--project", str(project), "--compare", str(file)])
+    captured = capsys.readouterr()
+    return Run(code, captured.out, captured.err)
+
+
+@dataclass(frozen=True)
+class Verdicts:
+    differs: Mapping[str, str]  # the line of each task that differs
+    not_checked: list[str]
+    to_read: list[str]
+    not_compared: Mapping[str, str]  # the line of each address that is not to be read
+    not_done: int
+    merged: int
+    without: int
+    agrees: int
+
+
+def verdicts(run: Run) -> Verdicts:
+    """The comparison as a person and an agent read it, from its headings and its lists. The number
+    in a heading is the number of tasks below it."""
+    parts = re.split(r"^### (.+)\n", run.out, flags=re.MULTILINE)
+    named = dict(zip(parts[1::2], parts[2::2], strict=True))
+    heads = [re.sub(r": \d+$", "", head) for head in named]
+    assert heads == ["Differs", "Not checked", "In numbers"], run.out
+    differs, unknown, numbers = named.values()
+    first, _, addresses = unknown.partition("Addresses to read")
+    read, _, others = addresses.partition("Not compared")
+    if not addresses:
+        first, _, others = unknown.partition("Not compared")
+    found = Verdicts(
+        differs={line.split("`")[1]: line for line in listed(differs)},
+        not_checked=re.findall("`([^`]+)`", first),
+        to_read=[line.removeprefix("- `").removesuffix("`") for line in listed(read)],
+        not_compared={line.split("`")[1]: line for line in listed(others)},
+        not_done=number(
+            numbers, r"(\d+) of \d+ tasks whose pull requests are all merged"
+        ),
+        merged=number(
+            numbers,
+            r"\d+ of (\d+) tasks whose pull requests are all merged are not marked done",
+        ),
+        without=number(numbers, r"without a linked pull request, .*: (\d+)"),
+        agrees=number(numbers, r"agree .*: (\d+)"),
+    )
+    tasks = [int(head.rpartition(": ")[2]) for head in list(named)[:2]]
+    assert tasks == [len(found.differs), len(found.not_checked)], run.out
+    return found
+
+
+def listed(text: str) -> list[str]:
+    return [line for line in text.splitlines() if line.startswith("- ")]
+
+
+def number(text: str, form: str) -> int:
+    (found,) = re.findall(form, text)
+    return int(found)
+
+
+def test_each_task_gets_the_verdict_of_its_status_and_its_pull_requests(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-45"""
+    planted = {
+        "one": ("in-progress", ["MERGED", "MERGED"]),
+        "two": ("done", ["MERGED", "MERGED"]),
+        "three": ("done", ["MERGED", "OPEN"]),
+        "four": ("idea", ["OPEN"]),
+        "five": ("ready", ["OPEN"]),
+        "six": ("in-progress", ["OPEN"]),
+        "seven": ("blocked", ["OPEN"]),
+        "eight": ("in-progress", ["MERGED", "OPEN"]),
+        "nine": ("in-progress", ["MERGED", "CLOSED"]),
+    }
+    held: dict[str, dict[str, str]] = {
+        slug: {f"{PULL}{at}{place}": state for place, state in enumerate(each, 1)}
+        for at, (slug, (_, each)) in enumerate(planted.items(), 1)
+    }
+    files = {
+        file(slug): with_pulls(status, *held[slug])
+        for slug, (status, _) in planted.items()
+    }
+    project = shared(root, files)
+    given = states(root, *(pair for each in held.values() for pair in each.items()))
+    before = snapshot(root)
+    run = compare(capsys, project, given)
+    assert snapshot(root) == before
+    assert run.code == 0, run.err
+    found = verdicts(run)
+    assert list(found.differs) == ["five", "four", "one", "three"]
+    assert (found.not_checked, found.agrees) == ([], 5)
+    assert (found.not_done, found.merged, found.without) == (1, 2, 0)
+    for slug, line in found.differs.items():
+        status, each = planted[slug]
+        # What a person must look at: every merged one, or the ones that are open and no other.
+        looked_at = "OPEN" if "OPEN" in each else "MERGED"
+        shown = [address for address, state in held[slug].items() if state == looked_at]
+        assert re.findall("`([^`]+)`", line) == [slug, status, *shown]
+    assert counts(run) == (9, 0, 0)
+    assert git(project, "rev-parse", "origin/main").strip() in run.out
+
+
+def test_the_two_figures_count_what_was_checked_and_what_has_no_pull_request(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-46"""
+    files = {
+        file("merged-1"): with_pulls("done", f"{PULL}1"),
+        file("merged-2"): with_pulls("done", f"{PULL}2"),
+        file("merged-3"): with_pulls("in-progress", f"{PULL}3"),
+        file("merged-4"): with_pulls("blocked", f"{PULL}4"),
+        file("no-state"): with_pulls("in-progress", f"{PULL}5"),
+        file("no-link-1"): task("in-progress"),
+        file("no-link-2"): task("blocked"),
+        file("no-link-3"): task("done"),
+        file("no-link-4"): task("idea"),
+        file("no-link-5"): task("ready"),
+        file("no-link-6"): task("dropped"),
+    }
+    given = states(root, *((f"{PULL}{at}", "MERGED") for at in range(1, 5)))
+    run = compare(capsys, shared(root, files), given)
+    found = verdicts(run)
+    assert (run.code, found.not_done, found.merged, found.without) == (0, 2, 4, 3)
+    assert list(found.differs) == ["merged-3", "merged-4"]
+    assert (found.not_checked, found.to_read) == (["no-state"], [f"{PULL}5"])
+
+
+def test_the_default_branch_is_compared_and_not_the_checkout(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-47"""
+    project = shared(root, {LIMITS: with_pulls("in-progress", f"{PULL}1")})
+    published_commit = git(project, "rev-parse", "HEAD").strip()
+    write_text(project / LIMITS, with_pulls("done", f"{PULL}1"))
+    changed = commit(project)
+    run = compare(capsys, project, states(root, (f"{PULL}1", "MERGED")))
+    assert (run.code, list(verdicts(run).differs)) == (0, ["card-limits"]), run.err
+    assert published_commit in run.out and changed not in run.out
+    # The control: once the change is on the default branch, the same task agrees.
+    git(project, "push", "-q", "origin", "HEAD:main")
+    run = compare(capsys, project, states(root, (f"{PULL}1", "MERGED")))
+    assert (verdicts(run).differs, verdicts(run).agrees) == ({}, 1)
+
+
+def test_a_dropped_task_whose_work_went_in_differs(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-48"""
+    files = {
+        file("went-in"): with_pulls("dropped", f"{PULL}1", f"{PULL}2"),
+        file("still-open"): with_pulls("dropped", f"{PULL}3"),
+    }
+    given = states(
+        root, (f"{PULL}1", "MERGED"), (f"{PULL}2", "MERGED"), (f"{PULL}3", "OPEN")
+    )
+    run = compare(capsys, shared(root, files), given)
+    found = verdicts(run)
+    assert (run.code, list(found.differs), found.agrees) == (0, ["went-in"], 1)
+    assert (found.not_done, found.merged) == (1, 1)
+
+
+def test_an_empty_list_of_states_names_every_address_to_read_once(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-49. One address is in two tasks, in two letter cases."""
+    files = {
+        file("online-payment"): with_pulls("done", f"{PULL}12", f"{PULL}7"),
+        file("refund-table"): with_pulls("idea", f"{PULL}7", f"{PULL}30"),
+        file("gift-cards"): with_pulls(
+            "in-progress", f"{PULL}8", f"{PULL.replace('example', 'Example')}12"
+        ),
+    }
+    run = compare(capsys, shared(root, files), states(root))
+    found = verdicts(run)
+    assert run.code == 0, run.err
+    assert found.not_checked == ["gift-cards", "online-payment", "refund-table"]
+    assert sorted(address.lower() for address in found.to_read) == sorted(
+        f"{PULL}{at}" for at in (12, 7, 30, 8)
+    )
+    for at in (12, 7, 30, 8):
+        assert len(re.findall(rf"(?i){re.escape(PULL)}{at}\b", run.out)) == 1, run.out
+    assert (found.differs, found.agrees, found.not_compared) == ({}, 0, {})
+    assert (found.not_done, found.merged, found.without) == (0, 0, 0)
+    # What an agent does next: it reads these addresses, and the host answers in small letters.
+    given = states(root, *((each.lower(), "MERGED") for each in found.to_read))
+    found = verdicts(compare(capsys, root / "member", given))
+    assert list(found.differs) == ["gift-cards", "refund-table"]
+    assert (found.not_checked, found.to_read, found.agrees) == ([], [], 1)
+
+
+@pytest.mark.parametrize(
+    ("addresses", "entries", "to_read", "said"),
+    [
+        ([f"{PULL}1", f"{PULL}2"], [(f"{PULL}1", "MERGED")], [f"{PULL}2"], {}),
+        ([f"{PULL}1", f"{PULL}2"], [(f"{PULL}1", "OPEN")], [f"{PULL}2"], {}),
+        (
+            ["https://git.example.test/team/api/-/merge_requests/7"],
+            [("https://git.example.test/team/api/-/merge_requests/7", "MERGED")],
+            [],
+            {"https://git.example.test/team/api/-/merge_requests/7": "github.com"},
+        ),
+        ([f"{PULL}1"], [(f"{PULL}1", "HELD")], [], {f"{PULL}1": "`HELD`"}),
+        ([f"{PULL}1"], [(f"{PULL}1", "merged")], [], {f"{PULL}1": "`merged`"}),
+        ([f"{PULL}1"], [(f"{PULL}1", "")], [], {f"{PULL}1": "`OPEN`"}),
+        (
+            [f"{PULL}1"],
+            [(f"{PULL}1", "OPEN"), (f"{PULL}1", "MERGED")],
+            [],
+            {f"{PULL}1": "`MERGED`, `OPEN`"},
+        ),
+        (
+            [f"{PULL}1"],
+            [(f"{PULL}1", "MERGED"), (PULL.replace("api", "API") + "1", "OPEN")],
+            [],
+            {f"{PULL}1": "`MERGED`, `OPEN`"},
+        ),
+        ([f"{PULL}012"], [(f"{PULL}12", "MERGED")], [f"{PULL}012"], {}),
+        ([f"{PULL}12"], [(f"{PULL}12/files", "MERGED")], [f"{PULL}12"], {}),
+        # The Kelvin sign is no k, though its small letter is one.
+        (
+            ["https://github.com/example/kit/pull/1"],
+            [("https://github.com/example/\u212ait/pull/1", "MERGED")],
+            ["https://github.com/example/kit/pull/1"],
+            {},
+        ),
+        ([ELSEWHERE], [], [], {ELSEWHERE: "github.com"}),
+    ],
+    ids=[
+        "one of two missing",
+        "one open, one missing",
+        "another host with a state",
+        "an unknown state",
+        "small letters",
+        "an empty state",
+        "two states",
+        "two states in two letter cases",
+        "a zero in front",
+        "a page of the pull request",
+        "a letter that only looks equal",
+        "another host in GitHub's form",
+    ],
+)
+def test_a_state_that_is_not_known_is_never_a_verdict(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    addresses: list[str],
+    entries: list[tuple[str, str]],
+    to_read: list[str],
+    said: dict[str, str],
+) -> None:
+    """team-progress-and-docs#TC-50 and #TC-51. The task is done: with a state that is left out, or
+    guessed, it would agree or differ. The second task shows that the run does compare."""
+    files = {
+        file("online-payment"): with_pulls("done", *addresses),
+        file("refund-table"): with_pulls("ready", f"{PULL}99"),
+    }
+    given = states(root, *entries, (f"{PULL}99", "MERGED"))
+    run = compare(capsys, shared(root, files), given)
+    found = verdicts(run)
+    assert (run.code, found.not_checked) == (0, ["online-payment"]), run.err
+    assert (found.to_read, list(found.not_compared)) == (to_read, list(said))
+    for address, words in said.items():
+        assert words in found.not_compared[address].removeprefix(f"- `{address}`")
+    assert (list(found.differs), found.agrees) == (["refund-table"], 0)
+    assert (found.not_done, found.merged, found.without) == (1, 1, 0)
+
+
+@pytest.mark.parametrize(
+    "addresses",
+    [
+        [f"{PULL}1", f"{PULL}1"],
+        [f"{PULL}1", PULL.replace("example", "EXAMPLE") + "1"],
+        [f"{PULL}1"],
+    ],
+)
+def test_one_address_twice_is_one_pull_request(
+    root: Path, capsys: pytest.CaptureFixture[str], addresses: list[str]
+) -> None:
+    """Twice in a task, and twice in the states file with one state. A task that differs shows its
+    addresses as its file has them, so a person finds them there."""
+    project = shared(root, {LIMITS: with_pulls("ready", *addresses)})
+    found = verdicts(compare(capsys, project, states(root)))
+    assert (found.not_checked, len(found.to_read)) == (["card-limits"], 1)
+    given = states(root, (f"{PULL}1", "OPEN"), (f"{PULL}1", "OPEN"))
+    found = verdicts(compare(capsys, project, given))
+    assert (list(found.differs), found.not_checked) == (["card-limits"], [])
+    shown = re.findall("`(https[^`]+)`", found.differs["card-limits"])
+    assert shown == list(dict.fromkeys(addresses))
+
+
+GOOD_ENTRY = f'{{"url": "{PULL}1", "state": "MERGED"}}'
+
+
+NOT_READ: Mapping[str, tuple[bytes, str]] = {
+    "empty": (b"", "no JSON"),
+    "words": (b"not JSON", "no JSON"),
+    "two objects": (f"{GOOD_ENTRY}\n{GOOD_ENTRY}".encode(), "no JSON"),
+    "UTF-16": (f"[{GOOD_ENTRY}]".encode("utf-16"), "utf-8"),
+    "a byte that is no UTF-8": (f"[{GOOD_ENTRY}]".encode() + b"\xff", "utf-8"),
+    "nested too deeply": (b"[" * 200_000, "no JSON"),
+    "a number too long": (b"[" + b"9" * 5_000 + b"]", "no JSON"),
+    "one object": (GOOD_ENTRY.encode(), "no list"),
+    "null": (b"null", "no list"),
+    "a text": (f'[{GOOD_ENTRY}, "{PULL}2"]'.encode(), "entry 2 is no object"),
+    "a list": (f"[{GOOD_ENTRY}, [{GOOD_ENTRY}]]".encode(), "entry 2 is no object"),
+    "no state": (f'[{GOOD_ENTRY}, {{"url": "x"}}]'.encode(), "entry 2 has no `state`"),
+    "no address": (b'[{"state": "MERGED"}]', "entry 1 has no `url`"),
+    "an address that is a number": (
+        b'[{"url": 1, "state": "MERGED"}]',
+        "entry 1 has no `url`",
+    ),
+    "a state that is null": (
+        f'[{{"url": "{PULL}1", "state": null}}]'.encode(),
+        "entry 1 has no `state`",
+    ),
+    "two states in one entry": (
+        f'[{{"url": "{PULL}1", "state": "OPEN", "state": "MERGED"}}]'.encode(),
+        "entry 1 has more than one `state`",
+    ),
+}
+
+
+@pytest.mark.parametrize("form", NOT_READ)
+def test_a_states_file_that_does_not_read_gives_no_verdict(
+    root: Path, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """team-progress-and-docs#TC-52"""
+    held, said = NOT_READ[form]
+    project = shared(root, {LIMITS: with_pulls("in-progress", f"{PULL}1")})
+    path = root / "states.json"
+    path.write_bytes(held)
+    run = compare(capsys, project, path)
+    assert_not_built(run, str(path), said)
+    assert len(run.err.splitlines()) == 1, run.err
+    path.write_bytes(b"\xef\xbb\xbf" + f"[{GOOD_ENTRY}]\r\n".encode())  # the control
+    assert list(verdicts(compare(capsys, project, path)).differs) == ["card-limits"]
+
+
+def test_a_states_file_that_is_not_there_gives_no_verdict(
+    root: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-progress-and-docs#TC-52. A relative path is refused also where it leads to the file: a
+    skill runs the command from the folder of the plugin."""
+    project = shared(root, {LIMITS: with_pulls("in-progress", f"{PULL}1")})
+    assert_not_built(compare(capsys, project, root / "none.json"), "none.json", "[]")
+    assert_not_built(compare(capsys, project, root), str(root))
+    given = states(root)
+    monkeypatch.chdir(root)  # process state: the folder the command is started in
+    assert_not_built(compare(capsys, project, Path(given.name)), "relative")
+
+
+@pytest.mark.parametrize(
+    "state", [first_push, fetched_by_a_git_that_does_not_set_it, renamed_on_the_host]
+)
+def test_a_default_branch_that_is_not_known_gives_no_verdict_and_its_way_out_works(
+    root: Path, capsys: pytest.CaptureFixture[str], state: Callable[[Path], Team]
+) -> None:
+    """team-progress-and-docs#TC-150"""
+    known = state(root)
+    write_text(known.project / ".gitignore", IGNORE)
+    write_text(known.project / LIMITS, with_pulls("in-progress", f"{PULL}1"))
+    commit(known.project)
+    branch = git(known.host, "symbolic-ref", "--short", "HEAD").strip()
+    host = git(known.project, "remote", "get-url", "origin").strip()
+    if state is not renamed_on_the_host:
+        branch = "main"
+    git(known.project, "push", "-q", host, f"HEAD:{branch}")
+    given = states(root, (f"{PULL}1", "MERGED"))
+    run = compare(capsys, known.project, given)
+    assert_not_built(run, SET_HEAD, str(known.project))
+    fetch_and_set_head(known.project)
+    run = compare(capsys, known.project, given)
+    assert (run.code, list(verdicts(run).differs)) == (0, ["card-limits"]), run.err
+
+
+def test_a_default_branch_without_tasks_gives_no_verdict(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The checkout has the folder, the default branch does not. An empty one is an answer."""
+    first = team(root, {})
+    git(first, "rm", "-q", "-r", "tasks")
+    commit(first)
+    project = published(first, root / "member")
+    write_text(project / LIMITS, with_pulls("in-progress", f"{PULL}1"))
+    head = git(project, "rev-parse", "HEAD").strip()
+    assert_not_built(compare(capsys, project, states(root)), head, "tasks/")
+    commit(project)
+    git(project, "rm", "-q", LIMITS)
+    write_text(project / "tasks" / ".gitkeep", "")
+    commit(project)
+    git(project, "push", "-q", "origin", "HEAD:main")
+    run = compare(capsys, project, states(root))
+    assert (run.code, counts(run)) == (0, (0, 0, 0)), run.err
+    assert verdicts(run) == Verdicts({}, [], [], {}, 0, 0, 0, 0)
+
+
+def test_a_task_file_that_does_not_read_makes_the_comparison_incomplete(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A broken spec is not looked at: the comparison says nothing about specs."""
+    files = {
+        file("online-payment"): with_pulls("in-progress", f"{PULL}1"),
+        LIMITS: with_pulls("doing", f"{PULL}2"),
+        "tasks/notes.md": "# Notes\n",
+        ".specs/online-payment/tasks.md": "# Tasks\n\nno list\n",
+    }
+    project = shared(root, files)
+    given = states(root, (f"{PULL}1", "MERGED"))
+    run = compare(capsys, project, given)
+    found = verdicts(run)
+    assert (run.code, list(found.differs), found.to_read) == (1, ["online-payment"], [])
+    assert "incomplete" in run.out and counts(run) == (1, 1, 1)
+    (line,) = problems(run)
+    assert f"`{LIMITS}`, line 2" in line and "`status` is `doing`" in line
+    write_text(project / LIMITS, task())  # the control
+    commit(project)
+    git(project, "push", "-q", "origin", "HEAD:main")
+    run = compare(capsys, project, given)
+    assert (run.code, problems(run)) == (0, []) and "incomplete" not in run.out
+
+
+def test_nothing_in_the_comparison_becomes_a_link_a_mention_or_html(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The text goes into a pull request. Outside code spans it holds no sign that Markdown, or the
+    host, makes more than text of."""
+    hostile = "`<b>@octocat</b> #1 [x](https://example.test)\u202e\n## Differs\ud800"
+    files = {
+        file("differs"): with_pulls(
+            "done", f"{PULL}1", title="[x](https://example.test)"
+        ),
+        file("not-read"): with_pulls("ready", f"{PULL}2"),
+        file("other-host"): with_pulls("ready", ELSEWHERE),
+        file("odd-state"): with_pulls("ready", f"{PULL}3"),
+        LIMITS: with_pulls("doing", f"{PULL}4"),
+    }
+    given = states(root, (f"{PULL}1", "OPEN"), (f"{PULL}3", hostile))
+    run = compare(capsys, shared(root, files), given)
+    assert run.code == 1, run.err
+    plain = re.sub(r"(?<!`)(`+)(?!`).*?(?<!`)\1(?!`)", "", run.out)
+    assert re.search(r"[<>@\[\]`]|#\d|https?:|www\.", plain) is None, plain
+    assert (
+        "@octocat" in run.out and "\u202e" not in run.out
+    )  # the control: it was there
+    assert re.findall(r"^#+ \w+", run.out, re.MULTILINE).count("## Differs") == 0

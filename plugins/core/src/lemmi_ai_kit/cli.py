@@ -110,7 +110,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   alone on stdout, or written to `PROGRESS.md` (`--write`, its only write), or left out
   (`--check`); problems, notes and counts go to stderr. Exit 0 good, 1 a file that is not
   readable or a spec whose tasks.md is not, 2 nothing built or not written; see
-  `progress_page.py`.
+  `progress_page.py`. With `--page --compare`, in place of the page, the tasks of the default
+  branch against the states of their pull requests, from a file an agent wrote: it writes
+  nothing and asks no git host. Exit 0 also when tasks differ, 1 a file that is not readable,
+  2 nothing compared; see `task_compare.py`.
 - `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
   `usage append` takes the counts of an extractor aggregate, `usage lessons` the entries of the
   learnings store. Appends to `.ai/usage/ledger.jsonl` and creates its lock file
@@ -984,7 +987,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "where every task stands. The page alone goes to stdout; the problems, the notes "
             "and the counts go to stderr. Exit 0 good, 1 a file that is not readable, or a spec "
             "whose tasks.md is not (the page is still built, and its total says when it is "
-            "incomplete), 2 nothing built or not written."
+            "incomplete), 2 nothing built or not written. With --page --compare it prints, in "
+            "place of the page, which tasks of the default branch do not fit the states of their "
+            "pull requests, and exits 0 also when some do not."
         ),
     )
     board_p.add_argument(
@@ -1041,6 +1046,16 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="YYYY-MM-DD",
         type=_usage_day,
         help="with --page: the day to build the page for (default: today)",
+    )
+    board_p.add_argument(
+        "--compare",
+        metavar="FILE",
+        help=(
+            "with --page: compare the tasks of the default branch of origin, as last fetched, "
+            "with the states of their pull requests, and write nothing. FILE, an absolute path, "
+            "holds one JSON list of what 'gh pr view ADDRESS --json url,state' prints for each; "
+            "with the empty list [] the output names the addresses to read"
+        ),
     )
 
     usage_p = sub.add_parser(
@@ -3289,6 +3304,7 @@ def _cmd_board(args: argparse.Namespace) -> int:
         "--write": args.write,
         "--check": args.check,
         "--date": args.date is not None,
+        "--compare": args.compare is not None,
     }
     if alone := [option for option, is_given in given.items() if is_given]:
         raise _UsageError(
@@ -3309,15 +3325,28 @@ def _cmd_board(args: argparse.Namespace) -> int:
 
 
 def _board_page(args: argparse.Namespace) -> int:
-    """Print or write the page of a team's tasks. A printed page is alone on stdout, so it can be
-    saved; all else a run says goes to stderr. Both are UTF-8 whatever the locale: a page in
-    another script would be unreadable otherwise."""
+    """Print or write the page of a team's tasks, or print their comparison with the pull requests.
+    What is printed is alone on stdout, so it can be saved; all else a run says goes to stderr. Both
+    are UTF-8 whatever the locale: a page in another script would be unreadable otherwise."""
     if cast("list[str]", args.plans):
         raise _UsageError(
             "board --page reads the tasks/ of the team project and takes no PLAN: leave out the "
             "PLAN, or leave out --page"
         )
     write, check = cast(bool, args.write), cast(bool, args.check)
+    states = cast("str | None", args.compare)
+    not_with_states = {
+        "--ref": args.ref is not None,
+        "--date": args.date is not None,
+        "--write": write,
+        "--check": check,
+    }
+    if states is not None and any(not_with_states.values()):
+        option = next(name for name, is_given in not_with_states.items() if is_given)
+        raise _UsageError(
+            f"board --page --compare takes no {option}: it reads the default branch of origin, "
+            "whatever the day, and writes nothing; type: board --page --project DIR --compare FILE"
+        )
     if write and check:
         raise _UsageError(
             "board --page takes --write or --check, not both: --check writes nothing, and "
@@ -3328,13 +3357,16 @@ def _board_page(args: argparse.Namespace) -> int:
         raise _UsageError(
             "board --page needs --project DIR, the absolute path of the team project"
         )
-    outcome = progress_page.run(
-        Path(project),
-        cast("str | None", args.ref),
-        cast("date | None", args.date) or date.today(),
-        write=write,
-        check=check,
-    )
+    if states is not None:
+        outcome = progress_page.compare(Path(project), Path(states))
+    else:
+        outcome = progress_page.run(
+            Path(project),
+            cast("str | None", args.ref),
+            cast("date | None", args.date) or date.today(),
+            write=write,
+            check=check,
+        )
     said = "".join(f"{line}\n" for line in outcome.lines)
     for stream, text in ((sys.stdout, outcome.page), (sys.stderr, said)):
         stream.flush()
