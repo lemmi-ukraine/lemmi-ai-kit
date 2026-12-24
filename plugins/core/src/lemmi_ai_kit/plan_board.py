@@ -818,7 +818,7 @@ def read_plan(path: Path) -> Plan | list[CouldNotMeasure]:
     return problems or Plan(path, tuple(tasks), changed)
 
 
-def _cycles(tasks: Sequence[Task]) -> list[list[Task]]:
+def cycles(tasks: Sequence[Task]) -> list[list[Task]]:
     """Each set of tasks that depend on one another in a loop, in the plan's order: the strongly
     connected components of more than one task, or of one task that depends on itself (Tarjan's
     algorithm, iterative, so a long chain needs neither deep recursion nor a set per task)."""
@@ -877,7 +877,7 @@ def _plan_lines(plan: Plan, where: str) -> tuple[list[str], bool]:
     faults += [
         f"{where}:{loop[0].depends_line}: broken graph: a dependency cycle through "
         f"tasks {', '.join(task.id for task in loop)}"
-        for loop in _cycles(plan.tasks)
+        for loop in cycles(plan.tasks)
     ]
     ready: list[str] = []
     blocked: list[str] = []
