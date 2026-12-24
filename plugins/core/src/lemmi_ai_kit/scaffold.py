@@ -65,8 +65,6 @@ import difflib
 import errno
 import os
 import re
-import stat
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -75,6 +73,7 @@ from typing import Literal
 from lemmi_ai_kit import __version__, checks, core_manifest, team_project, workspace
 from lemmi_ai_kit.manifest import Manifest, SkillEntry, assets_root
 from lemmi_ai_kit.spec_tables import parse_document
+from lemmi_ai_kit.whole_file import write_whole
 
 Action = Literal[
     "written",
@@ -210,10 +209,6 @@ _ADAPTABLE_FILES: tuple[str, ...] = ("templates/handoff.md",)
 # The kit's current copy of an edited adaptable file is written beside it under this
 # suffix, so the project can compare the two and merge or replace.
 KIT_NEW_SUFFIX = ".kit-new"
-
-# Every write goes through a temporary file beside its destination, named
-# `.<name>.<process id>` plus this suffix, so two runs never share one (`_write`).
-_TEMPORARY_SUFFIX = ".lemmi-tmp"
 
 # The local-only folders the skills call gitignored, and `usage`, whose ledger records nothing
 # in a git project until git ignores it (`usage_ledger.check_ignore`). Each gets ONE self-ignoring
@@ -568,48 +563,13 @@ def _inside(path: Path, root: Path) -> bool:
 
 def _write(target: Path, item: PlannedFile, action: Action) -> None:
     """Carry out what `_decide` chose. A kept project file is never touched, nor is a
-    `skipped-link` one.
-
-    The bytes go to a temporary file beside the destination, created exclusively, so nothing
-    already at that name, a link included, is written through; it then replaces the
-    destination, so a write that fails leaves the old bytes and no half-written file. An
-    existing destination the user may not write still stops the run with `PermissionError`,
-    as an in-place write did, and an overwritten file keeps its permission bits. A folder
-    that refuses the temporary file stops the run with an error that names the destination.
-    On any error after the temporary file was made, a Ctrl-C included, it is removed and the
-    error raised again; nothing this run did not make is removed.
-    """
+    `skipped-link` one. Each file is written whole or not at all (`write_whole`)."""
     relative = _written_relative(item, action)
     if relative is None:
         return
     dest = target / relative
     dest.parent.mkdir(parents=True, exist_ok=True)
-    mode: int | None = None
-    if dest.exists():
-        if not os.access(dest, os.W_OK):
-            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(dest))
-        mode = stat.S_IMODE(os.stat(dest).st_mode)
-    temporary = dest.with_name(f".{dest.name}.{os.getpid()}{_TEMPORARY_SUFFIX}")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    if sys.platform == "win32":
-        flags |= os.O_BINARY  # else the C runtime writes each LF as CRLF
-    try:
-        handle = os.open(temporary, flags, 0o666)
-    except FileExistsError:
-        raise  # what sits at the temporary file's name is what the user must look at
-    except OSError as error:
-        # Nothing was created: name the file being written, not a name that never existed.
-        raise type(error)(error.errno, error.strerror, str(dest)) from error
-    try:
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(item.content)
-        if mode is not None:
-            os.chmod(temporary, mode)
-        os.replace(temporary, dest)
-    except BaseException:
-        # A Ctrl-C too: the name holds the process id, so no later run would remove the file.
-        temporary.unlink(missing_ok=True)
-        raise
+    write_whole(dest, item.content)
 
 
 def _read_as_text(content: bytes) -> str | None:
