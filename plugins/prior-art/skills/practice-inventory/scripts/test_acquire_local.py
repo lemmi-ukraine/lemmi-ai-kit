@@ -1574,7 +1574,8 @@ def test_onboarding_lists_copies_and_binds_every_definition_file_of_the_project(
     left = (run.tmp / "census" / "all.txt").read_text(encoding="utf-8").splitlines()
     total = len(left)
     assert total == len(listed)
-    unread_files = {row[2] for row in run.rows if row[0] == "unread"}
+    read_files = {row[2] for row in run.rows if row[0] != "unread"}
+    unread_files = {row[2] for row in run.rows} - read_files
     copied = run.lines("copy.txt") - set(run.skipped())
     to_read = copied | (run.lines("settings.txt") - unread_files)
     unread = run.lines("left-out.txt") | set(run.skipped()) | unread_files

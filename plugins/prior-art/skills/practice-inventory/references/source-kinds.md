@@ -289,8 +289,9 @@ each folder it:
    included), an entry of a shape it does
    not know (a `prefix_rule()` call with an argument the rules page does not name, or with one given
    twice), a file it finds nothing in, a rules file over 32 KiB and a statement in one that is no
-   `prefix_rule()` call are printed `unread` with the reason, listed unread in `scope.md` and counted
-   Unread in the census.
+   `prefix_rule()` call are printed `unread` with the reason and listed unread in `scope.md`. The
+   census counts such a file Unread only when every line of it is `unread`: the rules or hooks printed
+   beside one are read (`host-surfaces.md`, section 5).
 
 | Writes | What |
 |---|---|
