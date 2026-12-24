@@ -154,8 +154,8 @@ def _read_tasks(folder: Path) -> dict[str, TeamTask | Unreadable | None]:
         if isinstance(content, bytes):
             read[name] = task_header.read_task(name, content)
         elif content is not None:
-            slug = name.partition("-")[2].removesuffix(".md")
-            read[name] = Unreadable(slug, (Finding(name, 1, content),), ())
+            refused = Finding(name, 1, content)
+            read[name] = Unreadable(task_header.slug_of(name), (refused,), ())
     return read
 
 
@@ -220,7 +220,7 @@ def _across(
             else:
                 continue
             refuse(name, task.depends_on_line, f"`depends-on` names {what}")
-        if name in single and task.slug in circles:
+        if task.slug in circles:
             refuse(
                 name,
                 task.depends_on_line,

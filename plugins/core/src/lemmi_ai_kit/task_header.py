@@ -168,6 +168,12 @@ def may_go_to_gh(address: str) -> bool:
     return _GH_ADDRESS_RE.fullmatch(address) is not None
 
 
+def slug_of(file: str) -> str | None:
+    """The slug in the name of a task file, None for any other name."""
+    named = _FILE_NAME_RE.fullmatch(file)
+    return None if named is None else str(named["slug"])
+
+
 def _shown(value: str) -> str:
     """`value` as a message quotes it, with `?` for each character that does not print."""
     return "".join(char if char.isprintable() else "?" for char in value)
@@ -194,8 +200,7 @@ class _Header:
 
     def __init__(self, file: str) -> None:
         self.file = file
-        named = _FILE_NAME_RE.fullmatch(file)
-        self.slug = None if named is None else str(named["slug"])
+        self.slug = slug_of(file)
         self.fields: dict[str, _Field] = {}
         self.problems: list[Finding] = []
         self.notes: list[Finding] = []
