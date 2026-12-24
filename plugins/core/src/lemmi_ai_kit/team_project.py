@@ -50,18 +50,18 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   it names, from the working copy and from git-lfs's store in the git folder; a store that
   `lfs.storage` puts elsewhere is not read. Text is read as UTF-8 and, only after a byte order mark, as UTF-16 or UTF-32. Its
   git never fetches: in a partial clone an object that is not local is could not measure. It
-  refuses with exit 1, naming each: a file under a service folder (a folder with a `.git`
-  of its own, at any depth, unless the `.gitmodules` that git tracks names it, and one the map
-  names, in a monorepo, whose service folders are part of it, only
-  with a clone URL), a file under a local-only folder, at any depth, other than that folder's own
-  `.gitignore`, a file or a commit message holding an http
-  or https URL with user information or any URL with a password (an ssh user such as `git@` is
-  allowed, and a slash may be escaped, as JSON writes it), one holding an absolute home path (`_PATH_PATTERNS`: a folder named `home` in a relative
-  path or in a web address is none; in binary content a
-  drive letter counts only before `Users`), more than one local
-  branch on a first push, since it sends exactly one, and a
-  detached `HEAD` on a later one. It runs git only in the team project, read-only, and a git
-  error is printed with exit 2.
+  refuses with exit 1, naming each: a file under a service folder (a folder with a `.git` of its
+  own, at any depth, unless the `.gitmodules` that git tracks names it, and one the map names, in
+  a monorepo, whose service folders are part of it, only with a clone URL); a file under a
+  local-only folder, at any depth, other than that folder's own `.gitignore`; a file or a commit
+  message holding an http or https URL with user information or any URL with a password (an ssh
+  user such as `git@` is allowed, and each slash may be escaped, as JSON can write it); one
+  holding an absolute home path (`_PATH_PATTERNS`: a folder named `home` in a relative path or in
+  a web address is none; in binary content a drive letter counts only before `Users`); more than
+  one local branch on a first push, since it sends exactly one; and a detached `HEAD` on a later
+  one. It names each of the team's own files (`_TEAM_FILES`) that git ignores in a `left out:`
+  line, which changes no exit code, since a team may mean it. It runs git only in the team
+  project, read-only, and a git error is printed with exit 2.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the
@@ -1253,6 +1253,9 @@ _BINARY_PATTERNS = (
 # How many objects one `git cat-file` is asked for: their contents are held together until each
 # is judged, and a first push reads every version of every file.
 _OBJECTS_AT_ONCE = 64
+# The files a member's session and checks of the team project read, which a setting of the lead's
+# own, such as a global excludes file, can keep out of the commit without a word.
+_TEAM_FILES = ("AGENTS.md", "CLAUDE.md", workspace.MAP_FILE, TEAM_KIT_FILE)
 # The size in bytes from which a content is cut at its next line end (`_texts`).
 _PIECE = 1 << 20
 # The byte order marks after which a content is read in another encoding too.
@@ -1307,6 +1310,16 @@ def _listed(project: Path, *flags: str) -> list[str]:
     """The paths `git ls-files` lists for `flags`."""
     out = _git(project, "ls-files", "-z", *flags)
     return [os.fsdecode(name) for name in out.split(b"\0") if name]
+
+
+def _left_out(project: Path) -> list[str]:
+    """A line for each of `_TEAM_FILES` that is there, not tracked, and ignored by git."""
+    ignored = ("--others", "--ignored", "--exclude-standard")
+    return [
+        f"left out: {relative}: git ignores it, so no member gets it; git check-ignore -v "
+        f"{relative} names the rule, git add -f {relative} adds it"
+        for relative in _listed(project, *ignored, "--", *_TEAM_FILES)
+    ]
 
 
 def _kind(mode: str) -> str:
@@ -1757,6 +1770,7 @@ def preflight(project: Path) -> Outcome:
             )
         )
         refusals += _message_refusals(project, push.commits)
+        left_out = _left_out(project)
     except _GitFailed as failed:
         return Outcome(
             (f"could not measure: {failed.line}", "preflight: could not measure"), 2
@@ -1771,6 +1785,7 @@ def preflight(project: Path) -> Outcome:
         f"read: {sent.staged} index copies, {sent.working} working copies, "
         f"{sent.held} {push.paths}"
     )
+    lines += left_out
     lines += [f"refused: {refusal}" for refusal in refusals]
     if refusals:
         return Outcome((*lines, f"preflight: {len(refusals)} refused"), 1)

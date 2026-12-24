@@ -621,6 +621,37 @@ def test_preflight_right_after_setup_lists_the_team_files_and_passes(
     assert run.code == 0, run.out
 
 
+def test_preflight_names_a_team_file_git_ignores_and_stays_ready(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path
+) -> None:
+    """team-project-collaboration#TC-94, the lead's own excludes file ignores `CLAUDE.md` and the
+    team kit file: a line for each, with the rule's command and the way out, and still ready, since
+    a team may mean it. The way out followed, no line is left. The control: with no such rule there
+    is none."""
+    project = set_up(tmp_path, capsys)
+    control = cli(capsys, "preflight", project)
+    assert "left out" not in control.out, control.out
+    excludes = tmp_path / "excludes"
+    write(excludes, "CLAUDE.md\nteam-kit.toml\nnotes.md\n")
+    write(project / "notes.md", "a note of the lead's own\n")
+    with own_git_config.open("a", encoding="utf-8") as settings:
+        settings.write(f'[core]\n\texcludesFile = "{excludes.as_posix()}"\n')
+    run = cli(capsys, "preflight", project)
+    names = (".ai/team-kit.toml", "CLAUDE.md")
+    assert [line for line in run.lines if line.startswith("left out")] == [
+        f"left out: {name}: git ignores it, so no member gets it; git check-ignore -v {name} "
+        f"names the rule, git add -f {name} adds it"
+        for name in names
+    ], run.out
+    assert not set(names) & set(listed(run)), run.out
+    assert run.lines[-1] == "preflight: ready" and run.code == 0, run.out
+    for name in names:
+        assert "excludes:" in git(project, "check-ignore", "-v", name)
+        git(project, "add", "-f", name)
+    after = cli(capsys, "preflight", project)
+    assert "left out" not in after.out and set(names) <= set(listed(after)), after.out
+
+
 @pytest.mark.parametrize(
     "folder", ["orders", "scratch"], ids=["mapped", "not in the map"]
 )
