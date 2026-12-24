@@ -1,0 +1,332 @@
+"""`board --page`: one page, `PROGRESS.md`, that shows where every task of a team stands.
+
+`task_files` reads the tasks; this module lays the page out. One build ends in one of three ways: the
+page is printed, written (`--write`), or only its problems and counts are said (`--check`). Four rules
+hold:
+
+1. **A number is never wrong without a word.** A file that is not readable is named with what is wrong
+   and how to fix it, is in no table and no total, and the total says that it is incomplete: exit 1.
+   So is a task whose spec has a `tasks.md` that `board` cannot read, but that task counts. A file
+   without a header is counted as such and is no error. No team map, no `tasks/`, or no commit:
+   nothing is built, exit 2.
+2. **The page says what it was built from.** The commit, the day, and "plus uncommitted changes" when
+   a file it was built from is another one in that commit, or is in none. With `--ref` it is built
+   from a commit alone. The same files, commit and day give the same bytes.
+3. **A text from a file stays text.** Titles, waits, owners, names of services and of files, and every
+   message are shown as code. Only a slug, which holds nothing but letters, digits and hyphens, is
+   the text and the target of a link.
+4. **Only the kit's own page is replaced.** Its first line is `MARK`. A page without that line, and a
+   link, are left as they are: exit 2. So is a page that would differ in its commit and its day
+   alone, which is no error. A page is written whole or not at all.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from pathlib import Path
+
+from lemmi_ai_kit import (
+    spec_tables,
+    task_files,
+    task_header,
+    team_project,
+    whole_file,
+    workspace,
+)
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
+from lemmi_ai_kit.task_files import TASKS, Files, code, placed
+from lemmi_ai_kit.task_header import Finding, Status, TeamTask
+
+PAGE = "PROGRESS.md"
+# The first line of every page, by which a later run knows its own. A release that changes it leaves
+# every team with a page that it refuses to replace.
+MARK = "<!-- lemmi-ai-kit:progress-page -->"
+
+# Starting values, uncalibrated: one table up to ONE_TABLE open tasks, one per status up to GROUPS, a
+# section per service above that. A closed task is listed for CLOSED_DAYS days.
+ONE_TABLE = 20
+GROUPS = 100
+CLOSED_DAYS = 14
+
+_LABELS: Mapping[Status, str] = {
+    "in-progress": "In progress",
+    "blocked": "Blocked",
+    "ready": "Ready",
+    "idea": "Idea",
+    "done": "Done",
+    "dropped": "Dropped",
+}
+_OPEN_COLUMNS = ("Task", "Title", "Services", "Owner", "Waits for", "Spec tasks closed")
+_CLOSED_COLUMNS = (
+    *("Task", "Title", "Status", "Closed"),
+    *("Services", "Owner", "Spec tasks closed"),
+)
+
+# What may differ in a page that is not written again; it stands at the start of a line, where no
+# text from a file does.
+_BUILT_RE = re.compile(r"^Built for [0-9-]+ from commit `[0-9a-f]+`")
+
+
+@dataclass(frozen=True)
+class Outcome:
+    page: str  # what goes to the standard output, empty when no page is printed
+    lines: tuple[str, ...]  # what goes to the error output
+    exit_code: int
+
+
+@dataclass(frozen=True)
+class _Row:
+    file: str
+    task: TeamTask
+    figure: str
+
+
+def _codes(texts: Iterable[str]) -> str:
+    return ", ".join(code(text) for text in texts)
+
+
+def _files(count: int) -> str:
+    return "1 file" if count == 1 else f"{count} files"
+
+
+def _problems(files: Files) -> list[Finding]:
+    return [problem for found in files.unreadable.values() for problem in found]
+
+
+def _lines(found: Iterable[Finding]) -> list[str]:
+    """What is said about files of `tasks/`, on the page and on the error output alike."""
+    return [placed(f"{TASKS}/{each.file}", each.line, each.text) for each in found]
+
+
+def _is_listed(task: TeamTask, day: date) -> bool:
+    return task.closed is None or (day - task.closed).days <= CLOSED_DAYS
+
+
+# --- the page -------------------------------------------------------------------------------
+
+
+def _line(cells: Iterable[str]) -> str:
+    """One line of a table. A pipe ends a cell, also inside code, unless a backslash is before it."""
+    return "| " + " | ".join(cell.replace("|", "\\|") for cell in cells) + " |"
+
+
+def _table(columns: Sequence[str], lines: Iterable[Iterable[str]]) -> list[str]:
+    return [_line(columns), _line("---" for _ in columns), *map(_line, lines), ""]
+
+
+def _cells(row: _Row) -> dict[str, str]:
+    task = row.task
+    waits = (*task.depends_on, *task.waits) if task.status == "blocked" else ()
+    return {
+        "Task": f"[{task.slug}]({TASKS}/{row.file})",
+        "Title": code(task.title),
+        "Status": _LABELS[task.status],
+        "Closed": "" if task.closed is None else task.closed.isoformat(),
+        "Services": _codes(task.services) or "team project",
+        "Owner": "" if task.owner is None else code(task.owner),
+        "Waits for": _codes(waits),
+        "Spec tasks closed": row.figure,
+    }
+
+
+def _task_table(rows: Iterable[_Row], columns: Sequence[str]) -> list[str]:
+    cells = (_cells(row) for row in rows)
+    return _table(columns, ([each[name] or "-" for name in columns] for each in cells))
+
+
+def _by_status(rows: Sequence[_Row], level: str) -> list[str]:
+    """A table for each open status that a task of `rows` has, under a heading of `level`."""
+    lines: list[str] = []
+    for status in task_header.OPEN_STATUSES:
+        if group := [row for row in rows if row.task.status == status]:
+            lines += [f"{level} {_LABELS[status]}", ""]
+            lines += _task_table(group, _OPEN_COLUMNS)
+    return lines
+
+
+def _by_service(rows: Sequence[_Row], services: Iterable[str]) -> list[str]:
+    """The totals of each service that has an open task, each with a link to its section, then the
+    sections. A link leads to an anchor of its own: hosts make the link of a heading from its letters
+    and digits alone, so `api.v1` and `apiv1` would share one."""
+    groups = {
+        f"Service {code(name)}": (
+            code(name),
+            [r for r in rows if name in r.task.services],
+        )
+        for name in sorted(services)
+    }
+    groups["Team project"] = ("Team project", [r for r in rows if not r.task.services])
+    totals: list[list[str]] = []
+    sections: list[str] = []
+    for number, (heading, (name, own)) in enumerate(groups.items(), start=1):
+        if own:
+            count = Counter(row.task.status for row in own)
+            each = (str(count[status]) for status in task_header.OPEN_STATUSES)
+            totals.append([f"[{name}](#tasks-{number})", str(len(own)), *each])
+            sections += [f'<a name="tasks-{number}"></a>', "", f"## {heading}", ""]
+            sections += _by_status(own, "###")
+    labels = (_LABELS[status] for status in task_header.OPEN_STATUSES)
+    lines = _table(("Service", "Open", *labels), totals)
+    if none := [name for name, own in groups.values() if not own]:
+        lines += [f"No open task: {', '.join(none)}.", ""]
+    several = "A task of several services is in the line and the section of each."
+    return [*lines, f"{several} The total counts it once.", "", *sections]
+
+
+def _rows(files: Files, day: date) -> list[_Row]:
+    """The tasks that the page lists, by status, first service and slug; those of no service last."""
+    listed = (
+        _Row(name, task, files.specs[task.slug].figure)
+        for name, task in files.tasks.items()
+        if _is_listed(task, day)
+    )
+
+    def order(row: _Row) -> tuple[int, bool, tuple[str, ...], str, str]:
+        task = row.task
+        first = task.services[:1]
+        status = task_header.STATUSES.index(task.status)
+        return status, not first, first, task.slug, row.file
+
+    return sorted(listed, key=order)
+
+
+def _render(files: Files, commit: str, day: date, uncommitted: bool) -> str:
+    count = Counter(task.status for task in files.tasks.values())
+    all_open = sum(count[status] for status in task_header.OPEN_STATUSES)
+    rows = _rows(files, day)
+    open_rows = [row for row in rows if row.task.closed is None]
+    closed_rows = [row for row in rows if row.task.closed is not None]
+    total = "1 task" if len(files.tasks) == 1 else f"{len(files.tasks)} tasks"
+    total = f"**{total}**: {all_open} open, {len(files.tasks) - all_open} closed."
+    if bad := len(files.unreadable):
+        total += f" The total is incomplete: {_files(bad)} not readable, listed below."
+    lines = [
+        MARK,
+        "# Progress",
+        "",
+        f"Nobody edits this page. `board --page --write` builds it from the headers of the files in "
+        f"`{TASKS}/`: to change a line here, change the file of that task.",
+        "",
+        f"Built for {day.isoformat()} from commit `{commit}`"
+        + (" plus uncommitted changes." if uncommitted else "."),
+        "",
+        total,
+        "",
+        *_table(
+            [_LABELS[status] for status in task_header.STATUSES],
+            [[str(count[status]) for status in task_header.STATUSES]],
+        ),
+        f"Without a header, so not counted: {_files(files.without_header)}.",
+        "",
+    ]
+    if len(open_rows) > GROUPS:
+        lines += _by_service(open_rows, files.services)
+    elif len(open_rows) > ONE_TABLE:
+        lines += _by_status(open_rows, "##")
+    elif open_rows:
+        columns = (*_OPEN_COLUMNS[:2], "Status", *_OPEN_COLUMNS[2:])
+        lines += ["## Open tasks", "", *_task_table(open_rows, columns)]
+    if files.unreadable:
+        named = [f"- {line}" for line in _lines(_problems(files))]
+        lines += ["## Not readable", "", *named, ""]
+    if closed_rows:
+        summary = f"Closed in the last {CLOSED_DAYS} days: {len(closed_rows)}"
+        lines += ["<details>", f"<summary>{summary}</summary>", ""]
+        lines += [*_task_table(closed_rows, _CLOSED_COLUMNS), "</details>", ""]
+    return "\n".join(lines)
+
+
+# --- the command ----------------------------------------------------------------------------
+
+
+def _said(files: Files) -> list[str]:
+    """The problems, the notes and the counts of a run."""
+    in_specs = [line for spec in files.specs.values() for line in spec.problems]
+    return [
+        *(f"problem: {line}" for line in [*_lines(_problems(files)), *in_specs]),
+        *(f"note: {line}" for line in _lines(files.notes)),
+        f"tasks read: {len(files.tasks)}, without a header: {files.without_header}, "
+        f"not readable: {len(files.unreadable)}",
+    ]
+
+
+def _without_the_build(lines: Iterable[str]) -> list[str]:
+    """The lines of a page without the day and the commit it was built for."""
+    return [_BUILT_RE.sub("", line) for line in lines]
+
+
+def _write(project: Path, page: str) -> str:
+    """Writes the page into the project, or leaves the one that is there; says which."""
+    path = project / PAGE
+    if workspace.is_link(path):
+        what = f"{PAGE} is a link, which is never written through; take the link away"
+        raise CouldNotMeasure(project, None, what)
+    try:
+        if workspace.present(path):
+            old = spec_tables.split_lines(path.read_bytes().decode("utf-8", "replace"))
+            if old[:1] != [MARK]:
+                what = (
+                    f"{PAGE} was not written by this command, so it stays as it is; give it "
+                    "another name, then run the command again"
+                )
+                raise CouldNotMeasure(project, None, what)
+            new = spec_tables.split_lines(page)
+            if _without_the_build(old) == _without_the_build(new):
+                return f"{PAGE} not changed: nothing but the commit or the day would differ"
+        whole_file.write_whole(path, page.encode("utf-8"))
+    except OSError as error:
+        what = f"{PAGE} could not be written ({error.strerror or type(error).__name__})"
+        raise CouldNotMeasure(project, None, f"{what}; it is as it was") from None
+    return f"{PAGE} written"
+
+
+def _project(folder: Path) -> team_project.TeamProject:
+    """The team project whose top folder is `folder`. Another folder of the team is refused: the page
+    would be written where nobody asked for it, as in the main checkout of a worktree."""
+    if not folder.is_absolute():
+        what = f"--project {folder} is a relative path; every path argument is absolute"
+        raise CouldNotMeasure(folder, None, what)
+    if not workspace.is_folder(folder):
+        raise CouldNotMeasure(folder, None, f"--project {folder} is not a folder")
+    found = team_project.find_team_project(folder)
+    if found is None:
+        what = f"the folder {folder} holds no team map and belongs to no team project"
+        raise CouldNotMeasure(folder, None, what)
+    if not os.path.samefile(found.path, folder):
+        what = f"the folder {folder} is not the team project itself; give --project {found.path}"
+        raise CouldNotMeasure(folder, None, what)
+    return found
+
+
+def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> Outcome:
+    """`board --page` on the team project `folder`: the page of the files on disk, or of the commit
+    `ref`, for `day`. It is printed unless `write` or `check` is set."""
+
+    def listed(task: TeamTask) -> bool:
+        return _is_listed(task, day)
+
+    said: list[str] = []
+    try:
+        project = _project(folder)
+        folder = project.path
+        commit = task_files.commit_of(folder, ref)
+        if ref is None:
+            files = task_files.read_folder(folder, tuple(project.services), listed)
+            uncommitted = task_files.differs(folder, files.specs)
+        else:
+            files = task_files.read_commit(folder, commit, listed)
+            uncommitted = False
+        said += _said(files)
+        page = _render(files, commit, day, uncommitted)
+        if write:
+            said.append(_write(folder, page))
+    except CouldNotMeasure as problem:
+        said.append(f"could not measure: {task_files.reason(problem, folder)}")
+        return Outcome("", tuple(map(task_files.plain, said)), 2)
+    faulty = files.unreadable or any(spec.problems for spec in files.specs.values())
+    return Outcome("" if write or check else page, tuple(said), 1 if faulty else 0)

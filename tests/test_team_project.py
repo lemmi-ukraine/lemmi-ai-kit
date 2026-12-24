@@ -1642,7 +1642,14 @@ NETWORK_REMOTE = frozenset({"show", "update", "prune"})
 RUNNERS = frozenset({"run", "Popen", "call", "check_call", "check_output", "_git"})
 # Each module the scan reads, with the fewest program starts and git calls it must see there: as
 # many as the module held when its number was written, so a scan that goes blind turns red.
-SCANNED = {"team_project.py": 8, "git_objects.py": 5, "whole_file.py": 0}
+SCANNED = {
+    "team_project.py": 8,
+    "git_objects.py": 5,
+    "whole_file.py": 0,
+    "task_header.py": 0,
+    "task_files.py": 3,
+    "progress_page.py": 0,
+}
 # The arguments of each call planted in a copy of a module, with the word the scan must find.
 PLANTED = (
     ('"fetch", "origin"', "fetch"),
