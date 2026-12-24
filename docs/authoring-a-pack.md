@@ -50,7 +50,7 @@ release bump. The full placeholder table is in
 **`--skill` takes one name and is not repeatable.** It names the pack's *first*
 skill. A multi-skill pack is one `new-pack` run plus a directory per additional
 skill, each registered by hand in step 4 below — there is no repeat form, and
-passing `--skill` twice keeps only the last. `--author` is a bare string
+passing `--skill` twice is refused with exit 2. `--author` is a bare string
 (`--author "Some Team"`), paired with `--author-url`.
 
 ### What the two manifests actually contain
@@ -263,7 +263,9 @@ Unknown profiles must fail validation; do not let them fall through to Core.
 
 This kit now permits shared workflow families as well as language conventions
 packs. A proposed family should have a clear optional capability and a native
-installation boundary. Keep framework and team rules in project-owned files
-unless reuse across repositories justifies a pack; settle that scope in the
-contribution issue before registration. Python's auto-loaded conventions remain
-optional and do not require Core.
+installation boundary. Keep framework rules in project-owned files unless reuse
+across repositories justifies a pack; settle that scope in the contribution issue
+before registration. Rules that one team or one company shares do not go in a pack:
+[the adoption guide](adoption-guide.md#2-you-probably-do-not-need-to-author-a-pack)
+names the place for each. Python's auto-loaded conventions remain optional and do
+not require Core.

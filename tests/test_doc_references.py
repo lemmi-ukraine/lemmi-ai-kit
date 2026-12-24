@@ -211,8 +211,13 @@ pytestmark = pytest.mark.whole_surface
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 
-# The two documents an adopter reads before installing anything. Every rule applies.
-_GUARDED_DOCS: tuple[str, ...] = ("README.md", "docs/faq.md")
+# The documents an adopter reads before installing anything, and the team guide they reach
+# next. Every rule applies.
+_GUARDED_DOCS: tuple[str, ...] = (
+    "README.md",
+    "docs/faq.md",
+    "docs/working-as-a-team.md",
+)
 
 # Contributor-facing documents. Every rule EXCEPT the shape-based identifier one, which
 # cannot travel: see the table in the module docstring for what a bare hyphenated code
@@ -969,12 +974,12 @@ def test_the_scan_surface_is_what_it_claims() -> None:
     each was examined.
     """
     scans = _scan_guarded_docs()
-    assert len(_GUARDED_DOCS) == 2 and len(_CONTEXT_GUARDED_DOCS) == 7, (
-        "the scanned set is no longer the two adopter-facing documents plus the seven "
+    assert len(_GUARDED_DOCS) == 3 and len(_CONTEXT_GUARDED_DOCS) == 7, (
+        "the scanned set is no longer the three adopter-facing documents plus the seven "
         "contributor-facing ones this module claims to cover"
     )
-    assert set(scans) == set(_ALL_SCANNED_DOCS) and len(scans) == 9, (
-        f"nine documents are claimed and {len(scans)} were scanned"
+    assert set(scans) == set(_ALL_SCANNED_DOCS) and len(scans) == 10, (
+        f"ten documents are claimed and {len(scans)} were scanned"
     )
     assert not set(_GUARDED_DOCS) & set(_CONTEXT_GUARDED_DOCS), (
         "a document is in both rule sets, so its coverage depends on dict ordering"
@@ -1300,8 +1305,8 @@ def test_a_heading_inside_a_fence_is_not_an_anchor() -> None:
 
     `docs/adoption-guide.md` carries five `#` shell comments inside `sh` fences and a
     `### Project rules` inside a ```markdown example. Counted as headings they mint six
-    anchors GitHub never generates -- including three that collide and get numbered
-    `-1` and `-2` -- and a link to a heading that does not exist then resolves against
+    anchors GitHub never generates -- including two that collide and get numbered
+    `-1` -- and a link to a heading that does not exist then resolves against
     a comment in a code sample and passes. That is a guard reporting success because it
     invented the thing it was looking for.
     """
@@ -1331,12 +1336,13 @@ def test_a_heading_inside_a_fence_is_not_an_anchor() -> None:
     )
 
     # And the duplicate-numbering path is genuinely exercised: the repeated comment
-    # collides three ways, so an unfiltered read would mint `-1` and `-2` as well.
+    # collides, so an unfiltered read would mint `-1` as well.
     naive: dict[str, int] = {}
     for match in all_atx:
         slug = _github_slug(_heading_plain_text(match.group("text")))
         naive[slug] = naive.get(slug, 0) + 1
-    assert naive.get("from-a-clone-of-lemmi-ai-kit", 0) >= 3, (
+    # The guide holds two such fenced lines since its monorepo recipe was retired.
+    assert naive.get("from-a-clone-of-lemmi-ai-kit", 0) >= 2, (
         "the repeated fenced comment no longer repeats, so the duplicate-numbering "
         "path this control exercises is untested"
     )

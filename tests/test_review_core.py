@@ -533,6 +533,61 @@ def test_lint_scope_without_a_commands_section_is_not_checked(tmp_path: Path) ->
     assert any(line.startswith("NOT CHECKED: lint scope") for line in _section(run, 5))
 
 
+def test_an_extensionless_shell_script_gets_its_own_row_and_no_tool(
+    tmp_path: Path,
+) -> None:
+    # The commands name shellcheck by a `*.sh` glob, which never reads a hook with no extension, so
+    # no script here is credited to it. The others are the control, and keep the plain `(none)` row:
+    # another program (once with a shell as an `env` assignment's value), a longer name, a shell line
+    # that does not open the file, and an `env` line that stalls a pattern with two ways to read `a==`.
+    shells = (
+        "#!/bin/sh",
+        "#!/bin/zsh",
+        "#!/bin/ksh",
+        "#! /bin/dash",
+        "#!/usr/bin/env bash",
+        "#!/usr/bin/env /bin/bash",
+        "#!/usr/bin/env -i -S bash -e",
+        "#!/usr/bin/env -S /bin/bash -e",
+        "#!/usr/bin/env -S A=1 B= bash",
+    )
+    others = (
+        "#!/usr/bin/env python3 sh",
+        "#!/usr/bin/env -S SHELL=/bin/bash python3",
+        "#!/usr/bin/fish",
+        "#!/bin/shfoo",
+        "#!/opt/sh-wrapper",
+        "echo '#!/bin/sh -e'",
+        f"#!/usr/bin/env {'a== ' * 40}python3",
+    )
+    repo = _base_repo(tmp_path / "repo")
+    _write(
+        repo / "AGENTS.md",
+        "# Agents\n\n## Commands\n\n```bash\nshellcheck scripts/*.sh\n```\n",
+    )
+    _git(repo, "commit", "-q", "-am", "commands")
+    for index, line in enumerate(shells + others):
+        _write(repo / "bin" / f"tool{index}", f"{line}\nexit 0\n")
+    _write(repo / "bin" / "notes.txt", "#!/bin/sh\n")
+    _write(repo / "scripts" / "run.sh", "echo run\n")
+    section = _section(_run(repo), 5)
+    rows = {
+        line.split("\t")[0]: line.split("\t")[1:] for line in section if "\t" in line
+    }
+    plain = "NO TOOL named in the commands covers it"
+    count, hint = rows["(none: shell script)"]
+    assert count == f"{len(shells)} file(s)"
+    assert hint.startswith("NO TOOL") and hint != plain
+    assert rows["(none)"] == [f"{len(others)} file(s)", plain]
+    assert rows[".txt"] == ["1 file(s)", plain]
+    assert rows[".sh"] == ["1 file(s)", "shellcheck"]
+    total = len(shells) + len(others) + 2
+    assert (
+        f"lint scope: 1 of {total} changed file(s) have a named tool; {total - 1} have none"
+        in section
+    )
+
+
 def test_matrix_rows_match_paths_and_an_unmatched_file_reads_unknown(
     tasked: _Run, tmp_path: Path
 ) -> None:
@@ -1041,3 +1096,95 @@ def test_the_git_ignored_files_the_search_skips_are_counted(
     ):
         want = f"not searched: {count} git-ignored file(s) under the roots; largest folders: {folders} ("
         assert any(x.startswith(want) for x in _section(run, 3)), (want, run.lines)
+
+
+def _workspace(tmp_path: Path) -> Path:
+    """A repository that git-ignores `svc-*`, with two services in it, each a repository."""
+    root = _base_repo(tmp_path / "workspace")
+    _write(root / ".git" / "info" / "exclude", "/svc-*\n/.ai/tmp/\n")
+    for name in ("svc-a", "svc-b"):
+        _base_repo(root / name)
+    return root
+
+
+def _told(run: _Run) -> list[str]:
+    """The lines about a repository inside this one: (NOT CHECKED or NOTE, the folders named)."""
+    found = [
+        re.match(r"(NOT CHECKED|NOTE): .* section here reads: (.*); run this", line)
+        for line in _section(run, 1)
+    ]
+    return [f"{hit[1]} {hit[2]}" for hit in found if hit]
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        ["--plan", "PLAN"],
+        ["--roots", "src", "./svc-a/src"],
+        ["--tests", "svc-a/tests/"],
+        ["--roots", "ROOT/svc-a/src"],
+    ],
+)
+def test_a_given_path_inside_another_repository_is_not_checked(
+    tmp_path: Path, flags: list[str]
+) -> None:
+    """Even when the work there is committed; the plan's own paths alone are the control."""
+    root = _workspace(tmp_path)
+    _do_task(root)
+    plan = _plan_file(tmp_path, "src/app.py", "svc-a/src/app.py", "docs/")
+    top = _git(root, "rev-parse", "--show-toplevel").strip()
+    flags = [flag.replace("ROOT", top) for flag in flags]
+    run = _run(root, *(str(plan) if flag == "PLAN" else flag for flag in flags))
+    assert run.result.returncode == 2, run.lines
+    assert _told(run)[0] == "NOT CHECKED svc-a/", run.lines
+    assert "svc-a/" not in "".join(_told(run)[1:]), "named once"
+    own = _run(root, "--plan", str(_plan_file(tmp_path, "src/app.py", "docs/")))
+    assert (own.result.returncode, _told(own)) == (0, []), "control: its own paths"
+
+
+def test_a_repository_in_a_git_ignored_folder_is_named_as_not_read(
+    tmp_path: Path,
+) -> None:
+    """Nothing differs here: the change may be there, committed or not, so a clean exit would be
+    false. Something does: a line says so, and it fails nothing. A worktree of this repository and a
+    scratch clone are not named."""
+    root = _workspace(tmp_path)
+    if sys.platform != "win32":  # svc-b behind a link
+        (root / "svc-b").rename(tmp_path / "svc-b")
+        (root / "svc-b").symlink_to(tmp_path / "svc-b")
+    _git(root, "worktree", "add", "-q", "svc-own", "-b", "own")
+    _base_repo(root / ".ai" / "tmp" / "scratch")
+    _base_repo(root / "svc-in" / "deep")
+    empty = _run(root)
+    assert empty.result.returncode == 2, empty.lines
+    assert _told(empty) == ["NOT CHECKED svc-a/, svc-b/, svc-in/deep/"], empty.lines
+    given = _run(root, "--roots", "svc-in/deep/src/app.py")
+    assert given.result.returncode == 2, given.result.stderr
+    held = _run(root, "--plan", str(_plan_file(tmp_path, "svc-a/")))
+    assert "(0 tracked, 0 untracked, 0 git-ignored)" in _section(held, 1)[0], held.lines
+    _do_task(root)
+    run = _run(root)
+    assert run.result.returncode == 0, run.lines
+    assert _told(run) == ["NOTE svc-a/, svc-b/, svc-in/deep/"], run.lines
+
+
+def test_a_repository_git_lists_as_one_changed_path_is_not_checked(
+    tmp_path: Path,
+) -> None:
+    """A clone git does not ignore and an edited submodule: a folder has no lines to read."""
+    root = _base_repo(tmp_path / "workspace")
+    lib = _base_repo(tmp_path / "lib")
+    _git(root, "-c", "protocol.file.allow=always", "submodule", "add", str(lib), "sub")
+    _git(root, "commit", "-q", "-m", "submodule")
+    clean = _run(root)
+    assert (clean.result.returncode, _told(clean)) == (0, []), clean.lines
+    _write(root / "sub" / "src" / "app.py", "x = 1\n")
+    _base_repo(root / "other")
+    for flags in ([], ["--plan", str(_plan_file(tmp_path, "sub", "other/"))]):
+        run = _run(root, *flags)
+        assert run.result.returncode == 2, run.result.stderr
+        assert _told(run) == ["NOT CHECKED other/, sub/"], run.lines
+        assert "nothing " not in "".join(_section(run, 1)), "both paths did change"
+        assert run.lines[-1].endswith(
+            f" 1 NOT CHECKED; {int(not flags)} skipped (not asked)"
+        )

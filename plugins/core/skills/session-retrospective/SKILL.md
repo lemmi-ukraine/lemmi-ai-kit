@@ -107,7 +107,7 @@ The output schema is documented in [references/extractor-output-schema.md](refer
 
 ### Phase 2 — Load Context
 
-1. **`.ai/tmp/retro/aggregate.json`** — the primary data (taxonomy + per-session behavior).
+1. **`.ai/tmp/retro/aggregate.json`** — the primary data (taxonomy + per-session behavior), under the kit project the extractor names on stderr (`kit project: <path>`), else the project root; each `.ai/tmp/retro/` path below lies there too.
 2. **The learnings store** (`.ai/learnings/`, and a legacy `.ai/learnings.md`) — to avoid re-discovering known findings AND to date-check "recurred
    despite a rule" claims later (Phase 5).
 3. **`AGENTS.md`** — to identify convention gaps (rules the user enforces that aren't captured, or

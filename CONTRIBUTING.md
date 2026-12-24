@@ -470,7 +470,7 @@ than in a pull request.
 | Skills | `plugins/<pack>/skills/<name>/SKILL.md` — same frontmatter rules as any other skill |
 | Registration | the manifest in the **core** pack registers the skills of *every* pack, so [Adding a skill](#adding-a-skill) above applies unchanged |
 | Catalogs | both marketplace manifests, `.claude-plugin/marketplace.json` and `.agents/plugins/marketplace.json`, list every pack |
-| Scope | A reusable workflow family or language conventions pack, with a clear optional installation boundary. Keep framework and team rules in project-owned files unless reuse justifies a pack. See [when to author a pack instead](docs/adoption-guide.md#when-to-author-a-pack-instead) |
+| Scope | A reusable workflow family or language conventions pack, with a clear optional installation boundary. Keep framework rules in project-owned files unless reuse justifies a pack; a team's or a company's own rules do not go in one. See [when to author a pack instead](docs/adoption-guide.md#when-to-author-a-pack-instead) |
 
 The mechanics — the two `plugin.json` files, the marketplace entries, the
 skeleton to copy — are the subject of

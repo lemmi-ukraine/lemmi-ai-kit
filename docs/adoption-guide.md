@@ -19,7 +19,8 @@ instead of inventing one — those places are collected in
 5. [The seam — where your conventions attach](#5-the-seam--where-your-conventions-attach)
 6. [Four situations](#6-four-situations) — start here if you already have an `AGENTS.md`
 7. [Staying up to date](#7-staying-up-to-date)
-8. [Your project's own skills](#8-your-projects-own-skills-on-both-hosts)
+8. [Your project's own skills](#8-your-projects-own-skills-on-both-hosts), and
+   [a plugin for the whole company](#a-plugin-for-the-whole-company)
 9. [What is not built yet](#what-is-not-built-yet-and-what-is-not-verified)
 
 ---
@@ -96,12 +97,17 @@ in a real run; its gate decision is pending (see the Prior Art README's
 - It adds no runtime dependency to your project — nothing to `pip install`, no
   entry in your lockfile.
 - It does not require you to change how you build, test, or deploy.
+- Its own code takes no outward action. It never creates a remote repository, pushes, grants
+  access or clones. For a team, the kit writes the steps, and your agent runs each one only after
+  you say yes to a table that names the action and its target. Pull requests, merges, deploys and
+  access to the service repositories stay with your team.
 
 The only files it ever puts in your repository are the ones listed in
 [section 4](#4-set-up-a-project), which also says which of them you own and which
 the kit manages. In [workspace mode](#several-service-repositories-workspace-mode),
 `service-index --write` also writes the team map, `.ai/team-map.md`, into the
-tracked location, with a short pointer to it in that location's `AGENTS.md`.
+tracked location, with a short pointer to it in that location's `AGENTS.md`, and the team
+block into the `CLAUDE.md` of the folder that holds the services.
 
 ---
 
@@ -118,10 +124,18 @@ fork, and nothing published. It is a section in one file, and it is described in
 The test for when you need more:
 
 > **One repository → write your rules into `### Project rules`.**
-> **Several repositories that need the same rules → then think about a pack.**
+> **Several repositories of one team → write the shared rules into the
+> [team project's](working-as-a-team.md#set-up-the-lead) `.ai/team-rules.md`.**
+> **Several teams of one company → make a
+> [plugin for the whole company](#a-plugin-for-the-whole-company).**
+> **A language's conventions, for any project in that language → then think about a pack.**
 
-That is the whole decision. Authoring a pack earns its cost only when you would
-otherwise be copying the same conventions into a second `AGENTS.md` by hand.
+Keep a team's rules short: the team block that carries them holds at most 40 lines and 4,000 bytes,
+the kit's own lines included, and it is written for Claude Code (for Codex, see
+[Working as a team](working-as-a-team.md#codex)).
+
+That is the whole decision. A pack is a part of this kit, so authoring one earns its
+cost only for conventions that are not your team's or your company's own.
 
 Contributing a pack *back* to this repository so other companies get it is a
 third, separate, entirely optional step. It **is** documented now: [CONTRIBUTING.md](../CONTRIBUTING.md)
@@ -251,6 +265,16 @@ whether it is on there. Step 1 erases that record.
 Claude Code documents
 [a change in place](https://code.claude.com/docs/en/plugins/troubleshooting#cannot-add-marketplace-source-doesnt-match)
 too. This guide has no steps for it, because they depend on how you added the marketplace.
+
+**A team on one release.** A team project (the repository that holds the team map, set up in
+[workspace mode](#several-service-repositories-workspace-mode)) records the team's release in
+`.ai/team-kit.toml`: `release`, the Core version the team runs, and `packs`, the packs it uses.
+kit-setup writes the file once, at team setup, from your installed kit. To move the team, the lead
+edits `release` and commits it. The file pins no one's install: each member still moves their own,
+with the steps above. The kit's `team-project status` command compares a member's installed release
+with the file. When they differ, it prints these steps with the team's tag, then Codex's command,
+which pins the tag with `--ref <tag>` and is marked unverified, then the line "this applies to all
+your projects". It never reads a release it cannot check as a match.
 
 ### How verified each of these is
 
@@ -395,7 +419,8 @@ folder instead, so pass `--project <path>` whenever you run them from outside th
 ### Several service repositories: workspace mode
 
 A team whose services live in separate repositories under one parent folder (the
-*workspace*) sets them up together. Run this in that folder:
+*workspace*) sets them up together. So does a team whose services are folders of one repository,
+a monorepo ([below](#one-repository-with-several-services)). Run this in that folder:
 
 ```
 /lemmi-ai-kit-core:kit-setup workspace
@@ -403,24 +428,45 @@ A team whose services live in separate repositories under one parent folder (the
 
 (In Codex, invoke the `kit-setup` skill and ask for its workspace mode.)
 
+The repository that holds the team map is the *team project*: the one repository the team shares
+for its kit files, specs and lessons. Publishing it, sharing it and joining it are steps the agent
+runs on your yes; [Working as a team](working-as-a-team.md) walks through them for all three
+layouts.
+
 The skill asks before it writes, in this order:
 
 1. **Where the team map and the specs live.** Unless a team map already says, you choose one
    git repository, the *tracked location*: the parent folder itself, made a repository with a
    `.gitignore` that ignores every service folder (a service added later needs no edit), or a
    specs repository you name inside it. Specs live there once, never as a copy in each service.
+   Its `.ai/` folder also holds the team's own files: `.ai/team-kit.toml`, the team's kit release
+   and packs, which the setup writes; `.ai/team-rules.md`, rules you write for every session, if
+   you want any; and, in a monorepo, `.ai/service-folders.txt`.
 2. **A proposal.** It reads what each service declares and shows the team map, the workspace
    overview, the provenance block that records which values are the kit's and each service's source
    files, the pointer the tracked location's `AGENTS.md` would hold, every command a row would
    carry, every value of the kit's own that it would now rewrite or remove and every interface it
    would add beside others, which your yes also
    approves, the fields left for your team (each service's owner and consumed interfaces, always,
-   because no file declares them) and each source it could not read.
+   because no file it reads declares them) and each source it could not read. For those fields the
+   agent first reads the `AGENTS.md` and `CLAUDE.md` your team already has: a value written there is
+   proposed with its file and line, and you are asked only for the rest. The map's last column, Clone
+   URL, holds each service's clone address, read from the service's `.git/config` with no git
+   run. A user name or password in an https address is never written, and an ssh address keeps
+   its user but loses any password. A service with no remote, a local path, or an address that
+   fails the kit's checks gets `-` and is listed. It also names a git repository one folder too
+   deep to be a service (`not indexed: nested`), and lists what this release would add to a
+   map an earlier release wrote.
 3. **One question about `CLAUDE.md`.** Once the parent folder has a `CLAUDE.md`, Claude Code
    stops reading each service's own `AGENTS.md` by default. The skill lists the services that
    affects, then asks one yes before it sets up the tracked location and gives the parent
    folder a `CLAUDE.md`, or a marked block in one you wrote, that imports the tracked location's
-   `AGENTS.md`, which holds the pointer to the team map.
+   `AGENTS.md`, which holds the pointer to the team map. That import reaches a session started
+   in the parent folder. A session started inside a service loads the parent `CLAUDE.md` too,
+   but not what it imports: Claude Code counts an import outside the session's folder as
+   external, and in a terminal it asks once per repository whether to allow it. So the write also
+   puts a *team block* into that `CLAUDE.md` (step 5), which loads whatever the answer is. On a no to
+   this question, that write still puts the team block into a parent `CLAUDE.md`.
 4. **One question about an API request collection.** Once the tracked location is set up, the skill
    asks once, for the whole project and not for each service, whether its services use one. On a
    yes it writes one line in the tracked location's `AGENTS.md` that every service without a line
@@ -432,16 +478,32 @@ The skill asks before it writes, in this order:
    that equals what its source declares becomes the kit's; a value of the kit's follows its source,
    and a cell you clear is filled again. In the old layout, on the run that moves a map (below) and
    for a service with a source the run could not read, they keep every value and only fill empty
-   cells.
+   cells. A service whose source files read differently from what the map last recorded is held,
+   before any of these rules: its row stays as it is until a write names it with
+   `--accept "<service>"`. The same write puts the team block, a kit-marked block,
+   into the `CLAUDE.md` of the folder that holds the services, beside its import. It holds the
+   pointer's lines, the kit's `team-map` command to print the table, a sentence that asks each
+   session to say when a task has made a service's row out of date, a
+   `Team kit: <release>, packs <list>` line from `.ai/team-kit.toml`, and the text of
+   `.ai/team-rules.md` word for word. It is written only from files the team project commits, so two
+   members writing from the same commits write the same bytes. It never holds a machine path. Its
+   limit is 40 lines and 4,000 bytes: over that, the Services line first shrinks to a count, and if
+   it is still over, the write stops and names the part that is too long. The kit never writes
+   through a `CLAUDE.md` that is a link. The pointer in `AGENTS.md` gets the same `Team kit:` line.
+   Every run that finds its team project prints the release check that `team-project status` prints,
+   and only reports a difference.
 6. **The services.** Nothing is written into a service you do not approve. For each one whose
    `AGENTS.md` nothing imports, it prints the one-line `CLAUDE.md` (`@AGENTS.md`) that keeps it
    loading. A service already set up gets its refresh command, and one never set up gets an
-   offer of its own setup, which you can decline.
+   offer of its own setup, which you can decline. A service set up on its own yes gets its own
+   `.ai/` and is its own kit project: its lessons stay in it. Every other service's lessons and
+   usage records go to the team project, because the kit finds the team map beside it.
 
-Only the pointer loads in every session. The table sits in a file that no instruction file
-loads, so a session reads it when it needs it: the pointer says where it is, and the kit's
-`team-map` command prints the whole table or one service's row and writes nothing. Below the
-table it gives each printed service's freshness: `unchanged`, `changed since read` with the files
+Only the pointer loads in every session; in a session started inside a service, the team block
+carries it. The table sits in a file that no instruction file loads, so a session reads it when
+it needs it: the pointer says where it is, and the kit's `team-map` command prints the whole
+table or one service's row and writes nothing. Below the table it gives each printed service's
+freshness: `unchanged`, `changed since read` with the files
 that changed, or `unknown` with the reason it could not compare, then one sentence on what
 freshness cannot see, such as a change to the service's code. `changed since read` means that a
 file the kit read to fill the row has changed since the last write, not that a value has. In a
@@ -449,19 +511,19 @@ service's root `AGENTS.md` or `README.md` only the command on the first `Test co
 gives one and the sections whose heading holds `Routes` count, and in a `package.json` only
 whether it parses as a JSON object, whether it declares `typescript` in `dependencies` or
 `devDependencies` and the root one's `scripts.test`: an edit of any of these, such as a row added
-to a Routes table, reads `changed since read` until the next `service-index` with `--write`, and
-so does every edit of an OpenAPI document, a `.proto` file or the root `Makefile` that changes
-more than its line endings (a CRLF reads as LF), and a root `README.md` left with a code block
-that never closes or with bytes that are not UTF-8 text; a root `AGENTS.md` left so gives no
-verdict: the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A Routes
-section runs to the next heading of its level or above, so a line added at its end, even the blank
-line above a new heading placed directly below it, counts. A prose-only edit of a service's root
-`AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one and its Routes
-sections, reads `unchanged`. The cost of keeping the table out of every session is that a session
-which does not look may plan without facts the table holds, which is why spec-driven-dev's
-multi-service reference tells a session to print the whole table before it classifies a task under
-the workspace. If the tracked
-location has no `.ai/` folder yet, the write creates it and says so.
+to a Routes table, reads `changed since read` until a `service-index` run with
+`--write --accept "<service>"`, and so does every edit of an OpenAPI document, a `.proto` file or
+the root `Makefile` that changes more than its line endings (a CRLF reads as LF), and a root
+`README.md` left with a code block that never closes or with bytes that are not UTF-8 text; a root
+`AGENTS.md` left so gives no verdict: the lookup, the workspace scan and `service-index` stop with
+exit 2 at its line. A Routes section runs to the next heading of its level or above, so a line added
+at its end, even the blank line above a new heading placed directly below it, counts. A prose-only
+edit of a service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that
+gives one and its Routes sections, reads `unchanged`. The cost of keeping the table out of every
+session is that a session which does not look may plan without facts the table holds, which is why
+spec-driven-dev's multi-service reference tells a session to print the whole table before it
+classifies a task under the workspace. If the tracked location has no `.ai/` folder yet, the write
+creates it and says so.
 
 A team map that an earlier version of the kit wrote into `AGENTS.md` moves into the file, with
 every value your team wrote, on the next write, and the proposal shows the move first. Adding
@@ -471,7 +533,56 @@ freshness reads `unknown`, `spec-check`'s workspace scan exits 2 with no finding
 `--write-baseline` writes nothing. Have every teammate update the kit before anyone writes with a
 newer version, whether or not that write moves a map: an older kit stops on a moved map and writes
 nothing, and once a write has added the provenance block, an older kit's way back (`--in-agents-md`
-with `--write`) stops at that block and writes nothing.
+with `--write`) stops at that block and writes nothing. The old layout writes no team block and
+says so; its way back takes out a team block an earlier write left. Release 1.3.0 reads a map this
+release wrote: the Clone URL column as one more column, and a monorepo row as a service named by
+its path. The team block's `Team kit:` line shows every session the team's release, so a member
+still on an earlier one can see it and move.
+
+**Several members writing the map.** Any member the lead allows may run the write. Each run keeps
+what it cannot see and changes nothing silently:
+
+- **A service whose clone differs from the last write's is held.** Its row and recorded values
+  stay as they were. The dry run lists each value your clone would change, with the file and line
+  it read it from, and says why: your clone may be at another commit than the last writer's, or
+  hold uncommitted edits. Check your clone with `git status`; when it is at the commit the map
+  should describe, write again with `--accept <service>`. The kit runs no git in a service.
+- **A service with no folder on your machine keeps its row** and its recorded values. Missing
+  clones are fine.
+- **A repository the map has no row for** is listed as `not in the team map`, and gets a row
+  only when you name it: `--add <name>`. On the first write, every child repository becomes a row.
+- **A merge conflict in the map** stops the lookup, the write and `spec-check` with exit 2. Each
+  names the lines and prints the recovery: keep the version of `.ai/team-map.md` the team pushed,
+  write the map again, read its dry run, redo any cell you had edited by hand, then finish the
+  merge or rebase. In `AGENTS.md` or `CLAUDE.md`, which your team also edits by hand, only a
+  conflict inside a kit block stops a run, and you resolve it by hand.
+- **Every dry run prints one line per file,** `no change` or `changes`, so two members
+  writing from complete clones at the same commits can see that they agree.
+
+Pull the team project before you write, commit the map on its own, and push it soon.
+
+#### One repository with several services
+
+A monorepo is the third layout: one repository, which is the team project, holds the services as
+folders. Run workspace mode at its root. Where no repository sits directly inside that folder, the
+kit reads the service folders from one of two sources:
+
+- **Your own list,** `.ai/service-folders.txt`: one relative path or pattern per line, with `#`
+  comments and `!` exclusions. When it is there it is the only source.
+- **The repository's own workspace declarations:** `package.json` `workspaces` (npm, Yarn, Bun,
+  and the Lerna, Nx and Turborepo repositories that use it), `pnpm-workspace.yaml`, `lerna.json`,
+  uv's `[tool.uv.workspace]`, Cargo's `[workspace]` and `go.work`, each with its own exclusions.
+  Gradle, Maven, `.sln`, Nx `project.json`, Bazel and Pants are not read: write the list instead.
+
+With neither, the run stops with exit 2 and names the file to write. A declaration lists
+candidates, libraries too, so the first dry run lists every declared folder with its source, and
+you narrow them with the list. Only files git tracks count, so a member's untracked folder or list
+adds no row. Each folder becomes a row named by its path (`apps/web`), with Clone URL `-`. The
+team block goes into the repository's own `CLAUDE.md`, and `team-project status` checks the
+release and the team block only, since the one clone is the team project. Workspace mode then
+offers each service folder its own setup, on your yes: that folder's `AGENTS.md` and `CLAUDE.md`,
+and no `.ai/`, so its lessons go to the repository's one store.
+[Situation D](#one-monorepo--supported) says what each host loads there.
 
 [The skill's reference](../plugins/core/skills/kit-setup/references/workspace-mode.md) holds
 the detail and quotes each host's own documentation for what it loads; hosts change, so read
@@ -549,8 +660,10 @@ established, which is not the same as nobody having looked.*
 
 Write your rules under that heading, and replace that italic line once you have a
 real one. The section sits directly beneath the kit's own rule sections, so your
-agent reads the kit's conventions and yours as one document — and yours come
-last, so they win where they disagree.
+agent reads the kit's conventions and yours as one document, with yours last.
+Where one of yours disagrees with the kit's, say in it which kit rule it replaces.
+Its place in the file does not settle that: see
+[which rule wins](#which-rule-wins-when-two-levels-disagree).
 
 There is nothing to register and no schema to satisfy. It is a markdown section
 in a file you own.
@@ -580,13 +693,15 @@ Sections that `kit-setup` *generates* are wrapped in HTML comments:
 <!-- lemmi-ai-kit:end commands -->
 ```
 
-Nine block ids are used: `commands`, `conventions`, `restart`, `project-rules`
-and `skills-index`, and the four that
+Ten block ids are used: `commands`, `conventions`, `restart`, `project-rules`
+and `skills-index`, and the five that
 [workspace mode](#several-service-repositories-workspace-mode) adds: `team-map`,
 `workspace-overview` and `workspace-provenance`, which the kit's `service-index` command writes
 into `.ai/team-map.md`, with a pointer under the id `team-map` in the tracked location's
-`AGENTS.md`, and `workspace-import`, which imports that `AGENTS.md`, the one that holds the
-pointer, into a parent `CLAUDE.md`.
+`AGENTS.md`; `workspace-import`, which imports that `AGENTS.md`, the one that holds the
+pointer, into a parent `CLAUDE.md`; and `team-block`, which `service-index` writes into the
+`CLAUDE.md` of the folder that holds the services, so a session started inside a service gets
+the pointer and the team's rules with no import.
 
 The markers exist so that re-running setup can find a generated block and update
 *it* without disturbing anything else in the file. Content inside a block is
@@ -758,12 +873,12 @@ You have a choice, and it is worth making deliberately:
 | Your existing rule | Put it in |
 |---|---|
 | Specific to this repository | `### Project rules` |
-| A language-wide rule your whole org follows | still `### Project rules` for now — until a second repo needs it, at which point see [C](#c-your-language-has-no-pack) |
-| Contradicts something the kit says | `### Project rules`. It comes last in the file, so it wins |
+| A language-wide rule your whole org follows | still `### Project rules` for now — until a second repo needs it, at which point see [section 2](#2-you-probably-do-not-need-to-author-a-pack) |
+| Contradicts something the kit says | `### Project rules`, with the name of the kit rule it replaces |
 
 That last row is the important one. You do not need to edit or fork the kit's
-rules to disagree with them. State your version in `### Project rules` and it
-takes precedence.
+rules to disagree with them. State your version in `### Project rules`, and say
+there which kit rule it replaces.
 
 ---
 
@@ -772,7 +887,7 @@ takes precedence.
 The straightforward path.
 
 ```sh
-claude plugin marketplace add ./
+claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit
 claude plugin install lemmi-ai-kit-core@lemmi
 ```
 
@@ -835,14 +950,15 @@ scaffold will not either unless you pass `--reseed`.
 
 #### When to author a pack instead
 
-Author one when **a second repository needs the same conventions**. One repo is a
-`### Project rules` section; five repos is a pack, because otherwise you are
-maintaining the same rules in five places by hand.
+Author one when **a second repository needs the same language conventions, and they are not
+your team's or your company's own**. Rules that one team or one company shares have a shorter
+way: [section 2](#2-you-probably-do-not-need-to-author-a-pack) names the place for each.
 
 The kit has two kinds of optional families: shared workflow packs (Research,
 Orchestration, Skill Authoring and Prior Art) and language conventions packs
-(currently Python). A `-go` pack would carry reusable Go conventions, while framework or
-team rules normally stay in each project's `### Project rules` section.
+(currently Python). A `-go` pack would carry reusable Go conventions, while framework rules
+normally stay in each project's `### Project rules` section, and a team's or a company's own
+rules go where section 2 says.
 
 **Authoring is documented, and it assumes you have cloned this repository.** There is a
 pack template (`plugins/_template/`), a scaffolding command (`new-pack`), and
@@ -879,40 +995,56 @@ Each repository gets its own `AGENTS.md`, so each team's `### Project rules`
 is private to it by construction. The Angular team writes Angular rules; the Vue
 team writes Vue rules; neither sees the other's. Nothing further is needed.
 
-If the two teams share TypeScript conventions that are true for both, those are a
-candidate for a single `-typescript` pack later — one pack on the language axis,
+If the two teams share TypeScript conventions that would hold for any TypeScript
+project, those are a candidate for a single `-typescript` pack later — one pack on the language axis,
 with the framework differences staying in each repository's `### Project rules`.
 There is no `-angular` and no `-vue` pack, and there is not meant to be: the axis
 is language.
 
-#### One monorepo — works, with a caveat you should know about
+Such a pack holds a language's conventions. Rules that are your company's own go somewhere
+else: see [Rules both teams share](#rules-both-teams-share).
 
-`kit-setup` and the scaffold operate on a **target directory**, not on a
-repository, so you can set up each package independently:
+#### One monorepo — supported
 
-```sh
-# from a clone of lemmi-ai-kit
-PYTHONPATH=plugins/core/src PYTHONDONTWRITEBYTECODE=1 uv run --no-project python -m lemmi_ai_kit scaffold /path/to/monorepo/apps/angular
-PYTHONPATH=plugins/core/src PYTHONDONTWRITEBYTECODE=1 uv run --no-project python -m lemmi_ai_kit scaffold /path/to/monorepo/apps/vue
-```
+Run workspace mode at the repository's root, as
+[One repository with several services](#one-repository-with-several-services) describes. The
+two apps, `apps/angular` and `apps/vue`, become two rows of the team map. Workspace mode then
+offers each folder its own setup, on your yes, through the installed plugin: kit-setup detects
+that folder's own language and commands, and writes its `AGENTS.md` and `CLAUDE.md`. So each
+team's `### Project rules` sits in its own folder. No folder gets an `.ai/` of its own, so the
+repository keeps one learnings store at its root, and a lesson written in either folder lands
+there. If one team wants a store of its own, run kit-setup in its folder on its own: a folder
+that holds `.ai/` is its own kit project.
 
-That produces two independent `AGENTS.md` files with two independent
-`### Project rules` sections — verified to work. Two caveats, both real:
+What each host loads in a folder:
 
-- **Each target also gets its own `.ai/` tree** — two learnings stores, two
-  changelogs. The learnings loop is per-directory, so the two teams accumulate
-  rules separately. That is usually what you want here, but it is a duplication
-  to be aware of rather than a surprise to discover.
-- **Whether your agent actually picks up the nested `AGENTS.md`** when working
-  inside `apps/angular/` is behaviour of your host (Claude Code, Codex), not of
-  this kit, and **it has not been tested here.** Check it before relying on it:
-  put a distinctive rule in `apps/angular/AGENTS.md`, start a session in that
-  directory, and ask the agent to state the project rules it can see.
+- **Claude Code, a session started in the folder** loads the folder's rules at launch. It also
+  loads the root `CLAUDE.md`, with its team block, but not the root `AGENTS.md` that file
+  imports, unless you allow it: in a terminal Claude Code asks once per repository. No is safe,
+  because the team block is written inline and loads either way.
+- **Claude Code, a session started at the root** loads a folder's rules only once it reads,
+  writes or edits a file in that folder. A new file it creates there before it has read anything
+  there is written without them. So a session at the root reads a file in a service folder
+  before it creates one there. Both were measured on Claude Code, and its documentation says the
+  same.
+- **Codex** reads `AGENTS.md` from the repository's root down to the folder it starts in, so a
+  session started in `apps/angular` gets the root's and the folder's, and one started at the
+  root gets only the root's. Codex never reads `CLAUDE.md`, so it never gets the team block: a
+  Codex member reads `.ai/team-rules.md` for the team's rules. This is from Codex's
+  documentation and was not run on Codex (unverified).
 
-If nested pickup does not work on your host, the fallback is a single
-repository-root `AGENTS.md` whose `### Project rules` section is subdivided by
-package with plain markdown subheadings. Both teams then see both sets of rules.
-That is worse, and this guide will not pretend otherwise.
+#### Rules both teams share
+
+Some rules hold for both teams because they belong to one company: a format for API errors, or a
+skill that both use. If both teams work in one monorepo and nobody else needs them, the rule goes in
+the root's `.ai/team-rules.md` and the skill in the root's `.claude/skills` (Codex reads
+`.agents/skills/<name>/`: see [section 8](#8-your-projects-own-skills-on-both-hosts)). Otherwise keep them in
+one place, a
+[plugin for the whole company](#a-plugin-for-the-whole-company), which everybody installs beside
+the kit's packs. A rule that only one team needs stays with that team, and a rule for one app stays
+in that app's `### Project rules`. The README's
+[Company, team and service](../README.md#company-team-and-service) shows the three levels side by
+side.
 
 ---
 
@@ -996,7 +1128,8 @@ Keep one real copy of each skill, and choose how the second host reaches it:
 Claude Code 2.1.341 in a clean configuration. The skills were not called in a session: what
 a session loads in a worktree, or when two skills share a name, comes from Claude Code's
 documentation. Every Codex step follows Codex's documentation, read the same day, and is
-unverified.
+unverified. [A plugin for the whole company](#a-plugin-for-the-whole-company) was run later and
+has a note of its own.
 
 ### Committed links
 
@@ -1111,6 +1244,7 @@ each clone. On Codex the steps are `codex plugin marketplace add .` and
 - **For several repositories**, give the marketplace a repository of its own, which each
   person adds by its `owner/repo` name or its git address. The git address was run here
   with a repository on the same machine; a private repository on a host was not.
+  [A plugin for the whole company](#a-plugin-for-the-whole-company) has the steps.
 - **In a git marketplace, leave `version` out of the manifest, or raise it with every
   change.** Claude Code keeps the copy it installed for as long as the `version` is the
   same, so a teammate would not get an edited skill. With no `version`, each commit counts
@@ -1118,6 +1252,153 @@ each clone. On Codex the steps are `codex plugin marketplace add .` and
   `claude plugin marketplace update <your-marketplace>`, then
   `claude plugin update <your-plugin>@<your-marketplace>`. A marketplace added from a local
   folder is read in place and needs neither.
+
+### A plugin for the whole company
+
+When several teams need the same rules and skills, keep them in one plugin repository of the
+company's own. It is a marketplace, as in [A plugin of your own](#a-plugin-of-your-own), with a
+repository to itself. It holds a **base plugin**, which everybody installs beside this kit's packs,
+and any optional plugins that only some teams want. Do not fork the kit for this: the two
+marketplaces sit side by side, and each updates on its own. What belongs here, in a team's
+repository or in one service is in the README's
+[Company, team and service](../README.md#company-team-and-service).
+
+**How verified this is.** The commands were run on 2026-12-24 with Claude Code 2.1.357 in a clean
+configuration, with git sending the example address to a repository on the same machine. **A plugin
+repository on a real private git host was never run here:** creating it, giving people access to it
+and installing from it are unverified. So is every Codex step.
+
+#### The company, once
+
+Create an empty private repository on your git host and give every developer read access to it
+(unverified). Then write three files in an empty folder on your machine:
+
+```text
+.claude-plugin/marketplace.json                     the catalog
+plugins/company-base/.claude-plugin/plugin.json     the base plugin's manifest
+plugins/company-base/skills/error-format/SKILL.md   a skill that every team gets
+```
+
+The catalog names the marketplace and each plugin in it. An optional plugin is one more entry, with
+a folder of its own under `plugins/`:
+
+```json
+{
+  "name": "your-company",
+  "owner": { "name": "Your company" },
+  "plugins": [{ "name": "company-base", "source": "./plugins/company-base" }]
+}
+```
+
+The manifest has no `version`, on purpose:
+
+```json
+{ "name": "company-base", "description": "Rules and skills every team uses" }
+```
+
+The skill holds one company rule, for example which fields every API error returns. A `SKILL.md`
+opens with its `name` and `description` between two `---` lines, and the rule follows. The
+description tells the agent when to load it. The Skill Authoring pack's
+`/lemmi-ai-kit-skill-authoring:skill-creator` helps you write one.
+
+**In the plugin, write a company rule as a skill, not as a `CLAUDE.md`.** Claude Code does not load a
+`CLAUDE.md` that a plugin holds. A rule that every session must read can go in your organisation's
+managed `CLAUDE.md` instead
+([Claude Code's documentation](https://code.claude.com/docs/en/memory); not run here). For a
+rule that must hold every time,
+[the plugin documentation](https://code.claude.com/docs/en/plugins/components#skills) says to use a
+hook.
+
+Check the files and push them, with your repository's address in place of the example one:
+
+```sh
+git init -b main
+claude plugin validate .
+git add .claude-plugin plugins
+git commit -m "Add the company base plugin"
+git remote add origin https://git.example.com/your-company/company-plugins.git
+git push -u origin main
+```
+
+The check passes with warnings. One asks for a `version`: leave it out. For Codex, also add
+`.agents/plugins/marketplace.json` and, in the base plugin's folder, `.codex-plugin/plugin.json`, as
+[A plugin of your own](#a-plugin-of-your-own) describes them, and commit and push both (unverified).
+
+#### Each lead and each member
+
+Install the kit's packs with the README's [install commands](../README.md#claude-code), then the
+base plugin:
+
+```sh
+claude plugin install company-base --marketplace https://git.example.com/your-company/company-plugins.git
+```
+
+The command adds the marketplace, then installs the plugin from it. By Claude Code's documentation
+it needs version 2.1.292 or later.
+
+- **Keep the default scope, `user`.** The plugin then loads in every folder on that person's
+  machine, their own projects included. Installed with `--scope project` in the team folder, it did
+  not load in a session started in a service repository inside that folder. A service's worktree
+  outside the team folder got nothing from the team's files, so there the plugin is the only shared
+  level. All three were measured on 2026-12-24 with Claude Code 2.1.357, in non-interactive sessions.
+- **Sign in to your git host first.** By
+  [Claude Code's documentation](https://code.claude.com/docs/en/plugins/host-marketplace#grant-access-to-a-private-marketplace),
+  it runs git with prompts turned off and uses the sign-in your machine already holds. On GitHub the
+  short form `<owner>/<repository>` works in place of the address. Neither was run here with a
+  private repository (unverified).
+- **On Codex,** run `codex plugin marketplace add` with the repository's address after it, then
+  `codex plugin add` with company-base@your-company after it (unverified).
+
+The lead then runs `/lemmi-ai-kit-core:kit-setup workspace` in the team folder or the monorepo, and
+each member joins the team project: [Working as a team](working-as-a-team.md) has both.
+
+#### When the base plugin changes
+
+A change is a commit in the plugin repository. Review it as you would review code: it changes what
+every developer's agent reads, and a hook in the plugin runs on their machines. It reaches a person
+when they run these and start a new session:
+
+```sh
+claude plugin marketplace update your-company
+claude plugin update company-base
+```
+
+- **With a fixed `version` in the manifest, an edit stays hidden.** In the run, the second command
+  answered that the plugin was already at the latest version, and the old text stayed.
+- **A person can turn auto-update on** for this marketplace
+  ([the host's instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)),
+  and an administrator can require the marketplace and its plugins on every machine through
+  [managed settings](https://code.claude.com/docs/en/plugins/org). Neither was run here.
+
+#### Which rule wins when two levels disagree
+
+In Claude Code, do not count on either one winning. Codex has an order, for the files it reads.
+
+- **Claude Code** joins the instruction files it finds, from the highest folder down to the one you
+  started in, and none replaces another. When two instructions contradict each other, it may pick
+  one arbitrarily ([its documentation](https://code.claude.com/docs/en/memory)). The pages read for
+  this guide give a plugin's skill no rank above or below those files. By default an `AGENTS.md` is
+  read by itself only where no `CLAUDE.md` sits in your folder or above it. So below a team folder,
+  a service needs the one-line `CLAUDE.md` (`@AGENTS.md`) that workspace mode prints, or its own
+  rules do not load at all.
+- **Codex** joins the `AGENTS.md` files from the project root down to the folder you started in, and
+  a file closer to that folder overrides the ones before it
+  ([its documentation](https://learn.chatgpt.com/docs/agent-configuration/agents-md), not run here).
+  The project root is usually the git root. So by default a session started in a service repository
+  does not read the files of the team folder above it, and no team rule reaches it that way.
+  [Working as a team](working-as-a-team.md#codex) has two ways to reach the team's `AGENTS.md`, both
+  unverified; neither brings the rules in `.ai/team-rules.md`.
+
+So keep each rule on one level. When one service needs an exception, say in its `### Project rules`
+which rule it replaces and why. When most services need the same exception, change the rule instead.
+Do the same inside one `AGENTS.md`, where a rule of yours disagrees with one of the kit's. This takes
+the contradiction out of the text. How often a session then follows your rule was not measured.
+
+#### What the kit does not know about it
+
+`.ai/team-kit.toml` cannot name a company plugin: its `packs` list takes this kit's packs only. So
+neither the release check nor a member's join mentions the base plugin, and the lead tells the
+members to install it. [Working as a team](working-as-a-team.md#set-up-the-lead) says how.
 
 ### Names
 
@@ -1138,7 +1419,8 @@ wastes your afternoon.
 | Gap | What it means for you |
 |---|---|
 | **Pack authoring assumes a clone** | The template, the `new-pack` command and [the authoring document](authoring-a-pack.md) all exist. What the document does not carry is the contents of the files it asks you to create, so it reads as a checklist next to a checkout rather than a standalone spec. The assumption is hard: `new-pack` exits non-zero outside a git checkout. Fine if you are working from a clone; a wall if you are not |
-| **A pack served from a private repository is untested** | [Section 8](#a-plugin-of-your-own) walks through a plugin of your own from a local folder on Claude Code. Serving it from a private git host should work, because both hosts document it, but nobody has run it here |
+| **A pack served from a private repository is untested** | [Section 8](#a-plugin-of-your-own) walks through a plugin of your own from a local folder on Claude Code, and [a plugin for the whole company](#a-plugin-for-the-whole-company) from a git address that led to a repository on the same machine. Serving either from a private git host should work, because both hosts document it, but nobody has run it here |
+| **The team's release file cannot name a company plugin** | `packs` in `.ai/team-kit.toml` takes this kit's packs only, so neither the release check nor a member's join mentions your company's base plugin. The lead tells members to install it: see [Working as a team](working-as-a-team.md#set-up-the-lead) |
 | **No Go, TypeScript or Rust conventions pack** | Those languages use project rules or a contributed language pack. See [C](#c-your-language-has-no-pack) |
 | **No pre-merge review of contributed packs** | The path itself is now documented — see [CONTRIBUTING.md](../CONTRIBUTING.md) for where a pack goes, how first-party packs are named, and what to do about a merged pack that turns out to be harmful. What does **not** exist is a review bar: **merged does not mean vetted.** Since a skill is instructions an agent follows — and can direct shell commands inside whoever installs it — read a third-party pack before you install it, exactly as you would a dependency |
 | **No guided onboarding interview** | `kit-setup` does the *detection* half well — it reads your manifests, lockfiles and CI. It does not yet do the *interview* half: asking you about your project, your existing conventions, and your architecture, then producing a project map and derived conventions from your actual code. Today you get detection plus whatever you write into `### Project rules` yourself |
@@ -1147,7 +1429,9 @@ wastes your afternoon.
 
 | Gap | What it means for you |
 |---|---|
-| **Nested `AGENTS.md` pickup in a monorepo** | Scaffolding per-package works. Whether your host reads the nested file is untested — see [D](#one-monorepo--works-with-a-caveat-you-should-know-about) for how to check it in two minutes |
+| **The Codex route for a team project** | Codex was not run for any team step. A Codex session started in a service reads only that service's `AGENTS.md`: Codex's project root is the nearest `.git`, and a committed setting cannot change that. The two routes, starting Codex in the team folder (parent layout) or a member's own `project_root_markers` setting, come from Codex's documentation and source. Codex never reads `CLAUDE.md`, so it never gets the team block; a Codex member reads `.ai/team-rules.md`. The Codex command to move a release (`--ref <tag>`) is unverified too. See [Working as a team](working-as-a-team.md) |
+| **Publishing and sharing on a real git host** | Publishing and sharing a team project have GitHub commands and generic web steps. Their `git` and kit commands were run with a local repository standing in for the git host. On GitHub, creating a private repository for an organisation, reading it back and pushing to it were run on 2026-12-23. GitHub's commands for sharing were not run on GitHub, and the roles and steps for GitLab, Azure DevOps and Bitbucket come from each host's documentation and were not run. Each git-host step the kit prints that was not run on that host before the release says "unverified" on its own line |
+| **Team projects on Windows** | Team setup, the team block, the clone plan and the monorepo service folders were built and run by hand on macOS only. On Windows only the test suite runs them, in CI's portability report, which reports and never gates |
 
 If you hit one of these, an issue naming your language or framework is the most
 useful thing you can send — it is the signal that decides which pack gets built

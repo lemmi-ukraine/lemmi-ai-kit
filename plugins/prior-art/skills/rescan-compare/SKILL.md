@@ -141,15 +141,17 @@ sheet and the `score.md` format are in [scoring.md](references/scoring.md).
 reference list or anything built from them: a fresh session whose working folder and project memory
 hold nothing about the old analysis, or a sub-agent of a session started in such a folder (a
 sub-agent inherits its parent's folder, instruction files and memory). The scoring coordinator, who
-knows the old analysis, keeps the reference list and the score's scope file (`score-scope.md`: the
-old slugs and paths) outside every project until the run closes, and hands the blind run the target
-export and the work in flight as of the old target pin's commit time, with anything built from the
-old analysis left out (scoring.md, section 2). The steps, after the blind run closed:
+knows the old analysis, keeps the reference list, the score's scope file (`score-scope.md`: the old
+slugs and paths, and what the old analysis read that the run will not get) and, where items rest
+only on that, `inputs.md` outside every project until the run closes, and hands the blind run the
+target export and the work in flight as of the old target pin's commit time, with anything built from
+the old analysis left out (scoring.md, sections 1 and 2). The steps, after the blind run closed:
 
 1. **The reference list.** Copy or write it to `rescan/reference.md`: one row per earlier finding,
    with its `Confirmed` mark taken from the owner's records as scoring.md, section 1, defines the
    three values, plus the old analysis' examined-and-rejected items as `rejected` rows. Write each
-   id as `<old slug>#<id>`. The owner confirms the marks.
+   id as `<old slug>#<id>`. The owner confirms the marks. Copy `inputs.md`, where there is one, beside
+   it only when its last change is earlier than the run's start (scoring.md, section 1).
 2. **Search the new run for contamination**, before anything of it is deleted: every slug of
    `score-scope.md` bare, the old report's and the reference list's file names with their folder,
    their paths and every reference id, over every file of the run except `rescan/` (its `briefs/`,
@@ -201,7 +203,8 @@ host did not fill in
 before uv runs. Where uv is absent, put `python3 -B -E -I -S` (3.11 or later) in place of `uv tool
 run --python "~=3.11" python -B -E -I -S`. Give every path whole (`<new run folder>` is the new run's absolute
 folder): the scorer refuses a relative path with exit 2 and reads nothing.
-It needs only the Python standard library, reads the five files and writes none. `--judgments`
+It needs only the Python standard library, reads the five files, and an `inputs.md` beside the
+reference list when there is one, and writes none. `--judgments`
 and `--key` go together; without them it prints recall and the counts, and says precision was not
 judged. It reads each table strictly: a row it would otherwise
 drop, a second table with the file's header or one close to it, such a table or row in a list
@@ -212,9 +215,10 @@ every fenced block at the margin, is a problem naming its line (scoring.md, sect
 |---|---|
 | `figures provisional: <n> problems below` | only with problems: the figures were computed from the rows that survived |
 | `recall over yes: m of n (missed: ...)` | the headline: what the blind run found of what the owner confirmed |
+| `recall over reachable yes: m of n (left out: ...)` | only with an `inputs.md`: the same without the items it lists, which rest on something the run was not given; report it beside the headline, never instead of it, and set no pass mark on it. `found anyway, not counted here: ...` names a listed item the run found all the same: the headline counts it, this line does not; say in `score.md` how the run reached it |
 | `recall over yes and no: m of n` | the same over everything not rejected; secondary |
 | `rejected items matched: m of n (...)` | counted apart: proposing a rejected item again with the same evidence is consistent, not wrong; with no new reason it repeats a decided no |
-| `new findings: ...; new-only: ...; judged: ...; unjudged: ...` | an unjudged new-only finding is never counted false |
+| `new findings: ...; new-only: ...; judged: ...; unjudged: ...` | an unjudged new-only finding is never counted false; one the judge was asked about, but whose row was not read, is named on a line after the bound (`key items with no judgments row read: J2 (N5)`): after the problem and cannot-measure lines (a failed control needs a second round instead), put back the row the judge wrote, or send the file back to the judge, once, for every item with no row, the planted one too, and score again |
 | `precision over judged new-only: v of v+i ...; unsure: u` | blind precision; `unsure` stays out of the denominator; `precision: not computed (0 new findings)` for an empty list, which may be a `new.md` never filled (exit 2); `precision: not computed (missing reasons)` when a judged item has no reason line: send the file back to the judge |
 | `control: refuted (judged invalid)` | the judge rejected the planted false finding, so its verdicts count |
 | `two-run bound (rough): n1 x n2 / m = ... = <fraction>, about N` | an estimate of the whole pool from two runs, likely low; printed `not computed (<n> unjudged)`, or `not computed (<n> unjudged, <u> unsure)` with two disjoint counts, until every new-only finding is judged `valid` or `invalid`; never reported alone |
@@ -224,8 +228,8 @@ Standard error carries the scan surface: each file's lines and rows read.
 | Exit | Meaning | Then |
 |---|---|---|
 | 0 | clean | write `score.md` |
-| 1 | problems, each printed with its file and line | fix the file a problem names; an unknown Ref id in the mapping may be a row the reference table lost, so read the reference list's problems first, and never delete a mapping entry to make the scorer pass |
-| 2 | cannot measure: a path given relative, an input it could not read (a fence or an HTML comment never closed among the causes), no item marked `yes`, a new findings list with no row, nothing judged `valid` or `invalid`, a judged item with no reason line, or a control that did not hold | say which figure is void, and why, in `score.md`; for a failed control, a second round as scoring.md, section 6, says |
+| 1 | problems, each printed with its file and line | fix the file a problem names, `inputs.md` only as scoring.md, section 1, says, never from the misses; an unknown Ref id in the mapping may be a row the reference table lost, so read the reference list's problems first, and never delete a mapping entry to make the scorer pass |
+| 2 | cannot measure: a path given relative, an input it could not read (a fence or an HTML comment never closed among the causes), no item marked `yes`, every such item listed in `inputs.md`, a new findings list with no row, nothing judged `valid` or `invalid`, a judged item with no reason line, or a control that did not hold | say which figure is void, and why, in `score.md`; for a failed control, a second round as scoring.md, section 6, says |
 
 Exit 2 takes precedence over exit 1, and the figures that can still be computed are printed either
 way. The full list of problems and cannot-measure causes is in [scoring.md](references/scoring.md),
@@ -292,7 +296,7 @@ of the target), even when it is worded, sized or split differently.
 - [references/delta.md](references/delta.md): the new run folder, reading the old pins, the change
   lists by source kind, which rows are re-judged, the report form, the `delta.md` format, and the
   release window.
-- [references/scoring.md](references/scoring.md): the five input tables (this skill owns that
+- [references/scoring.md](references/scoring.md): the input tables (this skill owns that
   contract), the blindness rules, the contamination search, the matching rule, the judging sheet,
   the scorer, the `score.md` format and three worked examples.
 - `scripts/score_rescan.py` and its tests, `scripts/test_score_rescan.py`; and

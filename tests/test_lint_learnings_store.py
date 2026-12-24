@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from test_kit_project import team_layout
 
 from lemmi_ai_kit import checks
 from lemmi_ai_kit.cli import main
@@ -864,3 +865,46 @@ def test_lint_all_names_both_checks_that_did_not_run(
     assert last.startswith("LINT NOT CHECKED (0 finding(s)): "), out
     assert _HELD in last
     assert "anchor resolution did not run" in last
+
+
+# --- team-project-collaboration#TC-170: a listed service's lint reads the team project's store ---
+
+
+def test_a_listed_services_lint_reads_the_team_projects_store(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-170: the parent layout, `orders` listed and holding no `.ai/`,
+    the team store holding one well-formed lesson file. Precondition: `lint learnings --project
+    <team>` exits 0. From `<team>/orders`: exit 0, the same stdout, and a `kit project:` line on
+    stderr. With a malformed entry planted in the team store's file: exit 1, and the finding
+    names that file. `<team>/orders/.ai` never exists."""
+    team = team_layout(tmp_path)
+    orders = team / "orders"
+    store_file = ".ai/learnings/demo-task.md"
+    write_files(
+        team,
+        {
+            store_file: _PITFALLS
+            + _entry("Team lesson", "demo-task: a lesson from orders")
+        },
+    )
+
+    code, precondition = _run(capsys, team, "learnings")
+    assert code == 0, precondition
+
+    code = main(["lint", "learnings", "--project", str(orders)])
+    captured = capsys.readouterr()
+    assert code == 0, captured.out
+    assert captured.out.splitlines() == precondition
+    assert "kit project:" in captured.err and str(team) in captured.err, captured.err
+    assert not (orders / ".ai").exists()
+
+    with (team / store_file).open("a", encoding="utf-8") as file:
+        file.write(_entry("Team malformed", "demo-task: no impact", impact=False))
+    code, out = _run(capsys, orders, "learnings")
+
+    assert code == 1, out
+    errors = _errors(out)
+    assert len(errors) == 1 and errors[0].startswith(f"{store_file}:"), out
+    assert "LINT FAILED (1 finding(s))" in out
+    assert not (orders / ".ai").exists()

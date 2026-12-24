@@ -27,9 +27,9 @@ relevant, not code your project depends on.
 - Local counts of kit use and tokens, which a team can share
 
 **Who it is for:** developers and teams using Claude Code or Codex. The skills stay in the
-plugin; your conventions stay in files you own and take precedence over the kit's. Not for
-hands-off generation: the planning workflows stop for your approval. Not a sandbox: skills
-run with your agent's permissions.
+plugin; your conventions stay in files you own, and a rule there can replace one of the kit's.
+Not for hands-off generation: the planning workflows stop for your approval. Not a sandbox:
+skills run with your agent's permissions.
 
 [Quick start](#quick-start) · [See it work](#see-it-work) · [How it works](#how-it-works) · [Find a workflow](#choose-a-workflow) · [Choose packs](#what-you-get) · [Install details](#install) · [Project setup](#set-up-a-project) · [Documentation](#documentation)
 
@@ -112,7 +112,7 @@ new tools. Do not commit, push or deploy.
 Open the parent folder that holds the service repositories and paste the **team prompt**. Setup
 first asks where the team map and specs live (the parent folder made a git repository, or a specs
 repository inside it), then proposes one [team map](#a-team-with-several-service-repositories) of
-the services. It writes nothing into a service repository unless you approve setting that service up.
+the services. For one monorepo, open its root folder instead: each service folder becomes a row. It writes nothing into a service repository unless you approve setting that service up.
 
 ```text
 Install and set up Lemmi AI Kit for the team whose service repositories sit in
@@ -142,9 +142,45 @@ left unset, unresolved facts, and any restart needed to load new tools. Do not
 commit, push or deploy.
 ```
 
+Once setup is done, the lead publishes the team project as a private repository and shares it.
+Start a new session in the same folder and paste:
+
+```text
+Publish the team project as a private repository, then share it with the
+team. Follow the installed kit-setup instructions for the team project. Show
+me each command and its target in a table before you run it, and run it only
+after my yes. Never ask for, print or store a token. Then tell me which
+service repositories each member also needs, and the one sentence a member
+gives their agent to join.
+```
+
+Each member then gives their agent the sentence the lead sends, with their own folder in it:
+**"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`, in the folder `<folder>`."**
+For a specs repository the sentence also names that repository's folder. The
+[Working as a team](docs/working-as-a-team.md) guide covers the three layouts (a parent folder, a
+specs repository, one monorepo) from set-up to everyday work.
+
 To install every pack, add **"Install all six kit packs."** to either prompt, or name the packs
 you want, for example **"Also install Orchestration."** To install by hand instead, see
 [Install details](#install).
+
+#### A company with several teams
+
+One project, or one team, needs nothing from this part. When several teams need the same rules and
+skills, the company keeps them in a plugin repository of its own. Its **base plugin** is installed
+beside this kit's packs; nobody forks the kit. Set it up from the top down:
+
+1. **The company, once:** create the plugin repository, add the base plugin and publish it
+   privately ([the steps](docs/adoption-guide.md#a-plugin-for-the-whole-company)). A private git host
+   was not run here (unverified), and neither was any Codex step.
+2. **Each team's lead:** install the kit's packs and the base plugin, then paste the team prompt
+   above in the team folder or the monorepo. Publish and share the team project, and send each
+   member the sentence that joins it, with the team's kit release, its pack names and the install
+   command of each plugin of yours
+   ([all the steps](docs/working-as-a-team.md#set-up-publish-share-and-join)).
+3. **Each member:** install the same plugins, then join the team project with that sentence.
+
+[Company, team and service](#company-team-and-service) says what belongs on each level.
 
 ### 3. Start your first task
 
@@ -177,7 +213,7 @@ Ask for a change of medium size:
 ## How it works
 
 The work moves through five stages. You start a stage's skill, or the agent loads it when
-the stage comes up; a small change skips the spec and goes straight to building.
+the stage comes up; a small change skips the spec and is built when you ask for the change.
 
 ```mermaid
 flowchart LR
@@ -211,7 +247,7 @@ flowchart RL
         hooks[Hooks]
     end
     subgraph repo["Your repository"]
-        agents["AGENTS.md and CLAUDE.md · yours; your rules win"]
+        agents["AGENTS.md and CLAUDE.md · yours, with your own rules"]
         templates[".ai/templates/ · copies the kit manages"]
         logs[".ai/ logs and registers · yours"]
         specs[".specs/ · the plans the workflows write"]
@@ -348,7 +384,7 @@ Specs sized to the change, approval gates and a verification plan; [test-planner
 
 ```mermaid
 flowchart TB
-    a["sizing, which you can override"] -- "small: build it directly" --> f["build"]
+    a["sizing, which you can override"] -- "small: you asked for the change, or say yes to a short plan" --> f["build"]
     a -- "medium: you answer any blocking questions" --> b["spec, tasks, test plan"]
     b -- "you approve" --> f
     a -- "large: you answer any blocking questions" --> c["requirements"]
@@ -387,10 +423,10 @@ ran on a synthetic service and is untried on a real one.
 
 #### Map a team of service repositories
 
-- **When:** Your product is split across several service repositories under one parent folder
+- **When:** Your product is split across several service repositories under one parent folder, or across the service folders of one monorepo
 - **Skill:** Core · [kit-setup](plugins/core/skills/kit-setup/SKILL.md), workspace mode
 - **You type:** `/lemmi-ai-kit-core:kit-setup workspace`, in the parent folder
-- **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](#a-team-with-several-service-repositories)
+- **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](#a-team-with-several-service-repositories), and [how a team publishes, shares and joins it](docs/working-as-a-team.md)
 
 #### Plan an initiative of several slices
 
@@ -810,9 +846,10 @@ than plausible guesses.
 | `.ai/critical-journeys.md`, `.ai/review-rules.md` | two registers whose structure the kit ships and whose rows your project fills: its critical journeys, which `test-planner` reads, and the team's own review rules | yours — seeded once, never overwritten |
 | `.ai/tmp/.gitignore`, `.ai/handoffs/.gitignore`, `.ai/retrospectives/.gitignore`, `.ai/usage/.gitignore` | one self-ignoring file in each local-only folder, so git ignores the scratch files, hand-offs, retrospective reports and usage ledger kept there | kit-managed |
 
-Your own rules go in the `### Project rules` section of `AGENTS.md`. It sits last in
-the file, so where your rules and the kit's disagree, yours win. That seam is why
-nobody needs to fork this — the [adoption guide](docs/adoption-guide.md#5-the-seam--where-your-conventions-attach)
+Your own rules go in the `### Project rules` section of `AGENTS.md`, last in the file.
+Where one of yours disagrees with the kit's, say in it which kit rule it replaces: its place
+in the file does not settle that. That seam is why nobody needs to fork this — the
+[adoption guide](docs/adoption-guide.md#5-the-seam--where-your-conventions-attach)
 walks through it, including what to do when you already have conventions written.
 
 **Where the checks look.** Run by hand, the kit's checks find your project from the folder
@@ -821,20 +858,34 @@ they run in; pass `--project <path>` when you run them from anywhere else
 
 ### A team with several service repositories
 
-When your services live in separate repositories under one parent folder, run this in that
-folder instead:
+When a team shares several services, run this in the team folder instead (in a monorepo, at the
+repository's root):
 
 ```
 /lemmi-ai-kit-core:kit-setup workspace
 ```
 
-- **It reads** what each service repository declares: its build file, its `AGENTS.md` or
-  `README.md`, OpenAPI, `.proto` and GraphQL files, route tables.
+It sets up one **team project**, the repository that holds the team's kit files and its team map,
+in one of three layouts:
+
+| Layout | The team project is | A team-map row is |
+|---|---|---|
+| A parent folder of service repositories (recommended) | the parent folder, made a git repository that ignores the service folders | each service repository |
+| A specs repository beside the service repositories | the specs repository; the parent folder is no repository | each service repository |
+| One monorepo | the repository itself | each service folder its workspace declaration or your list names, such as `apps/web` |
+
+- **It reads** what each service declares: its build file, its `AGENTS.md` or `README.md`,
+  OpenAPI, `.proto` and GraphQL files, route tables, and the clone URL from its git configuration,
+  with any credential removed.
 - **It proposes one team map**, a row per service plus a short workspace overview, in
-  `.ai/team-map.md` beside the `AGENTS.md` that the parent folder's `CLAUDE.md` imports.
-- **Only a pointer loads in every session.** That `AGENTS.md` holds the kit's rules and a short
-  pointer to the map, and a session reads the table when it needs it.
-- **Nothing is guessed.** What it cannot find stays empty and is listed for your team to fill.
+  `.ai/team-map.md`, and records the team's kit release in `.ai/team-kit.toml`.
+- **A short team block loads in every Claude Code session in the team folder or below it.** The
+  team project's `CLAUDE.md` (in the specs layout, the parent folder's) holds, as text, a pointer to
+  the map, the `Team kit:` line and the rules you put in `.ai/team-rules.md`. A session started in any
+  service gets it with no approval, and reads the table when it needs it.
+- **Nothing is guessed.** What it cannot find stays empty and is listed. When your own `AGENTS.md` or
+  `CLAUDE.md` already describes the services, the agent proposes those values from it, with the file
+  and line, and asks you only for the rest.
 - **It asks before it writes**, and writes into a service repository only if you approve setting
   that service up; for the others it prints the one-line `CLAUDE.md` that keeps a service's own
   `AGENTS.md` loading.
@@ -842,14 +893,16 @@ folder instead:
   the overview unchanged and prints the command that regenerates them.
 
 The [adoption guide](docs/adoption-guide.md#several-service-repositories-workspace-mode) walks
-through it.
+through it. [Working as a team](docs/working-as-a-team.md) takes it further: publishing the team
+project as a private repository, sharing it, each member joining with one request to their agent,
+and the commit, close and push of a task that spans several repositories.
 
 ```mermaid
 flowchart LR
     subgraph parent["Parent folder"]
-        claude["CLAUDE.md"]
+        claude["CLAUDE.md · the import and the team block, which loads in a service too"]
         subgraph tracked["Tracked location · the parent folder or a specs repository in it"]
-            agents["AGENTS.md · kit rules and the team-map pointer, loaded in every session"]
+            agents["AGENTS.md · kit rules and the team-map pointer, loaded in the parent folder"]
             map[".ai/team-map.md · a row per service and an overview"]
         end
         a["service repository"]
@@ -861,13 +914,52 @@ flowchart LR
     b --> map
 ```
 
+### Company, team and service
+
+When a company has several teams, its rules and skills sit on three levels. Put each one on the
+lowest level that covers everybody who needs it:
+
+| Level | Where it lives | What belongs there | Who changes it | How a change reaches people |
+|---|---|---|---|---|
+| **Company** | a plugin repository of the company's own (a *marketplace*), with a base plugin everybody installs and optional ones | rules and skills every team needs, such as one format for API errors; a skill only some teams need, as an optional plugin | the people who maintain that repository | each person updates the plugin, or has turned auto-update on |
+| **Team** | the [team project](#a-team-with-several-service-repositories): the team folder, a specs repository or the monorepo | the team map, `.ai/team-rules.md`, specs, lessons and the team's kit release; a shared skill only in a monorepo (see below) | anyone who can push to the team project | the lead runs workspace mode again when the team rules change, and pushes; each member pulls, and in the specs layout their agent also rewrites the team folder's `CLAUDE.md` |
+| **Service** | the service's own `AGENTS.md`, under `### Project rules`, with the one-line `CLAUDE.md` that imports it; [skills of its own](docs/adoption-guide.md#8-your-projects-own-skills-on-both-hosts) in the same repository | what is true for one service only | the people who work on that service | with the service's code, on the next pull |
+
+```mermaid
+flowchart LR
+    kit["This kit's packs"] -- "each person installs them" --> session["A session in one service"]
+    base["Company · the base plugin"] -- "each person installs it" --> session
+    team["Team · the team block in the team folder's CLAUDE.md"] -- "loads in the team folder and below it" --> session
+    service["Service · its own AGENTS.md"] -- "loads in that service" --> session
+```
+
+- **When two levels disagree, do not count on either one winning.** Claude Code joins the
+  instruction files it finds, from the highest folder down to yours, and
+  [its documentation](https://code.claude.com/docs/en/memory) says that if two instructions
+  contradict each other it may pick one arbitrarily. Codex differs, and in a service with a
+  repository of its own it does not read the team's files by default; that is from its
+  documentation, not from a run. The adoption guide has
+  [both hosts in detail](docs/adoption-guide.md#which-rule-wins-when-two-levels-disagree).
+- **Outside a monorepo, a skill that one team shares goes in a plugin** that each person installs at
+  the default scope, `user`, such as an optional plugin in the company's repository. A team with no
+  such repository can
+  [make one the same way](docs/adoption-guide.md#a-plugin-for-the-whole-company). A skill in the team
+  folder's `.claude/skills` does not load in a service that is a repository of its own:
+  [Claude Code's documentation](https://code.claude.com/docs/en/skills) says it looks in parent
+  folders only up to the repository root. In a monorepo the root's `.claude/skills` serves every
+  folder in Claude Code; Codex reads `.agents/skills/<name>/`
+  ([both hosts](docs/adoption-guide.md#8-your-projects-own-skills-on-both-hosts)).
+- **So keep each rule on one level.** When a service needs an exception, say in its
+  `### Project rules` which rule it replaces. That section comes last in its own `AGENTS.md`, which
+  does not rank it above another level's files.
+
 ## How this differs from a prompt library
 
 | A folder of prompts | This kit |
 |---|---|
 | You copy the text into your repository, and copy it again every time it changes | The plugin owns the skills and updates them; installing copies nothing into your project |
 | Each prompt starts from nothing and ends when it ends | Skills hand off: a spec gates the code, the post-task review feeds the learnings store, the consolidator promotes durable rules into `AGENTS.md` |
-| Your conventions and the library's collide, so you fork and then maintain the fork | Yours attach at a documented seam and come last, so they win without editing anything of the kit's |
+| Your conventions and the library's collide, so you fork and then maintain the fork | Yours attach at a documented seam, and a rule there names the kit rule it replaces, so you edit nothing of the kit's |
 | The whole text is pasted into the context window | Each skill is a short `SKILL.md`; its `references/` are loaded only when that depth is actually needed |
 | Every check costs the same, whatever the change | Review effort follows risk: a script decides whether a stop gets the full review or a light close, a large code patch gets two blind readers, and a research fan-out asks before it goes past its cap of owners and agents |
 | Nobody knows which prompts get used | The kit counts its own use per task in a local ledger, kept out of git by its folder's own `.gitignore` and holding no message text, so which skills get used is read from evidence; low use alone is never a reason to retire one |
@@ -915,6 +1007,8 @@ the practice on its own merits rather than on ours.
 |---|---|
 | Put this into a repository, especially one that already has conventions | [Adoption guide](docs/adoption-guide.md) — install, the seam, four worked situations, and an explicit list of what is not built yet |
 | A short answer to one question | [FAQ](docs/faq.md) |
+| Set up, publish, share and join a team project, and work in it day to day | [Working as a team](docs/working-as-a-team.md) — the three layouts, the commit, close and push per repository, moving the team release, and what the kit never does |
+| Share rules and skills among several teams of one company | [A plugin for the whole company](docs/adoption-guide.md#a-plugin-for-the-whole-company) — the company's own plugin repository, its base plugin, updates, and what was not run here |
 | Move an existing install off the older single `lemmi-ai-kit` plugin | [Migrating from 0.1.0](docs/migrating-from-0.1.0.md) — the renamed prefixes, and the files in your own repository that do not fix themselves |
 | Upgrade 0.1.x packs to the optional families | [Migrating to 0.2.0](docs/migrating-to-0.2.0.md) — preserve moved skills and update their namespaces |
 | Report a bug, propose a skill, or open a pull request | [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |

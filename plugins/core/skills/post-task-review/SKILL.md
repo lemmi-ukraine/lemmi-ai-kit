@@ -198,7 +198,7 @@ the three commands above are the minimum.
    over the original artifact, and **re-derive every figure a fix touched** rather than carrying the
    pre-fix number forward. A correction carries more authority than the claim it replaces, which is
    what makes an unreviewed fix round expensive: [how to review one](references/fix-rounds.md). Its reader's brief also sweeps the files the diff did not touch (note 2a). How many readers a patch gets and the order of a batch's close: [references/effort-weights.md](references/effort-weights.md).
-6. **Run Linting and Diagnostics** — the project's lint command (AGENTS.md § Commands) and `read_lints`, on all modified files.
+6. **Run Linting and Diagnostics** — `read_lints` on all modified files, and each check command of AGENTS.md § Commands once, after the last fix, on the tree the review reads. A check command is one the section labels as a check (`Test command:`) and that only reads and reports; one that starts containers or reaches a network or a paid service also needs the section's word that this is safe unattended. Decide each by the [Step 6 checklist](references/review-checklist.md#step-6-linting), and list the rest as not run, with the reason. A close runs none only when it changed no tracked file and added no new one, outside `.ai/`, `.specs/` and `tasks/` (`git ls-files --others --exclude-standard`). Inside a batch the gates run at steps 4 and 7 of [effort-weights.md](references/effort-weights.md) § 1, not per patch.
    **Before quoting any gate result, check you are reading the question you actually asked** —
    [references/reading-gate-output.md](references/reading-gate-output.md) carries five measured cases
    where the command ran, exited as designed, printed a true statement, and answered the wrong
@@ -215,7 +215,7 @@ After code review is complete, check whether any project documentation needs upd
 
 #### 7a. Identify Modified Files
 
-List all files that were created, modified, or deleted during this task. When the work implements a spec, first tick each row of the spec's Documentation Impact table against the diff, then run 7b's matrix sweep; an unticked row is a finding, never skipped ([Step 7 checklist](references/review-checklist.md#step-7-documentation-impact)).
+List all files that were created, modified, or deleted during this task. When the work implements a spec, first tick each row of the spec's Documentation Impact table against the diff, then run 7b's matrix sweep; an unticked row is a finding, never skipped. When a team map lists a service the task changed, check its row too ([Step 7 checklist](references/review-checklist.md#step-7-documentation-impact)).
 
 #### 7b. Consult the Documentation Impact Matrix
 
@@ -359,7 +359,7 @@ Present the review results using this structure:
 {List of fixes implemented with reasoning}
 
 ### 6. Linting Results
-{Summary of lint and diagnostic results}
+{each check command run, with its result; each command not run, and why}
 
 ### 7. Documentation Impact
 - **Docs checked**: {list}; for a spec, its Documentation Impact rows ticked or reported, and its CH rows listed (CH-nn and kind, or none)
@@ -375,7 +375,7 @@ Present the review results using this structure:
 | Mandated step | Ran? | Evidence / why not |
 |---|---|---|
 | Dependency & blast radius (step 0) | yes/no | {dependents found / checked / UNKNOWN} |
-| Post-task review (steps 1–6) | yes/no | {what was reviewed} |
+| Post-task review (steps 1–6) | yes/no | {what was reviewed, and by whom: this session, or the named reviewer agents} |
 | Documentation impact (step 7) | yes/no | {files checked} |
 | Learnings extraction (step 8) | yes/no | {entries appended} |
 | Close self-challenge (step 9) | yes/no | {findings, or the word "none"} |
@@ -388,7 +388,7 @@ Present the review results using this structure:
 - **Gates re-checked against the diff**: {gate → files covered → denominator}
 - **What I did not look at**: {and how I know the list is complete, or UNKNOWN + what would settle it}
 
-{the line `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line sits beside the Step Inventory or one sentence naming which mandated steps ran and which did not, and never stands for the review}
+{the line `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/close_state.py" --slug <slug> --paths <task paths> [--running "<what still runs>"]` prints, pasted as printed; a task that changed several repositories (a team project and its services) gives each one its own group instead, `--repo <its top folder> --paths <its task paths>`, repeated, as Step 9 of `references/review-checklist.md` shows; its lesson count reads the learnings store by slug, so a session with no task passes its lessons file's stem, `<YYYY-MM-DD>-<topic>`, as `--slug`; a lessons path (`.ai/learnings.md`, or `.ai/learnings/` and any file in it) is never a task path, so leave it out of `--paths`: passed anyway, it never makes the line `no`; the line sits beside the Step Inventory or one sentence naming which mandated steps ran and which did not, and never stands for the review}
 ```
 
 ## Important Notes
@@ -413,7 +413,7 @@ Present the review results using this structure:
   which gates are deferred and to when.
 - Be thorough but efficient — focus on real issues, not nitpicks
 - If no issues are found in a step, explicitly state "No issues found"
-- Always run the linter as the final step of code review (step 6) before proceeding to docs
+- Always run the check commands as the final step of code review (step 6) before proceeding to docs; a later edit to a file a gate reads voids that gate, so run it again
 - **Coverage audit for research/spec-driven tasks** (step 1/4): verify that EACH adopted research or
   spec finding actually shipped in the edited files — not just that what shipped is correct. "Is it
   correct?" and "did everything that should ship, ship?" are different gates; convert a spec's

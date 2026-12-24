@@ -66,11 +66,12 @@ IMPORT = "@AGENTS.md"
 
 # The ids of kit-setup's Step 3 blocks, those that each replace a stub in the template and
 # then `project-rules`, which appends under its heading; and the ids of the blocks workspace
-# mode writes into a parent folder's AGENTS.md, which hold none of the kit's rules. Written
-# out here, not read from the code, like the anchors.
+# mode writes into a parent folder's AGENTS.md, which hold none of the kit's rules, and of the
+# team block it writes into that folder's CLAUDE.md. Written out here, not read from the code,
+# like the anchors.
 STEP_3_STUB_BLOCK_IDS = ("commands", "conventions", "restart")
 STEP_3_BLOCK_IDS = (*STEP_3_STUB_BLOCK_IDS, "project-rules")
-WORKSPACE_BLOCK_IDS = ("team-map", "workspace-overview")
+WORKSPACE_BLOCK_IDS = ("team-map", "workspace-overview", "team-block")
 
 NO_SECTIONS: scaffold.SeedDiagnosis = "agents-md-no-kit-sections"
 NO_IMPORT: scaffold.SeedDiagnosis = "claude-md-no-agents-import"
@@ -409,6 +410,11 @@ _WORKSPACE_MODE_BLOCKS = "\n".join(
 
 _NOT_A_KIT_BLOCK = {
     "workspace-mode-blocks-only": _WORKSPACE_MODE_BLOCKS,
+    "the-team-block": _stand_in(
+        _block_begin(WORKSPACE_BLOCK_IDS[2]),
+        "## Team map",
+        f"<!-- lemmi-ai-kit:end {WORKSPACE_BLOCK_IDS[2]} -->",
+    ),
     "no-id": _stand_in(f"{MARKER} -->"),
     "an-id-the-kit-does-not-fill-in": _stand_in(_block_begin("notes")),
     "an-id-that-only-starts-like-one": _stand_in(_block_begin("commands-extra")),
@@ -956,3 +962,11 @@ def test_a_closer_that_shares_its_dashes_with_a_later_opener_still_closes() -> N
         scaffold.diagnose_claude_md(b"# Notes\n\n<!-- @AGENTS.md <!-->\n") == NO_IMPORT
     )
     assert scaffold.diagnose_claude_md(b"# Notes\n\n@AGENTS.md\n") != NO_IMPORT
+
+
+def test_the_scaffolds_workspace_block_ids_are_the_ones_written_out_here() -> None:
+    """team-project-collaboration, design C1 (block ids): the scaffold's list of the blocks
+    workspace mode writes holds the team block, and is the list written out above, so the
+    diagnosis cases cover every one of them."""
+    assert scaffold.WORKSPACE_BLOCK_IDS == WORKSPACE_BLOCK_IDS
+    assert WORKSPACE_BLOCK_IDS[2] == scaffold.TEAM_BLOCK
