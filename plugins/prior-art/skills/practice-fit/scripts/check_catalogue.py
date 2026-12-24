@@ -2807,7 +2807,7 @@ def check_plan_citations(
     report.counts.append(
         f"plan path citations: {counted}, resolved: {resolved} (under {places})"
     )
-    if len(trees) > 1:
+    if len({tree.resolver.root_real for tree in trees}) > 1:
         report.counts.append(
             f"plan citations of a path both trees hold: {shared}; which tree each means "
             "is not checked"

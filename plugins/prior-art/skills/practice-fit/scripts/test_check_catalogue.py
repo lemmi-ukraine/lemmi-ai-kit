@@ -2953,6 +2953,20 @@ def test_with_one_root_no_citation_of_a_shared_path_is_counted(
     assert PC_SHARED not in result.out, result.out
 
 
+# One folder given as both roots, spelled the same or not, is one tree: no citation can mean another.
+@pytest.mark.parametrize("target", ["pc-one", "pc-one/../pc-one"])
+def test_with_one_folder_as_both_roots_no_citation_of_a_shared_path_is_counted(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    for name, lines in {**PC_SOURCE_TREE, **PC_TARGET_TREE}.items():
+        write(in_tmp / "pc-one", name, "line\n" * lines)
+    roots = ("--source-root", "pc-one", "--target-root", target)
+    result = check_pc(capsys, in_tmp, pc_plan(), *roots)
+    assert result.code == 0, result.out
+    assert "plan path citations: " in result.out, result.out
+    assert PC_SHARED not in result.out, result.out
+
+
 @pytest.mark.parametrize(
     "text",
     [
