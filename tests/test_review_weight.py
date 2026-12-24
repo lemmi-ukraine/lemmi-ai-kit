@@ -1015,9 +1015,12 @@ def test_what_changes_no_file_of_an_unrecorded_repository_is_light(
     tmp_path: Path,
 ) -> None:
     """A fetch, a file edited and restored, and its own `.ai/` are no offence there, and neither is
-    a repository with no commit yet."""
-    root = _workspace(tmp_path, "svc-a")
+    a repository with no commit yet, or one switched to an empty branch before the start."""
+    root = _workspace(tmp_path, "svc-a", "svc-old")
     _git(root, "init", "-q", "svc-new")
+    _git(root / "svc-old", "checkout", "-q", "--orphan", "pages")
+    _git(root / "svc-old", "rm", "-rfq", ".")
+    os.utime(root / "svc-old" / ".git" / "logs" / "HEAD", (10**9, 10**9))
     clone = root / "svc-a"
     source = tmp_path / "source"
     _git(tmp_path, "clone", "-q", str(clone), str(source))
