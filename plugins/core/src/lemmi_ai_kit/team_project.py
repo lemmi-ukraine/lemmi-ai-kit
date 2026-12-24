@@ -1,5 +1,5 @@
-"""`team-project`: a team member's read-only checks of a team project, and the checks every value
-a team map hands to a printed command passes.
+"""`team-project`: a team member's read-only checks of a team project, where it is, and the checks
+every value a team map hands to a printed command passes.
 
 A team project is the repository that holds a team's map file (`.ai/team-map.md`) and its team
 kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
@@ -69,6 +69,13 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   may mean it. Before the refusals it prints the `not read:` line of `status`, where a repository
   inside a monorepo makes each service folder of its map count as a repository. It runs git only in
   the team project, read-only, and a git error is printed with exit 2.
+- `where` prints the team project a folder belongs to (`find_team_project`), one line each: its
+  path, its layout (`parent`, `specs` or `monorepo`), the default branch of its `origin`, its docs
+  home (`docs`, or the `docs-home` of the team kit file; a path inside the project) and the folder
+  its services lie in, which for a worktree is the one at its main checkout. Exit 1 when the
+  folder belongs to none, 2 for anything it cannot read. When only the default branch is not
+  known it prints the other lines too, and the way out. In a service it runs git only where that
+  is a worktree, to find its main checkout.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the
@@ -87,27 +94,34 @@ from collections import Counter
 from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Protocol, cast
 
 from lemmi_ai_kit import UNKNOWN_VERSION, __version__, checks, spec_tables, workspace
 from lemmi_ai_kit.git_objects import (
+    BranchState,
     _blobs,  # pyright: ignore[reportPrivateUsage]
     _Entry,  # pyright: ignore[reportPrivateUsage]
     _git,  # pyright: ignore[reportPrivateUsage]
     _GitFailed,  # pyright: ignore[reportPrivateUsage]
     _tree_entries,  # pyright: ignore[reportPrivateUsage]
+    branch_not_known,
+    default_branch,
 )
 from lemmi_ai_kit.manifest import PACK_PLUGIN_NAMES, PACKS
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
 
-ACTIONS = ("status", "preflight", "parent-claude")
+ACTIONS = ("status", "preflight", "parent-claude", "where")
 PARENT_CLAUDE = "parent-claude"
+WHERE = "where"
 
 TEAM_KIT_FILE = ".ai/team-kit.toml"
 # The same path as `service_index.TEAM_RULES_FILE`, in a module that imports this one;
 # tests/test_team_project.py holds them equal.
 TEAM_RULES_FILE = ".ai/team-rules.md"
+# The team kit file's line that names the docs home, and the docs home without that line.
+DOCS_HOME_KEY = "docs-home"
+DOCS_HOME = "docs"
 CLONE_URL_COLUMN = "Clone URL"
 # The folders under `.ai/` whose files stay on one machine; the scaffold seeds each with a
 # `.gitignore` that ignores everything but itself, and that one file is meant to be committed.
@@ -225,6 +239,10 @@ class TeamKit:
     packs: tuple[str, ...] | None
     packs_problem: str
     measured: bool = True
+    # The folder of the team docs, inside the team project and written with `/`. Unlike the other
+    # two it has a value when the file or its line is missing.
+    docs_home: str | None = DOCS_HOME
+    docs_home_problem: str = ""
 
 
 @dataclass(frozen=True)
@@ -600,22 +618,54 @@ def _checked_packs(value: object) -> tuple[tuple[str, ...] | None, str]:
     return tuple(dict.fromkeys(names)), ""
 
 
+def _leaves(path: str) -> bool:
+    """Whether a path a team wrote is absolute or holds `..`, read with `/` and `\\` alike, since
+    the same file is read on every member's system."""
+    read = PureWindowsPath(path)
+    return bool(read.anchor) or ".." in read.parts
+
+
+def _checked_docs_home(team_project: Path, value: object) -> tuple[str | None, str]:
+    if value is None:
+        value = DOCS_HOME
+    if not isinstance(value, str):
+        return None, f"{DOCS_HOME_KEY} is no text"
+    if spec_tables.UNPRINTABLE_RE.search(value):
+        return None, f"{DOCS_HOME_KEY} holds a control character"
+    home = PureWindowsPath(value).as_posix()
+    if _leaves(value) or home == ".":
+        return None, (
+            f"{DOCS_HOME_KEY} names no folder inside the team project; write its path from the "
+            "project's top folder, without .."
+        )
+    if workspace.guard(team_project, home).path is None:
+        return None, (
+            f"{DOCS_HOME_KEY}, which is {DOCS_HOME} without a line of its own, leads out of the "
+            "team project through a link; name a folder that is inside it"
+        )
+    return home, ""
+
+
 def _unread(problem: str, measured: bool = True) -> TeamKit:
-    return TeamKit(problem, None, problem, None, problem, measured)
+    return TeamKit(problem, None, problem, None, problem, measured, None, problem)
 
 
 def read_team_kit(team_project: Path) -> TeamKit:
     """`.ai/team-kit.toml` of the team project, each value checked before any use: `release` is
     a kit release (three numbers, as the kit's tags are written) or a 40-hex commit id, and each
-    pack is one of the manifest's pack names. A value that fails is None with its reason, and
-    is never copied anywhere. A missing or malformed file gives no values; a file that is there
-    and cannot be read (not a file, or refused by the system) is not measured."""
+    pack is one of the manifest's pack names. `docs-home` is a folder inside the team project,
+    also after its links are resolved. A value that fails is None with its reason, and is never
+    copied anywhere. A missing or malformed file gives no values, but a missing one leaves the
+    docs home at `docs`; a file that is there and cannot be read (not a file, or refused by the
+    system) is not measured."""
     path = team_project / TEAM_KIT_FILE
     try:
         if not workspace.is_file(path):
             if workspace.present(path):
                 return _unread(f"{TEAM_KIT_FILE} is not a file", measured=False)
-            return _unread(f"no {TEAM_KIT_FILE}")
+            docs_home = _checked_docs_home(team_project, None)
+            missing = f"no {TEAM_KIT_FILE}"
+            return TeamKit(missing, None, missing, None, missing, True, *docs_home)
         data: object = tomllib.loads(path.read_bytes().decode("utf-8"))
     except (CouldNotMeasure, OSError):
         # The system refused a look at the file, or a read of it.
@@ -627,7 +677,8 @@ def read_team_kit(team_project: Path) -> TeamKit:
     table = cast("dict[str, object]", data)
     release, release_problem = _checked_release(table.get("release"))
     packs, packs_problem = _checked_packs(table.get("packs"))
-    return TeamKit("", release, release_problem, packs, packs_problem)
+    docs_home = _checked_docs_home(team_project, table.get(DOCS_HOME_KEY))
+    return TeamKit("", release, release_problem, packs, packs_problem, True, *docs_home)
 
 
 def _numbers(release: str) -> tuple[int, ...]:
@@ -1832,11 +1883,253 @@ def preflight(project: Path) -> Outcome:
     return Outcome((*lines, "preflight: ready"), 0)
 
 
+# --- where ----------------------------------------------------------------------------------
+
+
+class Layout(Enum):
+    PARENT = "parent"
+    SPECS = "specs"
+    MONOREPO = "monorepo"
+
+
+@dataclass(frozen=True)
+class TeamProject:
+    """A team project as `find_team_project` finds it: `path` is the top folder of the checkout or
+    worktree that holds the map, and `docs_home` a path inside it, written with `/`. `services`
+    gives each service of the map the folder its clone is in, or would be in, always inside
+    `services_folder`; in a monorepo that is the service's own folder."""
+
+    path: Path
+    layout: Layout
+    docs_home: str
+    services_folder: Path
+    services: Mapping[str, Path]
+
+
+def _is_checkout(folder: Path) -> bool:
+    """Whether `folder` is the top of a checkout or a worktree. Could not measure when the system
+    refuses to say: some Python versions take that for an absent `.git`, and it may be the team
+    project."""
+    entry = folder / ".git"
+    return workspace.present(entry) and checks.marks_a_project(entry)
+
+
+def _main_checkout(top: Path) -> Path:
+    """The main checkout of the repository that has a checkout or a worktree at `top`: for a
+    linked worktree the first entry of `git worktree list`, else `top`. A worktree of a bare
+    repository has none, so it stands for itself. Git is run only where `.git` is a file, as a
+    worktree's or a submodule's is. Could not measure when git names no checkout that is there,
+    as when the git folder is kept apart from it."""
+    if not workspace.is_file(top / ".git"):
+        return top
+    try:
+        own, common = (
+            _git_folder(top, which).resolve()
+            for which in ("--git-dir", "--git-common-dir")
+        )
+        if own == common:
+            return top
+        listed = _git(top, "worktree", "list", "--porcelain")
+    except _GitFailed as failed:
+        raise CouldNotMeasure(top, None, failed.line) from None
+    first = listed.partition(b"\n\n")[0].split(b"\n")
+    if b"bare" in first:
+        return top
+    main = Path(os.fsdecode(first[0].removeprefix(b"worktree ")))
+    if not _is_checkout(main):
+        raise CouldNotMeasure(
+            top, None, "it is a worktree, and git names no main checkout for it"
+        )
+    return main.resolve()
+
+
+_NO_ONE_MAP = f"it is no file with one {workspace.TEAM_MAP} block"
+
+
+def _team_map_of(folder: Path) -> workspace.MarkedBlock | None:
+    """The team map of the team project that `folder` is, or whose services lie directly in
+    `folder`, as in the specs layout; None when there is none. The map of a project that only
+    happens to lie in `folder` is not its map.
+
+    The map file of `folder` is read alone, as `workspace.listing_team_project` reads it, so that
+    no file of a service, and no worktree in the team folder, stands in the way. Without one the
+    kit's search looks further, for a specs repository and for a map kept in `AGENTS.md`. Could
+    not measure as that search, and for a map file that holds no map: the search passes it over,
+    and here that would read as no team project."""
+    map_file = workspace.map_path(folder)
+    if workspace.present(map_file):
+        blocks = workspace.marked_blocks(folder, map_file, workspace.TEAM_MAP)
+        if len(blocks) != 1:
+            raise CouldNotMeasure(map_file, None, _NO_ONE_MAP)
+        return blocks[0]
+    found = workspace.search_team_map(folder)
+    if found.block is None:
+        for path in found.searched:
+            if path.name == workspace.MAP_NAME and workspace.present(path):
+                raise CouldNotMeasure(path, None, _NO_ONE_MAP)
+        return None
+    theirs = (found.block.tracked_location, services_folder(found.block))
+    if any(workspace.same_path(folder, place) for place in theirs):
+        return found.block
+    return None
+
+
+def _listing_team_project(repository: Path) -> Path | None:
+    """`workspace.listing_team_project`, which hooks ask on every call and which therefore passes
+    over what it cannot read where nothing else shows a team. Here that is could not measure: a
+    map that nobody can read may list `repository`. The folder counts by its name as the disk
+    spells it, since macOS and Windows open it in any letter case."""
+    parent = repository.parent
+    spelled = workspace.case_spelling(parent, (repository.name,))
+    listing = workspace.listing_team_project(parent / (spelled or repository.name))
+    if listing is not None:
+        return listing
+    scan = workspace._scan_parent(parent)  # pyright: ignore[reportPrivateUsage]
+    for map_file in scan.maps:
+        judged = workspace._judged_map(parent, map_file)  # pyright: ignore[reportPrivateUsage]
+        if judged.unread is not None:
+            raise judged.unread
+    if scan.unread:
+        raise scan.unread[0]
+    return None
+
+
+def _described(block: workspace.MarkedBlock, checkout: Path) -> TeamProject:
+    """The team project of the map `block`. Its services are looked for at `checkout`, its main
+    checkout: a worktree has none of them. Could not measure when the map's table does not read
+    or names a service outside the services folder, and when the docs home is not known."""
+    _, rows = spec_tables.read_team_map_table(block.path, block.body, block.begin_line)
+    tracked = block.tracked_location
+    if not workspace.same_path(services_folder(block), tracked):
+        layout, folder = Layout.SPECS, checkout.parent
+    else:
+        # Only the main checkout has the repositories of the parent layout inside it.
+        whole = not workspace.scan_workspace(checkout).repositories
+        layout = Layout.MONOREPO if whole and is_monorepo(tracked) else Layout.PARENT
+        folder = checkout
+    for row in rows:
+        if _leaves(row.service):
+            raise CouldNotMeasure(
+                block.path,
+                row.line,
+                "the Service cell names no folder inside the folder of the services",
+            )
+    kit = read_team_kit(tracked)
+    if kit.docs_home is None:
+        raise CouldNotMeasure(tracked / TEAM_KIT_FILE, None, kit.docs_home_problem)
+    services = {row.service: folder / row.service for row in rows}
+    return TeamProject(tracked, layout, kit.docs_home, folder, services)
+
+
+def find_team_project(start: Path) -> TeamProject | None:
+    """The team project the folder `start` belongs to, links resolved, or None, in this order:
+
+    1. the git repository around `start` holds a team map: that repository, a worktree of it
+       included. A specs repository directly inside it counts when the services lie in it.
+    2. `start` is no repository, and one directly inside it holds the map and keeps the services
+       beside itself (the specs layout).
+    3. A team map beside the repository lists it as a service, also when the service has an
+       `.ai/` of its own. A worktree of a service counts by its main checkout.
+
+    Unlike `workspace.resolve_kit_project`, which answers where a session's lessons go, it never
+    answers with a service. Could not measure for anything it cannot read on the way, so None is
+    never said over a map that does not read. One limit, which rule 3 shares with that function: a
+    map kept in `AGENTS.md`, the old layout, is found from the team project and not from a service.
+    It reads files, and runs git only to list what the team project tracks and to find a worktree's
+    main checkout."""
+    start = start.resolve()
+    top = next((up for up in (start, *start.parents) if _is_checkout(up)), None)
+    main = start if top is None else _main_checkout(top)
+    # Both count: a worktree may stand on a commit from before the map, or be the clone of a
+    # service itself.
+    checkouts = () if top is None else tuple(dict.fromkeys((top, main)))
+    # `start` last, also where a repository of no team, such as a home folder's, is around it.
+    for folder in dict.fromkeys((*checkouts, start)):
+        block = _team_map_of(folder)
+        if block is not None:
+            tracked = block.tracked_location
+            return _described(block, main if tracked in checkouts else tracked)
+    for checkout in checkouts:
+        listing = _listing_team_project(checkout)
+        block = None if listing is None else _team_map_of(listing)
+        if block is not None:
+            return _described(block, block.tracked_location)
+    return None
+
+
+def project_branch(project: Path) -> str:
+    """The default branch of the team project whose top folder is `project`, where every change
+    starts. Could not measure when it is not known, with the way out and the folder it is taken
+    in, so that nobody takes it in a service."""
+    try:
+        branch = default_branch(project)
+        fetched = _refs(project, "--count=1", _ORIGIN_REFS)
+    except _GitFailed as failed:
+        raise CouldNotMeasure(
+            project, None, f"in the folder {project}: {failed.line}"
+        ) from None
+    if branch.state is BranchState.KNOWN:
+        return branch.name
+    if branch.state is BranchState.NO_ORIGIN:
+        what = f"{project} has no remote origin; publish the team project first"
+    elif not fetched:
+        what = (
+            f"nothing of origin is in the folder {project} yet; if it was never pushed, publish "
+            "the team project first; if it was, run git fetch origin there, then git remote "
+            "set-head origin --auto"
+        )
+    else:
+        what = branch_not_known(project)
+    raise CouldNotMeasure(project, None, what)
+
+
+def where(start: Path) -> Outcome:
+    """`team-project where` on the absolute folder `start`: see the module docstring. When only
+    the default branch is not known the other lines are printed too, so that a caller can correct
+    it in the team project and ask again."""
+    try:
+        project = find_team_project(start)
+    except CouldNotMeasure as problem:
+        folder = problem.path.parent
+        return Outcome(
+            (f"in {folder}, {problem.render(folder)}", "where: could not measure"), 2
+        )
+    if project is None:
+        return Outcome(
+            (f"{start} belongs to no team project", "where: no team project"), 1
+        )
+    verdict, code = "where: found", 0
+    try:
+        branch = project_branch(project.path)
+    except CouldNotMeasure as problem:
+        branch = f"could not measure: {problem.what}"
+        verdict, code = "where: could not measure", 2
+    lines = (
+        f"team project: {project.path}",
+        f"layout: {project.layout.value}",
+        f"default branch: {branch}",
+        f"docs home: {project.docs_home}",
+        f"services folder: {project.services_folder}",
+    )
+    for path in (project.path, project.services_folder):
+        if spec_tables.UNPRINTABLE_RE.search(str(path)):
+            return Outcome(
+                (
+                    f"could not measure: the path {path} holds a control character, such as a "
+                    "line break, so it cannot be printed as it is; rename that folder",
+                    "where: could not measure",
+                ),
+                2,
+            )
+    return Outcome((*lines, verdict), code)
+
+
 def run(
     action: str, project: Path, compose: ComposeParentClaude, write: bool = False
 ) -> Outcome:
-    """The action named by `action` on the team project `project`, which must be absolute;
-    `write` applies to `parent-claude` alone."""
+    """The action named by `action` on the team project `project`, or for `where` on any folder,
+    which must be absolute; `write` applies to `parent-claude` alone."""
+    flag = "--from" if action == WHERE else "--project"
     if write and action != PARENT_CLAUDE:
         return Outcome(
             (
@@ -1847,7 +2140,7 @@ def run(
     if not project.is_absolute():
         return Outcome(
             (
-                f"could not measure: --project {project.as_posix()} is a relative path; "
+                f"could not measure: {flag} {project.as_posix()} is a relative path; "
                 "every path argument is absolute",
             ),
             2,
@@ -1857,12 +2150,14 @@ def run(
         if not workspace.is_folder(folder):
             return Outcome(
                 (
-                    f"could not measure: the --project folder {folder.name} is not a folder",
+                    f"could not measure: the {flag} folder {folder.name} is not a folder",
                 ),
                 2,
             )
     except CouldNotMeasure as problem:
         return Outcome((problem.render(folder),), 2)
+    if action == WHERE:
+        return where(folder)
     if action == PARENT_CLAUDE:
         return parent_claude(folder, write, compose)
     return status(folder, compose) if action == "status" else preflight(folder)

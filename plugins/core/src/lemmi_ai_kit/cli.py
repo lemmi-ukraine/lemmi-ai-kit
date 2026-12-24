@@ -90,9 +90,11 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
   hold and refuses what must not be pushed;
   `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
-  team block and that import in the specs layout. Read-only but for that write: it contacts no
-  remote and runs git only in the team project. Exit 0 ready, 1 something left or refused, 2
-  could not measure. See `team_project.py`.
+  team block and that import in the specs layout; `where` prints the team project that the folder
+  of `--from` belongs to: its path, layout, default branch and docs home, and the folder of its
+  services. Read-only but for that write: it contacts no remote and runs git only in the team
+  project, and for `where` in a service's worktree to find its main checkout. Exit 0 ready, 1
+  something left or refused, or no team project, 2 could not measure. See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -800,8 +802,8 @@ def _build_parser() -> argparse.ArgumentParser:
     team_project_p = sub.add_parser(
         "team-project",
         help=(
-            "a team member's checks of a team project: release, services, first commit, and "
-            "the parent CLAUDE.md of the specs layout"
+            "a team member's checks of a team project: release, services, first commit, the "
+            "parent CLAUDE.md of the specs layout, and where the project is"
         ),
         description=(
             "status compares the installed kit's release with the team's .ai/team-kit.toml, "
@@ -823,9 +825,14 @@ def _build_parser() -> argparse.ArgumentParser:
             "parent-claude shows that CLAUDE.md with the current team block, and with the import "
             "when it has none, and with --write writes it; it refuses in any other layout. "
             "Both say why where no line can import that file. "
+            "where prints, from any folder of a team, a line each for the team project's path, its "
+            "layout (parent, specs or monorepo), its default branch, its docs home inside it and "
+            "the folder of its services. When only the default branch is not known, that line "
+            "says how to correct it and the exit code is 2. "
             "Nothing else writes, nothing contacts a remote, and git runs only in the team "
-            "project. Exit 0 ready, 1 something left or refused, 2 could not measure. Every "
-            "path is absolute."
+            "project, and for where in a service's worktree to find its main checkout. Exit 0 "
+            "ready, 1 something left or refused, or for where no team project, 2 could not "
+            "measure. Every path is absolute."
         ),
     )
     team_project_p.add_argument(
@@ -833,14 +840,21 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=team_project.ACTIONS,
         help=(
             "status: the release, the services and the clone plan; preflight: the first "
-            "commit; parent-claude: the workspace folder's CLAUDE.md in the specs layout"
+            "commit; parent-claude: the workspace folder's CLAUDE.md in the specs layout; "
+            "where: the team project a folder belongs to"
         ),
     )
-    team_project_p.add_argument(
+    team_project_folder = team_project_p.add_mutually_exclusive_group(required=True)
+    team_project_folder.add_argument(
         "--project",
-        required=True,
         metavar="DIR",
         help="the team project, absolute: the repository that holds the team map",
+    )
+    team_project_folder.add_argument(
+        "--from",
+        dest="start",
+        metavar="DIR",
+        help="where only, in place of --project: any folder, absolute",
     )
     team_project_p.add_argument(
         "--write",
@@ -3162,13 +3176,32 @@ def _cmd_team_map(args: argparse.Namespace) -> int:
 
 def _cmd_team_project(args: argparse.Namespace) -> int:
     """Print team-project's report; only `parent-claude --write` writes, with service-index's
-    composition of the team block, which team_project cannot import."""
+    composition of the team block, which team_project cannot import. `where`'s lines go out as
+    UTF-8 bytes, as `--print-skills-index` does it, because its caller uses the paths as printed:
+    a `?` for a letter outside ASCII would name another folder."""
+    action = cast(str, args.action)
+    project = cast("str | None", args.project)
+    start = cast("str | None", args.start)
+    asked = start if action == team_project.WHERE else project
+    if asked is None:
+        given, wanted = (
+            ("--project", "--from") if start is None else ("--from", "--project")
+        )
+        raise _UsageError(f"team-project {action} takes {wanted} DIR, not {given}")
     outcome = team_project.run(
-        cast(str, args.action),
-        Path(cast(str, args.project)),
+        action,
+        Path(asked),
         service_index.parent_claude,
         write=cast(bool, args.write),
     )
+    if action == team_project.WHERE:
+        lines = [spec_tables.UNPRINTABLE_RE.sub("?", line) for line in outcome.lines]
+        sys.stdout.flush()
+        # A name that is no UTF-8 reaches Python as surrogates; this gives its own bytes back.
+        text = "".join(f"{line}\n" for line in lines)
+        sys.stdout.buffer.write(text.encode("utf-8", "surrogateescape"))
+        sys.stdout.buffer.flush()
+        return outcome.exit_code
     for line in outcome.lines:
         print(_printable(line))
     return outcome.exit_code
