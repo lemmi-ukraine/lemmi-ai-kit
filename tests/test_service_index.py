@@ -13174,6 +13174,34 @@ def test_a_credential_in_a_remote_is_written_nowhere_and_printed_nowhere(
             assert secret not in printed, (secret, printed)
 
 
+def test_a_token_in_a_remotes_query_is_written_nowhere_and_printed_nowhere(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As TC-26, with the token in the query of orders' https remote, where no user information
+    can be cut off: the cell is `-`, the remote is listed with its file, and neither the map
+    file nor any line of the dry run or of the write holds the token."""
+    ws = team_folder(
+        tmp_path,
+        {
+            "orders": (
+                ("origin", "https://example.test/t/orders.git?private_token=tok456"),
+            )
+        },
+    )
+    parent_layout(ws)
+    assert "tok456" in written(ws / "orders" / ".git" / "config")
+    dry, dry_err = si_all(capsys, ws, "--tracked-location", str(ws))
+    run, run_err = si_all(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert (dry.code, run.code) == (0, 0), dry.out + run.out
+    assert clone_cell(rows_of(written(map_of(ws)))["orders"]) == "-"
+    listed = run_section(dry, LISTED_SECTION)
+    assert any(
+        line.startswith("orders/.git/config: no clone URL: ") for line in listed
+    ), listed
+    for text in (dry.out, dry_err, run.out, run_err, written(map_of(ws))):
+        assert "tok456" not in text, text
+
+
 @pytest.mark.parametrize("plant", ["a folder", "a line that does not parse"])
 def test_a_git_config_that_cannot_be_read_leaves_the_cell_empty_and_exits_2(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
@@ -14152,6 +14180,82 @@ def test_a_stamp_that_differs_with_no_value_held_names_no_value(
         '--accept "orders"',
     ], dry.out
     assert " not applied" not in dry.out
+
+
+def test_a_hold_names_the_interface_a_clone_lost_and_the_one_it_gained(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As TC-63, but this member's orders lost its OpenAPI document and gained another one with
+    an interface of its own. The dry run names both files with what happened to each, and both
+    interfaces, the lost one as not removed and the gained one as not added; the write leaves
+    the map file byte-identical."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    before = map_of(ws).read_bytes()
+    (ws / ORDERS_OPENAPI).unlink()
+    admin_added(ws)
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    first, *rest = held_lines(dry)
+    assert first.startswith(
+        "orders: your clone differs from the last write's: "
+        "orders/api/admin.openapi.yaml (appeared), orders/openapi.yaml (gone); "
+    ), dry.out
+    assert rest == [
+        f"orders: Produces {API1} not removed, though no source in your clone declares it",
+        "orders: Produces orders-admin@v1 not added; orders/api/admin.openapi.yaml:2 reads it",
+        "orders: to apply this and record your clone's stamp, write again with "
+        '--accept "orders"',
+    ], dry.out
+    assert si(capsys, ws, "--write").code == 0
+    assert map_of(ws).read_bytes() == before
+
+
+def test_a_hold_names_a_file_the_member_can_no_longer_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As TC-63, but this member's system refuses to read orders' OpenAPI document (mode 000).
+    The held line names the document as unread now, no line says its interface is gone, the
+    runs exit 2, and the write leaves the map file byte-identical. Skipped and counted where a
+    mode-000 file can still be read: on Windows and as root."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    before = map_of(ws).read_bytes()
+    target = ws / ORDERS_OPENAPI
+    refused = _made_unreadable(target)
+    try:
+        if not refused:
+            pytest.skip("a mode-000 file can still be read here: counted, never a pass")
+        dry = si(capsys, ws)
+        run = si(capsys, ws, "--write")
+    finally:
+        target.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert (dry.code, run.code) == (2, 2), dry.out + run.out
+    held = held_lines(dry)
+    assert "orders/openapi.yaml (unread now)" in held[0], dry.out
+    assert not [line for line in held if "not removed" in line], dry.out
+    assert map_of(ws).read_bytes() == before
+
+
+def test_a_held_service_listed_twice_keeps_both_rows_as_the_team_wrote_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The map lists orders twice, the second row with an Owner of its own, and this member's
+    orders differs from the last write's. The write leaves each row in its place with its own
+    Owner: the hold puts the first row back once, never over the second."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    set_cell(map_of(ws), "orders", "Owner", "first-team")
+    first = table_row(map_of(ws), "orders")
+    second = first.replace("first-team", "second-team")
+    edit(map_of(ws), f"{first}\n", f"{first}\n{second}\n")
+    p_edit(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert held_lines(run)[0].startswith("orders: your clone differs"), run.out
+    kept = [
+        line
+        for line in written(map_of(ws)).splitlines()
+        if line.startswith("| orders |")
+    ]
+    assert kept == [first, second], kept
 
 
 @pytest.mark.parametrize("column", [TEST_COLUMN, PRODUCES_COLUMN])
