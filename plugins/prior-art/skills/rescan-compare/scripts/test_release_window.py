@@ -22,6 +22,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _DELTA = Path(__file__).resolve().parent.parent / "references" / "delta.md"
+_BRIEFS = _DELTA.parents[2] / "prior-art-review" / "references" / "briefs.md"
+_CANDIDATES = re.compile(
+    r'^\[release window\] Rows .*?`(git -C "<source>" log [^`]+)`', re.M
+)
 _SECTION = "\n## 7. "
 _GIT = 'git -C "<clone>" '
 _BASE_TIME = 1_700_000_000
@@ -103,18 +107,24 @@ def _git(repo: Path, *args: str, time: int | None = None) -> str:
 def _run(fragment: str, clone: Path, **values: str) -> subprocess.CompletedProcess[str]:
     """Run the section's command holding `fragment`, its placeholders filled from `values`
     (`<default branch>` from default_branch=..., `<old pin>` from old_pin=...)."""
+    return subprocess.run(
+        _filled(_command(fragment), clone=str(clone), **values),
+        capture_output=True,
+        text=True,
+        env=_environment(),
+        check=False,
+    )
+
+
+def _filled(command: str, **values: str) -> list[str]:
     filled: list[str] = []
     # `<default branch>` holds a space, which would split it: joined first, filled after.
-    command = _SPACED_PLACEHOLDER.sub(r"<\1_\2>", _command(fragment))
-    for token in shlex.split(command):
-        token = token.replace("<clone>", str(clone))
+    for token in shlex.split(_SPACED_PLACEHOLDER.sub(r"<\1_\2>", command)):
         for name, value in values.items():
             token = token.replace(f"<{name}>", value)
         assert "<" not in token, f"a placeholder is left in {token!r}"
         filled.append(token)
-    return subprocess.run(
-        filled, capture_output=True, text=True, env=_environment(), check=False
-    )
+    return filled
 
 
 def _commit(repo: Path, name: str, time: int) -> str:
@@ -582,3 +592,31 @@ def test_a_short_id_another_object_shares_is_credited_by_its_commit(
     assert sorted(shared) == sorted([commit, blob])
     releases = _releases(_tagged(clone, "origin/main"))
     assert _credited(clone, releases, 1, short) == "1.4.0"
+
+
+def test_the_readers_brief_lists_the_commit_behind_a_row_whose_file_was_renamed_later(
+    tmp_path: Path,
+) -> None:
+    """The brief's own command: a release adds the mechanism, the next only renames its file. Without
+    `--follow` the rename alone is listed, and the row is credited to the wrong release."""
+    printed = _CANDIDATES.findall(_BRIEFS.read_text(encoding="utf-8"))
+    assert len(printed) == 1, printed
+    origin = _origin(tmp_path)
+    old = _git(origin, "rev-parse", "HEAD").strip()
+    added = _commit(origin, "guard", 10)
+    _git(origin, "mv", "guard.txt", "moved.txt")
+    _git(origin, "commit", "-q", "-m", "rename", time=20)
+    renamed = _git(origin, "rev-parse", "HEAD").strip()
+    command = _filled(
+        printed[0], source=str(origin), old_pin=old, new_pin=renamed, path="moved.txt"
+    )
+
+    def listed(args: list[str]) -> list[str]:
+        out = subprocess.run(
+            args, capture_output=True, text=True, env=_environment(), check=True
+        ).stdout
+        return [_git(origin, "rev-parse", short).strip() for short in out.split()]
+
+    assert listed(command) == [renamed, added]
+    unfollowed = [arg for arg in command if arg != "--follow"]
+    assert listed(unfollowed) == [renamed], "control: the shape needs --follow"
