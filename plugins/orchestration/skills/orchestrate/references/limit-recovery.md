@@ -63,8 +63,11 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   line only alone on the machine, once the one before it has ended, lanes of your sub-agents and of
   other sessions counted. At or below the stop line start no heavy lane, and stop one that you or a
   sub-agent of yours started, with its child processes: a running test suite first, else the newest
-  heavy lane; start it again once memory is back above the idle line. Two lanes that run gates (a
-  full suite, a type check) never run together, whatever memory reads: one gate run at a time,
+  heavy lane other than a git operation that writes a working tree (a checkout, a merge, a rebase),
+  which you let finish, because a checkout stopped halfway leaves changed files that nobody edited
+  and refuses to run again; start the stopped lane again once memory is back above the idle line. Two
+  lanes that run gates (a full suite, a type check) never run together, whatever memory reads: one
+  gate run at a time,
   between waves of workers and not inside one, as
   [suite verdicts](../../parallel-session-safety/references/suite-verdicts.md) says; light read-only
   lanes may run beside it. Until the project has written its lines, or where its host has no
