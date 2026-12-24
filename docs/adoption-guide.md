@@ -538,8 +538,9 @@ what it cannot see and changes nothing silently:
 - **A service whose clone differs from the last write's is held.** Its row and recorded values
   stay as they were. The dry run lists each value your clone would change, with the file and line
   it read it from, and says why: your clone may be at another commit than the last writer's, or
-  hold uncommitted edits. Check your clone with `git status`; when it is at the commit the map
-  should describe, write again with `--accept <service>`. The kit runs no git in a service.
+  hold uncommitted edits, or a file git ignores, such as a generated document. Check your clone with
+  `git status --ignored`; when it is at the commit the map should describe, write again with
+  `--accept <service>`, never for an ignored file. The kit runs no git in a service.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing
   clones are fine.
 - **A repository the map has no row for** is listed as `not in the team map`, and gets a row

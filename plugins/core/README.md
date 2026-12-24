@@ -86,10 +86,10 @@ script through `uv`, which must be available to the agent client, as for the res
 
 **Where a hook reads its `.ai/` files.** In the kit project of the folder the session started in
 (`CLAUDE_PROJECT_DIR`): the nearest folder from there up to the top of its git repository that holds
-`.ai/`; else, for a service a team map lists, its team project; else the nearest folder above that holds
-`.ai/`. So a switch file in a parent folder also governs a repository below it that holds no `.ai/`. To
-keep a hook off there, give that repository its own switch file with `"enabled": false`; its lessons
-then stay in it too.
+`.ai/`; else, for a service a team map lists or a linked worktree of one, its team project; else the
+nearest folder above that holds `.ai/`. So a switch file in a parent folder also governs a repository
+below it that holds no `.ai/`. To keep a hook off there, give that repository its own switch file with
+`"enabled": false`; its lessons then stay in it too.
 
 ### Hooks per host
 

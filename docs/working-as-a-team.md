@@ -64,7 +64,7 @@ the team files and writes them on your yes:
 | `.ai/team-map.md` | one row per service, with its **clone URL** (the address a member clones it from) | all three |
 | `.ai/team-kit.toml` | the **team release** (the kit release the team works on) and its packs | all three |
 | `.ai/team-rules.md` | rules the team wants in every session; you write it, the kit copies it | all three, optional |
-| `.ai/service-folders.txt` | your list of service folders, one per line; when it is there, it is the only source | monorepo only, optional |
+| `.ai/service-folders.txt` | your list of service folders, one per line; when it is there, it is the only source | monorepo only, optional unless a repository, such as a submodule, sits directly inside |
 | `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
 
 - **Parent layout.** The team folder becomes a repository whose `.gitignore` ignores every service
@@ -177,10 +177,10 @@ rest comes from Claude Code's documentation.
   multi-service spec that parallel workers build from, which is committed on the working branch before
   they start. A `Shipped specs:` line your team records in the team project's `AGENTS.md` wins over both
   ([multi-service specs](../plugins/core/skills/spec-driven-dev/references/multi-service.md)).
-- **Lessons and usage** from a session started in a service land in the team project's
-  `.ai/learnings/` and its usage ledger, not in the service. A service the kit was not set up in
-  has no `.ai/` folder; one you set up on its own keeps its own (see
-  [Choose a layout](#choose-a-layout)).
+- **Lessons and usage** from a session started in a service, or in a linked worktree of one,
+  land in the team project's `.ai/learnings/` and its usage ledger, not in the service. A
+  service the kit was not set up in has no `.ai/` folder; one you set up on its own keeps its
+  own (see [Choose a layout](#choose-a-layout)).
 - **In a monorepo, read a file in a service folder before you create one there.** Claude Code loads
   a subfolder's `CLAUDE.md` once the session reads, writes or edits a file in that folder
   ([its documentation](https://code.claude.com/docs/en/memory)), so a session started at the root
@@ -195,7 +195,8 @@ Each member writes the map from their own clones, so the map must not follow one
 - **A held service.** When your clone of a service reads differently from what the last write
   recorded, its row is held: kept as it is. The dry run lists each value that would change, the
   file it read, and that your clone may be at another commit or hold edits. To apply them, write
-  again with `--accept "<service>"`, which names a service, never a column. A changed clone URL
+  again with `--accept "<service>"`, which names a service, never a column. Never accept one for a
+  file git ignores in your clone, since every other member's would then differ. A changed clone URL
   never makes a service held, since the last write's record does not cover it: the cell is the
   team's, a remote that moved is only reported as `kept as`, and once you clear the Clone URL cell
   the next write fills it with the new URL, or, while the service is held, the next write that

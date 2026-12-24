@@ -101,14 +101,15 @@ looks for one team repository from the folder it runs in:
 `learnings-file` picks the lessons file there and `lint learnings` checks that store: the
 nearest folder holding `.ai/` from the folder they are given up to the top of its repository.
 A service the team map lists that has no `.ai/` folder of its own has none, so its kit project
-is the team project, the team map's tracked location. Every team map that counts for the folder
-holding the service is read: the folder's own map, and the map of each repository in it whose
-services sit in that folder, as in the specs layout. So two team repositories side by side each
-serve the services they list, and the map of a team folder whose services sit inside it (the
-parent layout, a monorepo) does not count from beside it. Such a session's usage goes to the team
-project's ledger and its lessons to the team project's `.ai/learnings/`, the run shares from
-there, and nothing is written in the service. A service set up with its own `.ai/` folder keeps
-its own ledger and lessons, and shares as the table says.
+is the team project, the team map's tracked location; the same holds for a linked worktree of
+that service. Every team map that counts for the folder holding the service is read: the
+folder's own map, and the map of each repository in it whose services sit in that folder, as in
+the specs layout. So two team repositories side by side each serve the services they list, and
+the map of a team folder whose services sit inside it (the parent layout, a monorepo) does not
+count from beside it. Such a session's usage goes to the team project's ledger and its lessons
+to the team project's `.ai/learnings/`, the run shares from there, and nothing is written in the
+service. A service set up with its own `.ai/` folder keeps its own ledger and lessons, and
+shares as the table says.
 
 `learnings-file` and `lint learnings` stop with exit 2, naming what stopped them, and the `usage`
 runs print `usage not recorded:` naming it and exit 0, writing nothing, when:
@@ -141,12 +142,11 @@ usage share: nothing shared from orders: the folders orders and . each opt in fo
 
 These share nothing, and print nothing:
 
-- A repository nested deeper than directly inside the workspace folder, such as a worktree in a
-  subfolder of it. A task closed there can also read `Safe to close: yes` while a team file waits
-  uncommitted, because its close line does not look that far up. In the parent layout this holds
-  only for one with its own `.ai/` folder, as a worktree of the team repository has: the kit project
-  of one without is the team project, which holds `.ai/` above it, and its `usage` runs record and
-  share there.
+- A repository nested deeper than directly inside the workspace folder. A task closed there can also
+  read `Safe to close: yes` while a team file waits uncommitted, because its close line does not look
+  that far up. Two kinds without an `.ai/` folder of their own do share, since their kit project is
+  the team project: in the parent layout, any repository below it, and in either layout, a linked
+  worktree of a service the team map lists, wherever the worktree sits.
 - In the specs layout, the workspace folder itself when no service is cloned beside the specs
   repository: a member who cloned only the specs repository shares nothing from there.
 - The folder that holds a team workspace kept inside it, such as a personal code folder, and a
