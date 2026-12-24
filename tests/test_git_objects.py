@@ -10,8 +10,8 @@ between two readings of a repository.
 
 from __future__ import annotations
 
+import os
 import re
-import shlex
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -147,7 +147,7 @@ def on_a_branch_of_another_remote(root: Path) -> Path:
 
 
 def following_one_other_branch(root: Path) -> Path:
-    source = host(root)
+    source = host(root, "trunk")
     git(source, "branch", "change")
     one = ("--single-branch", "--branch", "change")
     git(root, "clone", "-q", "--no-local", *one, str(source), "clone")
@@ -158,20 +158,23 @@ def following_one_other_branch(root: Path) -> Path:
 
 
 def way_out(folder: Path) -> list[str]:
-    """The commands the text for `folder` names, in its order: the fetch, the one that sets the
-    branch, and the one a clone of one branch needs before them."""
+    """The commands the text for `folder` names, in the order it prints them: the one only a clone
+    that follows one branch needs, the fetch, and the one that sets the branch."""
     text = git_objects.branch_not_known(folder)
     assert str(folder) in text and "\n" not in text, text
-    commands = re.findall(r"\bgit [^,;]+", text)
+    commands = [found.strip() for found in re.findall(r"\bgit [^,;(]+", text)]
     assert len(commands) == 3, text
+    # The Windows command prompt quotes with `"` only and hands a `'` on to git.
+    assert "'" not in "".join(commands), text
     return commands
 
 
 def run(folder: Path, *commands: str) -> int:
-    """Run `commands` in `folder` until one fails; the exit code of the last one that ran."""
+    """Type `commands` in `folder` until one fails; the exit code of the last one that ran. A shell
+    reads them, as it does for a person: it replaces an unquoted `*` by the names of the files."""
     for command in commands:
         done = subprocess.run(
-            shlex.split(command), cwd=folder, capture_output=True, check=False
+            command, shell=True, cwd=folder, capture_output=True, check=False
         )
         if done.returncode:
             return done.returncode
@@ -223,7 +226,7 @@ def test_a_default_branch_that_is_not_known_is_not_guessed_and_its_text_names_th
     assert default_branch(folder) == DefaultBranch(BranchState.NOT_KNOWN)
     assert snapshot(tmp_path) == before
 
-    fetch, set_head, _ = way_out(folder)
+    _, fetch, set_head = way_out(folder)
     assert run(folder, fetch, set_head) == 0
     assert snapshot(tmp_path) != before  # the comparison above can fail
     assert default_branch(folder) == on_the_host(tmp_path)
@@ -234,7 +237,7 @@ def test_the_way_out_asks_origin_on_a_branch_that_follows_another_remote(
 ) -> None:
     clone = on_a_branch_of_another_remote(tmp_path)
     assert default_branch(clone) == DefaultBranch(BranchState.NOT_KNOWN)
-    fetch, set_head, _ = way_out(clone)
+    _, fetch, set_head = way_out(clone)
     assert run(clone, "git fetch", set_head) != 0
     assert run(clone, fetch, set_head) == 0
     assert default_branch(clone) == on_the_host(tmp_path)
@@ -245,9 +248,12 @@ def test_the_way_out_of_a_clone_that_follows_one_branch_begins_with_every_branch
 ) -> None:
     clone = following_one_other_branch(tmp_path)
     assert default_branch(clone) == DefaultBranch(BranchState.NOT_KNOWN)
-    fetch, set_head, every_branch = way_out(clone)
-    assert run(clone, fetch, set_head) != 0
-    assert run(clone, every_branch, fetch, set_head) == 0
+    commands = way_out(clone)
+    assert run(clone, *commands[1:]) != 0
+    assert os.listdir(clone) != [
+        ".git"
+    ]  # a file whose name an unquoted `*` would become
+    assert run(clone, *commands) == 0
     assert default_branch(clone) == on_the_host(tmp_path)
 
 
@@ -294,24 +300,68 @@ def through_a_link(root: Path, folder: Path, _monkeypatch: pytest.MonkeyPatch) -
     return link
 
 
+def in_other_letter_case(
+    root: Path, folder: Path, _monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    named = root / folder.relative_to(root).as_posix().upper()
+    if not named.exists():
+        pytest.skip("this file system tells letter case apart")
+    return named
+
+
+def under_a_name_with_a_colon(
+    root: Path, folder: Path, _monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    clone, *below = folder.relative_to(root).parts
+    try:
+        (root / clone).rename(root / "a:b")
+    except OSError as error:
+        pytest.skip(f"no name can hold a colon here ({type(error).__name__})")
+    return root.joinpath("a:b", *below)
+
+
+def refusal(folder: Path) -> str:
+    with pytest.raises(git_objects._GitFailed) as raised:  # pyright: ignore[reportPrivateUsage]
+        default_branch(folder)
+    return raised.value.line
+
+
 @pytest.mark.parametrize(
     "named", [by_its_absolute_path, as_the_current_folder, through_a_link]
 )
 def test_a_plain_folder_inside_a_repository_never_gets_that_repositorys_branch(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: Naming
 ) -> None:
-    """The answer is for the folder that was given: git cannot read it, which is an error and
-    never a state."""
-    clone = cloned(tmp_path)
-    plain = clone / "plain"
+    """The answer is for the folder that was given: git finds no repository there, which is an
+    error and never a state."""
+    plain = cloned(tmp_path) / "plain"
     plain.mkdir()
-    with pytest.raises(git_objects._GitFailed) as raised:  # pyright: ignore[reportPrivateUsage]
-        default_branch(named(tmp_path, plain, monkeypatch))
-    assert raised.value.line.startswith("git remote: ")
+    assert refusal(named(tmp_path, plain, monkeypatch)).startswith("git rev-parse: ")
 
 
-@pytest.mark.parametrize("named", [as_the_current_folder, through_a_link])
-def test_a_repository_named_by_a_dot_or_a_link_has_its_answer(
+@pytest.mark.parametrize("named", [in_other_letter_case, under_a_name_with_a_colon])
+def test_a_plain_folder_is_refused_where_git_finds_the_repository_above_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: Naming
+) -> None:
+    """Git compares the folder its search stops at letter by letter and splits the setting at a
+    colon, so under these names the search goes on into the repository above."""
+    plain = cloned(tmp_path) / "plain"
+    plain.mkdir()
+    folder = named(tmp_path, plain, monkeypatch)
+    # Windows gives a resolved path its own letter case back, and there git refuses by itself.
+    assert "repository" in refusal(folder)
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        as_the_current_folder,
+        through_a_link,
+        in_other_letter_case,
+        under_a_name_with_a_colon,
+    ],
+)
+def test_a_repository_has_its_answer_however_its_folder_is_named(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: Naming
 ) -> None:
     folder = named(tmp_path, cloned(tmp_path), monkeypatch)

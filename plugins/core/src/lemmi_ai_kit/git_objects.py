@@ -180,9 +180,13 @@ def default_branch(repository: Path) -> DefaultBranch:
     repository without the remote `origin`, or with settings for it and no address, is an answer of
     its own, because no command run there corrects it. While the copy of a renamed branch is still
     here, nothing shows the rename, so a caller prints the name it used. Raises `_GitFailed` when git
-    cannot read the repository."""
+    cannot read the repository, and for a folder below its top one."""
     # `_git` stops the search at the parent of the path it gets, which `.` and a link do not name.
     folder = Path(os.path.realpath(repository))
+    # It goes on above a path typed in other letter case, or one that holds a colon. In a folder below
+    # the top one, git names the way down to it here.
+    if _git(folder, "rev-parse", "--show-prefix").strip(b"\n"):
+        raise _GitFailed(f"{folder} lies in a git repository and is not its top folder")
     # `git remote` alone also names a remote that has a setting, such as `prune`, and no address. In
     # a partial clone more words follow `(fetch)`.
     remotes = _git(folder, "remote", "-v").splitlines()
@@ -199,12 +203,14 @@ def default_branch(repository: Path) -> DefaultBranch:
 
 
 def branch_not_known(repository: Path) -> str:
-    """What to print for `BranchState.NOT_KNOWN`, with the way out, on one line. It names the folder,
-    so that nobody runs the commands in another repository. It fetches first, because git sets only a
-    branch that was fetched, and it names the remote, because a plain `git fetch` asks the one the
-    current branch follows. A clone of one branch fetches no other until it is told to."""
+    """What to print for `BranchState.NOT_KNOWN`, with the way out, on one line and in the order to
+    run it. It names the folder, so that nobody runs the commands in another repository. A clone that
+    follows one branch fetches no other until it is told to; its `*` stands in double quotes, the only
+    ones the Windows command prompt takes off. The fetch comes before the last command, because git
+    sets only a branch that was fetched, and it names the remote, because a plain `git fetch` asks the
+    one the current branch follows."""
     return (
         f"the default branch of origin is not known; in the folder {repository} run "
-        "git fetch origin, then git remote set-head origin --auto; "
-        "a clone of one branch first needs git remote set-branches origin '*'"
+        'git remote set-branches origin "*" (only if the clone follows one branch), '
+        "then git fetch origin, then git remote set-head origin --auto"
     )
