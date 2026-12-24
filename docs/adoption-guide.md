@@ -265,7 +265,8 @@ edits `release` and commits it. The file pins no one's install: each member stil
 with the steps above. The kit's `team-project status` command compares a member's installed release
 with the file. When they differ, it prints these steps with the team's tag, then Codex's command,
 which pins the tag with `--ref <tag>` and is marked unverified, then the line "this applies to all
-your projects". It never reads a release it cannot check as a match.
+your projects". It never reads a release it cannot check as a match. The 1.4.0 tag has
+none of the team project's steps, so every machine of the team needs a kit release later than 1.4.0.
 
 ### How verified each of these is
 
@@ -474,10 +475,11 @@ The skill asks before it writes, in this order:
    `--accept "<service>"`. The same write puts the team block, a kit-marked block,
    into the `CLAUDE.md` of the folder that holds the services, beside its import. It holds the
    pointer's lines, the kit's `team-map` command to print the table, a sentence that asks each
-   session to say when a task has made a service's row out of date, a
-   `Team kit: <release>, packs <list>` line from `.ai/team-kit.toml`, and the text of
-   `.ai/team-rules.md` word for word. It is written only from files the team project commits, so two
-   members writing from the same commits write the same bytes. It never holds a machine path. Its
+   session to say when a task has made a service's row out of date, one that keeps a service with no
+   `.ai/` folder from getting one, a `Team kit: <release>, packs <list>` line from
+   `.ai/team-kit.toml`, and the text of `.ai/team-rules.md` word for word. It is written only from the
+   team project's own files, so two members writing from the same commits write the same bytes. It
+   never holds a machine path. Its
    limit is 40 lines and 4,000 bytes: over that, the Services line first shrinks to a count, and if
    it is still over, the write stops and names the part that is too long. The kit never writes
    through a `CLAUDE.md` that is a link. The pointer in `AGENTS.md` gets the same `Team kit:` line.
@@ -555,8 +557,9 @@ Pull the team project before you write, commit the map on its own, and push it s
 #### One repository with several services
 
 A monorepo is the third layout: one repository, which is the team project, holds the services as
-folders. Run workspace mode at its root. Where no repository sits directly inside that folder, the
-kit reads the service folders from one of two sources:
+folders. Run workspace mode at its root. The kit reads the service folders from one of two sources.
+Where a repository sits directly inside the root, a submodule for example, only the first counts, and
+it must be committed:
 
 - **Your own list,** `.ai/service-folders.txt`: one relative path or pattern per line, with `#`
   comments and `!` exclusions. When it is there it is the only source.
