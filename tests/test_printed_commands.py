@@ -610,6 +610,9 @@ def _module_problems(
                     "is the plugin, so the check measures that directory, not the project",
                 )
             )
+        if subcommand == "board" and not (namespace.plans or namespace.page):
+            # The parser takes PLAN as optional, because `--page` has none; the command refuses this.
+            problems.append(("no-plan", "names no PLAN and has no --page"))
         if subcommand == "scaffold" and cast(str, namespace.target) == ".":
             problems.append(
                 (
@@ -1033,6 +1036,8 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
     ("no-project", _CORE, _fence(f"{_UV} publish-check")),
     ("no-project", _CORE, _fence(_CITE_CHECK_NO_PROJECT)),
     ("no-project", _CORE, _fence(f"{_UV} learnings-file --task alpha-task")),
+    ("no-project", _CORE, _fence(f"{_UV} board --page")),
+    ("no-plan", _CORE, _fence(f'{_UV} board --project "<absolute project root>"')),
     (
         "relative-project",
         _CORE,
@@ -1131,6 +1136,16 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
 )
 
 _CLEAN: tuple[tuple[str, str], ...] = (
+    *(
+        (_CORE, _fence(f'{_UV} board {rest} --project "<absolute team project>"'))
+        for rest in (
+            ".specs/<slug>/tasks.md",
+            "--page",
+            "--page --check",
+            "--page --write --date <YYYY-MM-DD>",
+            "--page --ref default",
+        )
+    ),
     (
         _CORE,
         _fence(
@@ -1249,6 +1264,7 @@ def test_every_rule_fires_on_its_planted_positive() -> None:
         "console-script",
         "parse",
         "no-project",
+        "no-plan",
         "relative-project",
         "file-after-option",
         "root-variable",
