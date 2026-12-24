@@ -24,8 +24,8 @@
 
 ### [2026-12-23] What post-task-review's Step 6 runs is also what every Standard phase gate of spec-driven-dev runs, because the gate names the steps by number
 - **Context**: review-shebang-lint-and-commands: the blast radius of a change to one step of one skill.
-- **Finding**: `spec-driven-dev` sends its Standard gate to "steps 1–6 of the `post-task-review` skill" in its `SKILL.md` and in `references/phased-execution.md`, and its Full gate to the whole review. A search for the step's own words finds neither, so a Step 6 that runs the test suite makes each phase gate run it with no line changed there.
-- **Impact**: Before changing what a numbered step of post-task-review does, search the packs for `steps 1.6` and for the step's number beside the skill's name, and name the workflows found in the changelog entry's Affected workflows line.
+- **Finding**: `spec-driven-dev` sends its Standard gate to steps 1–6 of `post-task-review` in its `SKILL.md` and in `references/phased-execution.md`, and its Full gate to the whole review. A search for the step's own words misses `SKILL.md`, and in `references/phased-execution.md` it hits the Light gate's lint command and a copy of the step's title, not the lines that send a gate to the skill. So a Step 6 that runs the test suite makes each Standard or Full gate run it with no line changed there.
+- **Impact**: Before changing what a numbered step of post-task-review does, search the packs, in any letter case, for `steps 1.6` and for the step's number beside the skill's name, and name the workflows found in the changelog entry's Affected workflows line.
 - **Category**: pitfall
 - **Entity**: LAK-S006, LAK-S004
 - **Home**: skill:post-task-review
@@ -68,7 +68,7 @@
 
 ### [2026-12-23] A skill's sync note in `docs/upstream-sync.toml` is one line of text, so a search by line reports its old words as new, and two branches that add to one note always conflict
 - **Context**: review-shebang-lint-and-commands: showing that a patch adds none of a list of phrases, and trying its merge with another open branch.
-- **Finding**: The patch appended two sentences to the note, so the whole note came back as an added line and an old phrase in it as a new hit; compared match by match, the counts were equal (4 and 4). A trial merge with a branch that had added to the same note gave one conflict there, both sides appending at the same place.
+- **Finding**: The patch appended seven sentences to the note, so the whole note came back as an added line and an old phrase in it as a new hit; compared match by match, the counts were equal (4 and 4). A trial merge with a branch that had added to the same note gave one conflict there, both sides appending at the same place.
 - **Impact**: Compare matches (`/usr/bin/grep -o` with a little context) and not lines when a file holds long lines, and tell whoever merges that the note's conflict keeps both additions.
 - **Category**: pitfall
 - **Entity**: cc:Bash
@@ -103,7 +103,7 @@
 
 ### [2026-12-23] A rule that sorts commands by what they do to the machine cannot place `uv run`, `npm run` or a make target; let the project's own words mark the checks
 - **Context**: review-shebang-lint-and-commands: which commands of a project's Commands section a completion review may run by itself.
-- **Finding**: The first wording left out any command that "installs or rewrites files". `uv run` syncs the environment before every run, a linter writes a cache, and `npm run lint` or `make check` says nothing of what it starts, so the rule read strictly ran nothing and read loosely ran anything. What held in review was the reverse: a command counts as a check only when the section's words say so, a target is read down to the tools it starts, a cache git ignores and the runner's own sync do not count as effects, and a suite that starts containers or reaches a network needs the project's word that this is safe unattended.
+- **Finding**: The first wording left out any command that "installs, rewrites files or serves". `uv run` syncs the environment before every run, a linter writes a cache, and `npm run lint` or `make check` says nothing of what it starts, so the rule read strictly ran nothing and read loosely ran anything. What held in review was the reverse: a command counts as a check only when the section's words say so, a target is read down to the tools it starts, a cache git ignores and the runner's own sync do not count as effects, and a suite that starts containers or reaches a network needs the project's word that this is safe unattended.
 - **Impact**: Write such a rule from the purpose the project states, then list the effects that forbid a run and the ones that do not count, and try it on a wrapper (`make check`), a runner (`uv run`) and a section with no labels.
 - **Category**: convention
 - **Entity**: LAK-S006
