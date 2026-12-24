@@ -1153,3 +1153,21 @@ def test_a_repository_git_lists_as_one_changed_path_is_not_checked(
         assert run.lines[-1].endswith(
             f" 1 NOT CHECKED; {int(not flags)} skipped (not asked)"
         )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs a right there")
+def test_a_changed_link_is_read_as_the_text_git_stores_for_it(tmp_path: Path) -> None:
+    """Opened as a file, a link to a folder, to a clone or to nothing stops the script."""
+    root = _base_repo(tmp_path / "workspace")
+    (root / "folder").symlink_to("src")
+    _git(root, "add", "folder")
+    _git(root, "commit", "-q", "-m", "link")
+    (root / "clone").symlink_to(_base_repo(tmp_path / "lib"))
+    (root / "gone").symlink_to("nowhere")
+    (root / "file").symlink_to("src/app.py")
+    run = _run(root, "--base", "HEAD~1")
+    assert run.result.returncode == 0, run.result.stderr
+    for name in ("folder", "clone", "gone", "file"):
+        assert f"+1 -0\t{name}" in _section(run, 2), run.lines
+        assert f"{name}\tnone" in _section(run, 4), run.lines
+    assert " 0 NOT CHECKED; " in run.lines[-1], run.lines

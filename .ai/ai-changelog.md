@@ -20,8 +20,9 @@
   checked-out files, could not be measured (exit 2). Git rewrites no index there and starts no
   file-system monitor. `review_core.py` prints NOT CHECKED and exits 2 when a changed path or a `--plan`, `--roots` or
   `--tests` path is in a repository inside this one, also one typed through a link to this one. A run with nothing changed here and no `--plan` exits 2 in a
-  workspace and names the repositories it did not read; when something differs here, a NOTE names them. A submodule or a
-  clone in the changed list no longer stops it with a traceback.
+  workspace and names the repositories it did not read; when something differs here, a NOTE names them. A submodule, a
+  clone or a link to a folder or to nothing in the changed list no longer stops it with a traceback; a link is read as
+  the text git stores for it.
 - **Why:** git reports nothing about a repository in a git-ignored folder, so in a workspace of several repositories
   a change in a service the start did not record printed `Close weight: light`, and the review's checks reported
   0 changed files, exit 0. Measured with 30 clones of 800 files, one `check` takes 2 to 3 s in place of 0.1 s;

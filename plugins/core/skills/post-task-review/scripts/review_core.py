@@ -350,6 +350,12 @@ def _ignored_repositories(root: Path) -> list[str]:
     )
 
 
+def _stored(file: Path) -> bytes:
+    """What git stores for a changed path: a link's own text, since the link may lead to a folder or
+    to nothing, else the file's content."""
+    return os.fsencode(os.readlink(file)) if file.is_symlink() else file.read_bytes()
+
+
 def _style(data: bytes) -> tuple[str, int, int]:
     if b"\0" in data[:8000]:
         return "binary", 0, 0
@@ -1213,7 +1219,7 @@ def main(argv: list[str] | None = None) -> int:
     added_total = deleted_total = binary = 0
     for path in changed:
         if path in untracked:
-            data = (root / path).read_bytes()
+            data = _stored(root / path)
             if _style(data)[0] == "binary":
                 counts[path] = ("-", "-")
             else:
@@ -1402,7 +1408,7 @@ def main(argv: list[str] | None = None) -> int:
     flagged = 0
     status_of = {path: letter for letter, path in tracked}
     for path in present:
-        style, lf, crlf = _style((root / path).read_bytes())
+        style, lf, crlf = _style(_stored(root / path))
         tally[style] += 1
         if style == "binary":
             print(f"{path}\tbinary (skipped)")
