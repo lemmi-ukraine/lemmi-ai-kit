@@ -819,6 +819,38 @@ def test_preflight_refuses_a_committed_home_path(
     assert run.code == 1, run.out
 
 
+def test_preflight_takes_no_folder_named_home_for_a_home_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-98, the forms of a home path and what looks like one: an
+    import, a relative path and a web address that pass through a folder named `home` are not
+    refused; an absolute path is, after an option, in a file URL, under a mounted drive and below
+    the folders in which some systems keep the home folders."""
+    project = set_up(tmp_path, capsys)
+    # Built from parts: the repository's hygiene scan refuses a home path in a tracked file.
+    home, users = "/" + "home", "/" + "Users"
+    free = {
+        "address.md": f"see https://example.invalid{home}/about\n",
+        "import.ts": f"import Home from './pages{home}/Home'\n",
+        "parent.md": f"see ..{home}/index.ts and src{home}/index.ts\n",
+    }
+    held = {
+        "drive.md": f"/mnt/c{users}/someone/repo\n",
+        "fedora.md": f"/var{home}/someone/repo\n",
+        "file.md": f"file://{home}/someone/repo\n",
+        "linux.md": f"cd {home}/someone/repo\n",
+        "option.md": f"cc -I{home}/someone/include\n",
+        "volume.md": f"/Volumes/Macintosh HD{users}/someone/repo\n",
+    }
+    for name, text in {**free, **held}.items():
+        write(project / name, text)
+    run = cli(capsys, "preflight", project)
+    assert set(free) | set(held) <= set(listed(run)), run.out
+    assert refused(run) == [
+        f"refused: {name}: holds an absolute home path" for name in held
+    ], run.out
+
+
 def test_preflight_refuses_more_than_one_branch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

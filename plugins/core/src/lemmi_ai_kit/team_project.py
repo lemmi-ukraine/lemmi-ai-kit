@@ -56,7 +56,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   with a clone URL), a file under a local-only folder, at any depth, other than that folder's own
   `.gitignore`, a file or a commit message holding an http
   or https URL with user information or any URL with a password (an ssh user such as `git@` is
-  allowed, and a slash may be escaped, as JSON writes it), one holding an absolute home path (`checks.PATH_PATTERNS`; in binary content a
+  allowed, and a slash may be escaped, as JSON writes it), one holding an absolute home path (`_PATH_PATTERNS`: a folder named `home` in a relative
+  path or in a web address is none; in binary content a
   drive letter counts only before `Users`), more than one local
   branch on a first push, since it sends exactly one, and a
   detached `HEAD` on a later one. It runs git only in the team project, read-only, and a git
@@ -1204,11 +1205,19 @@ _HOLDS_A_URL = (
     "holds an http or https URL with user information, or a URL with a password"
 )
 _HOLDS_A_PATH = "holds an absolute home path"
-# `checks.PATH_PATTERNS` for binary content, where a letter, a colon and a slash, the first of
-# them, turn up by chance: a drive letter counts only before `Users`.
+# A home path where a path can begin: not after a `.` or two word characters, as in a relative
+# import or a web address that passes through a folder named `home`, unless what stands before it
+# is a folder in which a system keeps the home folders.
+_HOME_RE = re.compile(
+    r"(?<!\.)(?<!\w\w)(?:/(?:var|usr|export|(?:System/)?Volumes/[^/\n]+))?/(?:Users|home)/\w"
+)
+# `checks.PATH_PATTERNS` with that home path in the place of the audit's, which takes any.
+_PATH_PATTERNS = (checks.PATH_PATTERNS[0], _HOME_RE, *checks.PATH_PATTERNS[2:])
+# The same for binary content, where a letter, a colon and a slash, the first of them, turn up by
+# chance: a drive letter counts only before `Users`.
 _BINARY_PATTERNS = (
     re.compile(checks.PATH_PATTERNS[0].pattern + r"[\\/]?(?i:users)[\\/]"),
-    *checks.PATH_PATTERNS[1:],
+    *_PATH_PATTERNS[1:],
 )
 # The size in bytes from which a content is cut at its next line end (`_texts`).
 _PIECE = 1 << 20
@@ -1407,7 +1416,7 @@ def _reasons(data: bytes) -> frozenset[str]:
     order mark is binary (`_BINARY_PATTERNS`)."""
     marks = (codecs.BOM_UTF8, *(mark for mark, _ in _ENCODINGS))
     binary = b"\0" in data and not data.startswith(marks)
-    patterns = _BINARY_PATTERNS if binary else checks.PATH_PATTERNS
+    patterns = _BINARY_PATTERNS if binary else _PATH_PATTERNS
     found: set[str] = set()
     for text in _texts(data):
         # JSON may escape each slash of a URL.
