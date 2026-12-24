@@ -1109,6 +1109,20 @@ def test_a_repository_set_bare_over_its_files_is_never_light(tmp_path: Path) -> 
     assert "svc-a" in done.stdout and "core.bare" in done.stdout, done.stdout
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="the system refuses such a name")
+def test_a_repository_in_a_folder_whose_name_is_not_utf8_is_named(
+    tmp_path: Path,
+) -> None:
+    """The name must lead back to the folder, or the folder is passed over without a word."""
+    root = _workspace(tmp_path)
+    clone = _aged(_repo(root, os.fsdecode(b"svc-\xe9")))
+    _started(root)
+    assert _check(root).returncode == 0, "control: an untouched clone is light"
+    _write(clone, "src/a.py", "a = 2\n")
+    done = _check(root)
+    assert (done.returncode, len(_named(done))) == (1, 1), done.stdout
+
+
 def test_every_worktree_of_an_unrecorded_repository_is_judged(tmp_path: Path) -> None:
     """One elsewhere, one beside a bare repository, one behind a link, one in a linked worktree's
     ignored folder, and two whose git folder is kept elsewhere, one as `.git`. Not named: a worktree

@@ -197,7 +197,8 @@ def git(folder: Path, *args: str) -> bytes:
 
 
 def text(raw: bytes) -> str:
-    return raw.decode("utf-8", errors="replace")
+    """Git's output as text. A byte that is not UTF-8 stays in it, so that a path still opens."""
+    return raw.decode("utf-8", errors="surrogateescape")
 
 
 def nul_fields(raw: bytes) -> list[str]:
