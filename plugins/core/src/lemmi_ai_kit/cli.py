@@ -1184,7 +1184,7 @@ def _project_root(raw: str | None) -> Path:
     """The project these checks run against: an explicit --project, or discovery from cwd.
 
     Discovery that finds no marker stops the run instead of guessing: measuring the
-    working directory would check the wrong folder, and `lint all` would pass over nothing.
+    working directory would check the wrong folder.
     """
     if raw is None:
         start = Path.cwd().resolve()
@@ -1270,6 +1270,8 @@ class _LintRun:
 
     failing: int
     not_checked: tuple[str, ...] = ()
+    # False when the target found no file at all, so that `lint all` can say it read nothing.
+    read: bool = True
 
 
 _ANCHORS_NOT_CHECKED = "anchor resolution did not run"
@@ -1292,8 +1294,8 @@ def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _Lin
         scanned = 1
     failing = _report_lint("handoffs", findings, note=f"{scanned} file(s)")
     if resolver is not None and _report_anchor_run(resolver):
-        return _LintRun(failing, (_ANCHORS_NOT_CHECKED,))
-    return _LintRun(failing)
+        return _LintRun(failing, (_ANCHORS_NOT_CHECKED,), read=scanned > 0)
+    return _LintRun(failing, read=scanned > 0)
 
 
 def _lint_learnings(
@@ -1318,7 +1320,7 @@ def _lint_learnings(
                 "the store)"
             )
         print(checks.ascii_safe(f"{legacy} and {folder}: not found, skipped"))
-        return _LintRun(0)
+        return _LintRun(0, read=False)
     failing = 0
     if inventory_only:
         for where, text in store.texts:
@@ -1334,7 +1336,7 @@ def _lint_learnings(
         listed = sum(len(checks.learning_entries(text)) for _, text in store.texts)
         print(f"--- learnings: {listed} entries in {len(store.texts)} file(s) ---")
     if not store.unreadable:
-        return _LintRun(failing)
+        return _LintRun(failing, read=bool(store.texts))
     parts = ", ".join(where for where, _ in store.unreadable)
     return _LintRun(failing, (f"the learnings store was not read in full ({parts})",))
 
@@ -1621,6 +1623,7 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             print(checks.ascii_safe(note), file=sys.stderr)
     total = 0
     not_checked: tuple[str, ...] = ()
+    read_any = False
     for name in targets:
         if name == "handoffs":
             if inventory_only:
@@ -1638,6 +1641,10 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             run = _lint_data_file(root, name, target != "all", since, inventory_only)
         total += run.failing
         not_checked += run.not_checked
+        read_any = read_any or run.read
+    # An inventory leaves two targets out, so it cannot say that the project holds nothing.
+    if target == "all" and not read_any and not inventory_only:
+        not_checked += (f"no file to check in {root}",)
     return _lint_exit(total, not_checked, inventory_only)
 
 
@@ -1744,7 +1751,7 @@ def _lint_instructions(root: Path, named: bool) -> _LintRun:
         if named:
             raise _UsageError(f"no such file: {where} (run `scaffold` to create it)")
         print(checks.ascii_safe(f"{where}: not found, skipped"))
-        return _LintRun(0)
+        return _LintRun(0, read=False)
     budget = checks.codex_budget(root, service_index.SIZE_LIMIT)
     unreadable = list(files.unreadable)
     if budget.unreadable is not None:
@@ -1772,7 +1779,7 @@ def _lint_data_file(
         if named:
             raise _UsageError(f"no such file: {where} (run `scaffold` to create it)")
         print(checks.ascii_safe(f"{where}: not found, skipped"))
-        return _LintRun(0)
+        return _LintRun(0, read=False)
     text = checks.read_text(path)
     if inventory_only:
         for line in checks.heading_inventory(text, where):

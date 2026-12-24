@@ -407,6 +407,7 @@ def test_a_run_below_a_marker_still_finds_the_project(
     project = tmp_path / "project"
     (project / marker).mkdir(parents=True)
     _skill(project / ".claude" / "skills", "demo", frontmatter="")
+    (project / "AGENTS.md").write_text("# AGENTS.md\n", encoding="utf-8")
     nested = project / "src" / "deeper"
     nested.mkdir(parents=True)
     monkeypatch.chdir(nested)
@@ -2627,6 +2628,56 @@ def test_lint_all_skips_a_missing_file_without_failing(
     out = capsys.readouterr().out
     assert ".ai/learnings.md and .ai/learnings/: not found, skipped" in out
     assert "LINT PASSED" in out
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["", ".ai/", ".ai/learnings/", ".ai/learnings/.gitkeep", ".ai/handoffs/"],
+    ids=["empty", "empty-ai", "empty-store", "only-a-gitkeep", "empty-handoffs"],
+)
+def test_lint_all_that_finds_no_file_to_check_is_not_a_pass(
+    path: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The wrong folder looks like this, and `LINT PASSED` over it says that a project was read."""
+    root = tmp_path / "project"
+    root.mkdir()
+    if path.endswith("/"):
+        (root / path).mkdir(parents=True)
+    elif path:
+        _write(root / path, "")
+
+    assert main(["lint", "all", "--project", str(root)]) == 2
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert last.startswith("LINT NOT CHECKED (0 finding(s)): no file to check in "), (
+        last
+    )
+    assert last.endswith(checks.ascii_safe(str(root.resolve()))), last
+
+    # What was asked for by name, or as a list, is told by its own lines and stays as it was.
+    assert main(["lint", "handoffs", "--project", str(root)]) == 0
+    assert "--- handoffs: 0 finding(s), 0 file(s) ---" in capsys.readouterr().out
+    assert main(["lint", "all", "--list-entries", "--project", str(root)]) == 0
+
+
+@pytest.mark.parametrize(
+    ("path", "text"),
+    [
+        ("AGENTS.md", "# AGENTS.md\n"),
+        (".ai/handoffs/2026-08-22-thing.md", _GOOD_HANDOFF),
+        (".ai/learnings/thing.md", ""),
+        (".ai/learnings.md", _GOOD_LEARNINGS),
+        (".ai/ai-changelog.md", _GOOD_CHANGELOG),
+        (".ai/improvement-hypotheses.md", _GOOD_HYPOTHESES),
+    ],
+)
+def test_lint_all_with_one_file_of_any_target_has_checked_something(
+    path: str, text: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = tmp_path / "project"
+    _write(root / path, text)
+
+    assert main(["lint", "all", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.splitlines()[-1] == "LINT PASSED (0 finding(s))"
 
 
 def test_naming_a_missing_file_explicitly_is_a_usage_error(
