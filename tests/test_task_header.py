@@ -952,6 +952,25 @@ def test_the_remedy_names_the_rule_that_the_value_breaks(
     assert rule in problem.text.partition("; to fix, ")[2]
 
 
+def test_a_field_without_a_space_after_its_colon_is_told_that_the_space_is_missing(
+    tmp_path: Path,
+) -> None:
+    """Below an empty field it could be that field's value, such as a host with its port, so it is
+    refused. A name that stands deeper has its space, and is not told so."""
+
+    def remedy(line: str) -> str:
+        header = (*_READY, "owner:", "", line)
+        [problem] = _refused(_write(tmp_path, header)).problems
+        assert problem.line == 6
+        return problem.text.partition("; to fix, ")[2]
+
+    assert "a space after the colon" in remedy("priority:high")
+    assert "a space after the colon" not in remedy("  priority: high")
+    assert "a space after the colon" not in remedy("  priority:high")
+    task = _task(_write(tmp_path, (*_READY, "owner:", "", "priority: high")))
+    assert [note.line for note in task.notes] == [6]
+
+
 def test_a_day_in_other_digits_is_told_which_digits_are_meant(tmp_path: Path) -> None:
     day = "\u0662\u0660\u0662\u0666-\u0661\u0662-\u0662\u0664"
     header = ("status: dropped", "services: []", f"closed: {day}")
@@ -1187,9 +1206,27 @@ def _kept(folder: Path, field: str, text: str) -> bool:
         ),
         (
             "pull-requests",
+            "https://github.com/hubot{}/api/pull/12",
+            _IN_A_LOGIN,
+            _IN_A_LOGIN,
+        ),
+        (
+            "pull-requests",
+            "https://github.com/example/{}api/pull/12",
+            _IN_A_LOGIN,
+            _IN_A_LOGIN,
+        ),
+        (
+            "pull-requests",
             "https://github.com/example/a{}pi/pull/12",
             _IN_A_LOGIN + "/",
             _IN_A_LOGIN,
+        ),
+        (
+            "pull-requests",
+            "https://github.com/example/api/pull/{}12",
+            string.digits,
+            string.digits,
         ),
         (
             "pull-requests",
@@ -1223,8 +1260,20 @@ def _kept(folder: Path, field: str, text: str) -> bool:
         ),
         (
             "pull-requests",
+            "https://git.example.test:{}84/team/api/pull/12",
+            string.digits,
+            "",
+        ),
+        (
+            "pull-requests",
             "https://git.example.test:8{}4/team/api/pull/12",
             string.digits + "/",
+            "",
+        ),
+        (
+            "pull-requests",
+            "https://git.example.test:84{}/team/api/pull/12",
+            string.digits,
             "",
         ),
         (
@@ -1240,13 +1289,18 @@ def _kept(folder: Path, field: str, text: str) -> bool:
         "slug, first",
         "slug",
         "owner in an address",
+        "owner in an address, last",
+        "repository, first",
         "repository",
+        "number, first",
         "number",
         "number, last",
         "host, first",
         "host",
         "host, last",
+        "port, first",
         "port",
+        "port, last",
         "path",
     ],
 )

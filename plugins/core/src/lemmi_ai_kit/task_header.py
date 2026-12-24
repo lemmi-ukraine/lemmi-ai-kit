@@ -22,10 +22,10 @@ with its line and how to fix it. Three rules hold, because the page counts what 
    over the next line, a tab or another control character, a list with one bracket, an open quote or an
    empty entry, a value of another form, a field the status requires and that is empty, and a day in
    `closed` while the task is open. An unknown field is a note and the task still reads, so a misspelt
-   optional field is seen. Only directly below one of the six fields, when nothing follows its colon,
-   can a name with a colon be the value of that field on the next line, which is refused: when it
-   stands deeper than the field, or when its own colon has no space after it, as in
-   `git.example.test:8443/team/api/pull/3`.
+   optional field is seen. Only below one of the six fields with nothing after its colon, whatever
+   empty lines stand between, can a name with a colon be the value of that field. It is refused
+   then: when it stands deeper than the field, or when a text follows its own colon with no space, as
+   in `git.example.test:8443/team/api/pull/3`.
 3. **A file that was meant as a task is never passed over.** A block with at least one of the six
    fields, outside a code block, is a header, and then a missing closing line or a file name of another
    kind makes the file not readable, as does a byte that is not UTF-8 text or a NUL. Every other file
@@ -234,12 +234,13 @@ class _Header:
         for line in lines:
             known = _KNOWN_FIELD_RE.fullmatch(line.text)
             unknown = None if known else _UNKNOWN_FIELD_RE.fullmatch(line.text)
-            if (
-                unknown is not None
-                and waiting is not None
-                and (unknown["joined"] or len(unknown["indent"]) > waiting)
-            ):
-                unknown = None
+            as_a_field = ""
+            if unknown is not None and waiting is not None:
+                deeper = len(unknown["indent"]) > waiting
+                if unknown["joined"] and not deeper:
+                    as_a_field = "or put a space after the colon, when it is a field, "
+                if unknown["joined"] or deeper:
+                    unknown = None
             if known is not None:
                 above = str(known["name"])
                 stray = False
@@ -255,8 +256,8 @@ class _Header:
                 self.refuse(
                     line.number,
                     "this line is no `field: value`",
-                    "write a value whole on the line of its field, or, when the header ends "
-                    f"above this line, write `{_RULE}` there",
+                    f"write a value whole on the line of its field, {as_a_field}or, when the "
+                    f"header ends above this line, write `{_RULE}` there",
                 )
                 self._give_up(above)
             if _CONTROL_RE.search(line.text):

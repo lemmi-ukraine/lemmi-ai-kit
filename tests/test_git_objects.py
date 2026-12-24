@@ -162,8 +162,14 @@ def way_out(folder: Path) -> list[str]:
     that follows one branch needs, the fetch, and the one that sets the branch."""
     text = git_objects.branch_not_known(folder)
     assert str(folder) in text and "\n" not in text, text
-    commands = [found.strip() for found in re.findall(r"\bgit [^,;(]+", text)]
+    found = re.findall(r"\b(git [^,;(]+)(?:\(([^)]*)\))?", text)
+    commands = [command.strip() for command, _ in found]
     assert len(commands) == 3, text
+    # The first one changes what every later fetch brings, so it has its condition beside it: a clone
+    # that follows every branch needs only the other two, as the tests below show.
+    conditions = [condition for _, condition in found]
+    assert conditions[1:] == ["", ""], text
+    assert re.match(r"only (?:if|when|for|in)\b.*\bone branch$", conditions[0]), text
     # The Windows command prompt quotes with `"` only and hands a `'` on to git.
     assert "'" not in "".join(commands), text
     return commands
