@@ -1,0 +1,862 @@
+"""The header of a task file: what reads, what is refused, and what is no header at all.
+
+The reader is what stands between a hand-typed file and a number on a team's page, so each case
+is fired at an input that would make the page wrong:
+
+- a correct header reads, and every value is the one the test wrote, however it was typed;
+- a header that breaks a rule is refused with the file, the line and how to fix it. Each row
+  carries the header with the fix applied, and that one must read, so a reader that refuses
+  everything passes no row;
+- a file that should have been a task is never taken for one without a header.
+
+Every case writes a real file and hands the reader that file's name and bytes, but for one name that
+not every file system takes. The case ids are those of the spec's `test-cases.md`
+(`team-progress-and-docs#TC-14` and on). A value in a file is data: the cases with a shell command in
+a value run in a folder of their own, and one planted case shows that the command leaves a file there
+when a shell does get it.
+"""
+
+import shutil
+import subprocess
+from collections.abc import Sequence
+from dataclasses import replace
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from lemmi_ai_kit import task_header
+from lemmi_ai_kit.task_header import PullRequest, TeamTask, Unreadable
+
+_NAME = "FEATURE-online-payment.md"
+_BODY = "\n# Pay online\n\nWhat the client wants.\n"
+_READY = ("status: ready", "services: [api]")
+_PULL = "https://github.com/example/api/pull/12"
+# Named, because written out after a colon they read as a drive-letter path to the hygiene scan.
+_TAB = "\t"
+_NO_BREAK_SPACE = "\u00a0"
+_OPEN = ("in-progress", "blocked", "ready", "idea")
+_READ = TeamTask(  # what `_READY` reads as, in the file `_NAME` with the text `_BODY`
+    slug="online-payment",
+    title="Pay online",
+    status="ready",
+    services=("api",),
+    services_line=3,
+    owner=None,
+    depends_on=(),
+    waits=(),
+    depends_on_line=1,
+    pull_requests=(),
+    closed=None,
+    notes=(),
+)
+
+
+def _write(
+    folder: Path, header: Sequence[str], name: str = _NAME, body: str = _BODY
+) -> Path:
+    """A task file in `folder` with the lines of `header` between two `---` lines."""
+    path = folder / name
+    text = "\n".join(("---", *header, "---")) + "\n" + body
+    path.write_bytes(text.encode("utf-8"))
+    return path
+
+
+def _read(path: Path) -> TeamTask | Unreadable | None:
+    return task_header.read_task(path.name, path.read_bytes())
+
+
+def _task(path: Path) -> TeamTask:
+    read = _read(path)
+    assert isinstance(read, TeamTask), read
+    return read
+
+
+def _refused(path: Path) -> Unreadable:
+    read = _read(path)
+    assert isinstance(read, Unreadable), read
+    assert read.problems, "refused without a reason"
+    for problem in read.problems:
+        what, _, fix = problem.text.partition("; to fix, ")
+        assert problem.file == path.name
+        assert what and fix, f"no remedy in {problem.text!r}"
+    return read
+
+
+def _refused_once(path: Path, line: int, names: str) -> None:
+    """Refused for one reason, on `line`, in a text that names `names`."""
+    problems = _refused(path).problems
+    assert [problem.line for problem in problems] == [line], problems
+    assert names in problems[0].text
+
+
+# --- what reads -----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "header", "line_end", "expected"),
+    [
+        pytest.param(
+            "TECH-card-limits.md",
+            ("services:", "status: idea"),
+            "\n",
+            replace(
+                _READ, slug="card-limits", status="idea", services=(), services_line=2
+            ),
+            id="idea, services empty",
+        ),
+        pytest.param(
+            _NAME,
+            ("status: ready", "services: api, web"),
+            "\r\n",
+            replace(_READ, services=("api", "web")),
+            id="ready, no brackets, CRLF",
+        ),
+        pytest.param(
+            _NAME,
+            ("owner: octocat", "services: [api, web]", "status: in-progress"),
+            "\n",
+            replace(
+                _READ, status="in-progress", services=("api", "web"), owner="octocat"
+            ),
+            id="in-progress",
+        ),
+        pytest.param(
+            "BUG-gift-cards.md",
+            (
+                'depends-on: [refund-table, "yes, or no, from the client"]',
+                "status: blocked",
+                "services: [billing]",
+            ),
+            "\n",
+            replace(
+                _READ,
+                slug="gift-cards",
+                status="blocked",
+                services=("billing",),
+                services_line=4,
+                depends_on=("refund-table",),
+                waits=("yes, or no, from the client",),
+                depends_on_line=2,
+            ),
+            id="blocked, a slug and a wait in words",
+        ),
+        pytest.param(
+            _NAME,
+            ("closed: 2026-12-24", "services: [api]", "owner: hubot", "status: done"),
+            "\n",
+            replace(_READ, status="done", owner="hubot", closed=date(2026, 12, 24)),
+            id="done",
+        ),
+        pytest.param(
+            _NAME,
+            ("closed: 2028-02-29", "services: []", "status: dropped"),
+            "\n",
+            replace(_READ, status="dropped", services=(), closed=date(2028, 2, 29)),
+            id="dropped, on a leap day",
+        ),
+    ],
+)
+def test_a_header_with_only_the_fields_its_status_requires_reads(
+    tmp_path: Path,
+    name: str,
+    header: tuple[str, ...],
+    line_end: str,
+    expected: TeamTask,
+) -> None:
+    """team-progress-and-docs#TC-14"""
+    path = _write(tmp_path, header, name)
+    path.write_bytes(path.read_bytes().replace(b"\n", line_end.encode()))
+    assert _task(path) == expected
+
+
+def test_a_header_typed_by_hand_reads(tmp_path: Path) -> None:
+    """team-progress-and-docs#TC-14: a byte order mark, spaces in odd places, an empty line, an
+    empty `closed` on an open task, no space after a colon, a no-break space."""
+    path = tmp_path / _NAME
+    text = (
+        "\ufeff---  \n"
+        "  owner:octocat\n"
+        "pull-requests :  "
+        f"{_PULL} ,https://git.example.test:8443/team/api/-/merge_requests/7\n"
+        "\n"
+        "closed:\n"
+        'depends-on: "the client\'s answer",  refund-table , "the contract"\n'
+        f"status:{_NO_BREAK_SPACE}in-progress   \n"
+        "services: [ web,api ]\n"
+        "--- \n"
+        "# Pay online\n"
+    )
+    path.write_text(text, encoding="utf-8", newline="")
+    assert _task(path) == TeamTask(
+        slug="online-payment",
+        title="Pay online",
+        status="in-progress",
+        services=("web", "api"),
+        owner="octocat",
+        depends_on=("refund-table",),
+        waits=("the client's answer", "the contract"),
+        pull_requests=(
+            PullRequest(_PULL, for_gh=True),
+            PullRequest(
+                "https://git.example.test:8443/team/api/-/merge_requests/7",
+                for_gh=False,
+            ),
+        ),
+        closed=None,
+        services_line=8,
+        depends_on_line=6,
+        notes=(),
+    )
+
+
+def test_a_name_given_twice_in_one_list_counts_once(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        (
+            "status: ready",
+            "services: [web, api, web]",
+            f"pull-requests: [{_PULL}, {_PULL}]",
+            'depends-on: [refund-table, "the contract", refund-table, "the contract"]',
+        ),
+    )
+    task = _task(path)
+    assert task.services == ("web", "api")
+    assert [pull.address for pull in task.pull_requests] == [_PULL]
+    assert (task.depends_on, task.waits) == (("refund-table",), ("the contract",))
+
+
+@pytest.mark.parametrize("status", ["done", "dropped", "in-progress"])
+def test_a_wait_may_stay_as_a_record_after_the_task_went_on(
+    tmp_path: Path, status: str
+) -> None:
+    closed = () if status == "in-progress" else ("closed: 2026-12-24",)
+    header = (f"status: {status}", "services: [api]", "owner: octocat", *closed)
+    task = _task(_write(tmp_path, (*header, "depends-on: refund-table")))
+    assert task.depends_on == ("refund-table",)
+
+
+@pytest.mark.parametrize(
+    ("body", "title"),
+    [
+        ("\nSome words.\n\n## Pay online\n\n# Later\n", "Pay online"),
+        ("\n```sh\n# a comment in an example\n```\n\n# Pay online\n", "Pay online"),
+        (
+            "\n# \u041e\u043f\u043b\u0430\u0442\u0430\n",
+            "\u041e\u043f\u043b\u0430\u0442\u0430",
+        ),
+        ("\nNo heading here.\n", "online-payment"),
+        ("", "online-payment"),
+    ],
+    ids=["first heading", "not from an example", "another script", "none", "no body"],
+)
+def test_the_title_is_the_first_heading_or_the_slug(
+    tmp_path: Path, body: str, title: str
+) -> None:
+    assert _task(_write(tmp_path, _READY, body=body)).title == title
+
+
+def test_nothing_below_the_header_is_read_as_a_field(tmp_path: Path) -> None:
+    """An older status line stays in the text when a file gets its header."""
+    body = "\n# Pay online\n\nstatus: done\nowner: octo cat\n\n---\n\nclosed: never\n"
+    task = _task(_write(tmp_path, _READY, body=body))
+    assert (task.status, task.owner, task.closed) == ("ready", None, None)
+
+
+# --- notes ----------------------------------------------------------------------------------
+
+
+def test_an_unknown_field_is_a_note_and_the_task_reads(tmp_path: Path) -> None:
+    """team-progress-and-docs#TC-15"""
+    task = _task(_write(tmp_path, (*_READY, "ownr: octocat")))
+    assert task.owner is None
+    [note] = task.notes
+    assert (note.file, note.line) == (_NAME, 4)
+    assert "`ownr`" in note.text
+    assert _task(_write(tmp_path, (*_READY, "owner: octocat"))).notes == ()
+
+
+def test_a_misspelt_required_field_is_named_beside_what_is_missing(
+    tmp_path: Path,
+) -> None:
+    read = _refused(_write(tmp_path, ("stauts: ready", "services: [api]")))
+    assert [problem.line for problem in read.problems] == [1]
+    assert [(note.line, "`stauts`" in note.text) for note in read.notes] == [(2, True)]
+
+
+# --- what is refused ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("header", "line", "names", "fixed"),
+    [
+        pytest.param(
+            ("status: ready", "services: [api]", "status: idea"),
+            4,
+            "`status`",
+            _READY,
+            id="a field given twice",
+        ),
+        pytest.param(
+            (
+                "status: blocked",
+                "services: [api]",
+                "depends-on: [refund-table,",
+                '  "the client\'s answer"]',
+            ),
+            5,
+            "field: value",
+            (
+                "status: blocked",
+                "services: [api]",
+                'depends-on: [refund-table, "the client\'s answer"]',
+            ),
+            id="a value over two lines",
+        ),
+        pytest.param(
+            (
+                "status: blocked",
+                "services: [api]",
+                "depends-on:",
+                "  - refund-table",
+                "",
+                "  - gift-cards",
+            ),
+            5,
+            "field: value",
+            (
+                "status: blocked",
+                "services: [api]",
+                "depends-on: [refund-table, gift-cards]",
+            ),
+            id="a list with one entry a line",
+        ),
+        pytest.param(
+            ("status: ready", "services:", "  api: yes"),
+            4,
+            "field: value",
+            _READY,
+            id="a name below its field that looks like a field",
+        ),
+        pytest.param(
+            ("status: ready", "services: [api]", "pull-requests:", _PULL),
+            5,
+            "field: value",
+            ("status: ready", "services: [api]", f"pull-requests: {_PULL}"),
+            id="an address below its field",
+        ),
+        pytest.param(
+            (f"status:{_TAB}ready", "services: [api]"), 2, "tab", _READY, id="a tab"
+        ),
+        pytest.param(
+            ("status: ready", f"services: [api]{_TAB}"),
+            3,
+            "tab",
+            _READY,
+            id="a tab at the end of a line",
+        ),
+        pytest.param(
+            ("status: dropped", "services: [api]", "closed: 2026-02-30"),
+            4,
+            "`2026-02-30`",
+            ("status: dropped", "services: [api]", "closed: 2026-02-28"),
+            id="a day that no calendar has",
+        ),
+    ],
+)
+def test_a_header_outside_the_form_is_refused(
+    tmp_path: Path,
+    header: tuple[str, ...],
+    line: int,
+    names: str,
+    fixed: tuple[str, ...],
+) -> None:
+    """team-progress-and-docs#TC-17"""
+    _refused_once(_write(tmp_path, header), line, names)
+    _task(_write(tmp_path, fixed))
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "FEATURE-Online_Payment.md",
+        "payment.md",
+        "feature-payment.md",
+        "Feature-payment.md",
+        "FEATURE-.md",
+        "FEATURE--payment.md",
+        "old-FEATURE-payment.md",
+        "FEATURE-payment.mdx",
+        "FEATURE-online payment.md",
+        "FEATURE-\u043e\u043f\u043b\u0430\u0442\u0430.md",
+        "FEATURE-payment\u0661.md",
+    ],
+)
+def test_a_header_in_a_file_with_another_kind_of_name_is_refused(
+    tmp_path: Path, name: str
+) -> None:
+    """team-progress-and-docs#TC-17: the name matters only when the file has a header."""
+    _refused_once(_write(tmp_path, _READY, name), 1, f"`{name}`")
+    assert _read(_write(tmp_path, ("title: a brief",), name)) is None
+    assert _task(_write(tmp_path, _READY, "X-payment-2.md")).slug == "payment-2"
+
+
+@pytest.mark.parametrize(
+    ("header", "line", "names", "fixed"),
+    [
+        pytest.param(
+            ("services: [api]",), 1, "`status`", _READY, id="no status at all"
+        ),
+        pytest.param(
+            ("services: [api]", "status:"), 3, "`status`", _READY, id="an empty status"
+        ),
+        pytest.param(
+            ("status: doing", "services: [api]"),
+            2,
+            "`doing`",
+            _READY,
+            id="an unknown status",
+        ),
+        pytest.param(
+            ("status: Ready", "services: [api]"),
+            2,
+            "`Ready`",
+            _READY,
+            id="a status in capitals",
+        ),
+        pytest.param(
+            ("status: ready",), 1, "`services`", _READY, id="no services at all"
+        ),
+        pytest.param(
+            ("services: [api]", "status: in-progress"),
+            3,
+            "`owner`",
+            ("services: [api]", "status: in-progress", "owner: octocat"),
+            id="in-progress, no owner",
+        ),
+        pytest.param(
+            ("services: [api]", "status: in-progress", "owner:"),
+            4,
+            "`owner`",
+            ("services: [api]", "status: in-progress", "owner: octocat"),
+            id="in-progress, an empty owner",
+        ),
+        pytest.param(
+            ("status: done", "services: [api]", "closed: 2026-12-24"),
+            2,
+            "`owner`",
+            ("status: done", "services: [api]", "closed: 2026-12-24", "owner: hubot"),
+            id="done, no owner",
+        ),
+        pytest.param(
+            ("status: done", "services: [api]", "owner: hubot"),
+            2,
+            "`closed`",
+            ("status: done", "services: [api]", "closed: 2026-12-24", "owner: hubot"),
+            id="done, no closed",
+        ),
+        pytest.param(
+            ("status: dropped", "services: [api]", "closed:"),
+            4,
+            "`closed`",
+            ("status: dropped", "services: [api]", "closed: 2026-12-24"),
+            id="dropped, an empty closed",
+        ),
+        pytest.param(
+            ("status: blocked", "services: [api]"),
+            2,
+            "`depends-on`",
+            ("status: blocked", "services: [api]", "depends-on: refund-table"),
+            id="blocked, no depends-on",
+        ),
+        pytest.param(
+            ("status: blocked", "services: [api]", "depends-on: [ ]"),
+            4,
+            "`depends-on`",
+            ("status: blocked", "services: [api]", 'depends-on: ["the contract"]'),
+            id="blocked, an empty list",
+        ),
+    ],
+)
+def test_a_status_without_what_it_requires_is_refused(
+    tmp_path: Path,
+    header: tuple[str, ...],
+    line: int,
+    names: str,
+    fixed: tuple[str, ...],
+) -> None:
+    _refused_once(_write(tmp_path, header), line, names)
+    _task(_write(tmp_path, fixed))
+
+
+def test_the_statuses_stand_in_the_order_of_the_page() -> None:
+    assert list(task_header.STATUSES) == [*_OPEN, "done", "dropped"]
+    assert list(task_header.OPEN_STATUSES) == [*_OPEN]
+
+
+@pytest.mark.parametrize("status", [*_OPEN, "done", "dropped"])
+@pytest.mark.parametrize("day", ["2026-12-24", "soon"])
+def test_only_a_closed_task_has_a_day_in_closed(
+    tmp_path: Path, status: str, day: str
+) -> None:
+    """A day that is no date either is named once, with the one remedy that fits."""
+    header = (
+        f"status: {status}",
+        "services: [api]",
+        "owner: octocat",
+        "depends-on: refund-table",
+    )
+    path = _write(tmp_path, (*header, f"closed: {day}"))
+    if status in _OPEN:
+        _refused_once(path, 6, f"`{status}`")
+        assert _task(_write(tmp_path, (*header, "closed:"))).closed is None
+    elif day == "soon":
+        _refused_once(path, 6, "`soon`")
+    else:
+        assert _task(path).closed == date(2026, 12, 24)
+
+
+@pytest.mark.parametrize(
+    "day",
+    [
+        "2026-2-3",
+        "20261224",
+        "2026-W52-4",
+        "24.12.2026",
+        "2026-12-24T10:00",
+        "2026-12-24 and later",
+        '"2026-12-24"',
+        "0000-01-01",
+        "2026-13-01",
+        "\u0662\u0660\u0662\u0666-12-24",
+    ],
+)
+def test_a_closed_that_is_no_date_is_refused(tmp_path: Path, day: str) -> None:
+    header = ("status: dropped", "services: [api]")
+    _refused_once(_write(tmp_path, (*header, f"closed: {day}")), 4, f"`{day}`")
+    assert _task(_write(tmp_path, (*header, "closed: 2026-12-24"))).closed
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "names"),
+    [
+        ("services", "[api, web", "bracket"),
+        ("services", "api, web]", "bracket"),
+        ("services", "[", "bracket"),
+        ("services", "[api, , web]", "comma"),
+        ("services", "api,", "comma"),
+        ("services", '[api, "web]', "quote"),
+        ("depends-on", "[refund-table, \"the client's answer]", "quote"),
+        ("depends-on", 'the "answer', "quote"),
+        ("depends-on", "the client's answer", "`the client's answer`"),
+        ("depends-on", "\u201cthe answer\u201d", "`\u201cthe answer\u201d`"),
+        ("depends-on", "'the answer'", "`'the answer'`"),
+        ("depends-on", '"the answer" of the client', '`"the answer" of the client`'),
+        ("depends-on", '["", refund-table]', '`""`'),
+        ("depends-on", '" "', '`" "`'),
+        ("depends-on", "Refund-Table", "`Refund-Table`"),
+        ("depends-on", "refund_table", "`refund_table`"),
+        ("depends-on", "-refund-table", "`-refund-table`"),
+        ("depends-on", "refund-table\u0661", "`refund-table\u0661`"),
+    ],
+)
+def test_a_list_that_does_not_read_is_refused(
+    tmp_path: Path, field: str, value: str, names: str
+) -> None:
+    others = [line for line in _READY if not line.startswith(field)]
+    header = (*others, f"{field}: {value}")
+    _refused_once(_write(tmp_path, header), len(header) + 1, names)
+    _task(_write(tmp_path, (*others, f"{field}: [refund-table, gift-cards]")))
+
+
+@pytest.mark.parametrize(
+    "owner",
+    [
+        "octo cat",
+        "-octocat",
+        ".octocat",
+        "octocat;id",
+        "octocat@example.test",
+        "$(touch pwned)",
+        "@octocat",
+        "octocat, hubot",
+        "\u043ectocat",
+        "octocat\u0661",
+    ],
+)
+def test_an_owner_that_is_no_login_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: str
+) -> None:
+    """team-progress-and-docs#TC-18"""
+    monkeypatch.chdir(tmp_path)  # where a command in the value would leave its file
+    path = _write(tmp_path, ("status: ready", f"owner: {owner}", "services: [api]"))
+    _refused_once(path, 3, f"`{owner}`")
+    # The one remedy that names the part before the sign is the e-mail address's.
+    [problem] = _refused(path).problems
+    assert ("before the `@`" in problem.text) == (owner == "octocat@example.test")
+    assert [entry.name for entry in tmp_path.iterdir()] == [_NAME]
+
+
+@pytest.mark.parametrize("owner", ["octocat", "octo-cat", "octo-cat_team", "octo.cat"])
+def test_a_login_reads(tmp_path: Path, owner: str) -> None:
+    """team-progress-and-docs#TC-18, the control"""
+    task = _task(_write(tmp_path, (*_READY, f"owner: {owner}")))
+    assert task.owner == owner
+
+
+_BAD_ADDRESSES = [
+    "https://x/$(touch pwned)/1",
+    f"{_PULL};id #/1",
+    f"{_PULL} #/1",
+    "https://github.com/example/api /pull/1",
+    "https://github.com/example/`id`/pull/1",
+    "https://github.com/example/api&&id/pull/1",
+    "http://github.com/example/api/pull/12",
+    "https://github.com/example/api/pull",
+    "https://github.com/example/api/pull/",
+    f"{_PULL}/files",
+    f"{_PULL}a",
+    f"{_PULL}?x=1",
+    f"{_PULL}#discussion",
+    "https://git.example.test/My%zzTeam/api/pull/3",
+    "https://git.example.test/My%2/pull/3",
+    "https://git.example.test/12",
+    "https:///example/api/pull/12",
+    "https://-git.example.test/api/pull/12",
+    "https://git.example.test:/api/pull/12",
+    "https://git.example.test:https/api/pull/12",
+    "https://[::1]/example/api/pull/12",
+    "https://g\u0456thub.com/example/api/pull/12",
+    "https://github.com/example/api/pull/\u0661\u0662",
+    f'"{_PULL}"',
+    f"<{_PULL}>",
+    "example/api#12",
+    "12",
+]
+
+
+@pytest.mark.parametrize("address", _BAD_ADDRESSES)
+def test_an_address_that_is_no_pull_request_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, address: str
+) -> None:
+    """team-progress-and-docs#TC-19"""
+    monkeypatch.chdir(tmp_path)  # where a command in the value would leave its file
+    path = _write(tmp_path, (*_READY, f"pull-requests: [{_PULL}, {address}]"))
+    _refused_once(path, 4, "`pull-requests`")
+    assert [entry.name for entry in tmp_path.iterdir()] == [_NAME]
+    assert not task_header.may_go_to_gh(address)
+
+
+def test_the_addresses_of_pull_requests_read_in_order_and_only_github_goes_to_gh(
+    tmp_path: Path,
+) -> None:
+    """team-progress-and-docs#TC-19, the control"""
+    addresses = (
+        "https://git.example.test:8443/team/api/-/merge_requests/7",
+        _PULL,
+        "https://git.example.test/My%20Team/api/pull/3",
+    )
+    header = (*_READY, f"pull-requests: [{', '.join(addresses)}]")
+    assert _task(_write(tmp_path, header)).pull_requests == (
+        PullRequest(addresses[0], for_gh=False),
+        PullRequest(addresses[1], for_gh=True),
+        PullRequest(addresses[2], for_gh=False),
+    )
+
+
+@pytest.mark.skipif(shutil.which("sh") is None, reason="no sh on this machine")
+def test_the_planted_command_does_leave_a_file_when_a_shell_gets_it(
+    tmp_path: Path,
+) -> None:
+    """The planted positive of the two cases above that look for a file nobody asked for."""
+    subprocess.run(["sh", "-c", "echo $(touch pwned)"], cwd=tmp_path, check=True)
+    assert [entry.name for entry in tmp_path.iterdir()] == ["pwned"]
+
+
+def test_an_address_with_a_password_or_a_token_is_refused_and_not_repeated(
+    tmp_path: Path,
+) -> None:
+    """A comma may stand inside a password, so no part of the field is shown."""
+    parts = ("made-up", "value")
+    secret = ",".join(parts)
+    for address in (
+        f"https://octocat:{secret}@git.example.test/team/api/pull/3",
+        f"https://git.example.test/team/api/pull/3?token={secret}",
+        f"https://git.example.test/team/api/pull/3#{secret}",
+    ):
+        path = _write(tmp_path, (*_READY, f"pull-requests: [{_PULL}, {address}]"))
+        _refused_once(path, 4, "`pull-requests`")
+        [problem] = _refused(path).problems
+        assert not [part for part in parts if part in problem.text]
+    path = _write(tmp_path, (*_READY, f"pull-requests: {parts[0]}"))
+    _refused_once(path, 4, parts[0])  # any other refused value is shown
+
+
+def test_every_problem_of_a_file_is_named_in_the_order_of_its_lines(
+    tmp_path: Path,
+) -> None:
+    header = (
+        "closed: tomorrow",
+        "status: dropped",
+        "pull-requests: [example/api/12, 12]",
+        "owner: octo cat",
+        "depends-on: [Refund, refund-table, the answer]",
+        "services: [api,]",
+        "owner: hubot",
+        "- web",
+    )
+    read = _refused(_write(tmp_path, header, "payment.md"))
+    # The owner is given twice, and the last line goes on from it: nothing is said about the
+    # login itself, because which one counts is not known.
+    assert [problem.line for problem in read.problems] == [1, 2, 4, 4, 6, 6, 7, 8, 9]
+
+
+def test_a_refused_value_is_shown_without_control_characters(tmp_path: Path) -> None:
+    hidden = "\u202e\u200b\x85\u2028"
+    for header in (
+        (f"status: rea{hidden}dy", "services: [api]"),
+        (*_READY, f"owner: octo{hidden}cat"),
+        (*_READY, f"depends-on: Refund{hidden}table"),
+        (*_READY, f"pull-requests: https{hidden}x"),
+        ("status: dropped", "services: []", f"closed: 2026{hidden}x"),
+    ):
+        [problem] = _refused(_write(tmp_path, header)).problems
+        assert "????" in problem.text and problem.text.isprintable()
+    name = f"FEATURE-{hidden}.md"
+    read = task_header.read_task(name, b"---\nstatus: ready\nservices:\n---\n")
+    assert isinstance(read, Unreadable)
+    assert "????" in read.problems[0].text and read.problems[0].text.isprintable()
+
+
+@pytest.mark.parametrize("character", ["\x00", "\x07", "\x1b", "\x7f"])
+def test_a_control_character_in_the_header_is_refused(
+    tmp_path: Path, character: str
+) -> None:
+    path = _write(tmp_path, (*_READY, f'depends-on: "the{character}answer"'))
+    problems = _refused(path).problems
+    assert [problem.line for problem in problems] == [4]
+    assert problems[0].text.isprintable()
+
+
+# --- no header, and not readable ------------------------------------------------------------
+
+
+def test_a_header_that_never_closes_is_refused_and_not_passed_over(
+    tmp_path: Path,
+) -> None:
+    """team-progress-and-docs#TC-23"""
+    path = tmp_path / _NAME
+    path.write_text("---\nstatus: blocked\n\n# Pay online\n", encoding="utf-8")
+    _refused_once(path, 1, "`---`")
+    path.write_text("---\ntitle: a brief\n\n# Pay online\n", encoding="utf-8")
+    assert _read(path) is None
+
+
+@pytest.mark.parametrize(
+    "field", ["status", "services", "owner", "depends-on", "pull-requests", "closed"]
+)
+def test_one_field_is_enough_to_make_a_block_a_header(
+    tmp_path: Path, field: str
+) -> None:
+    path = _write(tmp_path, ("title: a brief", f"{field}:"))
+    _refused(path)
+    path.write_text(f"---\ntitle: a brief\n{field}:\n", encoding="utf-8")
+    _refused_once(path, 1, "`---`")
+
+
+def test_a_header_whose_closing_line_is_missing_above_a_rule_in_the_text_is_refused(
+    tmp_path: Path,
+) -> None:
+    """The next `---` closes the block, so the text between is named, once."""
+    body = "# Pay online\n\nSome words.\n\nMore words.\n\n---\n\nThe end.\n"
+    path = tmp_path / _NAME
+    path.write_text("\n".join(("---", *_READY, "", body)), encoding="utf-8")
+    _refused_once(path, 5, "field: value")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "# A brief\n\nstatus: ready\n",
+        "# A brief\n\n---\nstatus: ready\nservices: [api]\n---\n",
+        "---\ntitle: a brief\n---\n\nstatus: ready\n",
+        "---\n---\nstatus: ready\n",
+        "----\nstatus: ready\nservices: [api]\n---\n",
+    ],
+    ids=["empty", "no block", "lower down", "title only", "empty block", "four signs"],
+)
+def test_a_file_without_one_of_the_fields_on_top_has_no_header(
+    tmp_path: Path, text: str
+) -> None:
+    path = tmp_path / _NAME
+    path.write_text(text, encoding="utf-8")
+    assert _read(path) is None
+    assert _read(_write(tmp_path, _READY)) is not None
+
+
+@pytest.mark.parametrize(
+    ("content", "line"),
+    [
+        ("---\nstatus: ready\nservices:\n---\n# Caf\u00e9\n".encode("latin-1"), 5),
+        ("---\r\nstatus: ready\r\n# Caf\u00e9\r\n".encode("latin-1"), 3),
+        ("# A brief about a caf\u00e9\n".encode("latin-1"), 1),
+        ("---\nstatus: ready\nservices:\n---\n".encode("utf-16"), 1),
+        ("---\nstatus: ready\nservices:\n---\n".encode("utf-16-le"), 1),
+    ],
+    ids=["Latin-1", "CRLF", "a brief", "UTF-16 with a mark", "UTF-16 without one"],
+)
+def test_bytes_that_are_not_utf_8_are_not_readable(
+    tmp_path: Path, content: bytes, line: int
+) -> None:
+    path = tmp_path / _NAME
+    path.write_bytes(content)
+    _refused_once(path, line, "UTF-8")
+
+
+# --- the two public checks ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("value", "login"),
+    [
+        ("octocat", True),
+        ("0ctocat", True),
+        ("o", True),
+        ("octo-cat_team.x", True),
+        ("", False),
+        ("octocat\n", False),
+        ("_octocat", False),
+        ("--help", False),
+        ("octo/cat", False),
+        ("\u043e\u043a\u0442\u043e", False),
+        ("\u0661octocat", False),
+    ],
+)
+def test_what_is_a_login(value: str, login: bool) -> None:
+    assert task_header.is_login(value) is login
+
+
+@pytest.mark.parametrize(
+    ("address", "allowed"),
+    [
+        (_PULL, True),
+        ("https://github.com/octo-cat_team/.github/pull/1", True),
+        (f"{_PULL}\n", False),
+        (f" {_PULL}", False),
+        ("https://github.com:443/example/api/pull/12", False),
+        ("https://github.com/example/a%70i/pull/12", False),
+        ("https://github.com/example/../pull/12", False),
+        ("https://github.com/example/./pull/12", False),
+        ("https://github.com/-example/api/pull/12", False),
+        ("https://github.com/example/api/issues/12", False),
+        ("https://github.com/example/api/tree/pull/12", False),
+        ("https://github.com/api/pull/12", False),
+        ("https://github.com.example.test/example/api/pull/12", False),
+        ("https://git.example.test/example/api/pull/12", False),
+        ("https://octocat@github.com/example/api/pull/12", False),
+        ("", False),
+    ],
+)
+def test_which_address_may_go_to_gh(address: str, allowed: bool) -> None:
+    assert task_header.may_go_to_gh(address) is allowed
