@@ -619,7 +619,7 @@ The window's method, its commands and the `delta.md` form are rescan-compare's
    `<folder>/bindings.md#<name>` (`project`, `user` or `user/project`, as
    [area-protocol.md](../../practice-inventory/references/area-protocol.md), section 11, says), and
    one whose name was redacted (Name `-`, its Detail not `in <path>`), or whose name another row of the
-   same `bindings.md` also has, as `<folder>/bindings.md:<line>`,
+   same `bindings.md` also has, as `<folder>/bindings.md:<line> (<name>)`, the name as printed,
    so a row resting on that line has an item to come from (briefs.md, the pilot and the writer). A
    `frontmatter` row of `bindings.md` is no item: it lists by name only the frontmatter keys the copy
    dropped from a file, which belongs to that file's own item. The

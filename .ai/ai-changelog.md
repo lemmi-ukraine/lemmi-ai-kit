@@ -30,8 +30,8 @@
   harness that is a host's user-level folder is now refused in any letter case (`.Codex`). In the project scope a link
   in place of a configuration folder (`.codex/rules`, `.claude/skills`) is listed and skipped as a link; before, it was
   on no list. Onboarding lists each
-  command rule as a local item, a hook, server or rule whose name another one has is now cited by its line, and the
-  Codex rows of the host table name the folder, with the rules page as read on 2026-12-22.
+  command rule as a local item, a hook, server or rule whose name another one has is now cited by its line and name, and
+  the Codex rows of the host table name the folder, with the rules page as read on 2026-12-22.
 - **Why:** the project scope lists only census rows 03 to 10, and none named the folder, so one onboarding evaluation
   saw a team's rules file only by comparing git's list of files with the acquisition's. A copy skips a `.rules` file
   as not text, so no rule was ever judged.

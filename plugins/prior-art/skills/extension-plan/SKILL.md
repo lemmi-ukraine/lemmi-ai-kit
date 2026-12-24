@@ -88,7 +88,7 @@ between alternative tools.
 | `catalogue.md` | every row, with its action, kit status, evidence and grade | stop: there is nothing to plan; name [prior-art-review](../prior-art-review/SKILL.md) for the whole analysis of a source, or [practice-fit](../practice-fit/SKILL.md) to judge an inventory someone already wrote |
 | `scope.md` | the Decision line, the run mode and depth, the pins, the copy rule, the unread surfaces, the hidden-text hits; in a release window the releases, in onboarding the scope and what was left out | Method and limits says `unknown: no scope.md` for each |
 | `target-index.md` | the work in flight; the headings of the target's instruction files, under which the build's rules are read at the pin; in onboarding, the Skills table | each block's "Already shipped or in flight" says `not checked: no target index`; in onboarding, stop: the view cannot be checked |
-| `map.md` | onboarding only: the local items (skill folders, rule files, commands, agents; hook bindings, MCP servers and command rules as `<folder>/bindings.md#<name>`, or `<folder>/bindings.md:<line>` when the name was redacted to `-` or another row has it too; the folder `project`, `user` or `user/project`) | in onboarding, stop: the view has no items |
+| `map.md` | onboarding only: the local items (skill folders, rule files, commands, agents; hook bindings, MCP servers and command rules as `<folder>/bindings.md#<name>`, or `<folder>/bindings.md:<line> (<name>)` when the name was redacted to `-` or another row has it too; the folder `project`, `user` or `user/project`) | in onboarding, stop: the view has no items |
 | `delta.md` | a release window only, written in phase 6, step 2: its Releases table names, per release, the rows that cite a commit, new since the old pin, that it is the oldest in the window to hold; a block with a row of its `Not credited` line says `release not credited: <ids>` | when it cannot be written, Method and limits says why, and the blocks name no release |
 | `areas/*.md` | the cards behind each planning row, the source's lessons, the rejected mechanisms | blocks cite the catalogue only; Lessons reads `None: no area files` |
 | `claims.md` | the claim-check counts and the planted false claim's result | Method and limits says `claim check: not run` |
@@ -152,9 +152,9 @@ exit 2 means it could not measure, which is never a pass.
 10. **In onboarding, write section 11**, the onboarding view (plan-format.md, "Onboarding view"): one row per
     local item of `map.md` that at least one catalogue row came from (a row came from the item that holds its
     first Source evidence citation; a citation into `<folder>/bindings.md` belongs to the `#<name>` item whose
-    entry holds the cited line, or to the `:<line>` item it is, a name redacted to `-` or shared; a manifest's `in <path>`
-    line is no item: plan-format.md), its From never empty and its outcome derived from those rows by
-    verdicts.md's rules, never chosen. An item no row came from is not a row: list it in Method and limits by
+    entry holds the cited line, or to the `:<line> (<name>)` item it is, a name redacted to `-` or shared; a
+    manifest's `in <path>` line is no item: plan-format.md), its From never empty and its outcome derived from
+    those rows by verdicts.md's rules, never chosen. An item no row came from is not a row: list it in Method and limits by
     its Path, under "Not read", as not judged, with why. Then the kit skills the team lacks (target index, Skills table).
 11. **Write the page last, and place it first**: the verdict in at most five plain lines, the build list, the
     recommended order, at most three questions; in onboarding, the team's page in plan-format.md's order.

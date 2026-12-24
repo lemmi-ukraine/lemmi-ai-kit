@@ -259,12 +259,14 @@ the census: the things a team keeps, replaces, merges or proposes upstream one a
   command rule's words), because the
   settings file itself is never copied; a binding whose name printed `-`, or whose printed name
   another row of the same `bindings.md` also has (two hooks on one event and matcher, one command
-  rule in two files), is cited by its line, below, so no two items share a Path.
+  rule in two files), is cited by its line with the printed name after it,
+  `<folder>/bindings.md:<line> (<name>)`, as in `project/bindings.md:3 (PreToolUse Bash)`: no two
+  items share a Path, and the plan still shows a shared name once the copy is deleted.
 - **A binding named `-` is an item, cited by its line:** a name `bindings.md` printed as `-` (it
   looked like a key, or was not a plain string) is still a hook, a server or a command rule the team
   has (a count row is always named `-`), so it
-  gets a row. Its Path is `<folder>/bindings.md:<line>`, the line of that row in `bindings.md`, and
-  its name is shown as `-`. Only a manifest's `in <path>` line is no item, because the hooks and
+  gets a row. Its Path is `<folder>/bindings.md:<line> (-)`, the line of that row in `bindings.md`
+  and its name as printed. Only a manifest's `in <path>` line is no item, because the hooks and
   servers it points to are the named file's own lines: a catalogue row whose first citation is such a
   line cites a line within an item instead, as extension-plan's `references/plan-format.md` ("From")
   says.

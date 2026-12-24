@@ -437,15 +437,15 @@ Onboarding mode only. Two tables, with these exact headers:
   the folder `project`, `user` or
   `user/project` (the personal files). A pipe in the name keeps its escape, so a hook whose matcher is
   `Edit|Write` is the one cell `project/bindings.md#PreToolUse Edit\|Write`. A binding whose name was
-  redacted to `-`, or whose name another row of the same `bindings.md` also has, is cited by its line,
-  `<folder>/bindings.md:<line>`.
+  redacted to `-`, or whose name another row of the same `bindings.md` also has, is cited by its line
+  with the printed name after it, `<folder>/bindings.md:<line> (<name>)`, as in
+  `project/bindings.md:3 (PreToolUse Bash)`.
 - **From**: catalogue ids separated by `, `, never empty; every catalogue row is in exactly one item's From. A row
   came from the item that holds its first Source evidence citation: a citation under a folder or file Path belongs
-  to that item, and a citation into `<folder>/bindings.md` belongs to the `#<name>` or `:<line>` item whose entry
-  holds the cited line. A `bindings.md` line whose Name was redacted to `-` (it looked like a key) is still a
-  hook, server or command rule the team has: it is an item, cited by that line,
-  `<folder>/bindings.md:<line>`, with its name shown as
-  `-`, and a citation of that line belongs to it. Only a manifest's `in <path>` line is no item, because the
+  to that item, and a citation into `<folder>/bindings.md` belongs to the `#<name>` or `:<line> (<name>)` item whose
+  entry holds the cited line. A `bindings.md` line whose Name was redacted to `-` (it looked like a key) is still a
+  hook, server or command rule the team has: it is an item, cited by that line, `<folder>/bindings.md:<line> (-)`,
+  and a citation of that line belongs to it. Only a manifest's `in <path>` line is no item, because the
   hooks and servers it points to are the named file's own lines: a row whose first citation is such a line goes
   back to the catalogue (SKILL.md, rule 6) for a citation that lies within an item before the view is written.
 - **An item no row came from** (an area reported unread, a file the readers found no mechanism in, a path the copy
