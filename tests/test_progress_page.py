@@ -960,6 +960,50 @@ def test_a_commit_is_checked_against_its_own_team_map(
     assert (run.code, total(run.out)) == (0, Total(1, False)), run.err
 
 
+API_MAP = map_text([("api", url("api"))])
+BAD_MAPS: Mapping[str, str] = {
+    **{
+        name: map_text([("api", url("api")), (name, url("web"))])
+        for name in ("..", ".", "../api", "/srv/api", "api/../../web")
+    },
+    "no Spec location line": map_text([("api", url("api"))], location=""),
+    "two maps": f"{API_MAP}\n{API_MAP}",
+}
+
+
+@pytest.mark.parametrize("bad", BAD_MAPS)
+def test_a_map_that_is_refused_on_disk_is_refused_in_a_commit_in_the_same_words(
+    root: Path, capsys: pytest.CaptureFixture[str], bad: str
+) -> None:
+    project = team(root, GOOD)
+    write_text(project / MAP, BAD_MAPS[bad])
+    held = commit(project)
+    on_disk = board(capsys, project)
+    assert_not_built(on_disk, ".ai/team-map.md:")
+    write_text(project / MAP, API_MAP)
+    assert board(capsys, project).code == 0  # the control
+    in_commit = board(capsys, project, "--ref", "HEAD")
+    assert_not_built(in_commit)
+    said = "could not measure: "
+    named = f"{said}in the commit {held}, "
+    assert in_commit.err == on_disk.err.replace(said, named, 1)
+
+
+def test_a_commit_that_keeps_its_map_in_the_rules_file_is_read(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The old layout, with the map file on disk only."""
+    project = team(root, GOOD)
+    (project / MAP).unlink()
+    write_text(project / "AGENTS.md", f"# Rules\n\n{map_text([('api', url('api'))])}")
+    commit(project)
+    on_disk = board(capsys, project)
+    write_text(project / MAP, API_MAP)
+    run = board(capsys, project, "--ref", "HEAD")
+    assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
+    assert run == on_disk
+
+
 @pytest.mark.parametrize(
     "ref", ["nowhere", "", "--all", "--since=yesterday", "HEAD:tasks", "f" * 40]
 )
@@ -1281,7 +1325,8 @@ def test_nothing_is_written_when_the_page_cannot_be_built(
 
 
 @pytest.mark.parametrize(
-    "damage", [no_tasks_folder, tasks_leads_out, tasks_is_a_file, a_broken_team_map]
+    "damage",
+    [no_tasks_folder, tasks_leads_out, tasks_is_a_file, no_team_map, a_broken_team_map],
 )
 def test_a_commit_the_page_cannot_be_built_from_is_refused_and_named(
     root: Path, capsys: pytest.CaptureFixture[str], damage: Callable[[Path], None]

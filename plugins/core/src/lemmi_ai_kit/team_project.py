@@ -2137,14 +2137,10 @@ def _map_of_the_services_in(
     )
 
 
-def _described(block: workspace.MarkedBlock, checkout: Path) -> TeamProject:
-    """The team project of the map `block`. Its services are looked for at `checkout`, its main
-    checkout: a worktree has none of them. Could not measure when the map names a service outside
-    the services folder, and when the docs home is not known."""
-    _, rows = spec_tables.read_team_map_table(block.path, block.body, block.begin_line)
-    tracked = block.tracked_location
-    beside = not workspace.same_path(services_folder(block), tracked)
-    folder = checkout.parent if beside else checkout
+def map_services(block: workspace.MarkedBlock) -> tuple[str, ...]:
+    """The names of the services in the map `block`, each once, in its order. Could not measure when
+    one names a service outside the services folder."""
+    rows = spec_tables.read_team_map(block.path, block.body, block.begin_line)
     for row in rows:
         if _outside(row.service):
             raise CouldNotMeasure(
@@ -2152,7 +2148,17 @@ def _described(block: workspace.MarkedBlock, checkout: Path) -> TeamProject:
                 row.line,
                 "the Service cell names no folder inside the folder of the services",
             )
-    services = {row.service: folder / row.service for row in rows}
+    return tuple(dict.fromkeys(row.service for row in rows))
+
+
+def _described(block: workspace.MarkedBlock, checkout: Path) -> TeamProject:
+    """The team project of the map `block`. Its services are looked for at `checkout`, its main
+    checkout: a worktree has none of them. Could not measure when the map names a service outside
+    the services folder, and when the docs home is not known."""
+    tracked = block.tracked_location
+    beside = not workspace.same_path(services_folder(block), tracked)
+    folder = checkout.parent if beside else checkout
+    services = {name: folder / name for name in map_services(block)}
     if beside:
         layout = Layout.SPECS
     elif _has_repository(folder, frozenset(services)) or not _declares_in_git(tracked):

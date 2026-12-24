@@ -369,11 +369,10 @@ def _copy(project: Path, commit: str, folder: Path) -> None:
 
 def _services_of(folder: Path) -> tuple[str, ...]:
     """The services of the team map in the copy of a commit, found as it is found in a project."""
-    block = team_project._team_map_of(folder)  # pyright: ignore[reportPrivateUsage]
+    block = team_project.own_team_map(folder)
     if block is None:
         raise CouldNotMeasure(folder, None, "it holds no team map")
-    rows = spec_tables.read_team_map(block.path, block.body, block.begin_line)
-    return tuple(dict.fromkeys(row.service for row in rows))
+    return team_project.map_services(block)
 
 
 def read_commit(
