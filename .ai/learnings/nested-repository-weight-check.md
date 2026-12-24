@@ -11,9 +11,9 @@
 - **Verify-at**: plugins/core/skills/post-task-review/scripts/review_weight.py `worked_on`
 - **Scope**: durable
 
-### [2026-12-23] In a folder whose `.git` is broken, git answers for the repository around it with exit 0, so resolve that folder's own `.git` first
+### [2026-12-23] In a folder whose `.git` folder is broken, git can answer for the repository around it with exit 0, so resolve that folder's own `.git` first
 - **Context**: nested-repository-weight-check: the prototype asked each folder inside a workspace which repository it belongs to and skipped the ones the record already held.
-- **Finding**: with an empty or damaged `.git` in the folder, `git rev-parse --show-toplevel` climbs and prints the outer repository, exit 0. The prototype read the damaged one as already known and printed `light` for it. `git rev-parse --resolve-git-dir <folder>/.git` does not climb: it exits 128 ("not a gitdir").
+- **Finding**: when the `.git` folder is empty, holds no HEAD or is closed to the user, `git rev-parse --show-toplevel` climbs and prints the outer repository, exit 0; over a `.git` file that is empty or points nowhere, or a config git cannot parse, it fails, exit 128 (git 2.54.0). The prototype read a service with no HEAD as already known and printed `light` for it. `git rev-parse --resolve-git-dir <folder>/.git` never climbs: it exits 128 for each of these but the config, where it exits 0 and the next git call fails.
 - **Impact**: before any other git call in a folder that should be a repository of its own, run `rev-parse --resolve-git-dir` on its `.git`, and treat a failure as "could not measure", never as the outer repository.
 - **Category**: pitfall
 - **Entity**: LAK-S006, cc:Bash
@@ -35,7 +35,7 @@
 
 ### [2026-12-23] A commit hook hands every git call the commit's own index, so a script that reads another repository from a hook must drop `GIT_INDEX_FILE` as well as `GIT_DIR`
 - **Context**: nested-repository-weight-check: `review_weight.py check` run from a real `pre-commit` hook over a workspace whose inner repository nobody had touched.
-- **Finding**: `git commit -a` and `git commit -- <path>` set `GIT_INDEX_FILE` to an absolute temporary index, while a plain commit in a main worktree sets the relative `.git/index`, so the same script works under one form and reads the wrong index under the other two: `git status` in the inner repository failed with "unable to read <sha>" or listed files that had not changed. With this one variable left in, 40 of 60 hook cases gave another verdict than outside the hook. A fixture whose two repositories hold the same files cannot show it, because the foreign index then reads as clean.
+- **Finding**: `git commit -a` and `git commit -- <path>` set `GIT_INDEX_FILE` to an absolute temporary index, while a plain commit in a main worktree sets the relative `.git/index`, so the same script works under one form and reads the wrong index under the other two: `git status` in the inner repository failed with "unable to read <sha>" or listed files that had not changed. With this one variable left in, 40 of 60 hook cases gave another verdict than outside the hook. A fixture whose two repositories hold the same files hides it from the check: git status there then lists only the few paths in which the two differ, none of them newer than the start.
 - **Impact**: a script that runs git in a repository it was not started in removes `GIT_DIR`, `GIT_WORK_TREE`, `GIT_COMMON_DIR` and `GIT_INDEX_FILE` from git's environment; test it from a real hook under all three commit forms, with different files in the two repositories.
 - **Category**: pitfall
 - **Entity**: LAK-S006, cc:Bash
@@ -44,9 +44,9 @@
 - **Verify-at**: plugins/core/skills/post-task-review/scripts/review_weight.py `PINNED`
 - **Scope**: durable
 
-### [2026-12-23] `git ls-files -oi` with one path deep inside another repository fails, and a fix tried one level down left the usual deeper path broken
+### [2026-12-23] `git ls-files -oi` with one path deep inside a git-ignored repository fails, and a fix tried one level down left the usual deeper path broken
 - **Context**: nested-repository-weight-check: `review_core.py --roots <path>` ended in a traceback for a path in a repository inside this one; the first fix round closed one of the two listings that take the path.
-- **Finding**: with a single pathspec two or more levels below the inner repository's root, `git ls-files --others --ignored --exclude-standard` exits 128 with "internal error - directory entry not superset of prefix", with and without `--directory` (git 2.54.0). One level down it passes without `--directory`, and with it fails only when the ignored folder is the repository's parent. The round's test asked for a path one level down, so it was green while the path of an ordinary source file still crashed. A second pathspec with no common prefix avoids the error: the script passes `.git`, which git never lists.
+- **Finding**: with a single pathspec two or more levels below the root of a repository in a git-ignored folder, `git ls-files --others --ignored --exclude-standard` exits 128 with "internal error - directory entry not superset of prefix", with and without `--directory` (git 2.54.0). One level down it passes without `--directory`, unless the path ends in a slash, and with it fails when the ignored folder is above the repository, not when it is the repository itself. A submodule, a clone git does not ignore and one behind a link do not fail. The round's test asked for a path one level down, so it was green while the path of an ordinary source file still crashed. A second pathspec with no common prefix avoids the error: the script passes `.git`, which git never lists.
 - **Impact**: when a git call fails on a caller's path, grep for every call that takes the same path and fix them together, and plant the depth a real file has, not the shortest path that shows the error.
 - **Category**: pitfall
 - **Entity**: LAK-S006, cc:Bash
