@@ -313,9 +313,12 @@ def test_an_indented_header_with_an_empty_and_an_unknown_field_reads(
     task = _task(_write(tmp_path, ("  status: ready", "  services:", "  ownr: hubot")))
     assert (task.services, [note.line for note in task.notes]) == ((), [4])
     # After the unknown field the empty one above it waits for nothing any more.
-    header = ("status: ready", "services:", "ownr: hubot", "  team: web")
-    task = _task(_write(tmp_path, header))
-    assert (task.services, [note.line for note in task.notes]) == ((), [4, 5])
+    for unknown in ("ownr: hubot", "ownr:"):
+        for below in ("  team: web", "team:web"):
+            header = ("status: ready", "services:", unknown, below)
+            task = _task(_write(tmp_path, header))
+            assert task.services == ()
+            assert [note.line for note in task.notes] == [4, 5]
 
 
 def test_a_misspelt_required_field_is_named_beside_what_is_missing(
@@ -354,6 +357,13 @@ def test_a_misspelt_required_field_is_named_beside_what_is_missing(
                 'depends-on: [refund-table, "the client\'s answer"]',
             ),
             id="a value over two lines",
+        ),
+        pytest.param(
+            (*_READY, "pull-requests:", "git.example.test:8443/team/api/pull/3"),
+            5,
+            "field: value",
+            (*_READY, "pull-requests: https://git.example.test:8443/team/api/pull/3"),
+            id="a value at the margin below its field",
         ),
         pytest.param(
             (
@@ -757,11 +767,12 @@ _AROUND_A_PASSWORD = pytest.mark.parametrize(
     ("before", "after"),
     [
         ("https://octocat:", "@git.example.test/team/api/pull/3"),
+        ("ssh://octocat:", "@git.example.test/team/api/pull/3"),
         ("https://git.example.test/team/api/pull/3?token=", ""),
         ("https://git.example.test/team/api/pull/3#", ""),
         ("https://git.example.test/team/api/pull/3;token=", ""),
     ],
-    ids=["user", "query", "fragment", "semicolon"],
+    ids=["user", "another scheme", "query", "fragment", "semicolon"],
 )
 
 
@@ -773,7 +784,7 @@ def test_an_address_that_may_hold_a_password_is_refused_and_not_shown(
     tmp_path: Path, field: str, before: str, after: str
 ) -> None:
     """A comma may stand inside a password, so in a list no other entry is shown either."""
-    parts = ("made-up", "value")
+    parts = ("made-up", "sample")
     required = {
         "status": "ready",
         "services": "[api]",
@@ -793,12 +804,35 @@ def test_an_address_that_may_hold_a_password_is_refused_and_not_shown(
     assert "`https://git.example.test/made-up`" in problem.text
 
 
+def test_an_address_without_its_scheme_shows_no_password_in_pull_requests(
+    tmp_path: Path,
+) -> None:
+    parts = ("made-up", "sample")
+    for secret in (parts[0], ",".join(parts)):
+        line = f"pull-requests: octocat:{secret}@git.example.test/team/api/pull/3"
+        path = _write(tmp_path, (*_READY, line))
+        _refused_once(path, 4, "`pull-requests`")
+        [problem] = _refused(path).problems
+        assert not [part for part in parts if part in problem.text], problem
+
+
+def test_an_entry_beside_such_an_address_is_not_called_an_address(
+    tmp_path: Path,
+) -> None:
+    line = 'depends-on: [Refund-Table, "see https://example.test/x?y=1"]'
+    path = _write(tmp_path, (*_READY, line))
+    _refused_once(path, 4, "`depends-on` holds ")
+    [problem] = _refused(path).problems
+    assert "`depends-on` holds an address" not in problem.text
+    assert "y=1" not in problem.text
+
+
 @_AROUND_A_PASSWORD
 def test_a_service_reads_as_typed_and_a_message_about_it_shows_no_password(
     tmp_path: Path, before: str, after: str
 ) -> None:
     """The team map judges the names, so the one who does names them by the reader's rule."""
-    parts = ("made-up", "value")
+    parts = ("made-up", "sample")
     for secret in (parts[0], ",".join(parts)):
         typed = f"{before}{secret}{after}"
         path = _write(tmp_path, ("status: ready", f"services: [api, {typed}]"))
@@ -890,6 +924,32 @@ def test_a_value_in_another_script_is_told_which_letters_are_meant(
 ) -> None:
     [problem] = _refused(_write(tmp_path, (*_READY, *header), name)).problems
     assert [each for each in ranges if each not in problem.text] == []
+
+
+@pytest.mark.parametrize(
+    ("header", "name", "rule"),
+    [
+        (("depends-on: -refund-table",), _NAME, "first"),
+        (("owner:",), "FEATURE--online-payment.md", "first"),
+        (("owner: -octocat",), _NAME, "first"),
+        (
+            ("pull-requests: https://git.example.test:844300/team/api/pull/3",),
+            _NAME,
+            "port",
+        ),
+        (
+            ("pull-requests: https://git_host.example.test/team/api/pull/3",),
+            _NAME,
+            "host holds only",
+        ),
+    ],
+    ids=["slug", "file name", "owner", "port", "host"],
+)
+def test_the_remedy_names_the_rule_that_the_value_breaks(
+    tmp_path: Path, header: tuple[str, ...], name: str, rule: str
+) -> None:
+    [problem] = _refused(_write(tmp_path, (*_READY, *header), name)).problems
+    assert rule in problem.text.partition("; to fix, ")[2]
 
 
 def test_a_day_in_other_digits_is_told_which_digits_are_meant(tmp_path: Path) -> None:
@@ -1090,60 +1150,117 @@ def test_which_address_may_go_to_gh(address: str, allowed: bool) -> None:
 
 _PRINTABLE = [chr(number) for number in range(0x20, 0x7F)]
 _LETTERS_AND_DIGITS = string.ascii_letters + string.digits
-# The characters the design allows in each place, and a text with a gap in the place itself. The
-# letters after a gap are no hex digits, because `%` with two of them is allowed in a path.
 _IN_A_LOGIN = _LETTERS_AND_DIGITS + "-_."
-_IN_A_PATH = _LETTERS_AND_DIGITS + "._-/"
-_LOGIN_GAP = "hub{}ot"
-_OWNER_GAP = "https://github.com/hub{}ot/api/pull/12"
-_REPOSITORY_GAP = "https://github.com/example/a{}pi/pull/12"
-_PATH_GAP = "https://git.example.test/team/a{}pi/pull/12"
-_HOST_GAP = "https://git{}example.test/team/api/pull/12"
+_IN_A_SLUG = string.ascii_lowercase + string.digits
 
 
-def _reads(folder: Path, line: str) -> bool:
-    read = _read(_write(folder, (*_READY, line)))
+def _kept(folder: Path, field: str, text: str) -> bool:
+    """Whether the reader takes `text` in `field` and gives it back whole, as it was typed."""
+    read = _read(_write(folder, (*_READY, f"{field}: {text}")))
     assert read is not None
-    return isinstance(read, TeamTask)
+    if isinstance(read, Unreadable):
+        return False
+    given: dict[str, tuple[str | None, ...]] = {
+        "owner": (read.owner,),
+        "depends-on": read.depends_on,
+        "pull-requests": tuple(each.address for each in read.pull_requests),
+    }
+    return given[field] == (text,)
 
 
+# A text with a gap in the place itself, the characters the design lets the reader take there, and
+# those with which the text may go into a command. The letters after a gap are no hex digits, because
+# `%` with two of them is allowed in a path. To the reader the owner and the repository are parts of
+# a path, and a `/` in a host or a port ends it, so there it takes a `/` too.
 @pytest.mark.parametrize(
-    ("place", "allowed"),
+    ("field", "place", "read", "to_command"),
     [
-        (_LOGIN_GAP, _IN_A_LOGIN),
-        (_OWNER_GAP, _IN_A_LOGIN),
-        (_REPOSITORY_GAP, _IN_A_LOGIN),
-        (_PATH_GAP, _IN_A_PATH),
-        (_HOST_GAP, _LETTERS_AND_DIGITS + "-./"),
+        ("owner", "{}octocat", _LETTERS_AND_DIGITS, _LETTERS_AND_DIGITS),
+        ("owner", "hub{}ot", _IN_A_LOGIN, _IN_A_LOGIN),
+        ("depends-on", "{}refund-table", _IN_A_SLUG, ""),
+        ("depends-on", "refund{}table", _IN_A_SLUG + "-", ""),
+        (
+            "pull-requests",
+            "https://github.com/hub{}ot/api/pull/12",
+            _IN_A_LOGIN + "/",
+            _IN_A_LOGIN,
+        ),
+        (
+            "pull-requests",
+            "https://github.com/example/a{}pi/pull/12",
+            _IN_A_LOGIN + "/",
+            _IN_A_LOGIN,
+        ),
+        (
+            "pull-requests",
+            "https://github.com/example/api/pull/12{}",
+            string.digits,
+            string.digits,
+        ),
+        (
+            "pull-requests",
+            "https://{}git.example.test/team/api/pull/12",
+            _LETTERS_AND_DIGITS,
+            "",
+        ),
+        (
+            "pull-requests",
+            "https://git{}example.test/team/api/pull/12",
+            _LETTERS_AND_DIGITS + "-./",
+            "",
+        ),
+        (
+            "pull-requests",
+            "https://git.example.test{}/team/api/pull/12",
+            _LETTERS_AND_DIGITS,
+            "",
+        ),
+        (
+            "pull-requests",
+            "https://git.example.test:8{}4/team/api/pull/12",
+            string.digits + "/",
+            "",
+        ),
+        (
+            "pull-requests",
+            "https://git.example.test/team/a{}pi/pull/12",
+            _IN_A_LOGIN + "/",
+            "",
+        ),
     ],
-    ids=["login", "owner in an address", "repository", "path", "host"],
+    ids=[
+        "login, first",
+        "login",
+        "slug, first",
+        "slug",
+        "owner in an address",
+        "repository",
+        "number",
+        "host, first",
+        "host",
+        "host, last",
+        "port",
+        "path",
+    ],
 )
 def test_no_other_printable_character_passes(
-    tmp_path: Path, place: str, allowed: str
+    tmp_path: Path, field: str, place: str, read: str, to_command: str
 ) -> None:
     """A login and an address go into a command, so each place takes the characters of its form and
     no other: 95 printable ones are tried in each place, by the reader and by the check that the
     commands use."""
-    assert len(_PRINTABLE) == 95 and set(allowed) < set(_PRINTABLE)
-    field = "owner" if place == _LOGIN_GAP else "pull-requests"
+    assert len(_PRINTABLE) == 95 and set(read) < set(_PRINTABLE)
     # Twice too: one double quote alone is refused as an open one, before the form is asked.
-    read = {
+    assert {
         char
         for char in _PRINTABLE
         for text in (char, char * 2)
-        if _reads(tmp_path, f"{field}: {place.format(text)}")
-    }
-    if place == _LOGIN_GAP:
-        assert read == set(allowed)
-        assert {
-            char for char in _PRINTABLE if task_header.is_login(place.format(char))
-        } == set(allowed)
-        first = {char for char in _PRINTABLE if task_header.is_login(f"{char}octocat")}
-        assert first == set(_LETTERS_AND_DIGITS)
-        return
-    # The owner and the repository are parts of a path to the reader, which takes a `/` there too.
-    assert read == set(allowed) | {"/"}
-    to_gh = {
-        char for char in _PRINTABLE if task_header.may_go_to_gh(place.format(char))
-    }
-    assert to_gh == (set(allowed) if "github.com" in place else set())
+        if _kept(tmp_path, field, place.format(text))
+    } == set(read)
+    check = task_header.is_login if field == "owner" else task_header.may_go_to_gh
+    assert {
+        char
+        for char in _PRINTABLE
+        for text in (char, char * 2)
+        if check(place.format(text))
+    } == set(to_command)

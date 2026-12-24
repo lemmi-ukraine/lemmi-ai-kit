@@ -22,8 +22,10 @@ with its line and how to fix it. Three rules hold, because the page counts what 
    over the next line, a tab or another control character, a list with one bracket, an open quote or an
    empty entry, a value of another form, a field the status requires and that is empty, and a day in
    `closed` while the task is open. An unknown field is a note and the task still reads, so a misspelt
-   optional field is seen; only a line that stands deeper than a field with nothing after its colon is
-   the value of that field, on the next line.
+   optional field is seen. Only directly below one of the six fields, when nothing follows its colon,
+   can a name with a colon be the value of that field on the next line, which is refused: when it
+   stands deeper than the field, or when its own colon has no space after it, as in
+   `git.example.test:8443/team/api/pull/3`.
 3. **A file that was meant as a task is never passed over.** A block with at least one of the six
    fields, outside a code block, is a header, and then a missing closing line or a file name of another
    kind makes the file not readable, as does a byte that is not UTF-8 text or a NUL. Every other file
@@ -87,7 +89,9 @@ _KNOWN_FIELD_RE = re.compile(
     rf"(?P<indent>\s*)(?P<name>{'|'.join(FIELDS)})\s*:(?P<value>.*)"
 )
 # Another name and a colon. Before `//` it is the start of an address that belongs to a line above.
-_UNKNOWN_FIELD_RE = re.compile(r"(?P<indent>\s*)(?P<name>[^\W\d_][\w .-]*):(?!//).*")
+_UNKNOWN_FIELD_RE = re.compile(
+    r"(?P<indent>\s*)(?P<name>[^\W\d_][\w .-]*):(?!//)(?P<joined>\S?).*"
+)
 _EMPTY_LIST_RE = re.compile(r"\[\s*\]")
 _QUOTED_RE = re.compile(r'"(?P<text>[^"]*)"')
 _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f]")
@@ -172,9 +176,10 @@ def _shown(value: str) -> str:
 def shown_value(value: str, part: str) -> str:
     """`part` of a field's whole `value`, as a message names it: between backticks, or not at all when
     the value may hold a password. The whole value decides, because a comma inside a password cuts it
-    into two entries; for a name in `services` that is all the names of the task, joined."""
+    into two entries; for a name in `services` that is all the names of the task, joined. So the part
+    that is not shown may be another entry than the address, and the text says only that."""
     if "://" in value and _SECRET_SIGN_RE.search(value):
-        return "an address (not shown, because it may hold a password)"
+        return "a value (not shown, because the field holds an address that may hold a password)"
     return f"`{_shown(part)}`"
 
 
@@ -221,14 +226,19 @@ class _Header:
         another are named once: they are one long value, or the text below a header whose closing
         line is missing. The field above them may lack a part of its value, so it is not judged."""
         above: str | None = None
-        # How deep the field above stands when nothing follows its colon: a name that stands deeper
-        # is its value on the next line (`services:`, then `  api: yes`), and no field.
+        # How deep the field above stands when nothing follows its colon. A name that stands deeper
+        # (`services:`, then `  api: yes`), or that a text follows with no space after the colon (a
+        # host with its port), is then its value on the next line, and no field.
         waiting: int | None = None
         stray = False
         for line in lines:
             known = _KNOWN_FIELD_RE.fullmatch(line.text)
             unknown = None if known else _UNKNOWN_FIELD_RE.fullmatch(line.text)
-            if unknown and waiting is not None and len(unknown["indent"]) > waiting:
+            if (
+                unknown is not None
+                and waiting is not None
+                and (unknown["joined"] or len(unknown["indent"]) > waiting)
+            ):
                 unknown = None
             if known is not None:
                 above = str(known["name"])
@@ -377,9 +387,9 @@ class _Header:
                     self.line(DEPENDS_ON),
                     f"`{DEPENDS_ON}` holds {self.shown(DEPENDS_ON, entry)}, which is neither the "
                     "slug of a task nor a text in double quotes",
-                    "write a slug of the letters a to z, the digits 0 to 9 and hyphens, such as "
-                    "refund-table, or a wait in words between double quotes, such as "
-                    '"the client\'s answer"',
+                    "write a slug of the letters a to z, the digits 0 to 9 and hyphens, a letter or "
+                    "a digit first, such as refund-table, or a wait in words between double quotes, "
+                    'such as "the client\'s answer"',
                 )
         return tuple(slugs), tuple(words)
 
@@ -402,9 +412,11 @@ class _Header:
                     self.line(PULL_REQUESTS),
                     f"`{PULL_REQUESTS}` holds {self.shown(PULL_REQUESTS, address)}, which is no "
                     "address of a pull request",
-                    f"write https://, the host, the path and the number at its end, {example}; it "
-                    "holds only the letters a to z and A to Z, the digits 0 to 9, `.`, `_`, `-`, "
-                    "`/`, and `%` with two hex digits for any other character",
+                    "write https://, the host, a colon and one to five digits when it has a port, "
+                    f"the path and the number at its end, {example}; the host holds only the letters "
+                    "a to z and A to Z, the digits 0 to 9, `.` and `-`, a letter or a digit first "
+                    "and last; the path holds only those letters and digits, `.`, `_`, `-`, one `/` "
+                    "between two parts, and `%` with two hex digits for any other character",
                 )
             found.append(PullRequest(address, may_go_to_gh(address)))
         return tuple(found)
@@ -493,7 +505,8 @@ def read_task(name: str, content: bytes) -> TeamTask | Unreadable | None:
             1,
             f"`{_shown(name)}` is no name of a task file",
             "rename it to <PREFIX>-<slug>.md, such as FEATURE-online-payment.md: the capital "
-            "letters A to Z, a hyphen, then the letters a to z, the digits 0 to 9 and hyphens",
+            "letters A to Z, a hyphen, then a slug of the letters a to z, the digits 0 to 9 and "
+            "hyphens, a letter or a digit first",
         )
     if end is None:  # where the header ends is not known, so its fields are not judged
         header.refuse(
