@@ -17,6 +17,7 @@ when a shell does get it.
 """
 
 import shutil
+import string
 import subprocess
 from collections.abc import Sequence
 from dataclasses import replace
@@ -210,6 +211,16 @@ def test_a_header_typed_by_hand_reads(tmp_path: Path) -> None:
     )
 
 
+@pytest.mark.parametrize("empty", ["", "[]", "[ ]", "[   ]"])
+def test_an_empty_value_is_a_field_that_is_not_filled_in(
+    tmp_path: Path, empty: str
+) -> None:
+    header = [f"{field}: {empty}" for field in ("services", "owner", "closed")]
+    lists = [f"{field}: {empty}" for field in ("depends-on", "pull-requests")]
+    task = _task(_write(tmp_path, ("status: ready", *header, *lists)))
+    assert task == replace(_READ, services=(), depends_on_line=6)
+
+
 def test_a_name_given_twice_in_one_list_counts_once(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
@@ -245,10 +256,18 @@ def test_a_wait_may_stay_as_a_record_after_the_task_went_on(
             "\n# \u041e\u043f\u043b\u0430\u0442\u0430\n",
             "\u041e\u043f\u043b\u0430\u0442\u0430",
         ),
+        ("\n# \n\n## Pay online\n", "Pay online"),
         ("\nNo heading here.\n", "online-payment"),
         ("", "online-payment"),
     ],
-    ids=["first heading", "not from an example", "another script", "none", "no body"],
+    ids=[
+        "first heading",
+        "not from an example",
+        "another script",
+        "an empty one first",
+        "none",
+        "no body",
+    ],
 )
 def test_the_title_is_the_first_heading_or_the_slug(
     tmp_path: Path, body: str, title: str
@@ -274,6 +293,29 @@ def test_an_unknown_field_is_a_note_and_the_task_reads(tmp_path: Path) -> None:
     assert (note.file, note.line) == (_NAME, 4)
     assert "`ownr`" in note.text
     assert _task(_write(tmp_path, (*_READY, "owner: octocat"))).notes == ()
+
+
+@pytest.mark.parametrize(
+    "line", ["  ownr: octocat", "ownr:octocat", " ownr :octocat", "ownr:", "ownr: //x"]
+)
+def test_an_unknown_field_is_a_note_however_it_is_typed(
+    tmp_path: Path, line: str
+) -> None:
+    task = _task(_write(tmp_path, ("status: ready", line, "services: [api]")))
+    assert [(note.line, "`ownr`" in note.text) for note in task.notes] == [(3, True)]
+    assert task == replace(_READ, services_line=4, notes=task.notes)
+
+
+def test_an_indented_header_with_an_empty_and_an_unknown_field_reads(
+    tmp_path: Path,
+) -> None:
+    """What stands as deep as the field above is a field of its own, and no value of that one."""
+    task = _task(_write(tmp_path, ("  status: ready", "  services:", "  ownr: hubot")))
+    assert (task.services, [note.line for note in task.notes]) == ((), [4])
+    # After the unknown field the empty one above it waits for nothing any more.
+    header = ("status: ready", "services:", "ownr: hubot", "  team: web")
+    task = _task(_write(tmp_path, header))
+    assert (task.services, [note.line for note in task.notes]) == ((), [4, 5])
 
 
 def test_a_misspelt_required_field_is_named_beside_what_is_missing(
@@ -339,6 +381,27 @@ def test_a_misspelt_required_field_is_named_beside_what_is_missing(
             id="a name below its field that looks like a field",
         ),
         pytest.param(
+            ("status: ready", "services:", "  api: yes", "  web: yes"),
+            4,
+            "field: value",
+            _READY,
+            id="two names below their field",
+        ),
+        pytest.param(
+            ("status: ready", "services: [api]", "pull-requests:", f"  {_PULL}"),
+            5,
+            "field: value",
+            ("status: ready", "services: [api]", f"pull-requests: {_PULL}"),
+            id="an address below its field, indented",
+        ),
+        pytest.param(
+            ("status: ready", "services: [api]", "ownr: octocat", _PULL),
+            5,
+            "field: value",
+            ("status: ready", "services: [api]", "ownr: octocat"),
+            id="an address below an unknown field",
+        ),
+        pytest.param(
             ("status: ready", "services: [api]", "pull-requests:", _PULL),
             5,
             "field: value",
@@ -374,6 +437,15 @@ def test_a_header_outside_the_form_is_refused(
     """team-progress-and-docs#TC-17"""
     _refused_once(_write(tmp_path, header), line, names)
     _task(_write(tmp_path, fixed))
+
+
+@pytest.mark.parametrize("between", ["owner: octocat", "ownr: octocat"])
+def test_each_group_of_lines_that_are_no_field_is_named(
+    tmp_path: Path, between: str
+) -> None:
+    header = ("status: ready", "services:", "- api", "- web", between, "- hubot", "- x")
+    read = _refused(_write(tmp_path, header))
+    assert [problem.line for problem in read.problems] == [4, 7]
 
 
 @pytest.mark.parametrize(
@@ -579,6 +651,11 @@ def test_a_list_that_does_not_read_is_refused(
         "octocat@example.test",
         "$(touch pwned)",
         "@octocat",
+        "octocat@",
+        "octocat@example",
+        "octo cat@example.test",
+        "octocat:x@example.test",
+        "octocat@example.test/api",
         "octocat, hubot",
         "\u043ectocat",
         "octocat\u0661",
@@ -623,6 +700,9 @@ _BAD_ADDRESSES = [
     "https://git.example.test/12",
     "https:///example/api/pull/12",
     "https://-git.example.test/api/pull/12",
+    "https://git.example-/api/pull/12",
+    "https://git.example-:8443/api/pull/12",
+    "https://git.example.test:844300/api/pull/12",
     "https://git.example.test:/api/pull/12",
     "https://git.example.test:https/api/pull/12",
     "https://[::1]/example/api/pull/12",
@@ -673,23 +753,41 @@ def test_the_planted_command_does_leave_a_file_when_a_shell_gets_it(
     assert [entry.name for entry in tmp_path.iterdir()] == ["pwned"]
 
 
-def test_an_address_with_a_password_or_a_token_is_refused_and_not_repeated(
-    tmp_path: Path,
+@pytest.mark.parametrize(
+    "field", ["status", "owner", "depends-on", "pull-requests", "closed"]
+)
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("https://octocat:", "@git.example.test/team/api/pull/3"),
+        ("https://git.example.test/team/api/pull/3?token=", ""),
+        ("https://git.example.test/team/api/pull/3#", ""),
+        ("https://git.example.test/team/api/pull/3;token=", ""),
+    ],
+    ids=["user", "query", "fragment", "semicolon"],
+)
+def test_an_address_that_may_hold_a_password_is_refused_and_not_shown(
+    tmp_path: Path, field: str, before: str, after: str
 ) -> None:
-    """A comma may stand inside a password, so no part of the field is shown."""
+    """A comma may stand inside a password, so in a list no other entry is shown either."""
     parts = ("made-up", "value")
-    secret = ",".join(parts)
-    for address in (
-        f"https://octocat:{secret}@git.example.test/team/api/pull/3",
-        f"https://git.example.test/team/api/pull/3?token={secret}",
-        f"https://git.example.test/team/api/pull/3#{secret}",
-    ):
-        path = _write(tmp_path, (*_READY, f"pull-requests: [{_PULL}, {address}]"))
-        _refused_once(path, 4, "`pull-requests`")
-        [problem] = _refused(path).problems
-        assert not [part for part in parts if part in problem.text]
-    path = _write(tmp_path, (*_READY, f"pull-requests: {parts[0]}"))
-    _refused_once(path, 4, parts[0])  # any other refused value is shown
+    required = {
+        "status": "ready",
+        "services": "[api]",
+        **({"status": "dropped"} if field == "closed" else {}),
+    }
+    for secret in (parts[0], ",".join(parts)):
+        header = {**required, field: f"{before}{secret}{after}"}
+        path = _write(tmp_path, [f"{name}: {value}" for name, value in header.items()])
+        for problem in _refused(path).problems:
+            assert f"`{field}`" in problem.text
+            assert not [part for part in parts if part in problem.text], problem
+            assert "before the `@`" not in problem.text
+    # Without such a sign the value is shown, as any other refused one.
+    header = {**required, field: "https://git.example.test/made-up"}
+    path = _write(tmp_path, [f"{name}: {value}" for name, value in header.items()])
+    [problem] = _refused(path).problems
+    assert "`https://git.example.test/made-up`" in problem.text
 
 
 def test_every_problem_of_a_file_is_named_in_the_order_of_its_lines(
@@ -712,7 +810,7 @@ def test_every_problem_of_a_file_is_named_in_the_order_of_its_lines(
 
 
 def test_a_refused_value_is_shown_without_control_characters(tmp_path: Path) -> None:
-    hidden = "\u202e\u200b\x85\u2028"
+    hidden = "\u202e\u200b\ufeff\u2028"
     for header in (
         (f"status: rea{hidden}dy", "services: [api]"),
         (*_READY, f"owner: octo{hidden}cat"),
@@ -728,14 +826,54 @@ def test_a_refused_value_is_shown_without_control_characters(tmp_path: Path) -> 
     assert "????" in read.problems[0].text and read.problems[0].text.isprintable()
 
 
-@pytest.mark.parametrize("character", ["\x00", "\x07", "\x1b", "\x7f"])
+@pytest.mark.parametrize(
+    "character", ["\x01", "\x1b", "\x1f", "\x7f", "\x80", "\x85", "\x9f"]
+)
 def test_a_control_character_in_the_header_is_refused(
     tmp_path: Path, character: str
 ) -> None:
     path = _write(tmp_path, (*_READY, f'depends-on: "the{character}answer"'))
     problems = _refused(path).problems
     assert [problem.line for problem in problems] == [4]
-    assert problems[0].text.isprintable()
+    assert "control character" in problems[0].text and problems[0].text.isprintable()
+
+
+@pytest.mark.parametrize(
+    ("header", "name", "ranges"),
+    [
+        (("owner: \u043e\u043a\u0442\u043e",), _NAME, ("a to z", "A to Z", "0 to 9")),
+        (
+            ("depends-on: \u0432\u043e\u0437\u0432\u0440\u0430\u0442",),
+            _NAME,
+            ("a to z", "0 to 9"),
+        ),
+        (
+            (
+                "pull-requests: https://git.example.test/\u043e\u043f\u043b\u0430\u0442\u0430/pull/3",
+            ),
+            _NAME,
+            ("a to z", "A to Z", "0 to 9"),
+        ),
+        (
+            ("owner:",),
+            "FEATURE-\u043e\u043f\u043b\u0430\u0442\u0430.md",
+            ("A to Z", "a to z", "0 to 9"),
+        ),
+    ],
+    ids=["owner", "slug", "address", "file name"],
+)
+def test_a_value_in_another_script_is_told_which_letters_are_meant(
+    tmp_path: Path, header: tuple[str, ...], name: str, ranges: tuple[str, ...]
+) -> None:
+    [problem] = _refused(_write(tmp_path, (*_READY, *header), name)).problems
+    assert [each for each in ranges if each not in problem.text] == []
+
+
+def test_a_day_in_other_digits_is_told_which_digits_are_meant(tmp_path: Path) -> None:
+    day = "\u0662\u0660\u0662\u0666-\u0661\u0662-\u0662\u0664"
+    header = ("status: dropped", "services: []", f"closed: {day}")
+    [problem] = _refused(_write(tmp_path, header)).problems
+    assert "0 to 9" in problem.text
 
 
 # --- no header, and not readable ------------------------------------------------------------
@@ -764,6 +902,12 @@ def test_one_field_is_enough_to_make_a_block_a_header(
     _refused_once(path, 1, "`---`")
 
 
+def test_a_field_beside_a_code_block_still_makes_a_header(tmp_path: Path) -> None:
+    header = ("title: a brief", "status: ready", "```yaml", "owner: octocat", "```")
+    read = _refused(_write(tmp_path, header))
+    assert [problem.line for problem in read.problems] == [1, 4, 6]
+
+
 def test_a_header_whose_closing_line_is_missing_above_a_rule_in_the_text_is_refused(
     tmp_path: Path,
 ) -> None:
@@ -783,8 +927,19 @@ def test_a_header_whose_closing_line_is_missing_above_a_rule_in_the_text_is_refu
         "---\ntitle: a brief\n---\n\nstatus: ready\n",
         "---\n---\nstatus: ready\n",
         "----\nstatus: ready\nservices: [api]\n---\n",
+        "---\ntitle: a brief\n\n```yaml\nstatus: ready\n```\n---\n",
+        "---\n\nA brief.\n\n```yaml\nstatus: ready\n```\n",
     ],
-    ids=["empty", "no block", "lower down", "title only", "empty block", "four signs"],
+    ids=[
+        "empty",
+        "no block",
+        "lower down",
+        "title only",
+        "empty block",
+        "four signs",
+        "in a code block",
+        "in a code block, no closing line",
+    ],
 )
 def test_a_file_without_one_of_the_fields_on_top_has_no_header(
     tmp_path: Path, text: str
@@ -802,16 +957,64 @@ def test_a_file_without_one_of_the_fields_on_top_has_no_header(
         ("---\r\nstatus: ready\r\n# Caf\u00e9\r\n".encode("latin-1"), 3),
         ("# A brief about a caf\u00e9\n".encode("latin-1"), 1),
         ("---\nstatus: ready\nservices:\n---\n".encode("utf-16"), 1),
-        ("---\nstatus: ready\nservices:\n---\n".encode("utf-16-le"), 1),
+        ("---\nstatus: ready\n# Caf\u00e9\n".encode("utf-16-le"), 1),
+        (b"---\nstatus: ready\n\x00\n# Caf\xe9\n", 3),
+        (b"---\nstatus: ready\n# Caf\xe9\n\x00\n", 3),
     ],
-    ids=["Latin-1", "CRLF", "a brief", "UTF-16 with a mark", "UTF-16 without one"],
+    ids=[
+        "Latin-1",
+        "CRLF",
+        "a brief",
+        "UTF-16 with a mark",
+        "UTF-16 without one",
+        "a NUL above the byte",
+        "a NUL below the byte",
+    ],
 )
 def test_bytes_that_are_not_utf_8_are_not_readable(
     tmp_path: Path, content: bytes, line: int
 ) -> None:
     path = tmp_path / _NAME
     path.write_bytes(content)
-    _refused_once(path, line, "UTF-8")
+    _refused_once(path, line, "is not UTF-8")
+
+
+@pytest.mark.parametrize(
+    ("content", "line"),
+    [
+        (b"---\nstatus: ready\nservices:\n---\n\n# Pay \x00online\n", 6),
+        (b"---\nstatus: rea\x00dy\nservices:\n---\n", 2),
+        (b"# A brief\n\nabout\x00\n", 3),
+        ("---\nstatus: ready\nservices:\n---\n".encode("utf-16-le"), 1),
+    ],
+    ids=["in the text", "in the header", "a brief", "UTF-16 in plain letters"],
+)
+def test_a_nul_is_not_readable_and_is_called_what_it_is(
+    tmp_path: Path, content: bytes, line: int
+) -> None:
+    """Such a file is UTF-8 by its bytes, so a message that it is not would be untrue."""
+    path = tmp_path / _NAME
+    path.write_bytes(content)
+    _refused_once(path, line, "NUL")
+    assert "is not UTF-8" not in _refused(path).problems[0].text
+
+
+@pytest.mark.parametrize(
+    ("name", "slug"),
+    [(_NAME, "online-payment"), ("payment.md", None), ("FEATURE-Payment.md", None)],
+)
+def test_a_file_that_does_not_read_still_names_its_slug(
+    tmp_path: Path, name: str, slug: str | None
+) -> None:
+    """So a task that waits for it is not told that there is no such task."""
+    path = tmp_path / name
+    for content in (
+        b"---\nstatus: doing\nservices: [api]\n---\n",
+        b"---\nstatus: ready\n",
+        b"---\nstatus: ready\n# Caf\xe9\n",
+    ):
+        path.write_bytes(content)
+        assert _refused(path).slug == slug
 
 
 # --- the two public checks ------------------------------------------------------------------
@@ -860,3 +1063,64 @@ def test_what_is_a_login(value: str, login: bool) -> None:
 )
 def test_which_address_may_go_to_gh(address: str, allowed: bool) -> None:
     assert task_header.may_go_to_gh(address) is allowed
+
+
+_PRINTABLE = [chr(number) for number in range(0x20, 0x7F)]
+_LETTERS_AND_DIGITS = string.ascii_letters + string.digits
+# The characters the design allows in each place, and a text with a gap in the place itself. The
+# letters after a gap are no hex digits, because `%` with two of them is allowed in a path.
+_IN_A_LOGIN = _LETTERS_AND_DIGITS + "-_."
+_IN_A_PATH = _LETTERS_AND_DIGITS + "._-/"
+_LOGIN_GAP = "hub{}ot"
+_OWNER_GAP = "https://github.com/hub{}ot/api/pull/12"
+_REPOSITORY_GAP = "https://github.com/example/a{}pi/pull/12"
+_PATH_GAP = "https://git.example.test/team/a{}pi/pull/12"
+_HOST_GAP = "https://git{}example.test/team/api/pull/12"
+
+
+def _reads(folder: Path, line: str) -> bool:
+    read = _read(_write(folder, (*_READY, line)))
+    assert read is not None
+    return isinstance(read, TeamTask)
+
+
+@pytest.mark.parametrize(
+    ("place", "allowed"),
+    [
+        (_LOGIN_GAP, _IN_A_LOGIN),
+        (_OWNER_GAP, _IN_A_LOGIN),
+        (_REPOSITORY_GAP, _IN_A_LOGIN),
+        (_PATH_GAP, _IN_A_PATH),
+        (_HOST_GAP, _LETTERS_AND_DIGITS + "-./"),
+    ],
+    ids=["login", "owner in an address", "repository", "path", "host"],
+)
+def test_no_other_printable_character_passes(
+    tmp_path: Path, place: str, allowed: str
+) -> None:
+    """A login and an address go into a command, so each place takes the characters of its form and
+    no other: 95 printable ones are tried in each place, by the reader and by the check that the
+    commands use."""
+    assert len(_PRINTABLE) == 95 and set(allowed) < set(_PRINTABLE)
+    field = "owner" if place == _LOGIN_GAP else "pull-requests"
+    # Twice too: one double quote alone is refused as an open one, before the form is asked.
+    read = {
+        char
+        for char in _PRINTABLE
+        for text in (char, char * 2)
+        if _reads(tmp_path, f"{field}: {place.format(text)}")
+    }
+    if place == _LOGIN_GAP:
+        assert read == set(allowed)
+        assert {
+            char for char in _PRINTABLE if task_header.is_login(place.format(char))
+        } == set(allowed)
+        first = {char for char in _PRINTABLE if task_header.is_login(f"{char}octocat")}
+        assert first == set(_LETTERS_AND_DIGITS)
+        return
+    # The owner and the repository are parts of a path to the reader, which takes a `/` there too.
+    assert read == set(allowed) | {"/"}
+    to_gh = {
+        char for char in _PRINTABLE if task_header.may_go_to_gh(place.format(char))
+    }
+    assert to_gh == (set(allowed) if "github.com" in place else set())
