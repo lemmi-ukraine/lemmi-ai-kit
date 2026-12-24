@@ -66,6 +66,92 @@ blocks.
 
 ## 2026-12-23
 
+### SKILL-MODIFIED: a task started in a service of a team project keeps its weight record in the team project
+- **What:** `post-task-review`'s `references/effort-weights.md`, section 3: in a service that a team map lists and that has no `.ai/` folder, `review_weight.py start` and each `check` get `--record` with a path in the team project. For another repository the task changed, the text now asks for that repository's own `--repo` group in the one `close_state.py` line, as the checklist does, in place of a second run. The phase gate of `spec-driven-dev` names the project's check commands beside diagnostics, and the Prior Art README no longer says that a blind run's folder has no commit.
+- **Why:** `start` creates `.ai/tmp/` where it runs, and a service that holds an `.ai/` folder keeps its own lessons and usage records. So the first task started in a service, by the text, kept the lessons and usage records of every later task there out of the team project, with no message. Reproduced in a planted team: before `start`, `learnings-file` named the team project's store; after it, the service's own; with `--record`, still the team project's. Later changes of the same release had overtaken the other lines.
+- **Files:** `plugins/core/skills/post-task-review/references/effort-weights.md`, `plugins/core/skills/spec-driven-dev/references/phased-execution.md`, `plugins/prior-art/README.md`, `docs/upstream-sync.toml`, `CHANGELOG.md`, `.ai/ai-changelog.md`, the `plugin.json` stamps of Core and Prior Art
+- **Affected workflows:** `post-task-review` (the weight of a stop, in a service of a team project), `spec-driven-dev` (a Standard phase gate)
+- **Adopter action:** none without a team map; else look in each service it lists that you never set up with the kit: if it holds an `.ai/` folder (an earlier task start makes one), move each file of `.ai/learnings/` to the team project's under a name not taken there (`<slug>--2.md` to `<slug>--9.md`), append the lines of `.ai/usage/ledger.jsonl` to the team project's ledger, never replacing that file, keep anything else in it you still need, and delete the folder once no task started there is open, because while it stands the service keeps its own lessons and usage records
+
+### SKILL-MODIFIED: post-task-review runs the project's check commands in Step 6, names who reviewed, and gives a shell script with no extension its own lint scope row
+- **What:**
+  - Step 6 runs each check command of the project's AGENTS.md Commands section once, after the last fix, on the tree the review reads, beside `read_lints`. A check command is one the section labels as a check and that only reads and reports; one that starts containers or reaches a network or a paid service also needs the section's word that this is safe unattended. Every other command is listed as not run, with the reason, and the checklist's Step 6 item gives the order in which to decide each one. A close runs none only when it changed no tracked file and added no new one, outside `.ai/`, `.specs/` and `tasks/`; inside a batch the gates run at steps 4 and 7 of `references/effort-weights.md` section 1, not per patch. A gate that stays red is reported as red, with what fails, never left out, since a whole command can fail on a file the change never touched.
+  - The Step Inventory's evidence cell for steps 1 to 6 names who reviewed: the session itself, or the reviewer agents by name.
+  - `scripts/review_core.py`'s lint and format scope prints a changed file with no extension whose first line starts a shell (`sh`, `bash`, `dash`, `zsh` or `ksh`, by path or through `env`) as its own row, `(none: shell script)`, credited to no tool, with a hint to check that a shell linter's command lists it; until now it shared the `(none)` row with every other file that has no extension. A shell linter named in the commands is not credited, since a command given `*.sh` never reads such a file. The summary count and the exit code are unchanged.
+- **Why:** Step 6 named only the lint command, so a close could report the step done with the tests and the type check never run; the kit's own rules record a formatting failure that stayed on `main` for five commits while sessions ran only the tests. The inventory read the same for a self-review and for a mandated reviewer. A git hook or another shell script with no extension printed among the other files with no extension, so the review could not see that a shell script had no linter, and counting it as `.sh` would have credited a linter whose `*.sh` glob never reads it.
+- **Files:** `plugins/core/skills/post-task-review/SKILL.md` (no line added), `plugins/core/skills/post-task-review/references/review-checklist.md`, `plugins/core/skills/post-task-review/scripts/review_core.py`, `tests/test_review_core.py`, `docs/upstream-sync.toml`, Core's two `plugin.json`s
+- **Affected workflows:** every post-task review (Step 6, its Output Format line and the Step Inventory), every review worked from its checklist, and every Standard or Full phase gate of `spec-driven-dev`, which follows Steps 1 to 6; a close or such a gate now runs the test suite where the project's Commands section marks it as a check; and the lint scope that `scripts/review_core.py` prints for every review
+- **Adopter action:** in your AGENTS.md Commands section, say beside each command a close should run what it is, as in `uv run ruff check .  # lint`, and, on a line above a suite that starts containers or reaches a network or a paid service, whether that is safe unattended; a `Test command:` line, which kit-setup writes, is a mark already and holds the command alone; the lint command that Step 6 ran until now is listed as not run until the section marks it
+
+### SKILL-MODIFIED: a change in a repository inside a recorded worktree no longer reads as a light stop
+- **What:** `post-task-review`'s `review_weight.py check` also looks at each repository the record does not hold in a
+  git-ignored folder of a recorded worktree, or directly inside such a folder; a link to a folder counts as that
+  folder. A HEAD reflog or stash entry, or an uncommitted file, newer than the start there makes the stop `full`
+  (exit 1) and is named; one git cannot read could not be measured (exit 2). Git rewrites no index there and starts no
+  file-system monitor. `review_core.py` prints NOT CHECKED and exits 2 when a changed path or a `--plan`, `--roots` or
+  `--tests` path is in a repository inside this one. A run with nothing changed here and no `--plan` exits 2 in a
+  workspace and names the repositories it did not read; when something differs here, a NOTE names them. A submodule or a
+  clone in the changed list no longer stops it with a traceback.
+- **Why:** git reports nothing about a repository in a git-ignored folder, so in a workspace of several repositories
+  a change in a service the start did not record printed `Close weight: light`, and the review's checks reported
+  0 changed files, exit 0. Measured with 30 clones of 800 files, one `check` takes about 2 s in place of 0.1 s;
+  with none it takes 0.01 s more.
+- **Files:** `plugins/core/skills/post-task-review/scripts/review_weight.py`,
+  `plugins/core/skills/post-task-review/scripts/review_core.py`,
+  `plugins/core/skills/post-task-review/references/effort-weights.md`; `tests/test_review_weight.py`,
+  `tests/test_review_core.py`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the Core pack's
+  `plugin.json` stamps
+- **Affected workflows:** post-task review at a stop before a task's close, and its mechanical checks, in a repository that holds others
+- **Adopter action:** none; a script that gates on `review_core.py` at a workspace's root runs it in the changed services; if a stop names a broken leftover `.git` in a git-ignored folder, remove that `.git`, or each stop stays full
+
+### CONV-MODIFIED: The seeded `AGENTS.md` starts about 3,900 bytes smaller
+- **What:**
+  - The template's Pipeline Overview is a list of six lines, one per stage, in place of the drawing. Each skill the
+    drawing showed keeps its stage, its place in the order and the path it writes under `tasks/`, `.specs/` or `.ai/`; the
+    skill creation line now names `skill-reviewer` too, which that workflow runs and the drawing left out.
+  - One section, "Reviews of requirements, test cases and a release", replaces the three sections on
+    `requirements-review`, `test-case-review` and `release-readiness`. It gives each skill's trigger and output; how
+    each one works stays in the skill.
+  - `skill-reviewer` and `skill-creator` no longer call the Pipeline Overview a diagram.
+- **Why:** Codex reads 32 KiB of project instructions by default, all `AGENTS.md` files from the root down together
+  (its documentation, read on 2026-12-23), and cuts what comes after; the project's own rules stand last in the file.
+  The 1.4.0 template took 29,376 of those 32,768 bytes. The drawing and its heading took 3,445, more than half of
+  them spaces, and the three sections repeated what their skills say.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`,
+  `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`,
+  `plugins/skill-authoring/skills/skill-reviewer/references/skill-taxonomy.md`,
+  `plugins/skill-authoring/skills/skill-creator/SKILL.md`, `docs/upstream-sync.toml`, the two `plugin.json` stamps of
+  Core and of Skill Authoring
+- **Affected workflows:** what a project or workspace seeded from now on loads in every session; the placement step of
+  `skill-reviewer`; the registration step of `skill-creator`
+- **Adopter action:** none; an `AGENTS.md` seeded earlier stays as it is. To cut yours (do it before a Prior Art `--onboard` run, which reads lines the template no longer holds as your own) by about 3,900 bytes, copy the sections `### Pipeline Overview` (2,600) and `### Reviews of requirements, test cases and a release` (1,300) from `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md` over your drawing and over your sections on the three reviews, if it has them; a project without Python can also delete `### Python rules (Python projects)` by hand (about 1,000 more).
+
+### SKILL-MODIFIED: A Small task starts on a go-ahead, and two pull request skills say they work with GitHub only
+- **What:**
+  - `spec-driven-dev`'s Small path says what starts the work. A request to make the change is the go-ahead; a ticket link or
+    a task file alone is not, and neither is the answer to a clarifying question. Without one the agent shows a plan of two or
+    three lines and stops, and a run with nobody to ask ends with that plan. The repository and the branch are named before
+    the first edit, and a branch is created or switched only when the user or a project rule asks for it or the user agreed.
+    With a go-ahead and `main` checked out, the agent names `main` and edits there.
+    A project rule that asks for more, such as the template's plan before a bug fix, still holds.
+    `references/size-detection.md`, the `Small tasks` line of the seeded `AGENTS.md` and the README follow it.
+  - `pr-review-concise` and `pr-comment-resolver` name GitHub in their descriptions and stop on a pull or merge request on
+    another host, where a `gh` login does not help. A GitHub Enterprise host counts as GitHub: there they name the host on
+    every `gh api` and `gh auth` call, because `gh api` goes to github.com when the user is signed in to both. When neither the
+    name nor `gh` shows whether it is GitHub, they ask before they stop or suggest a login.
+- **Why:** the Small path said "Proceed to implementation" with no word on permission, while Medium and Large wait for
+  approval. Three agents given the old line and an answer to their own question said they would create a branch and edit
+  files; three given an earlier, longer draft of the new line said they would show a plan and wait. With a request to make
+  the change, all six would start. That is what six agents of one model said to one short prompt, not a run, and the shipped
+  wording was not tried. `gh` suggests a login for every remote it does not know, whatever the host.
+- **Files:** `plugins/core/skills/spec-driven-dev/SKILL.md`, `plugins/core/skills/spec-driven-dev/references/size-detection.md`,
+  `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `plugins/orchestration/skills/pr-review-concise/SKILL.md`,
+  `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `AGENTS.md`, `README.md`, `docs/upstream-sync.toml`; Core's
+  and Orchestration's `plugin.json` stamps
+- **Affected workflows:** spec-driven development of Small tasks, kit-setup's seeding of `AGENTS.md`, pull request review,
+  comment resolution
+- **Adopter action:** in an `AGENTS.md` seeded earlier, which a release never changes, replace `implement directly.` in the `Small tasks` line with `no spec; implement once the user has asked for the change. A ticket link alone, or the answer to a clarifying question, is not that request.` A project that wants a branch for each task says so in its `AGENTS.md`, below `### Project rules`, for example `Never edit on the main branch: make a branch for each task first, so that two tasks do not mix.`
+
 ### SKILL-MODIFIED: prior-art-review makes a score run home its close can measure, re-acquires a clone a stop left partly checked out, and says which mode ran an earlier form of a refused command
 - **What:** `references/run-protocol.md`: score mode's step 2 makes the run home with no character but letters, digits, `-`, `/`, `\` and `:` in its path, ignores `.ai/usage/` and `.ai/tmp/` beside `.specs/`, and makes one empty commit there; "Resuming a stopped run" counts a repository source's clone as missing unless it is at the recorded pin with an empty `git status --porcelain`, moves it aside and clones it again at the same path, so every rendered brief's path still holds; "When something goes wrong" gains a row for a printed command the host refused: the run stops, the line is never run in another form, and the engineer is told that the auto permission mode, with an `--allowedTools` list, ran an earlier form the don't-ask mode refused, and that the current form has run only in the pack's tests. practice-inventory's `references/source-kinds.md` says the same of a clone that outlived a stop.
 - **Why:** in a run home with no commit, post-task-review's `review_core.py` ran none of its 7 sections, and with `.ai/usage/` not ignored the close wrote no usage record; Core's session extractor found none of 10 dotted project folders on the machine measured, so a dotted run home hid the session from the close's lessons step. A stopped clone held the right pin and none of its files, which a pin check passes; five planted clones (files deleted, index removed, stopped before the checkout, one file missing, another commit) now read as missing and a whole one does not. A headless run in the don't-ask mode refused the guarded script lines whatever its allow rules held, and the run protocol's failure table had no row for it.
@@ -116,7 +202,7 @@ blocks.
 - **Why:** no shipped file covered publishing a team project or joining one, so every team stopped at "one person set it up". A Claude Code session started in a service got no team rules: they arrived through an import that loads there only when the member allows it. Members who wrote the map from different checkouts set each other's values back, and one who had not cloned a service erased what the kit recorded for it. Lessons written in a service landed in that service, where the team's tools never saw them. Nothing kept members on one release. A monorepo got no team map at all.
 - **Files:** `plugins/core/src/lemmi_ai_kit/` (`team_project.py` new; `cli.py`, `service_index.py`, `workspace.py`, `provenance.py`, `spec_check.py`, `scaffold.py`, `usage_commands.py`, `usage_report.py`, `usage_share.py`, `usage_sweep.py`, `usage_team.py`, `assets/manifest.toml`, `assets/ai/learnings/README.md`, `assets/templates/AGENTS.md`), `plugins/core/hooks/` (the six hooks that read `CLAUDE_PROJECT_DIR`), `plugins/core/README.md`, `plugins/core/skills/` (kit-setup's `SKILL.md`, `references/team-project.md` new, `references/workspace-mode.md` and `references/packs-and-hosts.md`; spec-driven-dev's `SKILL.md`, `references/multi-service.md` and `references/spec-folder.md`; post-task-review's `SKILL.md`, `references/review-checklist.md` and `scripts/close_state.py`; session-retrospective's `SKILL.md`, `references/extractor-output-schema.md` and its scripts; task-learnings' `SKILL.md`), `tests/` (new: `test_team_project.py`, `test_kit_project.py`, `test_team_map_writers.py`, two fixtures; the tests of each module above; and the tests that read every shipped page or script), `README.md`, `SECURITY.md`, `docs/` (`working-as-a-team.md` new, `adoption-guide.md`, `faq.md`, `working-on-the-kit.md`, `sharing-usage-with-a-team.md`), Core's two `plugin.json` stamps
 - **Affected workflows:** `kit-setup` (workspace mode, and the new publish, share and join steps), `spec-driven-dev` (its multi-service trigger also reads the team block in `CLAUDE.md`, where a team project's spec lives and when it is committed, and the team's own description standing in for a missing map), `plan-critic` (`spec-check` for a team that keeps no kit team map), `post-task-review` (the close line over several repositories, and the map row of a changed service), `task-learnings` and `session-retrospective` (where a service session's lessons and extractor output land)
-- **Adopter action:** a team already in workspace mode: have every member move to this release first, then run kit-setup's workspace mode again, let it write `.ai/team-kit.toml` and commit it, and expect a service whose clone differs from the last write's to be held until `--accept <service>` applies its values
+- **Adopter action:** wait for release 1.5.0 before you set up a team project, because the published 1.4.0 has none of these steps and reads as the same release; then, for a team already in workspace mode: have every member move to 1.5.0 first, then run kit-setup's workspace mode again, let it write `.ai/team-kit.toml` and commit it, and expect a service whose clone differs from the last write's to be held until `--accept <service>` applies its values
 
 ### INFRA-MODIFIED: `audit-skills` names a project skill that shares its name with a kit skill
 - **What:** on a project's skills folder, `audit-skills` adds one NOTE that lists each project skill whose folder
@@ -140,6 +226,27 @@ blocks.
 - **Why:** a judgments row that was missing, or that stood in a shape the scorer does not read, only lowered the judged count: the run exited 0 with `problems: 0`, and precision stood on the findings that were left, which read the same as a finding nobody asked the judge about.
 - **Files:** `plugins/prior-art/skills/rescan-compare/scripts/score_rescan.py`, `plugins/prior-art/skills/rescan-compare/scripts/test_score_rescan.py`, `plugins/prior-art/skills/rescan-compare/references/scoring.md`, `plugins/prior-art/skills/rescan-compare/SKILL.md`, the Prior Art pack's two `plugin.json`s
 - **Affected workflows:** `rescan-compare` in score mode, and `prior-art-review --score`
+- **Adopter action:** none
+
+### SKILL-MODIFIED: rescan-compare reports recall over the items a blind run could reach, beside the headline
+- **What:** before a blind run, the person who scores it lists in `score-scope.md` every input the earlier analysis read, and in an optional `inputs.md` (`| Ref | Input |`) the confirmed items that rest only on inputs the run will not get; `prior-art-review`'s steps before a scored run now name both. `score_rescan.py` finds the file beside the reference list and prints one more line under the headline, `recall over reachable yes: m of n (left out: ...)`; the headline and every other figure stay as they were, and with no such file the output does not change. A listed item the run found anyway is named on that line and counted in the headline only. An unknown item, one listed twice or not marked `yes`, an empty input, a second table with the same header or a table with no row is a problem with its line (exit 1); a file that is there and cannot be read, or that lists every confirmed item, is exit 2. The list counts only when its last change is earlier than the run's start; otherwise it stays out, and `score.md`, whose format gains a place for both, says why. The pack README's measured figure now names the scorer's line.
+- **Why:** an earlier analysis can rest on issue threads, hosted pages or other projects that a blind run is not given. Such an item counts as a miss no change to the pack can recover, and the figure without them was worked out by hand after the result, when any miss can be explained away.
+- **Files:** `plugins/prior-art/skills/rescan-compare/scripts/score_rescan.py`, `plugins/prior-art/skills/rescan-compare/scripts/test_score_rescan.py`, `plugins/prior-art/skills/rescan-compare/references/scoring.md`, `plugins/prior-art/skills/rescan-compare/SKILL.md`, `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `plugins/prior-art/README.md`
+- **Affected workflows:** `rescan-compare` in score mode, and `prior-art-review --score`
+- **Adopter action:** none
+
+### SKILL-MODIFIED: a rescan of a local folder compares file digests with the earlier run's, which each run now keeps in its folder
+- **What:** practice-inventory's snapshot-pin commands write the list of each copied file's SHA-256 digest to `harness-files.sha256` in the run folder, no longer to the temporary folder the close deletes; the pin's value for the same files does not change. The run protocol and the pack README list the file among a run's files. rescan-compare's delta compares the new run's list with the earlier run's, once the earlier list's own digest matches the old pin. A resumed run whose folder still gives the same pin leaves the list as it is; when the folder gives another pin, the run deletes the list and says so, and a later rescan judges every row again. A target pinned by snapshot keeps no list, so it never replaces the source's.
+- **Why:** the list was computed in every run on a local folder and then deleted, so a rescan would have judged every earlier row again and could not have told which files were added. No rescan of a local folder has been run yet, with the list or without it.
+- **Files:** `plugins/prior-art/skills/practice-inventory/references/source-kinds.md`, `plugins/prior-art/skills/practice-inventory/scripts/test_source_kinds_commands.py`, `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `plugins/prior-art/skills/rescan-compare/references/delta.md`, `plugins/prior-art/README.md`
+- **Affected workflows:** `prior-art-review` on a local folder or with `--onboard`, and a later `--rescan` of such a run; `practice-inventory` and `rescan-compare` run alone
+- **Adopter action:** none; a rescan of a run made before this change still judges every row again and finds no added files, because that run kept no list
+
+### SKILL-MODIFIED: prior-art-review sizes the claim checker's share by the claim, gives quick depth about 0.7M, and says the coordinating session reads on top of the estimates
+- **What:** `references/run-protocol.md`, "The budget": the claim checker's share is about 2.5k tokens a claim, about 0.11M at the claims list's cap and the pilot's row count times 2.5k, at least 0.11M, at quick depth, in place of a flat 0.1M; the usage check says the estimates count sub-agents only and the coordinating session reads on top of them, which neither the estimates nor the check include. The "Depth and agents" table and the pack README give quick depth about 0.7M in place of 0.6M, and the README's notes on the coordinator's reading and the checker's share follow the measurements.
+- **Why:** five measured claim checks took 2.1k to 2.8k tokens a claim, four of them above the flat 0.1M, and the one quick run's checker took 0.2M, while that run's sub-agents came to 0.72M against quick's 0.6M; in two runs the coordinating session's own cache-read tokens were 0.5 and 1.0 times the sub-agents'.
+- **Files:** `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `plugins/prior-art/skills/prior-art-review/SKILL.md`, `plugins/prior-art/README.md`
+- **Affected workflows:** `prior-art-review`: the token estimate shown before a run and before each phase's usage check
 - **Adopter action:** none
 
 ### SKILL-MODIFIED: a rescan's score names the missed items whose gap a new finding names with another remedy
@@ -257,8 +364,6 @@ blocks.
 - **Files:** `plugins/core/skills/session-retrospective/scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`, `scripts/memory_routing_join.py`, `scripts/test_memory_routing_join.py` and `SKILL.md`; `docs/upstream-sync.toml`; `.ai/ai-changelog.md`; Core's two `plugin.json` stamps
 - **Affected workflows:** `session-retrospective` (the extractor and the memory-routing join), `task-learnings`, which runs the extractor from the project root, and the support program's `usage sweep`, which runs it per project
 - **Adopter action:** none
-
----
 
 ### RULE-ADDED: The seeded AGENTS.md template gains five rules for agents and corrects its enum rule
 - **What:** the template a project's `AGENTS.md` is seeded from (`plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`) gains four lines and rewrites one. "Replying to the user": ask only what cannot be settled, at most three questions at once, each standalone, with what goes wrong first, the options named and every id defined; a bare go-ahead after a stop at a step only the user may take is never that step's yes, while at a spec or plan approval it still approves the documents shown but answers no open question. "AI workflow rules": a refusal by a permission rule, a hook or an organization policy is not retried in a new form it does not name; an outside action an agent writes into a CI workflow is pinned to a full commit SHA, and a workflow it creates starts from read-only token rights; a change to CI, code-owner, hook or agent-settings files waits for the user's yes and is listed first in its pull request; a file a tool regenerates whole is changed through its generator or the generator's input. "Python rules": `str()`, and from Python 3.11 an f-string, give `Cls.NAME` for a member of a `Cls(str, Enum)` class, so its value is read with `.value`; `str()` is right for a `StrEnum` member; a field that may hold a raw string from model output is read as `Cls(field).value`, which raises `ValueError` on a value the enum lacks.

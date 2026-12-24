@@ -60,12 +60,13 @@ git -C "<clone>" diff --name-status -M "<old pin>" "<new pin>"
 - Commit messages in the log are the source's own record of why things changed; a change whose
   message names a revert, a removal or a fix is a lesson the source learned, for the area readers.
 
-**A harness or a team's configuration** (always a copy, git repository or not). Compare the new file
-list with SHA-256 digests against the old run's list, if its `scope.md` or `map.md` kept one: added,
-removed and changed files follow from the two lists. A file the new copy skipped (a link, a file in
-a git folder: `<tmp>/lists/<scope>/skipped.txt`) is unread, not removed. If the old list was not
-kept, which files changed cannot be told: every file an old row cites is read again, and `delta.md`
-says the delta was taken per row, not per file.
+**A harness or a team's configuration** (always a copy, git repository or not). Compare the new
+run's `harness-files.sha256`, each file with its SHA-256 digest, against the old run folder's, if it
+holds one whose own digest (`shasum -a 256`) starts with the old pin's 12 characters: added, removed
+and changed files follow from the two lists. A file the new copy skipped (a link, a file in a git
+folder: `<tmp>/lists/<scope>/skipped.txt`) is unread, not removed. If the old list was not kept, or
+is not the old pin's, which files changed cannot be told: every file an old row cites is read again,
+and `delta.md` says the delta was taken per row, not per file.
 
 **A text source.** Fetch it again and compare the digest. Equal: nothing changed. Different: the old
 text was not kept (only its digest), so the whole text is read again and every row of it is

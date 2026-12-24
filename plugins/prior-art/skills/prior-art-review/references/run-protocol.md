@@ -74,6 +74,7 @@ your shell's folder, not the repository's) and run the second again: write nothi
 |---|---|---|
 | `CHECKPOINT.md` | you | kept: the running line, mode, phase done of 9, the agents table, phase times, usage readings, temporary folders |
 | `scope.md` | you | kept: the template under "Phase 1" |
+| `harness-files.sha256` | you | kept: the digest of each file of a harness's or a team's configuration's copy, which a later rescan compares (source-kinds.md, "The snapshot pin") |
 | `target-index.md` | you | kept: the target's surfaces at its pin |
 | `work-in-flight.md` | you | kept: the target's open work, one line each on what it builds |
 | `map.md` | pilot (you, in a delta from an old run: "Delta", step 3) | kept |
@@ -741,8 +742,10 @@ no path, and never learns that path.
 **Before the run, the scoring coordinator:**
 
 1. Writes the score's scope file (the old analysis's slug and the slugs of everything built from it,
-   the old paths, the old pins) and keeps it with the reference list in a `mktemp -d` folder outside
-   every project, as scoring.md says.
+   the old paths, the old pins, every other input the old analysis read) and, where a confirmed item
+   rests only on an input the run will not get, `inputs.md`, which counts only when it is written
+   before the run. Keeps both with the reference list in a `mktemp -d` folder outside every project,
+   as scoring.md, sections 1 and 2, says.
 2. Makes the run home: a new folder outside every project or workspace that holds the old analysis or
    anything built from it, with no instruction file in it or in a folder above it, and no character but
    letters, digits, `-`, `/`, `\` and `:` in its absolute path (`mktemp -d` with no template names its
@@ -919,16 +922,21 @@ yourself cannot test your own reading: record the claim check as "self-checked, 
 
 - The depths' agent counts, the two named additions and the budgets are set in one place, SKILL.md's
   "Depth and agents" table; quote them from there when you ask the engineer.
-- Each role's share is derived from that table: the claim checker about 0.1M (a
-  measured six-agent run's claim check took 84k of its 1.56M), and each strong-model agent an equal
-  part of the rest of its depth's budget, so at quick 0.25M, at standard 0.3M, at deep 0.4M; a named
-  addition 0.37M, as that section says. A phase's estimate is the sum of the shares of the agents it
+- Each role's share is derived from that table. The claim checker's is about 2.5k tokens a claim
+  (five measured claim checks took 2.1k to 2.8k a claim): about 0.11M at the claims list's cap of
+  about 45 claims, and at quick depth, whose list holds every row's kit citation, the pilot's row
+  count times 2.5k, at least 0.11M (a measured quick run: 84 rows, 93 claims, 0.2M). Each
+  strong-model agent takes an equal part of the rest of its depth's budget, the checker counted at
+  0.11M, at quick at 0.2M: so at quick 0.25M, at standard 0.3M, at deep 0.4M; a named addition
+  0.37M, as that section says. A phase's estimate is the sum of the shares of the agents it
   starts: before phase 3 the pilot's; before phase 4 the readers', the writer's and the checker's,
   because the run cannot finish without them.
 - Where the host shows a usage reading, read it before phase 3, before phase 4 and before an addition,
   and write it into the usage table of `CHECKPOINT.md` with that estimate. If what is left is less
   than the estimate, do not start: write the reset as the next wake condition, or ask the engineer.
-  With no reading, say so in `scope.md`.
+  With no reading, say so in `scope.md`. The estimates count the sub-agents only: this session reads
+  on top of them, in two measured runs 0.5 and 1.0 times the sub-agents' cache-read tokens, and
+  neither the estimates nor this check include that.
 - After each return, write the agent's tokens as the host reports them. The run's total is the sum of the
   table's rows, and it goes into the plan's method and limits. These are host-reported context sizes, an
   order of magnitude, not a bill.

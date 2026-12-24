@@ -172,7 +172,7 @@ Steps: Follow steps 1–6 of the `post-task-review` skill:
 3. Project conventions review
 4. Self-challenge
 5. Document findings and implement fixes
-6. Run linting and diagnostics
+6. Run the project's check commands and diagnostics, as that skill's Step 6 says
 
 ### Full Gate
 

@@ -3,9 +3,10 @@
 The listing, copy and names-only reading of a local folder are one program, acquire_local.py,
 whose own tests run the printed command (test_acquire_local.py). What stays here are the other
 printed commands that touch a team's configuration or the temporary folder: the template filter
-that rewrites a copy, the deletion of a copy a stopped run left, the environment check, and the
-line that compares a resumed onboarding session's folder with the one the run recorded (printed in
-prior-art-review's run-protocol.md, in this pack); plus a check over every
+that rewrites a copy, the snapshot pin that lists its files' digests, the deletion of a copy a
+stopped run left, the environment check, and the line that compares a resumed onboarding session's
+folder with the one the run recorded (printed in prior-art-review's run-protocol.md, in this
+pack); plus a check over every
 printed line that no git command runs in a copy, in a local source, or on a local folder's
 history. Each command is taken from the reference as printed (a fenced block found by its
 first-line comment), only its placeholders are filled, and it is fired at planted cases.
@@ -26,6 +27,7 @@ Run from the kit's repository root:
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -292,6 +294,60 @@ def test_the_template_filter_rewrites_only_a_copy_inside_the_temporary_folder(
         "A team line.\n<!-- lemmi-ai-kit:begin x -->\nKit line two.\n<!-- lemmi-ai-kit:end x -->\n"
     )
     assert "3 template lines left out, 4 kept" in done.stdout
+
+
+def _digest_list(folder: Path) -> str:
+    """The list the printed pin digests, made without the shell: each file's SHA-256 digest, two
+    blanks and its path from `folder`, one a line, in the byte order of the paths."""
+    files = {
+        f"./{path.relative_to(folder).as_posix()}": path
+        for path in folder.rglob("*")
+        if path.is_file()
+    }
+    return "".join(
+        f"{hashlib.sha256(files[name].read_bytes()).hexdigest()}  {name}\n"
+        for name in sorted(files, key=os.fsencode)
+    )
+
+
+@_POSIX_ONLY
+def test_the_snapshot_pin_keeps_its_list_in_the_run_folder_for_a_rescan(
+    tmp_path: Path,
+) -> None:
+    """The list outlives the temporary folder, which the close deletes: two runs over a copy with one
+    file changed between them leave two lists that differ in that file's line only. The pin is the
+    digest of the list's content, so the folder that holds the list does not move it."""
+    system = "/usr/bin:/bin"
+    environment = {"PATH": system, "LANG": "en_US.UTF-8"}
+    tmp = tmp_path / "a t"
+    changed = tmp / "src" / "kit" / "skills" / "two words" / "SKILL.md"
+    for name in ("README.md", "bindings.md", "skills/caf\u00e9/SKILL.md"):
+        _put(tmp / "src" / "kit" / name, f"{name}\n")
+    script = _fence("snapshot pin").replace("<tmp>", str(tmp))
+    if shutil.which("shasum", path=system) is None:  # as the reference says for Linux
+        script = script.replace("shasum -a 256", "sha256sum")
+    for shell in _shells():
+        lists: list[set[str]] = []
+        for number in ("1", "2"):
+            _put(changed, f"text {number}\n")
+            run = tmp_path / "my runs" / Path(shell).name / number
+            run.mkdir(parents=True)
+            filled = script.replace("<run>", str(run))
+            # Pinned twice into one folder: the second list replaces the first.
+            _run(shell, filled, tmp_path, environment)
+            done = _run(shell, filled, tmp_path, environment)
+            assert done.returncode == 0, (shell, done)
+            kept = run / "harness-files.sha256"
+            assert kept.is_file(), (shell, "no list in the run folder")
+            text = kept.read_text(encoding="utf-8")
+            assert text == _digest_list(tmp / "src"), (shell, text)
+            pin = hashlib.sha256(text.encode()).hexdigest()
+            assert done.stdout.split()[0] == pin, (shell, done.stdout)
+            lists.append(set(text.splitlines()))
+        assert len(lists[0]) == len(lists[1]) == 4, (shell, lists)
+        moved = {line.partition("  ")[2] for line in lists[0] ^ lists[1]}
+        assert moved == {"./kit/skills/two words/SKILL.md"}, (shell, moved)
+    assert [path.name for path in tmp.iterdir()] == ["src"]
 
 
 # --- the session's environment and the names a printed line takes from the source -----------------

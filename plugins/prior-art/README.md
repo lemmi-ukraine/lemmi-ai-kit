@@ -64,14 +64,14 @@ a text source or a source of at most 40 files; deep starts only after you agree 
 
 | Depth | Sub-agents | At most, with the two allowed additions | Sub-agent tokens, as the host reports them |
 |---|---|---|---|
-| quick | 3 | 5 | about 0.6M |
+| quick | 3 | 5 | about 0.7M |
 | standard | 6 | 8 | about 1.6M |
 | deep | 7 | 9 | about 2.5M |
 
 The two additions are a rerun of the claim check on the stronger model, when the cheaper checker did not refute its
 planted false claim, and plan-critic's fresh second reader; each one that takes the run past six agents waits for your
-word. The budget counts sub-agents only: the session that coordinates the run reads on top of it (in one measured run
-its own reading was about a third of the tokens read in all).
+word. The budget counts sub-agents only: the session that coordinates the run reads on top of it (in two measured
+runs its own reading was a third to a half of the cache-read tokens read in all).
 
 ## Rescan, score and resume
 
@@ -137,6 +137,7 @@ same source keeps it.
 | File | What it holds |
 |---|---|
 | `scope.md`, `CHECKPOINT.md` | the source, its pin and licence, the mode, depth and target; the progress, agents and temporary folders |
+| `harness-files.sha256` | for a local folder or a team's configuration: each copied file's path and digest, which a later rescan compares |
 | `target-index.md`, `work-in-flight.md` | your kit or project at its pin, and its open branches and specs, searched before anything is called absent |
 | `map.md`, `areas/*.md` | the source's census and areas; the rows, one file per area |
 | `claims.md` | the claim check: each claim, its verdict and the command that settled it |
@@ -168,8 +169,8 @@ Time is the agents' working time, without the waits after a stop.
 
 So plan for up to about an hour and 30 to 40 dollars a standard run, and for a run to stop part-way: two of the three
 standard runs did, and each finished from its checkpoint. Sub-agent tokens came to 1.17M, 1.19M and 1.43M for the
-standard runs, in the table's order, against the 1.6M budget, and to 0.72M for the onboarding run, against quick
-depth's 0.6M.
+standard runs, in the table's order, against the 1.6M budget, and to 0.72M for the onboarding run, against the
+0.6M quick depth had then (0.7M now).
 
 ## Safety
 
@@ -223,7 +224,7 @@ that had since been built or partly built, and a blind judge read the suggestion
 
 | Figure | First build of the pack | After the calibration |
 |---|---|---|
-| Built suggestions found again | 2 of 14 | 5 of 14 (5 of the 11 a run could reach: 3 rested on material outside the source's repository, such as issue threads or a host's documentation page, which a run does not read by default) |
+| Built suggestions found again | 2 of 14 | 5 of 14, and 5 of the 11 a run could reach (the scorer's `recall over reachable yes`, computed afterwards; neither run was scored with an `inputs.md`): the other 3, which a review of the first run had named before this run started, rested on material outside the source's repository, such as issue threads or a host's documentation page, which a run does not read by default |
 | New suggestions the judge found valid | 0 of 1 | 3 of 3, and 1 unsure |
 | Suggestions the earlier analysis rejected, proposed again | 5 of 34 | 4 of 34 |
 | Planted false finding | rejected by the judge | rejected by the judge |
@@ -308,15 +309,16 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
 - **Release attribution needs a cited commit.** A release window credits a row to the oldest of its releases that
   holds a commit, new since the old pin, that the row cites; a row that cites none is listed as not credited, never
   given a release. A release cut from a branch never merged into the default branch is outside the window, not seen.
-- **The budget covers sub-agents only,** as "Three uses" says, and the claim check's share is not yet calibrated for
-  the coverage claims of a standard run (about 40 to 50 claims).
+- **The budget covers sub-agents only,** as "Three uses" says, and the claim check's share, about 2.5k tokens a
+  claim, comes from five measured runs, one of them at quick depth.
 - **The hidden-character scan knows its interpreter's Unicode.** It reports every format character of the Unicode
   version the interpreter carries (14.0 on Python 3.11), and its summary line prints that version: a format
   character assigned in a later version is not a hit.
-- **A rescan of a local folder re-judges every row.** The run keeps no list of the folder's file digests to compare
-  with, so a harness delta carries no row over unjudged.
-- **A run's close in a folder with no git commit.** When the folder a run starts in holds no commit (a blind run's
-  fresh folder, or a folder no repository holds), the closing review's blast-radius step and its close line cannot
+- **A rescan of a local folder needs the earlier run's file digests.** An earlier run whose folder holds no
+  `harness-files.sha256` matching its pin has every row judged again, and files added since are not found. No rescan
+  of a local folder has run for real yet.
+- **A run's close in a folder with no git commit.** When the folder a run starts in holds no commit (a folder no
+  repository holds, or a new repository), the closing review's blast-radius step and its close line cannot
   be computed there.
 
 ## Core prerequisite and the other packs

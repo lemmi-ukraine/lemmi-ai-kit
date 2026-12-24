@@ -47,13 +47,15 @@ scorer = _load("score_rescan")
 
 Rows = list[list[str]]
 
-# The five input headers, as the scorer's contract fixes them.
+# The input headers, as the scorer's contract fixes them.
 _HEADERS: dict[str, tuple[str, ...]] = {
     "reference": ("Ref", "Title", "Confirmed"),
     "new": ("New", "Title"),
     "mapping": ("New", "Ref"),
     "judgments": ("Item", "Verdict"),
     "key": ("Item", "New"),
+    # Optional, and no argument: the scorer finds it beside the reference list.
+    "inputs": ("Ref", "Input"),
 }
 # Every file opens with a title line and a blank line, so a table row's line is never its index.
 _TITLE_LINES = 2
@@ -467,6 +469,182 @@ def test_a_mapping_naming_an_unknown_reference_id_fails_with_its_line(
     prefix = f"{tmp_path / 'mapping.md'}:{_row_line(0)}:"
     assert [line for line in _starts(result.lines(), prefix) if "E9" in line]
     assert "problems: 1" in result.lines()
+
+
+# --- the optional inputs.md: recall over the items the run could reach --------------------------
+
+_REACHABLE = "recall over reachable yes: "
+_NONE_LEFT_OUT = "2 of 3 (left out: none)"
+_LISTED = ["E3", "an issue thread"]
+
+
+@pytest.mark.parametrize(
+    ("rows", "figure"),
+    [
+        pytest.param([_LISTED], "2 of 2 (left out: E3)", id="an item the run missed"),
+        pytest.param(
+            [["E1", "a hosted page"]],
+            "1 of 2 (left out: E1; found anyway, not counted here: E1)",
+            id="an item the run found anyway",
+        ),
+        pytest.param(
+            [_LISTED, ["E1", "a hosted page"]],
+            "1 of 1 (left out: E1, E3; found anyway, not counted here: E1)",
+            id="both, in the reference list's order",
+        ),
+    ],
+)
+def test_an_inputs_file_adds_one_line_below_the_headline_and_changes_no_other(
+    rows: Rows, figure: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = _argv(tmp_path, _inputs())
+    without = _score(argv, capsys)
+    _write(tmp_path, "inputs", rows)
+    result = _score(argv, capsys)
+    headline, *others = without.lines()
+    assert headline == "recall over yes: 2 of 3 (missed: E3)"
+    assert not _starts(others, _REACHABLE)
+    assert result.lines() == [headline, _REACHABLE + figure, *others]
+    assert (without.code, result.code) == (0, 0)
+
+
+@pytest.mark.parametrize(
+    ("rows", "tail", "line", "words", "figure"),
+    [
+        pytest.param(
+            [_LISTED, ["E9", "a page"]], "", _row_line(1), "unknown Ref id E9",
+            "2 of 2 (left out: E3)", id="an unknown item",
+        ),
+        pytest.param(
+            [["E1, E3", "a page"]], "", _row_line(0), "unknown Ref id E1, E3",
+            _NONE_LEFT_OUT, id="two items in one row",
+        ),
+        pytest.param(
+            [_LISTED, _LISTED], "", _row_line(1), "duplicate Ref id E3",
+            "2 of 2 (left out: E3)", id="an item listed twice",
+        ),
+        pytest.param(
+            [["E4", "a page"]], "", _row_line(0), "E4 is marked no",
+            _NONE_LEFT_OUT, id="an item not marked yes",
+        ),
+        pytest.param(
+            [["E3", ""]], "", _row_line(0), "no input named for E3",
+            _NONE_LEFT_OUT, id="an empty input",
+        ),
+        pytest.param(
+            [["E3", "-"]], "", _row_line(0), "no input named for E3",
+            _NONE_LEFT_OUT, id="the none mark as the input",
+        ),
+        pytest.param(
+            [["E3", chr(0x200B)]], "", _row_line(0), "no input named for E3",
+            _NONE_LEFT_OUT, id="an input no reader sees",
+        ),
+        pytest.param(
+            [["E3", "a page", "x"]], "", _row_line(0), "3 cells",
+            _NONE_LEFT_OUT, id="a row of three cells and no other",
+        ),
+        pytest.param(
+            [_LISTED], "\n" + _table(_HEADERS["inputs"], [["E1", "a page"]]),
+            _row_line(0) + 2, "a second table with the inputs header",
+            "2 of 2 (left out: E3)", id="a second table",
+        ),
+        pytest.param(
+            [], "", _TITLE_LINES + 1, "holds no row", _NONE_LEFT_OUT, id="no row",
+        ),
+    ],
+)  # fmt: skip
+def test_a_wrong_inputs_file_is_one_problem_with_its_line_and_leaves_out_no_faulty_row(
+    rows: Rows,
+    tail: str,
+    line: int,
+    words: str,
+    figure: str,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    argv = _argv(tmp_path, _inputs())
+    path = _write(tmp_path, "inputs", rows, tail)
+    result = _score(argv, capsys)
+    assert result.code == 1, result.out
+    named = _starts(result.lines(), f"{path}:{line}: ")
+    assert [problem for problem in named if words in problem], result.out
+    assert "problems: 1" in result.lines(), result.out
+    assert _REACHABLE + figure in result.lines(), result.out
+
+
+def test_a_listed_item_with_a_faulty_confirmed_value_is_named_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inputs = _inputs()
+    _replace(inputs.reference, 2, ["E3", "third change", "maybe"])
+    argv = _argv(tmp_path, inputs)
+    _write(tmp_path, "inputs", [_LISTED])
+    result = _score(argv, capsys)
+    assert result.code == 1, result.out
+    assert "problems: 1" in result.lines(), result.out
+    assert _REACHABLE + "2 of 2 (left out: none)" in result.lines()
+
+
+def _an_inputs_folder(path: Path) -> None:
+    path.mkdir()
+
+
+def _an_inputs_file_with_no_table(path: Path) -> None:
+    path.write_text("# inputs\n\nE3: an issue thread\n", encoding="utf-8")
+
+
+def _an_inputs_link_to_nothing(path: Path) -> None:
+    try:
+        path.symlink_to(path.parent / "gone.md")
+    except OSError:
+        # A host that refuses symlinks (Windows without the right) cannot make the link.
+        pytest.skip("this host cannot make a symlink")
+
+
+@pytest.mark.parametrize(
+    "make",
+    [_an_inputs_folder, _an_inputs_file_with_no_table, _an_inputs_link_to_nothing],
+    ids=["a folder", "no table", "a link to nothing"],
+)
+def test_an_inputs_file_that_cannot_be_read_is_exit_2_and_leaves_the_headline(
+    make: Callable[[Path], None], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv = _argv(tmp_path, _inputs())
+    path = tmp_path / "inputs.md"
+    make(path)
+    result = _score(argv, capsys)
+    assert result.code == 2, result.out
+    assert result.lines()[:2] == [
+        "recall over yes: 2 of 3 (missed: E3)",
+        _REACHABLE + "not computed (inputs.md could not be read)",
+    ]
+    reasons = _starts(result.lines(), "cannot measure:")
+    assert len(reasons) == 1 and str(path) in reasons[0], result.out
+
+
+@pytest.mark.parametrize(
+    ("marked", "tail"),
+    [
+        ("yes", "left out: E1, E2, E3; found anyway, not counted here: E1, E2"),
+        # The headline's own reason says that no item is marked yes, so no second one does.
+        ("rejected", "left out: none"),
+    ],
+)
+def test_no_reachable_item_left_is_exit_2_with_one_reason(
+    marked: str, tail: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inputs = _inputs()
+    inputs.reference = [[*row[:2], marked] for row in inputs.reference[:3]]
+    inputs.mapping[2] = ["N3", "-"]
+    inputs.with_judging = False
+    argv = _argv(tmp_path, inputs)
+    _write(tmp_path, "inputs", [[f"E{n}", "a page"] for n in (1, 2, 3)])
+    result = _score(argv, capsys)
+    assert result.code == 2, result.out
+    figure = f"{_REACHABLE}not computable (0 reachable items; {tail})"
+    assert result.lines().count(figure) == 1, result.out
+    assert len(_starts(result.lines(), "cannot measure:")) == 1, result.out
+    assert f"problems: {0 if marked == 'yes' else 3}" in result.lines(), result.out
 
 
 # --- every problem rule, each at its own plant ---------------------------------------------------
