@@ -116,6 +116,27 @@ def test_declared_running_work_is_not_safe(tmp_path: Path) -> None:
     ), done.stdout
 
 
+@pytest.mark.parametrize("form", ["alone", "group"])
+def test_exported_git_settings_never_point_the_check_at_another_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    """A shell that exports GIT_DIR and GIT_WORK_TREE, as one for a dotfiles repository does, makes
+    every git of the session read that repository: here a clean one with the same `task.py`. The
+    task's own change, in the working folder's repository, still makes the line `no`."""
+    root = _repo(tmp_path)
+    other = _repo(tmp_path / "other")
+    (root / "task.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    flags = ["--paths", "task.py", *(["--no-fetch"] if form == "alone" else [])]
+
+    done = _run(root, *(["--repo", "."] if form == "group" else []), *flags)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("Safe to close: no - "), done.stdout
+    assert "1 uncommitted task path(s): task.py; " in done.stdout, done.stdout
+
+
 def test_unpushed_commits_are_a_note_and_not_a_no(tmp_path: Path) -> None:
     root = _repo(tmp_path)
     remote = tmp_path / "remote.git"

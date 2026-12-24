@@ -159,6 +159,9 @@ from collections.abc import Sequence
 from pathlib import Path
 
 FETCH_SECONDS = 30
+# Settings that point git at another repository. Every git here names its own folder, so none is
+# passed on: an exported GIT_DIR and GIT_WORK_TREE would answer for the repository they name.
+PINNED = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 LEGACY = ".ai/learnings.md"
 STORE = ".ai/learnings"
 # Leave every lessons file out of a task path given as a folder, such as `.ai` or `.`. Only ever
@@ -230,7 +233,8 @@ def git(
 ) -> subprocess.CompletedProcess[str]:
     """Run git with prompts off, so a fetch that needs credentials fails instead of waiting.
     `ceiling`, a folder git must not look for a repository in, is added to any the caller set."""
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
+    env = {key: value for key, value in os.environ.items() if key not in PINNED}
+    env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
     if ceiling is not None:
         held = os.environ.get("GIT_CEILING_DIRECTORIES")
         env["GIT_CEILING_DIRECTORIES"] = (
