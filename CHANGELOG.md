@@ -48,7 +48,8 @@ blocks.
   path is in a repository inside this one, also one typed through a link to this one. A run with nothing changed here
   and no `--plan` exits 2 in a workspace and names the repositories it did not read; when something differs here, a
   NOTE names them. A submodule, a clone or a link to a folder or to nothing in the changed list no longer stops it with
-  a traceback; a link is read as the text git stores for it. The plan comparison does not list a path in a repository
+  a traceback; a link is read as the text git stores for it, so a new link to an unchanged test does not make a removed
+  assertion read as moved. The plan comparison does not list a path in a repository
   inside this one as not changed.
 - **Why:** git reports nothing about a repository in a git-ignored folder, so in a workspace of several repositories
   a change in a service the start did not record printed `Close weight: light`, and the review's checks reported

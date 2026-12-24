@@ -356,6 +356,12 @@ def _stored(file: Path) -> bytes:
     return os.fsencode(os.readlink(file)) if file.is_symlink() else file.read_bytes()
 
 
+def _holds_lines(file: Path) -> bool:
+    """Whether a path is a file with lines of its own. Those behind a link are another file's, which
+    did not change with the link."""
+    return file.is_file() and not file.is_symlink()
+
+
 def _style(data: bytes) -> tuple[str, int, int]:
     if b"\0" in data[:8000]:
         return "binary", 0, 0
@@ -522,7 +528,7 @@ def _continued_signatures(
         if side == "removed":
             data = _git(root, "cat-file", "blob", f"{base}:{path}", ok=(0, 128))
         else:
-            data = (root / path).read_bytes() if (root / path).is_file() else b""
+            data = (root / path).read_bytes() if _holds_lines(root / path) else b""
         inside |= _changed_inside(path, data, numbers, side == "removed")
         for first, last, name in _signature_spans(data.decode("utf-8", "replace")):
             if first not in numbers and any(first < n <= last for n in numbers):
@@ -579,7 +585,7 @@ def _derive_symbols(
         note(name, "removed")
     for path in untracked:
         file = root / path
-        if Path(path).suffix.lower() in _CODE_EXTENSIONS and file.is_file():
+        if Path(path).suffix.lower() in _CODE_EXTENSIONS and _holds_lines(file):
             for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
                 name = _definition(line, path)
                 if name:
@@ -750,7 +756,7 @@ def _added_text(
         if (
             Path(path).suffix.lower() in _CODE_EXTENSIONS
             and _is_test_path(path, rule)
-            and file.is_file()
+            and _holds_lines(file)
         ):
             data = file.read_bytes()
             if b"\0" in data[:8000]:

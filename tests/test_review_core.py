@@ -1175,3 +1175,31 @@ def test_a_changed_link_is_read_as_the_text_git_stores_for_it(tmp_path: Path) ->
         assert f"+1 -0\t{name}" in _section(run, 2), run.lines
         assert f"{name}\tnone" in _section(run, 4), run.lines
     assert " 0 NOT CHECKED; " in run.lines[-1], run.lines
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs a right there")
+def test_a_link_adds_no_definition_and_no_assertion(tmp_path: Path) -> None:
+    """The file it leads to did not change: read through the link, a removed assertion looks moved.
+    `held` is defined in that file alone, under a decorator on the line a link's text would be."""
+    root = _base_repo(tmp_path / "repo")
+    line = "    assert alpha(1) == 1\n"
+    _write(root / "tests" / "test_app.py", f"def test_it():\n    pass\n{line}")
+    _write(root / "tests" / "test_keep.py", f"@case\ndef held():\n{line}")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "tests")
+    _write(root / "tests" / "test_app.py", "def test_it():\n    pass\n")
+    new = root / "tests" / "test_link.py"
+    new.symlink_to("test_keep.py")
+    (root / "src" / "user.py").unlink()
+    (root / "src" / "user.py").symlink_to("../tests/test_keep.py")
+    run = _run(root)
+    assert run.result.returncode == 0, run.result.stderr
+    assert "held" not in "\n".join(_section(run, 3)), run.lines
+    kinds = [row.split("\t")[0] for row in _section(run, 7) if "\ttests/" in row]
+    assert kinds == ["REMOVED"], run.lines
+    new.unlink()
+    _write(new, f"@case\ndef held():\n{line}")
+    copied = _run(root)
+    assert "held (added): " in "\n".join(_section(copied, 3)), copied.lines
+    kinds = [row.split("\t")[0] for row in _section(copied, 7) if "\ttests/" in row]
+    assert kinds == ["MOVED?"], f"control: a copy does add the line: {copied.lines}"
