@@ -1171,7 +1171,7 @@ def _kept(folder: Path, field: str, text: str) -> bool:
 # A text with a gap in the place itself, the characters the design lets the reader take there, and
 # those with which the text may go into a command. The letters after a gap are no hex digits, because
 # `%` with two of them is allowed in a path. To the reader the owner and the repository are parts of
-# a path, and a `/` in a host or a port ends it, so there it takes a `/` too.
+# a path, and a `/` in a host, a port or a number ends it, so there it takes a `/` too.
 @pytest.mark.parametrize(
     ("field", "place", "read", "to_command"),
     [
@@ -1190,6 +1190,12 @@ def _kept(folder: Path, field: str, text: str) -> bool:
             "https://github.com/example/a{}pi/pull/12",
             _IN_A_LOGIN + "/",
             _IN_A_LOGIN,
+        ),
+        (
+            "pull-requests",
+            "https://github.com/example/api/pull/1{}2",
+            string.digits + "/",
+            string.digits,
         ),
         (
             "pull-requests",
@@ -1236,6 +1242,7 @@ def _kept(folder: Path, field: str, text: str) -> bool:
         "owner in an address",
         "repository",
         "number",
+        "number, last",
         "host, first",
         "host",
         "host, last",
