@@ -1505,17 +1505,19 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
     if not isinstance(project, str) or not project:
         return ""
     launched = environ.get("CLAUDE_PROJECT_DIR")
-    config, problems = load_config(kit_folder(project, launched))
+    # The folder whose switch file is read is also the one its forms' folders lie under.
+    root = kit_folder(project, launched)
+    config, problems = load_config(root)
     if problems:
         return json.dumps({"systemMessage": _warning(problems)})
     if config is None or not config.enabled:
         return ""
-    found = judge(command, tool, config, project)
+    found = judge(command, tool, config, root)
     if found is None:
         return ""
     family = found[0]
     reason = _TEXTS[family] + (
-        _forms_sentence(config, tool, project) if family == MOVE else ""
+        _forms_sentence(config, tool, root) if family == MOVE else ""
     )
     return json.dumps(
         {
