@@ -17,7 +17,8 @@
   name a kit pack's skill also has, each with the kit skill's full name (for example
   `lemmi-ai-kit-core:post-task-review`), a copy whose frontmatter does not parse included. It says when an old copy
   may be deleted: where that pack is enabled for everyone who works in the project and no edit of the team's is in the
-  copy, because elsewhere it is the only copy. When the kit's skill catalog cannot be read, the NOTE says this check
+  copy, because elsewhere it is the only copy, and that `claude plugin list` shows only the set-up of the person who
+  runs it. When the kit's skill catalog cannot be read, the NOTE says this check
   did not run. The kit's own pack folders are not checked. A NOTE does not fail `--fail-on major`. `skill-reviewer` no
   longer says that a plugin skill's name cannot conflict.
 - **Why:** where the kit pack that ships it is enabled, Claude Code loads both copies and the bare `/name` reaches
