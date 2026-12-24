@@ -878,7 +878,8 @@ You have a choice, and it is worth making deliberately:
 
 That last row is the important one. You do not need to edit or fork the kit's
 rules to disagree with them. State your version in `### Project rules`, and say
-there which kit rule it replaces.
+there which kit rule it replaces. `kit-setup` does not write that name beside a
+rule it takes from your own documents, so add it when you review its diff.
 
 ---
 
