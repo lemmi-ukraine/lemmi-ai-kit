@@ -18,16 +18,18 @@
   `lemmi-ai-kit-core:post-task-review`), a copy whose frontmatter does not parse included. It says when an old copy
   may be deleted: where that pack is enabled for everyone who works in the project and no edit of the team's is in the
   copy, because elsewhere it is the only copy, and that `claude plugin list` shows only the set-up of the person who
-  runs it. When the kit's skill catalog cannot be read, the NOTE says this check
+  runs it. `kit-setup`, which told the user to delete every such copy, now gives the same condition and the full name
+  of the pack that ships the skill. When the kit's skill catalog cannot be read, the NOTE says this check
   did not run. The kit's own pack folders are not checked. A NOTE does not fail `--fail-on major`. `skill-reviewer` no
   longer says that a plugin skill's name cannot conflict.
 - **Why:** where the kit pack that ships it is enabled, Claude Code loads both copies and the bare `/name` reaches
   the project's copy, so a copy of a kit skill left in `.claude/skills/` keeps answering and never receives the kit's
   updates, and the audit said nothing: a planted project holding a copy of one kit skill and a skill under another kit
   skill's name got no finding before this change.
-- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`; `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`;
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`;
+  `plugins/core/skills/kit-setup/SKILL.md`; `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`;
   `docs/upstream-sync.toml`; `tests/test_checks.py`; the Core and Skill Authoring packs' four `plugin.json` stamps.
-- **Affected workflows:** `audit-skills`, and `skill-reviewer`, which runs it on a project.
+- **Affected workflows:** `audit-skills`, `skill-reviewer`, which runs it on a project, and `kit-setup`.
 
 ### SKILL-MODIFIED: rescan-compare's scorer names a judging-sheet item that came back with no judgments row, and states three more known limits
 - **What:** when the key gives a new-only finding an item and `score_rescan.py` read no judgments row for that item, the scorer prints one more line after the two-run bound, `key items with no judgments row read: J2 (N5)`. It is no problem and moves no figure and no exit code. An item whose row was read with a faulty verdict, the control's item and a finding left off the sheet are not named. `references/scoring.md`, section 7, and the scorer's docstrings now also state three rare shapes the scorer misreads without a word: a two-column table with no `|` at its line ends, in a block quote or deep in a list item; a draft read as data, inside an HTML block other than a comment or in a fence with no blank line between it and a line above that is only a tag; and a fence or a comment opened four or more columns in or on a list item's marker line, or a comment after text on its line, where a reason line counts. Section 6 points to them where it said that none in a comment counts.

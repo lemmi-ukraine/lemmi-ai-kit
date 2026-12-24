@@ -116,18 +116,21 @@ file, so the project's root `.gitignore` stays exactly as it was.
 
 If `.claude/skills/` contains copies of kit skills (from the retired pip
 installer), tell the user what actually happens, which is **not** shadowing:
-**both copies load.** Plugin skills are namespaced, so the project copy keeps the bare
-`/name` — it already uses that name — and the plugin's is reachable only as
-`/lemmi-ai-kit-core:<name>`. The user ends up with two skills per name whose descriptions
+**both copies load** where the pack that ships the skill is enabled. Plugin skills are
+namespaced, so the project copy keeps the bare `/name` — it already uses that name — and the
+plugin's is reachable only as `/<the pack that ships it>:<name>`, the full name that
+`audit-skills` prints in a NOTE. The user ends up with two skills per name whose descriptions
 cover the same ground, and the stale project copy is the one the bare name reaches, while
 it also never receives updates. From the Claude Code documentation on resolving skills
 that share a name: *"A plugin skill and a skill at any of the locations above -> Both load,
 because plugin skills are namespaced as `/plugin-name:skill-name`"*
 (<https://code.claude.com/docs/en/skills>).
 
-So recommend deleting the project copies and relying on the plugin — but say plainly that
-installing the plugin does **not** on its own retire them, and that until they are deleted
-the older copy is what the bare name runs.
+So recommend deleting a project copy and relying on the plugin only where the pack that ships
+that skill is enabled for everyone who works in the project (`claude plugin list` shows only the
+set-up of the person who runs it) and no edit of theirs is in the copy: elsewhere it is the only
+copy. Say plainly that installing the plugin does **not** on its own retire the copies, and that
+until they are deleted the older copy is what the bare name runs.
 
 ### Instruction files without the kit's sections
 
