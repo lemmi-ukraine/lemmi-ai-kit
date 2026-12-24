@@ -578,9 +578,9 @@ The window's method, its commands and the `delta.md` form are rescan-compare's
 7. Phase 1 step 8: the start question and at most one scope question, the window shown in that reply,
    before any agent starts.
 8. The pilot maps the window (its census over the changed files, the releases as its timeline); the
-   readers write rows only for mechanisms the window added or changed and put a removed one into the
-   area's lessons with its `commit:` citation; the header values carry `Source window` (briefs.md marks
-   each line).
+   readers write rows only for mechanisms the window added or changed, each citing the window commit
+   that did it, and put a removed one into the area's lessons with its `commit:` citation; the header
+   values carry `Source window` (briefs.md marks each line).
 9. Phases 5 to 9 as written; the writer also writes `<run>/delta.md` in its release-window form.
 
 ### Onboarding: `--onboard [user|project|both]`
