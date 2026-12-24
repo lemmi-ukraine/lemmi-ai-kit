@@ -1,6 +1,6 @@
 {
   "name": "lemmi-ai-kit-prior-art",
-  "version": "1.4.0+codex.20261224071146",
+  "version": "1.4.0+codex.20261224071150",
   "description": "Learn from an outside source: inventory the approaches, concepts, processes, flows, rules and practices of a repository, a local agent harness or an article, judge each against your kit or project on cited evidence, and write the extension plan, with what not to copy and why. Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
