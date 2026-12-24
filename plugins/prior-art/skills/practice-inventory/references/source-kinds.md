@@ -376,8 +376,10 @@ the host's session history, transcripts, caches, credential stores or installed 
   repository git fails and the program does not run: acquire such a folder as a harness. A folder
   git lists whole (an untracked nested repository) is skipped with that reason. A link where those
   rows name a folder's files (`.claude/skills`, `.codex/rules`) is listed and skipped, `symlink, not
-  followed`; a link at `.claude` or `.codex` itself, and a submodule in place of such a folder, is on
-  no list, so check for one before you report a zero:
+  followed`. On no list are a link at a folder above such a one (a host's own folder, `.agents`,
+  `.claude`, `.codex`, `.cursor`, `.gemini`, `.github` or `.kiro`, or one higher up), a submodule in
+  place of either, and a link that git wrote as a small text file (a checkout with
+  `core.symlinks=false`, as some on Windows are), so check for each before you report a zero:
 
 ```sh
 # acquire the project scope
