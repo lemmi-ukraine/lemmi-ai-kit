@@ -1037,7 +1037,8 @@ What each host loads in a folder:
 
 Some rules hold for both teams because they belong to one company: a format for API errors, or a
 skill that both use. If both teams work in one monorepo and nobody else needs them, the rule goes in
-the root's `.ai/team-rules.md` and the skill in the root's `.claude/skills`. Otherwise keep them in
+the root's `.ai/team-rules.md` and the skill in the root's `.claude/skills` (Codex reads
+`.agents/skills`: see [section 8](#8-your-projects-own-skills-on-both-hosts)). Otherwise keep them in
 one place, a
 [plugin for the whole company](#a-plugin-for-the-whole-company), which everybody installs beside
 the kit's packs. A rule that only one team needs stays with that team, and a rule for one app stays

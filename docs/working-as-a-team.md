@@ -138,8 +138,8 @@ none of them.** It ends with the one sentence each member gives their agent:
 In the specs layout it ends instead with "at `<address>`: clone it as `<specs folder>` inside the
 folder `<folder>`." The agent fills in the address and the specs folder; each member puts in their own
 `<folder>`. With that sentence, send the team release and the names of the packs the team uses, since a
-member installs them before joining. If your company has a base plugin, send its install command
-too: the kit does not add it.
+member installs them before joining. If members need a plugin of the company's or the team's own, send its
+install command too: the kit does not add it.
 
 - **Parent and specs layouts.** Share the team project, then give each member access to the services
   they work on, by your usual means.
@@ -153,10 +153,10 @@ know a team project's files, so it cannot check them (see
 [what it shows](#what-an-earlier-kit-release-shows)). The move uses your host's own commands, which
 the agent prints for you, and it changes the kit in all your projects.
 
-**Install the same plugins as your lead:** the kit's packs the team uses and, if your company has
-one, its base plugin, with the command the lead sent. The join checks your kit's release and prints
+**Install the same plugins as your lead:** the kit's packs the team uses and any plugin of the
+company's or the team's own, with the commands the lead sent. The join checks your kit's release and prints
 the names of the team's packs. It does not check which packs you installed, and it does not mention
-the base plugin.
+a plugin that is not the kit's.
 
 Give your agent the sentence the lead sent you, word for word, with your own folder, a new or an empty
 one, in place of `<folder>`: **"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`,

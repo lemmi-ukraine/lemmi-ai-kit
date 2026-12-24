@@ -175,8 +175,8 @@ beside this kit's packs; nobody forks the kit. Set it up from the top down:
    was not run here (unverified), and neither was any Codex step.
 2. **Each team's lead:** install the kit's packs and the base plugin, then paste the team prompt
    above in the team folder or the monorepo. Publish and share the team project, and send each
-   member the sentence that joins it, with the team's kit release, its pack names and the base
-   plugin's install command
+   member the sentence that joins it, with the team's kit release, its pack names and the install
+   command of each plugin of yours
    ([all the steps](docs/working-as-a-team.md#set-up-publish-share-and-join)).
 3. **Each member:** install the same plugins, then join the team project with that sentence.
 
@@ -940,12 +940,15 @@ flowchart LR
   repository of its own it does not read the team's files by default; that is from its
   documentation, not from a run. The adoption guide has
   [both hosts in detail](docs/adoption-guide.md#which-rule-wins-when-two-levels-disagree).
-- **A skill that one team shares goes in a plugin** that each person installs at the default scope,
-  `user`, such as an [optional plugin](docs/adoption-guide.md#a-plugin-for-the-whole-company) in the
-  company's repository. A skill in the team folder's `.claude/skills` does not load in a service that
-  is a repository of its own: [Claude Code's documentation](https://code.claude.com/docs/en/skills)
-  says it looks in parent folders only up to the repository root. In a monorepo the root's
-  `.claude/skills` serves every folder.
+- **Outside a monorepo, a skill that one team shares goes in a plugin** that each person installs at
+  the default scope, `user`, such as an optional plugin in the company's repository. A team with no
+  such repository can
+  [make one the same way](docs/adoption-guide.md#a-plugin-for-the-whole-company). A skill in the team
+  folder's `.claude/skills` does not load in a service that is a repository of its own:
+  [Claude Code's documentation](https://code.claude.com/docs/en/skills) says it looks in parent
+  folders only up to the repository root. In a monorepo the root's `.claude/skills` serves every
+  folder in Claude Code; Codex reads `.agents/skills`
+  ([both hosts](docs/adoption-guide.md#8-your-projects-own-skills-on-both-hosts)).
 - **So keep each rule on one level.** When a service needs an exception, say in its
   `### Project rules` which rule it replaces. That section comes last in its own `AGENTS.md`, which
   does not rank it above another level's files.
