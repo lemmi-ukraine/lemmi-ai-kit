@@ -9,7 +9,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   no remote`), `present, not a repository`, `missing`, `refused` or `no clone URL`. For each
   missing service it prints the clone command `git clone -- <url> <folder>`, built only after
   `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
-  service's remote is read from its `.git/config` in process, and a folder in a `present, ...`
+  service's remote is read from its `.git/config` in process and is the map's when both name one
+  host and path, by whatever scheme, user or port (`_address`), and a folder in a `present, ...`
   state is never touched; only a team project that holds a monorepo declaration has the files
   git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when the map's Spec location line
   names the workspace folder, and beside it when the line names a specs repository. In that
@@ -333,6 +334,19 @@ def clean_clone_url(raw: str) -> str | None:
     if scheme.lower() in ("http", "https"):
         return f"{scheme}://{host}{slash}{path}"
     return f"{scheme}://{user.partition(':')[0]}@{host}{slash}{path}"
+
+
+def _address(url: str) -> tuple[str, str]:
+    """The host and the path that `url`, in one of the forms of `_CLONE_FORMS`, names, equal for
+    each form of one repository's address: the host in lower case with no user and no port, the
+    path without the slashes around it and without a closing `.git`."""
+    found = _SCHEME_RE.fullmatch(url)
+    if found is None:
+        host, _, path = url.partition(":")
+    else:
+        host, _, path = cast(str, found["rest"]).partition("/")
+    name = host.rpartition("@")[2].partition(":")[0]
+    return name.lower(), path.strip("/").removesuffix(".git")
 
 
 def _carries_credentials(url: str) -> bool:
@@ -716,7 +730,9 @@ def _present(path: Path, url: str | None) -> ServiceState:
         return ServiceState.NO_REMOTE
     found = _chosen(remotes)
     cleaned = None if found is None else clean_clone_url(found)
-    return ServiceState.PRESENT if cleaned == url else ServiceState.OTHER_REMOTE
+    if cleaned is None or _address(cleaned) != _address(url):
+        return ServiceState.OTHER_REMOTE
+    return ServiceState.PRESENT
 
 
 def _where(problem: CouldNotMeasure, root: Path) -> str:

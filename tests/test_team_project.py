@@ -330,6 +330,39 @@ def test_a_folder_with_another_remote_is_reported_and_left_alone(
     assert snapshot(billing) == before
 
 
+@pytest.mark.parametrize(
+    ("mapped", "origin", "same"),
+    [
+        (url("orders"), "git@example.test:team/orders.git", True),
+        (url("orders"), "ssh://git@example.test:2222/team/orders.git", True),
+        (url("orders"), "https://example.test/team/orders", True),
+        (url("orders"), "https://example.test/team/orders.git/", True),
+        (url("orders"), "https://EXAMPLE.test/team/orders.git", True),
+        ("git@example.test:team/orders.git", url("orders"), True),
+        (url("orders"), "https://other.test/team/orders.git", False),
+        (url("orders"), "git@example.test:other/orders.git", False),
+        (url("orders"), "https://example.test/team/Orders.git", False),
+        (url("orders"), "../orders.git", False),
+    ],
+)
+def test_the_forms_of_one_address_are_one_remote(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mapped: str,
+    origin: str,
+    same: bool,
+) -> None:
+    """team-project-collaboration#TC-114, team-project-collaboration#TC-115: a member who cloned
+    over ssh what the map names by https, or the other way round, has the map's repository. The
+    controls: another host, another path, a path in another letter case and a local path."""
+    project = team(tmp_path, [("orders", mapped)])
+    repository(project / "orders", origin=origin)
+    run = cli(capsys, "status", project)
+    state = "present" if same else "present, other remote"
+    assert f"orders: {state}" in run.lines, run.out
+    assert run.code == (0 if same else 1), run.out
+
+
 def test_a_folder_that_is_no_repository_is_reported_and_left_alone(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
