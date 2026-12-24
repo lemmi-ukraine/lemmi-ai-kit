@@ -1870,6 +1870,37 @@ def test_tc199_a_folder_that_cannot_be_listed_is_counted_in_a_note(
         locked.chmod(0o755)
 
 
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("mode", [0, 0o111, 0o444], ids=["none", "enter", "list"])
+def test_tc199_a_task_folder_that_cannot_be_listed_is_never_a_yes(
+    tmp_path: Path, mode: int
+) -> None:
+    """team-project-collaboration#TC-199, the task folder itself: git lists nothing of a folder it
+    may not read and still exits 0, so a new file in it read as clean and the line was `yes`. It is
+    a task path that cannot be measured: exit 2 alone, `no` in a group. Control: with the mode
+    restored, both forms name the file."""
+    team = _services_inside(tmp_path)
+    (team / "out").mkdir()
+    (team / "out" / "new.md").write_text("n\n", encoding="utf-8", newline="\n")
+    alone = ["--paths", "a.md", "out", "--no-fetch"]
+    group = ["--repo", ".", "--paths", "a.md", "out"]
+    (team / "out").chmod(mode)
+    try:
+        refused, unknown = _team_close(team, *alone), _team_close(team, *group)
+    finally:
+        (team / "out").chmod(0o755)
+
+    assert (refused.returncode, refused.stdout) == (2, ""), refused
+    assert "could not measure: out is a folder that cannot be listed" in refused.stderr
+    assert unknown.stdout.startswith(
+        "Safe to close: no - team: could not measure: out is a folder that cannot be listed"
+    ), unknown
+    for flags in (alone, group):
+        done = _team_close(team, *flags)
+        assert "1 uncommitted task path(s): out/new.md; " in done.stdout, done
+
+
 @pytest.mark.usefixtures("isolated_git")
 def test_tc199_the_root_still_answers_for_what_its_own_index_holds(
     tmp_path: Path,
