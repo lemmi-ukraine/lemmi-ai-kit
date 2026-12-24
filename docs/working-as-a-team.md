@@ -88,7 +88,7 @@ the team files and writes them on your yes:
 
 **The kit does not know a plugin of your company's or your team's own, so tell your members about
 it.** The `packs` list in `.ai/team-kit.toml` takes this kit's packs only. With such a plugin in it,
-here `company-base`, the release check reads `packs: unknown: pack company-base`, and the next write
+here company-base, the release check reads `packs: unknown: pack company-base`, and the next write
 of the team map drops the `Team kit:` line from the team block and the pointer. Write a line in
 `.ai/team-rules.md` instead:
 

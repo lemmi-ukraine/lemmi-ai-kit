@@ -947,7 +947,7 @@ flowchart LR
   folder's `.claude/skills` does not load in a service that is a repository of its own:
   [Claude Code's documentation](https://code.claude.com/docs/en/skills) says it looks in parent
   folders only up to the repository root. In a monorepo the root's `.claude/skills` serves every
-  folder in Claude Code; Codex reads `.agents/skills`
+  folder in Claude Code; Codex reads `.agents/skills/<name>/`
   ([both hosts](docs/adoption-guide.md#8-your-projects-own-skills-on-both-hosts)).
 - **So keep each rule on one level.** When a service needs an exception, say in its
   `### Project rules` which rule it replaces. That section comes last in its own `AGENTS.md`, which

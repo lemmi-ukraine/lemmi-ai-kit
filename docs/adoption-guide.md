@@ -1038,7 +1038,7 @@ What each host loads in a folder:
 Some rules hold for both teams because they belong to one company: a format for API errors, or a
 skill that both use. If both teams work in one monorepo and nobody else needs them, the rule goes in
 the root's `.ai/team-rules.md` and the skill in the root's `.claude/skills` (Codex reads
-`.agents/skills`: see [section 8](#8-your-projects-own-skills-on-both-hosts)). Otherwise keep them in
+`.agents/skills/<name>/`: see [section 8](#8-your-projects-own-skills-on-both-hosts)). Otherwise keep them in
 one place, a
 [plugin for the whole company](#a-plugin-for-the-whole-company), which everybody installs beside
 the kit's packs. A rule that only one team needs stays with that team, and a rule for one app stays
@@ -1321,7 +1321,7 @@ git push -u origin main
 ```
 
 The check passes with warnings. One asks for a `version`: leave it out. For Codex, also add
-`.agents/plugins/marketplace.json` and `plugins/company-base/.codex-plugin/plugin.json`, as
+`.agents/plugins/marketplace.json` and, in the base plugin's folder, `.codex-plugin/plugin.json`, as
 [A plugin of your own](#a-plugin-of-your-own) describes them, and commit and push both (unverified).
 
 #### Each lead and each member
@@ -1346,8 +1346,8 @@ it needs version 2.1.292 or later.
   it runs git with prompts turned off and uses the sign-in your machine already holds. On GitHub the
   short form `<owner>/<repository>` works in place of the address. Neither was run here with a
   private repository (unverified).
-- **On Codex,** run `codex plugin marketplace add <the repository's address>`, then
-  `codex plugin add company-base@your-company` (unverified).
+- **On Codex,** run `codex plugin marketplace add` with the repository's address after it, then
+  `codex plugin add` with company-base@your-company after it (unverified).
 
 The lead then runs `/lemmi-ai-kit-core:kit-setup workspace` in the team folder or the monorepo, and
 each member joins the team project: [Working as a team](working-as-a-team.md) has both.
