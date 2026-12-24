@@ -36,7 +36,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
 - `preflight` lists the files a first commit of the team project would hold, the staged ones and
   every file git does not ignore, and checks every copy that could be sent to `origin`: both
   copies of each index entry (the index copy and the working copy `git add` would stage), the
-  working copy of an untracked file, and every path the push would send with each file's content.
+  working copy of an untracked file, and every path the push would send with each file's content
+  and each commit's message.
   With no remote-tracking ref of `origin` this is its first push, which sends what the commits
   on the local branches add or change, whatever another remote holds. With one it is a later
   push: what the commits that `HEAD` holds and no such ref holds add or change, no other local
@@ -51,9 +52,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   refuses with exit 1, naming each: a file under a service folder (a folder with a `.git`
   of its own and one the map names, in a monorepo, whose service folders are part of it, only
   with a clone URL), a file under a local-only folder other than that folder's own
-  `.gitignore`, a file holding an http
+  `.gitignore`, a file or a commit message holding an http
   or https URL with user information or any URL with a password (an ssh user such as `git@` is
-  allowed), a file holding an absolute home path (`checks.PATH_PATTERNS`; in binary content a
+  allowed), one holding an absolute home path (`checks.PATH_PATTERNS`; in binary content a
   drive letter counts only before `Users`), more than one local
   branch on a first push, since it sends exactly one, and a
   detached `HEAD` on a later one. It runs git only in the team project, read-only, and a git
@@ -1295,6 +1296,35 @@ def _unsent_entries(project: Path, commits: Sequence[str]) -> list[_TreeEntry]:
     return entries
 
 
+def _message_refusals(project: Path, commits: Sequence[str]) -> list[str]:
+    """What the message of each commit of `commits` (`_Push.commits`) is refused for, by the
+    commit's short id: the push sends the message with the commit."""
+    if not commits:
+        return []
+    out = _git(
+        project,
+        "log",
+        *commits,
+        "-z",
+        "--no-show-signature",
+        "--no-color",
+        "--encoding=UTF-8",
+        "--format=%h%n%B",
+        # As in `_unsent_entries`: a file may be named `HEAD`.
+        "--",
+    )
+    refusals: list[str] = []
+    for record in out.split(b"\0"):
+        commit, _, message = record.partition(b"\n")
+        reasons = _reasons(message)
+        refusals += [
+            f"commit {commit.decode('ascii', 'replace')}: its message {reason}"
+            for reason in (_HOLDS_A_URL, _HOLDS_A_PATH)
+            if reason in reasons
+        ]
+    return refusals
+
+
 def _missing(project: Path, what: str) -> CouldNotMeasure:
     return CouldNotMeasure(project, None, f"git cat-file could not read {what}")
 
@@ -1609,6 +1639,7 @@ def preflight(project: Path) -> Outcome:
                 for refusal in _copy_refusals(project, copy, services)
             )
         )
+        refusals += _message_refusals(project, push.commits)
     except _GitFailed as failed:
         return Outcome(
             (f"could not measure: {failed.line}", "preflight: could not measure"), 2

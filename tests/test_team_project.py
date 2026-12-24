@@ -861,6 +861,39 @@ def test_preflight_after_a_push_reads_what_head_would_send_and_no_other_branch(
     assert below.code == 1, below.out
 
 
+@pytest.mark.parametrize("push", ["first", "later"])
+def test_preflight_reads_the_message_of_each_commit_the_push_sends(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str
+) -> None:
+    """team-project-collaboration#TC-97, team-project-collaboration#TC-98: a URL with a password
+    and a home path in the body of a commit below the newest one, each refused by the commit's id
+    and never printed. The controls: the same commits with a clean message, and, once `origin`
+    holds the commit, the next push."""
+    member = pushed_member(tmp_path)
+    if push == "first":
+        git(member, "remote", "remove", "origin")
+    committed(member, {"one.md": "one\n"})
+    clean = cli(capsys, "preflight", member)
+    assert (clean.code, refused(clean)) == (0, []), clean.out
+    write(member / "two.md", "two\n")
+    git(member, "add", "two.md")
+    git(member, "commit", "-q", "-m", "add two", "-m", f"{SECRET_LINE}{HOME_LINE}")
+    held = git(member, "rev-parse", "--short", "HEAD").strip()
+    committed(member, {"three.md": "three\n"})
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == [
+        f"refused: commit {held}: its message holds an http or https URL with user "
+        "information, or a URL with a password",
+        f"refused: commit {held}: its message holds an absolute home path",
+    ], run.out
+    assert run.code == 1, run.out
+    assert "u:p@" not in run.out and "someone" not in run.out, run.out
+    if push == "later":
+        git(member, "push", "-q", "origin", "main")
+        pushed = cli(capsys, "preflight", member)
+        assert (pushed.code, refused(pushed)) == (0, []), pushed.out
+
+
 def test_preflight_after_a_push_refuses_a_detached_head_and_reads_its_commits(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
