@@ -1252,7 +1252,8 @@ each clone. On Codex the steps are `codex plugin marketplace add .` and
   as a new one. To take an update, each person runs
   `claude plugin marketplace update <your-marketplace>`, then
   `claude plugin update <your-plugin>@<your-marketplace>`. A marketplace added from a local
-  folder is read in place and needs neither.
+  folder is read in place and needs neither. The Codex commands are under
+  [When the base plugin changes](#when-the-base-plugin-changes).
 
 ### A plugin for the whole company
 
@@ -1370,6 +1371,10 @@ claude plugin update company-base
   ([the host's instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)),
   and an administrator can require the marketplace and its plugins on every machine through
   [managed settings](https://code.claude.com/docs/en/plugins/org). Neither was run here.
+- **On Codex,** run `codex plugin marketplace upgrade` with your-company after it, then
+  `codex plugin add` with company-base@your-company after it again, and start a new session
+  (unverified). [Its documentation](https://learn.chatgpt.com/docs/developer-commands) says that the
+  first command refreshes the marketplace, and does not say whether installed plugins follow.
 
 #### Which rule wins when two levels disagree
 
