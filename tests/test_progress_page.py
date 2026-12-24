@@ -320,24 +320,28 @@ def without_its_last_rule(text: str) -> str:
     return text.replace("---\n\n", "\n")
 
 
-BROKEN: Mapping[str, tuple[str, str]] = {
-    "an unknown status": (task("doing"), "`status` is `doing`"),
-    "no status": (task().replace("status: ready\n", ""), "no `status`"),
-    "no services": (task(services=None), "no `services`"),
-    "in progress, no owner": (task("in-progress", owner=None), "`owner`"),
-    "done, no owner": (task("done", owner=""), "`owner`"),
-    "done, no day": (task("done", closed=None), "`closed`"),
-    "dropped, no day": (task("dropped", closed=""), "`closed`"),
-    "blocked by nothing": (task("blocked", depends_on=None), "`depends-on`"),
-    "open with a day": (task("in-progress", closed=DAY), "`closed`"),
-    "a service of no map": (task(services="[api, search]"), "`search`"),
-    "a quoted service": (task(services='["api"]'), '`"api"`'),
-    "a slug of no task": (task("blocked", depends_on="card-shop"), "`card-shop`"),
-    "a record of no task": (task(depends_on="card-shop"), "`card-shop`"),
-    "no login": (task("in-progress", owner="octo cat"), "`octo cat`"),
-    "no pull request": (task(pull_requests="https://example.test/a"), "example.test/a"),
-    "a field given twice": (task(owner="hubot\nowner: octocat"), "`owner`"),
-    "no closing line": (without_its_last_rule(task()), "`---`"),
+BROKEN: Mapping[str, tuple[str, int, str]] = {
+    "an unknown status": (task("doing"), 2, "`status` is `doing`"),
+    "no status": (task().replace("status: ready\n", ""), 1, "no `status`"),
+    "no services": (task(services=None), 1, "no `services`"),
+    "in progress, no owner": (task("in-progress", owner=None), 2, "`owner`"),
+    "done, no owner": (task("done", owner=""), 4, "`owner`"),
+    "done, no day": (task("done", closed=None), 2, "`closed`"),
+    "dropped, no day": (task("dropped", closed=""), 4, "`closed`"),
+    "blocked by nothing": (task("blocked", depends_on=None), 2, "`depends-on`"),
+    "open with a day": (task("in-progress", closed=DAY), 5, "`closed`"),
+    "a service of no map": (task(services="[api, search]"), 3, "`search`"),
+    "a quoted service": (task(services='["api"]'), 3, '`"api"`'),
+    "a slug of no task": (task("blocked", depends_on="card-shop"), 4, "`card-shop`"),
+    "a record of no task": (task(depends_on="card-shop"), 4, "`card-shop`"),
+    "no login": (task("in-progress", owner="octo cat"), 4, "`octo cat`"),
+    "no pull request": (
+        task(pull_requests="https://example.test/a"),
+        4,
+        "example.test/a",
+    ),
+    "a field given twice": (task(owner="hubot\nowner: octocat"), 5, "`owner`"),
+    "no closing line": (without_its_last_rule(task()), 1, "`---`"),
 }
 
 
@@ -346,9 +350,9 @@ def test_a_header_that_does_not_read_is_named_and_in_no_total(
     root: Path, capsys: pytest.CaptureFixture[str], broken: str
 ) -> None:
     """team-progress-and-docs#TC-16; the three good tasks stay three."""
-    text, said = BROKEN[broken]
+    text, line, said = BROKEN[broken]
     run = board(capsys, team(root, {**GOOD, LIMITS: text}))
-    assert_named(run, "FEATURE-card-limits.md", said)
+    assert_named(run, "FEATURE-card-limits.md", f"`, line {line}: ", said)
     assert total(run.out).tasks == len(rows(run.out)) == 3
     assert counts(run) == (3, 0, 1)
 
@@ -402,9 +406,15 @@ def test_a_wait_for_a_slug_that_two_files_have_is_refused(
     both = ("TECH-refund-table.md", "BUG-refund-table.md")
     files = {f"tasks/{name}": task() for name in both}
     waiting = {file("gift-cards"): task("blocked", depends_on="refund-table")}
-    run = board(capsys, team(root, {**files, **waiting}))
+    project = team(root, {**files, **waiting})
+    run = board(capsys, project)
     assert_named(run, "FEATURE-gift-cards.md", *(f"`{name}`" for name in both))
     assert total(run.out).tasks == 2
+    # Nor is a circle claimed through one of the two, since nobody knows which one is meant.
+    for name in both:
+        write_text(project / "tasks" / name, task("blocked", depends_on="gift-cards"))
+    run = board(capsys, project)
+    assert (len(problems(run)), counts(run)) == (1, (2, 0, 1)), run.err
 
 
 @pytest.mark.parametrize("options", [(), ("--ref", "HEAD")])
@@ -635,8 +645,8 @@ def test_a_task_with_a_spec_shows_how_many_of_its_tasks_are_closed(
     assert set(cells.values()) == {"-"}
 
 
-def status_the_board_does_not_read(path: Path) -> None:
-    write_text(path, plan(4, 9).replace("[x] Done", "Done", 1))
+def two_statuses_the_board_does_not_read(path: Path) -> None:
+    write_text(path, plan(4, 9).replace(": [x] Done", ": Done", 2))
 
 
 def link_to_a_good_plan(path: Path) -> None:
@@ -651,11 +661,18 @@ def folder_that_is_a_link(path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "damage",
-    [status_the_board_does_not_read, link_to_a_good_plan, folder_that_is_a_link],
+    ("damage", "problems_said"),
+    [
+        (two_statuses_the_board_does_not_read, 2),
+        (link_to_a_good_plan, 1),
+        (folder_that_is_a_link, 1),
+    ],
 )
 def test_a_spec_that_does_not_read_is_said_and_gives_no_number(
-    root: Path, capsys: pytest.CaptureFixture[str], damage: Callable[[Path], None]
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    damage: Callable[[Path], None],
+    problems_said: int,
 ) -> None:
     """team-progress-and-docs#TC-30; the task itself counts, and the commit says the same."""
     path = ".specs/online-payment/tasks.md"
@@ -667,7 +684,8 @@ def test_a_spec_that_does_not_read_is_said_and_gives_no_number(
     assert run.code == 1, run.err
     assert spec_cells(run.out)["online-payment"] == "spec not readable"
     assert total(run.out) == Total(3, False)
-    assert len(problems(run)) == 1 and ".specs/online-payment" in problems(run)[0]
+    assert len(problems(run)) == problems_said
+    assert all(".specs/online-payment" in line for line in problems(run))
     assert board(capsys, project, "--ref", "HEAD") == run
 
 
@@ -682,6 +700,135 @@ def test_the_spec_of_a_task_that_left_the_page_is_not_read(
     assert board(capsys, project).code == 1
     run = board(capsys, project, day=ago(-1))
     assert (run.code, problems(run), rows(run.out)) == (0, [], []), run.err
+
+
+# --- the numbers and the cells ----------------------------------------------------------------
+
+# A task in each status, and a file of each other kind. What the page must say of them is written out
+# below by hand: it is never worked out from the page or from the code.
+PLANTED = {
+    "tasks/TECH-online-payment.md": task(
+        "in-progress", "Online payment", services="[web, api]", owner="octocat"
+    ),
+    "tasks/BUG-refund-table.md": task(
+        "blocked",
+        "Refund table",
+        services="[web]",
+        owner="hubot",
+        depends_on='[online-payment, "the client\'s answer"]',
+    ),
+    file("gift-cards"): task("ready", "Gift cards", services="[billing]"),
+    file("card-limits"): task("idea", "Card limits", services="[]"),
+    "tasks/BUG-card-colour.md": task(
+        "done", "Card colour", services="[api, web]", owner="hubot", closed="2026-12-21"
+    ),
+    file("new-form"): task(
+        "dropped", "New form", services="[billing]", closed="2026-12-23"
+    ),
+    "tasks/TECH-old-form.md": task("dropped", "Old form", closed="2026-12-04"),
+    file("card-shop"): task("doing", owner="octo cat"),
+    "tasks/brief.md": "# A brief\n",
+    "tasks/NOTES.MD": "# Notes\n",
+    ".specs/online-payment/tasks.md": plan(1, 2),
+    ".specs/card-colour/tasks.md": plan(2, 2),
+}
+ONLINE = ("[online-payment](tasks/TECH-online-payment.md)", "`Online payment`")
+REFUND = ("[refund-table](tasks/BUG-refund-table.md)", "`Refund table`")
+GIFTS = ("[gift-cards](tasks/FEATURE-gift-cards.md)", "`Gift cards`")
+LIMITED_CARDS = ("[card-limits](tasks/FEATURE-card-limits.md)", "`Card limits`")
+OPEN_ROWS = {
+    "In progress": (*ONLINE, "`web`, `api`", "`octocat`", "-", "1 of 2"),
+    "Blocked": (
+        *(*REFUND, "`web`", "`hubot`"),
+        *("`online-payment`, `the client's answer`", "-"),
+    ),
+    "Ready": (*GIFTS, "`billing`", "-", "-", "-"),
+    "Idea": (*LIMITED_CARDS, "team project", "-", "-", "-"),
+}
+CLOSED_ROWS = [
+    "| [card-colour](tasks/BUG-card-colour.md) | `Card colour` | Done | 2026-12-21 "
+    "| `api`, `web` | `hubot` | 2 of 2 |",
+    "| [new-form](tasks/FEATURE-new-form.md) | `New form` | Dropped | 2026-12-23 "
+    "| `billing` | - | - |",
+]
+
+
+def linked_lines(page: str) -> dict[str, list[str]]:
+    """The lines of tables that begin with a link, below the headings they stand under."""
+    found: dict[str, list[str]] = {}
+    place = ["", ""]
+    for line in page.splitlines():
+        if line == "<details>":
+            place = [CLOSED, ""]
+        if heading := re.fullmatch(r"(#{2,3}) (.*)", line):
+            level = len(heading[1]) - 2
+            place = [*place[:level], heading[2], ""][:2]
+        if line.startswith("| ["):
+            found.setdefault("/".join(filter(None, place)), []).append(line)
+    return found
+
+
+@pytest.mark.parametrize("filling", [0, 30, 110])
+def test_the_page_says_the_numbers_and_the_cells_of_the_files(
+    root: Path, capsys: pytest.CaptureFixture[str], filling: int
+) -> None:
+    """In each of the three shapes; the filling is ready tasks of one service."""
+    named = [f"task-{at:03}" for at in range(filling)]
+    more = {file(slug): task(title="More", services="[billing]") for slug in named}
+    project = team(root, {**PLANTED, **more}, (*SERVICES, "idle"))
+    run = board(capsys, project)
+    assert (run.code, counts(run)) == (1, (7 + filling, 2, 1)), run.err
+    lines = run.out.splitlines()
+    (said,) = (line for line in lines if line.startswith("**"))
+    assert said == (
+        f"**{7 + filling} tasks**: {4 + filling} open, 3 closed. The total is incomplete: 1 file "
+        "not readable, listed below."
+    )
+    head = lines.index("| In progress | Blocked | Ready | Idea | Done | Dropped |")
+    assert lines[head + 2] == f"| 1 | 1 | {1 + filling} | 1 | 1 | 2 |"
+    assert "Without a header, so not counted: 2 files." in lines
+    assert "<summary>Closed in the last 14 days: 2</summary>" in lines
+    bad = [line.partition(": ") for line in unreadable(run.out)]
+    at = "- `tasks/FEATURE-card-shop.md`, line"
+    assert [(where, text_of(text)[:8]) for where, _, text in bad] == [
+        (f"{at} 2", "`status`"),
+        (f"{at} 4", "`owner` "),
+    ]
+
+    def row(status: str) -> str:
+        return "| " + " | ".join(OPEN_ROWS[status]) + " |"
+
+    fill = [
+        f"| [{slug}](tasks/FEATURE-{slug}.md) | `More` | `billing` | - | - | - |"
+        for slug in named
+    ]
+    ready = [row("Ready"), *fill]
+    if filling == 0:
+        expected = {
+            "Open tasks": [
+                "| " + " | ".join([*cells[:2], status, *cells[2:]]) + " |"
+                for status, cells in OPEN_ROWS.items()
+            ]
+        }
+    elif filling == 30:
+        expected = {status: [row(status)] for status in OPEN_ROWS} | {"Ready": ready}
+    else:
+        expected = {
+            "": [
+                "| [`api`](#tasks-1) | 1 | 1 | 0 | 0 | 0 |",
+                "| [`billing`](#tasks-2) | 111 | 0 | 0 | 111 | 0 |",
+                "| [`web`](#tasks-4) | 2 | 1 | 1 | 0 | 0 |",
+                "| [Team project](#tasks-5) | 1 | 0 | 0 | 0 | 1 |",
+            ],
+            "Service `api`/In progress": [row("In progress")],
+            "Service `billing`/Ready": ready,
+            "Service `web`/In progress": [row("In progress")],
+            "Service `web`/Blocked": [row("Blocked")],
+            "Team project/Idea": [row("Idea")],
+        }
+        assert "No open task: `idle`." in lines
+    assert linked_lines(run.out) == {**expected, CLOSED: CLOSED_ROWS}
+    assert board(capsys, project, "--ref", "HEAD") == run
 
 
 # --- a section per service ------------------------------------------------------------------
@@ -759,6 +906,10 @@ HOSTILE = (
     "a pipe | in it",
     "an escaped \\| pipe",
     "one ` backtick",
+    "two `` backticks",
+    "one ` and two `` backticks",
+    "`code` at the start",
+    "at the end `code`",
     "`all code`",
     "three ``` backticks",
     "<img src=x>",
@@ -803,6 +954,7 @@ def test_letters_outside_ascii_stay_and_control_characters_go(
         "two": "\u30aa\u30f3\u30e9\u30a4\u30f3\u3000\u6c7a\u6e08",
         "three": "red \x1b[31malert\u202e\u2066\u2028\x85\x9b",
         "four": "pay\u200b\u200e\u200f\u2060\ufeff\u00adment",
+        "six": "\u200b",
         "five": "\u0915\u094d\u200d\u0937 \u0646\u0627\u0645\u0647\u200c\u0627\u06cc",
     }
     project = team(root, {file(slug): task(title=t) for slug, t in titles.items()})
@@ -813,7 +965,8 @@ def test_letters_outside_ascii_stay_and_control_characters_go(
     cells = {
         row.slug: text_of(row.cells["Title"]) for row in rows(content.decode("utf-8"))
     }
-    assert cells == {**titles, "three": "red [31malert", "four": "payment"}
+    cleaned = {"three": "red [31malert", "four": "payment", "six": " "}
+    assert cells == {**titles, **cleaned}
 
 
 def test_a_hostile_file_name_is_code_on_the_page_and_in_the_messages(
@@ -938,6 +1091,9 @@ def test_a_repository_inside_a_commit_is_no_file_and_no_spec(
     git(project, "commit", "-q", "-m", "two repositories inside this one")
     run = board(capsys, project, "--ref", "HEAD")
     assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
+    for path in ("tasks/FEATURE-folder.md", ".specs/gift-cards"):
+        (project / path).mkdir(parents=True)  # as a clone without them has it
+    assert board(capsys, project) == run
 
 
 def test_two_files_of_a_commit_that_this_disk_holds_as_one_are_never_one_task_less(
@@ -1029,6 +1185,13 @@ def test_a_ref_that_names_no_commit_is_refused(
     assert_not_built(run, "names no commit")
 
 
+def test_a_message_that_no_page_was_built_holds_no_character_that_turns_it(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    run = board(capsys, team(root, GOOD), "--ref", "no\u202ewhere")
+    assert_not_built(run, "nowhere names no commit")
+
+
 def edited(project: Path) -> None:
     write_text(project / LIMITS, task("idea"))
 
@@ -1091,12 +1254,12 @@ def test_the_page_says_what_it_was_built_from(
 ) -> None:
     """team-progress-and-docs#TC-37: (b), (c) and (d), each beside (a), all committed. A change of
     a file that the page does not read is no change of the page."""
-    project = team(
-        root, {**GOOD, LIMITS: task(), ".specs/card-limits/tasks.md": plan(4, 9)}
-    )
-    write_text(project / "README.md", "changed\n")
-    write_text(project / "tasks" / "notes.txt", "new\n")
-    write_text(project / ".specs" / "other" / "tasks.md", "new\n")
+    unread = ("README.md", "tasks/notes.txt", ".specs/other/tasks.md")
+    files = {**GOOD, LIMITS: task(), ".specs/card-limits/tasks.md": plan(4, 9)}
+    project = team(root, {**files, **dict.fromkeys(unread, "old\n")})
+    for path in unread:
+        write_text(project / path, "changed\n")
+    write_text(project / "tasks" / "more.txt", "new\n")
     (project / LIMITS).touch()
     run = board(capsys, project)
     held = git(project, "rev-parse", "HEAD").strip()
@@ -1186,6 +1349,11 @@ def a_page_with_a_line_above(project: Path) -> Path:
     return page
 
 
+def a_page_of_another_command(project: Path) -> Path:
+    write_text(project / PAGE, "<!-- lemmi-ai-kit:another-page -->\n# Progress\n")
+    return project / PAGE
+
+
 def an_empty_page(project: Path) -> Path:
     write_text(project / PAGE, "")
     return project / PAGE
@@ -1209,6 +1377,7 @@ def a_link_to_nowhere(project: Path) -> Path:
     [
         a_persons_page,
         a_page_with_a_line_above,
+        a_page_of_another_command,
         an_empty_page,
         a_link_to_a_page_of_the_kit,
         a_link_to_nowhere,
@@ -1340,18 +1509,27 @@ def test_nothing_is_written_when_the_page_cannot_be_built(
 
 
 @pytest.mark.parametrize(
-    "damage",
-    [no_tasks_folder, tasks_leads_out, tasks_is_a_file, no_team_map, a_broken_team_map],
+    ("damage", "said"),
+    [
+        (no_tasks_folder, "no folder tasks/"),
+        (tasks_leads_out, "tasks/ is a link"),
+        (tasks_is_a_file, "no folder tasks/"),
+        (no_team_map, "no team map"),
+        (a_broken_team_map, MAP),
+    ],
 )
 def test_a_commit_the_page_cannot_be_built_from_is_refused_and_named(
-    root: Path, capsys: pytest.CaptureFixture[str], damage: Callable[[Path], None]
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    damage: Callable[[Path], None],
+    said: str,
 ) -> None:
     project = team(root, GOOD)
     good = git(project, "rev-parse", "HEAD").strip()
     damage(project)
     held = commit(project)
     git(project, "checkout", "-q", good, "--", ".")
-    assert_not_built(board(capsys, project, "--ref", "HEAD"), held[:12])
+    assert_not_built(board(capsys, project, "--ref", "HEAD"), held[:12], said)
     assert board(capsys, project, "--ref", good).code == 0  # the control
 
 
@@ -1427,8 +1605,16 @@ def test_the_page_is_built_in_every_layout_and_in_a_worktree(
     assert not (built.project / PAGE).exists()
 
 
-def test_a_folder_that_is_not_the_team_project_itself_is_refused(
+def test_a_path_that_leads_to_the_team_project_through_a_link_is_the_same(
     root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, GOOD)
+    (root / "link").symlink_to(project, target_is_directory=True)
+    assert board(capsys, root / "link") == board(capsys, project)
+
+
+def test_a_folder_that_is_not_the_team_project_itself_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     built = made(root, "specs")
     before = snapshot(root)
@@ -1441,7 +1627,11 @@ def test_a_folder_that_is_not_the_team_project_itself_is_refused(
         assert_not_built(run, f"--project {built.project}")
     assert_not_built(board(capsys, root, "--write"), "team map")
     assert_not_built(board(capsys, root / "nowhere", "--write"), "not a folder")
-    assert_not_built(board(capsys, Path("team"), "--write"), "relative")
+    # Process state: a relative path is never looked up from here, where it would be a service.
+    monkeypatch.chdir(built.services)
+    run = board(capsys, Path("api"), "--write")
+    assert_not_built(run, "relative")
+    assert str(built.project) not in run.err
     assert snapshot(root) == before
 
 
