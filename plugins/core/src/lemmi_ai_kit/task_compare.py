@@ -11,8 +11,9 @@ hold:
    file holds a state for it, and one for whose address the file holds two states.
 2. **The states file reads whole or not at all.** One entry of another form and nothing is compared:
    exit 2. What an agent meant with it would be a guess.
-3. **The comparison is text for a pull request.** A slug, a status, an address and a state are shown
-   as code, so nothing in it becomes a link, a mention or HTML.
+3. **The comparison is text for a pull request.** The name of a file, a status, an address and a state
+   are shown as code, so nothing in it becomes a link, a mention or HTML. A task is named by its file:
+   that is what a person changes, and two files may have one slug.
 """
 
 from __future__ import annotations
@@ -153,29 +154,31 @@ def _difference(task: TeamTask, known: Mapping[str, str]) -> str:
 
 
 def render(files: Files, commit: str, states: States) -> str:
-    """The tasks of `files`, which `commit` holds, against `states`: what differs and what was not
-    checked by name, then the figures."""
+    """The tasks of `files`, which `commit` holds, against `states`: what differs, what was not
+    checked, then the figures. Each task that names a pull request is named once, by its file."""
     differs: list[str] = []
     not_checked: list[str] = []
+    agrees: list[str] = []
     unknown: list[PullRequest] = []
-    merged = not_done = agrees = without = 0
-    for task in sorted(files.tasks.values(), key=lambda task: task.slug):
+    merged = not_done = without = 0
+    for name, task in files.tasks.items():
         if not task.pull_requests:
             without += task.status in _WORKED_ON
             continue
         read = {each: _state(each, states) for each in task.pull_requests}
         known = {each.address: state for each, state in read.items() if state}
         if len(known) < len(read):
-            not_checked.append(task.slug)
+            not_checked.append(name)
             unknown += [each for each, state in read.items() if not state]
             continue
         if set(known.values()) == {_MERGED}:
             merged += 1
             not_done += task.status != "done"
         if why := _difference(task, known):
-            differs.append(f"- {code(task.slug)} is {code(task.status)}, but {why}")
+            differs.append(f"- {code(name)} is {code(task.status)}, but {why}")
         else:
-            agrees += 1
+            agrees.append(name)
+    agreeing = f" ({_codes(agrees)})" if agrees else ""
     lines = [
         "## Tasks and their pull requests",
         "",
@@ -201,7 +204,7 @@ def render(files: Files, commit: str, states: States) -> str:
         f"- {not_done} of {merged} tasks whose pull requests are all merged are not marked done",
         "- tasks in progress, blocked or done without a linked pull request, which the first number "
         f"cannot see: {without}",
-        f"- tasks that agree with their pull requests: {agrees}",
+        f"- tasks that agree with their pull requests: {len(agrees)}{agreeing}",
         "",
     ]
     return "\n".join(lines)

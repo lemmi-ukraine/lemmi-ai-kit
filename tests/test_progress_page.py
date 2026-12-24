@@ -1757,19 +1757,20 @@ def compare(capsys: pytest.CaptureFixture[str], project: Path, file: Path) -> Ru
 
 @dataclass(frozen=True)
 class Verdicts:
-    differs: Mapping[str, str]  # the line of each task that differs
+    # Each task by the name of its file, as `names` gives it.
+    differs: Mapping[str, str]  # with the line of each
     not_checked: list[str]
     to_read: list[str]
     not_compared: Mapping[str, str]  # the line of each address that is not to be read
     not_done: int
     merged: int
     without: int
-    agrees: int
+    agrees: list[str]
 
 
 def verdicts(run: Run) -> Verdicts:
     """The comparison as a person and an agent read it, from its headings and its lists. The number
-    in a heading is the number of tasks below it."""
+    in a heading is the number of tasks below it, and those that agree stand on one line, beside their number."""
     parts = re.split(r"^### (.+)\n", run.out, flags=re.MULTILINE)
     named = dict(zip(parts[1::2], parts[2::2], strict=True))
     heads = [re.sub(r": \d+$", "", head) for head in named]
@@ -1779,6 +1780,7 @@ def verdicts(run: Run) -> Verdicts:
     read, _, others = addresses.partition("Not compared")
     if not addresses:
         first, _, others = unknown.partition("Not compared")
+    (agree,) = (line for line in listed(numbers) if "that agree" in line)
     found = Verdicts(
         differs={line.split("`")[1]: line for line in listed(differs)},
         not_checked=re.findall("`([^`]+)`", first),
@@ -1792,11 +1794,17 @@ def verdicts(run: Run) -> Verdicts:
             r"\d+ of (\d+) tasks whose pull requests are all merged are not marked done",
         ),
         without=number(numbers, r"without a linked pull request, .*: (\d+)"),
-        agrees=number(numbers, r"agree .*: (\d+)"),
+        agrees=re.findall("`([^`]+)`", agree),
     )
+    assert number(agree, r"pull requests: (\d+)") == len(found.agrees), agree
+    assert found.agrees or agree.endswith(": 0"), agree
     tasks = [int(head.rpartition(": ")[2]) for head in list(named)[:2]]
     assert tasks == [len(found.differs), len(found.not_checked)], run.out
     return found
+
+
+def names(*slugs: str) -> list[str]:
+    return [Path(file(slug)).name for slug in slugs]
 
 
 def listed(text: str) -> list[str]:
@@ -1831,8 +1839,6 @@ def test_each_task_gets_the_verdict_of_its_status_and_its_pull_requests(
         file(slug): with_pulls(status, *held[slug])
         for slug, (status, _) in planted.items()
     }
-    # By its file's name this one comes first; the list goes by the slug that a person sees.
-    files["tasks/BUG-three.md"] = files.pop(file("three"))
     project = shared(root, files)
     given = states(root, *(pair for each in held.values() for pair in each.items()))
     before = snapshot(root)
@@ -1840,15 +1846,17 @@ def test_each_task_gets_the_verdict_of_its_status_and_its_pull_requests(
     assert snapshot(root) == before
     assert run.code == 0, run.err
     found = verdicts(run)
-    assert list(found.differs) == ["five", "four", "one", "three"]
-    assert (found.not_checked, found.agrees) == ([], 5)
+    assert list(found.differs) == names("five", "four", "one", "three")
+    assert found.agrees == names("eight", "nine", "seven", "six", "two")
+    assert found.not_checked == []
     assert (found.not_done, found.merged, found.without) == (1, 2, 0)
-    for slug, line in found.differs.items():
+    for name, line in found.differs.items():
+        slug = name.removeprefix("FEATURE-").removesuffix(".md")
         status, each = planted[slug]
         # What a person must look at: every merged one, or the ones that are open and no other.
         looked_at = "OPEN" if "OPEN" in each else "MERGED"
         shown = [address for address, state in held[slug].items() if state == looked_at]
-        assert re.findall("`([^`]+)`", line) == [slug, status, *shown]
+        assert re.findall("`([^`]+)`", line) == [name, status, *shown]
     assert counts(run) == (9, 0, 0)
     assert git(project, "rev-parse", "origin/main").strip() in run.out
 
@@ -1874,8 +1882,29 @@ def test_the_two_figures_count_what_was_checked_and_what_has_no_pull_request(
     run = compare(capsys, shared(root, files), given)
     found = verdicts(run)
     assert (run.code, found.not_done, found.merged, found.without) == (0, 2, 4, 3)
-    assert list(found.differs) == ["merged-3", "merged-4"]
-    assert (found.not_checked, found.to_read) == (["no-state"], [f"{PULL}5"])
+    assert list(found.differs) == names("merged-3", "merged-4")
+    assert found.agrees == names("merged-1", "merged-2")
+    assert (found.not_checked, found.to_read) == (names("no-state"), [f"{PULL}5"])
+
+
+def test_files_with_one_slug_are_told_apart_by_their_names(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One slug under each verdict, and twice under one: a person sees which file to change."""
+    files = {
+        "tasks/BUG-card-limits.md": with_pulls("ready", f"{PULL}1"),
+        "tasks/FEATURE-card-limits.md": with_pulls("done", f"{PULL}1"),
+        "tasks/PROD-card-limits.md": with_pulls("ready", f"{PULL}2"),
+        "tasks/STRUCT-card-limits.md": with_pulls("idea", f"{PULL}1"),
+        "tasks/TECH-card-limits.md": with_pulls("done", f"{PULL}1"),
+    }
+    given = states(root, (f"{PULL}1", "MERGED"))
+    run = compare(capsys, shared(root, files), given)
+    found = verdicts(run)
+    assert (run.code, found.not_done, found.merged) == (0, 2, 4), run.err
+    assert list(found.differs) == ["BUG-card-limits.md", "STRUCT-card-limits.md"]
+    assert found.not_checked == ["PROD-card-limits.md"]
+    assert found.agrees == ["FEATURE-card-limits.md", "TECH-card-limits.md"]
 
 
 def test_the_default_branch_is_compared_and_not_the_checkout(
@@ -1887,12 +1916,12 @@ def test_the_default_branch_is_compared_and_not_the_checkout(
     write_text(project / LIMITS, with_pulls("done", f"{PULL}1"))
     changed = commit(project)
     run = compare(capsys, project, states(root, (f"{PULL}1", "MERGED")))
-    assert (run.code, list(verdicts(run).differs)) == (0, ["card-limits"]), run.err
+    assert (run.code, list(verdicts(run).differs)) == (0, names("card-limits")), run.err
     assert published_commit in run.out and changed not in run.out
     # The control: once the change is on the default branch, the same task agrees.
     git(project, "push", "-q", "origin", "HEAD:main")
     run = compare(capsys, project, states(root, (f"{PULL}1", "MERGED")))
-    assert (verdicts(run).differs, verdicts(run).agrees) == ({}, 1)
+    assert (verdicts(run).differs, verdicts(run).agrees) == ({}, names("card-limits"))
 
 
 def test_a_dropped_task_whose_work_went_in_differs(
@@ -1908,7 +1937,8 @@ def test_a_dropped_task_whose_work_went_in_differs(
     )
     run = compare(capsys, shared(root, files), given)
     found = verdicts(run)
-    assert (run.code, list(found.differs), found.agrees) == (0, ["went-in"], 1)
+    assert (run.code, list(found.differs)) == (0, names("went-in"))
+    assert found.agrees == names("still-open")
     assert (found.not_done, found.merged) == (1, 1)
 
 
@@ -1926,19 +1956,20 @@ def test_an_empty_list_of_states_names_every_address_to_read_once(
     run = compare(capsys, shared(root, files), states(root))
     found = verdicts(run)
     assert run.code == 0, run.err
-    assert found.not_checked == ["gift-cards", "online-payment", "refund-table"]
+    assert found.not_checked == names("gift-cards", "online-payment", "refund-table")
     assert sorted(address.lower() for address in found.to_read) == sorted(
         f"{PULL}{at}" for at in (12, 7, 30, 8)
     )
     for at in (12, 7, 30, 8):
         assert len(re.findall(rf"(?i){re.escape(PULL)}{at}\b", run.out)) == 1, run.out
-    assert (found.differs, found.agrees, found.not_compared) == ({}, 0, {})
+    assert (found.differs, found.agrees, found.not_compared) == ({}, [], {})
     assert (found.not_done, found.merged, found.without) == (0, 0, 0)
     # What an agent does next: it reads these addresses, and the host answers in small letters.
     given = states(root, *((each.lower(), "MERGED") for each in found.to_read))
     found = verdicts(compare(capsys, root / "member", given))
-    assert list(found.differs) == ["gift-cards", "refund-table"]
-    assert (found.not_checked, found.to_read, found.agrees) == ([], [], 1)
+    assert list(found.differs) == names("gift-cards", "refund-table")
+    assert (found.not_checked, found.to_read) == ([], [])
+    assert found.agrees == names("online-payment")
 
 
 @pytest.mark.parametrize(
@@ -2010,11 +2041,11 @@ def test_a_state_that_is_not_known_is_never_a_verdict(
     given = states(root, *entries, (f"{PULL}99", "MERGED"))
     run = compare(capsys, shared(root, files), given)
     found = verdicts(run)
-    assert (run.code, found.not_checked) == (0, ["online-payment"]), run.err
+    assert (run.code, found.not_checked) == (0, names("online-payment")), run.err
     assert (found.to_read, list(found.not_compared)) == (to_read, list(said))
     for address, words in said.items():
         assert words in found.not_compared[address].removeprefix(f"- `{address}`")
-    assert (list(found.differs), found.agrees) == (["refund-table"], 0)
+    assert (list(found.differs), found.agrees) == (names("refund-table"), [])
     assert (found.not_done, found.merged, found.without) == (1, 1, 0)
 
 
@@ -2033,11 +2064,11 @@ def test_one_address_twice_is_one_pull_request(
     addresses as its file has them, so a person finds them there."""
     project = shared(root, {LIMITS: with_pulls("ready", *addresses)})
     found = verdicts(compare(capsys, project, states(root)))
-    assert (found.not_checked, len(found.to_read)) == (["card-limits"], 1)
+    assert (found.not_checked, len(found.to_read)) == (names("card-limits"), 1)
     given = states(root, (f"{PULL}1", "OPEN"), (f"{PULL}1", "OPEN"))
     found = verdicts(compare(capsys, project, given))
-    assert (list(found.differs), found.not_checked) == (["card-limits"], [])
-    shown = re.findall("`(https[^`]+)`", found.differs["card-limits"])
+    assert (list(found.differs), found.not_checked) == (names("card-limits"), [])
+    shown = re.findall("`(https[^`]+)`", found.differs[Path(LIMITS).name])
     assert shown == list(dict.fromkeys(addresses))
 
 
@@ -2086,7 +2117,8 @@ def test_a_states_file_that_does_not_read_gives_no_verdict(
     assert_not_built(run, str(path), said)
     assert len(run.err.splitlines()) == 1, run.err
     path.write_bytes(b"\xef\xbb\xbf" + f"[{GOOD_ENTRY}]\r\n".encode())  # the control
-    assert list(verdicts(compare(capsys, project, path)).differs) == ["card-limits"]
+    found = verdicts(compare(capsys, project, path))
+    assert list(found.differs) == names("card-limits")
 
 
 def test_a_states_file_that_is_not_there_gives_no_verdict(
@@ -2123,7 +2155,7 @@ def test_a_default_branch_that_is_not_known_gives_no_verdict_and_its_way_out_wor
     assert_not_built(run, SET_HEAD, str(known.project))
     fetch_and_set_head(known.project)
     run = compare(capsys, known.project, given)
-    assert (run.code, list(verdicts(run).differs)) == (0, ["card-limits"]), run.err
+    assert (run.code, list(verdicts(run).differs)) == (0, names("card-limits")), run.err
 
 
 def test_a_default_branch_without_tasks_gives_no_verdict(
@@ -2144,7 +2176,7 @@ def test_a_default_branch_without_tasks_gives_no_verdict(
     git(project, "push", "-q", "origin", "HEAD:main")
     run = compare(capsys, project, states(root))
     assert (run.code, counts(run)) == (0, (0, 0, 0)), run.err
-    assert verdicts(run) == Verdicts({}, [], [], {}, 0, 0, 0, 0)
+    assert verdicts(run) == Verdicts({}, [], [], {}, 0, 0, 0, [])
 
 
 def test_a_task_file_that_does_not_read_makes_the_comparison_incomplete(
@@ -2161,7 +2193,8 @@ def test_a_task_file_that_does_not_read_makes_the_comparison_incomplete(
     given = states(root, (f"{PULL}1", "MERGED"))
     run = compare(capsys, project, given)
     found = verdicts(run)
-    assert (run.code, list(found.differs), found.to_read) == (1, ["online-payment"], [])
+    assert (run.code, list(found.differs)) == (1, names("online-payment"))
+    assert (found.not_checked, found.to_read, found.agrees) == ([], [], [])
     assert "incomplete" in run.out and counts(run) == (1, 1, 1)
     (line,) = problems(run)
     assert f"`{LIMITS}`, line 2" in line and "`status` is `doing`" in line
