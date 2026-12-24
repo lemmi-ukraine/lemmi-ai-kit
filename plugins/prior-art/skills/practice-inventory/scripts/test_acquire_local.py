@@ -1556,10 +1556,17 @@ def test_a_user_level_folder_is_copied_by_allowlist_only(tmp_path: Path) -> None
 
 
 def test_onboarding_lists_copies_and_binds_every_definition_file_of_the_project(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _own_home(monkeypatch, tmp_path / "home")
     project = tmp_path / "team"
-    settings_files = [*_team(project), *_other_hosts(project)]
+    # One rule the program reads beside one statement it does not: the file has both kinds of row.
+    mixed = ".codex/rules/mixed.rules"
+    settings_files = [*_team(project), *_other_hosts(project), mixed]
+    _put(
+        project / mixed,
+        'prefix_rule(pattern = ["make"])\nhost_executable(name = "make", paths = [])\n',
+    )
     _put(project / ".gitignore", ".env\n")
     _put(project / ".claude/hooks/.env", f"SECRET={_plant(30)}\n")
     _git("init", "-q", str(project))
@@ -1612,6 +1619,8 @@ def test_onboarding_lists_copies_and_binds_every_definition_file_of_the_project(
     to_read = copied | (run.lines("settings.txt") - unread_files)
     unread = run.lines("left-out.txt") | set(run.skipped()) | unread_files
     assert not to_read & unread and len(to_read) + len(unread) == total
+    assert {row[0] for row in run.rows if row[2] == mixed} == {"command rule", "unread"}
+    assert mixed in to_read
 
 
 def test_the_personal_files_go_under_the_user_scope_only(tmp_path: Path) -> None:
