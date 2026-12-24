@@ -116,7 +116,8 @@ uncommitted edits or a file git ignores, each cell accepting it would change
 (`<service>: <column> <old> -> <new> not applied` with the file and line read, an empty cell a source would now fill included, so
 `no value differs` means accepting changes no cell), and the flag that applies it,
 `--accept "<service>"`: the stamp is per service, so the flag names a service, never a column;
-every name a printed flag carries is in double quotes, so it runs as printed. An `--accept`
+every name a printed flag carries is in double quotes, so it runs as printed, and a name with a
+character some shell reads there gets no flag to paste (`SHELL_READS_RE`). An `--accept`
 that names no service of the map stops the run, nothing written, and one that names a service
 with nothing held gets a line saying so while the run goes on. Where the stamps are equal the
 merge runs as above, so a hand edit of a cell still takes over a value. A row whose
@@ -5376,7 +5377,7 @@ def _changed_file(service: str, path: str, change: str) -> str:
 def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
     """Per held service: why it is held, with each file whose record differs and the
     clone-state sentence; each value accepting it would change, with the file and line read;
-    and the flag that applies it."""
+    and the flag that applies it, for a name no shell reads (`SHELL_READS_RE`)."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
@@ -5417,7 +5418,9 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
         if not any(changes):
             lines.append(f"{name}: no value differs; only the stamp would change")
         lines.append(
-            f"{name}: to apply this and record your clone's stamp, write again with "
+            f"{name}: {SHELL_READS}"
+            if SHELL_READS_RE.search(name)
+            else f"{name}: to apply this and record your clone's stamp, write again with "
             f"{_flag('--accept', name)}"
         )
     return lines
@@ -5432,6 +5435,16 @@ def _filled_line(service: str, item: _Filled, root: Path) -> str:
         for found in item.at
     )
     return f"{said}; {read}" if read else said
+
+
+# A character that some shell reads inside double quotes, and why no flag to paste is then
+# printed: `$`, a backtick, a double quote and a backslash, `!` in bash and zsh, `%` in cmd. No
+# one escape holds in all of them: PowerShell runs `$(...)` after a backslash.
+SHELL_READS_RE = re.compile(r'["$`\\!%]')
+SHELL_READS = (
+    "its name holds a character that a shell reads inside double quotes, so no flag to paste is "
+    "printed; rename the folder"
+)
 
 
 def _flag(option: str, name: str) -> str:
@@ -5460,11 +5473,21 @@ def _kept_lines(prepared: _Prepared, merged: Merge) -> list[str]:
 
 
 def _not_in_map(strays: Sequence[str]) -> list[str]:
-    return [
-        f"{NOT_IN_MAP}: {name}: it gets a row only when a write names it: "
-        f"{_flag('--add', name)}"
-        for name in strays
-    ]
+    """Per folder with no row: the flag that gives it one, or why none is printed: a name no
+    table cell can hold gets no row by any flag, and one a shell reads is not one to paste."""
+    lines: list[str] = []
+    for name in strays:
+        if not _cell_safe(name):
+            what = (
+                "its folder name cannot be written into a table cell, so it can get no row; "
+                "rename the folder"
+            )
+        elif SHELL_READS_RE.search(name):
+            what = SHELL_READS
+        else:
+            what = "it gets a row only when a write names it: " + _flag("--add", name)
+        lines.append(f"{NOT_IN_MAP}: {name}: {what}")
+    return lines
 
 
 def _no_service(name: str) -> str:

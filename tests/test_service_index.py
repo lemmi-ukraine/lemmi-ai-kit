@@ -14435,6 +14435,81 @@ def test_the_printed_add_command_quotes_a_name_and_runs_as_printed(
     assert sorted(rows_of(written(map_of(ws)))) == ["billing", "my scratch", "orders"]
 
 
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("caf\u00e9", "cannot be written into a table cell"),
+        ("$(touch PWNED)", "a character that a shell reads"),
+        ("100%", "a character that a shell reads"),
+        ("(group) @scope", None),
+    ],
+)
+def test_no_add_flag_is_printed_that_would_fail_or_that_a_shell_would_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, said: str | None
+) -> None:
+    """A git folder with no row whose name no table cell can hold, or holds a character some
+    shell reads inside double quotes: the dry run and the write name the reason and the way out,
+    print no `--add`, and exit 0. The control, a name with a space and signs no shell reads
+    there, keeps its flag."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    stray_added(ws, name)
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, *flags)
+        assert run.code == 0, run.out
+        (line,) = section_lines(run, STRAY_SECTION)
+        if said is None:
+            assert line.endswith(f'--add "{name}"'), line
+        else:
+            assert said in line and line.endswith("; rename the folder"), line
+            assert "--add" not in line
+
+
+def test_a_held_service_whose_name_a_shell_reads_gets_no_accept_flag(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A service named `$(touch PWNED)`, given a row by name, then held: its value is named as not
+    applied, and the last line gives the reason no flag is printed in its place."""
+    name = "$(touch PWNED)"
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    stray_added(ws, name)
+    assert si(capsys, ws, "--write", "--add", name).code == 0
+    write(ws / name / "AGENTS.md", "# x\n\nTest command: make check\n")
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    held = held_lines(dry)
+    assert held[0].startswith(f"{name}: your clone differs"), held
+    assert "a character that a shell reads" in held[-1], held
+    assert "--accept" not in "\n".join(held), held
+
+
+@pytest.mark.parametrize("flag", ["--add", "--accept"])
+def test_the_flag_a_stop_line_echoes_runs_no_command_in_a_posix_shell(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    """A flag that names no service, its value holding `$(...)`, a backtick, a double quote and a
+    backslash: the stop line echoes it quoted. Run through `sh`, the echoed words are the flag and
+    the name as typed, and no command inside the name ran. Skipped, and counted, with no `sh`."""
+    shell = shutil.which("sh")
+    if shell is None:
+        pytest.skip("no sh here: counted")
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    name = '$(touch PWNED)`touch PWNED`"\\'
+    stop = stop_line(si(capsys, ws, "--write", flag, name))
+    echoed = stop.removeprefix("could not measure: ").partition(": the team")[0]
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    done = subprocess.run(
+        [shell],
+        input=f"printf '%s|' {echoed}\n",
+        cwd=empty,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode, done.stdout) == (0, f"{flag}|{name}|"), done.stderr
+    assert list(empty.iterdir()) == []
+
+
 def test_add_gives_a_named_git_folder_a_row(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
