@@ -496,8 +496,15 @@ list to commit.
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute service folder>" --no-ai-folder --dry-run
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute service folder>" --no-ai-folder
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint instructions --project "<absolute service folder>"
 ```
 
+- **Codex's byte budget.** The last command counts the folder's `AGENTS.md` together with those above
+  it, which Codex reads first. Two seeded files pass its default of 32,768 bytes together, so the
+  end of the folder's, its `### Project rules` included, is lost there. Name the remedy to the lead,
+  who applies it: `project_doc_max_bytes = 65536`, or the sum the command prints when that is larger,
+  in the top folder's `.codex/config.toml`, once for the repository. Never shorten the seeded file for it: a Claude Code session started in the folder
+  may not load the top one.
 - **A session at the repository's top** reads a file in a service folder before it creates one
   there, since that folder's own `AGENTS.md` loads only in a session started at or below it.
 - **Known limit.** To `service-index`, a parent-layout team project whose root declares service
@@ -728,8 +735,8 @@ again on 2026-12-02. Hosts change, so read the page again before you rely on a q
   adding files once the combined size reaches the limit defined by `project_doc_max_bytes` (32 KiB by
   default)." is why step 5 refuses an `AGENTS.md` of 32,768 bytes or more: the refusal guards the
   pointer and the team's own rules. In a monorepo Codex reads the top folder's `AGENTS.md` and the
-  service folder's together, against that one budget of 32,768 bytes, so keep the folder's short
-  (unverified: Codex was not run). Codex reads no `CLAUDE.md`, so the team block never reaches a
+  service folder's together, against that one budget of 32,768 bytes, which two seeded files pass
+  ([A monorepo](#a-monorepo) names the remedy; unverified: Codex was not run). Codex reads no `CLAUDE.md`, so the team block never reaches a
   Codex session: [team-project.md](team-project.md), "The team block on Codex", gives its routes.
 
 **The map file loads in neither host by itself.** The quotes above name what each host loads:

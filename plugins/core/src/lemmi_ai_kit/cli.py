@@ -366,7 +366,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
-            "measures the root's file against the byte budget."
+            "measures the root's file against the byte budget; in a folder of a repository, such "
+            "as a monorepo's service folder, together with those of the folders above it."
         ),
     )
     lint_p.add_argument(
@@ -1714,7 +1715,8 @@ def _lint_body(root: Path, args: argparse.Namespace) -> int:
 
 def _lint_instructions(root: Path, named: bool) -> _LintRun:
     """The `instructions` target: the instruction file Codex loads at the project root, measured
-    against its byte budget, and the global file's bytes beside it, outside that budget.
+    against its byte budget, with those of the folders above it in its repository, which spend the
+    same budget first, and the global file's bytes beside it, outside that budget.
     Report-only: a file over the budget is a NOTE.
 
     With nothing at the root's `AGENTS.override.md` or `AGENTS.md` it is not found, as a
@@ -1737,7 +1739,7 @@ def _lint_instructions(root: Path, named: bool) -> _LintRun:
     budget = checks.codex_budget(root, service_index.SIZE_LIMIT)
     unreadable = list(files.unreadable)
     if budget.unreadable is not None:
-        unreadable.append((checks.CODEX_CONFIG, budget.unreadable))
+        unreadable.append((budget.where, budget.unreadable))
     if unreadable:
         for where, why in unreadable:
             print(checks.ascii_safe(f"NOT CHECKED: {where} cannot be read ({why})"))
