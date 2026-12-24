@@ -307,7 +307,8 @@ so its item can be `keep`, and Reason names the work in flight for when it merge
   `<folder>/bindings.md#<name>`. A `bindings.md` row whose name was redacted (printed `-`, as a
   value that looked like a key) is still a hook, server or command rule: its
   item is cited by that row's line,
-  `<folder>/bindings.md:<line>`. Only a manifest's `in <path>` row is no item: the hooks it points
+  `<folder>/bindings.md:<line>`, and so is one whose name another row of the same `bindings.md` also
+  has. Only a manifest's `in <path>` row is no item: the hooks it points
   to are items of the file it names.
 - **From** names catalogue ids separated by `, `, and is never empty: "every row is have or better"
   holds of no rows and would derive `replace`. Every catalogue row is in exactly one item's From. An

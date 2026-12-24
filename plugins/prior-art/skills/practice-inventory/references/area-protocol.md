@@ -257,7 +257,9 @@ the census: the things a team keeps, replaces, merges or proposes upstream one a
   `<folder>/bindings.md#<name>` (`project`, `user`, or `user/project` for the personal files), the
   name as `bindings.md` prints it (a hook's event and matcher, a server's name, a
   command rule's words), because the
-  settings file itself is never copied; a binding whose name printed `-` is cited by its line, below.
+  settings file itself is never copied; a binding whose name printed `-`, or whose printed name
+  another row of the same `bindings.md` also has (two hooks on one event and matcher, one command
+  rule in two files), is cited by its line, below, so no two items share a Path.
 - **A binding named `-` is an item, cited by its line:** a name `bindings.md` printed as `-` (it
   looked like a key, or was not a plain string) is still a hook, a server or a command rule the team
   has (a count row is always named `-`), so it

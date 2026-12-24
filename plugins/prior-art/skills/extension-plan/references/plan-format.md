@@ -437,11 +437,12 @@ Onboarding mode only. Two tables, with these exact headers:
   the folder `project`, `user` or
   `user/project` (the personal files). A pipe in the name keeps its escape, so a hook whose matcher is
   `Edit|Write` is the one cell `project/bindings.md#PreToolUse Edit\|Write`. A binding whose name was
-  redacted to `-` is cited by its line, `<folder>/bindings.md:<line>`.
+  redacted to `-`, or whose name another row of the same `bindings.md` also has, is cited by its line,
+  `<folder>/bindings.md:<line>`.
 - **From**: catalogue ids separated by `, `, never empty; every catalogue row is in exactly one item's From. A row
   came from the item that holds its first Source evidence citation: a citation under a folder or file Path belongs
-  to that item, and a citation into `<folder>/bindings.md` belongs to the `#<name>` item whose entry holds the
-  cited line. A `bindings.md` line whose Name was redacted to `-` (it looked like a key) is still a
+  to that item, and a citation into `<folder>/bindings.md` belongs to the `#<name>` or `:<line>` item whose entry
+  holds the cited line. A `bindings.md` line whose Name was redacted to `-` (it looked like a key) is still a
   hook, server or command rule the team has: it is an item, cited by that line,
   `<folder>/bindings.md:<line>`, with its name shown as
   `-`, and a citation of that line belongs to it. Only a manifest's `in <path>` line is no item, because the
