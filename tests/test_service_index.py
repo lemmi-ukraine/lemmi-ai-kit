@@ -13067,7 +13067,9 @@ def test_a_repository_one_level_deeper_is_named_and_a_plain_folder_is_not(
     if nested == "a repository":
         assert len(named) == 1, run.out
         assert named[0].startswith("not indexed: nested (group/billing)"), named
-        assert "move it directly into the team folder" in named[0], named
+        assert (
+            "if it is a service, clone it directly into the team folder" in named[0]
+        ), named
     else:
         assert named == [], run.out
     assert sorted(rows_of(run.out)) == ["orders"]

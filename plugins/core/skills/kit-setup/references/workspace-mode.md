@@ -114,8 +114,9 @@ The proposal also shows what a team project needs; show each line to the team le
   missing. Every value the team wrote is kept.
 - **The release line** that the `status` action of `team-project` prints: the installed kit against the team
   release (step 4). A difference is reported, never blocked.
-- **`not indexed: nested (<path>)`**: a git repository one folder too deep to be a service, with
-  the fix, move it directly into the team folder.
+- **`not indexed: nested (<path>)`**: a git repository one folder too deep to be a service. If it is
+  one, clone it directly into the team folder; a submodule, a worktree or a dependency's checkout
+  stays where it is. A monorepo gets no such line.
 - Once a map exists, **`not in the team map: <name>`**, **held** services and services **kept
   without a folder**: see [Several writers](#several-writers).
 - **One line per file at the end**, `<file>: no change` or `<file>: changes`.
@@ -409,8 +410,9 @@ A verdict is one of three:
   folder that is no git repository, the specs repository, a child link, or a folder the row names
   in another form, such as another case); the block has no entry for the service yet; the last
   `--write` could not read a file of the service; a folder of it cannot be listed now; a file read
-  for a value cannot be read now; or neither the block nor the folder lists a source file of the
-  service, which lasts as long as the service has none.
+  for a value cannot be read now; neither the block nor the folder lists a source file of the
+  service, which lasts as long as the service has none; or the services themselves cannot be listed
+  now, as when a monorepo's declaration cannot be read, and then the line names the file and why.
 
 ### 6. Services stay as they are
 

@@ -3288,7 +3288,7 @@ def test_the_lookup_names_a_nested_repository_as_the_dry_run_does(
     git_init(ws / "group" / "billing")
     run = lookup(capsys, ws)
     assert run.code == 0, run.out
-    note = "not indexed: nested (group/billing): move it directly into the team folder"
+    note = "not indexed: nested (group/billing): if it is a service, clone it directly into the team folder"
     assert run.lines[-2:] == [note, provenance.BLIND_SPOT], run.out
     dry = si(capsys, ws)
     assert note in dry.lines, dry.out
@@ -3309,6 +3309,51 @@ def test_a_monorepo_lookup_judges_each_service_folder_from_the_same_scan(
     assert web.startswith("freshness apps/web: changed since read: "), web
     assert "apps/web/package.json (edited)" in web, web
     assert "freshness services/api: unchanged" in run.lines, run.out
+
+
+def test_a_monorepo_names_no_repository_inside_it_as_a_service_to_clone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-10's monorepo written, then a repository of its own at `third_party/proto`, as a
+    submodule sits: neither the lookup nor the dry run names it as one folder too deep, and the
+    verdicts stay, since the services are the folders the declaration names."""
+    root = written_monorepo(tmp_path, capsys)
+    git_init(root / "third_party" / "proto")
+    run = lookup(capsys, root)
+    assert run.code == 0, run.out
+    assert "freshness apps/web: unchanged" in run.lines, run.out
+    dry = si(capsys, root)
+    assert dry.code == 0, dry.out
+    for out in (run.out, dry.out):
+        assert "third_party" not in out, out
+
+
+@pytest.mark.parametrize("cause", ["a refused pattern", "no git repository"])
+def test_a_monorepo_whose_folders_cannot_be_listed_still_prints_its_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], cause: str
+) -> None:
+    """TC-10's monorepo written, then its `package.json` declares a pattern the kit refuses, or
+    git can no longer say what it tracks. The map is committed and readable, so the lookup prints
+    the row and exits 0; the service's freshness is `unknown`, with what could not be measured,
+    and nothing goes to stderr."""
+    root = written_monorepo(tmp_path, capsys)
+    row = next(
+        line for line in written(map_of(root)).splitlines() if "| apps/web |" in line
+    )
+    if cause == "a refused pattern":
+        write(root / "package.json", workspaces("apps/{web,admin}"))
+        said = "package.json:"
+    else:
+        (root / ".git").rename(root / "git-away")
+        said = "the files git tracks could not be listed"
+    assert main(["team-map", "--workspace", str(root), "--service", "apps/web"]) == 0
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert row in lines, captured.out
+    (fresh,) = [line for line in lines if line.startswith("freshness ")]
+    assert fresh.startswith("freshness apps/web: unknown: ") and said in fresh, fresh
+    assert lines[-1] == provenance.BLIND_SPOT, captured.out
+    assert captured.err == ""
 
 
 def test_the_blind_spot_sentence_names_a_monorepo_services_root_lock_file(

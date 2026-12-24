@@ -1431,9 +1431,10 @@ def with_clone_url(index: RepositoryIndex, taken: Collection[str]) -> Repository
     return replace(index, found=(*index.found, found))
 
 
-# The line naming a git repository one folder too deep to be a service, with its fix.
+# The line naming a git repository one folder too deep to be a service, with its fix. It may be
+# none: a submodule, a worktree or a dependency's checkout is named too.
 NESTED = "not indexed: nested"
-NESTED_FIX = "move it directly into the team folder"
+NESTED_FIX = "if it is a service, clone it directly into the team folder"
 
 
 def nested_repositories(workspace_folder: Path) -> list[str]:
@@ -5646,7 +5647,9 @@ def run(
         lines += _section("child links not entered", list(prepared.scan.links_skipped))
     if prepared.scan.service_folders is not None:
         lines += _section(SERVICE_FOLDERS, list(prepared.scan.service_folders))
-    nested = nested_repositories(root)
+    # In a monorepo the services are the folders its list or declarations name, wherever a
+    # repository, such as a submodule, sits.
+    nested = nested_repositories(root) if prepared.scan.service_folders is None else []
     if nested:
         lines += _section("nested repositories", nested)
     added = _release_adds(prepared, composed, kit_line)
