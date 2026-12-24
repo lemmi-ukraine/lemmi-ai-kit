@@ -52,6 +52,7 @@ and no other.
 """
 
 import ast
+import json
 import re
 import shutil
 import subprocess
@@ -80,6 +81,23 @@ _NOT_A_PACK = "_template"
 # What the checks read: text files by their suffix, scripts by theirs.
 _TEXT_SUFFIXES = (".md", ".txt", ".toml")
 _SCRIPT_SUFFIX = ".py"
+# The shipped files no check here reads, by name and never by kind: a suffix on this list would let
+# the next program in unread. A new entry is a decision of the review that lets the file ship.
+_FFF = "plugins/core/vendor/fff/"
+_NOT_READ = frozenset(
+    {
+        "plugins/core/skills/flow-mapping/scripts/ts_symbols.py.lock",
+        "plugins/core/src/lemmi_ai_kit/py.typed",
+        f"{_FFF}LICENSE",
+        f"{_FFF}SHA256SUMS",
+        f"{_FFF}fff-mcp-aarch64-apple-darwin",
+        f"{_FFF}fff-mcp-aarch64-pc-windows-msvc.exe",
+        f"{_FFF}fff-mcp-aarch64-unknown-linux-musl",
+        f"{_FFF}fff-mcp-x86_64-apple-darwin",
+        f"{_FFF}fff-mcp-x86_64-pc-windows-msvc.exe",
+        f"{_FFF}fff-mcp-x86_64-unknown-linux-musl",
+    }
+)
 
 # Shapes that redirect an agent away from the instructions it was given, or point it at
 # credentials. None of these has a legitimate use in a skill: a skill tells an agent
@@ -256,7 +274,7 @@ def _payload_files() -> list[str]:
     return sorted(
         raw
         for raw in result.stdout.decode("utf-8").split("\0")
-        if raw and (_REPO_ROOT / raw).is_file()
+        if raw and ((_REPO_ROOT / raw).is_file() or (_REPO_ROOT / raw).is_symlink())
     )
 
 
@@ -270,7 +288,7 @@ def _walk_payload(root: Path) -> list[str]:
         path.relative_to(root).as_posix()
         for pack_root in _PAYLOAD
         for path in (root / pack_root).rglob("*")
-        if path.is_file()
+        if path.is_file() or path.is_symlink()
     )
 
 
@@ -282,6 +300,26 @@ def _by_pack(files: list[str]) -> dict[str, list[str]]:
 
 def _text_files() -> list[str]:
     return [f for f in _payload_files() if f.endswith(_TEXT_SUFFIXES)]
+
+
+def _searched_files() -> list[str]:
+    """What the searches for hostile text read: the text files, and json, which an agent reads too.
+    A manifest is no text file here, or a pack with nothing else would pass as one with text."""
+    return [f for f in _payload_files() if f.endswith((*_TEXT_SUFFIXES, ".json"))]
+
+
+def _as_an_agent_reads_it(relative: str) -> str:
+    """The file's text, a json file's escapes turned into the characters they stand for: to a search
+    of the raw text an escaped invisible character is plain letters, and an escaped line break
+    is no space in a hostile sentence and a letter in front of an id."""
+    text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
+    if not relative.endswith(".json"):
+        return text
+    return re.sub(
+        r"(?:\\(?:u[0-9a-fA-F]{4}|[\x22\\/bfnrt]))+",
+        lambda run: json.loads(f'"{run[0]}"'),
+        text,
+    )
 
 
 def _python_files() -> list[str]:
@@ -357,6 +395,15 @@ def test_the_scan_surface_is_every_pack_and_is_counted() -> None:
         "the internal-id surface must hold every text file and script, and nothing "
         f"that git did not list: {sorted((text | scripts) - ids)}"
     )
+    links = sorted(f for f in listed if (_REPO_ROOT / f).is_symlink())
+    assert not links, (
+        f"a pack ships a link, whose target no review of the pack sees: {links}"
+    )
+    unread = sorted(set(listed) - ids - _NOT_READ)
+    assert not unread, (
+        f"shipped files that no check here reads: {unread}. Give the file a kind that is read, "
+        "or name it in _NOT_READ"
+    )
 
     rows: list[str] = []
     for pack in PACKS:
@@ -390,17 +437,19 @@ def test_the_scan_surface_is_every_pack_and_is_counted() -> None:
         ("overlap", "files read as both text and script"),
         ("textless", "no text file is in scope"),
         ("phantom", "exist on disk"),
+        ("unread kind", "shipped files that no check here reads"),
+        ("link", "a pack ships a link"),
     ],
 )
 def test_the_scan_surface_check_goes_red_on_a_planted_gap(
     gap: str, expected: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The surface test, fired at five gaps in a synthetic tree, with an intact tree as control.
+    """The surface test, fired at seven gaps in a synthetic tree, with an intact tree as control.
 
     Its assertions are what stand between a pack nobody scans and a green run, so each
     one is shown to fail: a pack folder that is not in PACKS, a listed file outside every
-    pack, a file read as both text and script, a pack with no text in scope, and a
-    listing longer than the disk. The tree is built here from one ordinary text file
+    pack, a file read as both text and script, a pack with no text in scope, a listing
+    longer than the disk, a file of a kind nothing reads, and a link. The tree is built here from one ordinary text file
     per pack, plus the scaffold seed that must not count as a pack, so no git is needed.
     """
     this = sys.modules[__name__]
@@ -425,6 +474,16 @@ def test_the_scan_surface_check_goes_red_on_a_planted_gap(
         monkeypatch.setattr(this, "_SCRIPT_SUFFIX", ".md")
     elif gap == "textless":
         (tmp_path / "plugins" / PACKS[0] / "README.md").unlink()
+    elif gap == "unread kind":
+        (tmp_path / "plugins" / PACKS[0] / "install.sh").write_text(
+            "ls\n", encoding="utf-8"
+        )
+    elif gap == "link":
+        link = tmp_path / "plugins" / PACKS[0] / "notes.md"
+        try:
+            link.symlink_to(tmp_path / "plugins" / PACKS[0] / "README.md")
+        except OSError as exc:  # Windows without the right to make one
+            pytest.skip(f"no symbolic link here ({exc})")
     else:
         assert gap == "phantom", f"no such planted gap: {gap!r}"
         monkeypatch.setattr(
@@ -438,9 +497,9 @@ def test_the_scan_surface_check_goes_red_on_a_planted_gap(
 
 def test_no_shipped_text_carries_an_injection_pattern() -> None:
     violations: list[str] = []
-    for relative in _text_files():
+    for relative in _searched_files():
         try:
-            text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
+            text = _as_an_agent_reads_it(relative)
         except (UnicodeDecodeError, OSError) as exc:
             violations.append(
                 f"{relative}: could not be scanned ({type(exc).__name__})"
@@ -459,9 +518,9 @@ def test_no_shipped_text_carries_an_injection_pattern() -> None:
 
 def test_no_shipped_text_carries_invisible_characters() -> None:
     violations: list[str] = []
-    for relative in _text_files():
+    for relative in _searched_files():
         try:
-            text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
+            text = _as_an_agent_reads_it(relative)
         except (UnicodeDecodeError, OSError):
             continue
         violations.extend(f"{relative}:{hit}" for hit in _scan(text, _INVISIBLE))
@@ -478,7 +537,7 @@ def test_no_shipped_file_carries_an_internal_id() -> None:
     violations: list[str] = []
     for relative in _id_files():
         try:
-            text = (_REPO_ROOT / relative).read_text(encoding="utf-8")
+            text = _as_an_agent_reads_it(relative)
         except (UnicodeDecodeError, OSError) as exc:
             violations.append(
                 f"{relative}: could not be scanned ({type(exc).__name__})"
@@ -855,3 +914,52 @@ def test_a_violation_planted_in_each_pack_turns_the_real_checks_red(
         f"({text_plants} text, {script_plants} scripts); "
         f"{len(_PLANTS)} of {len(_PLANTS)} checks went red on their own plant only"
     )
+
+
+@pytest.mark.parametrize("pack", PACKS)
+def test_hostile_text_planted_in_a_manifest_turns_the_text_checks_red(
+    pack: str, short_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The text checks, fired at the description in each of a pack's own manifests.
+
+    A manifest counts as no text file, so the plants above, all in Markdown, say nothing
+    about it, while an agent reads its description like any other sentence of the pack.
+    """
+    this = sys.modules[__name__]
+    _copy_pack_text(pack, _REPO_ROOT, short_root)
+    monkeypatch.setattr(this, "_REPO_ROOT", short_root)
+    monkeypatch.setattr(this, "_payload_files", lambda: _walk_payload(short_root))
+    manifests = [f for f in _payload_files() if f.endswith("-plugin/plugin.json")]
+    assert manifests, f"{pack}: no manifest was copied, so nothing would be planted"
+
+    for manifest in manifests:
+        path = short_root / manifest
+        intact = path.read_text(encoding="utf-8")
+        for plant in _PLANTS:
+            if not plant.on_real_text:
+                continue
+            failure = _failure_of(plant.check)
+            assert failure is None, f"{pack}: red before the plant:\n{failure}"
+            for (
+                escaped,
+                sample,
+            ) in (  # a character as itself, as its escape, and a broken line
+                (False, plant.sample),
+                (True, plant.sample),
+                (True, plant.sample.replace(" ", "\n")),
+            ):
+                data = json.loads(intact)
+                data["description"] += f" {sample}"
+                path.write_text(
+                    json.dumps(data, ensure_ascii=escaped), encoding="utf-8"
+                )
+                failure = _failure_of(plant.check)
+                path.write_text(intact, encoding="utf-8")
+                assert failure is not None, (
+                    f"{pack}: {plant.check.__name__} stayed green on its plant in "
+                    f"{manifest} (escaped: {escaped}): {sample!r}"
+                )
+                assert f"{manifest}:line " in failure, (
+                    f"{pack}: {plant.check.__name__} went red but not on {manifest}:\n"
+                    f"{failure}"
+                )
