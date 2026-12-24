@@ -657,6 +657,16 @@ def test_a_map_of_another_team_that_does_not_read_does_not_hide_the_team_project
     assert_map_not_read(where(capsys, unlisted), other)
 
 
+def test_of_two_files_that_do_not_read_the_map_is_named(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The rules file of the service is the least likely of the two to matter."""
+    team = made(root, "parent")
+    open_code_block(team.services / "api")
+    no_text(team.project / MAP)
+    assert_map_not_read(where(capsys, team.services / "api"), team.project)
+
+
 def test_a_map_of_its_own_that_does_not_read_stops_a_service_too(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1263,6 +1273,31 @@ def test_the_paths_are_printed_letter_for_letter_whatever_the_console_writes(
     monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written, encoding=encoding))
     code = main(["team-project", "where", "--from", str(team.services / "api")])
     assert (code, written.getvalue().decode("utf-8").splitlines()) == (0, answer(team))
+
+
+@pytest.mark.parametrize(
+    ("char", "shown"),
+    [
+        ("\x00", "?"),
+        ("\t", "?"),
+        ("\u009b", "?"),
+        ("\u00ad", "?"),
+        ("\u202e", "?"),
+        ("\u2028", "?"),
+        ("\u2029", "?"),
+        # A byte of a name that is no UTF-8, as Python hands it on.
+        ("\udc85", "?"),
+        (" ", " "),
+        ("\u00a0", "\u00a0"),
+        ("\u200d", "\u200d"),
+        ("\u00c9", "\u00c9"),
+        ("?", "?"),
+    ],
+)
+def test_a_character_that_does_not_print_is_shown_as_a_question_mark(
+    char: str, shown: str
+) -> None:
+    assert team_project.printed(f"a{char}b") == f"a{shown}b"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows allows no such folder name")
