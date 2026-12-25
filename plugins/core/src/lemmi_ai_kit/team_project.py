@@ -116,6 +116,7 @@ from lemmi_ai_kit.manifest import PACK_PLUGIN_NAMES, PACKS
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.workspace import (
     _has_repository,  # pyright: ignore[reportPrivateUsage]
+    _names_listed,  # pyright: ignore[reportPrivateUsage]
     _names_read_leniently,  # pyright: ignore[reportPrivateUsage]
 )
 
@@ -227,7 +228,7 @@ _SPEC_LOCATION_RE = re.compile(
 
 # The kit's team-map marker, in the bytes of a file that need not be UTF-8.
 _MAP_MARKER_RE = re.compile(
-    rf"lemmi-ai-kit:(?:begin|end)\s+{workspace.TEAM_MAP}(?![\w-])".encode()
+    rf"lemmi-ai-kit:(begin|end)\s+{workspace.TEAM_MAP}(?![\w-])".encode()
 )
 
 # git configuration: a section header, with an optional quoted subsection, and a key line.
@@ -2008,11 +2009,14 @@ def _main_checkout(top: Path) -> Path:
         listed = _git(top, "worktree", "list", "--porcelain")
     except _GitFailed as failed:
         raise CouldNotMeasure(top, None, failed.line) from None
-    first = listed.partition(b"\n\n")[0].split(b"\n")
-    if b"bare" in first:
+    entry, _, others = listed.partition(b"\n\n")
+    first = entry.split(b"\n")
+    if (
+        b"bare" in first
+    ):  # A store in `<folder>/.git` is listed as `<folder>`, no worktree of it.
         tops = {
             Path(os.fsdecode(line.removeprefix(b"worktree "))).resolve()
-            for line in listed.split(b"\n")
+            for line in others.split(b"\n")
             if line.startswith(b"worktree ")
         }
         around = [up for up in top.parents if up in tops and _is_checkout(up)]
@@ -2126,16 +2130,31 @@ def _repositories_in(folder: Path, unread: list[CouldNotMeasure]) -> list[Path]:
     return found
 
 
+def _marked_part(document: spec_tables.Document) -> tuple[spec_tables.SourceLine, ...]:
+    """The lines of an `AGENTS.md` that may be its team map: from the first marker of one to the last,
+    and to that end of the file where a marker is missing."""
+    found = [
+        (index, match[1])
+        for index, line in enumerate(document.lines)
+        if (match := _MAP_MARKER_RE.search(line.text.encode()))
+    ]
+    begin = found[0][0] if found and found[0][1] == b"begin" else 0
+    end = found[-1][0] if found and found[-1][1] == b"end" else len(document.lines)
+    return document.lines[begin:end]
+
+
 def _names_in(
     holder: Path, path: Path, holders: Sequence[Path]
 ) -> frozenset[str] | None:
     """The service names that can be read in the file at `path`, which gave no team map of the
-    repository `holder`. None when it is none of its own: a link leads to the file of another of
-    `holders`, which is asked itself, or into a repository inside `holder`, or it is an `AGENTS.md`
-    without the kit's marker, in whatever encoding, or a link to none. Only a file is opened, since a
-    named pipe would hold the run."""
+    repository `holder`: in an `AGENTS.md` those from the kit's marker on, since any table may have a
+    `Service` column. None when it is none of its own: a link leads to the file of another of
+    `holders`, which is asked itself, or it is an `AGENTS.md` without that marker, in whatever
+    encoding, or a link to none. Only a file is opened, since a named pipe would hold the run."""
     if _linked_inside(holder, path):
-        return None
+        return (
+            frozenset()
+        )  # The map of another repository, and nobody can tell which services.
     real = Path(os.path.realpath(path))
     for other in holders:
         own = (workspace.map_path(other), other / workspace.RULES_FILE)
@@ -2144,11 +2163,13 @@ def _names_in(
     try:
         if not workspace.is_file(path):
             return None if path.name == workspace.RULES_FILE else frozenset()
-        if path.name == workspace.RULES_FILE and not _MAP_MARKER_RE.search(
-            path.read_bytes().replace(b"\0", b"")
-        ):
+        if path.name != workspace.RULES_FILE:
+            return _names_read_leniently(holder, path)
+        if not _MAP_MARKER_RE.search(path.read_bytes().replace(b"\0", b"")):
             return None
-        return _names_read_leniently(holder, path)
+        return _names_listed(
+            _marked_part(spec_tables.read_document(path, real, markdown=False))
+        )
     except (CouldNotMeasure, OSError):
         return frozenset()  # Nobody can tell, so it may be a map.
 

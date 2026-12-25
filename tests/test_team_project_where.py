@@ -1327,6 +1327,41 @@ def test_a_kit_folder_that_is_a_submodule_holds_the_projects_own_map(
     assert_each_told(team.services, capsys, told)
 
 
+def test_services_of_a_map_that_a_link_leads_to_in_a_submodule_are_could_not_measure(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nobody can tell whose map that is, so no service is told that it has no team."""
+    team = made(root, "specs")
+    files = {"team-map.md": (team.project / MAP).read_text(encoding="utf-8")}
+    add_submodule(team.project, bare(root / "hosts", "kit", files), "kit")
+    assert_found(where(capsys, team.services / "api"), answer(team))  # the control
+    (team.project / MAP).unlink()
+    (team.project / MAP).symlink_to(Path("..", "kit", "team-map.md"))
+    told = Unread(team.project / MAP)
+    starts = (".", "specs", "api", "web")
+    assert_each_told(team.services, capsys, dict.fromkeys(starts, told))
+
+
+def test_a_service_with_a_copied_pointer_and_a_table_of_its_own_keeps_its_answer(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Any table may have a `Service` column. Inside the markers it is the team map's."""
+    team = made(root, "specs")
+    api = team.services / "api"
+    pointer_alone(api)
+    rules = (api / "AGENTS.md").read_text(encoding="utf-8")
+    table = "\n| Service | Port |\n| --- | --- |\n| postgres | 5432 |\n"
+    told: dict[str, Told] = {start: answer(team) for start in (".", "api", "web")}
+    for text in (f"{rules}\n{table}", f"{table}\n{rules}"):
+        write(api / "AGENTS.md", text)
+        assert_each_told(team.services, capsys, told)
+    write(
+        api / "AGENTS.md",
+        rules.replace("\n<!-- lemmi-ai-kit:end", f"{table}\n<!-- lemmi-ai-kit:end"),
+    )
+    assert_told(where(capsys, api), Unread(api / "AGENTS.md"))
+
+
 def test_the_command_that_an_answer_prints_works_in_the_folder_that_it_names(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1568,6 +1603,39 @@ def test_a_worktree_inside_a_checkout_of_a_bare_repository_has_the_services_of_t
     for folder in (team.project, change, again):
         assert_found(where(capsys, folder), answer(team, folder))
     for folder in (team.services / "api", team.services / "web"):
+        assert_found(where(capsys, folder), answer(team))
+
+
+@pytest.mark.parametrize("store", [".git", ".bare", "store.git", "."])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_worktrees_beside_their_bare_store_have_the_services_of_their_own_place(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str, store: str
+) -> None:
+    """git lists a store in `kept/.git` as `kept`, which is no worktree and has no services."""
+    host = made(root, layout, cloned=False).host
+    kept = root / "kept"
+    kept.mkdir()
+    git(kept, "clone", "-q", "--bare", "--no-local", str(host), store)
+    if store == ".bare":
+        write(kept / ".git", "gitdir: ./.bare\n")
+    git(
+        kept / store,
+        "config",
+        "remote.origin.fetch",
+        "+refs/heads/*:refs/remotes/origin/*",
+    )
+    git(kept / store, "fetch", "-q", "origin")
+    git(kept / store, "remote", "set-head", "origin", "--auto")
+    main, fix = kept / "main", kept / "fix"
+    change = main / ".ai" / "tmp" / "changes" / "payment-flow"
+    git(kept / store, "worktree", "add", "-q", str(main), "main")
+    for folder in (fix, change):
+        git(kept / store, "worktree", "add", "-q", "-b", folder.name, str(folder))
+    services = {f: f if layout == "parent" else kept for f in (main, fix)}
+    for name in SERVICES:
+        clone(bare(root / "hosts", name, {"a.md": "a\n"}), services[main] / name)
+    for folder, checkout in ((main, main), (fix, fix), (change, main)):
+        team = Team(layout, folder, services[checkout], host)
         assert_found(where(capsys, folder), answer(team))
 
 

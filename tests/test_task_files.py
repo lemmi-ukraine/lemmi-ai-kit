@@ -485,6 +485,25 @@ def test_a_commit_whose_team_map_is_a_link_says_that_it_is_one(
     assert_not_built(board(capsys, project, "--ref", "HEAD"), f"`{link}` is a link")
 
 
+@pytest.mark.parametrize("linked", [False, True])
+def test_a_commit_whose_team_map_may_be_in_a_submodule_does_not_take_the_old_one(
+    root: Path, capsys: pytest.CaptureFixture[str], linked: bool
+) -> None:
+    project = team(root, {**GOOD, RULES: API_MAP})
+    (project / MAP).unlink()
+    (project / ".ai").rmdir()
+    held = git(project, "rev-parse", "HEAD").strip()
+    if linked:
+        (project / ".ai").symlink_to("kit/ai", target_is_directory=True)
+    commit(project)
+    assert board(capsys, project, "--ref", "HEAD").code == 0  # the control
+    folder = "kit" if linked else ".ai"
+    staged_entry(project, "160000", held, folder)
+    git(project, "commit", "-q", "-m", "a submodule")
+    run = board(capsys, project, "--ref", "HEAD")
+    assert_not_built(run, f"`{folder}` is a submodule", MAP)
+
+
 def test_a_link_with_a_path_from_the_root_leads_to_nothing_a_commit_holds(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

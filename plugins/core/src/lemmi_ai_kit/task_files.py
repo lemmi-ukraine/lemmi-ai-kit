@@ -26,7 +26,7 @@ import tempfile
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from lemmi_ai_kit import (
     plan_board,
@@ -433,20 +433,27 @@ def differs(project: Path, files: Files) -> bool:
 
 def _map_of(project: Path, entries: Collection[_Entry], folder: Path) -> str:
     """The file of a commit that holds its team map, as `own_team_map` finds it on disk. Could not
-    measure when it is a link, or lies behind one. What a submodule at `.ai`, or a link out of the
-    project, leads to is in no commit of the project, so a map there is not seen and `AGENTS.md` is
-    taken, where the disk may have that other map."""
+    measure when it is a link, or lies behind one, or when a submodule is where it would be: no
+    commit of the project holds what is in there. A link out of the project is not followed."""
     held = {entry.path: entry.mode for entry in entries}
     links = {entry.path: entry.object_id for entry in entries if entry.mode == _LINK}
     in_map_file = workspace.MAP_FILE in held
     team_map = workspace.MAP_FILE if in_map_file else workspace.RULES_FILE
     link = team_map
+    end = workspace.MAP_FILE
     if workspace.MAP_FOLDER in links:
         texts = _blobs(project, sorted({*links.values()}))
         to = {path: os.fsdecode(texts[object_id]) for path, object_id in links.items()}
-        behind_it = _way(workspace.MAP_FILE, to.get)[1] in held
-        if behind_it or workspace.RULES_FILE not in held:
+        end = _way(end, to.get)[1]
+        if end in held or workspace.RULES_FILE not in held:
             link = workspace.MAP_FOLDER
+    for around in PurePosixPath(end).parents:
+        if held.get(str(around)) == _GITLINK:
+            what = f"{code(str(around))} is a submodule, and no commit of the project holds what is "
+            what += (
+                "in there, a team map or none; to fix, commit the team map itself as "
+            )
+            raise CouldNotMeasure(folder, None, f"{what}{workspace.MAP_FILE}")
     if link in links:
         what = f"{code(link)} is a link, and a commit holds only where it leads; to fix, commit "
         what += f"the team map itself as {workspace.MAP_FILE}"
