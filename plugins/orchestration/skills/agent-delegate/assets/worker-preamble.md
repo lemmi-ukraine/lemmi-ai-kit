@@ -74,11 +74,14 @@ Each rule below is a measured failure mode, not a style preference. The unifying
   kept. If one printed anyway, name the file, never the value, in your return so its owner can
   rotate it.
 - **Five outputs look clean and are wrong.** A NUL byte makes `grep` print a binary-file notice in
-  place of the line and `grep -c ''` overcount: add `-a`. Merged `2>&1` output counts error lines
-  as results: count stdout only. Under a C locale `.` matches one byte, never a multibyte
-  character: match such a character with `grep -F`. Given a tree-ish, `git grep -c` puts the count
-  in the last field, after the tree and the path: read the last field. A hash of a whole-tree
-  `git diff` moves when a peer edits another file: hash `git diff -- <your paths>` instead.
+  place of the line, or, in Claude Code's shell, where `grep` can be a wrapper, print nothing and
+  exit 1, and it makes `grep -c ''` miscount: add `-a`, search first for a word the file holds, and
+  strip control characters from a fetched or extracted text when you save it. Merged `2>&1` output
+  counts error lines as results: count stdout only. Under a C locale `.` matches one byte, never a
+  multibyte character: match such a character with `grep -F`. Given a tree-ish, `git grep -c` puts
+  the count in the last field, after the tree and the path: read the last field. A hash of a
+  whole-tree `git diff` moves when a peer edits another file: hash `git diff -- <your paths>`
+  instead.
 - **Never write "verified" for anything whose tool call has no recorded output.** Silence from a
   redirected command is UNREAD, not success.
 - **On conflicting sources return UNKNOWN with both quotes.** Do not silently pick one.
@@ -112,6 +115,11 @@ A blind checker reports a wrong number; a blind edit script **writes damage**. A
 substitution actually matched (`assert old in text`, or check the replacement count) rather than
 trusting a silent no-op, and make the script idempotent — an edit whose assertion checks only its
 *anchor* will happily apply itself twice.
+
+After a script edits Markdown, compare the counts of table rows, list items, headings and fences as
+well as the words: one that wrapped paragraphs again joined tables and lists into running text in five
+files, and its word check passed every time. Fire that check once on a file with a table right under a
+paragraph.
 
 A script that plants a mutation in a file to fire a guard keeps the pristine copy beside the file
 and restores from it first on any start: a stop between a mutation and its restore leaves the

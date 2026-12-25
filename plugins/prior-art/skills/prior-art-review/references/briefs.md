@@ -309,6 +309,8 @@ Do:
 1. Your checkpoint first, in catalogue.md (worker rule 1).
 2. Merge the area rows by id. Where two areas hold one mechanism, keep one row and record the merge or
    the drop with its reason in a merge record.
+   Keep at most one doc row for each role the source plays for its users, across all areas, and record
+   that merge too (practice-fit's `references/verdicts.md`, "What the target's users do instead").
 3. Write the header pins and run the checker until it exits 0:
    `(cd "${CLAUDE_SKILL_DIR}/../practice-fit/" && grep -q '^name: practice-fit$' SKILL.md && env -i PATH="$PATH" HOME="$HOME" uv tool run --python "~=3.11" python -B -E -I -S "scripts/check_catalogue.py" --stage verdicts --source-root "<source>" --target-root "<target>" "<run>/catalogue.md")`
 [release window] Add the header field Source window <value>.

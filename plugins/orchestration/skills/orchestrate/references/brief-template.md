@@ -78,6 +78,9 @@ where you can run the kit's commands; the row is the copy you can always read.
 
 ## Definition of done (self-checkable)
 - <command that must pass / observable behavior / artifact that must exist>
+- Proof: save each command's output to a file and return its path; a typed result is no proof (one was
+  typed for a command never run), and the coordinator reads the file. A worker that may not write
+  returns the command with its raw output, and the coordinator runs one of them again.
 
 ## Report back (at most 200 words; everything longer goes in the files the report names)
 The same cap holds for a workflow's result field. In the coordinators measured, a capped return took
@@ -99,9 +102,18 @@ and write each finding into
 your checkpoint as you find it, so
 an agent stopped before it returns loses only the work since.
 
+- Start record, for a builder that closes its own work: before the first edit, run the `start` command
+  of post-task-review's `references/effort-weights.md` with your own slug, `<task slug>`; with a
+  record, a stop before your first change outside `.ai/`, `.specs/` and `tasks/` closes light, and a
+  hand-back that holds code is full either way.
 - Checkpoint: create `<the hand-off file, or a notes file not named like a report>` within your
-  first three tool calls and add to it after each finished item and at least every 15 tool calls.
-  Section 3 of the worker preamble says what it holds and how a stopped worker is resumed from it.
+  first three tool calls and add to it after each finished item and at least every 15 tool calls,
+  each line by a command that prints its own time and slug:
+  `printf '%s %s %s\n' "$(date -u +%FT%TZ)" "<task slug>" 'STATUS' >> FILE` (single quotes round the
+  status, because a code span between double quotes runs as a command, and no apostrophe in it,
+  which would end the quote; a quoted heredoc writes `$(date)` as text, and in a shared file the
+  slug says whose line it is). Section 3 of the worker preamble says what it holds and how a stopped
+  worker is resumed from it.
 
 ## Close (run in this order, do not wait to be asked)
 1. Self-challenge: is it detailed enough? Have you missed something? Say what it changed,
@@ -260,6 +272,9 @@ the brief: apply each one to the brief you are about to send.
   session reads its brief and the files the brief names once, so a change that is only written to
   a file reaches only the sessions that happen to read it again. The revision line under the
   blocker line says which version each one read.
+  Write a ruling into the spec before you send it, because reviewers read the spec and not your
+  message. A ruling that stops or refuses something also names the case it must never stop, and a
+  test runs that case.
 - **A brief for one stream of a multi-service plan is linted before it is dispatched.** Run
   `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit brief-check "<absolute brief file>" --workspace "<absolute workspace folder>"`
   and show what it prints. Exit 0 is clean and exit 1 lists findings. Exit 2 is never a pass: a run
@@ -282,6 +297,9 @@ the brief: apply each one to the brief you are about to send.
   against your own as well: a brief never grants a path its author may not change, so a session
   limited to some paths puts those paths into the write set, never the folder that holds them
   (what the worker reads and searches is still a starting set).
+- **A brief that sets a deadline, or moves a step out of its plan, names what may be left undone,
+  which acceptance rows wait for it, and the state each such row is reported in until then.** An agent
+  given a bare deadline dropped five mandated steps, and the operator found out by asking.
 - **A change to CLAUDE.md or a harness settings file is in no worker's write set.** A harness may
   refuse a sub-agent's edit of either, whatever the brief says, because no agent message authorizes
   it (observed once in a consumer project: a delegated apply left two plan rows unapplied, and the
@@ -297,6 +315,10 @@ the brief: apply each one to the brief you are about to send.
   Make ids unique before any document cross-references them: give each worker a distinct id prefix
   in its brief, and tell it the next free Q-, D- and CH- ids of the spec it feeds. Then check every
   cited id mechanically against the inventory, for what it means as well as whether it exists.
+- **When an earlier layer of the same spec already has a lessons file, name the next free part in the
+  brief (`<slug>--2.md`, then `--3.md`) and say that it replaces the path `learnings-file` prints:**
+  that command hands the committed first file out again, so two layers append to one file and conflict
+  in the stack.
 - **The brief is the whole task.** A Workflow sub-agent is shown the session's user request, and a
   probe told only to reply "ok" followed that request instead, running checks with Read and Bash.
   Open every brief, a one-word probe's included, with a line that the brief is the whole task and a
@@ -322,7 +344,9 @@ the brief: apply each one to the brief you are about to send.
   in the source, because a plant it already answers is refuted by comparing texts, which does not
   show the reader opened the source. Read a reviewer's refutation of a claim you keyed true as a
   finding about the claim before you treat it as a failed control: once the key was wrong and the
-  reviewer right.
+  reviewer right. Write the false claim first and run the command that proves it false before the
+  brief goes out: one brief said that one of its six claims was false, and all six were true, so
+  its reader had no control.
 - **A reviewer saves its findings to a named notes file in the run folder before it hands back**, or
   the coordinator saves the hand-back there when it arrives: two review hand-backs once had no copy
   outside the transcript.
@@ -339,6 +363,9 @@ the brief: apply each one to the brief you are about to send.
 - **Write a done line on counts as passed plus skipped equals collected**, with the skip reasons
   from `-rfEs` (a bare `-rs` drops the FAILED lines from the summary): a line of "at least the base
   count plus the new tests" cannot hold where tests skip by design.
+- **A brief that forbids changing existing assertions also asks for every place where the design was
+  narrowed to keep an old test green,** and you rule on each before the review. Two builders did this,
+  and one narrowing hid a caller the design had missed.
 - **For a large mechanical rewrite, ask for a script of counted replacements run from the pristine
   copy** that writes nothing when a count differs, and compare the applied folder with the builder's
   copy byte for byte before reading the diff.

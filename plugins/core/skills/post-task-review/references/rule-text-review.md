@@ -1,0 +1,113 @@
+# How to read rule text before it ships
+
+Open this when a change adds or rewords text that a person or an agent will act on: a rule, a step, a
+checklist line, an exit check, a tool's guide, a printed message. Tests and gates stay green whatever such
+text makes its reader do. So the author carries the cases below through the text before the review, and
+the review's reader gets them in the brief ([effort-weights.md](effort-weights.md), section 2).
+
+## Cases for the reader
+
+- **Named cases, and no plan.** Give the text to a reader who has seen neither the plan nor the diff, and
+  ask what it tells them to do in the plain case, in the neighbouring case the line does not name, the
+  second time the same thing happens, and for the file the line itself lives in. For a tool's guide, ask
+  it at each stage of the tool's life: not started, running, ended, replaced, after a pause, two of them
+  sharing something. The reader acts each case out and writes down every guess; a case with two possible
+  answers is a finding, and so is one clear answer that is not the intended one. So is a figure beside a
+  rule with no factor, no unit or no place to write the result, unless the text says that the rule leaves
+  it out. Two such reads of five approved rule lines led to five wording fixes that two plan reviews had
+  not asked for. A fix round's table says for each finding whether it was fired at a planted case or only
+  read.
+- **The way to the rule, not only the rule.** For a rule kept in a reference, plan two reads: one with
+  the reference in hand, and one with only `SKILL.md` and a user's question, the reader noting which step
+  opens which file. The first kind passed a rule that no step led to.
+- **Who does it.** In a protocol an agent follows, a sentence with no actor is the agent's own next step:
+  "Start the run again in the auto mode", meant for the person, showed a refused agent the way past the
+  refusal. Write "the person, never you" in that sentence, and act the line out as the agent it stops.
+- **Every path to the outward command.** When an approval step changes, list each path that reaches the
+  push, the post or the publishing, and walk it from the state the step before it leaves, a new session
+  with nothing to approve included. Three rounds each closed a hole on one path, and the next reader
+  found the same hole on another.
+
+## Limits and exceptions
+
+- **Obey the letter twice before you approve a wording:** once with the failure that prompted it, once with
+  the smallest input outside its case. When the failure still passes, name the thing itself: "a count
+  printed by a command run there" let the same wrong count through, so the rule had to say what the command
+  counts. Try an exception on what the rule exists to catch, not only on the false alarms that asked for
+  it. A limit that stands only in the ruling or the plan does not ship, so move it into the sentence. One
+  that lists allowed differences also states the property that must still hold, such as that the quote says
+  the same.
+- **Every "ask" has an answer for a run with nobody to ask,** and the fallback repeats, word for word,
+  every condition that allows the act: one line allowed a branch the user "asks for", then asked again
+  because none "was agreed".
+- **An exit check names its own step's evidence and keeps its escape inside one clause.** Ask for the line
+  that carries the step's label ("a `phase 7:` line"), never for a count of lines: an extra run one step
+  earlier met "a second `read:` line", so the run that mattered could be skipped. "A is settled and B is
+  recorded, or the plan says not measured" waives A as well; write "A is settled, and B is recorded or the
+  plan says not measured". Run a rewritten exit check, old wording and new, on a few cases whose outcomes
+  the rule itself gives, then drop each part of the new wording in turn: each time a different case must
+  come out wrong.
+- **A rule that allows its listed items one at a time** is tried on a pair where one item needs the other
+  and on an item that is already running, and says which of the two counts: one such rule never let a
+  test suite start, because the containers the suite needs were on its own list.
+- **An exception is carried through every other rule that uses its noun,** and every restatement of the
+  rule in the file is qualified; when one round adds two exceptions, walk one item through each
+  combination. Word it by the act ("no lane to wait for"), never as a new definition: "not a lane" also
+  took those containers out of the rule for what to stop. Ask the reader too for every behaviour the
+  changed text now has that no approved criterion states.
+- **The lines around a change.** When a rule or a step comes to cover more, search its file and those that
+  cite it for older lines that still let a step go on or ask for less ("or write", "not measured"), and
+  read its checklist alone, for a project where the new part already fails for an old reason, looking for
+  a line that now demands more: a new rule to stop left a line, 320 lines above it, that still said to
+  write "not measured" and go on. The exception goes to that older line too, where the reader stands.
+  After an insert, read the sentence that follows it. One that opens with "otherwise", "then", "in that
+  case" or "it" now points at the insert, so write its condition out ("When the check fails, ...").
+
+## Printed messages and lists
+
+- **Do what each message says, to the end,** on the most ordinary bad input and from the likeliest wrong
+  place (a feature branch, say), in a made-up repository and never the real one, and read the figure or
+  the state that comes out: one repair message, followed as written, put a second score of 4 of 4 beside
+  the headline's 4 of 6, with exit 0 and green tests. Keep each walk as a test that asserts the promised
+  state. When you reword a remedy, search the whole pack for its old words, not only the diff. A list
+  that leaves an item out by design names that item in the sentence that says what to do with the list.
+  An input that counts only when it is written before an event is named in the step that runs before that
+  event, because its absence prints nothing; the report also gets a line that says there was none. The
+  repair message of a failed score or gate never says "write what is missing", which invites an invented
+  value: it names the rule's section, or a step that cannot raise the score (take the row out).
+- **A destructive step carries its whole condition in its own sentence.** "Delete a copy", with the
+  condition one sentence earlier, would have removed a project's only copy. No test holds this: give the
+  printed text alone to a reader, with cases where deleting is wrong. When the advice comes to reach
+  something new (a link's target, a folder another host reads), ask its condition again for that.
+- **A refusal's cause says what the evidence shows** ("records", "names", "readable"), not what happened,
+  and is checked against every mix of the kinds the code tells apart: "holds only sessions started
+  elsewhere" was false beside an unreadable file, while tests with one kind each stayed green. Test for
+  the most specific fault first, so that the message names the fault and not the place where it shows,
+  and let a run that stops early print what it had found. Print advice only for the cause it can help
+  with. A scan counts the files it skipped on its summary line, and exits non-zero when it skipped a path
+  named on the command line.
+
+## Sentences that cite or sum up a rule
+
+- **Relay every condition of a rule or none** ("the limits in X apply"). Open the cited passage, find the
+  promised term in it, and compare condition by condition (a term its owner has not written yet stays an
+  open item, with this search as its check); carry the input an exclusion was written for through each
+  summary, not the main case. Read titles and commit subjects the same way, because each is read alone. A
+  check that the link resolves passes a rule relayed by half, and a reader who trusts the sentence does
+  not open the link. Point to a section by its number or its name, never by a line number alone, and when
+  a fix adds a pointer to one item of a list, look at each item beside it.
+- **A rule that must stand in two files names the other file in each copy,** in the same commit: "change
+  both together" guards only an edit that starts at the copy that says it. Where the words must match,
+  compare the two in a test. Run a shared format's fixtures against the sibling's checker before the two
+  are integrated.
+
+## Values that can be none or not measured
+
+List the states a file can be in (values, an explicit none, neither, corrected later), and walk every
+sentence that writes the value or acts on it through each, again after every rewording: in one text three
+such sentences were wrong while the rule itself was right. Tie a repair to what the person did ("if you
+took out the last one"), never to what the file lacks, because a file nobody looked in lacks it too.
+Where a rule drops an item because its quote or its link does not check out, say what happens to an item
+that has none, and carry that item as far as the line that reports it. For a rule that knows its own
+files by a mark it starts writing now, say what its first run does with the files from before the mark:
+which it reports, which it passes in silence, and the one step that settles each.

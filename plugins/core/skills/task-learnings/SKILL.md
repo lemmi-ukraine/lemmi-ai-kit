@@ -150,7 +150,9 @@ otherwise it runs items 1 to 8 and appends no counts.
    the session's `first user message` on stderr. If that message is not one YOU received, you
    measured someone else's session — stop and re-run with the correct id. A task digest's header
    names the task (from the hand-off's `Task:` line) and every id it was given: check both
-   against the notes you received.
+   against the notes you received. When the first message prints empty, search the transcripts for a
+   string only this session produced, such as the id of a commit it made, and never for the prompt's
+   path: a peer's transcript held that path too, and the peer was measured instead.
 
 4. **Exit codes:** `0` digest written · `1` the session dir could not be derived (the working
    directory is not the project root: pass the session dir as the first argument) · `4` ambiguous

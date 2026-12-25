@@ -224,6 +224,12 @@ round's cap of four claims a brief does not hold here: one drain of 296 promotio
 paragraph read beside its source entry when its batch was accepted (the consolidator's delegated
 promotion) and unchanged since counts as read here, and the Fidelity read line counts its entry.
 
+Before you restore a clause that the read found dropped, search its target file for the rule the
+clause speaks to, and where two source entries disagree keep the later ruling: one restored clause
+allowed what a newer rule of the same batch forbids. The reviewer of such a fix compares each
+restored clause with the rest of its file, and the batch's cold read runs after this read, never
+before it.
+
 A reader that may not open the snapshot, because the project bars sub-agents from it, gets the
 source entry of each of its paragraphs in its brief in place of the snapshot's path, the
 directory's or the one file's: the whole entry, heading to next heading, copied unedited from a

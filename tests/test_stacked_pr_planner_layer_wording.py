@@ -442,7 +442,8 @@ def test_the_printed_commands_run_in_a_throwaway_repository(tmp_path: Path) -> N
     lines = [*_fenced_lines(triggers), *_fenced_lines(mechanics)]
     problems = [
         *_guard_problems(
-            tmp_path, _the_line(lines, "git diff --name-only <base>...<layer> |")
+            tmp_path,
+            _the_line(lines, "git diff --name-only --no-renames <base>...<layer> |"),
         ),
         *_conditional_problems(tmp_path, _the_line(lines, "git ls-tree")),
         *_delta_problems(

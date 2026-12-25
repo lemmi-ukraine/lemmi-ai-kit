@@ -86,6 +86,10 @@ brief names.
   each, or `realpath`) and go on only when the target's resolved path starts with the area's, followed
   by `/`. A path that does not resolve is not deleted, and the area itself is not deleted while a
   worker may still write in it.
+- Before you trust a script's own deletion guard, fire it with `echo` in place of `rm` at a traversal
+  path, which it must refuse, and at the exact paths the run records, which it must accept. In a
+  `case` pattern `*` also matches `/`, so `"$T"/tmp.*)` accepted `$T/tmp.x/..` and deleted the whole
+  temporary area.
 - **A delete that stops part-way.** On Windows, `git worktree remove` and `rm -rf` can stop part-way
   on a file another process holds open, such as an editor, an indexer, a virus scan or a test run
   still going, and leave part of the folder. Do not add `--force` and do not end a process you did

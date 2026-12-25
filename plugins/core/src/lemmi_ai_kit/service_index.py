@@ -379,6 +379,9 @@ GRAPHQL_SUFFIXES = (".graphql", ".gql")
 ROUTES_WORD = "Routes"
 ROUTE_COLUMNS = ("Method", "Path")
 # The agents' limit on an instruction file: a result this large or larger is never written.
+# It is Codex's default for `project_doc_max_bytes`. Before relying on it, read
+# `codex-rs/config/defaults.toml` in openai/codex (its `docs/config.md` does not name the setting),
+# and change this constant first when it has moved.
 SIZE_LIMIT = 32768
 
 SERVICE, OWNER, LANGUAGE, RULES, TEST_COMMAND, PRODUCES, CONSUMES = TEAM_MAP_COLUMNS

@@ -429,6 +429,11 @@ reply, and the engineer may keep the depth they named.
    checker where the phase says; write the state, the launches and the host-reported tokens into its
    row. A return with no file is "no result", never "found nothing".
 
+When one table matches the rows of several lists (two readers, an earlier run), check by command that
+every row of every list stands in exactly one line with a verdict: over three lists, 25 rows sat in an
+"all three" line that nobody had compared. One wide row can join two rows that do not match each
+other, so have the matcher list each row that joined more than one row of another list.
+
 **The facts and the inherited claims (phases 3 and 4).** At standard and deep depth the pilot writes, per
 area, five facts a reader can settle only by reading the area's files (what a file holds, a count, a
 behaviour), each cited at the pin, into `<facts folder>/area-facts.md`, and none of them into `map.md`.
@@ -531,6 +536,11 @@ Save each plan-critic run as `<run>/reviews/plan-critic-<YYYY-MM-DD>-run<n>.md`,
 `date -u`, and copy its record line into `CHECKPOINT.md`, so the closing reply quotes it from the file.
 Rerun the checker with `--plan` after every edit a finding caused.
 
+Before the plan is final, look at the work in flight once more, because the list was taken in phase 1
+and ages for the whole run. List the files under the target's `tasks/` and `.specs/` that are newer
+than `<run>/work-in-flight.md`, search them for the files and commands the plan changes, and open each
+hit: a peer's new plan once refuted a safety rule that two reviews had passed.
+
 ## Phase 9
 
 List the temporary items for the closing reply: `<run>/briefs/` and the run's temp area, which holds
@@ -598,6 +608,9 @@ The window's method, its commands and the `delta.md` form are rescan-compare's
    installed kit: each installed pack exported and indexed as target-index.md says for the installed
    kit (a snapshot pin, each pack's version, the Skills table with its Read column), and
    `work-in-flight.md` says `none: an installed kit has no refs`.
+   The session runs in the team's repository, so the team's own instruction files load as its rules.
+   Name in `scope.md` the files that loaded, and read the run's behaviour with that in mind: one such
+   run closed itself without being asked.
 2. A pack of the kit not installed is the one scope question: judge against the installed packs (a row
    matched only by a not-installed skill's manifest summary stays `partial`, citing the manifest line,
    and that skill stays in the plan's list of kit skills the team lacks), or name a kit checkout with

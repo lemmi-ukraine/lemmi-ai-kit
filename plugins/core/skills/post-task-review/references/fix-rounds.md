@@ -6,9 +6,9 @@ for the checks of any change. The first costs only reading order and the third o
 The second is one more agent run, so it is kept for a round that rewrote claims; how many such readers
 a round gets is in section 2 of effort-weights.md (one, for an agent that built its own change). Notes under it
 say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
-each fresh agent is when the round changed a checker (2c) and what a reader cannot show about a
-test (2d). Section 4 is a fourth rule of another kind: it says how a text that goes outward is written
-and read, so that it needs few rounds.
+each fresh agent is when the round changed a checker (2c), what a reader cannot show about a test (2d)
+and when rounds over a parser stop (2e). Section 4 is a fourth rule of another kind: it says how a text
+that goes outward is written and read, so that it needs few rounds.
 
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 
@@ -67,6 +67,10 @@ document speaks to it, and a plant it answers is refuted by comparing two texts,
 show the reader opened the source. Choose a plant whose deciding line is in the source and whose
 subject the document is silent on.
 
+A round that claims to change words only gets a command before a reader: compare `ast.dump` of each
+Python file before and after, docstrings and string constants masked, beside a pair that does differ, and
+list the constants that changed. It settles the whole file, where planted cases only sample it.
+
 ### 2a. The reader's brief reaches past the diff
 
 A fresh reader's brief asks for more than the claims. These asks are not claims, so the cap on real
@@ -77,6 +81,9 @@ claims stands.
   changed place. A fix round's contradictions sit in text the diff does not show, so a reader given
   only the diff cannot find them (observed once: a review found blocking contradictions in skills
   that the change had not edited).
+- **A list of every other function that implements or reads the rule the fix changed.** Build it by
+  search, put it into the brief and have the reader check each one (observed once: two fixes each reached
+  only one of two twin functions, and both Blockers of that build came from fix rounds).
 - **Every pointer carries a section number or a stable heading name, never only a line number or a
   commit id.** A line number moves with the next edit above it, and a squash merge makes a commit id
   unreliable. The reader checks that each pointer to a changed place carries one of the two, still
@@ -92,10 +99,18 @@ claims stands.
   `uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/mutant_run.py" --defs <file> --project <dir>`.
   The file is TOML: `[run]` holds `tests`, `new_tests`, `import_roots` and `probe_module`; each `[[mutant]]` holds
   `id`, `file`, `old`, `new`, `reason`, and optionally `count`, `kind`, `expect_tests` and `expect_message`.
+  In a later round, first re-fire every earlier mutant and plant at the new tip, anchors updated, and cross
+  any new dimension (a hook in the shell's profile) with each old case. When a mutant now survives, suspect a
+  fixture the fix emptied before you call it harmless: three new rules of one round had each emptied one, so
+  3 of the 44 mutants that still applied survived. Write each plant's expected figure into the script before
+  the first run, and find a planted row by its text, not its index. Compare a planted hook's counts with and
+  without it, because a hook that never loaded also prints zero.
 - **The return ends with what the reader did not check.** Step 9 of the review asks the same of its
   author. The reader lists the files, claims and places it did not reach and says how it knows the
   list is complete, or says UNKNOWN. A return with no such list does not say how far the reader got,
   so read it as unverified beyond what it names.
+- **A verdict on a claim that names a number of runs says how many the reader ran** (rounds of a race,
+  seeds, repeats). Fewer than the claim names is UNKNOWN, never confirmed.
 
 ### 2b. A ledger commit is reviewed on one base
 
@@ -115,16 +130,36 @@ After the item verifiers, which check the fixes they are handed, it plants input
 runs the checker on each (observed once: three fix rounds passed their item verifiers and a cold
 read, and a tester then made the checker print a wrong outcome in 11 of 37 planted reports; the two
 more fix rounds that followed cost about 2.5 hours and 2.2M agent tokens).
+When the round rewrites a pattern, the tester runs the old and the new one over one set that varies every
+part of the line, and reads what only one of them matches: a pattern widened for paths stopped judging
+options with attached values, while every check stayed green. A line the new one lets through is a
+regression only when the previous tip stopped it; else it is a gap. For a pattern other code reaches
+through helpers, the set is every tracked file it applies to (Step 0 records those readers as checked by
+this replay, because a search by name misses them), and the comparison is first shown to fail on a
+planted line that the two patterns treat differently. A status whose meaning changed is followed through
+every rule that reads it.
 
 ### 2d. A reader cannot show that a test can fail
 
 A reader's "no test is vacuous" is a reading, not a result; that a test can fail is a claim only a
 mutant settles. For each guarded behaviour, plant its inversion (the order of two writes, the copy
-chosen, the message matched) and keep the mutants as data for the fix round (section 2a). Observed
+chosen, the message matched) and keep the mutants as data for the fix round (section 2a). When a
+finding says a rule has no test, first list the places that call the rule
+(`git grep -n '<function>('`) and plant one fault at each: a fix with five of five mutants red at one
+call left the other call with no test at all. Observed
 once: a cold reader read every new test and found none vacuous, while 18 mutants planted in a copy of
 the same tree found four behaviours no test could fail on: the write order of a two-file move and
 again of its way back, the copy chosen from an interrupted pair, and the message a refusal test
 matched, which a second message also fitted.
+
+### 2e. When every round finds one more input shape
+
+Before another round over a parser of free text, count the last Major's shape in the real files, finding a
+planted one first. A shape that occurs nowhere goes on the operator's list with its tested fix, and the
+rounds stop: four rounds of two readers each found new shapes, and the last Major's had 0 places in 5,578
+files. A test of a class of text states that its list is no proof and shows that dropping any alternative
+lets a planted line through; a further spelling is then a planted line, not a round. Plant a negative for
+each exemption and combine it with the forbidden flags: an exempt `-b` let `git checkout -b x -f` through.
 
 ## 3. Order the checks by cost: the long validation last, once, on frozen files
 
@@ -157,7 +192,8 @@ references).
 1. Write it after the batch's code is frozen, never before. A draft written earlier is rewritten from
    the frozen tree, not patched.
 2. Every count, commit id and range in it comes from a command run when the text is written, or the
-   text names the command and gives no number.
+   text names the command and gives no number. What was checked, and how, comes from the review records,
+   never from the plan's acceptance criteria: one text described a planted case that nobody had planted.
 3. One reader checks it, given a planted false claim as in section 2. Section 2's cap of four real
    claims in a brief applies to the claims the reader re-derives; the generated facts need none, since a
    command produced them.
@@ -165,3 +201,7 @@ references).
    section 2's re-review: after a first round that found only Minors, the author re-derives by command
    each fact a fix changed. When the second round still finds a Major or worse, stop and hand the
    operator the open findings: a third round is not started.
+5. A new statement put in after the last read, not the fix of a finding (item 4 covers that), sends the
+   whole text back to the reader: "the full suite was not run" stood beside a new line that said it had
+   passed. When a layer of the stack moves, derive the range in every published text again
+   (`git merge-base --is-ancestor`): one move made "includes #82 to #N" false in 11 of them.

@@ -525,6 +525,9 @@ paths and nothing else" above is about sessions that write here.
 
 - **Run every command before you write it into a document.** A shipped guide contained a
   marketplace command the Claude CLI rejects outright; only running it caught that.
+- **Never state how a host loads, ranks or updates something without its vendor's page linked or a run
+  that shows it, host by host.** Three public pages promised that a project's rules win over the kit's;
+  Claude Code's own page says it may pick either.
 - **A rule that has never been executed has not been tested.** The commit-pathspec rule
   above was wrong twice, and both defects were found by the first session that followed it
   literally rather than by anyone reading it.

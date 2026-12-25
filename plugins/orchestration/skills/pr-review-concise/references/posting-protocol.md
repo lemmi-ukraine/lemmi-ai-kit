@@ -115,6 +115,10 @@ the second list does not show its comments (unverified, see the last section), c
 paths and bodies from the first list, and say that line and side are left to the human's read
 before they submit.
 
+With `--slurp` each of the two answers is one array of pages: count the entries inside them
+(`jq 'map(length) | add'`), never with a plain `length`, which gives 1 for any list that fits one
+page, however many comments it holds.
+
 On a mismatch:
 
 - **Pending review:** delete it, only when it carries this run's marker, and create it once more; a

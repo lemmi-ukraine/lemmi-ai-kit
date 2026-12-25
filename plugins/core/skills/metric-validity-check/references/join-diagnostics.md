@@ -200,17 +200,37 @@ that hit a signal.
   48 of 65 shapes blind agents invented: score with a second instrument for the label, let blind
   agents attack it with each claimed pick recomputed by script, and replay the shipped code over all
   inputs with a control run against the old code.
+- **Judge a method only on cases it was not written from**, held out from it or seeded after its
+  text is frozen. A search method found the 3 misses that shaped it in both of its runs, where the
+  old text found 1 of the 6; on places held out from it, neither did better. Decide who labels the
+  results before the first run.
 - **A measurement carries to a moved base only when its instruments and inputs are byte-equal
   there:** diff the trees and compare the digest of every instrument and input the run read; any
   difference re-runs it. **When the instrument itself changes**, run the old and the new one on one
   corpus and write both numbers, and what changed, in one bridge entry in the series' own record
   before the series goes on: numbers from two instruments with no bridge between them are not one
   series.
+- **Settle what a replay must find before it runs.** For each expected answer, quote the sentence of
+  the source that meets the rule under test, and drop an answer with none: a bar copied from an
+  older analysis cost a ruling after a replay of 133,590 tokens. For a trial on a past state, export
+  the parent of the feature's first commit, code and docs both (`git log --diff-filter=A`), and list
+  the answers with `git grep` at that commit: a key copied from one review finding missed four. Give
+  each arm any rule or file it needs that the export predates. Give the new reader what the old one
+  was handed, noted for each kind of finding, and state each old reader's own recall of the known
+  set. Where the older record counts a thing in more than one place, compare those places first. To
+  show that the replay's input folder gives no answer away, compare the files that hold the answers,
+  line by line, with every file of that folder, one planted line included, and print how many lines
+  were compared: any other match is a leak, unless the line is blank or the match stands in the
+  source itself. A search for the output format's phrase shows nothing, because the brief quotes it.
 - **A detector of several patterns reports each pattern's count in the target group and in the
   control group (the inputs known not to carry what it detects), each as `k of n`, not only the
   total.** A total that separates the groups can carry a pattern that fires at the same rate in
   both: that pattern is noise, and only its own counts show it. With no control group, say so: a
   pattern cannot then be told from noise.
+- **An exclusion list kept by id goes stale.** Before the count, check each excluded id against its
+  own records for the whole window, exclude one that changed its role by time range, and print how
+  much of the total the list removes: one list, followed as written, dropped 45% of the output it
+  was to measure, and nothing showed it.
 - **Find a model judge's quotes again before you test its score.** When the metric is built from a
   judge's findings, search the source for every quote each finding cites, verbatim once whitespace
   and line breaks are folded, and drop a finding when any quote it cites is not there or when it

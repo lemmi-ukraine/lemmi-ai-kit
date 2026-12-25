@@ -286,6 +286,10 @@ dialog, and the index says which ran.
    the checkout (they are often untracked, so an export does not hold them): open task files, spec
    overviews with their decision rows, and earlier analyses of the same source with their pins.
    Their text is searched with the same phrasings as the pin.
+   A spec folder does not say whether its work shipped: before you call one open, run
+   `git log --oneline --grep=<slug> <pin>`. One plan listed four specs as unbuilt whose merges stood
+   inside its own target commit. Before a suggestion waits for a pull request, test its head with
+   `git merge-base --is-ancestor` against the commit a new branch would start from.
 6. **The age of the refs**: local refs are as old as the last fetch. Record the modification time
    of `FETCH_HEAD` in the folder `git rev-parse --git-common-dir` prints. When it is older than a
    day, say so in the index; a fresh fetch is a remote read and needs the engineer's word.

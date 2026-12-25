@@ -136,6 +136,12 @@ swaps an approved rule for a record to be kept (a table, a file, a count) names 
 where, and the same step puts it into every brief that copies the old text: grep the briefs for the
 record's name before dispatch, and use `grep -E` when a pattern holds `{}` or `()`.
 
+**Search before you log a `detail`.** Search the approved documents for each number, name and answer
+the change alters. A hit makes the row at least `design`, even when you did not edit that sentence:
+correct each criterion that holds the old answer (one still expected "4 of 4 dropped" after the rule
+had changed), and run any reader trial of the old text again. In the same commit correct each pass
+value that measures the text itself (its line count, `numstat`, a hunk header).
+
 ### The marker line and the Agreed cell
 
 A `design` change edits the approved section in place, under the line
@@ -215,6 +221,12 @@ Each of these left an approved spec saying something false while every checker p
   passes that worked from the list missed three changed passages that only the diff showed.
 - **Name a version or schema step as "the next after the base's", never a number,** and at build
   start search every origin ref for the next number with a control hit on the current one.
+- **Keep the exact text of a planned edit in the plan only,** fenced with `~~~` so that a code fence
+  inside it cannot cut it short, and have the apply script read it there. Put every later edit of
+  that text, a rewrap included, back into the plan, or a restack that applies the plan again drops
+  the fixes. To prove it, apply the plan to an export of the base and `cmp` the result with the tip,
+  once the check has caught a removed block and a changed word. After you edit such a script, run
+  every mode it has on the tree that mode is for, and anchor on the text each mode will meet.
 
 ### Retiring an id
 

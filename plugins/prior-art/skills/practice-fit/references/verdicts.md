@@ -216,6 +216,10 @@ Forces and When not to use, and the kit evidence.
   verdicts each, and their reader asked why so few. A row with strong evidence and a good fit is
   `adopt` or `adapt` without a measured problem; one with weak evidence is `measure`. No measured
   problem in the target is never, on its own, a reason to reject or defer.
+- **Do not ask a reader who knows a bug whether a document "would have prevented it".** Told to assume
+  the document was kept current, readers said yes for 20 lessons, and a re-read without that
+  assumption kept about 6. Ask whether a document written before the bug, by the process that writes
+  such documents, would have held the fact.
 - **Cost alone never makes a reject.** Cost sets the plan's tier and order (`extension-plan`); a
   costly practice worth having is tier 2 or 3, not a reject.
 - **A reject is a claim too.** Its Reason names one reason of the list below, in its words, with the

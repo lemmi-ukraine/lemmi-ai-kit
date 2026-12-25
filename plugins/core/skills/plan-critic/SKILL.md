@@ -36,6 +36,13 @@ Run this skill **before presenting any plan document to the user**:
 - After writing `tasks.md` for a large task — completeness-only pass (dimensions 4–5), plus Steps 2.7 and 2.8 when the spec carries the multi-service sections
 - After writing any implementation plan — full review
 - At every gate of a medium or large spec — the Overview DoR table in [references/dor-tables.md](references/dor-tables.md) applies as well, and reads `overview.md` beside the document under review
+- Before a Large spec's build starts, once its documents are approved — one read of all of them
+  together, outside the cap of two runs a document: one fresh reader, given four lenses (sync,
+  verification, value, and feasibility against the code) and one planted false claim. After every
+  document had passed its own runs, such a read, with a reader for each lens, found 35 Majors that lay
+  between the documents, among them stale statuses and a field that no task produced. When its
+  findings change the documents, one more reader gets that diff with the findings it answers: there it
+  found 2 more Majors in 78 fixes.
 
 Do NOT run this skill after implementation. The post-task-review skill covers that.
 
@@ -56,7 +63,11 @@ a shipped file, make the second run a fresh reader given a claims list with one 
 purpose (the post-task-review skill's `references/fix-rounds.md`, § 2), not a self re-read: three
 such readers, over a plan, a Medium spec and a Large spec's requirements, each refuted its planted
 claim and together found 1 Blocker (an approved sentence that turns a CI test red), 16 Majors and
-19 Minors in documents that had passed the author's own run of this skill. This skill's pass runs
+19 Minors in documents that had passed the author's own run of this skill. The fresh reader's brief
+also asks the questions of "What run 2's fresh reader is asked" in
+[references/review-dimensions.md](references/review-dimensions.md). Where the plan carries the
+wording of a rule, the reader also takes that wording through the post-task-review skill's
+`references/rule-text-review.md` ("How to read rule text before it ships"). This skill's pass runs
 in full as run 1, whatever review ran before it, and a
 custom or independent review lane counts toward run 2 only when it runs after run 1. The re-run
 is part of the gate, never an option to offer.
@@ -83,7 +94,10 @@ high-blast-radius plans (production-wide behavior, shared contracts, data), an i
 pass converges on generic checks (security, rollback, scope) and systematically misses the
 table-driven ones; a measured instance found 1 Major inline vs 4 more Majors (line-budget
 contradiction, detection-latency gap, under-scoped sweep, missing AI-failure contract) when the
-tables were actually walked. The reference files ARE the skill; this SKILL.md is just its index.
+tables were actually walked. The reference files ARE the skill; this SKILL.md is just its index. A
+read made at an earlier gate counts as memory: open the tables again at each gate. Two runs at one
+design gate worked from the requirements gate's read, and a pass that opened them again found 1
+Blocker and 4 Majors.
 
 Work through each dimension from [references/review-dimensions.md](references/review-dimensions.md):
 1. Security
@@ -141,7 +155,16 @@ expires, a producer's contract addition merged before its consumers move. Test e
 order, against them at the point where it runs. A step that runs before its precondition can hold is
 Major; one that loses work or breaks another initiative's gate is a Blocker.
 
-Skip this step for a single-slice spec.
+A sentence that names a later version, a date or another layer's result claims a merge order, and
+that order is forced only when the other layer is this one's base. Between siblings, word the
+sentence so that it holds in either order: two plan reviews had passed "added in 1.4.0" in a sibling
+of the layer that sets the version. Leave the number to that layer's own entry, and put the order
+you want into the hand-over. Where two layers rule on one file, walk both rules through a case whose
+writing, merge and tag days differ. Settle in the later layer's text which rule wins, and say which
+part no check reads.
+
+Skip this step for a single-slice spec, except the paragraph above when the spec is one layer of an
+initiative.
 
 ### Step 2.8 — Multi-Service Check (specs that carry a multi-service section)
 
@@ -254,6 +277,17 @@ Each question must produce either a confident answer or a finding:
      searched for prior work on it — it had already been investigated and disproven weeks earlier.
      An inherited claim from the operator gets the same provenance mark as any other; being handed
      the frame by a human is not measurement.
+     Read each hit's own statement of the harm beside yours: a backlog row had kept one of a
+     defect's two harms, and the plan, the README and the changelog repeated that half.
+   - **"It does not exist" names the places searched.** A plan that says there is no record, no test
+     or no earlier work, puts a measurement off until after the build, or changes a rule, lists
+     where it looked for earlier records of it, at the commit it is pinned to and not only in the
+     working copy: CI logs, the AI changelog, the retrospectives, the hypotheses ledger, every test
+     file, `tasks/`, `.specs/`, the lessons, and the added lines of each unmerged branch. One
+     unmerged branch already held parts of 4 of 12 "new" suggestions. Search for the rule's own
+     expression as well as the function's name, since a copy has another name, and before you call
+     something untested, break it in a copy and run every test file that names it or its parts: the
+     gap is real only when all stay green.
    - Flag as **Major Completeness** when a scoping claim carries no provenance. This is the plan-time
      twin of question 6 below: 6 asks who chose the sample, this asks who chose the frame.
    - **A review pass cannot audit its own framing.** Apart from the cross-document checks (Steps 2.5
@@ -306,6 +340,11 @@ and a two-option framing had hidden the correct third option. Re-derive the numb
 the options, and say so explicitly when you agree with the conclusion anyway.
 
 ### Step 4 — Resolve What You Can
+
+Before the first fix, sort the Majors by the part of the plan they hit. When one part holds most of
+them, ask whether the approved deliverable needs that part. If it does not, cut it, record it under
+Alternatives and tell the user: one such cut removed 3 of a plan's 4 Majors and lost no approved
+criterion.
 
 For each finding:
 - **Minor**: fix silently in the document.

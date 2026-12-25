@@ -14,7 +14,17 @@ against rubber-stamping
 the source's words before the review's argument, nothing decided in advance, declining as cheap as
 approving, an undecided finding blocking the export, "approve all" not a decision on each finding,
 and the full export shown before anything is posted, a long one through its file (The copy-ready
-text). Once structure mode exits 0, send one message:
+text).
+
+A clean structure check proves the report's form, not its findings: all 10 findings of one review
+that had passed it held a wrong fact, a wrong citation or an ungrounded value. So once structure
+mode exits 0, give the report to one fresh reader, who tries to refute each finding from the sources
+and the code and then looks in the cases for what the review missed (there, one reader for each
+finding and one for the cases found five more problems). Before you change a finding on the reader's
+word, open the cited file and check it yourself; then correct the report and run structure mode
+again. The message below also says, after its item 2, whether this read ran.
+
+Then send one message:
 
 1. The report's path.
 2. The checker's lines, quoted as printed: `findings:`, `severity:`, `cases:`, `baseline:`,
@@ -222,7 +232,7 @@ it. Rows 2 to 4 are drafts, told apart by reading the report itself, its Baselin
 | A report draft whose Baseline names a `Reader` but no valid `State`, with no such file | The reader's result was not verified. A reader a person runs: ask for its result to be pasted back, and wait. A sub-agent's result that was lost: record `did-not-run` (result lost before verification), or relaunch it with the text inline and no folder path, told nothing about the draft, noting in `Reader` that the draft was reachable and giving the leak check the draft's ids in `earlier-ids.txt`. Then Step 5 |
 | A report draft with a valid `State` and no `## Coverage` section | Step 5, from the matrix: the rulings were made. Build the matrix and the backward pass, and run the control, where the state keeps conditions; then Step 6. Structure mode is not run on the draft, which has no Coverage section until then |
 | A report that structure mode does not pass | Step 6: fix the report |
-| A report that passes, with a decision empty | Re-read the markers (the scope above), tell the person what moved, and stop (Step 7) |
+| A report that passes, with a decision empty | Re-read the markers (the scope above), run the refuting read of The stop unless the person says that it ran, tell them what moved, and stop (Step 7) |
 | A report with every decision made and at least one approved finding with an `Answer`, whose structure-mode `state:` line reads `undecided 0` and `answered` 1 or more, beside its export file | Closed, or posted when approved findings are still open: the comments were posted and the answers written after the export, so the report is newer than it by design. Follow Closed and posted reviews, below: never Step 8 for its answers, never a `Choice` |
 | A report with every decision made, and no export or an export older than the report | Step 8: the gate never removes an earlier export, so one older than its report is stale |
 | An export newer than its report | Run gate mode on the report as it stands. On exit 0, show the export it writes, with the Recheck's `Checked` date when the report has one, since its rows were last read then; on exit 1 or 2, show no export as current, quote what the gate printed, and handle it as Step 8 handles its gate run. After an exit 0, run Step 8 again only when the person asks |

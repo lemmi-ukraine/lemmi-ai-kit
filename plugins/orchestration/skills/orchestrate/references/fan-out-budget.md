@@ -12,9 +12,11 @@ simultaneous agents (`SKILL.md` § 1b) bounds the account, not a run.
 1. The brief opens with `Decision: <what this informs>`; a workflow script carries the same line as a
    comment at its top (`// Decision: ...`). A wave does not start without it, because a fan-out with no
    decision to inform has no point at which to stop.
-2. Start one pilot agent. Widen only for a gap the pilot names, to one wave of at most 4 agents, and have
-   one agent write the result up: a run is at most 6 agents, the writer counted even when it runs later as
-   a Workflow run of its own. A second wave needs the operator's word even when the total stays within 6.
+2. Start one pilot agent. Before you widen, run the commands behind the pilot's figures and premises
+   again, because every later brief inherits them. Widen only for a gap the pilot names, to one wave of at
+   most 4 agents, and have one agent write the result up: a run is at most 6 agents, the writer counted
+   even when it runs later as a Workflow run of its own. A second wave needs the operator's word even
+   when the total stays within 6.
    Size the run in tokens as well ([limit-recovery.md](limit-recovery.md)). When more than 6 agents are
    needed, ask the operator first, giving that token estimate and the decision.
 3. Choose the model by the job, for native sub-agents (§ 4 of `SKILL.md` and the `scout-review` skill

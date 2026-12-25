@@ -278,7 +278,10 @@ decides, and keep the case `[UNGROUNDED]` until the answer arrives; never pick o
 come from the requirements, the design's named contracts, a registered critical step's expected
 state (`unknown` there leaves the case `[UNGROUNDED]`) and their owners' answers, never from the
 code or the system's current behaviour: read the code only to learn what changed. The exception is a
-requirement that keeps behaviour "as today": cite it, and the existing tests that pin it.
+requirement that keeps behaviour "as today": cite it, and the existing tests that pin it. Where
+another implementation of the same format or rule exists, run both on the same inputs and settle
+each difference by the requirement, never by either program (a silent requirement leaves the case
+`[UNGROUNDED]`); never write a second one only to compare.
 
 ### Can this case pass without proving anything?
 
@@ -326,6 +329,9 @@ for a whole class of requirements, it must not be.
 | `observability` | The assertion is about production behaviour under real load — latency percentiles, throughput, error rates | A metric, log field, or alert; no test |
 | `manual` | One-off verification at release; automation cost exceeds value | A checklist item with an owner, or a written case when a person follows it step by step |
 | `accepted-unverified` | The risk is accepted and stated | A row in Non-Coverage with its rationale |
+
+An `automated` case whose CI job cannot block the merge also names the person who reads that job's
+result before the release.
 
 **NFRs are where this earns its keep.** The requirements template demands numeric NFR targets
 ("under 500ms at p95"), and many projects — including any whose conventions ban performance and

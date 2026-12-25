@@ -23,11 +23,16 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   ([`initiative-planner` step 4](../../initiative-planner/SKILL.md)) and verifiers in sub-waves.**
   Builders that start first spend the window the verifiers needed, and work that nobody verified
   cannot ship.
-- **With no usage reading, grow the wave as agents return instead of starting it whole.** Run one
-  pilot of real size, then a few agents, and add one as each returns: a wave started at once spends
-  the window before any of it can return, and put optional lanes on a model the critical path does
-  not use. Usage limits stopped 311 of 978 sub-agents over 2026-11-09 to 2026-12-03 (the
-  2026-12-03 retrospective), and that run's own 39-agent wave, started at once, lost 23 of them.
+- **Before a wave, read the share of the usage window and its reset time from the newest headless
+  run's record (the `rate_limit_event` line of a `--output-format stream-json --verbose` run, where
+  `utilization` and `resetsAt` are optional), or ask the operator for what `/usage` prints, and write
+  both into the checkpoint. With no usage reading, grow the wave as agents return instead of starting
+  it whole.** Run one pilot of real size, then a few agents, and add one as each returns: a wave
+  started at once spends the window before any of it can return, and put optional lanes on a model
+  the critical path does not use. Usage limits stopped 311 of 978 sub-agents over 2026-11-09 to
+  2026-12-03 (the 2026-12-03 retrospective), and that run's own 39-agent wave, started at once, lost
+  23 of them. Read it before a run that must not be repeated too, and hold that run until the reset
+  when the window is nearly spent.
 - **Shape a research wave so that one limit stop does not discard all of it: cap each agent's
   scope, make each result usable alone, and run the synthesizer last, as a later run.** Keep the
   results in the journal, so that a resume replays them from cache
@@ -38,6 +43,9 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   wave of three researchers and a synthesizer, the researchers had returned when the synthesizer
   hit the limit, and a resume by `resumeFromRunId` ran the synthesizer alone, for 0.25M tokens
   against 1.22M for the first run (each observed once).
+- **For a wave that may cross a usage limit and whose agents each carry long work, start plain
+  sub-agents with checkpoint files, not a Workflow.** Five Workflow agents stopped together, none
+  could be continued by message, and the stage was launched again.
 - **For a judgment pass over many items, give a few agents compact cards and let them open a full
   file only where a card leaves the verdict open.** Each agent first loads the injected project
   rules, its brief and the full result files, so size the wave by that start cost. Three runs of
@@ -135,10 +143,17 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Write the checkpoint's next wake condition before you wait.** A session stopped during the wait
   leaves its successor the one fact it needs, what it was waiting for
   ([worker preamble](../../agent-delegate/assets/worker-preamble.md), section 3).
-- **On a printed reset time, a session arms a background waiter that exits at that time, and probes
-  again when it wakes.** Its completion notice is what restarts the work: a session that ends its
-  turn with nothing armed waits until someone types. A sub-agent is not restarted by a notice, so it
-  stays in its turn instead ([runtime hazards](../../agent-delegate/references/runtime-hazards.md)).
+- **On a printed reset time, first look whether the host waits for you.** An open terminal session of Claude
+  Code 2.1.234 or later, signed in with a claude.ai subscription, prints `Continuing automatically at <time>`
+  and goes on by itself, whether or not somebody is there ([its
+  page](https://code.claude.com/docs/en/interactive-mode.md#wait-for-a-usage-limit-to-reset)); keep the
+  machine awake, because after a sleep of more than about 30 minutes across the reset it waits for Enter. It
+  starts no such wait for a reset more than 24 hours away, in a `-p` run, in a background, Remote Control or
+  teammate session, or with an API key: there arm one scheduled job, or one background waiter that exits a
+  margin after that time, and probe again when it wakes. Write into its text what stays forbidden (push,
+  merge, spending), because nobody is there to ask. That notice is then what restarts the work: with nothing
+  armed, such a session waits until someone types. A sub-agent is not restarted by a notice, so it stays in
+  its turn instead ([runtime hazards](../../agent-delegate/references/runtime-hazards.md)).
 - **A scheduled continuation is set from the printed reset time plus a margin, never from an
   estimate, and one job stands per stop.** Two scheduled runs started inside the limit window and
   did nothing, and two sessions created, deleted and recreated their resume jobs as the reset time
@@ -147,6 +162,11 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   expected reset while they are gone,** each from a printed reset time plus a margin, and write each
   into the checkpoint with what it will do. Eight such continuations were set in four sessions and
   none fired before its reset, but each was set only because the operator asked.
+- **A job set for just after a reset can restart your peers too.** Message only the sessions of this
+  initiative whose last record is the usage-limit message and that have not gone on by themselves a few
+  minutes after the reset, and leave every other stopped session to the operator. Keep the machine
+  awake until the operator is due back: two messages once restarted two sessions five hours before
+  that. A headless run that died shows by the end of its output file.
 - **A waiter that watches for a line anchors its pattern to the start of a line, and you run the
   pattern once on the present state and once on a planted positive before you rely on it.** On the
   present state it must say no and on the planted positive yes: a pattern that cannot match waits
@@ -158,6 +178,12 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Stopping a task can leave its child processes running, so list the ones you started and stop
   them before you go on.** An orphaned run keeps loading the machine, and a gate run beside it can
   fail for that reason alone. Never stop a process a peer started.
+- **Switching the account that Claude Code is signed in with stops every open session for good** (seen at
+  two switches in December 2026: "this session can't continue on your current sign-in"). No message
+  reaches one, and only a copy (`/fork`) goes on, which sends the whole earlier conversation to the new
+  account's organization. Before a switch let agents finish and write checkpoints; after it, start a new
+  session where a hand-off exists, fork only the other sessions with work of their own, and rerun the
+  agents that died.
 - **In a Workflow script, an agent's null result is a refusal until shown otherwise.** Guard every
   later stage that reads it (two refused verifiers once crashed a run's overlap and completeness
   stages and cost its whole tail), send each null item again on a second model whose bucket a
@@ -262,6 +288,9 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **On a resume, a checkpoint's "done" and "left" are claims.** A predecessor recorded a green check
   run a minute before an edit to the file it checked: print each check output's mtime beside its
   subject's and re-run any check that is older.
+- **Background jobs die with the session that started them.** After a restart, start each watcher again
+  and queue again every gate run whose log lacks its closing line (five restarts in three days each
+  lost a watcher or a queued run).
 - **Before relaunching a worker that edits a copy, compare the copy with the tree it was made from**
   (`cmp` or `shasum`) and restore it: a prober stopped between a mutant and its restore leaves the
   mutant, and a relaunch takes it for the baseline.
@@ -316,6 +345,14 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **Wait on the finish line, not a proxy.** A sub-agent's output file stayed empty until it was
   done, so a wait on its size only timed out, and a background command with an inner `&` sent
   its notice early (each observed once).
+- **A loop that waits for another process brackets one letter of its pattern**
+  (`pgrep -f '[b]in/pytest|-m [p]ytest'`), or it matches a shell that only waits; it stops on a
+  failure as well as on success, and says when it gives up. Before you take a match for a running
+  suite, read the command lines it matched (`pgrep -fl` on macOS, `pgrep -fa` on Linux): a peer's
+  loop without the bracket still matches. For your own run keep its process id instead
+  (`kill -0 "$pid"`), because the pattern finds a neighbour's too. A loop that waits for a pull
+  request's checks wants every result of that name to be SUCCESS, because one whose base changed
+  reports each check twice.
 - **Read `date` as its own call at a wake-up, not as a prefix.** A `date;` prefix made 29% of one
   window's main-thread shell calls compounds no prefix allow rule matches (observed, 2026-11-08).
 - **End a turn that waits on background work with what runs and when its result is due.**

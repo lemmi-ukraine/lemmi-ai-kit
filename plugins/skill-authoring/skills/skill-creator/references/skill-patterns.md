@@ -58,6 +58,9 @@ In Step 2, Validate Inputs:
   failure to the person (to connect, sign in or open the page) rather than working around it, and
   never weaken transport security to get through. A half-done analysis presented as complete
   misleads; a named gap does not.
+- **Before a skill stops for a missing file, name what else may hold that knowledge and accept it,
+  quoted with file and lines.** One gate stopped a session that had just read the facts in the
+  project's `AGENTS.md`. Try the skill once in a project that never ran its setup.
 - **Let the quality of what was read set the shape of the output.** Use a concrete input as given.
   Turn a vague one into a draft with TODO markers where the values belong, plus a question list. When
   the part the output is built from is missing (a ticket with no acceptance criteria), produce only
@@ -201,6 +204,10 @@ must keep phase state in files (`.specs/`), not in the skill body.
 skill is active) — it does NOT restrict the tool pool; use `disallowed-tools` for restriction.
 It accepts permission-rule syntax (`Bash(git add *)`) and, for project skills, is gated by
 workspace trust — review grants as a security surface.
+
+The body a session reads starts at the first heading, without the frontmatter, so a scope changed only
+in `description` or `when_to_use` leaves the body teaching the old one: in the same edit, search the
+whole body for each sentence that states the old scope, its "not for" table and its first step first.
 
 ## Eval Methodology (ecosystem awareness)
 
@@ -380,10 +387,20 @@ Key techniques:
   measure, and 2 takes precedence over 1.** The skill presents 2 as not measured, never as a pass: a
   check that could not see its subject has not passed (Pattern 8 applies this to a diagnostic). Its
   tests plant an input for each exit, 1 and 2 included.
+- **Print a comparison as a command instead of describing it.** "When neither line is the folder
+  `scope.md` names" is a step nobody can test; `[ . -ef '<folder>' ]` is the rule and its test subject
+  in one, and a mutant of it shows that the test can fail.
 - **Import only from the standard library, and name the oldest Python the script supports** in its
   docstring and once in SKILL.md, beside the first line that runs it: the oldest you ran its tests
   under, since a scan of the features it uses gives only a lower bound. A script that needs a package
   fails on the first machine without it, and a stated floor lets the person check before the run.
+- **Send every end of a script whose exit code or report is read through one guarded function:** a
+  crash, a closed pipe, a bad flag, `--help`, a signal. Python exits 1 on a crash and 120 on a closed
+  pipe, and exit 1 often means a finding. Flush standard output inside that function, leave with
+  `os._exit` after a failed write (a catch-all around the run did not help), and test with a pipe
+  whose reader is gone, on a short output and a long one (`sys.exit` in a catch-all still gives 120
+  on a short one). Test the exits from the parser's own list (an unknown flag, a missing value,
+  `--help`, a bad value): on one script three review rounds each found one more.
 - **Run a script by its path.** Measured 2026-12-02 (Python 3.11.15 and 3.12.13, uv 0.10.12, Windows)
   with a `json.py` planted in the current folder: a script run by its path had its own folder on the
   import path, not the current folder, and the planted module was not imported. Under `python -c`
@@ -442,7 +459,7 @@ Key techniques:
 10. **Ignoring scope precedence** — enterprise > personal > project; same-name skills at higher scopes shadow lower ones.
 11. **A cross-cutting pattern, or a ruling on a shared rule, written without opening the sibling skills** — it can teach the opposite of what they do; SKILL.md's composability checklist item says how to check.
 
-## Two lessons from the kit's own skills
+## Lessons from the kit's own skills
 
 - **Keep `${CLAUDE_PLUGIN_ROOT}` as the exact token in skill text,** never a parameter-expansion
   variant, and when one snippet sets a variable that a later one reads, tell the agent to repeat the
@@ -451,3 +468,9 @@ Key techniques:
   run: a "not to be confused with" column described only by what it holds found 1 of 4 senses of a
   term, and one sentence naming the search found 4 of 4. Probe the command on a scratch repository
   against every form it must match before it ships.
+- **When a mode of a skill skips a phase, list that phase's jobs and name who does each one in that
+  mode.** A rescan that dropped the pilot also lost the areas of new files and the only control on
+  its readers. Check that each role's brief carries that mode's inputs, that every pointer's target
+  exists, that a fallback command prints what the primary one prints, and that a rule moved to
+  another artifact can still be computed from what that one holds. When a reference gives a duty to
+  an actor that does not load it, write the duty into that actor's brief.

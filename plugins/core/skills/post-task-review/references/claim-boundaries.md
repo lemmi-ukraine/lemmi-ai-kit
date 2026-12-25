@@ -162,6 +162,10 @@ uses the kit. The gap is between that and what it was taken to cover.
   over a list of rows is typed, and so is a value copied from the wrong line of a printout that
   shows several similar values; nothing about either looks remembered, so a review passes it. Have
   the script print the one value you will quote, with its label, and copy that line.
+- **A figure check reads the digits, not the words around them.** Write out the number that each
+  fraction, range and "times" states, and name those phrases in the reviewer's brief, because no
+  script reads them: a script held 0.349 and 0.509 and stayed green over "a third and a half of",
+  which says five sixths.
 - **Probe the claims that something is there as hard as the claims that something is absent.** An
   absence claim ("no row covers it") feels risky, so it gets probes and one-by-one reads, while the
   presence claims of the same document get none. A false presence claim closes a gap that is still
@@ -197,21 +201,46 @@ uses the kit. The gap is between that and what it was taken to cover.
   (`git ls-files .specs` run inside `.specs/` found no tracked spec file; from the root the count was
   21 by `git ls-files` and by `git ls-tree`).
 
-## Four claims that outran their evidence
+## Claims that outran their evidence
 
 - **A measured runtime behaviour holds for the versions it was measured on.** State them, and
   measure every supported version that is installed before a comment, a changelog line or a test
   docstring says it: `chr(0x80000000)` raises OverflowError on 3.11 and 3.12 and ValueError on 3.13.
+  Measure the oldest release the text's readers may run too, in a throwaway environment
+  (`uv tool run --from 'pytest==8.3.*' pytest`), or write that older ones were not measured: the
+  pytest option `strict_xfail` passed every probe on 9.1.1, and 8.3 only warns about it, so a fixed
+  defect stays green. Choose the form that holds on every version or name the exception, and fire
+  the probe again when a ruling rewords the sentence. For a tool with no package, build the old
+  release from its source archive, checksum checked, in a scratch folder: a script that imitates it
+  serves only the test suite. An environment made by copying an old release's files over a newer
+  install runs the newer install's dependencies: label it so in every result.
 - **When a record states a verdict, name who gave it in the first line written** ("the run's own
   reader judged ..."): summaries copy that line, not its source, and one record's reader was later
   quoted as an independent judge.
+- **When a change adds a check and its reason is a count, run the built check over the same evidence
+  before the count goes into an entry.** A search counts a name, and the sentence claims a property:
+  counts of citations of `AGENTS.md` were written up as citations of paths that two trees share, and
+  the check found 0 of those in two of five plans.
 - **A summary of several commits generalises one commit's proof.** Before handing over a pull
   request text or a changelog entry, read each "every", "each", "both" and "any" against the commits
   and cases it covers, one at a time, and write a per-commit proof as per-commit sentences: readers
   corrected five such sentences in two texts.
+- **A known limit is a claim.** At the tip, plant the stated shape and a neighbour one blank line,
+  column or place away, and try any remedy it names on that gap: three limits took four corrections,
+  because each plant met the condition that the sentence left out. When a fix resolves a limit, keep
+  what it did not reach as a limit of its own. Name each plant after the sentence it fires, so that
+  a clause with no plant shows. For "X keeps Y out", plant the kind nearest to what X lets in; for
+  "a check skips Z", first search the tree for a real Z and run the check on it, then plant Z in
+  every spelling the rule accepts (`-c`, `-mjson.tool`, `-Im`); for a rule over a collection, the
+  empty one.
 - **Rate a non-regular-file hazard (a FIFO, a device or a socket in a file's place) by what can
   deliver one:** a local process (a FIFO, a socket), a commit (git stores no FIFO, but a committed
   symlink can point at a device), or nothing (an ignored path the kit writes itself). Count the
   path's readers too: a tracked file that many readers share needs one shared safe-read helper, not
   a guard in one command, and a hazard only a local user can create, with an interruptible effect,
   is Minor.
+- **Two measured cases that differ in more than one factor credit none of them.** Name every factor
+  that differs beside the figures, or give the figures alone, and before you write "where X" check
+  that X's own size can explain the gap: a cap on returns was credited with a threefold gap that the
+  uncapped returns were too small to explain. When you correct one measured figure of a sentence,
+  measure its other figures again on the same input, or drop them.

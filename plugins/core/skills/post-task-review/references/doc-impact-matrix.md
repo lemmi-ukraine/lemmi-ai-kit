@@ -114,6 +114,22 @@ Did you change only internal service logic with no external behavior change?
   activate for" list, and give the change one cold read with a claims-checked table: a docs change
   that every gate passed carried six false or missing statements, one a README promise the skill's
   own list contradicts.
+- Try a how-to with several packs, another scope, ignored files and a project file its owner has edited, not
+  only in a bare project, and ask what each step can lose, switch off or publish: two how-to texts tried in a
+  bare project held 9 of the 24 Majors found in ten specs. Run a git recipe in each layout a reader's
+  repository can have (setup in one commit, before the first one, in pieces, an ignored folder, a file older
+  than the setup, a refresh from an older version), and write which it needs and what to do in the others:
+  one that finds a commit through a file's history gave three wrong answers in a row. For a page of many
+  commands, keep a script that reads the harmless ones out of the text and runs them in a scratch project.
 - Sweep the added lines for number words as well as digits: count guards match digits, so "three
   hooks" passes every gate. Restate a fact one document guards without its count in another, or
   point to the guarded one.
+- Before a fix deletes a warning, write down each reading of its words, run each on the patched tree, and
+  keep the warning for every reading that still holds: "another `--base`" meant a second one, which the
+  fix refused, and a different one, which still switched the check off.
+- Where a doc quotes a rule or a command from a file that is still changing, check the quotes with a
+  script, because a re-read confirms what it expects: the script finds each quoted clause in the source's
+  newest commit and in the doc, with one altered clause as the control. Quote a printed line whole and
+  compare it with the script's output as a whole line, because a clause search passes one cut short, and
+  say what to do about any instruction in it that the doc overrides. Compare each command the doc writes
+  out with the one the source prints, and name the commit the quote was read at.

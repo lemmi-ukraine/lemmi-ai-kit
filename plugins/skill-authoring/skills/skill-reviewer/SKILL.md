@@ -264,9 +264,12 @@ Check against existing project skills:
    apart) and says what it does without the file (for example, it leaves out the step that needs it
    and says so). A contract with no owner drifts into divergent copies, and a consumer with no
    missing-file case fails midway.
-7. **Phase-number cross-references** — when a workflow skill gains or loses a phase, grep every other
-   skill for references to the old phase numbers (`grep -r "Phase 7" .claude/skills/`); renumbering
-   silently staleens any skill that cites a specific phase.
+7. **Phase-number cross-references** — when a workflow skill gains or loses a phase, or a numbered step
+   changes what it does, search every folder that holds skills for the changed skill's name beside a
+   number (`grep -rniE "<skill>.*(step|phase)|(step|phase).*<skill>" <skills folder>`) and for the
+   step's own name in tables: renumbering silently stales a skill that cites a specific phase, and a
+   changed step changes every skill that runs it by number (`spec-driven-dev` runs `post-task-review`'s
+   Steps 1–6 at a phase gate). Name the skills found in the changelog entry.
 8. **Workflows orchestrate; they don't absorb** — a workflow should drive task/review skills
    (read-and-follow + Agent-spawn), not fold their steps into itself. Absorbing a task skill breaks
    its standalone usability and the separation-by-type convention (workflow / task / review).

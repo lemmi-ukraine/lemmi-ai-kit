@@ -560,8 +560,11 @@ A home that fails is not a landing: the operator stages it, the lesson moves to 
 the entry is recovered from its file in the snapshot directory and kept, back in the store file it
 came from (written again when the drain deleted it). Only where the project keeps that
 folder untracked by its own rule may the plan name the home local-only, and the changelog entry then
-says the lesson lives only in that checkout. Print each home with its verdict beside the entry
-count.
+says the lesson lives only in that checkout. In a linked worktree, write such a home into the main
+checkout's folder, as a new file, and name that path in the plan: `git worktree remove` deletes
+ignored files without a warning, and five lessons had their only text in such files; so before any
+worktree is removed, run `git -C <worktree> status --porcelain --ignored` and place what it lists.
+Print each home with its verdict beside the entry count.
 
 Settling a row by searching for a reworded lesson's home: tie each phrase window to the entry
 heading above every hit and read it before a verdict, since one window can join phrases of two
@@ -845,15 +848,30 @@ file per store file a ref holds (`<ref>` is `stash@{N}` or a branch, `<path>` th
 buffer or of a store file), and the session never names a store file on a shell line. The session
 reads each scratch file, compares its `### ` heading lines with those of the same file in the
 checkout, and appends each entry only the copy holds with Edit under its own `## ` category section
-of that file (the placement rule of `task-learnings`), never at the file end; an entry both hold is
-never added twice, and a store file only the copy holds is written whole, under its own path. A copy made before the last drain also holds entries that
-drain removed: Phase 2's Steps 1 and 2 archive them again (stale or superseded in Step 1, already
-covered in Step 2), so they cost a plan row and no promotion.
+of that file (the placement rule of `task-learnings`), never at the file end. An entry both hold is
+never added twice, but its body is compared too, and the text that only the copy's body holds goes
+into the checkout's entry, because a matching heading hides an edit. A store file only the copy
+holds is written whole, under its own path. A copy made before the last drain also holds entries
+that drain removed: Phase 2's Steps 1 and 2 archive them again (stale or superseded in Step 1,
+already covered in Step 2), so they cost a plan row and no promotion.
+
+A script that carries entries between two copies of the store works the same way: it matches them by
+heading, then compares each body, and its dry run prints a count for new, edited and removed entries
+and for changes outside entries, zeros included. It saves a copy before it writes and refuses a
+write that would lose an entry. Never join the two texts with a union merge: before the commit
+compare every entry with both sources, the comparison fired first at an entry with one field removed
+(`branch-switch`, Append-Log Conflicts). One that matched headings only listed the new entries and
+would have dropped the text added to six others. Such a script, like any that rewrites a file
+holding work that exists nowhere else, gets one independent reader before the operator runs it.
 
 **Record the drain on the branch that merges.** Write the run's `CONSOLIDATION` entry in
 `.ai/ai-changelog.md` on the branch that will merge. The cadence guard (Phase 1, step 0) reads the
 checked-out changelog, so a drain recorded on a branch that never merges reads as no drain, and the
-next session finds the store overdue again.
+next session finds the store overdue again. Write the entry when the tree is frozen, or derive it
+again there: its count is the headings at the restore point less those still in the store, entries
+added since left out. Where the repository also keeps a public changelog for the changed files, the
+entry goes there too, in the same step. One entry written at the first removals was false on six
+counts by the end.
 
 **Parked lessons.** If the project's hand-off format has a section for lessons not yet recorded as
 intake, read that section of the project's hand-off notes in Phase 1 and list each lesson in the

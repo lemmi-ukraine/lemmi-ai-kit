@@ -195,6 +195,14 @@ at each boundary. Prove "unchanged" by equal hashes, never by equal counts. A ha
 neighbour's edit too, so classify each changed path by owner (`SKILL.md` §2) before calling it a
 violation.
 
+**A read can write too.** In a repository another session owns, read with
+`git --no-optional-locks -c core.fsmonitor= status`, and compare content with
+`git -c core.fsmonitor= diff-files -p`, never with `git diff`: where a file's date is stale,
+`git --no-optional-locks diff` can still rewrite the index (git 2.54), and a configured file-system
+monitor writes into the git folder. This holds where the index must not change, as in a snapshot; the
+recipes above that use `git diff` are for a checkout you work in, where a refreshed index does no
+harm.
+
 A hash says only that a file changed. When you pin a file another lane keeps writing, also copy
 its bytes into your own scratch at pin time. A line-sequence diff against the writer's own pre-edit
 snapshot once showed an insert-only edit (32 lines added, 0 replaced or deleted), so a reviewer

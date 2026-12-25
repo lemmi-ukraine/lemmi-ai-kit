@@ -84,6 +84,10 @@ git operation that rewrites a file makes the result read stale, which costs only
 committed work, write `git rev-parse 'HEAD^{tree}'` beside the result and compare it with the tree
 now. On a mismatch re-run the gate, never re-read the saved result: it only confirms the old tree.
 
+A stopped run can hold a verdict too. Before you call one unfinished, read the `F` and `E` marks in
+its progress lines and name those tests: a run stopped at 69% had shown three failures at 21%, and
+three reviews followed before anyone read them.
+
 ## 4. An `||`-chained redirect can skip its fallback and produce a false data-loss alarm
 
 ```bash
@@ -154,11 +158,15 @@ Measured instances, all of which read as a clean pass:
 
 The remedy generalises past linting: any instrument reporting an absence should report the size of
 the set it searched. A zero over an unstated population is not a finding, it is an **unread**
-result. Three corollaries:
+result. Four corollaries:
 
 - **A probe cannot see a *missing* input.** Pair every manifest or inventory check with a
   set-difference against the live tree — otherwise the check silently passes on the files nobody
   listed.
+- **A failure counter cannot see a case that never ran.** Give a hand-written test script a declared
+  number of cases and fail when the verdicts printed differ from it: a stray quote swallowed two
+  cases, and the run still ended `failed cases: 0`. When you copy a test script, compare its case
+  ids with the verdict lines before you trust its summary.
 - **Exclude yourself from your own measurement, and say so.** An instrument whose output lands
   inside the corpus it measures will find itself. One recorded sweep recursed into its own growing
   output file, reached **34 GB**, and exhausted the disk.
@@ -176,17 +184,19 @@ Measured instances. Every row below produced a confident wrong answer that drove
 | Command shape | What you think it does | What it does |
 |---|---|---|
 | `grep -E 'a\|b'` | alternation | `\|` inside `-E` is a **literal pipe**; `-E` wants a bare `\|`. Four "0 files untracked" results in one sweep were silent zeros |
-| `git grep 'def name\b'` | word-boundary match | plain `git grep` is BRE and does not know `\b` — reported **29 real tests ABSENT**. Use `-E` |
+| `git grep 'def name\b'`, plain or with `-E` | word-boundary match | whether `\b` is read depends on the build: a plain one once reported **29 real tests ABSENT**, and Apple Git 2.54 finds 0 files with `-E` where the plain form finds 44. Use `-P`, or `-w -F 'def name'`, and fire it at a name you know is there first |
 | `git grep <pat> HEAD` | searches your fix | searches the **commit**, so your just-applied worktree fix reads as still-broken |
 | `git grep <pat>` (no rev) | searches the committed tree | searches the **worktree**, so a "has it landed?" gate passes on a peer's uncommitted edit |
 | `git grep -n "<symbol>"` or `git diff --name-only HEAD` as the sweep of a task's files | every reader, every changed file | **tracked** files only: a file the task created and has not added is invisible to both, so the sweep is silent about the files you wrote. `git grep -n --untracked` adds them and still skips ignored files; `git ls-files --others --exclude-standard` lists them. Git refuses `--untracked` with a revision, so a ref-based "did it land?" grep stays as it is. Every sweep for readers of a symbol, a claim or an old name counts untracked files (the Untracked-dependency check reads the tracked tree on purpose). Say which form ran next to the count |
 | `grep -r -- "$p" DIR --include='*.md'` | restricts to the glob | the `--include` after the path is ignored; it searches **everything**. The giveaway is on **stderr** |
+| `grep -v -F -f <old hits> <new hits>` | the hits that are new | `-F -f` matches each old line as a **substring**, so it also drops every new line that contains an old one: a rewrapped sentence vanished and the count was one short. Compare whole lines: add `-x`, or run `comm -13` on the two files sorted |
 | `git diff --stat` (one number) | insertions | that number is **added + removed**. Use `--numstat` for any count you write down |
 | `git diff \| grep -c '^@@'` | the number of edits | the number of **hunks**: two edits a few lines apart share one under the default three lines of context. Count changed lines with `--numstat`, or diff with `-U0` and count hunks, and name which |
 | `grep -c '^[-+][^-+]'` over a diff | the changed lines, file headers left out | it also drops every changed line whose own text starts with `-` or `+`: a removed Markdown bullet `- x` prints as `-- x` and an added one as `+- x`, and both count 0. Test the first character against `+` and `-` as a tuple (a substring test counts the empty string after the last newline: `"" in "+-"` is True in Python), drop the two file-header lines by position, before the first `@@`, not by pattern (a removed `-- x` prints as `--- x`), and prove the filter on a known removed bullet |
 | the added and removed counts of two diff tools | one pair of numbers | each tool aligns lines its own way, so the counts can differ while the net (added minus removed) is the same: the lines `a b a` changed to `b c a` count +1 -1 in git and +2 -2 in Python's difflib. Re-check with the same tool or by the net; writing the command beside the count is the rule in [claim-boundaries.md](claim-boundaries.md) |
 | `git diff --stat` (paths) | full paths | long paths are **abbreviated** with `...`, so grepping its output for a directory reports "only READMEs changed" for exactly the deep files you were looking for |
 | `git log -- <path> --invert-grep --grep=X` | excludes X | flags after `--` are **pathspecs**, so it counts instead of excluding |
+| `gh pr list --json number --jq length` | the number of open pull requests | it stops at **30** and says nothing: it read 30 while 41 were open. Pass a bound above any likely count (`--limit 1000`) wherever you count or list them, and print the lowest and highest number beside the count |
 | `$?` or `PIPESTATUS` read late | the command's status | it is the status of what ran last: the last command of a pipe, a second `$(...)` on the same line, an `if` that ran no branch (0), and in zsh `PIPESTATUS` is empty (the array there is `pipestatus`). Write `cmd > out.txt 2>&1; rc=$?`; in a loop keep each `rc` and count the runs that gave no verdict, because a comparison of two files that did not open can print "same" |
 | `cmd > out.log` (long run) | you will see the error | Python buffers stdout, so a hang and a crash look **identical** from outside. Use unbuffered output or check the process |
 | `python -I` on Windows, printing a non-ASCII hit | the environment variable that sets Python's I/O encoding still applies | it is ignored, so a scanner printing a non-ASCII hit on the cp1252 console crashed, and the crash's exit 1 read exactly like the scanner's "blocked" verdict. Reconfigure stdout to UTF-8 inside the script, and fire the control before trusting the exit code |

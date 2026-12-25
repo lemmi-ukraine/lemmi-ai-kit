@@ -9,6 +9,12 @@ a "last updated" time or a "nothing done yet", compare the note's file time with
 commit in the paths it owns and with the host's live-session list. A note older than the work it
 describes is stale: say so, and correct it in place with a dated line, never by rewriting it.
 
+Before you report a task open or done, derive its state from what it produced: its tip in the default
+branch, its pull request, the files it was to place, a `Superseded` line. In one plan 14 of 16 status
+cells still read "acceptance pending" after every one had been accepted. Before you call a question
+open, look in the initiative's roadmap or overview for a dated answer; a "Blocked on" line is no
+status. Rewrite a task's status cell in the same step that reads its acceptance.
+
 ## A worker's account of its method or its coverage is read from its transcript
 
 A worker's "loaded the skill" or "read every reference", and a checker's "rows read" or "no
@@ -59,6 +65,11 @@ an API refusal that a collector then records as an invalid answer (each failure 
 a wave, run the collector once on a copy of a journal in which one agent's result is removed or
 replaced by the text of a refusal or a limit, and check that it names the missing one, as you would
 fire any guard at a known positive.
+
+A read that is split between agents gets the same count. Print three numbers that must add up, the full
+list, the rows returned and the rows still to do, and build the last from the list less the ids in
+result rows, never from names a report mentions: print them before the dispatch and again when the
+readers return. 7 of 336 entries went unread while the record said all were covered.
 
 Evidence level: preventive. No rule here was measured for frequency; the cases behind the
 status-line and verifier-stage rules were caught by the reader before they cost anything.

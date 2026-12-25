@@ -11,6 +11,15 @@ automatic cascade + retarget when a bottom PR merges, and whole-stack merges. **
 path; the manual sections below are the fallback** — and the verification rules stay mandatory
 either way.
 
+**Decide native or merge-in before the first layer.** GitHub merges a native stack only when its
+history is linear, so layers that each merge the one below stay ordinary pull requests, chained by
+base. Before asking for a merge, read `.stack` in `gh api repos/<owner>/<repo>/pulls/<n>`: missing
+or null means an ordinary pull request; when it is set, `gh pr merge` refuses, and a merge-in stack
+has to be dissolved first (`gh api -X POST repos/<owner>/<repo>/stacks/<number>/unstack`), so ask
+for that in the same question as the merge. GitHub's asynchronous merge is untested on a stack that
+holds merge commits. On a native stack an admin bypass works only for the bottom-most unmerged pull
+request, so a merge of several layers at once needs the required review on each of them.
+
 **Prerequisites (probe once per session):** `gh --version` succeeds and `gh extension list`
 shows `gh-stack`. Missing → use the manual workflow below and say which path you used. Install
 (interactive, user-run): `winget install GitHub.cli`, `gh auth login`,
@@ -269,6 +278,13 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   branch's commits; rehearse each refusal at a planted case against a local bare repository first.
 - **"Pushed" means no remote lacks the commit:** count `git rev-list --count HEAD --not --remotes` after
   a fetch, never the upstream count, which reads a branch pushed without `-u` as unpushed.
+  That count reads this clone's tracking refs, and after `git remote set-url` they still name the old
+  address's branches: in a clone of a local checkout, private commits passed as published. Before you call a
+  commit public, ask the remote (`git ls-remote <address>`). Before you write that one was never published,
+  fetch every branch, tag and pull request head from the server
+  (`git fetch <address> '+refs/heads/*:refs/pubcheck/heads/*' '+refs/tags/*:refs/pubcheck/tags/*' '+refs/pull/*/head:refs/pubcheck/pull/*'`)
+  and run `git for-each-ref --contains <commit> refs/pubcheck`: one line means it is public, and no line does
+  not rule out a branch or tag deleted since. Open each short id with `git show --stat`.
 - **`gh api` prints a 404's error body on stdout and skips `-q`, and `gh pr list --head` also matches
   a fork's pull request.** Accept a head only if it is 40 hex characters and test the exit status,
   never emptiness; treat an existing pull request as the wanted one only if it is open, not
@@ -276,8 +292,9 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   back after `gh pr create` even when that exited non-zero. These were read from the GitHub CLI
   source and its manual on 2026-12-09, not run against GitHub. In a rehearsal, the reader, not the
   author, writes the `gh` stub: the author's stub encoded the author's belief about both behaviours.
-- **A publishing tool's row selector is required:** stop with nothing written when it is unset, and
-  check the content against the plan, refusing the held item by name. Add a test that runs the tool
+- **A tool that publishes, merges or deletes needs its row selector:** it stops with nothing written
+  when the selector is unset, empty or unknown, "everything" is a word the caller types, and it
+  checks the content against the plan, refusing the held item by name. Add a test that runs the tool
   with the selector unset: every rehearsal passed while none ran without it.
 - **A branch whose dated log entries are older than the stack's newest** is merged by date, not by
   side: check that no date heading appears twice and that both blocks' lines survive.
@@ -288,6 +305,9 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   git's `ours` stand first, and in a rebase those are the layer below's. An entry both sides added may
   stand twice: delete one copy. If it prints `REFUSE` (exit 1), the file is as it was: do what the
   message says, else merge it by hand.
+  By hand, look first at the line below the conflict: git keeps a last line that both new entries
+  share (`- **Adopter action:** none`) there once, so joining the two sides leaves the upper entry
+  without it. Give that entry its own copy and a blank line.
 - **A `CHANGELOG.md` entry dated 2026-12-16 or later** carries one `- **Adopter action:**` line, `none` or the
   one step an adopter takes: `tests/test_changelog_adopter_action.py` fails without it, so add the line to every
   such entry a merge or rebase brings in.
@@ -297,6 +317,9 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
 - **A clean merge says nothing about a module's names.** Git merged two branches' copies of one new
   module constant with no conflict and left it defined twice: trial-merge the two, read every cleanly
   merged file for duplicate definitions (`grep -c '^NAME = '`), and run the gates on the merged tree.
+  It says nothing about the tests either: one that landed on `main` after a branch froze failed on a
+  file only that branch held. Before a frozen branch is handed over, run `-m whole_surface` on its
+  merge with today's `main`.
 - **A batch with a payload-wide guard owes work to every row that lands below it:** trial-rebase it
   onto each new row below as soon as that row exists, and convert at the landing in one delta. To fold
   a late fix into an earlier commit that shares a file with a later one, build the earlier commit's
@@ -308,6 +331,18 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   `git restore --source=<base> --worktree -- <paths>` then the next cumulative patch gives the next
   commit's tree with the index untouched; `git checkout <commit> -- <paths>` writes the index too and
   left staged base copies.
+- **A fix to an accepted row is trial-merged with every open row above it,** not only its own tip
+  (`git merge-tree --write-tree <fix> origin/<branch>`), before it is reviewed: one, built and
+  reviewed, could not land. On a conflict ask whoever keeps the stack which row takes it, and say what
+  ships without the fix if the rows below merge first. A fix that merges cleanly with every row above
+  goes up as a fast-forward of its own row. One that conflicts but stays in its row is merged up
+  through every row locally and pushed top row first (a new stack goes up bottom first), so each lower
+  push still merges cleanly; then replay every merge from `main` and compare the final tree.
+- **A hand-over's merge table (the branches the change conflicts with)** is made at the frozen tip of
+  the row below, its new stamp included, and names that commit. It covers finished branches that have
+  no pull request yet (ask the receiver for its list) and lists only the conflicts the change adds:
+  trial-merge each branch twice, onto the bare base and onto the change, and leave out a conflict
+  that both show. Redo it when that commit changes, and once more right before the hand-over is sent.
 - **Rehearse a landing on a replay of the merge result** (a bundle of the predicted merge) instead of
   waiting for the merges: build, cold-read and gate it there, `publish-check` in a fresh clone
   included, then move to the real base and re-gate once.
