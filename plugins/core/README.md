@@ -193,14 +193,15 @@ spelling to use instead:
 - in every shell, `$?` read straight after a pipeline whose last command only passes text on (`tail`,
   `head`, `cat`, `cut`, `sed`, `tr`, `sort`, `uniq`, `tee`, `wc`). It is the result of that last
   command, so a failed command before the pipe reads as 0. Write `<command> > <file> 2>&1; rc=$?`, or
-  begin with `set -o pipefail;`;
+  begin with `set -o pipefail;`. A pipeline of only such commands and ones that print, such as
+  `echo x | tee f`, passes;
 - in zsh, `${PIPESTATUS[0]}`, which is empty there. zsh has `${pipestatus[1]}`.
 
 A pipeline that ends in a command with an answer of its own, such as `grep -q` or `diff`, passes. A
-group, parentheses, a loop, an `if` or a `case` before the pipe is not judged. The shell is read from
-the `SHELL` variable of the hook's own process: if the Bash tool is set to another shell, the hook
-does not see it. A script file that the command runs and a single-quoted string given to `eval` or
-`bash -c` are not read.
+group, parentheses, a loop or an `if` before the pipe is not judged, and a command that holds a `case`
+is not judged at all. The shell is read from the `SHELL` variable of the hook's own process: if the
+Bash tool is set to another shell, the hook does not see it. A script file that the command runs and a
+single-quoted string given to `eval` or `bash -c` are not read.
 
 A hook wired into a settings file reached windows that were already open, on their next call, in one
 recorded case in another consumer: the delay was not timed, and for a plugin registration it is

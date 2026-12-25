@@ -74,15 +74,16 @@ MISREAD SHELL. What `deny_misread_shell` refuses, each with a text of its own:
                  command only, so `<command> | tail -5; echo $?` prints 0 for a command that failed.
                  Only a last command that passes text on counts: tail, head, cat, cut, sed, tr,
                  sort (without its check option), uniq, tee and wc. That list is a starting value.
+                 Before the pipe, a listed command and one that only prints (`echo`, `printf`,
+                 `print`, `true`, `:`) have no failure to hide: `echo x | tr a b | tee f; echo $?`
+                 passes.
   in zsh         `$PIPESTATUS` and `${PIPESTATUS[0]}`, which are empty there. zsh has `pipestatus`,
                  counted from 1, and a command that names it as well passes.
 
 The shell is the one that the environment variable SHELL of the hook's own process names. Another
 shell set for the Bash tool is not seen. A command that names `pipefail` may read `$?`, and so may
-one that reads the pipeline's own list, and one with only `echo`, `printf`, `true`, `:` or a `cat`
-with a heredoc, a here-string or no file before the pipe, where the last command is the one that was
-asked about. The PowerShell tool is not judged by this option, and a call that one of the three
-families refuses gets that text.
+one that reads the pipeline's own list. The PowerShell tool is not judged by this option, and a call
+that one of the three families refuses gets that text.
 
 TURNING IT ON OR OFF. A hook wired into a settings file reached windows that were already open, on
 their next call, in one recorded case in another consumer: the delay was not timed, and for a plugin
@@ -203,21 +204,34 @@ ALLOWED misread-in-string: `eval 'git show $ref:tests/x'` and `bash -c 'make | t
   single-quoted string is text here, whatever runs it later.
 ALLOWED misread-in-heredoc: zsh reads modifiers in the body of a heredoc with a bare tag too, but a
   heredoc's body is data to this hook.
-ALLOWED misread-other-form: `$list[1]:tests`, `$@:tests` and `$?:tests` lose text in the same way. An F
-  before a character that comes again (`$ref:Fixtures/i.py`) is an error in zsh, so nothing is misread.
+ALLOWED misread-other-form: `$list[1]:tests`, `$@:tests` and `$?:tests` lose text in the same way. So can
+  an F or a W before a character that comes again later in the word: `$ref:Web/etc` becomes `abc123c`,
+  and `$ref:Fixtures/i.py` is an error.
 ALLOWED misread-later-status: `{ make | tail; }; echo $?`, the same after parentheses, a loop or an
   `if`, `$?` after an assignment from a pipeline (`ls; x=$(make | tail -1); echo $?`), and `$?` after
-  a substitution in one statement, as in `make | tail; echo "$(date) $?"`.
+  a substitution in one statement, as in `make | tail; echo "$(date) $?"`. In an `else` or `elif`
+  branch `$?` is the result of the condition, so it passes, also when the condition is a pipeline.
 ALLOWED misread-last-command: a pipeline that ends in a command outside the list passes, a listed one
   given by its path (`/usr/bin/tail`), after an assignment (`LC_ALL=C sort`) or in a group too.
-ALLOWED misread-compound: a group, parentheses, a loop, an `if` or a `case` before the pipe is not
-  judged, as in `(cd x && make) | tail; echo $?`. Its result is that of the last command that ran in
-  it, and in `(make; echo done) | tee f` that one has no failure to hide.
+ALLOWED misread-listed-first: `cat f | tail; echo $?` prints 0 when `f` is missing. A listed command
+  before the pipe is taken to pass text on there too.
+ALLOWED misread-compound: a group, parentheses, a loop or an `if` before the pipe is not judged, as in
+  `(cd x && make) | tail; echo $?`. Its result is that of the last command that ran in it, and in
+  `(make; echo done) | tee f` that one has no failure to hide.
+ALLOWED misread-case: a command that holds the word `esac`, or zsh's `case $x {`, anywhere, a quoted
+  text included, is not judged at all. A `)` that ends a pattern closes nothing, and telling it from
+  one that does would take a parser.
 ALLOWED misread-named-pipefail: the word `pipefail` or `pipestatus` anywhere in the command, a quoted
   text included, lets its `$?` pass.
 
 REFUSED meant-modifier: `echo $file:t` is a correct zsh command. From the text it cannot be told from
   a path that begins with the letter, and the denial names the spelling that is told: `${file:t}`.
+REFUSED meant-last-status: `make | tee f; echo $?` where the result of `tee` is what is meant, or a
+  command before the pipe that cannot fail but is not known here (`seq 3 | tail -1`, or `echo` after a
+  redirect: `2>/dev/null echo x | tee f`). It is written like the mistake. A command that names
+  `pipefail`, or reads the pipeline's own list, passes.
+REFUSED misread-rare-form: `"$(echo ${x%)} '$ref:tests')"`, where the lone `)` is taken for the end of
+  the substitution, and `else(echo $?)` with no space, where the word `else` is not seen.
 REFUSED emulated-shell: after `emulate sh` or `setopt ksh_arrays` zsh reads no modifier without
   braces, and the hook does not follow options.
 REFUSED ps-job-block: `Start-Job { Set-Location /x }` runs its block in another process, so the
@@ -907,8 +921,8 @@ def _form_exempts_first(
 # ------------------------------------------------------- the commands whose answer is misread
 
 # The letters zsh takes for a modifier after `$name:`. Any run of the second set takes the modifier
-# after it along (`$ref:feature/x` loses `fe`, `$ref:fwupd/x` loses `fwu`) and is plain text before any
-# other letter. A test proves each of them with a real zsh.
+# after it along (`$ref:feature/x` loses `fe`, `$ref:fwupd/x` loses `fwu`). A test proves each of them
+# with a real zsh.
 _ZSH_MODIFIERS = "acehlqrstuAPQ"
 _ZSH_MODIFIER_PREFIXES = "fgwF"
 # The commands that only pass text through, so their result says nothing about the pipeline. A
@@ -916,8 +930,16 @@ _ZSH_MODIFIER_PREFIXES = "fgwF"
 _PASS_THROUGH = frozenset(
     {"tail", "head", "cat", "cut", "sed", "tr", "sort", "uniq", "tee", "wc"}
 )
-# Before a pipe: the commands with no failure to hide, and the words that end a compound command.
-_NOT_JUDGED = frozenset({"echo", "printf", "true", ":", "}", "done", "fi", "esac"})
+# Before a pipe: the commands whose own result nobody asks for, so the pipe hides nothing.
+_NOTHING_TO_HIDE = _PASS_THROUGH | {"echo", "printf", "print", "true", ":"}
+# The words that begin or end a compound command and are still the first word of a statement when its
+# pipe comes, as in `for ((;;)) do echo x | tee f` or zsh's `if [[ -n $x ]] { echo x | tee f }`.
+_COMPOUND = frozenset(
+    {"[[", "}", "done", "end", "fi", "for", "foreach", "function", "repeat"}
+)
+# After these `$?` is not the result of the pipeline before: the body of a function runs later, an
+# `else` or an `elif` follows the condition, and the last three set it anew.
+_STATUS_ANEW = frozenset({"function", "else", "elif", "repeat", "]]", "}"})
 _SORT_CHECK = re.compile(r"-\w*[cC]|--check")  # `sort -c` answers with its result
 _READS = rf"""
       (?P<escaped>\\.|\$\$)
@@ -937,40 +959,38 @@ _QUOTED_TOKEN = re.compile(
 )
 _BACKTICKS = re.compile(r"`((?:\\.|[^`\\])*)`", re.DOTALL)
 _BACKTICKS_ESCAPE = re.compile(r"\\([\\`$\"])")
+_CASE = re.compile(r"\besac\b|\bcase\s+\S+\s+\{")  # the second is a spelling of zsh
 _PIPELINE_RESULT_IS_READ = re.compile(r"pipe_?fail|pipestatus", re.IGNORECASE)
 
 
 def _passes_through(words: list[str]) -> bool:
-    if not words or words[0] not in _PASS_THROUGH:
+    """A `}` among the words ends a group in zsh, and then this was not the statement's only command."""
+    if not words or words[0] not in _PASS_THROUGH or "}" in words:
         return False
     return words[0] != "sort" or not any(map(_SORT_CHECK.match, words[1:]))
 
 
-def _can_fail_unseen(words: list[str], fed: bool) -> bool:
-    """Does a pipe after this command hide a failure of it? Not of `echo`, `printf`, `true`, `:` or a
-    `cat` that is `fed` by a heredoc or a here-string or names no file: there the last command of the
-    pipeline is the one whose result is asked for, as in `printf x | tee f; echo $?`. The end of a
-    compound command is not judged: its result is that of the last command that ran in it, which the
-    text does not settle."""
-    if words[:1] == ["cat"]:
-        return not fed and len(words) > 1
-    return not words or not (words[0] in _NOT_JUDGED or words[0].startswith("("))
+def _hides_a_failure(words: list[str], before: bool) -> bool:
+    """Does a pipe after this command hide a failure, its own or one from `before` it in the pipeline?
+    A compound command is not judged, nor what is piped into it: its result is that of the last command
+    that ran in it, which the text does not settle. The command's name is the first word that is no
+    assignment, without its path."""
+    name = next((word for word in words if not _ASSIGNMENT_WORD.match(word)), "")
+    if name in _COMPOUND or name.startswith("("):
+        return False
+    return before or os.path.basename(name) not in _NOTHING_TO_HIDE
 
 
 @dataclass
 class _Level:
     """One nesting level of a Bash command: a double-quoted string, or the statements at the top or
     between parentheses. `hides`: the pipeline being read holds a command that can fail unseen.
-    `fed`: the command being read is given a heredoc or a here-string. `cases`: the `case` commands
-    open here, where a `)` ends a pattern.
     `passed`: `$?` is, here, the result of such a pipeline, ended by a pass-through command."""
 
     quoted: bool = False
     arithmetic: bool = False
     passed: bool = False
     hides: bool = False
-    fed: bool = False
-    cases: int = 0
     pieces: list[str] = field(default_factory=list)
     words: list[str] = field(default_factory=list)
 
@@ -978,6 +998,8 @@ class _Level:
         if not self.pieces:
             return
         word, self.pieces = "".join(self.pieces), []
+        if word in _STATUS_ANEW:
+            self.passed = False
         if word == "{" and _group_position(self.words):
             # a group begins, and with it a pipeline of its own
             self.words, self.hides = [], False
@@ -986,21 +1008,20 @@ class _Level:
 
     def end_statement(self, end: str) -> None:
         self.end_word()
-        fed, self.fed = self.fed, False
         if not self.words:  # `|&`, or a line break after `|` or `&&`
             return
         words = _skip_prefixes(self.words, powershell=False)
         self.words = []
         self.passed = self.hides and end not in ("|", "&") and _passes_through(words)
-        self.cases += (words[:1] == ["case"]) - (words[:1] == ["esac"])
-        self.hides = end == "|" and (self.hides or _can_fail_unseen(words, fed))
+        self.hides = end == "|" and _hides_a_failure(words, self.hides)
 
 
 class _MisreadScanner:
     """Finds the first read of a value that is not what it looks like. It uses the tokens and the
     heredoc reader of the scanner above, and unlike it follows a double-quoted string into the
     `$( )` inside: `"$(cat <<'EOF' ... EOF )"` is how a commit message is written, and its text must
-    not be read as code. Quotes that do not pair mean that it lost its place: nothing is refused."""
+    not be read as code. Quotes that do not pair mean that it lost its place, and a `case` would make it
+    lose its place, for the `)` after a pattern closes nothing: then nothing is refused."""
 
     def __init__(self, text: str, zsh: bool) -> None:
         self.text = text
@@ -1035,12 +1056,7 @@ class _MisreadScanner:
             self.levels.append(_Level(arithmetic=arithmetic, passed=outer.passed))
 
     def _close(self) -> None:
-        """One `)`. The one of a `case` pattern closes no level."""
-        inner = self.levels[-1]
-        inner.end_statement(")")
-        if inner.cases > 0:
-            inner.passed = False
-            return
+        self.levels[-1].end_statement(")")
         if len(self.levels) > 1:
             self.levels.pop()
         # what ran between the parentheses has set `$?` anew
@@ -1097,10 +1113,7 @@ class _MisreadScanner:
             level.end_word()
             if kind == "fndef":  # what follows is the function's body
                 level.end_statement(piece)
-            elif kind == "redirect" and "<<<" in piece:
-                level.fed = True
             elif kind == "heredoc":
-                level.fed = True
                 tag = match.group("tag")
                 pending.append(
                     (
@@ -1117,6 +1130,8 @@ class _MisreadScanner:
         return match.end()
 
     def run(self) -> str | None:
+        if _CASE.search(self.text):
+            return None
         pos: int | None = 0
         pending: list[tuple[str, bool]] = []
         while pos is not None and pos < len(self.text):

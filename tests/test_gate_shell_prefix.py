@@ -2792,7 +2792,7 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
         )
         counts[kind] = len(in_header)
     # In numbers too: a limit dropped from the header and from the table together is still a change here.
-    assert counts == {"ALLOWED": 32, "REFUSED": 6}, counts
+    assert counts == {"ALLOWED": 34, "REFUSED": 8}, counts
 
 
 def test_the_header_names_the_switch_file_and_every_key() -> None:
@@ -3632,13 +3632,107 @@ _MISREAD_ROWS: list[Row] = [
         "",
     ),
     (
-        "a modifier after a case in a substitution in quotes",
-        'echo "$(case $x in a) echo b;; esac) $ref:tests"',
-        "modifier",
+        "single quotes after a case in a case in quotes",
+        'echo "$(case $x in (a) case $y in (b) ls;; esac;; esac; '
+        "case $z in a) echo '$ref:tests';; esac)\"",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "single quotes in a case of zsh in quotes",
+        "echo \"$(case $x { a) ls ;; b) echo '$ref:tests' ;; })\"",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "single quotes after a case in a later pattern in quotes",
+        'echo "$(case $x in a) ls;; (b) case $y in c) ls;; esac;; '
+        "d) echo '$ref:tests';; esac)\"",
+        "allow",
         "allow",
         "",
     ),
     # `$?` straight after a pipeline
+    *(
+        (f"{name} on one line", text, "allow", "allow", "")
+        for name, text in (
+            ("a case", "case $x in (a) echo $x | tee f; echo $?;; esac"),
+            ("a loop", "for ((i=0;i<3;i++)) do echo $i | tee f; echo $?; done"),
+            ("a loop after a pipe", "make | for ((;;)) do echo | tee f; echo $?; done"),
+            ("a loop of zsh", "for i (a b) { echo $i | tee f; echo $? }"),
+            ("an if of zsh", "if [[ -n $x ]] { echo $x | tee f; echo $? }"),
+            ("a then of zsh", "if [[ -n $x ]] then echo $x | tee f; echo $?; fi"),
+            ("a repeat of zsh", "repeat 2 { echo $x | tee f; echo $? }"),
+            ("a foreach of zsh", "foreach i (a b) echo $i | tee f; echo $?; end"),
+            ("an end of zsh", "foreach i (a b); echo $i; end | tee f; echo $?"),
+            ("a case of zsh", "case $x { (a) echo $x | tee f; echo $? ;; }"),
+            ("a function of zsh", "function f g { echo $x | tee l; echo $? }"),
+        )
+    ),
+    *(
+        (f"the exit after {name} of zsh", text, "allow", "allow", "")
+        for name, text in (
+            ("a test", "make | tail; if [[ -n $x ]] { echo $? }"),
+            ("a test and then", "make | tail; if [[ -n $x ]] then echo $?; fi"),
+            ("a repeat", "make | tail; repeat 2 { echo $? }"),
+            ("a group", "make | tail; { ls } always { echo $? }"),
+            (
+                "a brace",
+                "if [[ -n $x ]] { ls; make | tail } else { ls; echo $? }",
+            ),
+        )
+    ),
+    (
+        "the exit in a test of two brackets",
+        "make | tail; if [[ $? -ne 0 ]]; then ls; fi",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "the exit in an else",
+        'if git push; then make | tail; else echo "failed $?"; fi',
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "the exit in an elif",
+        "if git push; then make | tail; elif [ $? -eq 2 ]; then ls; fi",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a pipeline in an else",
+        "if ls; then ls; else make | tail; echo $?; fi",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "the exit in a then",
+        "if make | tail; then echo $?; fi",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "a function with the keyword after a pipeline",
+        'make | tail; function die { echo "failed $?"; }; git push || die',
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a function after a pipeline",
+        'make | tail; die() { echo "failed $?"; }; git push || die',
+        "allow",
+        "allow",
+        "",
+    ),
     ("the exit after tail", "make | tail -5; echo $?", "status", "status", ""),
     ("the exit in quotes", 'make 2>&1 | tail; echo "exit $?"', "status", "status", ""),
     ("the exit in braces", 'make | tail; echo "exit ${?}"', "status", "status", ""),
@@ -3776,7 +3870,21 @@ _MISREAD_ROWS: list[Row] = [
             "sort --check=quiet",
         )
     ),
-    ("cat with a file", "cat f | tail; echo $?", "status", "status", ""),
+    *(
+        (f"{first} before the pipe", f"{first} | tee f; echo $?", "allow", "allow", "")
+        for first in (
+            "cat -",
+            "cat -n",
+            "cat 2>/dev/null",
+            "echo x | tr a b",
+            "for i in b a; do echo $i; done | sort",
+            "print -r x",
+            "/bin/echo x",
+            "ls; LC_ALL=C printf x",
+        )
+    ),
+    ("make by its path", "/usr/bin/make | tail; echo $?", "status", "status", ""),
+    ("a variable for make", "ls; A=1 make | tail; echo $?", "status", "status", ""),
     ("cat in the middle", "make | cat | tail; echo $?", "status", "status", ""),
     (
         "a command held in a variable between",
@@ -3799,13 +3907,6 @@ _MISREAD_ROWS: list[Row] = [
     ("an or, not a pipe", "make || cat log; echo $?", "allow", "allow", ""),
     ("the exit in single quotes", "make | tail; echo '$?'", "allow", "allow", ""),
     ("an escaped exit", 'make | tail; echo \\$? "\\$?"', "allow", "allow", ""),
-    (
-        "a pattern with a pipe",
-        "case $x in a|tail) echo $?;; esac",
-        "allow",
-        "allow",
-        "",
-    ),
     ("set -o pipefail", "set -o pipefail; make | tail; echo $?", "allow", "allow", ""),
     (
         "set -euo pipefail",
@@ -3891,7 +3992,7 @@ _MISREAD_ROWS: list[Row] = [
     ("a colon before the pipe", ": | tee f; echo $?", "allow", "allow", ""),
     (
         "a heredoc for the command before",
-        "cat <<'E' > g; cat f | tail; echo $?\nx\nE",
+        "cat <<'E' > g; make | tail; echo $?\nx\nE",
         "status",
         "status",
         "",
@@ -3999,6 +4100,41 @@ _MISREAD_ROWS: list[Row] = [
         "allowed:misread-other-form",
     ),
     (
+        "W before a character that comes again",
+        "git show $ref:Web/etc",
+        "allow",
+        "allow",
+        "allowed:misread-other-form",
+    ),
+    (
+        "a pipeline in a case",
+        "case $x in a) make | tail; echo $?;; esac",
+        "allow",
+        "allow",
+        "allowed:misread-case",
+    ),
+    (
+        "a modifier beside a case",
+        "case $x in a) ls;; esac; git show $ref:tests/x",
+        "allow",
+        "allow",
+        "allowed:misread-case",
+    ),
+    (
+        "a missing file before the pipe",
+        "cat f | tail; echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-listed-first",
+    ),
+    (
+        "the exit of a condition that is a pipeline",
+        "if make | tail; then ls; else echo $?; fi",
+        "allow",
+        "allow",
+        "allowed:misread-later-status",
+    ),
+    (
         "the exit after a group",
         "{ make | tail; }; echo $?",
         "allow",
@@ -4040,7 +4176,6 @@ _MISREAD_ROWS: list[Row] = [
             ("a failure in a group", "{ echo a; make; } 2>&1"),
             ("a failure in a loop", "for f in a b; do make $f; done"),
             ("a failure in an if", "if ls; then make; fi"),
-            ("a failure in a case", "case $x in a) make;; esac"),
         )
     ),
     (
@@ -4070,6 +4205,27 @@ _MISREAD_ROWS: list[Row] = [
         "modifier",
         "allow",
         "refused:meant-modifier",
+    ),
+    (
+        "the result of the last command is meant",
+        "seq 3 | tee f; echo $?",
+        "status",
+        "status",
+        "refused:meant-last-status",
+    ),
+    (
+        "a lone parenthesis in braces in quotes",
+        "echo \"$(echo ${x%)} '$ref:tests')\"",
+        "modifier",
+        "allow",
+        "refused:misread-rare-form",
+    ),
+    (
+        "an else with no space after it",
+        "if ls; then make | tail; else(echo $?); fi",
+        "status",
+        "status",
+        "refused:misread-rare-form",
     ),
     (
         "an emulated shell",
@@ -4118,9 +4274,9 @@ def test_the_misread_table_states_its_surface() -> None:
     names = [row[0] for row in _MISREAD_ROWS]
     assert len(set(names)) == len(names)
     assert dict(Counter(row[2] for row in _MISREAD_ROWS)) == {
-        "allow": 95,
+        "allow": 129,
         "modifier": 23,
-        "status": 37,
+        "status": 43,
         "pipestatus": 3,
         "move": 1,
     }
@@ -4223,8 +4379,9 @@ def test_the_hook_refuses_the_letters_that_lose_text_and_no_other(
             assert _family(out) == want, command
 
 
-def test_zsh_changes_the_text_after_those_letters_and_after_no_other() -> None:
-    """The same words in a real zsh, in double quotes and bare: the letters are a fact of zsh."""
+def test_zsh_changes_the_text_of_the_words_the_hook_refuses() -> None:
+    """The same words in a real zsh, in double quotes and bare: the letters are a fact of zsh. F and W
+    also change a word in which the character after them comes again, which the hook lets through."""
     script = "ref=abc123\n" + "".join(
         f"print -r -- \"$(eval 'print -r -- {quote}$ref:{word}{quote}' 2>/dev/null)\"\n"
         for word in _LETTER_WORDS
@@ -4235,6 +4392,8 @@ def test_zsh_changes_the_text_after_those_letters_and_after_no_other() -> None:
     for index, text in enumerate(printed):
         word = _LETTER_WORDS[index // 2]
         assert (text != f"abc123:{word}") == _loses_text(word), (word, text)
+    again = _run_shell("zsh", 'ref=abc123; echo "$ref:Web/etc" "$ref:Fixie/x"')
+    assert again == "abc123c abc123/x\n"
 
 
 def test_the_spelling_with_braces_keeps_its_text_in_zsh() -> None:
@@ -4251,6 +4410,20 @@ def test_a_status_after_a_pipeline_is_that_of_its_last_command(shell: str) -> No
     assert _run_shell(shell, f"false | tail -1; {after}") == want
     assert _run_shell(shell, "false > /dev/null 2>&1; rc=$?; echo $rc") == "1\n"
     assert _run_shell(shell, "set -o pipefail; false | tail -1; echo $?") == "1\n"
+
+
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_a_status_in_an_else_or_a_function_is_not_that_of_the_pipeline_before(
+    shell: str,
+) -> None:
+    """Why `else`, `elif` and a function's body may read `$?` after a pipeline."""
+    branch = "if (exit 5); then echo | tail -1; {word} {read}; fi"
+    for word, read in (("else", "echo $?"), ("elif", "echo $?; then :")):
+        script = branch.format(word=word, read=read)
+        assert _run_shell(shell, script) == "5\n", script
+    for head in ("function die", "die()"):
+        script = f"echo | tail -1; {head} {{ echo $?; }}; (exit 5) || die"
+        assert _run_shell(shell, script) == "\n5\n", script
 
 
 def test_a_misread_denial_names_the_spelling_to_use(tmp_path: Path) -> None:
