@@ -433,8 +433,8 @@ Key techniques:
   wrote the sibling's `.pyc` into `__pycache__` beside the script); and `-m` no longer finds a module in the
   current folder (exit 1). This kit's printed script form leaves `-I` out for the sibling-import
   cost and takes `-E`, which ignores the `PYTHON*` variables and keeps the script's own folder on
-  the path; a kit script keeps to that form, unless it reads text or runs in an environment you do not
-  trust. Such a script, inside the kit (the Prior Art pack's take `-B -E -I -S`) or outside it, adds
+  the path; a kit script keeps to that form, unless it reads text you do not trust, or runs in an
+  environment you do not trust. Such a script, inside the kit (the Prior Art pack's take `-B -E -I -S`) or outside it, adds
   `-I -S`, and the folder insert when it imports a sibling: `-I` still runs the
   `.pth` files of an activated environment, and only `-S` stops them (a planted one ran under
   `-I -B` and not under `-I -S -B`, 2026-12-21, and again on Python 3.13, 2026-12-25). `-S` also
@@ -451,7 +451,7 @@ Key techniques:
   reads none of the folder's four: measured 2026-12-17 (uv 0.5.26 to 0.13.13, macOS),
   each planted in front of an empty uv cache, `uv tool run --python "~=3.11" python` ran a Python
   of uv's own or of the system and kept the person's user-level uv settings, such as an index or a
-  mirror. So a kit script keeps the printed script form, `uv tool run --python "~=3.11" python -B -E "<script path>"`,
+  mirror. So a kit script, but for that exception, keeps the printed script form, `uv tool run --python "~=3.11" python -B -E "<script path>"`,
   which the kit's printed-commands test holds to, and the same form serves outside the kit, from a
   folder you do not trust or one inside it. It needs uv 0.5.26 or newer.
   `uv tool run` followed none of those three variables either (2026-12-25, uv 0.13.13). Yet no form keeps every

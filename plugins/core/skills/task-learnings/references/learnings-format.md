@@ -48,10 +48,11 @@ drains empty it; no session writes to it any more.
   it held no uncommitted change: before this session's first write there, or after its commit.
   A recorded lesson is not yet a kept one: `lint handoffs` and post-task-review's close line show
   that it reached the working copy, not a commit, and 110 of 118 lessons once counted as captured
-  lived in one working copy alone. With the line of SKILL.md's Step 5, item 4, tell the owner how many
-  of the store's lessons no commit holds, as a backup decision: the `### [` headings that
-  `git diff HEAD` adds in the store's files, and all of those in store files git does not track. Put
-  the strict rate, lessons with a home in a commit, beside any capture rate that counts the working copy.
+  lived in one working copy alone. At the close tell the owner how many of the store's lessons no
+  commit holds, as a backup decision, whether or not the line of SKILL.md's Step 5, item 4, is due:
+  the `### [` headings that `git diff HEAD` adds in the store's files, and all of those in store files
+  git does not track. Put the strict rate, lessons with a home in a commit, beside any capture rate
+  that counts the working copy.
 
 ## Entry Structure
 

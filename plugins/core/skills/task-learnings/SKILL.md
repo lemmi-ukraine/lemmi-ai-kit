@@ -254,9 +254,9 @@ Look back at all changes made during the task:
 - Were there any surprises in how the codebase behaved?
 - Did any external service behave unexpectedly?
 - What lesson drafts did your workers leave in their reports? Before you say that all were read, run
-  `command grep -rlE '^#+ .*[Ll]esson draft' <reports>` and read the end of each report it does not list, for a draft
-  with no heading. When a script extracts the sections, compare its list with grep's: a quoted code fence hid 1 section
-  in 110 files from one.
+  `command grep -rlE '^#+ .*[Ll]esson draft' <reports>`, then look in every report for a draft with no heading: at the
+  end of each one it does not list, and outside the section of each one it lists. When a script extracts the sections,
+  compare its list with grep's: a quoted code fence hid 1 section in 110 files from one.
 
 ### Step 2: Identify Findings
 
@@ -417,6 +417,8 @@ Fifteen days later the identical defect blocked the pipeline again.
    run /lemmi-ai-kit-core:learning-consolidator`. Never refuse or defer the append itself (a lost learning is worse
    than a fat store) — the surfaced line is the enforcement. This is the capture-side twin of the consolidator's
    cadence guard; the 06-23→07-16 lapse grew the buffer to 115 entries because nothing at append time said so.
+   At the close say too, whether or not that line is due, how many of the store's lessons no commit holds
+   ([§ The Store](references/learnings-format.md#the-store), Committing).
 5. **At a hand-off, the note's `Lessons:` line (hand-off contract v3) says what this session did
    with its lessons**, in one of three forms:
    - `[YYYY-MM-DD] title; [YYYY-MM-DD] title` — the entries this session appended, each copied

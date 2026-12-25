@@ -19,7 +19,7 @@ What is below is the mechanics both of those stand on. Read the section your wor
 |---|---|
 | find a file, or run the support CLI | [Repository layout](#repository-layout), [The support CLI](#the-support-cli) |
 | write code for the package, a hook or a skill script | [Habits for code](#habits-for-code), [Checking a skill script a gate leaves out](#checking-a-skill-script-a-gate-leaves-out) |
-| change shipped text, or put a command or a claim into any document | [Tests that read every shipped file](#tests-that-read-every-shipped-file), [Commands and claims in a document](#commands-and-claims-in-a-document) |
+| change shipped text, or put a command or a claim into any document | [Tests that read every shipped file](#tests-that-read-every-shipped-file), [Commands and claims in a document](#commands-and-claims-in-a-document); for a skill whose `direction` in `docs/upstream-sync.toml` is `upstream-origin`, [Syncing from upstream](#syncing-from-upstream) too: the same commit adds a dated note |
 | write or judge a test | [Writing tests here](#writing-tests-here), [Mutants and planted controls](#mutants-and-planted-controls) |
 | start a long run, or read a shell result that looks odd | [Load and disk](#load-and-disk), [The Mac agent shell](#the-mac-agent-shell), [Windows notes](#windows-notes) |
 | work in a clone, an export or a worktree | [Git refs and clones](#git-refs-and-clones) |
@@ -690,8 +690,7 @@ These are the ways a mutation run or a planted control here read as proof while 
   process took 44 minutes 46 s, cause unknown. Estimate gate time from a run under the current load: the
   full suite took 59 minutes with four other sessions busy. Before you write that a test ran inside a
   run, list what that run selects (`--collect-only -q` with its arguments): a run with
-  `-m whole_surface` holds only the tests that carry the marker. Clear `__pycache__` before a scan for
-  hidden characters in a folder where pytest ran, or the scan trips on it.
+  `-m whole_surface` holds only the tests that carry the marker.
 - Start any run that may outlast the Bash tool's foreground limit with `run_in_background` from the
   start: a run the tool moved there after the limit ran about 25 times slower.
 - On the Mac the suite split by file into 8 parts, each with its own `--basetemp`, ran in about a
@@ -772,8 +771,8 @@ least once, most often a zero that read as a clean result.
   `"${T}:tests/x.py"`; a size of 0 from such a loop is a failed probe.
 - zsh expands assignments in front of a command from left to right: with `S=/a`,
   `S=$S/run SRC=$S/clone bash ...` gives `SRC` the value `/a/run/clone`, and a rehearsal stopped on a
-  missing clone. bash 3.2 gives that value only where `S` is exported or the line stands in a pipe or a
-  subshell, and `/a/clone` elsewhere. Write the value out, or use another name first.
+  missing clone. bash 3.2 gives now that value, now `/a/clone`, on two plain lines of one script, so
+  rely on neither. Write the value out, or use another name first.
 - Write a probe of several steps in Python (`python3 -I <script>`), or read the denominator a shell
   script prints before you trust its counts.
 - `sort -r -k2n` ignores the `-r` on macOS and sorts upward, exit 0: write `-k2nr`. Print a pattern
@@ -1531,8 +1530,13 @@ written; these are the scan's own traps.
   Joining suits an id or a long name, and `AGENTS.md` requires it for them before a commit. For short
   terms made of common words it runs ordinary words together: of 66 terms, 5 of 2 to 10 characters
   matched across word breaks while the plain count of each was 0. So give the joined pass a length
-  floor: a term below it is scanned plain, with word boundaries, which is its gate, and is left out of
-  the joined pass and of the plant that cuts a word in two. Read each joined hit before you act on it.
+  floor: a term below it is left out of that pass and of the plant that cuts a word in two, or is
+  joined with word boundaries. The plain scan, with no word boundaries, stays the gate for every term:
+  `grep -w acme` misses `acme_client` and `acmeClient`, so plant a short term in those two forms too.
+  Read each joined hit before you act on it.
+- Clear `__pycache__` before a scan for hidden characters in a folder where Python or pytest ran:
+  `scan_hidden_text.py` prints a `skipped:` line for each `.pyc` and ends with exit 2, cannot measure,
+  so such a run has not cleared the folder, whatever its hit count says.
 - Put review-term hits to the operator at the stop where the scan prints them, with the count and a
   sample line; a session never clears that tier in bulk.
 - Scan every option's exact text in a decisions draft, not only the recommended one: the option the

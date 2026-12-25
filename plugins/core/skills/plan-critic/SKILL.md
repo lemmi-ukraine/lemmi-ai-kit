@@ -59,8 +59,8 @@ a contradiction, a missing item or an unsafe statement — not for wording, orde
 full re-read of the document belongs to that same run, not to an extra one, and a fresh-reader
 re-review counts as the second run, within the limits the post-task-review skill sets for a
 fresh reader. For a Large spec's requirements, for any plan that carries approved wording into a
-shipped file, and for a plan or a suggestion list whose options or rows a person accepts or rejects
-one by one (a plan that only asks open questions keeps the self re-read), make the
+shipped file, and for a plan or a suggestion list that puts even one decision to a person
+(options to choose from, rows to accept, questions to answer), make the
 second run a fresh reader given a claims list with one claim false on purpose (the post-task-review
 skill's `references/fix-rounds.md`, § 2), not a self re-read: three such readers, over a plan, a
 Medium spec and a Large spec's requirements, each refuted its planted claim and together found 1
