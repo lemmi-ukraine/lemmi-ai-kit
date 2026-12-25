@@ -382,7 +382,7 @@ def test_a_missing_or_failing_git_is_never_light(tmp_path: Path) -> None:
     empty.mkdir()
     done = _run(root, "check", "--slug", _SLUG, env={"PATH": str(empty)})
     _assert_contract(done)
-    assert done.returncode == 2
+    assert done.returncode == 2 and "git is not installed" in done.stdout, done.stdout
     failing = tmp_path / "failing-bin"
     failing.mkdir()
     stub = failing / "git"
@@ -783,6 +783,33 @@ def test_an_argument_error_still_ends_with_a_weight_line(
     assert done.returncode == 2
 
 
+@pytest.mark.parametrize("option", ["--slug", "--record"])
+def test_an_option_given_twice_is_refused_by_name(tmp_path: Path, option: str) -> None:
+    """argparse keeps the last value without a word: work done since the start was then light by the
+    record of a task that began after it."""
+    root = _repo(tmp_path)
+    shared = [] if option == "--slug" else ["--slug", _SLUG]
+    first, second, third = (
+        [option, name if option == "--slug" else str(tmp_path / name)]
+        for name in ("first", "second", "third")
+    )
+    assert _run(root, "start", *shared, *first).returncode == 0
+    _write(root, "src/a.py", "a = 2\n")
+    _git(root, "commit", "-q", "-a", "-m", "work")
+    assert _run(root, "start", *shared, *second).returncode == 0
+    assert _run(root, "check", *shared, *first).returncode == 1, (
+        "control: work was done"
+    )
+    assert _run(root, "check", *shared, *second).returncode == 0, "control: none later"
+    done = _run(root, "check", *shared, *first, *second)
+    _assert_contract(done)
+    said = f"{option} is given twice"
+    assert done.returncode == 2 and said in done.stdout, done.stdout
+    refused = _run(root, "start", *shared, *second, *third)
+    assert refused.returncode == 2 and said in refused.stderr, refused
+    assert _run(root, "check", *shared, *third).returncode == 2, "it recorded nothing"
+
+
 def test_an_unborn_repository_can_start_and_is_light_until_it_changes(
     tmp_path: Path,
 ) -> None:
@@ -1155,6 +1182,73 @@ def test_a_folder_set_bare_over_its_files_is_not_light_from_its_linked_worktree(
     assert not _record(main).exists(), "a start that cannot see them records nothing"
 
 
+def _bare_around(root: Path, inner: str, tracked: str) -> Path:
+    """A repository bare on purpose that kept its index, its one worktree in the folder `inner`."""
+    hub = _repo(root, "svc-hub")
+    _write(hub, tracked, "a = 1\n")
+    _git(hub, "add", tracked)
+    _aged(hub)
+    _git(hub, "config", "core.bare", "true")
+    (hub / tracked).unlink()
+    for name in ("src", ".ai"):
+        shutil.rmtree(hub / name)
+    _git_dated_long_ago(hub, "worktree", "add", "-q", inner, "-b", "wt")
+    return hub
+
+
+@pytest.mark.parametrize(("inner", "tracked"), [("src", "a.py"), ("main", "main")])
+def test_a_worktree_inside_a_bare_folder_is_not_taken_for_its_files(
+    tmp_path: Path, inner: str, tracked: str
+) -> None:
+    """Named like a tracked folder and holding a file of the same name, or named like a tracked file,
+    the worktree fills a place the index of the bare folder names. It is judged as a worktree; a file
+    of the bare folder beside it still cannot be measured."""
+    root = _workspace(tmp_path)
+    hub = _bare_around(root, inner, tracked)
+    assert os.path.lexists(hub / ("src/a.py" if inner == "src" else tracked))
+    for folder in (hub / inner, root):
+        done = _check(_started(folder))
+        assert done.returncode == 0, done.stdout
+    _write(hub / inner, "src/a.py", "a = 2\n")
+    done = _check(root)
+    assert (done.returncode, _named(done)) == (1, [inner]), done.stdout
+    _write(hub, ".ai/keep.md", "keep\n")
+    done = _check(root)
+    assert done.returncode == 2 and "core.bare is set over" in done.stdout, done.stdout
+
+
+@pytest.mark.parametrize("locked", [False, True])
+def test_a_folder_that_is_no_worktree_any_more_does_not_cover_files_of_a_bare_one(
+    tmp_path: Path, locked: bool
+) -> None:
+    """git still lists it, but with its `.git` gone nothing reports the files in it. A locked one is
+    not marked prunable, and git cannot read it."""
+    root = _workspace(tmp_path)
+    hub = _bare_around(root, "src", "a.py")
+    _started(root)
+    if locked:
+        _git(hub, "worktree", "lock", "src")
+    (hub / "src" / ".git").unlink()
+    done = _check(root)
+    assert done.returncode == 2, done.stdout
+    assert locked or "core.bare is set over" in done.stdout, done.stdout
+
+
+def test_a_worktree_around_a_bare_folder_does_not_cover_its_files(
+    tmp_path: Path,
+) -> None:
+    """The worktree holds the folder, so every file there is inside a worktree, and none is its own."""
+    main, outer = _repo(tmp_path, "main"), tmp_path / "outer"
+    _git(main, "worktree", "add", "-q", str(outer), "-b", "wt")
+    shutil.move(main, outer / "main")
+    _git(outer / "main", "worktree", "repair", str(outer))
+    assert _start(outer).returncode == 0, "control: the moved repository can be read"
+    _git(outer / "main", "config", "core.bare", "true")
+    refused = _start(outer, "--force")
+    said = "core.bare is set over checked-out files"
+    assert refused.returncode == 2 and said in refused.stderr, refused
+
+
 @pytest.mark.skipif(sys.platform != "linux", reason="the system refuses such a name")
 def test_a_repository_in_a_folder_whose_name_is_not_utf8_is_named(
     tmp_path: Path,
@@ -1238,13 +1332,28 @@ def test_a_repository_the_environment_names_hides_no_other(
     assert (done.returncode, _named(done)) == (1, ["svc-a"]), done.stdout
 
 
-def test_a_locked_worktree_that_is_not_there_is_named(tmp_path: Path) -> None:
-    """On a drive that is not attached: the reason must not send the reader to install git."""
+@pytest.mark.parametrize(
+    ("file", "said"),
+    [
+        (None, "usb is not there"),
+        ("drive", "usb is not there"),
+        ("drive/usb", "usb is not a folder"),
+    ],
+)
+def test_a_locked_worktree_that_is_not_there_is_named(
+    tmp_path: Path, file: str | None, said: str
+) -> None:
+    """On a drive that is not attached: the reason must not send the reader to git. A start in a
+    missing folder raises FileNotFoundError on POSIX and NotADirectoryError on Windows; a file in the
+    drive's place stands in for Windows, since POSIX raises the second error there."""
     root = _workspace(tmp_path, "svc-a")
-    _git(root / "svc-a", "worktree", "add", "-q", "--lock", str(tmp_path / "usb"))
-    shutil.rmtree(tmp_path / "usb")
+    usb = tmp_path / "drive" / "usb"
+    _git(root / "svc-a", "worktree", "add", "-q", "--lock", str(usb))
+    shutil.rmtree(tmp_path / "drive")
+    if file is not None:
+        _write(tmp_path, file, "")
     done = _check(_started(root))
-    assert done.returncode == 2 and "usb is not there" in done.stdout, done.stdout
+    assert done.returncode == 2 and said in done.stdout, done.stdout
 
 
 def test_a_check_writes_nothing_into_an_unrecorded_repository(tmp_path: Path) -> None:

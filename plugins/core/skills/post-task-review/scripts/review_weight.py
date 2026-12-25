@@ -74,9 +74,10 @@ EXIT CODES
     0  light: nothing outside the allowed paths changed. Only this status means light.
     1  full: the offenders are listed
     2  could not measure (no record, a record that does not check out, a repository that is not in the
-       record, `core.bare` set over checked-out files, bad arguments, git missing, failing or slower
-       than 60 seconds, a git older than the options used: `worktree list -z` needs 2.36 and
-       `--path-format` 2.31, any other error): the stop runs the full review
+       record, `core.bare` set over checked-out files, bad arguments, --slug or --record given twice,
+       git missing, failing or slower than 60 seconds, a git older than the options used:
+       `worktree list -z` needs 2.36 and `--path-format` 2.31, any other error): the stop runs the
+       full review
 
 Python 3.11 or later, standard library only. Every path comes from git's NUL-separated output or from
 the file system; git's own settings that change its output (`log.diffMerges`, `log.showRoot`,
@@ -182,9 +183,12 @@ def git(folder: Path, *args: str) -> bytes:
             | {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"},
             check=False,
         )
-    except FileNotFoundError as exc:
-        gone = f"{folder} is not there"
-        raise Unmeasured("git is not installed" if folder.is_dir() else gone) from exc
+    except (FileNotFoundError, NotADirectoryError) as exc:
+        # For a folder that is not there, POSIX raises the first and Windows the second.
+        if folder.is_dir():
+            raise Unmeasured("git is not installed") from exc
+        found = "is not a folder" if folder.exists() else "is not there"
+        raise Unmeasured(f"{folder} {found}") from exc
     except subprocess.TimeoutExpired as exc:
         raise Unmeasured(f"git {args[0]} ran past {GIT_SECONDS} seconds") from exc
     except OSError as exc:
@@ -243,25 +247,36 @@ class Tree:
         self.prunable = prunable
 
 
-def refuse_files_under_bare(any_folder: Path, listed: Path) -> None:
+def refuse_files_under_bare(any_folder: Path, listed: Path, trees: list[Tree]) -> None:
     """Raise Unmeasured when files are checked out in the main folder of a repository git lists as
     bare: core.bare is set there by mistake, and git reports nothing of them. `listed`, the path in
     git's list, is that folder, also when `any_folder` is a linked worktree. Of a git folder kept
-    elsewhere it is not; `any_folder`, when bare itself, always is."""
+    elsewhere it is not; `any_folder`, when bare itself, always is.
+
+    A name the index holds can also be there because one of the linked worktrees, `trees`, is in its
+    place: what a worktree inside the folder holds is judged as that worktree's. A prunable one is
+    judged nowhere, and one around the folder holds every file of it, so neither excuses a name."""
     bare = git(any_folder, "rev-parse", "--is-bare-repository").strip() == b"true"
     place = any_folder if bare else listed
     if not os.path.lexists(place / ".git"):
         return
     # Of a repository it takes for bare, git lists files only when told where they are.
     held = nul_fields(git(place, "--work-tree=.", "ls-files", "-z"))
-    if any(os.path.lexists(place / name) for name in held):
-        raise Unmeasured(f"core.bare is set over checked-out files in {place}")
+    top = Path(real(place))
+    judged = [Path(real(tree.path)) for tree in trees if not tree.prunable]
+    inside = [tree for tree in judged if top in tree.parents]
+    for name in held:
+        if os.path.lexists(place / name) and not any(
+            (top / name).is_relative_to(tree) for tree in inside
+        ):
+            raise Unmeasured(f"core.bare is set over checked-out files in {place}")
 
 
 def worktrees(any_folder: Path) -> list[Tree]:
     """The repository's worktrees, a bare entry left out when it holds no checked-out file; prunable
     ones are marked."""
     out: list[Tree] = []
+    bare_entry: Path | None = None
     path: Path | None = None
     head: str | None = None
     prunable = False
@@ -270,7 +285,7 @@ def worktrees(any_folder: Path) -> list[Tree]:
     for line in [*listing.split("\0"), ""]:
         if line == "":
             if path is not None and bare:
-                refuse_files_under_bare(any_folder, path)
+                bare_entry = path
             elif path is not None:
                 out.append(Tree(path, head, prunable))
             path, head, prunable, bare = None, None, False, False
@@ -284,6 +299,9 @@ def worktrees(any_folder: Path) -> list[Tree]:
             bare = True
         elif line.startswith("prunable"):
             prunable = True
+    # Judged last: git lists it first, before the worktrees that may be inside it.
+    if bare_entry is not None:
+        refuse_files_under_bare(any_folder, bare_entry, out)
     return out
 
 
@@ -782,6 +800,22 @@ class _Parser(argparse.ArgumentParser):
         raise Unmeasured(f"bad arguments: {message}")
 
 
+class _Once(argparse.Action):
+    """Stores an option's value and refuses the option given twice: argparse keeps the last value
+    silently, so a second --slug would weigh the stop by the record of another task."""
+
+    def __call__(
+        self,
+        parser: argparse.ArgumentParser,
+        namespace: argparse.Namespace,
+        values: object,
+        option_string: str | None = None,
+    ) -> None:
+        if getattr(namespace, self.dest, None) is not None:
+            parser.error(f"{option_string} is given twice")
+        setattr(namespace, self.dest, values)
+
+
 def main(argv: list[str] | None = None) -> int:
     words = sys.argv[1:] if argv is None else argv
     command = words[0] if words else ""
@@ -795,9 +829,12 @@ def main(argv: list[str] | None = None) -> int:
         )
         for name in ("start", "check"):
             sub = commands.add_parser(name)
-            sub.add_argument("--slug", required=True, help="the task's slug")
+            sub.add_argument(
+                "--slug", action=_Once, required=True, help="the task's slug"
+            )
             sub.add_argument(
                 "--record",
+                action=_Once,
                 help="the record file, where the default place does not hold",
             )
             if name == "start":
