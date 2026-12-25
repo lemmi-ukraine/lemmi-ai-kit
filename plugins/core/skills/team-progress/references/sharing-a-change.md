@@ -181,6 +181,9 @@ that session: show it to the member, and ask.
 
 ## 5. Check for passwords and keys
 
+A password or a key that you met before this step, in the member's own words too, stays out of every file and of every answer
+of yours: say of which kind it is and where it stood, never the value.
+
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-project preflight \
   --project "<absolute worktree, as the team project>" --branch "<branch>" --text "<absolute title file>" --text "<absolute text file>"
