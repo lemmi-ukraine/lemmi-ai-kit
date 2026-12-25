@@ -1,7 +1,7 @@
 {
   "name": "lemmi-ai-kit-skill-authoring",
   "displayName": "Lemmi AI Kit Skill Authoring",
-  "version": "1.4.0+codex.20261224071244",
+  "version": "1.4.0+codex.20261225014309",
   "description": "Create, research and review reusable agent skills (SKILL.md). Requires the core pack.",
   "author": {
     "name": "lemmi-ukraine",
