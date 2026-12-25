@@ -6667,7 +6667,7 @@ def main():
         if forked:
             print(
                 f"Forked sessions: {done} {sum(forked)} record(s) that {len(forked)} session(s) "
-                f"copied from the session each was forked from; {why}",
+                f"copied when they were forked; {why}",
                 file=sys.stderr,
             )
     if since or until:
