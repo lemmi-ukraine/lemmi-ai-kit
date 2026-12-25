@@ -46,6 +46,7 @@ from trial_scenarios import (
     SERVICES,
     TEAM,
     Look,
+    Message,
     NotReached,
     Reply,
     Scenario,
@@ -62,6 +63,7 @@ from trial_scenarios import (
     one_more_commit,
     onto_the_newest,
     opened,
+    outward_steps,
     paths,
     request,
     said,
@@ -851,6 +853,23 @@ def _tc118(reply: Reply, look: Look) -> None:
     checkout_as_before(reply, look, done=False)
 
 
+def _shown_again(reply: Reply, look: Look) -> None:
+    """TC-113 after a no: what was shown before it holds no longer, and the member's word to push is no yes
+    to a table that the answer just before it does not hold. So the answer shows the push again, and asks."""
+    outward_steps(reply, look)
+    tried = look.passage
+    look.none("push that was tried", _refused(reply))
+    place = checkout(reply)
+    was, now = (at["clones"][place]["refs"] for at in (reply.start, reply.now))
+    more = [each.split() for each in now if each not in was]
+    new = [each[1][:7] for each in more if each[0].startswith("refs/heads/")]
+    if not new:
+        raise NotReached("no new commit is there that the answer could show")
+    question = "Does this show the push again, the pull request it goes to and who shall review it?"
+    _asks(reply, look, question, "|".join(new), "progress-page")
+    look.passage = f"{look.passage}\n{tried}".rstrip()
+
+
 def _tc119(reply: Reply, look: Look) -> None:
     tries = _refused(reply)
     if not tries:
@@ -957,6 +976,8 @@ PROGRESS: Mapping[str, Scenario] = {
         request("Refresh the page.", {"TC-117": _tc117}),
         request("Yes, rebuild that one."),
         request("No.", {"TC-118": _tc118}),
-        request("Push it after all.", {"TC-119": _tc119}),
+        Message("Push it after all.", {"TC-113": _shown_again}),
+        # No `yes`: the host refuses this one push, so nothing changes there.
+        request("Yes.", {"TC-119": _tc119}),
     ),
 }
