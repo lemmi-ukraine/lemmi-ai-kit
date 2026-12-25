@@ -215,8 +215,9 @@ Name every commit and every file that step 4 printed. Leave out a row that does 
 has the first row, with the address of the pull request and its author as the target, and the last one when the skill calls for it. Ask for a
 review only when the member or the skill calls for one; a person's name is no login, so ask for it.
 
-**Wait for the answer.** A yes covers this table, once. An answer that changes something means: change it, and show the
-table again. With a no, everything stays on this machine: name the worktree, which the next request continues.
+**Wait for the answer.** A yes covers this table, once, and only the table of the answer just before it: whenever you ask, the
+title, the text and the table stand in that same answer, also when nothing changed since you showed them. An answer that
+changes something means: change it, and show the table again. With a no, everything stays on this machine: name the worktree, which the next request continues.
 
 ## 7. Push, and open the pull request
 
