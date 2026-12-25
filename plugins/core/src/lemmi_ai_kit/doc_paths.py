@@ -284,8 +284,9 @@ def ask(
         if project.layout is Layout.MONOREPO:
             return _look(project.path, PurePosixPath(service).as_posix(), entries)
         if not workspace.present(folder):
-            what = "the service is not cloned; to fix, clone it as "
-            return Clone(f"{what}{code('team-project status')} says")
+            # It can lie beside its place, in a folder of another name, which `status` finds.
+            what = "there is no clone of the service under its name; "
+            return Clone(f"{what}{code('team-project status')} says what to do")
         if not workspace.is_folder(folder):
             return Clone("what lies in the place of its clone is no folder")
         return _look(folder, "", entries)
