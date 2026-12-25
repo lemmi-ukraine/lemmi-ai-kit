@@ -992,8 +992,8 @@ def two_branches(names: str) -> str:
     """What `preflight` says of the local branches `names` before a first push."""
     return (
         f"more than one branch to push ({names}); the first push sends exactly one: for each branch "
-        "that is not pushed run git tag --no-sign <tag> <branch> && git branch -D <branch>, which "
-        "keeps its commits"
+        "that is not pushed run git tag --no-sign <tag> refs/heads/<branch> && git branch -D <branch>, "
+        "which keeps its commits"
     )
 
 
@@ -1022,11 +1022,13 @@ def test_preflight_refuses_more_than_one_branch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-project-collaboration#TC-99, and the way out that the refusal prints: the other branch
-    stands behind a tag, its commit is still there, and the project is ready."""
+    stands behind a tag, its commit is still there, and the project is ready. An older tag with the
+    branch's own name, which git reads before the branch, does not take its place."""
     project = set_up(tmp_path, capsys)
     git(project, "add", "-A")
     git(project, "commit", "-q", "-m", "team files")
     git(project, "branch", "other")
+    git(project, "tag", "--no-sign", "other", "main")
     write(project / "mine.md", "a note\n")
     git(project, "switch", "-q", "other")
     mine = committed(project, {"mine.md": "a note\n"})
