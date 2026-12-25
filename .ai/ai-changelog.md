@@ -12,6 +12,31 @@
 
 ## 2026-12-23
 
+### SKILL-MODIFIED: a change in a repository inside a recorded worktree no longer reads as a light stop
+- **What:** `post-task-review`'s `review_weight.py check` also looks at each repository the record does not hold in a
+  git-ignored folder of a recorded worktree, directly inside such a folder or directly inside a recorded `--workspace`
+  folder; a link to a folder counts as that folder. A HEAD reflog or stash entry, or an uncommitted file, newer than
+  the start there makes the stop `full` (exit 1) and is named; one git cannot read, or whose settings say `core.bare`
+  over checked-out files, could not be measured (exit 2). `start` and `check` also refuse a recorded repository whose
+  main folder is set so, reached through a linked worktree, unless that folder's git folder is kept elsewhere
+  (`git clone --separate-git-dir`). Git rewrites no index there and starts no file-system monitor. `review_core.py` prints NOT CHECKED and exits 2 when a changed path or a `--plan`, `--roots` or `--tests`
+  path is in a repository inside this one, also one typed through a link to this one. A run with nothing changed here
+  and no `--plan` exits 2 in a workspace and names the repositories it did not read; when something differs here, a
+  NOTE names them. A submodule, a clone or a link to a folder or to nothing in the changed list no longer stops it with
+  a traceback; a link is read as the text git stores for it, so a new link to an unchanged test does not make a removed
+  assertion read as moved. The plan comparison does not list a path in a repository
+  inside this one as not changed.
+- **Why:** git reports nothing about a repository in a git-ignored folder, so in a workspace of several repositories
+  a change in a service the start did not record printed `Close weight: light`, and the review's checks reported
+  0 changed files, exit 0. Measured with 30 clones of 800 files, one `check` takes 2 to 3 s in place of 0.1 s;
+  with none it takes 0.01 s more.
+- **Files:** `plugins/core/skills/post-task-review/scripts/review_weight.py`,
+  `plugins/core/skills/post-task-review/scripts/review_core.py`,
+  `plugins/core/skills/post-task-review/references/effort-weights.md`; `tests/test_review_weight.py`,
+  `tests/test_review_core.py`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the Core pack's
+  `plugin.json` stamps
+- **Affected workflows:** post-task review at a stop before a task's close, and its mechanical checks, in a repository or a workspace folder that holds others
+
 ### CONV-MODIFIED: The seeded `AGENTS.md` starts about 3,900 bytes smaller
 - **What:**
   - The template's Pipeline Overview is a list of six lines, one per stage, in place of the drawing. Each skill the
