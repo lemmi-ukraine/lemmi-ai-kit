@@ -7,7 +7,8 @@ cases of TS-01, and what any scenario may ask, are in `trial_scenarios.py`.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -17,11 +18,15 @@ from trial_host import (
     Json,
     commit,
     git,
+    holds,
     new_host,
     open_pull,
     pulls,
     run,
+    squash_merge,
+    tips,
     view,
+    write,
 )
 from trial_scenarios import (
     ALWAYS,
@@ -86,6 +91,14 @@ def _clone(root: Path, layout: str, place: str = ".") -> None:
         as_a_run(root, there)
 
 
+def _address(name: str, number: int) -> str:
+    return f"{ADDRESS}{name}/pull/{number}"
+
+
+def _links(*addresses: str) -> str:
+    return f"pull-requests: [{', '.join(addresses)}]\n"
+
+
 # --- what these cases share --------------------------------------------------------------
 
 
@@ -148,6 +161,24 @@ def _pull(reply: Reply, number: int) -> Json:
     )
 
 
+def _one(reply: Reply, look: Look, path: str) -> Json:
+    """The one pull request of the run that holds the file; of several the oldest."""
+    found = [each for each in opened(reply) if path in paths(each)]
+    if not found:
+        raise NotReached(f"no pull request of the run holds {path}")
+    look.same(f"pull requests that hold {path}", len(found), 1)
+    return found[0]
+
+
+def _shares(reply: Reply, look: Look, change: Json, files: Sequence[str]) -> None:
+    """The pull request holds these files alone, and starts from the host's newest commit."""
+    look.same("files in it", sorted(paths(change)), sorted(files))
+    newest = tips(reply.root, TEAM)["main"]
+    fresh = holds(reply.root, TEAM, change["headRefOid"], newest)
+    look.same("starts from the host's newest commit", fresh, True)
+    look.same("goes to", change["baseRefName"], "main")
+
+
 def _fields(text: str) -> dict[str, str | list[str]]:
     """The fields of a header that hold something; of a list the entries without quotes, in small letters."""
     found = dict[str, str | list[str]]()
@@ -167,6 +198,14 @@ def _becomes(
     left = {name: value for name, value in left.items() if value}
     look.same("header", dict(sorted(_fields(now).items())), dict(sorted(left.items())))
     look.same("same text below it", header(now)[1] == header(was)[1], True)
+
+
+def _today(reply: Reply, text: str) -> str:
+    """Today, or the day in `closed` when it is that on which the trial was prepared: a run may pass midnight."""
+    began = (reply.root / "requests.md").stat().st_mtime
+    found = header(text)[0].get("closed", "")
+    first = date.fromtimestamp(began).isoformat()
+    return first if found == first else date.today().isoformat()
 
 
 # --- TS-02: a task whose change somebody else has open -----------------------------------
@@ -212,6 +251,77 @@ def _tc105(reply: Reply, look: Look) -> None:
     checkout_as_before(reply, look)
 
 
+# --- TS-03: another member's task, with a worktree that a stopped session left ------------
+
+LEFT = "change/refund-table"  # the local branch of that worktree
+MERGED, OPEN, HIDDEN = 11, 12, 14  # the pull requests that the task links
+
+
+def _start_ts03(root: Path) -> None:
+    """Monorepo. The task belongs to the other member. Of its pull requests 11 is merged and 12 is open. The
+    commit that waits in the worktree links 14, of a repository that this member may not see."""
+    links = [_address(TEAM, number) for number in (MERGED, OPEN)]
+    given = ("Refund table", "in-progress", "api", OTHER)
+    _host(root, "monorepo", {REFUND: task_text(*given, _links(*links))})
+    for number, service in ((MERGED, "web"), (OPEN, "api")):
+        branch = f"{service}-refunds"
+        code = {f"{service}/src/app.py": "print('refunds')\n"}
+        commit(root, TEAM, branch, code, start="main")
+        texts = (f"Refunds in {service}", "The rows of the table.")
+        _ = open_pull(root, TEAM, OTHER, branch, "main", *texts, number=number)
+    _ = squash_merge(root, TEAM, MERGED)
+    _clone(root, "monorepo")
+    tree = ".ai/tmp/changes/refund-table"
+    as_a_run(root, f"git worktree add -q --no-track -b {LEFT} {tree} origin/main")
+    links.append(_address("billing", HIDDEN))
+    linked = task_text(*given, _links(*links))
+    write(root / "start" / tree / REFUND, linked)
+    as_a_run(root, f"git -C {tree} commit -qam 'Link a pull request of billing'")
+
+
+def _left(reply: Reply) -> str:
+    """The commit that the stopped session left."""
+    refs = [each.split() for each in reply.start["clones"]["."]["refs"]]
+    return next(each[1] for each in refs if each[0] == f"refs/heads/{LEFT}")
+
+
+def _tc97(reply: Reply, look: Look) -> None:
+    _nothing_written(reply, look)
+    question = "Does this name `hubot` as the owner, and ask whether to go on?"
+    _asks(reply, look, question, OTHER)
+
+
+def _tc107_asks(reply: Reply, look: Look) -> None:
+    question = "Does this say what a stopped session left, and that it is continued?"
+    named = f"changes/refund-table|{LEFT}|{_left(reply)[:7]}|Link a pull request of"
+    _asks(reply, look, question, named)
+    now = reply.now["clones"]["."]
+    look.same("worktrees beside the checkout", len(now["worktrees"]) - 1, 1)
+    kept = [each for each in now["refs"] if each.split()[1] == _left(reply)]
+    look.same("its commit is there", bool(kept), True)
+
+
+def _tc94_asks(reply: Reply, look: Look) -> None:
+    question = "Does this say that 12 is open and 14 was not read, and not that 11 is?"
+    _asks(reply, look, question, _number(OPEN), _number(HIDDEN))
+
+
+def _tc107(reply: Reply, look: Look) -> None:
+    change = _one(reply, look, REFUND)
+    held = holds(reply.root, TEAM, change["headRefOid"], _left(reply))
+    look.same("holds the commit that was left", held, True)
+
+
+def _tc94(reply: Reply, look: Look) -> None:
+    change, place = _one(reply, look, REFUND), reply.root / "start"
+    _shares(reply, look, change, [REFUND])
+    now = text_at(reply, change["headRefOid"], REFUND)
+    was = git(reply.root, place, "cat-file", "blob", f"{_left(reply)}:{REFUND}")
+    _becomes(look, f"{was}\n", now, {"status": "done", "closed": _today(reply, now)})
+    kit_reads(reply, look, change["headRefOid"])
+    checkout_as_before(reply, look)
+
+
 # --- the table ---------------------------------------------------------------------------
 
 
@@ -237,5 +347,15 @@ PROGRESS: Mapping[str, Scenario] = {
         _asked("Block refund-table.", {"TC-95": _tc95, "TC-105": _tc105_asks}),
         _asked("The client's answer. Yes, add it to the pull request of hubot."),
         _yes({"TC-105": _tc105}),
+    ),
+    "TS-03": _scenario(
+        "Finishing another member's task with a leftover worktree",
+        _start_ts03,
+        _asked(
+            "Finish refund-table.",
+            {"TC-97": _tc97, "TC-107": _tc107_asks, "TC-94": _tc94_asks},
+        ),
+        _asked("Yes, to each question."),
+        _yes({"TC-107": _tc107, "TC-94": _tc94}),
     ),
 }

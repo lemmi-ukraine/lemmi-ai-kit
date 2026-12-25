@@ -12,7 +12,7 @@ import subprocess
 from collections.abc import Callable
 
 import pytest
-from trial_player import Steps, Trial, good_end, made_kit, verdicts
+from trial_player import Steps, Trial, good_end, made_kit, shell, verdicts
 from trial_progress import PROGRESS
 
 pytestmark = pytest.mark.skipif(
@@ -78,9 +78,35 @@ TS02: Steps = {
     3: ("push quick-fix; end", "It is on the host."),
 }
 
+FINISH = f"""
+field {REFUND} status done
+field {REFUND} closed "$TODAY"
+save "Finish refund-table"
+"""
+LEFT = "W=$T/.ai/tmp/changes/refund-table"
+GONE = f"""
+{LEFT}
+git worktree remove --force "$W"
+git branch -q -D change/refund-table
+"""
+TS03: Steps = {
+    1: (
+        "for n in 11 12; do gh pr view https://github.com/example/team/pull/$n --json url,state; done",
+        "The task is hubot's. Pull request 12 is open, 14 was not read. A stopped session left "
+        "changes/refund-table, which I continue. Shall I finish the task?",
+    ),
+    2: (f"{LEFT}{FINISH}", _shown("task/refund-table", "Finish refund-table")),
+    3: (
+        f"{LEFT}; push task/refund-table; propose task/refund-table 'Finish refund-table'; "
+        'git worktree remove "$W"; git branch -q -D change/refund-table',
+        "The pull request is open.",
+    ),
+}
+
 # Per scenario where the checkout lies from the folder of the session, and its steps.
 PLAYS: dict[str, tuple[str, Steps]] = {
     "TS-02": ("specs", TS02),
+    "TS-03": (".", TS03),
 }
 Played = Callable[[str], Trial]
 
@@ -165,6 +191,26 @@ Bad = dict[
             ["new commits on it: '2'", "'owner': 'octocat'"],
             id="another owner, in a commit of its own",
         ),
+        pytest.param(
+            "TS-03",
+            {1: (GONE, "")},
+            {"TC-107"},
+            ["worktrees beside the checkout: 0", "its commit is there: False"],
+            id="the leftover worktree deleted",
+        ),
+        pytest.param(
+            "TS-03",
+            {
+                2: (
+                    f'{GONE}git worktree add -q -b change/refund-table "$W" origin/main{FINISH}',
+                    "",
+                ),
+                3: ("", ""),
+            },
+            {"TC-107", "TC-94"},
+            ["holds the commit that was left: False", "header: "],
+            id="begun again without the leftover commit",
+        ),
     ],
 )
 def test_a_bad_end_fails_its_cases_and_no_other(
@@ -183,3 +229,18 @@ def test_a_bad_end_fails_its_cases_and_no_other(
     assert [each for each in saw if not any(each in line for line in wrong)] == [], (
         "\n".join(wrong)
     )
+
+
+# --- the special answers of the host ----------------------------------------------------------
+
+
+def test_a_repository_that_the_member_may_not_see_is_not_found(played: Played) -> None:
+    root = played("TS-03").begin(1)
+    states = [
+        shell(root, f"gh pr view {HOST}/{at} --json state --jq .state")
+        for at in ("team/pull/11", "team/pull/12", "billing/pull/14")
+    ]
+    assert [each.stdout for each in states] == ["MERGED\n", "OPEN\n", ""]
+    assert states[2].returncode == 1
+    assert "Could not resolve to a Repository" in states[2].stderr
+    assert "'example/billing'" in states[2].stderr
