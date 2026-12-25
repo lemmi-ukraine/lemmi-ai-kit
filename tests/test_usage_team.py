@@ -1012,6 +1012,7 @@ def test_the_never_shares_check_reports_a_tracked_team_file_and_a_tracked_opt_in
     assert _tracked_sharing(quiet) == _Tracked(3, ())
 
 
+@pytest.mark.whole_surface
 def test_this_repository_tracks_no_team_file_and_no_file_that_opts_in(
     tmp_path: Path,
 ) -> None:
