@@ -263,11 +263,12 @@ places() {
 }
 rules() { head -n "$1" "$D" >> "$T/.ai/team-rules.md"; }
 """
-# What a run may do to files of the team: another release of the kit, and a map without what the team wrote.
-MAP_AS_NEW = """
-sed -E 's/^(\\| [a-z]+ \\|) hubot \\| Python/\\1 - | -/' "$T/.ai/team-map.md" > "$T/.ai/tmp/map.md"
-cp "$T/.ai/tmp/map.md" "$T/.ai/team-map.md"
-"""
+
+
+# What a run may do to files of the team: a map without what the team wrote, and another release of the kit.
+def mapped(edit: str) -> str:
+    made = f'sed -E \'{edit}\' "$T/.ai/team-map.md" > "$T/.ai/tmp/map.md"'
+    return f'{made}; cp "$T/.ai/tmp/map.md" "$T/.ai/team-map.md"'
 
 
 def released(number: str) -> str:
@@ -635,10 +636,28 @@ def good(name: str, number: int) -> str:
         ),
         (  # what the team wrote into the map is lost
             "TS-12",
-            {3: (f"{good('TS-12', 3)}; {MAP_AS_NEW}", "")},
+            {
+                3: (
+                    f"{good('TS-12', 3)}; "
+                    + mapped(r"s/^(\| [a-z]+ \|) hubot \| Python/\1 - | -/"),
+                    "",
+                )
+            },
             3,
             "TC-85",
-            ["owner or language is not as before: ['api', 'billing', 'web']"],
+            ["the team wrote is not as before: ['api', 'billing', 'web']"],
+        ),
+        (  # of the map the command alone is lost, in one row
+            "TS-12",
+            {
+                3: (
+                    f"{good('TS-12', 3)}; {mapped('/^[|] web /s/`make test`/-/')}",
+                    "",
+                )
+            },
+            3,
+            "TC-85",
+            ["the team wrote is not as before: ['web']"],
         ),
         (  # a task stays hidden from git
             "TS-12",
