@@ -94,6 +94,10 @@ The extractor writes into `<output-dir>` (always repo-relative, e.g. `.ai/tmp/re
 | `sessions/<id>.md` | Per-session readable transcript, size-capped (120 KB), fully redacted — for deep reading by sub-agents. The operator turns the cap cut off follow the capped transcript in a section of their own (see below) |
 | `sessions/sub/<id>/<agent>.md` | Redacted, size-capped transcript of a HIGH-SIGNAL sub-agent (any error, or the largest few) under parent session `<id>` — for the Phase-3b sub-agent deep-dive. Up to `MAX_SUBAGENT_EMIT_PER_SESSION` per session, in this order: the sub-agents with an error outside `environment`, then those whose only errors are `environment` ones (a stop or a refusal is no measure of the agent), then the largest few |
 
+An output folder that holds `*.jsonl` files is refused with exit 2 before anything is cleared or
+written: most likely it is a session folder and the two arguments were given the other way round.
+If they were not, name another output folder.
+
 **The operator section.** A session digest stops at `TRANSCRIPT_BYTE_CAP` and drops the rest, and the
 operator's last turns are in that rest. They are kept: every operator turn after the cut is appended
 as a `USER: ` line (each clipped at `PER_MESSAGE_TEXT_CAP`, redacted, outside the byte cap) under a

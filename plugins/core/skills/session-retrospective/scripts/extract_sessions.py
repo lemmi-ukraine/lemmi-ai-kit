@@ -6184,6 +6184,14 @@ def main():
         if kit is not None and kit != os.path.realpath(os.getcwd()):
             output_dir = Path(kit) / output_dir
             print(f"kit project: {kit}", file=sys.stderr)
+    if any(output_dir.glob("*.jsonl")):
+        print(
+            "ERROR: the output folder holds *.jsonl files, as a session folder does, and a run clears "
+            "sessions/ in its output folder. Nothing was written. Give the session folder first and "
+            "the output folder second; if they were given so, name another output folder",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     sessions_dir = output_dir / "sessions"
     # v4 (C-3): output hygiene — out-of-range/stale transcripts from previous runs otherwise
     # accumulate forever and become a Phase-5 grep-verification foot-gun. Never clear silently

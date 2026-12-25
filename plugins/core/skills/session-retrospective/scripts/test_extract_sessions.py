@@ -11544,6 +11544,37 @@ def test_kit_tokens_add_the_responses_of_one_model(tmp_path):
     }
 
 
+def test_an_output_folder_that_holds_transcripts_is_refused_before_anything_is_cleared(
+    short_tmp, monkeypatch, capsys
+):
+    """The two folders given the other way round: the session folder is then the output folder, and
+    a run clears `sessions/` in its output folder and writes its files there. The run is refused
+    with exit 2 and the session folder is left as it was; given in the right order, it runs."""
+    store = short_tmp / "store"
+    out = short_tmp / "out"
+    out.mkdir()
+    _write_rows_deep(store / f"{_KIT_SID}.jsonl", [_kit_prompt("10:00:00")])
+    (store / "sessions").mkdir()
+    (store / "sessions" / "kept.md").write_text("a note", encoding="utf-8")
+
+    def state():
+        return {p.relative_to(store): p.read_bytes() for p in store.rglob("*") if p.is_file()}
+
+    before = state()
+    monkeypatch.chdir(short_tmp)
+    monkeypatch.setattr(sys, "argv", ["extract_sessions.py", str(out), "store"])
+    with pytest.raises(SystemExit) as refused:
+        ex.main()
+
+    assert refused.value.code == 2
+    message = capsys.readouterr().err
+    assert "the output folder holds *.jsonl files" in message
+    assert "session folder first" in message
+    assert state() == before
+    agg = _run(store, out, monkeypatch)
+    assert [sess["sessionId"] for sess in agg["sessions"]] == [_KIT_SID]
+
+
 def test_kit_tokens_count_a_response_in_two_transcripts_once_under_the_thread_read_first(
     tmp_path,
 ):
