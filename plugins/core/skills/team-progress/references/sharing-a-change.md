@@ -314,9 +314,9 @@ git -C "<tree>" show "HEAD:<file>" > "<tree>.pushed" && \
 ```
 
 Exit 0: they are the same. Exit 1: name each line that differs. A line with `+` is only in the member's copy, one with `-` only in
-what was pushed, such as a new header. Say that a later pull stops at this copy, and ask whether to move it to `<kept>`, which is
-`<team>/.ai/tmp/moved/<today>/<copy>`. This needs a yes of its own. After it, run the comparison once more, since the member can
-have gone on writing, and then:
+what was pushed, such as a new header. Say that a later pull stops at this copy or, when step 3 printed `!!`, replaces it
+without a word. Ask whether to move it to `<kept>`, which is `<team>/.ai/tmp/moved/<today>/<copy>`. This needs a yes of its
+own. After it, run the comparison once more, since the member can have gone on writing, and then:
 
 ```bash
 [ ! -e "<kept>" ] && mkdir -p "$(dirname "<kept>")" && mv -n "<team>/<copy>" "<kept>" && ls -l "<kept>"
