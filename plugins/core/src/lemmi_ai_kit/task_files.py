@@ -193,12 +193,14 @@ def _across(
 ) -> dict[str, list[Finding]]:
     """The problems of each task that only the team map and the other files show. A task may wait for
     one whose own file does not read: that file is named, and is in no circle, since nobody knows
-    what it waits for."""
+    what it waits for. A file without a header is no task, so nothing can wait for it."""
     tasks = {name: task for name, task in read.items() if isinstance(task, TeamTask)}
     holders: dict[str, list[str]] = {}
+    no_task: dict[str, list[str]] = {}  # for each slug the files that have no header
     for name, found in read.items():
-        if found is not None and found.slug is not None:
-            holders.setdefault(found.slug, []).append(name)
+        slug = task_header.slug_of(name) if found is None else found.slug
+        if slug is not None:
+            (no_task if found is None else holders).setdefault(slug, []).append(name)
     single = {
         name: task for name, task in tasks.items() if len(holders[task.slug]) == 1
     }
@@ -224,8 +226,11 @@ def _across(
                 )
         for slug in task.depends_on:
             files = holders.get(slug, [])
-            shown = ", ".join(f"`{file}`" for file in files)
-            if not files:
+            shown = ", ".join(f"`{file}`" for file in files or no_task.get(slug, []))
+            if not files and shown:
+                what = f"`{slug}`, and no file with this slug has a header: {shown}; to fix, give it "
+                what += "a header, or write the wait in words between double quotes"
+            elif not files:
                 what = f"`{slug}`, and no task has this slug; to fix, write the slug of a task, or "
                 what += "a wait in words between double quotes"
             elif len(files) > 1:

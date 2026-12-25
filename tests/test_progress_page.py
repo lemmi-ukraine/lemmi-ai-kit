@@ -422,6 +422,27 @@ def test_a_wait_for_a_slug_that_two_files_have_is_refused(
     assert (len(problems(run)), counts(run)) == (1, (2, 0, 1)), run.err
 
 
+def test_a_wait_for_a_file_without_a_header_names_that_file(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The slug is right and the other file lacks its header, so the words for a wrong slug stay out. Both
+    ways out work."""
+    older = {"tasks/BUG-card-shop.md": "# The shop\n\nStatus: mostly done\n"}
+    waiting = {LIMITS: task("blocked", depends_on="card-shop")}
+    project = team(root, {**GOOD, **older, **waiting})
+    run = board(capsys, project)
+    said = ("`card-shop`", "`BUG-card-shop.md`", "has a header", "to fix, ")
+    assert_named(run, "FEATURE-card-limits.md", *said)
+    assert "no task has this slug" not in run.err
+    assert counts(run) == (3, 1, 1)
+    write_text(project / LIMITS, task("blocked", depends_on='"the card shop"'))
+    assert board(capsys, project).code == 0
+    write_text(project / LIMITS, waiting[LIMITS])
+    write_text(project / "tasks" / "BUG-card-shop.md", task())
+    run = board(capsys, project)
+    assert (run.code, counts(run)) == (0, (5, 0, 0)), run.err
+
+
 @pytest.mark.parametrize("options", [(), ("--ref", "HEAD")])
 def test_a_task_that_waits_for_a_file_that_does_not_read_stays_on_the_page(
     root: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]
