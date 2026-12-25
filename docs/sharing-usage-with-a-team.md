@@ -101,14 +101,22 @@ looks for one team repository from the folder it runs in:
 `learnings-file` picks the lessons file there and `lint learnings` checks that store: the
 nearest folder holding `.ai/` from the folder they are given up to the top of its repository.
 A service the team map lists that has no `.ai/` folder of its own has none, so its kit project
-is the team project, the team map's tracked location. Every team map that counts for the folder
+is the team project, the team map's tracked location; the same holds for a linked worktree of
+that service, unless the service is a bare repository, a submodule or one whose git folder lies
+elsewhere: such a worktree keeps its own usage records, and from its first record on, which
+gives it an `.ai/`, its lessons too; before that they go to the nearest folder above it that holds
+`.ai/`, as in the parent layout. Every team map that counts for the folder
 holding the service is read: the folder's own map, and the map of each repository in it whose
-services sit in that folder, as in the specs layout. So two team repositories side by side each
-serve the services they list, and the map of a team folder whose services sit inside it (the
-parent layout, a monorepo) does not count from beside it. Such a session's usage goes to the team
-project's ledger and its lessons to the team project's `.ai/learnings/`, the run shares from
-there, and nothing is written in the service. A service set up with its own `.ai/` folder keeps
-its own ledger and lessons, and shares as the table says.
+services sit in that folder, as in the specs layout. So two team repositories side by side each serve the services they list, and
+the map of a team folder whose services sit inside it (the parent layout, a monorepo) does not
+count from beside it. Such a session's usage goes to the team project's ledger and its lessons
+to the team project's `.ai/learnings/`, the run shares from there, and nothing is written in the
+service. A service set up with its own `.ai/` folder keeps its own ledger and lessons, and
+shares as the table says. A repository that no team map lists records its sessions in its own
+ledger, also when a team folder above it is its kit project. A linked worktree of it that holds
+no `.ai/`, below a folder that does (the repository itself or a team folder), records in the
+repository's main folder, so the records outlive the worktree. A worktree with an `.ai/` of its own,
+as where git tracks that folder, keeps its records, and they go when the worktree is removed.
 
 `learnings-file` and `lint learnings` stop with exit 2, naming what stopped them, and the `usage`
 runs print `usage not recorded:` naming it and exit 0, writing nothing, when:
@@ -141,21 +149,20 @@ usage share: nothing shared from orders: the folders orders and . each opt in fo
 
 These share nothing, and print nothing:
 
-- A repository nested deeper than directly inside the workspace folder, such as a worktree in a
-  subfolder of it. A task closed there can also read `Safe to close: yes` while a team file waits
-  uncommitted, because its close line does not look that far up. In the parent layout this holds
-  only for one with its own `.ai/` folder, as a worktree of the team repository has: the kit project
-  of one without is the team project, which holds `.ai/` above it, and its `usage` runs record and
-  share there.
+- A repository nested deeper than directly inside the workspace folder. A task closed there can also
+  read `Safe to close: yes` while a team file waits uncommitted, because its close line does not look
+  that far up. One kind without an `.ai/` folder of its own does share, since its kit project is the
+  team project: a linked worktree of a service the team map lists, wherever the worktree sits, with
+  the exceptions that "A session in a service", above, names.
 - In the specs layout, the workspace folder itself when no service is cloned beside the specs
   repository: a member who cloned only the specs repository shares nothing from there.
 - The folder that holds a team workspace kept inside it, such as a personal code folder, and a
   repository there named like one of the workspace's services. In the parent layout this holds once
   at least one service is cloned inside the workspace folder.
 - A repository the team map does not list: a personal one in the workspace folder, or a service not
-  indexed yet. In the parent layout this too holds only for one with its own `.ai/` folder: the kit
-  project of one without is the team project, and its usage and lessons are recorded there, its
-  usage shared as the team project's own is.
+  indexed yet. Its sessions stay in its own ledger. Its lessons do not: in the parent layout, those
+  of one with no `.ai/` folder of its own go to the team project's `.ai/learnings/`, so give a
+  personal repository its own `.ai/` folder to keep them out of the team's files.
 - Every folder but the team repository itself while the team map is still kept in `AGENTS.md` (the
   old layout), until `service-index --write` moves the map into `.ai/team-map.md`.
 
@@ -301,7 +308,7 @@ What each part does, and what to keep:
   before it. A push that created the branch has nothing before it: both steps say so and pass.
 - **The verdict.** The step's exit code is the check's: 0 passes, and 1 (a finding) or 2 (could not
   measure) fails the job, from the first run. Never add `|| true` or `continue-on-error`, and never
-  point `--base` at `HEAD`: each one switches the check off.
+  point `--base` at `HEAD` or at the change's own branch or commit: each one switches the check off.
 - **The push step.** On a push, the step before the check fails when the commit before the push is
   not an ancestor of the one after it: the default branch was rewritten, as a force-push does. The
   check alone never names that. It passes such a push when the merge base moved, and it cannot
@@ -355,7 +362,8 @@ says. It should be the `version` in `plugins/core/.claude-plugin/plugin.json` at
 The job's workflow file is part of every change it judges: GitHub runs a pull request's workflow from
 the merge of that pull request, so the job runs as the pull request leaves it, and so does the push
 that merges it. A change to the file, such as a step dropped, `|| true` added or `--base` pointed at
-`HEAD`, switches the check off and passes its own job. Protect the file in one of two ways:
+`HEAD` or at the change's own branch, switches the check off and passes its own job. Protect the file
+in one of two ways:
 
 - **Code owners.** Give `.github/` to named owners in `.github/CODEOWNERS`, a file that then owns
   itself too, and require a code owner's review on the default branch (on GitHub, the branch

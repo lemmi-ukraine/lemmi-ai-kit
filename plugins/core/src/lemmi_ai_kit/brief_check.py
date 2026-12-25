@@ -21,10 +21,11 @@ character prints as `<path:line>: unprintable value`, and every output byte is A
 A path the brief cites passes the workspace guard before anything looks at it. One that leaves the
 workspace is a finding of its own and is never touched; one that stays is looked at only by the path
 the guard returned. A path is judged once, by the first rule that applies: it leaves the workspace;
-its first segment is no team-map service; it must exist and does not (a Rules file, a contract test
-not marked as published by a stream, a path in the Files bullet); it is a write-scope path whose
-first segment is another service than the brief's own repository. Write-scope paths need not exist,
-because a stream often creates them.
+it is no team-map service's folder nor inside one; it must exist and does not (a Rules file, a
+contract test not marked as published by a stream, a path in the Files bullet); it is a write-scope
+path of another service than the brief's own repository. A service's folder is the name its row
+gives it, `billing` or, in a monorepo, `apps/billing`; where one folder holds another, the path is
+the inner one's. Write-scope paths need not exist, because a stream often creates them.
 
 The Files bullet is the one of the brief's Context section, with the list nested under it. A path
 there is a backticked span with a slash in it and no space or wildcard, read as written: a span with
@@ -59,7 +60,7 @@ import os
 import posixpath
 import re
 import shlex
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TypeAlias
@@ -690,9 +691,13 @@ def _exists(path: Path) -> bool:
     return True
 
 
-def _first_segment(cited: str) -> str:
-    """The first folder of a path the guard let stay inside, read lexically."""
-    return posixpath.normpath(cited).split("/", 1)[0]
+def _service_of(cited: str, services: Collection[str]) -> str | None:
+    """The service of `services` whose folder a path the guard let stay inside names or lies in,
+    read lexically: the longest such name, since a monorepo's folder may hold another's. None when
+    it is in none of them."""
+    path = posixpath.normpath(cited)
+    holding = [name for name in services if f"{path}/".startswith(f"{name}/")]
+    return max(holding, key=len, default=None)
 
 
 def _paths(context: _Context) -> Iterator[Finding]:
@@ -705,8 +710,8 @@ def _paths(context: _Context) -> Iterator[Finding]:
         if guarded is None:
             yield Finding(citation.line, "path-outside-workspace", cited)
             continue
-        first = _first_segment(cited)
-        if first not in context.services:
+        service = _service_of(cited, context.services)
+        if service is None:
             yield Finding(citation.line, "path-without-repository", cited)
             continue
         if citation.exists:
@@ -720,7 +725,7 @@ def _paths(context: _Context) -> Iterator[Finding]:
                 ) from None
             if not found:
                 yield Finding(citation.line, "unresolved-path", cited)
-        elif citation.write and repository is not None and first != repository.value:
+        elif citation.write and repository is not None and service != repository.value:
             yield Finding(citation.line, "write-outside-repository", cited)
 
 

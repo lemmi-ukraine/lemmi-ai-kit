@@ -84,6 +84,18 @@ script through `uv`, which must be available to the agent client, as for the res
 | `remind_readme_reads` | Nothing: in Claude Code, with each prompt it adds one line to the session's context, which says to read a folder's README before editing under that folder, when git tracks a README below the project root. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 | `reorient_after_compact` | Nothing: in Claude Code, after a compaction it adds a card of at most 2,000 characters to the session's context: the hand-off note the session wrote, else the newest that lists it, with its status and next step, or the open review starts of the last 14 days when no note lists it. | Off by default: it prints nothing until a project switches it on, except one message per session if its script is missing. |
 
+**Where a hook reads its `.ai/` files.** In the kit project of the folder the session started in
+(`CLAUDE_PROJECT_DIR`): the nearest folder from there up to the top of its git repository that holds
+`.ai/`; else, for a service a team map lists or a linked worktree of one, its team project; else the
+nearest folder above that holds `.ai/`. So a switch file in a parent folder also governs a repository
+below it that holds no `.ai/`. To keep a hook off there, give that repository its own switch file with
+`"enabled": false`. That gives it an `.ai/`: its lessons and usage records then stay in it, and no
+other switch file of the parent folder reaches it. A linked worktree of a bare repository, of a
+submodule or of a repository whose git folder lies elsewhere is not taken for a listed service's: it
+keeps its own usage records, and from its first record on, which gives it an `.ai/`, its lessons too.
+In any linked worktree the compaction card hook looks in the worktree and its
+main worktree first ([its section](#the-compaction-card-hook)).
+
 ### Hooks per host
 
 What each hook is known to do on each host, one row per script. A host cell holds
@@ -163,7 +175,8 @@ variable assignment (`app-dir` and `build-tool` are placeholders):
 }
 ```
 
-The folder is spelled relative to the project root or by its absolute path; separators, a trailing
+The folder is spelled relative to the project root or by its absolute path; in a session started in a
+service, whose team project holds this file, only the absolute one leads there. Separators, a trailing
 slash and the case of a drive letter are normalised, `..` is never resolved, and the form must open
 the command (later statements are judged on their own). A file the hook cannot use never blocks a
 call and never passes in silence: the call is allowed and one warning message per call says what is
@@ -435,9 +448,11 @@ worktree, the kit project of `CLAUDE_PROJECT_DIR`, which for a service a team ma
 `.ai/` of its own, is its team project) and then, when that folder is a linked worktree, the main
 worktree: a file git does not track is in its own worktree
 alone, and the kit's skills expect `.ai/handoffs/` and `.ai/tmp/` to be ignored, so notes and
-records written in the main worktree are not in a linked one. Of two notes the session wrote, or
-of two that only list it, the project folder's wins over a newer one in the main worktree; a note
-the session wrote, in either folder, wins over one that only lists it. It finds the main worktree
+records written in the main worktree are not in a linked one. When that main worktree holds no
+`.ai/`, it reads the linked worktree's kit project last, for a listed service its team project, where
+the session's notes and records then go. Of two notes the session wrote, or
+of two that only list it, the one in the folder read first wins over a newer one; a note
+the session wrote, in any of them, wins over one that only lists it. It finds the main worktree
 without starting git: the linked worktree's `.git` file names its git folder, whose `commondir`
 file names the repository's, each path resolved past its symbolic links as git resolves it. A note
 it cannot use (not UTF-8, larger than 256 KiB, not a regular file) is passed over for the next one;
@@ -446,11 +461,12 @@ nothing.
 
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/compaction-card.json` with
-`{"enabled": true}`, in the project folder or, for a linked worktree, in the main worktree. Switched
+`{"enabled": true}`; the first folder it reads that holds the file decides. Switched
 off it starts no process and reads that file alone, and in a linked worktree also its `.git` file,
 the `commondir` file and the main worktree's switch file; outside one, where no folder up to the git
-top holds `.ai/`, finding the kit project also lists the folder above the git top and reads the team
-map files there. The file is read at every compaction, so a
+top holds `.ai/`, and in one where the main worktree holds none either, finding the kit project also
+lists the folder above the git top, in a linked worktree the one above the main worktree too, and
+reads the team map files there. The file is read at every compaction, so a
 change takes effect at the next one and deleting the file switches the hook off. A file the hook
 cannot use (not a regular file of at most 4 KiB, not UTF-8 JSON, not an object, a key other than
 `enabled`, a value that is not a boolean) never blocks and never passes in silence: no card is

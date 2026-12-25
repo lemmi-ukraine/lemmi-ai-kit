@@ -945,8 +945,16 @@ def _no_cycle(
 # --- the kinds --------------------------------------------------------------------------------
 
 
+# What a repository with no row can mean, since a write gives one only to a folder it names.
+NO_ROW = (
+    "this can be a folder that is no service, such as a tool of your own; service-index "
+    "--write --add gives a service its row"
+)
+
+
 def _repo_unmapped(context: Context) -> Iterator[Finding]:
-    """A child repository with no team-map row; the specs repository is no service."""
+    """A child repository with no team-map row; the specs repository is no service. `NO_ROW` is
+    its note."""
     for repository in context.scan.repositories:
         if repository.name not in context.services:
             yield Finding(
@@ -955,6 +963,7 @@ def _repo_unmapped(context: Context) -> Iterator[Finding]:
                 context.by_touch(repository.name),
                 "repo-unmapped",
                 repository.name,
+                note=NO_ROW,
             )
 
 

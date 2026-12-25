@@ -4,7 +4,9 @@ The check measures `AGENTS.override.md` at the project root if present, else `AG
 reports the bytes of the global file (in `CODEX_HOME`, or in `~/.codex` when that variable is
 unset: `AGENTS.override.md`, else `AGENTS.md`, a blank one skipped) on a line of their own, never
 in the total: Codex loads the global file whole, and `project_doc_max_bytes` limits project files
-only. The budget is `project_doc_max_bytes` from `.codex/config.toml` when that file is present,
+only. In a folder of a repository, such as a monorepo's service folder, the files of the folders
+above it, up to the one that holds `.git`, are read first and spend the same budget, so the verdict
+is on the sum. The budget is `project_doc_max_bytes` from the nearest `.codex/config.toml` that sets it,
 tracked or not, its tracking reported; else 32,768 bytes. It prints the bytes, the budget and its
 source, the line of the root file that holds the budget's last byte, and every heading from that
 line on (the heading on the cut line counts as cut), and a NOTE when the root file is over. A
@@ -637,6 +639,91 @@ def test_tc213_the_global_file_is_reported_on_its_own_line_and_spends_none_of_th
     assert len(_notes(out, "AGENTS.md")) == 1, out
     assert not [line for line in out if global_name in line and "NOTE" in line], out
     assert not [line for line in out if str(tmp_path) in line], out
+
+
+def _service_folder(top: Path, above: int, own: Mapping[int, str]) -> Path:
+    """A repository at `top` whose `AGENTS.md` holds `above` bytes, and in it the folder `apps/web`
+    with one of 20,000 bytes that holds the headings `own`; returns the folder."""
+    _write(top / "AGENTS.md", _doc(above))
+    _repository(top)
+    return _project(top / "apps" / "web", _doc(20000, own))
+
+
+def test_a_folder_is_measured_with_the_files_above_it_in_its_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A service folder's `AGENTS.md` of 20,000 bytes below a top one of 20,000: each fits the
+    budget alone and the two do not. The verdict is on the 40,000 bytes, the budget ends on the
+    folder's line that holds byte 12,768 of its file, the heading after it is listed as cut, and a
+    NOTE says so. The control, the same folder as a repository of its own, fits."""
+    headings = {2: "## Kept", 190: "### Project rules"}
+    folder = _service_folder(tmp_path / "shop", 20000, headings)
+    own = _doc(20000, headings)
+
+    code, out = _lint(capsys, folder)
+
+    assert code == 0, out
+    assert _bytes_line(out, "AGENTS.md") == 20000
+    assert any(line.startswith("instructions: ../../AGENTS.md: 20000 ") for line in out)
+    cut = _cut_line(own, _DEFAULT - 20000)
+    assert _verdict(out) == (40000, _DEFAULT, True, cut), out
+    assert _listed(out) == [(190, "### Project rules")]
+    assert len(_notes(out, "AGENTS.md")) == 1, out
+
+    _repository(folder)
+    code, out = _lint(capsys, folder)
+    assert (code, _verdict(out)) == (0, (20000, _DEFAULT, False, None)), out
+
+
+def test_a_folder_whose_files_above_spend_the_whole_budget_gets_none_of_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The top file alone is past the budget, so nothing is left for the folder's: the budget ends
+    before its line 1 and every heading of it is cut."""
+    headings = {2: "## First", 190: "### Project rules"}
+    folder = _service_folder(tmp_path / "shop", _DEFAULT + 100, headings)
+
+    code, out = _lint(capsys, folder)
+
+    assert code == 0, out
+    assert _verdict(out) == (_DEFAULT + 20100, _DEFAULT, True, 1), out
+    assert _listed(out) == [(2, "## First"), (190, "### Project rules")]
+
+
+def test_the_top_folders_config_sets_the_budget_of_a_folder_with_none(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`project_doc_max_bytes = 65536` in the top folder's `.codex/config.toml`, the way out the kit
+    names: the folder's 40,000 bytes then fit, and the budget line names that file. A config of the
+    folder's own that sets another budget is nearer and wins."""
+    top = tmp_path / "shop"
+    folder = _service_folder(top, 20000, {})
+    _write(top / ".codex" / "config.toml", ["project_doc_max_bytes = 65536"])
+
+    code, out = _lint(capsys, folder)
+
+    assert (code, _verdict(out)) == (0, (40000, 65536, False, None)), out
+    assert "../../.codex/config.toml (" in _budget(out)[1], out
+
+    _write(folder / ".codex" / "config.toml", ["project_doc_max_bytes = 30000"])
+    code, out = _lint(capsys, folder)
+    assert _verdict(out)[:3] == (40000, 30000, True), out
+
+
+def test_a_file_above_that_cannot_be_read_withholds_the_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A folder stands at the top `AGENTS.md`, so the bytes read before the folder's own are not
+    known: NOT CHECKED names it, the exit is 2 and no verdict is printed."""
+    folder = _service_folder(tmp_path / "shop", 1000, {})
+    (tmp_path / "shop" / "AGENTS.md").unlink()
+    (tmp_path / "shop" / "AGENTS.md").mkdir()
+
+    code, out = _lint(capsys, folder)
+
+    assert code == 2, out
+    assert any(line.startswith("NOT CHECKED: ../../AGENTS.md ") for line in out), out
+    assert not any(_VERDICT_RE.match(line) for line in out), out
 
 
 def test_tc214_a_nested_agents_md_is_not_counted(

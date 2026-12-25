@@ -24,23 +24,28 @@
 
 ### SKILL-MODIFIED: a change in a repository inside a recorded worktree no longer reads as a light stop
 - **What:** `post-task-review`'s `review_weight.py check` also looks at each repository the record does not hold in a
-  git-ignored folder of a recorded worktree, or directly inside such a folder; a link to a folder counts as that
-  folder. A HEAD reflog or stash entry, or an uncommitted file, newer than the start there makes the stop `full`
-  (exit 1) and is named; one git cannot read could not be measured (exit 2). Git rewrites no index there and starts no
-  file-system monitor. `review_core.py` prints NOT CHECKED and exits 2 when a changed path or a `--plan`, `--roots` or
-  `--tests` path is in a repository inside this one. A run with nothing changed here and no `--plan` exits 2 in a
-  workspace and names the repositories it did not read; when something differs here, a NOTE names them. A submodule or a
-  clone in the changed list no longer stops it with a traceback.
+  git-ignored folder of a recorded worktree, directly inside such a folder or directly inside a recorded `--workspace`
+  folder; a link to a folder counts as that folder. A HEAD reflog or stash entry, or an uncommitted file, newer than
+  the start there makes the stop `full` (exit 1) and is named; one git cannot read, or whose settings say `core.bare`
+  over checked-out files, could not be measured (exit 2). `start` and `check` also refuse a recorded repository whose
+  main folder is set so, reached through a linked worktree, unless that folder's git folder is kept elsewhere
+  (`git clone --separate-git-dir`). Git rewrites no index there and starts no file-system monitor. `review_core.py` prints NOT CHECKED and exits 2 when a changed path or a `--plan`, `--roots` or `--tests`
+  path is in a repository inside this one, also one typed through a link to this one. A run with nothing changed here
+  and no `--plan` exits 2 in a workspace and names the repositories it did not read; when something differs here, a
+  NOTE names them. A submodule, a clone or a link to a folder or to nothing in the changed list no longer stops it with
+  a traceback; a link is read as the text git stores for it, so a new link to an unchanged test does not make a removed
+  assertion read as moved. The plan comparison does not list a path in a repository
+  inside this one as not changed.
 - **Why:** git reports nothing about a repository in a git-ignored folder, so in a workspace of several repositories
   a change in a service the start did not record printed `Close weight: light`, and the review's checks reported
-  0 changed files, exit 0. Measured with 30 clones of 800 files, one `check` takes about 2 s in place of 0.1 s;
+  0 changed files, exit 0. Measured with 30 clones of 800 files, one `check` takes 2 to 3 s in place of 0.1 s;
   with none it takes 0.01 s more.
 - **Files:** `plugins/core/skills/post-task-review/scripts/review_weight.py`,
   `plugins/core/skills/post-task-review/scripts/review_core.py`,
   `plugins/core/skills/post-task-review/references/effort-weights.md`; `tests/test_review_weight.py`,
   `tests/test_review_core.py`; `docs/upstream-sync.toml`; `CHANGELOG.md`, `.ai/ai-changelog.md`; the Core pack's
   `plugin.json` stamps
-- **Affected workflows:** post-task review at a stop before a task's close, and its mechanical checks, in a repository that holds others
+- **Affected workflows:** post-task review at a stop before a task's close, and its mechanical checks, in a repository or a workspace folder that holds others
 
 ### CONV-MODIFIED: The seeded `AGENTS.md` starts about 3,900 bytes smaller
 - **What:**
@@ -92,11 +97,15 @@
 - **What:** `references/run-protocol.md`: score mode's step 2 makes the run home with no character but letters,
   digits, `-`, `/`, `\` and `:` in its path, ignores `.ai/usage/` and `.ai/tmp/` beside `.specs/`, and makes one empty
   commit there; "Resuming a stopped run" counts a repository source's clone as missing unless it is at the recorded
-  pin with an empty `git status --porcelain`, moves it aside and clones it again at the same path, so every rendered
-  brief's path still holds; "When something goes wrong" gains a row for a printed command the host refused: the run
+  pin and `git status --porcelain` exits 0 and prints nothing, or exactly the lines `CHECKPOINT.md` records for it,
+  moves it aside and clones it again at the same path, once a resume, so every rendered brief's path still holds;
+  every finished clone's status lines are now written into `CHECKPOINT.md`, because some sources (names that differ
+  only in case, line endings against `.gitattributes`) print them on every whole clone, and a resume keeps such a
+  clone; "When something goes wrong" gains a row for a printed command the host refused: the run
   stops, the line is never run in another form, and the engineer is told that the auto permission mode, with an
   `--allowedTools` list, ran an earlier form the don't-ask mode refused, and that the current form has run only in the
-  pack's tests. practice-inventory's `references/source-kinds.md` says the same of a clone that outlived a stop.
+  pack's tests. practice-inventory's `references/source-kinds.md` says the same of a clone that outlived a stop, and
+  prints the status command after the clone's others.
 - **Why:** in a run home with no commit, post-task-review's `review_core.py` ran none of its 7 sections, and with
   `.ai/usage/` not ignored the close wrote no usage record; Core's session extractor found none of 10 dotted project
   folders on the machine measured, so a dotted run home hid the session from the close's lessons step. A stopped clone
@@ -104,25 +113,32 @@
   removed, stopped before the checkout, one file missing, another commit) now read as missing and a whole one does
   not. A headless run in the don't-ask mode refused the guarded script lines whatever its allow rules held, and the
   run protocol's failure table had no row for it.
-- **Files:** `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`,
+- **Files:** `plugins/prior-art/skills/prior-art-review/references/run-protocol.md` and its `SKILL.md`,
   `plugins/prior-art/skills/practice-inventory/references/source-kinds.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`,
   `.ai/learnings/unattended-run-protocol-fixes.md`; the Prior Art pack's `plugin.json` stamps
 - **Affected workflows:** `prior-art-review`: the scoring coordinator's step 2 in score mode, `--resume` with a
-  repository source, and any printed command the host refuses
+  repository source (every run on one now records its clone's status lines), and any printed command the host refuses
 
 ### SKILL-MODIFIED: Prior Art reads a team's Codex command rules: census row 10, every local scope, each rule's words and decision by name only, counts only of the person's own
 - **What:** the `.rules` files under `.codex/rules/` join census row 10 and the user-level paths; any other file there
   keeps the row and the reading it had. The names-only reader prints one `command rule` row per `prefix_rule()` call of
   a project or a harness: its command words, each a plain word or `-`, and its decision, never its justification or its
-  examples. A word that looks like a key prints `-`, behind a flag's dashes or after a dot too, and none holds a path or
-  a URL, but a host name or a short password still passes. Of the person's own rules (the user scope's, and in any scope
+  examples. A word that looks like a key, or holds a credential word with a value (`deploy-token-a1b2c3`), prints `-`,
+  behind a flag's dashes or after a dot too, and none holds a path or a URL, but a host name still passes, and so can a
+  password that is short, lacks letters or digits, or is broken up by marks such as dots or dashes.
+  Of the person's own rules (the user scope's, and in any scope
   a file that is the same file as one below `~/.codex/rules`, links followed) it prints one row per file that counts
-  them and their decisions, never a word. A file it cannot read (over 32 KiB, not UTF-8, not parseable) gets an unread row, and so do
-  a statement that is no such call and a call with an argument the rules page does not name; a backup or example copy
+  them and their decisions, never a word; where it cannot find the home folder (an empty `HOME` too) it stops, because
+  it cannot tell which rules are the person's own. A file it cannot read (over 32 KiB, not UTF-8, not parseable) gets
+  an unread row, and so do a statement that is no such call and a call with an argument the rules page does not name;
+  the census counts a settings file Unread only when it has no other row, so the rules beside such a statement are
+  judged. A backup or example copy
   of a rules file that a harness or the user folder holds is read too, and the parser's warnings are silenced. A
-  harness that is a host's user-level folder is now refused in any letter case (`.Codex`). Onboarding lists each
-  command rule as a local item, and the Codex rows of the host table name the folder, with the rules page as read on
-  2026-12-22.
+  harness that is a host's user-level folder is now refused in any letter case (`.Codex`). In the project scope a link
+  in place of a configuration folder (`.codex/rules`, `.claude/skills`) is listed and skipped as a link; before, it was
+  on no list. Onboarding lists each
+  command rule as a local item, a hook, server or rule whose name another one has is now cited by its line and name, and
+  the Codex rows of the host table name the folder, with the rules page as read on 2026-12-22.
 - **Why:** the project scope lists only census rows 03 to 10, and none named the folder, so one onboarding evaluation
   saw a team's rules file only by comparing git's list of files with the acquisition's. A copy skips a `.rules` file
   as not text, so no rule was ever judged.
@@ -140,19 +156,22 @@
   name a kit pack's skill also has, each with the kit skill's full name (for example
   `lemmi-ai-kit-core:post-task-review`), a copy whose frontmatter does not parse included. It says when an old copy
   may be deleted: where that pack is enabled for everyone who works in the project and no edit of the team's is in the
-  copy, because elsewhere it is the only copy. When the kit's skill catalog cannot be read, the NOTE says this check
+  copy, because elsewhere it is the only copy, and that `claude plugin list` shows only the set-up of the person who
+  runs it. `kit-setup`, which told the user to delete every such copy, now gives the same condition and the full name
+  of the pack that ships the skill. When the kit's skill catalog cannot be read, the NOTE says this check
   did not run. The kit's own pack folders are not checked. A NOTE does not fail `--fail-on major`. `skill-reviewer` no
   longer says that a plugin skill's name cannot conflict.
 - **Why:** where the kit pack that ships it is enabled, Claude Code loads both copies and the bare `/name` reaches
   the project's copy, so a copy of a kit skill left in `.claude/skills/` keeps answering and never receives the kit's
   updates, and the audit said nothing: a planted project holding a copy of one kit skill and a skill under another kit
   skill's name got no finding before this change.
-- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`; `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`;
+- **Files:** `plugins/core/src/lemmi_ai_kit/checks.py`, `cli.py` (the help of `--skills-dir`);
+  `plugins/core/skills/kit-setup/SKILL.md`; `plugins/skill-authoring/skills/skill-reviewer/SKILL.md`;
   `docs/upstream-sync.toml`; `tests/test_checks.py`; the Core and Skill Authoring packs' four `plugin.json` stamps.
-- **Affected workflows:** `audit-skills`, and `skill-reviewer`, which runs it on a project.
+- **Affected workflows:** `audit-skills`, `skill-reviewer`, which runs it on a project, and `kit-setup`.
 
 ### SKILL-MODIFIED: rescan-compare's scorer names a judging-sheet item that came back with no judgments row, and states three more known limits
-- **What:** when the key gives a new-only finding an item and `score_rescan.py` read no judgments row for that item, the scorer prints one more line after the two-run bound, `key items with no judgments row read: J2 (N5)`. It is no problem and moves no figure and no exit code. An item whose row was read with a faulty verdict, the control's item and a finding left off the sheet are not named. `references/scoring.md`, section 7, and the scorer's docstrings now also state three rare shapes the scorer misreads without a word: a two-column table with no `|` at its line ends, in a block quote or deep in a list item; a draft read as data, inside an HTML block other than a comment or in a fence with no blank line between it and a line above that is only a tag; and a fence or a comment opened four or more columns in or on a list item's marker line, or a comment after text on its line, where a reason line counts. Section 6 points to them where it said that none in a comment counts.
+- **What:** when the key gives a new-only finding an item and `score_rescan.py` read no judgments row for that item, the scorer prints one more line after the two-run bound, `key items with no judgments row read: J2 (N5)`. It is no problem and moves no figure and no exit code, so `SKILL.md`'s exit table says, for exit 0, to deal with that line before `score.md` is written. An item whose row was read with a faulty verdict, the control's item and a finding left off the sheet are not named. `references/scoring.md`, section 7, and the scorer's docstrings now also state three rare shapes the scorer misreads without a word: a two-column table with no `|` at its line ends, in a block quote or deep in a list item; a draft read as data, inside an HTML block other than a comment or in a fence with no blank line between it and a line above that is only a tag; and a fence or a comment opened four or more columns in or on a list item's marker line, or a comment after text on its line, where a reason line counts. Section 6 points to them where it said that none in a comment counts.
 - **Why:** a judgments row that was missing, or that stood in a shape the scorer does not read, only lowered the judged count: the run exited 0 with `problems: 0`, and precision stood on the findings that were left, which read the same as a finding nobody asked the judge about.
 - **Files:** `plugins/prior-art/skills/rescan-compare/scripts/score_rescan.py`, `plugins/prior-art/skills/rescan-compare/scripts/test_score_rescan.py`, `plugins/prior-art/skills/rescan-compare/references/scoring.md`, `plugins/prior-art/skills/rescan-compare/SKILL.md`, the Prior Art pack's two `plugin.json`s
 - **Affected workflows:** `rescan-compare` in score mode, and `prior-art-review --score`
@@ -170,13 +189,13 @@
 - **Affected workflows:** `rescan-compare` in score mode, and `prior-art-review --score`
 
 ### SKILL-MODIFIED: a rescan of a local folder compares file digests with the earlier run's, which each run now keeps in its folder
-- **What:** practice-inventory's snapshot-pin commands write the list of each copied file's SHA-256 digest to `harness-files.sha256` in the run folder, no longer to the temporary folder the close deletes; the pin's value for the same files does not change. The run protocol and the pack README list the file among a run's files. rescan-compare's delta compares the new run's list with the earlier run's, once the earlier list's own digest matches the old pin. A resumed run whose folder still gives the same pin leaves the list as it is, and a missing one stays missing; when the folder gives another pin, the run deletes the list and says so, and a later rescan judges every row again. A target pinned by snapshot keeps no list, so it never replaces the source's.
+- **What:** practice-inventory's snapshot-pin commands write the list of each copied file's SHA-256 digest to `harness-files.sha256` in the run folder, no longer to the temporary folder the close deletes; the pin's value for the same files does not change. The run protocol and the pack README list the file among a run's files. rescan-compare's delta compares the new run's list with the earlier run's, once the earlier list's own digest matches the old pin. A resumed run whose folder still gives the same pin leaves the list as it is, and a missing one stays missing; when it gives another pin, the run first makes a copy that was still there again, since the system's clean-up may have taken files from it, and only when a fresh copy gives another pin too does it delete the list and say so, and a later rescan judges every row again. A target pinned by snapshot keeps no list, so it never replaces the source's; when such a target's pin moved, as an installed kit's does after an update, every earlier row that cites one of its files is judged again.
 - **Why:** the list was computed in every run on a local folder and then deleted, so a rescan would have judged every earlier row again and could not have told which files were added. No rescan of a local folder has been run yet, with the list or without it.
 - **Files:** `plugins/prior-art/skills/practice-inventory/references/source-kinds.md`, `plugins/prior-art/skills/practice-inventory/scripts/test_source_kinds_commands.py`, `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `plugins/prior-art/skills/rescan-compare/references/delta.md`, `plugins/prior-art/README.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/learnings/harness-delta-digests.md`, the Prior Art pack's two `plugin.json` stamps
 - **Affected workflows:** `prior-art-review` on a local folder or with `--onboard`, and a later `--rescan` of such a run; `practice-inventory` and `rescan-compare` run alone
 
 ### SKILL-MODIFIED: prior-art-review sizes the claim checker's share by the claim, gives quick depth about 0.7M, and says the coordinating session reads on top of the estimates
-- **What:** `references/run-protocol.md`, "The budget": the claim checker's share is about 2.5k tokens a claim, about 0.11M at the claims list's cap and the pilot's row count times 2.5k, at least 0.11M, at quick depth, in place of a flat 0.1M; the usage check says the estimates count sub-agents only and the coordinating session reads on top of them, which neither the estimates nor the check include. The "Depth and agents" table and the pack README give quick depth about 0.7M in place of 0.6M, and the README's notes on the coordinator's reading and the checker's share follow the measurements.
+- **What:** `references/run-protocol.md`, "The budget": the claim checker's share is about 2.5k tokens a claim, about 0.11M at the claims list's cap and, at quick depth and in a delta from an old run folder, the row count (the pilot's, or that of `selected.md`) times 2.5k, at least 0.11M, in place of a flat 0.1M; the usage check says the estimates count sub-agents only and the coordinating session reads on top of them, which neither the estimates nor the check include. The "Depth and agents" table and the pack README give quick depth about 0.7M in place of 0.6M, and the README's notes on the coordinator's reading and the checker's share follow the measurements.
 - **Why:** five measured claim checks took 2.1k to 2.8k tokens a claim, four of them above the flat 0.1M, and the one quick run's checker took 0.2M, while that run's sub-agents came to 0.72M against quick's 0.6M; in two runs the coordinating session's own cache-read tokens were 0.5 and 1.0 times the sub-agents'.
 - **Files:** `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`, `plugins/prior-art/skills/prior-art-review/SKILL.md`, `plugins/prior-art/README.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/learnings/run-budget-sizing.md`, the Prior Art pack's two `plugin.json` stamps
 - **Affected workflows:** `prior-art-review`: the token estimate shown before a run and before each phase's usage check
@@ -188,7 +207,7 @@
 - **Affected workflows:** `prior-art-review --onboard`: phase 1's scope file
 
 ### SKILL-MODIFIED: The Prior Art pack's tests fail when a printed line that runs one of its scripts drops a part of its wrapper
-- **What:** one test in practice-inventory's `test_source_kinds_commands.py` reads every Markdown and Python file of the Prior Art pack and holds each line that runs one of the pack's scripts with the kit's launcher, however the script's path is spelled, to the wrapper the pack's README promises ("The scripts run guarded and isolated"): `cd` into `"${CLAUDE_SKILL_DIR}/"` (its slash kept) or a sibling skill's folder, `grep -q '^name: <skill>$' SKILL.md`, `env -i PATH="$PATH" HOME="$HOME"` right before the launcher, and `-I -S` right after its `-B -E` (one `-X` option may follow). A script's usage text is read as well; a program given with `-c` or `-m` (written apart, with no option value before it), or a sentence that names only the launcher, in backticks, is not judged. It reads line by line, so a run split before its script's path can go unjudged. The test file's docstring says so. No script, reference or `SKILL.md` changed.
+- **What:** one test in practice-inventory's `test_source_kinds_commands.py` reads every Markdown and Python file of the Prior Art pack and holds each line that runs one of the pack's scripts with the kit's launcher, however the script's path is spelled, to the wrapper the pack's README promises ("The scripts run guarded and isolated"): `cd` into `"${CLAUDE_SKILL_DIR}/"` (its slash kept) or a sibling skill's folder, `grep -q '^name: <skill>$' SKILL.md` with that folder's skill, `env -i PATH="$PATH" HOME="$HOME"` right before the launcher, and `-I -S` right after its `-B -E` (one `-X` option may follow). A script's usage text is read as well; a program given with `-c` or `-m` (written apart, with no option value before it), or a sentence that names only the launcher, in backticks, is not judged. It reads line by line, so a run split before its script's path can go unjudged. The test file's docstring says so. No script, reference or `SKILL.md` changed.
 - **Why:** the kit's printed-commands test holds these lines to the launcher, its first flags and a quoted path, and only the four acquisition lines of `source-kinds.md` were held to the rest (by `test_acquire_local.py`), so an edit that took the `cd`, the name check, `env -i` or `-I -S` out of any other line, or rewrote it in the absolute form Core's lines use, passed the kit's tests. Each such edit now fails the new test, which passes on every line the pack prints.
 - **Files:** `plugins/prior-art/skills/practice-inventory/scripts/test_source_kinds_commands.py`, the Prior Art pack's two `plugin.json`s
 - **Affected workflows:** none at run time; the Prior Art pack's tests, which the kit's CI runs, gain one test
@@ -200,21 +219,21 @@
 - **Affected workflows:** every plan-critic run over a document that cites lines of two trees; the `prior-art-review` workflow's plan check
 
 ### SKILL-MODIFIED: rescan-compare's release window credits a row by the commit it cites, and records its window check and ties in one line
-- **What:** `references/delta.md`, "A release window": the Rows column of the Releases table no longer comes from `git diff --name-only "<previous pin>...<release pin>"`. A row goes to the oldest window release that holds a commit the row cites, read with `git rev-parse --verify --quiet "<cited commit>^{commit}"` and `git tag --contains "<cited commit>^{commit}"`; a commit that a tag of the old pin's release holds, one no window release holds and one that does not resolve credit nothing; a removed mechanism's lesson is credited the same way; rows with no credited commit go on one line under the table, `Not credited: <ids>`, and a plan block that holds one says `release not credited: <ids>`. Step 3 has `scope.md` record the window check and the ties in one line, passed or failed. In a delta from an old run folder, a new row for a mechanism the old run missed opens its Why cell with `missed at the old pin:`, and one whose old content was not kept with `old pin: not kept`, or with `old pin: no file` when the two file lists show the cited file as added. A removed mechanism's lesson id carries its area letter when two areas have that number. extension-plan's inputs table and the pack README's limit state the new rule. In `test_release_window.py` two tests replace the three-dot one: a maintenance commit goes to its own release and never to the newest, and a commit merged forward is credited once.
+- **What:** `references/delta.md`, "A release window": the Rows column of the Releases table no longer comes from `git diff --name-only "<previous pin>...<release pin>"`. A row goes to the oldest window release that holds a commit the row cites, read with `git rev-parse --verify --quiet "<cited commit>^{commit}"` and `git tag --contains "<cited commit>^{commit}"`, the oldest being the one whose line stands lowest in `tagged.txt`, whatever the commit dates say; a commit that a tag of the old pin's release holds, one no window release holds and one that does not resolve credit nothing; a removed mechanism's lesson is credited the same way; rows with no credited commit go on one line under the table, `Not credited: <ids>`, and a plan block that holds one says `release not credited: <ids>`. In a release window the area readers cite, in each row, the window commit that added or changed its mechanism, as `commit:<hex>`. Step 3 has `scope.md` record the window check and the ties in one line, passed or failed. In a delta from an old run folder, a new row for a mechanism the old run missed opens its Why cell with `missed at the old pin:`, and one whose old content was not kept with `old pin: not kept`, or with `old pin: no file` when the two file lists show the cited file as added. A removed mechanism's lesson id carries its area letter when two areas have that number. extension-plan's inputs table and the pack README's limit state the new rule. In `test_release_window.py` two tests replace the three-dot one: a maintenance commit goes to its own release and never to the newest, and a commit merged forward is credited once. Two more hold commit dates that run backwards between two releases, and a short commit id that another object shares. A third runs the readers' own command on a file that a later release renamed.
 - **Why:** a maintenance release cut from an older one and merged after a later release made the newest release credited with an older release's files; crediting by file put most rows of one evaluation run under one release; and a passing check left no line, so "checked, none" read like "not checked".
-- **Files:** `plugins/prior-art/skills/rescan-compare/references/delta.md`, `plugins/prior-art/skills/rescan-compare/scripts/test_release_window.py`, `plugins/prior-art/skills/extension-plan/SKILL.md`, `plugins/prior-art/README.md`, `CHANGELOG.md`, `.ai/improvement-hypotheses.md`, `.ai/learnings/release-window-by-commit.md` (new), the Prior Art pack's two `plugin.json` stamps
-- **Affected workflows:** `rescan-compare` (delta mode: the release-window form, and a delta from an old run folder), `prior-art-review --releases`, `extension-plan` (the releases a block names)
+- **Files:** `plugins/prior-art/skills/rescan-compare/references/delta.md`, `plugins/prior-art/skills/rescan-compare/scripts/test_release_window.py`, `plugins/prior-art/skills/prior-art-review/references/briefs.md` and `run-protocol.md`, `plugins/prior-art/skills/practice-inventory/references/area-protocol.md`, `plugins/prior-art/skills/extension-plan/SKILL.md` and its `references/plan-format.md`, `plugins/prior-art/README.md`, `CHANGELOG.md`, `.ai/improvement-hypotheses.md`, `.ai/learnings/release-window-by-commit.md` (new), the Prior Art pack's two `plugin.json` stamps
+- **Affected workflows:** `rescan-compare` (delta mode: the release-window form, and a delta from an old run folder), `prior-art-review --releases` and the `practice-inventory` protocol its area readers follow, `extension-plan` (the releases a block names)
 
 ### INFRA-MODIFIED: The support program refuses an option given twice, and `scaffold` refuses a target in a `.ai` folder
 - **What:**
   - Every option of the support program that takes one value is refused when it is given twice, with exit 2 and argparse's usage and error lines naming the option, before the command runs. Options meant to repeat (`--stand-in`, `--flows`, `--clone`) and flags take repeats as before, and an option with a default given once, such as `audit-skills --fail-on`, is taken as before.
-  - `scaffold` refuses a target that is a `.ai` folder or lies inside one, in any letter case, with exit 2 and an `error:` line, in every mode (`--dry-run` and `--print-skills-index` included), before it writes anything.
+  - `scaffold` refuses a target that is a `.ai` folder or lies inside one, in any letter case, with exit 2 and an `error:` line, in every mode (`--dry-run` and `--print-skills-index` included), before it writes anything. A `.ai` that is a link to a folder of another name is refused too, by the path as typed, or by the shell's `PWD` when the run starts inside the link.
 - **Why:** argparse keeps the last value of a repeated option and drops the first without a word, so `lint --project A --project B` checked B and reported on it as if that were the project asked for; the release-readiness and test-case-review checkers already refused a repeated option for this reason, and the program did not. A `scaffold` run from inside `.ai/` would have written `AGENTS.md`, `CLAUDE.md` and a second `.ai/` inside the first. A search of the kit's tracked files found no command in its docs, skills or tests that repeats such an option or scaffolds into `.ai/`.
 - **Files:** `plugins/core/src/lemmi_ai_kit/cli.py`, `tests/test_cli.py`, `docs/authoring-a-pack.md`, `docs/sharing-usage-with-a-team.md`, Core's two `plugin.json` stamps
 - **Affected workflows:** every command of the support program, and `kit-setup`, which runs `scaffold`
 
 ### SKILL-MODIFIED: orchestrate's limit-recovery reference admits local lanes by memory as well as by tokens
-- **What:** `references/limit-recovery.md` gains "Admit local lanes by memory as well as by tokens", after "Size the wave in tokens": read free memory before a heavy local lane (the full suite, a type check, a container stack, a large git operation; a lane and the stack it needs count as one); light read-only lanes start together; above the project's memory stop line a heavy lane may start, below its memory idle line only alone on the machine; at or below the stop line none starts, and the coordinator stops one that it or a sub-agent of its own started, a running test suite first, else the newest heavy lane; two gate runs never run together, and a gate run goes between waves of workers, as parallel-session-safety's `references/suite-verdicts.md` already says, and that file now points back; until a project sets its lines, or where its host has no command, one heavy lane runs at a time. The project writes a command that prints free memory, and both lines in the command's unit, in its `AGENTS.md`. On macOS the section names `memory_pressure -Q`, says that `-Q` is not in the man page and only read as observed while `-l` and `-p` apply memory pressure, and warns that `vm_stat`'s free pages leave out reclaimable memory. The file's first sentence and `orchestrate/SKILL.md`'s pointer to it now name heavy local lanes.
+- **What:** `references/limit-recovery.md` gains "Admit local lanes by memory as well as by tokens", after "Size the wave in tokens": read free memory before a heavy local lane (the full suite, a type check, a container stack, a large git operation; a lane and the stack it needs count as one); light read-only lanes start together; above the project's memory stop line a heavy lane may start, below its memory idle line only alone on the machine; at or below the stop line none starts, and the coordinator stops one that it or a sub-agent of its own started, a running test suite first, else the newest heavy lane other than a git operation that writes a working tree (a checkout, a merge, a rebase), which it lets finish; two gate runs never run together, and a gate run goes between waves of workers, as parallel-session-safety's `references/suite-verdicts.md` already says, and that file now points back; so each brief of a wave names the targeted tests its worker runs and leaves the full suite and the type check out, and `orchestrate/SKILL.md` § 1b, which let every writing sub-agent run the gates in its own worktree, now says the same; until a project sets its lines, or where its host has no command, one heavy lane runs at a time. The project writes a command that prints free memory, and both lines in the command's unit, in its `AGENTS.md`. On macOS the section names `memory_pressure -Q`, says that `-Q` is not in the man page and only read as observed while `-l` and `-p` apply memory pressure, and warns that `vm_stat`'s free pages leave out reclaimable memory. The file's first sentence and the pointer to it in `orchestrate/SKILL.md` § 1b now name heavy local lanes.
 - **Why:** the kit sized waves in tokens only, while local lanes cost memory: the kit's own work notes record a full gate run that failed out of memory, two tests that failed when git ran out of memory, and two runs that held their gates back at about 3 to 4 GB free.
 - **Files:** `plugins/orchestration/skills/orchestrate/references/limit-recovery.md`, `plugins/orchestration/skills/orchestrate/SKILL.md`, `plugins/orchestration/skills/parallel-session-safety/references/suite-verdicts.md`; `docs/upstream-sync.toml`; the Orchestration pack's two `plugin.json`s; `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** running waves and local gate runs with `orchestrate`; reading a suite verdict with `parallel-session-safety`; every reader the Core `AGENTS.md` template sends to this reference

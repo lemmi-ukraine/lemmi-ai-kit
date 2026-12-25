@@ -48,14 +48,15 @@ recorded after the start; or sits in a file marked
 does not hold is an offender, and so is, in a recorded workspace folder, an entry that is new
 (other than `.ai`, `.specs` and `tasks`), removed, or a regular file whose modification or change time
 is after the start. Git-ignored files are outside the weight, but a repository in a git-ignored folder
-of a recorded worktree, or directly inside such a folder, is not: git at the worktree reports nothing it
-holds, so `check` looks there itself; a link to a folder counts as that folder. When the record does not
-hold that repository, each of its worktrees is an offender, whoever made the change, if the repository's
+of a recorded worktree, directly inside such a folder or directly inside a recorded workspace folder is
+not: no git around it reports what it holds, so `check` looks there itself; a link to a folder counts as
+that folder. When the record does not hold that repository, each of its worktrees is an offender, whoever made the change, if the repository's
 stash list or its own HEAD reflog has an entry since the start, or if git status there lists, or is told
 to hide, a path outside the three folders that is newer than the start (for a deleted one, the nearest
 folder still there) or that is a repository itself, such as a changed submodule; one that git cannot read
-could not be measured. Not seen there: a repository deeper in an ignored folder, in an ignored folder of
-a submodule or behind a link git tracks, files that a `core.worktree` setting keeps elsewhere, a change
+could not be measured. Not seen there: a repository deeper in such a folder, in an ignored folder of
+a submodule or behind a link git tracks, files that a `core.worktree` setting keeps elsewhere, a main
+folder whose git folder is kept elsewhere and says `core.bare`, when only a linked worktree of it is recorded, a change
 staged with no file written (`git rm --cached`), work stashed inside a submodule, a repository that was
 removed, a change undone before
 the check, a commit that no HEAD reflog there dates since the start, and an edit made while the file
@@ -73,9 +74,9 @@ EXIT CODES
     0  light: nothing outside the allowed paths changed. Only this status means light.
     1  full: the offenders are listed
     2  could not measure (no record, a record that does not check out, a repository that is not in the
-       record, bad arguments, git missing, failing or slower than 60 seconds, a git older than the
-       options used: `worktree list -z` needs 2.36 and `--path-format` 2.31, any other error): the stop
-       runs the full review
+       record, `core.bare` set over checked-out files, bad arguments, git missing, failing or slower
+       than 60 seconds, a git older than the options used: `worktree list -z` needs 2.36 and
+       `--path-format` 2.31, any other error): the stop runs the full review
 
 Python 3.11 or later, standard library only. Every path comes from git's NUL-separated output or from
 the file system; git's own settings that change its output (`log.diffMerges`, `log.showRoot`,
@@ -197,7 +198,8 @@ def git(folder: Path, *args: str) -> bytes:
 
 
 def text(raw: bytes) -> str:
-    return raw.decode("utf-8", errors="replace")
+    """Git's output as text. A byte that is not UTF-8 stays in it, so that a path still opens."""
+    return raw.decode("utf-8", errors="surrogateescape")
 
 
 def nul_fields(raw: bytes) -> list[str]:
@@ -241,8 +243,24 @@ class Tree:
         self.prunable = prunable
 
 
+def refuse_files_under_bare(any_folder: Path, listed: Path) -> None:
+    """Raise Unmeasured when files are checked out in the main folder of a repository git lists as
+    bare: core.bare is set there by mistake, and git reports nothing of them. `listed`, the path in
+    git's list, is that folder, also when `any_folder` is a linked worktree. Of a git folder kept
+    elsewhere it is not; `any_folder`, when bare itself, always is."""
+    bare = git(any_folder, "rev-parse", "--is-bare-repository").strip() == b"true"
+    place = any_folder if bare else listed
+    if not os.path.lexists(place / ".git"):
+        return
+    # Of a repository it takes for bare, git lists files only when told where they are.
+    held = nul_fields(git(place, "--work-tree=.", "ls-files", "-z"))
+    if any(os.path.lexists(place / name) for name in held):
+        raise Unmeasured(f"core.bare is set over checked-out files in {place}")
+
+
 def worktrees(any_folder: Path) -> list[Tree]:
-    """The repository's worktrees, bare entries left out; prunable ones are marked."""
+    """The repository's worktrees, a bare entry left out when it holds no checked-out file; prunable
+    ones are marked."""
     out: list[Tree] = []
     path: Path | None = None
     head: str | None = None
@@ -251,7 +269,9 @@ def worktrees(any_folder: Path) -> list[Tree]:
     listing = text(git(any_folder, "worktree", "list", "--porcelain", "-z"))
     for line in [*listing.split("\0"), ""]:
         if line == "":
-            if path is not None and not bare:
+            if path is not None and bare:
+                refuse_files_under_bare(any_folder, path)
+            elif path is not None:
                 out.append(Tree(path, head, prunable))
             path, head, prunable, bare = None, None, False, False
         elif line.startswith("worktree "):
@@ -626,6 +646,11 @@ def worked_on(tree: Path, head: str | None, epoch: float) -> bool:
     stashed = ("stash", "list", "--format=%H", f"--since=@{max(int(epoch) - 1, 0)}")
     if reflog_commits([Tree(tree, head, False)], epoch) or git(tree, *stashed):
         return True
+    if head is None:
+        # On a branch with no commit git reads no reflog, but its file is still there.
+        log = tree / text(git(tree, "rev-parse", "--git-path", "logs/HEAD")).strip()
+        if log.is_file() and log.stat().st_mtime > epoch - 1:
+            return True
     for name in [*status_paths(tree), *hidden_paths(tree)]:
         place = tree / name
         while not os.path.lexists(place):
@@ -639,34 +664,42 @@ def worked_on(tree: Path, head: str | None, epoch: float) -> bool:
 
 def unrecorded_work(record: Start) -> list[str]:
     """The worktrees that show work since the start, of each repository that sits inside a recorded
-    worktree, that git at that worktree reports nothing about and that the record does not hold."""
+    worktree or workspace folder, that no git there reports and that the record does not hold."""
     known = {repo.common for repo in record.repos}
     judged: dict[str, bool] = {}
     listing = ("ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+    inside = [
+        at
+        for folder, _ in record.workspaces
+        for at in sorted(folder.glob("*"))
+        if at.name not in ALLOWED_TOP_NAMES
+    ]
     for top in [path for repo in record.repos for path, _ in repo.trees]:
         ignored = nul_fields(git(top, *listing, "--directory"))
         # A link to a folder is listed without a trailing slash.
         kept = [
             top / n for n in ignored if not allowed(f"{n}/") and os.path.isdir(top / n)
         ]
-        inside = [at for folder in kept for at in (folder, *sorted(folder.glob("*")))]
-        for folder in [at for at in inside if os.path.lexists(at / ".git")]:
-            try:
-                # First, because over a broken `.git` the next call climbs to the outer repository.
-                at = git(folder, "rev-parse", "--resolve-git-dir", str(folder / ".git"))
-                common = real(common_dir(folder))
-                own = real(text(at).strip()) == common  # not a linked worktree
-                for tree in worktrees(folder) if common not in known else []:
-                    # Git takes the main worktree's path from the git folder's: of a submodule, or
-                    # of a git folder kept elsewhere, that is not where the files are.
-                    main = real(tree.path) == common or (
-                        own and real(tree.path / ".git") == common
-                    )
-                    place = real(folder) if main else str(tree.path)
-                    if not tree.prunable and place not in judged:
-                        judged[place] = worked_on(Path(place), tree.head, record.epoch)
-            except Unmeasured as exc:
-                raise Unmeasured(f"{folder}: {exc}") from exc
+        inside += [at for folder in kept for at in (folder, *sorted(folder.glob("*")))]
+    for folder in [at for at in inside if os.path.lexists(at / ".git")]:
+        try:
+            # First, because over a broken `.git` the next call climbs to the outer repository.
+            at = git(folder, "rev-parse", "--resolve-git-dir", str(folder / ".git"))
+            common = real(common_dir(folder))
+            if common in known:
+                continue
+            own = real(text(at).strip()) == common  # not a linked worktree
+            for tree in worktrees(folder):
+                # Git takes the main worktree's path from the git folder's: of a submodule, or
+                # of a git folder kept elsewhere, that is not where the files are.
+                main = real(tree.path) == common or (
+                    own and real(tree.path / ".git") == common
+                )
+                place = real(folder) if main else str(tree.path)
+                if not tree.prunable and place not in judged:
+                    judged[place] = worked_on(Path(place), tree.head, record.epoch)
+        except Unmeasured as exc:
+            raise Unmeasured(f"{folder}: {exc}") from exc
     return [place for place, worked in judged.items() if worked]
 
 
