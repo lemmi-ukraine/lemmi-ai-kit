@@ -1538,7 +1538,7 @@ _TAG_HEADER = "mergetag"
 _MERGE_THE_COMMIT = (
     "; merge again without the tag's text: go back before that merge (git reset --keep "
     "<commit>~1, when it is the last commit of the branch you are on), then git merge "
-    "'<tag>^{commit}'"
+    "'<tag>^{commit}', with each tag that merge took in, and solve its conflicts again"
 )
 _COMMIT_AGAIN = "; make that commit again without this header"
 # A header's name that is shown. Any other can hold a value, such as a URL with a password.

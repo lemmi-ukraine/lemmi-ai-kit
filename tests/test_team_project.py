@@ -4590,7 +4590,7 @@ def test_the_text_of_a_merged_signed_tag_is_judged(
     assert said.startswith(head) and not shows(run, VALUES[reason]), run.out
     assert run.code == 1 and any(x.startswith("way out: ") for x in run.lines), run.out
     write(member / "mine.md", "mine\nan edit that is not saved in git\n")
-    back, merge = re.findall(r"(git (?:reset|merge) .*?)(?:, when|$)", said)
+    back, merge = re.findall(r"(git (?:reset|merge) .*?)(?:, when|, with)", said)
     in_a_shell(member, back.replace("<commit>", short))
     in_a_shell(member, merge.replace("<tag>", "v1"))
     after = check(capsys, member)
@@ -4602,7 +4602,8 @@ def test_the_text_of_a_merged_signed_tag_is_judged(
 def test_the_text_of_each_of_two_tags_merged_at_once_is_judged(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """One merge commit then holds the header twice, and here only the first text holds a value."""
+    """One merge commit then holds the header twice, and here only the first text holds a value. The
+    way out says that the new merge names both tags."""
     member = pushed_member(tmp_path)
     for name, word in (("v1", TOKEN), ("v2", "payments")):
         git(member, "switch", "-q", "-c", f"side-{name}", "main")
@@ -4615,6 +4616,9 @@ def test_the_text_of_each_of_two_tags_merged_at_once_is_judged(
     assert raw.count("\nmergetag ") == 2  # positive precondition
     (said,) = refused(check(capsys, member))
     assert f": its header mergetag {HOLDS_A_TOKEN}; " in said, said
+    assert said.endswith(
+        ", with each tag that merge took in, and solve its conflicts again"
+    ), said
 
 
 # Headers of a commit, each with the name that a refusal gives it. A name is shown only when it is one of
