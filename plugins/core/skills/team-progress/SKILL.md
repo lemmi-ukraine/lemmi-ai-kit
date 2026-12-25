@@ -61,7 +61,10 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 |---|---|
 | 0 | take `team project`, `default branch` and `services folder` from its lines |
 | 1 | say that the folder belongs to no team project, and stop. Change nothing, also when you have seen a team project near it: name that one and ask, because it can be another team's. Only a folder that the member names goes into the command in place of the session's |
-| 2 | only the default branch is not known: go on, step 1 of sharing-a-change.md asks the host. Anything else: give the member the line and stop |
+| 2 | the `default branch` line says that the branch is not known: go on, step 1 of sharing-a-change.md asks the host. That line says to rename the branch, or anything else is wrong: give the member the line and stop |
+
+A `note:` line says that the remote of this service is not the one in the team map, as with a fork or an ssh alias in the
+address. Show it, and before the first change ask once whether this service belongs to the team. On a no, change nothing.
 
 ## Step 2 — What is asked
 
@@ -80,7 +83,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
 1. on the default branch: `git -C "<team>" ls-tree --name-only "origin/<default>" -- tasks/`. The folder on disk
    is no proof, because another branch or a sparse checkout can hide a file
-2. not there: in an open pull request (sharing-a-change.md, step 2), or only in the checkout, as a file to track often is
+2. not there: in an open pull request (sharing-a-change.md, step 2), in a change on this machine that was not sent, a folder of
+   `<team>/.ai/tmp/changes/` (its status counts then), or only in the checkout, as a file to track often is
 
 Look for an open change of the file (the same step 2) **before** you read its status. When there is one, the status
 that counts is the one there, else that of `git -C "<team>" show "origin/<default>:<file>"`.
@@ -98,6 +102,10 @@ that counts is the one there, else that of `git -C "<team>" show "origin/<defaul
 | reopen | `done`, `dropped` | `in-progress` with an owner, else `ready` | takes `closed` out |
 | link | any | the same | adds the address to `pull-requests`, once |
 
+**"Cancel that"** is no row of this table: [When the member cancels](references/sharing-a-change.md#when-the-member-cancels) takes back
+a change that was not sent, also one that adds the task, and says what holds for one that was sent. `drop` is about the task itself,
+and is a change of its own. When the words can mean both, ask.
+
 A request that does not fit its row, such as finishing a task that is done, changes nothing: say what the
 status is and which requests fit.
 
@@ -110,7 +118,8 @@ status is and which requests fit.
 - track: which status, whose, which services, and for `done` or `dropped` which day. Show the old status
   line you found, and never take the answer from it. A name that is not `<PREFIX>-<slug>.md` needs a new one:
   propose it here. When the host has the file already, `git -C "<tree>" mv "<file>" "<new file>"` renames it there, and the table names both
-- the checkout holds an edit of this file, or commits of its own: what step 3 of sharing-a-change.md says about them
+- the checkout holds an edit of this file, a copy that git does not track while the host has the file, or commits of its own: what
+  step 3 of sharing-a-change.md says about them
 - finish: first read each pull request that the task links, with the loop of step 4. Name each that is not merged and each that
   you could not read, with the reason, and ask whether the task is done all the same
 
@@ -139,8 +148,9 @@ pull-requests: [https://github.com/example/api/pull/12]
   (`FEATURE` for new work and `BUG` for a fix, when it names none), the slug of 2 to 5 words in small
   letters, digits and hyphens. When a task or an open change has that slug already, show it and ask. Below
   the header stand `# <title>` and what the member said, nothing you made up.
-- **A file that gets its header** gets it above its first line. An older line such as `Status: mostly done`
-  stays, and you say that it no longer counts.
+- **A file that gets its header** gets it above its first line. When a header stands further down already (`board` names it in
+  a `note:`), move that one to the top and write no second one; the check below then shows the lines it left too. An older line
+  such as `Status: mostly done` stays, and you say that it no longer counts.
 - Keep the file's line ends.
 
 Then check, in the worktree:
@@ -196,7 +206,8 @@ request, because going on can get the member's account blocked. Run the second c
 not checked and why.
 
 Offer each fix as a request of step 2, and change only the tasks the member says yes to. A pull request
-that is merged is no proof that the task is done; the member knows.
+that is merged is no proof that the task is done; the member knows. For a `done` task of which nothing was merged the fix
+can be `link`, an address that is missing, and not another status.
 
 ## Step 5 — Refresh the page
 

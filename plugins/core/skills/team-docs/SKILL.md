@@ -72,7 +72,10 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 - Exit 0: take `team project`, `default branch`, `docs home` and `services folder` from its lines.
 - Exit 1: the folder belongs to no team project. Say so, and stop. When you have seen a team project near it, name that one and ask,
   because it can be another team's: only a folder that the member names goes into the command in place of the session's.
-- Exit 2: when only the default branch is not known, go on; else give the member the line, and stop.
+- Exit 2: when the `default branch` line says that the branch is not known, go on. When that line says to rename the branch, or
+  anything else is wrong, give the member the line, and stop.
+- A `note:` line says that the remote of this service is not the one in the team map, as with a fork or an ssh alias in the address.
+  Show it, and before the first change ask once whether this service belongs to the team. On a no, change nothing.
 
 Then step 1 of sharing-a-change.md, which fetches the team project. Then the services, each with `present` or `missing`; exit 1
 is no failure here, and you clone nothing:
@@ -237,7 +240,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 ```
 
 Read the verdict, not only the exit code. Right are `Unchanged`, `Describes no code`, and `Not checked` for a service where you wrote so
-yourself or that is not cloned. `May be out of date` for a service that your change does not touch: read it as in step 8, or leave its older
+yourself, that is not cloned, or whose clone has another `origin` than the team map: then give the member the way out that the line names.
+`May be out of date` for a service that your change does not touch: read it as in step 8, or leave its older
 commit and say so in your report. **Never write a new commit to get a better verdict.** Anything else names what is wrong. When the last
 fetch of a service is older than a week or not known, tell the member, who can fetch it.
 For decisions, look also at `git -C "<tree>" grep -E '^- Status:' -- "<docs>/decisions"`: each file named there has to exist.

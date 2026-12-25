@@ -163,9 +163,11 @@ and Steps 3 and 4 write there. Do not invoke the skill again: a workflow skill i
 
 **The docs home first.** It is `docs/`, and you ask nothing, while the tracked location has no
 folder of that name. Where it has one of the team's own, ask the lead which folder holds the docs that
-several services share: that one or a new one, `handbook` say. What is in a folder that exists stays
-as it is, and none of it counts as a team doc until someone gives it the header lines that
-`CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
+several services share: that one or a new one, `handbook` say. Its path holds only letters, digits,
+spaces and the signs `.`, `_`, `-` and `/`, no part of it begins with `-`, and it is no name that the
+team project uses itself, such as `tasks` or `AGENTS.md`. The commands below refuse any other: the lead
+renames the folder, or names another one. What is in a folder that exists stays as it is, and none of it
+counts as a team doc until someone gives it the header lines that `CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
 `docs-home = "<folder>"`. When that file is there already, write this line into it on the lead's yes to
 the list, before the second command, which stops when the file names another folder. A last line
 `not recorded:` in its report says that no team kit file names the docs home, and what to do.

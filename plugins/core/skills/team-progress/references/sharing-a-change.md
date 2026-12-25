@@ -47,6 +47,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 Go on only when the first line ended with 0, so both of its commands did: on 1 a branch may be old, on 128 the host did
 not answer. `set-head` asks the host which branch is the default one; after `Not a valid ref`, `where` would still name the
 old one. Then the clone follows one branch only: the member runs `git -C "<team>" remote set-branches origin "*"`, and you begin again.
+When `where` still gives no name for the default branch, give the member its line and stop.
 
 Then the address, without a password that may stand in it. Never run `git remote -v`, which prints it whole:
 
@@ -343,7 +344,12 @@ When it stops, `<tree>.left` names files that are in no commit: show them, and l
 ## When the member cancels
 
 "Cancel that" takes back a change that was not sent. To drop a task is something else, a change of its own; when the words can mean both,
-ask. The word alone deletes nothing. First see what is there:
+ask. The word alone deletes nothing.
+
+**What was pushed stays on the host.** Give the address of the pull request: the member closes it there, and can delete the branch.
+After a merge only a new request takes the change back. Then look, as the second block of step 3 does, for what is on this machine.
+Neither `<tree>` nor the branch `change/<name>`: nothing was made, or step 10 has cleaned up; say which, and stop. Only the branch:
+make the worktree again, as the table there says. Then see what it holds:
 
 ```bash
 git -C "<tree>" log --oneline HEAD --not --remotes=origin
@@ -354,8 +360,7 @@ find "<team>/.ai/tmp/changes" -maxdepth 1 -name "<name>.*"
 
 Show the member a list of what goes: each commit, and which of them an earlier request made; each file that is in no commit; the worktree,
 the branch `change/<name>`, and those of the files beside it that the command of step 10 names. Say what stays: a file in the checkout, and
-all that is on the host. A branch or a pull request there the member closes on the host. **Wait for a yes to this list.** Then
-the first row that fits counts:
+all that is on the host. **Wait for a yes to this list.** Then the first row that fits counts:
 
 | The yes | What you do |
 |---|---|
