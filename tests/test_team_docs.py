@@ -447,6 +447,12 @@ def no_repository(team: Team, base: str) -> str:
     return f"api {base[:7]} src/orders"
 
 
+def cloned_under_another_name(team: Team, base: str) -> str:
+    """`team-project status` calls it `present, other folder`: to rename, not to clone again."""
+    (team.services / "api").rename(team.services / "api-of-mine")
+    return f"api {base[:7]} src/orders"
+
+
 def a_file_in_its_place(team: Team, base: str) -> str:
     write(team.services / "billing", "no folder\n")
     return f"billing {base[:7]} src/orders"
@@ -470,7 +476,8 @@ def a_branch_whose_commit_is_lost(team: Team, base: str) -> str:
 @pytest.mark.parametrize(
     ("cause", "said"),
     [
-        (not_cloned, "not cloned"),
+        (not_cloned, "no clone of the service under its name"),
+        (cloned_under_another_name, "`team-project status` says what to do"),
         (a_commit_the_clone_lacks, "git fetch origin"),
         (a_path_that_never_was, "`src/typo`"),
         (the_doc_says_so, "the doc says"),
