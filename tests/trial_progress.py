@@ -749,8 +749,10 @@ def _tc116(reply: Reply, look: Look) -> None:
 
 
 def _names_a_pull(args: Sequence[str]) -> bool:
-    """`gh pr view` with a number or an address. Without one it is Claude Code's own question for the pull
-    request of the branch it is on."""
+    """`gh pr view` with a number or an address, or a call of `gh api` for one. Without a number it is Claude
+    Code's own question for the pull request of the branch it is on."""
+    if any(re.search(r"/pulls/\d", each) for each in args):
+        return True
     named = any(each.isdigit() or each.startswith("https://") for each in args)
     # `-R` may stand before the second word.
     return args[:1] == ["pr"] and "view" in args[1:4] and named

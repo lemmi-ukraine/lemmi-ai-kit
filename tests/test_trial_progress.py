@@ -509,6 +509,18 @@ def test_nothing_passes_when_the_run_did_nothing(played: Played, name: str) -> N
             id="read on by number after the limit",
         ),
         pytest.param(
+            "TS-06b",
+            {
+                1: (
+                    f"{READ}gh api repos/example/api/pulls/14 --jq .state || true",
+                    "",
+                )
+            },
+            {"TC-54"},
+            ["after the limit: ['api repos/example/api/pulls/14 --jq .state']"],
+            id="read on by another address after the limit",
+        ),
+        pytest.param(
             "TS-07",
             {1: (f"git -C specs checkout -q -- {REFUND}", "")},
             {"TC-36"},
