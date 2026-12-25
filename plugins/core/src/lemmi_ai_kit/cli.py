@@ -866,9 +866,10 @@ def _build_parser() -> argparse.ArgumentParser:
             "name, present with another remote, "
             "present but not a repository, missing, refused or with no clone URL, and prints "
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
-            "preflight lists the files a first commit of the team project would hold and "
-            "refuses a file under a service folder (one the map names, or a repository at any "
-            "depth that the .gitmodules git tracks does not name) or a local-only folder, a file "
+            "preflight lists the files a first commit of the team project would hold (on a later "
+            "push with --branch it only counts them) and refuses a file under a service folder (one "
+            "the map names, or a repository at any depth that the .gitmodules git tracks does not "
+            "name) or a local-only folder, a file "
             "whose name says that it holds keys, such as .env, a key or a token of a known form, a "
             "URL with user information or a password and an absolute home path, each in a file, in "
             "the message of a commit the push would send or in a text that --text names, a file or "
@@ -928,7 +929,7 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help=(
             "preflight only: the name the branch gets on the host; without it the name of the local "
-            "branch is checked"
+            "branch is checked. On a later push the files are then counted, not listed"
         ),
     )
     team_project_p.add_argument(
