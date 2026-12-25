@@ -137,6 +137,7 @@ same source keeps it.
 | File | What it holds |
 |---|---|
 | `scope.md`, `CHECKPOINT.md` | the source, its pin and licence, the mode, depth and target; the progress, agents and temporary folders |
+| `harness-files.sha256` | for a local folder or a team's configuration: each copied file's path and digest, which a later rescan compares |
 | `target-index.md`, `work-in-flight.md` | your kit or project at its pin, and its open branches and specs, searched before anything is called absent |
 | `map.md`, `areas/*.md` | the source's census and areas; the rows, one file per area |
 | `claims.md` | the claim check: each claim, its verdict and the command that settled it |
@@ -313,8 +314,11 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
 - **The hidden-character scan knows its interpreter's Unicode.** It reports every format character of the Unicode
   version the interpreter carries (14.0 on Python 3.11), and its summary line prints that version: a format
   character assigned in a later version is not a hit.
-- **A rescan of a local folder re-judges every row.** The run keeps no list of the folder's file digests to compare
-  with, so a harness delta carries no row over unjudged.
+- **A rescan of a local folder needs the earlier run's file digests.** An earlier run whose folder holds no
+  `harness-files.sha256` matching its pin has every row judged again, and files added since are not found. No run
+  keeps such a list of the kit or project it judges against: when that is an installed kit or a plain folder and it
+  changed since, every row that cites one of its files is judged again. No rescan of a local folder has run for real
+  yet.
 - **A run's close in a folder with no git commit.** When the folder a run starts in holds no commit (a blind run's
   fresh folder, or a folder no repository holds), the closing review's blast-radius step and its close line cannot
   be computed there.

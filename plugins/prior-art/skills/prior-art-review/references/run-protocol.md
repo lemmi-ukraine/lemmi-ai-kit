@@ -74,6 +74,7 @@ your shell's folder, not the repository's) and run the second again: write nothi
 |---|---|---|
 | `CHECKPOINT.md` | you | kept: the running line, mode, phase done of 9, the agents table, phase times, usage readings, temporary folders |
 | `scope.md` | you | kept: the template under "Phase 1" |
+| `harness-files.sha256` | you | kept: the digest of each file of a harness's or a team's configuration's copy, which a later rescan compares (source-kinds.md, "The snapshot pin") |
 | `target-index.md` | you | kept: the target's surfaces at its pin |
 | `work-in-flight.md` | you | kept: the target's open work, one line each on what it builds |
 | `map.md` | pilot (you, in a delta from an old run: "Delta", step 3) | kept |

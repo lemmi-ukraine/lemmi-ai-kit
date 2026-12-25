@@ -351,14 +351,28 @@ digest, then the digest of that list (on Linux `sha256sum` takes the place of `s
 
 ```sh
 # snapshot pin
-( cd "<tmp>/src" && find . -type f ! -path '*/.git/*' ! -name .git -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256 ) > "<tmp>/harness-files.sha256"
-shasum -a 256 "<tmp>/harness-files.sha256"
+( cd "<tmp>/src" && find . -type f ! -path '*/.git/*' ! -name .git -print0 | LC_ALL=C sort -z | xargs -0 shasum -a 256 ) > "<run>/harness-files.sha256"
+shasum -a 256 "<run>/harness-files.sha256"
 ```
 
 The pin is `snapshot:sha256:` and the first 12 hex characters the second command prints, even
 when the harness is a git repository: its uncommitted and untracked files are what runs. The list
 holds relative paths in byte order (`LC_ALL=C`), so the same files give the same pin on any
 machine and in any locale. Record the date.
+
+`<run>` is the run folder, made before these lines (run alone too: SKILL.md, "Who does what"). The
+list stays there when `<tmp>` is deleted, so a later rescan can tell which files changed
+(rescan-compare's `references/delta.md`, section 2). A resume with a pin in `scope.md` puts `<tmp>`
+in place of `<run>`. If it prints the same pin, the list stays as it is, and a missing one stays
+missing. Another pin over a copy that was still there may only mean that the system's clean-up took
+files from it: move `<tmp>/src` and `<tmp>/lists` aside (`mv "<tmp>/src" "<tmp>/src-stopped-<UTC time>"`,
+and `lists` the same way), since the program refuses a folder that holds files, make the copy again as
+phase 2 did, its hidden-text scan included, and pin that one. If a copy just made prints another pin,
+the folder changed: delete the run's `harness-files.sha256`, since its rows may now rest on two states
+of the folder, leave the pin as it is, and say so before any reader resumes.
+For a target pinned by snapshot (practice-fit's `target-index.md`), keep no list:
+end the first line with `| shasum -a 256` in place of `> "<run>/harness-files.sha256"` and leave
+out the second.
 
 **No history.** A local folder's git history is never cloned or read, even when the harness is
 a git repository: a history holds every committed settings and definition file whole, outside

@@ -60,12 +60,14 @@ git -C "<clone>" diff --name-status -M "<old pin>" "<new pin>"
 - Commit messages in the log are the source's own record of why things changed; a change whose
   message names a revert, a removal or a fix is a lesson the source learned, for the area readers.
 
-**A harness or a team's configuration** (always a copy, git repository or not). Compare the new file
-list with SHA-256 digests against the old run's list, if its `scope.md` or `map.md` kept one: added,
-removed and changed files follow from the two lists. A file the new copy skipped (a link, a file in
-a git folder: `<tmp>/lists/<scope>/skipped.txt`) is unread, not removed. If the old list was not
-kept, which files changed cannot be told: every file an old row cites is read again, and `delta.md`
-says the delta was taken per row, not per file.
+**A harness or a team's configuration** (always a copy, git repository or not). Compare the new
+run's `harness-files.sha256`, each file with its SHA-256 digest, against the old run folder's, if it
+holds one whose own digest (`shasum -a 256`) starts with the old pin's 12 characters: added, removed
+and changed files follow from the two lists. A file the new copy skipped (a link, a file in a git
+folder: `<tmp>/lists/<scope>/skipped.txt`) is unread, not removed. If either list is missing (a resume
+deletes the new run's when the folder changed), or the old one is not the old pin's, which files
+changed cannot be told: every file an old row cites is read again,
+and `delta.md` says the delta was taken per row, not per file.
 
 **A text source.** Fetch it again and compare the digest. Equal: nothing changed. Different: the old
 text was not kept (only its digest), so the whole text is read again and every row of it is
@@ -114,6 +116,12 @@ Derive the counts per area from this table by command when `delta.md` is written
 ```bash
 git -C <target> diff --name-status -M <old target pin> <new target pin>
 ```
+
+When either target pin is a snapshot (an installed kit, a plain folder), this command cannot compare
+the two, and no run keeps a target's file list. Equal pins: no file changed. Otherwise which files
+changed cannot be told: write every target path that an old row's Kit evidence cites into
+`rescan/target-changes.md` as `changed`, so that rules 2 and 4 of section 4 select those rows, and say
+in `delta.md`, under Not compared, that the target was not compared file by file.
 
 Then the work in flight: build the new list as `practice-fit`'s
 [target-index.md](../../practice-fit/references/target-index.md) says, and set it beside the old
