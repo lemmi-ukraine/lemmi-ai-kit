@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-24
+
+### SKILL-MODIFIED: a clean-up of the lessons store reads every promotion beside its lesson, and keeps its restore point out of a public branch
+- **What:** the fidelity read of `consolidation-critic` (C6) and of delegated promotions in `learning-consolidator` takes one fresh reader per about 70 entries, who checks every clause of each entry's Finding and Impact, in place of one reader per four paragraphs; each brief still carries one planted false claim, and the result line counts promoted entries. Where people outside the team can read the repository, the restore-point commit goes on a local branch `local/restore-point-<date>` that is never pushed, made with a printed block that moves neither HEAD nor a file; the changelog entry gives the number of entries and that name, and no id; the branch to push takes the store in one commit, after the last removal; and a second command shows whether an unpushed commit of the branch already holds lessons. The next clean-up leaves that branch out of its intake once a merged changelog entry names it. In any other repository the restore point stays where it was. Three sentences that said git history keeps a removed lesson now name the restore point; the text of the Orchestration pack that tells a session to commit the store before a clean-up now names the local branch as well; and the texts on the landing audit say when a snapshot of one file is refused.
+- **Why:** at four paragraphs a reader a drain of 296 promotions needed 74 readers; its read was made after the removals and found 49 promotions that had dropped a clause. The restore-point commit went on the branch that is pushed: twice, private machine details were found in it before the push, and once the branch had to be rebuilt without it.
+- **Files:** `plugins/core/skills/learning-consolidator/SKILL.md`, `plugins/core/skills/learning-consolidator/references/consolidation-actions.md`, `plugins/core/skills/consolidation-critic/SKILL.md`, `plugins/core/skills/ai-changelog/SKILL.md`, `plugins/core/skills/learning-consolidator/scripts/drain_audit.py` (its docstring), `plugins/core/skills/task-learnings/references/learnings-format.md`, `plugins/orchestration/skills/parallel-session-safety/SKILL.md`, `docs/upstream-sync.toml`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, the two `plugin.json`s of Core and of Orchestration
+- **Affected workflows:** `learning-consolidator` (Phases 1, 4, 5 and 7), `consolidation-critic` (C6), `ai-changelog` (Step 3b on a `CONSOLIDATION` entry), `task-learnings` and `parallel-session-safety` (one sentence each)
+
 ## 2026-12-23
 
 ### SKILL-MODIFIED: a task started in a service of a team project keeps its weight record in the team project
