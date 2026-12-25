@@ -1073,6 +1073,25 @@ def test_a_line_for_the_folder_around_a_place_says_that_it_shows_the_rest_of_it(
     assert "guides/salaries.md" in shown_files(team.project)
 
 
+@pytest.mark.parametrize("layout", ["parent", "monorepo"])
+def test_a_line_for_a_folder_with_files_says_that_it_shows_them(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The team's own rule `tasks/` may be there for the notes in it. What only keeps an empty folder
+    is nothing to look at."""
+    team = ready(root, layout)
+    write(team.project / ".gitignore", "tasks/\ndocs/\n/*/\n!/.ai/\n!/.specs/\n")
+    capsys.readouterr()
+    assert rest_shown(dry_run(capsys, team), team) == {"!/docs/": "", "!/tasks/": ""}
+    write(team.project / "tasks" / "notes" / "mine.md", "# Mine\n")
+    run = dry_run(capsys, team)
+    shown = "it shows git what is in it"
+    assert rest_shown(run, team) == {"!/docs/": "", "!/tasks/": shown}
+    assert "tasks/notes/mine.md" not in shown_files(team.project)
+    add_lines(team.project, ignore_lines(run, team))
+    assert "tasks/notes/mine.md" in shown_files(team.project)
+
+
 @pytest.mark.parametrize(
     ("home", "line"),
     [

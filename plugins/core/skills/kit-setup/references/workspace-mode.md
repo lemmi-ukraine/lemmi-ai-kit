@@ -120,8 +120,9 @@ The proposal also shows what a team project needs; show each line to the team le
   this dry run once more after step 5's write): each one missing, a `docs/` that nobody named the docs
   home yet, a `CONTRIBUTING.md` of the team's own, which is kept, with the kit's text below to take from
   by hand, and each one git ignores. For that one the run gives the line for `.gitignore` that shows git
-  this one folder or file, and nothing in it that another rule hides. A line for a folder around the
-  place says that it shows the rest of that folder too: look with the lead at what is in it first.
+  this one folder or file, and nothing in it that another rule hides. A line for a folder that holds
+  files says that it shows git what is in it, and one for a folder around the place that it shows the
+  rest of that folder too: look with the lead at what is in the folder first.
   Where no line does it, the run names the rule, for the lead to take out or make narrower by hand.
   None of these stops the run. On the lead's yes, in this order:
   1. **The docs home,** when the run asks for it (step 4). While that is open, the run gives no line for

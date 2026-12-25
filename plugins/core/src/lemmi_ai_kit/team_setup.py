@@ -9,8 +9,8 @@ folders, empty, is a set-up that was cut off, and gets the rest.
 `offers` is what that dry run says of a team project: the places it lacks, each place that git
 ignores, the question which folder is the docs home, and a contribution page of the team's own. It is
 an offer: nothing here writes to the project, and nothing stops the run. A line for `.gitignore` names
-one folder or one file, so it shows git nothing that another rule hides, and it is given only after
-git, asked in a temporary folder with that line added, ignored the place no more. Where no such line
+one folder or one file, so what another rule hides in that folder stays hidden, and it is given only
+after git, asked in a temporary folder with that line added, ignored the place no more. Where no such line
 helps, the rule is named instead.
 
 It is a module of its own because the scaffold and `service-index` both read it, and the scaffold
@@ -363,6 +363,8 @@ def _hidden(project: Path, root: Path, place: _Place) -> dict[str, str]:
         )
         if line.path in place.around():
             said += f"; it shows git the rest of {path} too"
+        elif _has_files(project / line.path):
+            said += "; it shows git what is in it"
         if line.printed() != line.text():
             said += f"; {_NAME} is the folder's name, as you type it"
         said_by_line[line.text()] = said
@@ -393,6 +395,11 @@ def _places(project: Path, home: str | None, pages: Sequence[str]) -> Iterator[_
         )
     for page in (progress_page.PAGE, *pages[:1]):
         yield _Place(page, (), (), (page,))
+
+
+def _has_files(folder: Path) -> bool:
+    """Whether `folder` holds a file, at any depth, beside those that keep a folder in git."""
+    return any(name != HOLDER for _, _, names in os.walk(folder) for name in names)
 
 
 def _only_kept(folder: Path) -> bool:
