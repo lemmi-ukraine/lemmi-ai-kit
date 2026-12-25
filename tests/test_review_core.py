@@ -564,6 +564,42 @@ def test_a_reader_is_found_when_git_is_set_to_colour_everything(tmp_path: Path) 
     assert listed == ["  UNKNOWN\tsrc/user.py\t2 hit(s)"]
 
 
+def test_a_reader_in_a_file_with_an_upper_case_extension_is_listed(
+    tmp_path: Path,
+) -> None:
+    """With the default roots as with the folder named, where git was asked for no glob."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "OLD.PY", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "upper case")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    for roots in ([], ["--roots", "src"]):
+        listed = [x for x in _section(_run(repo, *roots), 3) if "  UNKNOWN\t" in x]
+        assert [x.split("\t")[1] for x in listed] == ["src/OLD.PY", "src/user.py"]
+
+
+@pytest.mark.parametrize("outside", ["../elsewhere", "ABSOLUTE"])
+def test_a_root_outside_the_repository_is_not_checked_and_named(
+    tmp_path: Path, outside: str
+) -> None:
+    """Git refuses it. Alone it leaves nothing to search, which is not the whole tree; beside a
+    folder of the repository that folder is still searched."""
+    repo = _unread_folders(tmp_path)
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    outside = outside.replace("ABSOLUTE", str(tmp_path / "moved"))
+    for roots, hits in (
+        ([outside], "0 hits in 0 files; 0"),
+        (["docs", outside], "1 hits in 1 files; 1"),
+    ):
+        run = _run(repo, "--roots", *roots, "--symbol", "alpha")
+        assert run.result.returncode == 2, (roots, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0] in _section(run, 3), (roots, told)
+        assert f" --roots {outside} (" in told[0], (roots, told)
+        found = f"alpha (signature changed): {hits} outside the changed set"
+        assert found in _section(run, 3), (roots, run.lines)
+
+
 @pytest.mark.parametrize("folder", [*_UNREAD, "."])
 def test_a_tests_entry_that_matches_no_file_is_not_checked_and_named(
     tmp_path: Path, folder: str
@@ -602,10 +638,13 @@ def test_a_tests_entry_that_matches_a_file_or_a_deleted_one_fails_nothing(
     assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
 
 
-@pytest.mark.skipif(
+_needs_a_closed_path = pytest.mark.skipif(
     sys.platform == "win32" or os.geteuid() == 0,
     reason="needs a folder this account may not enter",
 )
+
+
+@_needs_a_closed_path
 def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
     """One tracked file in a closed folder, as a container leaves behind: the run goes on, and each
     search that would have opened the file says that it did not. Git reports the file as deleted, so
@@ -629,6 +668,102 @@ def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
         told = _not_checked(run)
         assert len(told) == lines and refused in told[-1], run.lines
     assert (elsewhere.result.returncode, _not_checked(elsewhere)) == (0, [])
+
+
+@_needs_a_closed_path
+@pytest.mark.parametrize(
+    ("closed", "mode", "named"),
+    [
+        # Git lists the file, which nothing can open.
+        ("it's shut", 0o400, "it's shut/new.py"),
+        ("it's shut/new.py", 0, "it's shut/new.py"),
+        # Git lists nothing in the folder, and says so on stderr alone.
+        ("it's shut", 0, "it's shut/"),
+        ("it's shut", 0o100, "it's shut/"),
+    ],
+)
+def test_an_untracked_file_this_account_may_not_open_is_not_checked_and_named(
+    tmp_path: Path, closed: str, mode: int, named: str
+) -> None:
+    """In one line, whether the plan or the roots lead to it, and not as a file that did not change.
+    A plan and roots that lead elsewhere are the control. The folder's name holds an apostrophe, the
+    character git's message puts around it."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    _write(repo / "it's shut" / "new.py", "alpha(1)\n")
+    planned = str(_plan_file(tmp_path, "src/app.py", "`it's shut/new.py`"))
+    other = tmp_path / "other.txt"
+    other.write_text("src/app.py\n", encoding="utf-8")
+    (repo / closed).chmod(mode)
+    try:
+        runs = [
+            _run(repo),
+            _run(repo, "--roots", "it's shut"),
+            _run(repo, "--plan", planned, "--roots", "src"),
+        ]
+        searched = _run(repo, "--plan", str(other), "--roots", str(repo))
+        control = _run(repo, "--plan", str(other), "--roots", "src")
+    finally:
+        (repo / closed).chmod(0o755)
+    for run in runs:
+        assert run.result.returncode == 2, (run.lines, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0] in _section(run, 1), run.lines
+        assert told[0].endswith(f": {named}"), told
+    assert "in plan, not changed (0): none" in _section(runs[-1], 2), runs[-1].lines
+    assert len(_not_checked(searched)) == 1, "a reader there is missed under this root"
+    assert named in _not_checked(searched)[0], searched.lines
+    assert (control.result.returncode, _not_checked(control)) == (0, [])
+
+
+@_needs_a_closed_path
+def test_a_changed_link_into_a_closed_folder_is_read_as_its_text(
+    tmp_path: Path,
+) -> None:
+    """Following it ends in a PermissionError. The one line is about the file in the folder."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "closed" / "test_it.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "closed")
+    (repo / "into.py").symlink_to("closed/test_it.py")
+    (repo / "folder").symlink_to("closed")
+    (repo / "closed").chmod(0)
+    try:
+        run = _run(repo)
+    finally:
+        (repo / "closed").chmod(0o755)
+    assert run.result.returncode == 2, (run.lines, run.result.stderr)
+    for name in ("into.py", "folder"):
+        assert f"+1 -0\t{name}" in _section(run, 2), run.lines
+    told = _not_checked(run)
+    assert len(told) == 1 and " 1 file(s) git lists" in told[0], told
+    assert "(the first: closed/test_it.py)" in told[0], told
+
+
+@pytest.mark.parametrize(
+    ("option", "values"),
+    [
+        ("--base", ["HEAD", "HEAD"]),
+        ("--plan", ["a.txt", "b.txt"]),
+        ("--roots", ["src", "docs"]),
+        ("--matrix", ["a.md", "b.md"]),
+        ("--max-symbols", ["30", "5"]),  # the first is the default, and is still given
+        ("--max-files", ["1", "2"]),
+        ("--tests", ["src/", "docs/"]),
+        ("--max-rows", ["1", "2"]),
+    ],
+)
+def test_an_option_given_twice_is_refused_before_anything_is_read(
+    tasked: _Run, option: str, values: list[str]
+) -> None:
+    """The first value would be dropped without a word. The two options that add up are the control."""
+    run = _run(tasked.repo, *(part for value in values for part in (option, value)))
+    assert (run.result.returncode, run.lines) == (2, []), run.lines
+    assert f"error: argument {option}: given twice" in run.result.stderr
+    both = ["--symbol", "alpha", "--symbol", "Call"]
+    both += ["--assertion", "check(", "--assertion", "verify("]
+    lines = _section(_run(tasked.repo, *both), 3)
+    assert any(x.startswith("Call (given): 1 hits") for x in lines), lines
 
 
 @pytest.mark.parametrize("option", ["--roots", "--tests"])
@@ -899,6 +1034,26 @@ def test_a_plan_in_a_common_shape_still_covers_the_tasks_own_file(
     plan.write_bytes(plan_bytes)
     run = _run(repo, "--plan", str(plan))
     assert "src/app.py" in _listed(run), (shape, run.result.stdout)
+
+
+@pytest.mark.parametrize("entry", ["src/app.py", "src/", "src/*.py"])
+@pytest.mark.parametrize("through", ["root", "link"])
+def test_an_absolute_plan_path_is_read_as_the_relative_one(
+    tmp_path: Path, entry: str, through: str
+) -> None:
+    """The whole output is the same, also when the path is typed through a link to the root."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip())
+    if through == "link":
+        if sys.platform == "win32":
+            pytest.skip("making a link needs a right the user may lack")
+        top = tmp_path / "link"
+        top.symlink_to(repo)
+    relative = _run(repo, "--plan", str(_plan_file(tmp_path, entry, "docs/")))
+    assert "src/app.py" in _listed(relative), "control: the entry covers the change"
+    plan = _plan_file(tmp_path, f"{top.as_posix()}/{entry}", f"{top.as_posix()}/docs/")
+    assert _run(repo, "--plan", str(plan)).lines == relative.lines
 
 
 def test_a_plan_entry_with_brackets_covers_its_literal_path(tmp_path: Path) -> None:
@@ -1251,6 +1406,66 @@ def test_other_languages_and_unparsed_python_are_read_by_indentation(
         f"NOTE: src/shout.py ({version} version) does not parse, so it is read by indentation"
         for version in ("base", "changed")
     ], "the reader is named only for a Python file that did not parse"
+
+
+def _read_by_indentation(run: _Run) -> list[str]:
+    return [x for x in _section(run, 3) if x.endswith("so it is read by indentation")]
+
+
+def _body_edit(repo: Path, name: str, head: bytes) -> _Run:
+    """A run over a module whose one change is in the body of `far`, below `head`."""
+    module = _base_repo(repo) / "src" / name
+    body = b"\n\n\n@wrap(1)\ndef far():\n    return 1\n"
+    module.write_bytes(head + body)
+    _write(repo / "lib" / "reader.py", "far()\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "module")
+    module.write_bytes(head + body.replace(b"return 1", b"return 2"))
+    return _run(repo)
+
+
+def test_a_change_below_a_lone_carriage_return_is_named_with_a_note(
+    tmp_path: Path,
+) -> None:
+    """Python ends a line there and git does not, so the two number the lines below it differently.
+    The same file with git's line ends is the control, and so is one whose every line has both."""
+    lone = _body_edit(tmp_path / "lone", "mod.py", b"# one" + b"\r# more" * 5)
+    assert f"far{_LABEL}2 hits in 2 files; 1 outside the changed set" in _section(
+        lone, 3
+    ), lone.lines
+    notes = _read_by_indentation(lone)
+    assert len(notes) == 2, "one for each version"
+    assert all("src/mod.py" in x and "carriage return" in x for x in notes), notes
+    for name, head in (("lf", b"# one\n# two"), ("crlf", b"# one\r\n# two\r\n")):
+        control = _body_edit(tmp_path / name, "mod.py", head)
+        assert any(x.startswith(f"far{_LABEL}") for x in _section(control, 3)), name
+        assert _read_by_indentation(control) == [], name
+
+
+def test_a_very_large_python_file_is_read_by_indentation(tmp_path: Path) -> None:
+    """Python's parser takes hundreds of bytes of memory for each byte. One comment fills the file,
+    so that the control just under the size is quick to parse."""
+    for size, count in ((2_000_001, 2), (1_900_000, 0)):
+        run = _body_edit(tmp_path / str(size), "big.py", b"#" * size)
+        assert any(x.startswith(f"far{_LABEL}") for x in _section(run, 3)), size
+        notes = _read_by_indentation(run)
+        assert len(notes) == count, (size, notes)
+        assert all("src/big.py" in x and " MB, " in x for x in notes), notes
+
+
+def test_a_python_file_with_an_upper_case_extension_is_read_as_python(
+    tmp_path: Path,
+) -> None:
+    """A changed decorator is seen by the parser alone, not by indentation."""
+    repo = _base_repo(tmp_path / "repo")
+    for value in (1, 2):
+        _write(repo / "src" / "OLD.PY", f"@wrap({value})\ndef far():\n    return 1\n")
+        _write(repo / "lib" / "reader.py", "far()\n")
+        if value == 1:
+            _git(repo, "add", "-A")
+            _git(repo, "commit", "-q", "-m", "upper case")
+    lines = _section(_run(repo), 3)
+    assert any(x.startswith(f"far{_LABEL}") for x in lines), lines
 
 
 def test_a_changed_body_lists_readers_under_a_name_that_another_file_adds(
