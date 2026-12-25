@@ -37,6 +37,18 @@ blocks.
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: `service-index` no longer advises a member to write their own branch or an unread file into the team map
+- **What:** the line of a held service names the `team-map` lookup to run before `--accept`, and says when to accept
+  nothing. A file or folder that cannot be read now is named as unread, not as edited or gone, and its service gets no
+  `--accept` until it can be read.
+- **Why:** following the printed line put a feature branch's values into the team's map, or made a service `unknown`
+  for every member.
+- **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, kit-setup's `references/workspace-mode.md`,
+  `docs/working-as-a-team.md`, `docs/adoption-guide.md`, `tests/test_service_index.py`, `tests/test_writer_advice.py`
+  (new), Core's two `plugin.json` stamps
+- **Affected workflows:** kit-setup's workspace mode, a member's write of the team map
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: `team-project status` names what it passed over, and git ignores the record of an approved lessons clean-up
 - **What:** `team-project status` now names a second team map, or a broken one, that stops sessions in the services,
   and a team block with no text in it; both count as left. It also names, not counted as left, a committed `CLAUDE.md`
