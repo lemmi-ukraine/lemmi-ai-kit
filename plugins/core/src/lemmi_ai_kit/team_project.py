@@ -11,7 +11,7 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   missing service it prints the clone command `git clone -- <url> <folder>`, built only after
   `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
   service's remote is read from its `.git/config` in process and is the map's when both name one
-  host and path, by whatever scheme, user or port (`_address`), and a folder in a `present, ...`
+  repository, by whatever scheme, user or port (`_addresses`), and a folder in a `present, ...`
   state is never touched; only a team project that holds a monorepo declaration has the files
   git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when
   the map's Spec location line names the workspace folder, and beside it when the line names a
@@ -229,6 +229,30 @@ _SCHEME_RE = re.compile(
     r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<rest>.*)", re.DOTALL
 )
 _DRIVE_RE = re.compile(r"[A-Za-z]:")
+# The hosts that ignore letter case in the path of a repository; any other may not.
+_ANY_CASE = frozenset(("github.com", "gitlab.com", "bitbucket.org", "dev.azure.com"))
+# The hosts that answer ssh on the port of https under a second name.
+_SSH_ON_443 = {
+    "ssh.github.com": "github.com",
+    "altssh.gitlab.com": "gitlab.com",
+    "altssh.bitbucket.org": "bitbucket.org",
+}
+# Azure DevOps writes one repository in four ways, over https and ssh, now and before 2018, each here
+# in lower case. An https path without a project is that of the project with the repository's name.
+_AZURE = "dev.azure.com"
+_AZURE_FORMS = tuple(
+    re.compile(form)
+    for form in (
+        r"dev\.azure\.com/(?P<org>[^/]+)/(?:(?P<project>[^/]+)/)?_git/(?P<name>[^/]+)",
+        r"(?!vs-ssh\.)(?P<org>[^/.]+)\.visualstudio\.com/"
+        r"(?:(?:defaultcollection/)?(?P<project>[^/]+)/)?_git/(?P<name>[^/]+)",
+        r"(?:ssh\.dev\.azure|vs-ssh\.visualstudio)\.com/"
+        r"v3/(?P<org>[^/]+)/(?P<project>[^/]+)/(?P<name>[^/]+)",
+    )
+)
+# The port on which Bitbucket Server and Data Center take ssh. There a repository is `project/name`,
+# and over https `scm/project/name`; on a host without that port `scm` can be an owner like any other.
+_BITBUCKET_PORT = "7999"
 # cmd.exe reads the text between two `%` as a variable: a `%` that begins no percent-encoded byte,
 # and a name between two that do, as in `%DB_PASSWORD%20`. A name of two letters, as in `%CD%20`,
 # cannot be told from an encoded byte and passes; `%C3%A9t%C3%A9`, encoded letters around a plain
@@ -427,17 +451,32 @@ def clean_clone_url(raw: str) -> str | None:
     return f"{scheme}://{user.partition(':')[0]}@{host}{slash}{path}"
 
 
-def _address(url: str) -> tuple[str, str]:
-    """The host and the path that `url`, in one of the forms of `_CLONE_FORMS`, names, equal for
-    each form of one repository's address: the host in lower case with no user and no port, the
-    path without the slashes around it and without a closing `.git`."""
+def _addresses(url: str) -> frozenset[tuple[str, str]]:
+    """The host and the path that `url`, in one of the forms of `_CLONE_FORMS`, names; two URLs of
+    one repository have one in common. The host is in lower case with no user and no port, the path
+    without the slashes around it and without a closing `.git`. Hosts with a second form of their own
+    get the same pair for each (`_AZURE_FORMS`, `_BITBUCKET_PORT`, `_SSH_ON_443`), as the pages of
+    the hosts give them. A form that is not known here is another repository."""
     found = _SCHEME_RE.fullmatch(url)
+    scheme = ""
     if found is None:
         host, _, path = url.partition(":")
     else:
+        scheme = found["scheme"].lower()
         host, _, path = cast(str, found["rest"]).partition("/")
-    name = host.rpartition("@")[2].partition(":")[0]
-    return name.lower(), path.strip("/").removesuffix(".git")
+    name, _, port = host.rpartition("@")[2].lower().partition(":")
+    path = path.strip("/").removesuffix(".git")
+    name = _SSH_ON_443.get(name, name)
+    for form in _AZURE_FORMS:
+        if azure := form.fullmatch(f"{name}/{path.lower()}"):
+            project = azure["project"] or azure["name"]
+            return frozenset(((_AZURE, f"{azure['org']}/{project}/{azure['name']}"),))
+    if name in _ANY_CASE:
+        path = path.lower()
+    addresses = [(name, path)]
+    if (scheme, port) == ("ssh", _BITBUCKET_PORT) and path.count("/") == 1:
+        addresses.append((name, f"scm/{path}"))
+    return frozenset(addresses)
 
 
 def _carries_credentials(url: str) -> bool:
@@ -952,15 +991,16 @@ def _clone_cell(row: spec_tables.TeamMapRow) -> str | None:
 
 
 def _compared_remote(remotes: dict[str, str], url: str) -> ServiceState:
-    """`PRESENT` when the remote that counts (`_chosen`) names the repository that `url`, the Clone
-    URL of the map, names (`_address`); else `OTHER_REMOTE`, or `NO_REMOTE` for none at all."""
+    """`PRESENT` when the remote that counts names the repository that `url`, the Clone URL of the
+    map, names (`_addresses`); else `OTHER_REMOTE`, or `NO_REMOTE` for none at all. The one that
+    counts is `origin`, or any where none has that name."""
     if not remotes:
         return ServiceState.NO_REMOTE
-    found = _chosen(remotes)
-    cleaned = None if found is None else clean_clone_url(found)
-    if cleaned is None or _address(cleaned) != _address(url):
-        return ServiceState.OTHER_REMOTE
-    return ServiceState.PRESENT
+    found = [remotes["origin"]] if "origin" in remotes else remotes.values()
+    cleaned = (clean_clone_url(each) for each in found)
+    if any(each and _addresses(each) & _addresses(url) for each in cleaned):
+        return ServiceState.PRESENT
+    return ServiceState.OTHER_REMOTE
 
 
 def compared_remote(checkout: Path, url: str) -> ServiceState:

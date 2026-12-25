@@ -501,6 +501,141 @@ def test_the_forms_of_one_address_are_one_remote(
     assert run.code == (0 if same else 1), run.out
 
 
+AZURE = "https://dev.azure.com/acme/Shop/_git/api"
+SHORT = "https://dev.azure.com/acme/_git/api"
+SCM = "https://git.example.test/scm/shop/api.git"
+
+
+@pytest.mark.parametrize(
+    ("mapped", "origin", "same"),
+    [
+        # Azure DevOps: over ssh, with the user it puts in, and at its older hosts.
+        (AZURE, "git@ssh.dev.azure.com:v3/acme/Shop/api", True),
+        ("git@ssh.dev.azure.com:v3/acme/Shop/api", AZURE, True),
+        (AZURE, "ssh://git@ssh.dev.azure.com/v3/acme/Shop/api", True),
+        (AZURE, "https://acme@dev.azure.com/acme/Shop/_git/api", True),
+        (AZURE, "https://acme.visualstudio.com/Shop/_git/api", True),
+        (AZURE, "https://acme.visualstudio.com/DefaultCollection/Shop/_git/api", True),
+        (AZURE, "acme@vs-ssh.visualstudio.com:v3/acme/Shop/api", True),
+        (AZURE, "https://dev.azure.com/Acme/shop/_git/API", True),
+        # Without a project it is the one of the repository's name.
+        (SHORT, "git@ssh.dev.azure.com:v3/acme/api/api", True),
+        (SHORT, "https://acme.visualstudio.com/_git/api", True),
+        (SHORT, AZURE, False),
+        (SHORT, "git@ssh.dev.azure.com:v3/acme/Shop/api", False),
+        (SHORT, "https://acme.visualstudio.com/DefaultCollection/_git/api", False),
+        # Another project, organization, repository or host, and a part of a path.
+        (AZURE, "git@ssh.dev.azure.com:v3/acme/Store/api", False),
+        (AZURE, "git@ssh.dev.azure.com:v3/octocat/Shop/api", False),
+        (AZURE, "git@ssh.dev.azure.com:v3/acme/Shop/web", False),
+        (AZURE, "https://octocat.visualstudio.com/Shop/_git/api", False),
+        (AZURE, "git@example.test:v3/acme/Shop/api", False),
+        (AZURE, "https://dev.azure.com.example.test/acme/Shop/_git/api", False),
+        (AZURE, "https://acme.visualstudio.com.example.test/Shop/_git/api", False),
+        (AZURE, "https://example.test/acme/Shop/_git/api", False),
+        (AZURE, "git@ssh.dev.azure.com:v3/acme/Shop/api/more", False),
+        # Bitbucket Server: `scm` stands before the project over https alone.
+        (SCM, "ssh://git@git.example.test:7999/shop/api.git", True),
+        ("ssh://git@git.example.test:7999/shop/api.git", SCM, True),
+        (SCM, "ssh://git@git.example.test:7999/store/api.git", False),
+        (SCM, "ssh://git@git.example.test:7999/~octocat/api.git", False),
+        (SCM, "ssh://git@other.example.test:7999/shop/api.git", False),
+        (SCM, "ssh://git@git.example.test:7999/SHOP/api.git", False),
+        # Elsewhere `scm` is an owner or a group like any other.
+        (SCM, "git@git.example.test:shop/api.git", False),
+        (SCM, "ssh://git@git.example.test:2222/shop/api.git", False),
+        (SCM, "https://git.example.test/shop/api.git", False),
+        (SCM, "git@git.example.test:scm/shop/api.git", True),
+        ("https://github.com/scm/api", "git@github.com:api", False),
+        ("https://github.com/scm/api", "ssh://git@github.com:7999/api", False),
+        # That port says nothing more of a host without `scm`: as before, no port does.
+        (
+            "https://git.example.test/shop/api",
+            "ssh://git@git.example.test:7999/shop/api",
+            True,
+        ),
+        # The ssh of a host on the port of https.
+        (
+            "https://gitlab.com/acme/shop/api",
+            "ssh://git@altssh.gitlab.com:443/acme/shop/api.git",
+            True,
+        ),
+        (
+            "https://bitbucket.org/acme/api",
+            "ssh://git@altssh.bitbucket.org:443/acme/api/",
+            True,
+        ),
+        (
+            "https://bitbucket.org/acme/api",
+            "ssh://git@altssh.gitlab.com:443/acme/api.git",
+            False,
+        ),
+        (
+            "https://github.com/acme/api",
+            "ssh://git@ssh.github.com:443/acme/api.git",
+            True,
+        ),
+        (
+            "https://github.com/acme/api",
+            "ssh://git@ssh.github.com:443/acme/web.git",
+            False,
+        ),
+        (
+            "https://example.test/acme/api",
+            "ssh://git@ssh.example.test:443/acme/api.git",
+            False,
+        ),
+        # Letter case, on the hosts that ignore it alone.
+        ("https://github.com/acme/api", "git@github.com:Acme/API.git", True),
+        ("https://gitlab.com/acme/shop/api", "git@gitlab.com:Acme/Shop/API.git", True),
+        ("https://bitbucket.org/acme/api", "git@bitbucket.org:Acme/API.git", True),
+        (
+            "https://gitlab.example.test/acme/api",
+            "git@gitlab.example.test:Acme/API.git",
+            False,
+        ),
+        ("https://github.com/acme/api", "https://gitlab.com/acme/api", False),
+    ],
+)
+def test_a_second_form_of_a_git_host_names_the_same_repository_and_no_other(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mapped: str,
+    origin: str,
+    same: bool,
+) -> None:
+    """Two repositories that count as one would be the worse mistake: a doc would be called unchanged
+    over the clone of a stranger."""
+    project = team(tmp_path, [("orders", mapped)])
+    repository(project / "orders", origin=origin)
+    run = cli(capsys, "status", project)
+    state = "present" if same else "present, other remote"
+    assert f"orders: {state}" in run.lines, run.out
+
+
+@pytest.mark.parametrize(
+    ("remotes", "state"),
+    [
+        ({"team": url("orders"), "mine": url("fork")}, "present"),
+        ({"mine": url("fork"), "team": url("orders")}, "present"),
+        ({"mine": url("fork"), "other": url("other")}, "present, other remote"),
+        # A remote called `origin` is the one that counts, whatever stands beside it.
+        ({"origin": url("fork"), "team": url("orders")}, "present, other remote"),
+    ],
+)
+def test_without_an_origin_any_remote_with_the_address_of_the_map_counts(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    remotes: dict[str, str],
+    state: str,
+) -> None:
+    project = team(tmp_path, [("orders", url("orders"))])
+    repository(project / "orders")
+    for name, address in remotes.items():
+        git(project / "orders", "remote", "add", name, address)
+    assert f"orders: {state}" in cli(capsys, "status", project).lines
+
+
 def test_a_folder_that_is_no_repository_is_reported_and_left_alone(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
