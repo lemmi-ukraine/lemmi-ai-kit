@@ -357,12 +357,13 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   left staged base copies.
 - **A fix to an accepted row is trial-merged with every open row above it,** not only its own tip
   (`git merge-tree --write-tree <fix> origin/<branch>`, which does not see edits still uncommitted in
-  that branch's worktree: `git -C <worktree> diff HEAD -- <file>`), before it is reviewed: one, built and
-  reviewed, could not land. On a conflict ask whoever keeps the stack which row takes it, and say what
-  ships without the fix if the rows below merge first. A fix that merges cleanly with every row above
-  goes up as a fast-forward of its own row. One that conflicts but stays in its row is merged up
-  through every row locally and pushed top row first (a new stack goes up bottom first), so each lower
-  push still merges cleanly; then replay every merge from `main` and compare the final tree.
+  that branch's worktree: `git -C <worktree> -c core.fsmonitor= diff-index -p HEAD -- <file>`, because
+  `git diff` can rewrite its index), before it is reviewed: one, built and reviewed, could not land. On
+  a conflict ask whoever keeps the stack which row takes it, and say what ships without the fix if the
+  rows below merge first. A fix that merges cleanly with every row above goes up as a fast-forward of
+  its own row. One that conflicts but stays in its row is merged up through every row locally and
+  pushed top row first (a new stack goes up bottom first), so each lower push still merges cleanly;
+  then replay every merge from `main` and compare the final tree.
 - **A hand-over's merge table (the branches the change conflicts with)** is made at the frozen tip of
   the row below, its new stamp included, and names that commit. It covers finished branches that have
   no pull request yet (ask the receiver for its list) and lists only the conflicts the change adds:

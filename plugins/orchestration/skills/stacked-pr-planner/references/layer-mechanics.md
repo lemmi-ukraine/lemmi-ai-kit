@@ -59,8 +59,9 @@ it.
   layer's commit takes the first layer's hunks with it.
 - Two edits with no unchanged line between them conflict, though each old text is found once. A clean
   `git merge-tree` against a branch's tip does not see the edits in its worktree, so first list the
-  worktrees that hold the file uncommitted (`git -C <worktree> diff HEAD -- <file>`, read only). Test
-  every pair that shares a file with `git merge-file -p <ours> <base> <theirs>`, a peer's uncommitted
-  copy included (give the file in the peer's worktree itself as `<theirs>`), keep your edit off the
-  lines beside theirs, and on a conflict write the order into both plans and make the later builder's
-  first check require the earlier text in its base. Read their hunks again before the build.
+  worktrees that hold the file uncommitted (`git -C <worktree> -c core.fsmonitor= diff-index -p HEAD --
+  <file>`; `git diff` can rewrite a peer's index). Test every pair that shares a file with
+  `git merge-file -p <ours> <base> <theirs>`, a peer's uncommitted copy included (give the file in the
+  peer's worktree itself as `<theirs>`), keep your edit off the lines beside theirs, and on a conflict
+  write the order into both plans and make the later builder's first check require the earlier text in
+  its base. Read their hunks again before the build.
