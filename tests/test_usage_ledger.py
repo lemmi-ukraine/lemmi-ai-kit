@@ -82,6 +82,7 @@ from lemmi_ai_kit.usage_ledger import (
     slug_is_valid,
 )
 from lemmi_ai_kit.usage_team import kit_usage_path
+from lemmi_ai_kit.workspace import kit_project
 
 _POSIX_ONLY = pytest.mark.skipif(
     sys.platform == "win32",
@@ -6821,6 +6822,65 @@ def test_two_folders_of_one_sweep_never_share_an_output_or_a_status(
     ) in out, out
     assert json.loads(status.read_bytes())["state"] == "no_store"
     assert not (orders / ".ai").exists() and not (nested / ".ai").exists()
+
+
+def test_the_sessions_of_a_repository_no_map_lists_stay_out_of_the_teams_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The layout of team-project-collaboration#TC-54 plus `private`, a member's repository in the
+    team folder that the map does not list, with no `.ai/`, and `deep/private`, one nested
+    deeper: the team folder is the kit project of both. The window holds a session of each and
+    one of the listed `orders`. A sweep of the team folder records the session of `orders`
+    alone. Then the team opts in, and a sweep, an append and a table in each of the two record
+    nothing in the team's ledger, share nothing of it and name no other folder. The next sweep
+    of the team folder shares the session of `orders`, the control, and none of theirs. Once
+    git ignores the ledger of `private`, its session is recorded there."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    team = _team(tmp_path / "team", ignores_usage=True)
+    private = _repo(team / "private", ignores_usage=False)
+    deep = _repo(team / "deep" / "private", ignores_usage=False)
+    for repository in (private, deep):
+        assert (
+            kit_project(repository) == team
+        )  # guard: the rule that led to the team's files
+    planted = {team / "orders": _S1, private: _S2, deep: _S3}
+    for repository, session in planted.items():
+        _stored(_store(home, repository), session, "2026-12-05")
+    window = ("2026-12-01", "2026-12-10")
+    aggregate = _one_session(tmp_path / "aggregate.json")
+
+    days = ("--since", window[0], "--until", window[1])
+
+    code, out = _run(capsys, _sweep_argv(team, *window))
+    assert code == 0, out
+    _write(kit_usage_path(team), "share = true\n")
+    for folder in (private, deep):
+        _, swept = _run(capsys, _sweep_argv(folder, *window))
+        _, appended = _run(capsys, _append_argv(aggregate, folder, slug=_TEAM_TASK))
+        _, table = _run(capsys, _table_argv(folder, *days))
+        assert appended[0].startswith("usage not recorded:"), appended
+        assert [line for line in (*swept, *appended) if "usage share:" in line] == []
+        assert [line for line in table if "kit project" in line] == []
+    assert _rows_of(team) == {(_S1, UNATTRIBUTED, "sweep")}
+
+    code, out = _run(capsys, _sweep_argv(team, *window))
+    assert code == 0, out
+    shared = "".join(
+        path.read_text(encoding="utf-8")
+        for path in (team / ".ai" / "team-usage").rglob("*.jsonl")
+    )
+    assert _S1 in shared, out
+    assert [s for s in (_S2, _S3, _SESSION_A) if s in shared] == []
+
+    _write(private / ".gitignore", ".ai/\n")
+    code, out = _run(capsys, _sweep_argv(private, *window))
+    assert code == 0, out
+    assert _rows_of(private) == {(_S2, UNATTRIBUTED, "sweep")}
+    assert _rows_of(team) == {(_S1, UNATTRIBUTED, "sweep")}
 
 
 def test_a_team_ledger_git_would_track_is_refused_naming_the_team_project_and_the_fix(

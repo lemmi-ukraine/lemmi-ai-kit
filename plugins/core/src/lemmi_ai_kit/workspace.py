@@ -1507,6 +1507,23 @@ def kit_project(folder: Path) -> Path | None:
     return resolve_kit_project(folder).path
 
 
+def usage_project(folder: Path) -> Path | None:
+    """The folder whose usage ledger takes the sessions of `folder`: its kit project, except for
+    a repository that no team map lists and that holds no `.ai/`. A folder above it can be its
+    kit project, a team folder that shares its ledger among them, and what a member does in a
+    personal repository is not the team's: its sessions are recorded in its own git top. None,
+    and could not measure, as `kit_project`."""
+    found = resolve_kit_project(folder)
+    if found.path is None or found.service:
+        return found.path
+    start = folder.resolve()
+    chain = (start, *start.parents)
+    top = next((up for up in chain if marks_a_project(up / GIT_ENTRY)), None)
+    if top is not None and found.path in top.parents:
+        return top
+    return found.path
+
+
 # --- writing the blocks -----------------------------------------------------------------------
 
 LINE_END_RE = re.compile(r"\r\n|\r|\n")

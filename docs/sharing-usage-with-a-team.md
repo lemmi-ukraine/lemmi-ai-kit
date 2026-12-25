@@ -109,7 +109,8 @@ the map of a team folder whose services sit inside it (the parent layout, a mono
 count from beside it. Such a session's usage goes to the team project's ledger and its lessons
 to the team project's `.ai/learnings/`, the run shares from there, and nothing is written in the
 service. A service set up with its own `.ai/` folder keeps its own ledger and lessons, and
-shares as the table says.
+shares as the table says. A repository that no team map lists records its sessions in its own
+ledger, also when a team folder above it is its kit project.
 
 `learnings-file` and `lint learnings` stop with exit 2, naming what stopped them, and the `usage`
 runs print `usage not recorded:` naming it and exit 0, writing nothing, when:
@@ -144,18 +145,17 @@ These share nothing, and print nothing:
 
 - A repository nested deeper than directly inside the workspace folder. A task closed there can also
   read `Safe to close: yes` while a team file waits uncommitted, because its close line does not look
-  that far up. Two kinds without an `.ai/` folder of their own do share, since their kit project is
-  the team project: in the parent layout, any repository below it, and in either layout, a linked
-  worktree of a service the team map lists, wherever the worktree sits.
+  that far up. One kind without an `.ai/` folder of its own does share, since its kit project is the
+  team project: a linked worktree of a service the team map lists, wherever the worktree sits.
 - In the specs layout, the workspace folder itself when no service is cloned beside the specs
   repository: a member who cloned only the specs repository shares nothing from there.
 - The folder that holds a team workspace kept inside it, such as a personal code folder, and a
   repository there named like one of the workspace's services. In the parent layout this holds once
   at least one service is cloned inside the workspace folder.
 - A repository the team map does not list: a personal one in the workspace folder, or a service not
-  indexed yet. In the parent layout this too holds only for one with its own `.ai/` folder: the kit
-  project of one without is the team project, and its usage and lessons are recorded there, its
-  usage shared as the team project's own is.
+  indexed yet. Its sessions stay in its own ledger. Its lessons do not: in the parent layout, those
+  of one with no `.ai/` folder of its own go to the team project's `.ai/learnings/`, so give a
+  personal repository its own `.ai/` folder to keep them out of the team's files.
 - Every folder but the team repository itself while the team map is still kept in `AGENTS.md` (the
   old layout), until `service-index --write` moves the map into `.ai/team-map.md`.
 

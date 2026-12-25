@@ -27,7 +27,7 @@ folder, the days before its first session record and the days after its last one
 that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
 tool, program and Workflow-kind names, model keys, plugin versions, folder labels, counts and
 dates only: never a full path. When the records of `--project` are kept in another folder, its kit
-project (`workspace.kit_project`), a line before the parts names that folder relative to
+project (`workspace.usage_project`), a line before the parts names that folder relative to
 `--project`, since its ledger is not one the table reads.
 
 The seven parts, each under its own `###` heading: Kit entities, Mandated skills, Never used,
@@ -93,7 +93,7 @@ from lemmi_ai_kit.usage_team import (
     record_identity,
 )
 from lemmi_ai_kit.usage_tokens import TokenRow, TokenWindow, render_part
-from lemmi_ai_kit.workspace import kit_project
+from lemmi_ai_kit.workspace import usage_project
 
 PREFIX = "usage table: "
 NOT_MEASURED = "not measured"
@@ -2022,7 +2022,7 @@ def _kept_elsewhere(root: Path) -> list[str]:
     """The line that names `root`'s kit project when that is another folder, so its empty parts
     are not read as no use, and the blank line after it; else nothing."""
     try:
-        kit = kit_project(root) or root
+        kit = usage_project(root) or root
     except CouldNotMeasure:
         return [
             f"{PREFIX}this folder's kit project could not be measured, so its records may be "

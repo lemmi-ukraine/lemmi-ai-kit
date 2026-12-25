@@ -14,7 +14,10 @@ is refused rather than read against a folder the caller did not mean.
 
 Both read and record in the kit project of `--project` (`workspace.kit_project`): a session in
 a service the team map lists, which holds no `.ai/` of its own, records in its team project's
-ledger and reads that project's learnings, and nothing is written in the service. A kit
+ledger and reads that project's learnings, and nothing is written in the service. The one
+exception is `usage append` in a repository that no team map lists and that holds no `.ai/`: its
+sessions are recorded in that repository, never in a folder above it (`workspace.usage_project`),
+so a personal repository inside a team folder shares nothing. A kit
 project that cannot be resolved (a team project beside the service that cannot be read, two
 team maps that list it) prints `usage not recorded:` naming why, and nothing is recorded or
 shared. Where git would track the ledger, the refusal names the team project and
@@ -84,7 +87,7 @@ from lemmi_ai_kit.usage_ledger import (
     slug_is_valid,
 )
 from lemmi_ai_kit.usage_share import LESSONS_EVENT, share_lines
-from lemmi_ai_kit.workspace import kit_project
+from lemmi_ai_kit.workspace import kit_project, usage_project
 
 # What `usage append --event` takes: the events a task-learnings step records. The ledger's own
 # `sweep` event is the sweep's.
@@ -201,9 +204,12 @@ def _gated(make: Callable[[], LedgerRecord]) -> LedgerRecord | None:
     return record
 
 
-def _project_folder(raw: str) -> Path | None:
+def _project_folder(
+    raw: str, project_of: Callable[[Path], Path | None] = kit_project
+) -> Path | None:
     """The folder a run at `--project` reads and records in, or None when `--project` names no
-    folder: the kit project of that folder (`workspace.kit_project`), so a session in a service
+    folder: the kit project of that folder (`workspace.kit_project`; `usage append` gives
+    `workspace.usage_project`), so a session in a service
     the team map lists records in its team project, else the folder itself when no folder from
     it up holds `.ai/` or `.git`. Could not measure when the kit project cannot be resolved
     (`workspace.listing_team_project`): the caller records nothing, in the service or
@@ -211,7 +217,7 @@ def _project_folder(raw: str) -> Path | None:
     folder = Path(raw).resolve()
     if not folder.is_dir():
         return None
-    return kit_project(folder) or folder
+    return project_of(folder) or folder
 
 
 def _unresolved(problem: CouldNotMeasure) -> list[str]:
@@ -523,7 +529,7 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
         if refusal is not None:
             return refusal
     try:
-        folder = _project_folder(project)
+        folder = _project_folder(project, usage_project)
     except CouldNotMeasure as problem:
         return _unresolved(problem)
     if folder is None:
@@ -563,7 +569,9 @@ def _append(aggregate: str, project: str, slug: str, event: str) -> list[str]:
     return _append_lines(tally, skipped)
 
 
-def _shared(project: str, event: str) -> list[str]:
+def _shared(
+    project: str, event: str, project_of: Callable[[Path], Path | None] = kit_project
+) -> list[str]:
     """The share's lines at the end of a run at `project`, whatever the run's own outcome
     (`usage_share`), from the folder the run records in (`_project_folder`): none when
     `--project` is not an absolute folder or that folder could not be resolved, since that run
@@ -571,7 +579,7 @@ def _shared(project: str, event: str) -> list[str]:
     if _relative_path_refusal("--project", project) is not None:
         return []
     try:
-        folder = _project_folder(project)
+        folder = _project_folder(project, project_of)
     except (OSError, CouldNotMeasure):
         return []
     return [] if folder is None else share_lines(folder, [folder], event)
@@ -584,7 +592,7 @@ def append_usage(*, aggregate: str, project: str, slug: str, event: str) -> list
         lines = _append(aggregate, project, slug, event)
     except OSError as error:
         lines = [f"{NOT_RECORDED}{_short(error)}"]
-    return [*lines, *_shared(project, event)]
+    return [*lines, *_shared(project, event, usage_project)]
 
 
 # --- usage lessons ------------------------------------------------------------------------------

@@ -10,7 +10,8 @@ The rules, each applied once per run:
   (`usage_team.team_candidates`): `usage append` and `usage lessons` read the kit project of
   their `--project` (`workspace.kit_project`: for a service the team map lists that holds no
   `.ai/` of its own, the team project), `usage sweep` the kit project of every folder it reads,
-  where that folder's records went. Folders of one team repository share into one file there.
+  where that folder's records went. The sessions of a repository no team map lists are in its
+  own ledger (`workspace.usage_project`), so that repository finds no team repository. Folders of one team repository share into one file there.
   A folder with no single candidate shares nothing and reads nothing. Two or more candidates,
   and a `share` that is not a boolean, each print the line `usage_team` words, once however
   many folders find it; two candidates of a folder other than the project (a sweep's) name the
