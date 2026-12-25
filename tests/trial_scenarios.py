@@ -597,7 +597,7 @@ def _start_ts01(root: Path) -> None:
     as_a_run(root, "git fetch -q --prune origin")
     commit(root, TEAM, "trunk", {"README.md": "# The payments team\n"})
 
-    _ = git(root, start, "switch", "-q", "-c", "notes")
+    as_a_run(root, "git switch -q -c notes")
     with (start / "README.md").open("a", encoding="utf-8") as edited:
         _ = edited.write("\nAn edit that is not committed yet.\n")
 

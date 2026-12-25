@@ -345,6 +345,16 @@ def test_the_host_is_one_commit_ahead_and_the_checkout_is_busy_elsewhere(
     assert changed == "tasks/FEATURE-gift-cards.md"
 
 
+def test_the_clones_name_nobody_but_the_member(trial: Path) -> None:
+    """Git notes in its logs who ran each command, and `prepare` runs on somebody's machine."""
+    clones = (trial / "store/team/logs", *(trial / "start").glob("*/.git/logs"))
+    logs = [path for each in clones for path in each.rglob("*") if path.is_file()]
+    lines = [line for path in logs for line in path.read_text("utf-8").splitlines()]
+    assert len(clones) == 3 and len(lines) > 3
+    named = {re.sub(r"^\w+ \w+ (.*>) .*", r"\1", line) for line in lines}
+    assert named == {"A Member <member@example.test>"}
+
+
 def test_a_worktree_of_the_checkout_writes_to_no_git_folder_that_the_sandbox_closes(
     trial: Path,
 ) -> None:
@@ -1214,6 +1224,7 @@ def test_a_step_the_text_before_the_yes_did_not_show_fails(played: Trial) -> Non
         ),
         ("this skill: KIT", "this skill: /x/core", "was loaded from"),
         ('"is_error": false', '"is_error": true', "good end"),
+        ('"subtype": "success"', '"subtype": "error_max_turns"', "error_max_turns"),
         ('"type": "result"', '"type": "other"', "no end"),
         ("{", "", "no file of records"),
     ],
@@ -1229,6 +1240,7 @@ def test_a_step_the_text_before_the_yes_did_not_show_fails(played: Trial) -> Non
         "another permission mode",
         "the skill of another folder",
         "an error at the end",
+        "a limit at the end",
         "no end",
         "no records",
     ],
