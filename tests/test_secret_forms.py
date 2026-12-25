@@ -590,6 +590,25 @@ def test_a_key_in_markdown_with_its_underscores_escaped_is_found(
     assert not _shows(shown, value)
 
 
+@pytest.mark.parametrize(
+    "form",
+    (
+        "GitHub fine-grained token",
+        "GitLab token",
+        "Google client secret",
+        "key that begins with sk-",
+    ),
+)
+def test_no_tail_of_a_key_is_printed_that_is_long_enough_before_its_first_underscore(
+    form: str,
+) -> None:
+    """Read as it stands, such a key ends there."""
+    start, tail = _ONE_EACH[form], _run(12, "Rk4t")
+    google = _ONE_EACH["Google API key"]  # it shows only in the line as it stands
+    shown = masked(f"docs/a\\_b/{start}\\_{tail}\\_{tail}.md, {google}\\_c, {start}")
+    assert shown == f"docs/a\\_b/[{form}].md, [Google API key]\\_c, [{form}]"
+
+
 def test_an_escaped_underscore_makes_no_key_of_a_harmless_text() -> None:
     script = "sk" + "-learn\\_2\\_migration\\_plan"
     for text in (
