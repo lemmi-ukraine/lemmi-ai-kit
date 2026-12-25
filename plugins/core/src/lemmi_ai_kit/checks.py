@@ -3488,7 +3488,9 @@ def read_instruction_files(root: Path) -> InstructionFiles:
 def _config_tracking(root: Path) -> str:
     """Whether git tracks the project's Codex config: one `git ls-files` call, started as
     `AnchorResolver` starts git. A git that fails, cannot start or does not answer in time is
-    an answer of its own, never tracked or untracked."""
+    an answer of its own, never tracked or untracked. For a work tree that only `GIT_DIR` leads to,
+    the repository around it answers, or none, so an answer other than tracked names that variable
+    (`unused_git_dir`)."""
     try:
         done = subprocess.run(
             [find_program("git"), "ls-files", "-z", "--", CODEX_CONFIG],
@@ -3500,9 +3502,10 @@ def _config_tracking(root: Path) -> str:
         )
     except (OSError, subprocess.SubprocessError):
         return CONFIG_UNANSWERED
-    if done.returncode != 0:
-        return CONFIG_UNANSWERED
-    return CONFIG_TRACKED if done.stdout else CONFIG_UNTRACKED
+    if done.returncode == 0 and done.stdout:
+        return CONFIG_TRACKED
+    answer = CONFIG_UNTRACKED if done.returncode == 0 else CONFIG_UNANSWERED
+    return f"{answer}{unused_git_dir()}"
 
 
 def _config_table(data: bytes) -> tuple[dict[str, object] | None, str | None]:

@@ -588,6 +588,44 @@ def test_a_hook_in_a_linked_worktree_reports_a_tracked_config_below_the_top(
     assert _tracking(_budget(out)[1]) == "tracked", out
 
 
+def test_a_config_not_found_tracked_names_a_git_dir_that_is_not_used(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`GIT_DIR` may be the one way to a project's own git folder, which looks like a hook that
+    names another repository. The config that folder tracks then reads as untracked inside another
+    checkout, and as unanswered outside one, and the line says why. The controls are the same
+    folder without the variable, and with a `.git` file that names the git folder."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    root = _project(tmp_path / "project", _doc(100))
+    _write(root / _CONFIG, ["project_doc_max_bytes = 65536"])
+    _repository(root)
+    _git(root, "add", "-A")
+    git_dir = tmp_path / "apart.git"
+    (root / ".git").rename(git_dir)
+
+    def tracking(*, git_dir_set: bool) -> str | None:
+        with monkeypatch.context() as hook:
+            if git_dir_set:
+                hook.setenv("GIT_DIR", str(git_dir))
+                hook.setenv("GIT_WORK_TREE", str(root))
+            code, out = _lint(capsys, root)
+        assert code == 0, out
+        return _tracking(_budget(out)[1])
+
+    alone = [tracking(git_dir_set=each) for each in (False, True)]
+    _repository(tmp_path)
+    inside = [tracking(git_dir_set=each) for each in (False, True)]
+    (root / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+    named = tracking(git_dir_set=True)
+
+    unanswered = "git could not answer whether it is tracked"
+    untracked = "untracked: this machine only"
+    said = "; GIT_DIR is set and is not used"
+    assert alone == [unanswered, f"{unanswered}{said}"]
+    assert inside == [untracked, f"{untracked}{said}"]
+    assert named == "tracked"
+
+
 def test_tc221_outside_a_git_work_tree_the_tracking_is_git_could_not_answer(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:

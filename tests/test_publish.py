@@ -484,6 +484,40 @@ def test_a_variable_that_names_another_repository_is_not_measured(
     assert (code, out) == alone
 
 
+def test_a_refusal_names_a_git_dir_that_is_not_used(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`GIT_DIR` may be the one way to a checkout's own git folder, which looks like a hook that
+    names another repository. The checkout is then none, or a part of the one around it that
+    tracks no payload, and both refusals say why. The controls are the same folder without the
+    variable, and with a `.git` file that names the git folder."""
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path.parent))
+    repo = _both(tmp_path)
+    git_dir = tmp_path / "apart.git"
+    (repo / ".git").rename(git_dir)
+    said = "; GIT_DIR is set and is not used"
+
+    def refusal(*, git_dir_set: bool) -> str:
+        with monkeypatch.context() as hook:
+            if git_dir_set:
+                hook.setenv("GIT_DIR", str(git_dir))
+                hook.setenv("GIT_WORK_TREE", str(repo))
+            with pytest.raises(publish.PublishCheckError) as refused:
+                publish.check(repo)
+        return str(refused.value)
+
+    alone = [refusal(git_dir_set=each) for each in (False, True)]
+    _git(tmp_path, "init", "-q")
+    inside = [refusal(git_dir_set=each) for each in (False, True)]
+    (repo / ".git").write_text(f"gitdir: {git_dir}\n", encoding="utf-8")
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+
+    assert "not a git repository" in alone[0]
+    assert "pass vacuously" in inside[0]
+    assert [alone[1], inside[1]] == [f"{alone[0]}{said}", f"{inside[0]}{said}"]
+    assert publish.check(repo).tracked == 6
+
+
 def test_an_unreadable_marketplace_is_not_silently_skipped(tmp_path: Path) -> None:
     """Under-scoping the payload to whatever the other manifest listed is the same defect."""
     repo = _both(tmp_path)
