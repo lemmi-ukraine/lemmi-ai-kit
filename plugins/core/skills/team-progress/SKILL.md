@@ -92,7 +92,7 @@ that counts is the one there, else that of `git -C "<team>" show "origin/<defaul
 | start | `idea`, `ready` | `in-progress` | `owner`: this member's login |
 | block | `idea`, `ready`, `in-progress` | `blocked` | adds what it waits for to `depends-on` |
 | unblock | `blocked` | `in-progress` with an owner, else `ready` | takes out of `depends-on` only the waits the member says are over |
-| finish | any open status | `done` | `closed`: today; `owner` when it is empty |
+| finish | any open status | `done` | `closed`: today; `owner`, asked for when it is empty |
 | drop | any open status | `dropped` | `closed`: today |
 | reopen | `done`, `dropped` | `in-progress` with an owner, else `ready` | takes `closed` out |
 | link | any | the same | adds the address to `pull-requests`, once |
@@ -104,7 +104,8 @@ status is and which requests fit.
 
 - block, and no reason was given: what does it wait for?
 - the task belongs to another member: name them, and ask whether to change it all the same
-- start or finish, and no login is known: whose is it? Never take a name from git's settings
+- start, and no login is known: whose is it? Never take a name from git's settings
+- finish, and the task has no owner: who did it? Name this member's login as one answer, and never write it unasked
 - track: which status, whose, which services, and for `done` or `dropped` which day. Show the old status
   line you found, and never take the answer from it. A name that is not `<PREFIX>-<slug>.md` needs a new one:
   propose it here. When the host has the file already, `git -C "<tree>" mv "<file>" "<new file>"` renames it there, and the table names both
