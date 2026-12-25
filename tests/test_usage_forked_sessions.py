@@ -50,7 +50,7 @@ _DAY = "2026-12-10"
 _WINDOW = ("--since", _DAY, "--until", _DAY)
 _MODEL = "claude-a-1"
 _SKILL = "lemmi-ai-kit-core:plan-critic"
-_BITS = {"a1": 1, "a2": 2, "a3": 4, "b1": 8}
+_BITS = {"a1": 1, "a2": 2, "a3": 4, "b1": 8, "h1": 16}
 _SLUG = "demo-task"
 # The by-thread-and-model row of the right count: responses, output, of which thinking, fresh
 # input (input and the cache writes), of which 1-hour cache write, cache read.
@@ -259,6 +259,37 @@ def test_usage_sweep_then_table_count_what_a_fork_copied_once(
     )
     assert _main_responses(project) == {_SOURCE: 3, _FORK: 1}
     _assert_counted_once(lines)
+
+
+def test_usage_sweep_then_table_count_a_helper_a_fork_copied_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A ran a helper that made one response (h1, bit 16) and one Bash call. B's folder holds the
+    helper's transcript as Claude Code copies it, byte for byte, so its records name A and carry no
+    `forkedFrom`. The table counts the helper once: 1 response, output 16,000, and 1 Bash call
+    beside the main thread's one."""
+    project, store = _project(tmp_path, monkeypatch)
+    helper = [
+        _prompt(_SOURCE, "h0", "10:00:10", "do the task"),
+        _response(
+            _SOURCE,
+            "h2",
+            "10:00:11",
+            "h1",
+            _call("toolu_9", "Bash", {"command": "true"}),
+        ),
+        _result(_SOURCE, "h3", "10:00:12", "toolu_9"),
+    ]
+    for session in (_SOURCE, _FORK):
+        _jsonl(store / session / "subagents" / "agent-h.jsonl", helper)
+
+    _sweep(capsys, project)
+    lines = _table(capsys, project)
+
+    agent = ["agent", _MODEL, "1", "16000", "0", "176", "0", "1600"]
+    assert _block(lines, "By thread and model")[1:] == [_RIGHT, agent]
+    tools = {row[0]: row[1:3] for row in _block(lines, "Claude Code tools")[1:]}
+    assert tools == {"Bash": ["1", "1"], "Skill": ["1", "0"]}
 
 
 def test_usage_append_then_table_count_what_a_fork_copied_once(

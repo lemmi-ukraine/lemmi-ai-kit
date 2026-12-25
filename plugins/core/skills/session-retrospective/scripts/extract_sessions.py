@@ -59,7 +59,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -103,6 +103,9 @@ SCHEMA_VERSION = 12
 # v12 renames, adds and removes no key. It MOVES counts: in a run given more than one transcript, the
 # records a fork's main transcript copied from its source are left out of its counts and digest
 # (process_session), as its kitUsage left them out before.
+# v13 renames, adds and removes no key. It MOVES counts: the records a fork's folder holds as copies
+# in the source's helper transcripts are left out as v12 leaves out the main transcript's, and out
+# of kitUsage in every run (copied_helper_record).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -979,6 +982,15 @@ def iter_jsonl(path, left_out=None, unreadable=None):
         print(f"  ! cannot read {path}: {exc}", file=sys.stderr)
 
 
+def copied_helper_record(obj, sid):
+    """True for a record of a helper transcript in the folder of session `sid` that a fork copied
+    with the folder of the session it was forked from. Such a copy carries no FORKED_FROM: it still
+    names the source in its `sessionId`, where a helper's own record names the session whose folder
+    it is in. A record with no `sessionId` is the session's own."""
+    owner = obj.get("sessionId")
+    return isinstance(owner, str) and owner not in ("", sid)
+
+
 def process_session(
     jsonl_path, sessions_dir, replays=None, rules=None, copies=None, keep_copies=True
 ):
@@ -987,7 +999,8 @@ def process_session(
     `replays`, when given, is a dict that receives {session id: number of repeated events left out}
     for a session that had any (see iter_jsonl; a helper's repeats count for the session that ran
     it). The caller reports the number: it is not part of the returned session. `copies`, when
-    given, receives {session id: number of records a fork copied from its source} the same way;
+    given, receives {session id: number of records a fork copied from its source, in its helpers'
+    transcripts too} the same way;
     with `keep_copies` False those records are left out, as kit_usage_for_session leaves them out,
     because in a run over several sessions the source counts them. `rules` is the
     run's rule-action file (load_rule_actions), which sessions[].knowledgeUse.ruleActions counts
@@ -1283,7 +1296,8 @@ def process_session(
 
     # sub-agents (nested per parent session): aggregate metrics + an error taxonomy, and emit
     # redacted transcripts for the high-signal ones so they can be deep-dived without raw .jsonl.
-    walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses)
+    fork = {"sid": sid, "keep": keep_copies, "copied": 0}
+    walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses, fork)
     sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules)
     try:  # v10: a pass of its own, which never costs the session the keys above
         sess["kitUsage"] = kit_usage_for_session(jsonl_path)
@@ -1294,8 +1308,8 @@ def process_session(
         )
     if replays is not None and left_out:
         replays[sid] = len(left_out)
-    if copies is not None and copied:
-        copies[sid] = copied
+    if copies is not None and copied + fork["copied"]:
+        copies[sid] = copied + fork["copied"]
 
     # finalize types
     sess["toolsUsed"] = dict(sess["toolsUsed"])
@@ -1335,7 +1349,9 @@ def process_session(
     return sess, local_errors, user_rejected, hook_denials
 
 
-def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None, uses=None):
+def render_subagent(
+    jf, left_out=None, shapes=None, hooks=None, skills=None, uses=None, fork=None
+):
     """Parse one sub-agent transcript .jsonl → (redacted_text, msgs, errorsByCategory, samples).
 
     Mirrors process_session's message walk but lighter: no behavior metrics, just the readable
@@ -1349,7 +1365,9 @@ def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None, use
     `skills`, when given, is a list that receives one {"skill", "blocked"} per Skill-tool load,
     as the main walk fills the session's skillInvocations.
     `uses`, when given, is a tally (new_use_tally) that receives every tool call, as the main
-    walk fills its own.
+    walk fills its own. `fork`, when given, is {"sid", "keep", "copied"}: `copied` receives the
+    number of records a fork copied here (copied_helper_record for the session `sid`), and with
+    `keep` False they are left out, as the main walk leaves out its own.
     """
     id_to_tool = {}
     skill_ids = {}  # tool_use_id -> skill name
@@ -1375,6 +1393,13 @@ def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None, use
 
     for obj in iter_jsonl(jf, left_out):
         otype = obj.get("type")
+        if fork is not None and copied_helper_record(obj, fork["sid"]):
+            fork["copied"] += 1
+            if not fork["keep"]:
+                # The helper's own result may answer a call it copied, as on the main thread.
+                if otype == "assistant":
+                    _learn_tool_names(obj, id_to_tool)
+                continue
         if otype in ("user", "assistant"):
             msgs += 1
         content = (obj.get("message") or {}).get("content")
@@ -1453,7 +1478,7 @@ def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None, use
     return "\n".join(lines), msgs, dict(errs), samples
 
 
-def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
+def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fork=None):
     """Aggregate nested sub-agent transcripts (<id>/subagents/agent-*.jsonl and
     .../workflows/wf_*/agent-*.jsonl: see SUBAGENT_GLOB), build a per-session sub-agent error
     taxonomy, and emit redacted transcripts for the HIGH-SIGNAL ones (any error, or the largest
@@ -1462,7 +1487,7 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
     type/goal (an agent without one is typed "?"). Mutates `sess`. `left_out` collects the repeated
     events the transcripts held (see iter_jsonl)."""
     # `uses`, when given, is the tally every helper's tool calls go to, summed per session (see
-    # render_subagent): sessions[].knowledgeUse is counted from it.
+    # render_subagent): sessions[].knowledgeUse is counted from it. `fork` is render_subagent's too.
     sub_root = session_dir / "subagents"
     if not sub_root.is_dir():
         return
@@ -1473,6 +1498,12 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
     # the session's list of the helpers' Skill-tool loads, filled by every helper in turn
     skills = sess["subAgents"]["skillInvocations"]
     for jf in sorted(sub_root.rglob(SUBAGENT_GLOB)):
+        copied = fork["copied"] if fork else 0
+        text, msgs, errs, samples = render_subagent(
+            jf, left_out, shapes, hooks, skills, uses, fork
+        )
+        if not msgs and fork and not fork["keep"] and fork["copied"] > copied:
+            continue  # copies and no message of its own: the helper is the source session's
         sess["subAgents"]["count"] += 1
         if jf.relative_to(sub_root).parts[0] == SUBAGENT_WORKFLOWS_DIR:
             sess["subAgents"]["workflowAgents"] += 1
@@ -1487,9 +1518,6 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
                 m = json.loads(meta.read_text(encoding="utf-8", errors="replace"))
                 atype = m.get("agentType")
                 goal = m.get("description")
-        text, msgs, errs, samples = render_subagent(
-            jf, left_out, shapes, hooks, skills, uses
-        )
         sess["subAgents"]["msgs"] += msgs
         if len(sess["subAgents"]["agents"]) < 30:
             sess["subAgents"]["agents"].append(
@@ -3997,8 +4025,8 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     was deleted is never counted again through the fork; what the fork copied counts in the
 #     source's record, or nowhere when the source was never recorded. An attachment is still read,
 #     so a copied skill listing still gives the fork its exposure, and every record's `version`
-#     still counts in ccVersions. A copy that lacks the marker is counted again: the sub-agent
-#     transcripts of the source, which the fork's folder holds as copies, lack it.
+#     still counts in ccVersions. The fork's folder also holds copies of the source's helper
+#     transcripts. They lack the key and are told by the session they name (copied_helper_record).
 # A failure of the pass costs the session only its kitUsage key (process_session), and main lists
 # the session in the aggregate's `unmeasured` as `unreadable` (unmeasured_sessions).
 KIT_MANIFEST = Path("src", "lemmi_ai_kit", "assets", "manifest.toml")
@@ -4379,7 +4407,10 @@ def _kit_thread(path, thread, tally, run=None):
             tally["types"][otype if isinstance(otype, str) else NO_RECORD_TYPE] += 1
             spans.stamp(when)
             continue
-        if otype in ("user", "assistant") and obj.get(FORKED_FROM) is not None:
+        if otype in ("user", "assistant") and (
+            obj.get(FORKED_FROM) is not None
+            or (not main and copied_helper_record(obj, tally["session"]))
+        ):
             # A fork's copy of a record of the session it was forked from. That session counts
             # the response, its calls and its loads, and the table adds sessions up, so counting
             # the copy here too counted them twice. Skipped whether or not the source's
@@ -4470,6 +4501,7 @@ def kit_usage_for_session(jsonl_path):
     comment above). It reads the transcripts itself and changes nothing the walk wrote."""
     registry, reason = load_kit_registry()
     tally = {
+        "session": jsonl_path.stem,
         # Whether the registry maps a slash command's name: one it maps is a load at once.
         "maps": lambda name: (
             registry is not None and map_kit_name(registry, name)[0] == KIT_SKILL_ID

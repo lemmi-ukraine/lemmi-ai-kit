@@ -181,6 +181,10 @@ that rule had them in `test-failure` or `runtime-exit`, so its counts move again
 earlier build counted a shell result that only quoted "exit code N" (a search of a test file, a
 digest) as an error, so its shell error counts read higher, and a report that compares says so.}
 
+{Since v13 the sub-agent transcripts a fork's folder holds as copies count once, in the session that
+ran them, in the sub-agent figures and in the kit usage and its tokens. A window built by an earlier
+version reads higher there: do not compare the two.}
+
 {Since v12 a run over several sessions counts what a fork's main transcript copied once, in the
 session it came from, and a digest marks text the host put into a session `HOST:`, not `USER:`.
 A window built by an earlier version reads higher in calls, errors, messages and correction
