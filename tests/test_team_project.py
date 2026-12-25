@@ -4037,6 +4037,8 @@ def hint(reason: str) -> str:
     for said in (holds_a_url("a"), holds_a_home("a")):
         if said.startswith(f"refused: a:1: {reason}; "):
             return said.removeprefix(f"refused: a:1: {reason}")
+    if reason == "holds a private key block":
+        return f"{HINT} in the place of the whole block, its BEGIN and END lines too"
     return HINT
 
 
@@ -4168,6 +4170,29 @@ def test_a_file_that_must_stay_here_and_is_only_staged_says_so(
     assert refused(check(capsys, member)) == [in_local_only(path, folder)]
     (member / path).unlink()
     assert refused(check(capsys, member)) == [in_local_only(path, folder, STAGED)]
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\\n"], ids=["key file", "JSON"])
+def test_the_placeholder_takes_the_place_of_a_whole_key_block(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], line_end: str
+) -> None:
+    """As its refusal says, for this form alone. The control: between the BEGIN and the END line, where
+    the key itself stands, it is refused as before."""
+    member = pushed_member(tmp_path)
+    begin = _ONE_EACH["private key block"]
+    end = begin.replace("BEGIN", "END")
+    field = '{{"private' + '_key": "{}"}}'
+    around = "{}" if line_end == "\n" else field
+    for text, code in (
+        (f"{begin}{line_end}<your token>{line_end}{end}{line_end}", 1),
+        (f"<your token>{line_end}", 0),
+    ):
+        write(member / "a.txt", around.format(text))
+        run = check(capsys, member)
+        assert run.code == code, run.out
+        if code:
+            (said,) = refused(run)
+            assert said.endswith("its BEGIN and END lines too"), said
 
 
 def test_the_values_of_this_file_hold_every_form() -> None:

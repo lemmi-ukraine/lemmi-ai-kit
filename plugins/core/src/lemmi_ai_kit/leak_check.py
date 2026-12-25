@@ -53,6 +53,8 @@ HOLDS_A_URL = (
     "holds an http or https URL with user information, or a URL with a password"
 )
 HOLDS_A_PATH = "holds an absolute home path"
+# The one form of `secret_forms.py` whose way out is not that of the others.
+HOLDS_A_KEY_BLOCK = "holds a private key block"
 # What of these two is not found, for the run to print beside `secret_forms.LIMITS`.
 _WIDE_TEXTS = "A URL or a home path in a UTF-16 or UTF-32 text without a byte order mark is not found."
 # A path that passes through a folder in which a system keeps the home folders: a person's own,
@@ -179,7 +181,11 @@ def way_out(reason: str) -> str:
         )
     if reason == HOLDS_A_PATH:
         return "; write it relative to the project, or with ~ in the place of the home folder"
-    return "; a placeholder is written <your token>, which passes"
+    way = "; a placeholder is written <your token>, which passes"
+    if reason == HOLDS_A_KEY_BLOCK:
+        # Its form is the BEGIN line, so the placeholder does not help below that.
+        way += " in the place of the whole block, its BEGIN and END lines too"
+    return way
 
 
 def name_reasons(name: str) -> tuple[str, ...]:
