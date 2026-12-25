@@ -402,6 +402,10 @@ def test_a_value_of_the_field_is_a_key_only_with_20_of_its_characters_in_a_row()
     assert not _is_key(f'{_FIELD}: "{path}site.pem"')
     assert _is_key(f'{_FIELD}: "{path}{_run(20)}"')
     assert _is_key(f'{_FIELD}: "{path}{_run(20)}/site.pem"')
+    # A slash is one of the 20, also as JSON may write it.
+    for slash in ("/", "\\/"):
+        assert _is_key(f'{_FIELD}: "{_run(10)}{slash}{_run(9)}"')
+        assert not _is_key(f'{_FIELD}: "{_run(9)}{slash}{_run(9)}"')
     for signs in (
         "<32-byte-key-encoded-as-base64url>",
         "${PAYMENTS_PRODUCTION_ED25519_KEY}",
