@@ -5,6 +5,13 @@ Every call is read-only and stays on this machine: the runner takes no optional 
 repository above the folder it is given, and never fetches, so in a partial clone an object that is
 not here is an error and no download. tests/test_team_project.py scans this module for a git
 command that uses the network.
+
+One kind of program of the repository's configuration can start: the filter that turns a file into
+the form git stores (`filter.<name>.clean` or `.process`), such as that of git-lfs, which may write
+into its own store. A call that asks whether a working copy differs from the index, such as `git
+ls-files -m`, runs it on a file whose size or time changed, since git can tell only from what the
+filter gives; `git status` does the same. No clone brings such a setting: whoever works in the
+repository set it.
 """
 
 from __future__ import annotations
@@ -67,10 +74,10 @@ class _GitFailed(Exception):
 def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     """One read-only git call in the team project, `feed` on its standard input, with no
     optional lock and no search above it: git never reads a repository that holds the team
-    project, and starts no program that a repository names for the list of its files. It never
-    fetches: in a partial clone an object that is not local stays missing instead of being
-    fetched from the promisor remote. Raises `_GitFailed` with git's first error line when it
-    refuses."""
+    project, and starts no program that a repository names for the list of its files, but for
+    the filter that the module's docstring names. It never fetches: in a partial clone an object
+    that is not local stays missing instead of being fetched from the promisor remote. Raises
+    `_GitFailed` with git's first error line when it refuses."""
     environment = {
         key: value for key, value in os.environ.items() if key not in _REDIRECTING
     }
