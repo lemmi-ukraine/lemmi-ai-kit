@@ -297,7 +297,9 @@ only for a multi-service spec. When it is committed depends on the layout:
   cannot hold here, because that code lands in the service's own repository.
 - **Monorepo layout: with the implementing code.** The code lands in the team project itself, so
   the skill's default applies: the spec is committed together with the code it specifies, or after
-  it.
+  it. A multi-service spec that streams will build is the exception: commit it on the working branch
+  once its documents are approved and the person asks, before the briefs are cut, so that each brief
+  names a commit that holds it.
 - **A `Shipped specs:` line the team records wins over both.** When the team project's `AGENTS.md`
   holds one below its `### Project rules` heading, that choice decides where the spec is kept and
   when it is committed ([spec-folder.md](spec-folder.md#shipped-specs-the-teams-choice) lists the

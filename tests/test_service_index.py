@@ -658,8 +658,29 @@ def test_a_workspace_with_no_service_repository_exits_2(
     # Guard: the tracked location is usable, so the one cause is the missing service.
     stop = next(line for line in run.lines if "could not measure" in line)
     assert "no service repository" in stop, stop
+    # Only the workspace folder as the tracked location can be a monorepo.
+    assert (LEAD_LIST in stop) is (row != "c"), stop
     assert not (tracked / "AGENTS.md").exists()
     assert snapshot(tmp_path) == before
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_member_with_no_service_cloned_is_sent_to_the_clone_plan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The team map holds a row with a clone URL per service, and this member has cloned none.
+    The dry run exits 2 naming `team-project status`, which prints the clone plan, and never the
+    list of a monorepo's service folders, which could not help."""
+    ws = team_folder(tmp_path)
+    tracked = specs_layout(ws) if layout == "specs" else parent_layout(ws)
+    assert si(capsys, ws, "--tracked-location", str(tracked), "--write").code == 0
+    for name in TEAM_REMOTES:
+        _remove_tree(ws / name)
+    run = si(capsys, ws)
+    assert run.code == 2, run.out
+    stop = stop_line(run)
+    assert "no service repository" in stop and "team-project status" in stop, stop
+    assert LEAD_LIST not in stop, stop
 
 
 def test_the_scan_surface_names_each_repository_and_the_fields_to_fill(
@@ -13067,7 +13088,9 @@ def test_a_repository_one_level_deeper_is_named_and_a_plain_folder_is_not(
     if nested == "a repository":
         assert len(named) == 1, run.out
         assert named[0].startswith("not indexed: nested (group/billing)"), named
-        assert "move it directly into the team folder" in named[0], named
+        assert (
+            "if it is a service, clone it directly into the team folder" in named[0]
+        ), named
     else:
         assert named == [], run.out
     assert sorted(rows_of(run.out)) == ["orders"]
@@ -13149,6 +13172,34 @@ def test_a_credential_in_a_remote_is_written_nowhere_and_printed_nowhere(
     for printed in (dry.out, dry_err, run.out, run_err):
         for secret in ("tok123", "alice", "pw@"):
             assert secret not in printed, (secret, printed)
+
+
+def test_a_token_in_a_remotes_query_is_written_nowhere_and_printed_nowhere(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As TC-26, with the token in the query of orders' https remote, where no user information
+    can be cut off: the cell is `-`, the remote is listed with its file, and neither the map
+    file nor any line of the dry run or of the write holds the token."""
+    ws = team_folder(
+        tmp_path,
+        {
+            "orders": (
+                ("origin", "https://example.test/t/orders.git?private_token=tok456"),
+            )
+        },
+    )
+    parent_layout(ws)
+    assert "tok456" in written(ws / "orders" / ".git" / "config")
+    dry, dry_err = si_all(capsys, ws, "--tracked-location", str(ws))
+    run, run_err = si_all(capsys, ws, "--tracked-location", str(ws), "--write")
+    assert (dry.code, run.code) == (0, 0), dry.out + run.out
+    assert clone_cell(rows_of(written(map_of(ws)))["orders"]) == "-"
+    listed = run_section(dry, LISTED_SECTION)
+    assert any(
+        line.startswith("orders/.git/config: no clone URL: ") for line in listed
+    ), listed
+    for text in (dry.out, dry_err, run.out, run_err, written(map_of(ws))):
+        assert "tok456" not in text, text
 
 
 @pytest.mark.parametrize("plant", ["a folder", "a line that does not parse"])
@@ -13237,9 +13288,9 @@ def test_the_team_block_holds_its_parts_in_order_and_no_machine_path(
 ) -> None:
     """team-project-collaboration#TC-36: composed from a team project with a one-line
     `.ai/team-rules.md` and a team kit file, the block holds the `## Team map` heading, the Spec
-    location line, the lookup command as an instruction the reader fills in, the `Team kit:`
-    line and the rule, in that order, and no line a `checks.PATH_PATTERNS` pattern matches,
-    which one of them is first shown to match, and no `${`: a `CLAUDE.md` is never substituted,
+    location line, the lookup command as an instruction the reader fills in, the line that keeps
+    a service with no `.ai/` from getting one, the `Team kit:` line and the rule, in that order,
+    and no line a `checks.PATH_PATTERNS` pattern matches, which one of them is first shown to match, and no `${`: a `CLAUDE.md` is never substituted,
     so a variable would reach the session unset. The command the lookup shows runs the kit's
     Python module, never `team-map` as a program of its own (CH-50)."""
     ws = team_folder(tmp_path)
@@ -13256,6 +13307,7 @@ def test_the_team_block_holds_its_parts_in_order_and_no_machine_path(
         block.index("## Team map"),
         block.index(PARENT_LOCATION),
         next(at for at, line in enumerate(block) if "team-map --workspace" in line),
+        block.index(service_index.AI_FOLDER_LINE),
         block.index(f"Team kit: {own_release()}, packs core"),
         block.index("Ask the lead before you change billing."),
     ]
@@ -13419,6 +13471,72 @@ def test_the_specs_layout_puts_the_block_in_the_workspace_folders_claude_md(
     assert not (specs / "CLAUDE.md").exists()
 
 
+@pytest.mark.parametrize("place", ["a service", "outside the workspace"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_team_rules_that_are_a_link_stop_every_write_and_no_line_of_the_file_shows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, place: str
+) -> None:
+    """`.ai/team-rules.md` is a link to a file the team never shares, a service's `.env` or a file
+    outside the workspace folder. The index's dry run and write, and `parent-claude` in the specs
+    layout, exit 2 naming the rules file; the linked file's text is printed nowhere and nothing is
+    written. Skipped, and counted, where the system makes no link."""
+    ws = team_folder(tmp_path)
+    specs = layout == "specs"
+    tracked = specs_layout(ws) if specs else parent_layout(ws)
+    secret = "BILLING_KEY=planted-value"
+    private = ws / "billing" / ".env" if place == "a service" else tmp_path / "private"
+    write(private, f"{secret}\n")
+    rules = tracked / ".ai" / "team-rules.md"
+    rules.parent.mkdir(exist_ok=True)
+    _link_to(rules, private)
+    location = ("--tracked-location", str(tracked))
+    before = snapshot(ws)
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, *location, *flags)
+        assert run.code == 2, run.out
+        assert ".ai/team-rules.md: could not measure: " in stop_line(run), run.out
+        assert secret not in run.out
+        assert snapshot(ws) == before
+    if not specs:
+        return
+    rules.unlink()
+    assert si(capsys, ws, *location, "--write").code == 0
+    (ws / "CLAUDE.md").unlink()
+    _link_to(rules, private)
+    before = snapshot(ws)
+    parent = team_project_run(capsys, "parent-claude", tracked, "--write")
+    assert parent.code == 2, parent.out
+    assert "team-rules.md" in parent.out and secret not in parent.out, parent.out
+    assert snapshot(ws) == before
+
+
+TEAM_BLOCK_END = f"<!-- lemmi-ai-kit:end {TEAM_BLOCK} -->"
+
+
+def test_a_kit_marker_in_the_team_rules_stops_a_write_unless_a_code_fence_holds_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A map is written; then `.ai/team-rules.md` holds the team block's end marker on its line
+    2. A write exits 2 naming that line, and `CLAUDE.md` stays byte for byte. The same marker
+    inside a code fence is text: two writes in a row exit 0, so the first left a file the second
+    can read."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    assert si(capsys, ws, "--tracked-location", str(ws), "--write").code == 0
+    rules, claude = ws / ".ai" / "team-rules.md", ws / "CLAUDE.md"
+    before = claude.read_bytes()
+    write(rules, f"Ask the lead first.\n{TEAM_BLOCK_END}\n")
+    refused = si(capsys, ws, "--write")
+    assert refused.code == 2, refused.out
+    assert stop_line(refused).startswith(".ai/team-rules.md:2: could not measure: ")
+    assert claude.read_bytes() == before
+    write(rules, f"Ask the lead first.\n```text\n{TEAM_BLOCK_END}\n```\n")
+    for _ in range(2):
+        run = si(capsys, ws, "--write")
+        assert run.code == 0, run.out
+    assert written(claude).count(TEAM_BLOCK_END) == 2, written(claude)
+
+
 # The block kit-setup's workspace mode writes in the specs layout, in its marker form.
 RULES_IMPORT = (
     "<!-- lemmi-ai-kit:begin workspace-import (workspace mode writes this block; refresh "
@@ -13427,28 +13545,28 @@ RULES_IMPORT = (
 
 
 @pytest.mark.parametrize("layout", ["specs", "parent"])
-def test_a_claude_md_the_write_creates_imports_the_rules_in_the_specs_layout_alone(
+def test_a_claude_md_the_write_creates_imports_the_team_projects_rules(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
 ) -> None:
     """team-project-collaboration#TC-127, its run of `service-index --write` with no `CLAUDE.md`
-    (CH-50): in the specs layout the created file is the title, the `workspace-import` block
-    with `@specs/AGENTS.md` and the team block, byte for byte the file `parent-claude --write`
-    creates, and a second write changes nothing. The dry run before it names the import block
-    among what the release adds, and the one after it does not. The way back takes the team block out and
-    leaves the title and the import, which names the `AGENTS.md` that then holds the map. The
-    control, the parent layout: the created file is the title and the team block, as it was,
-    and comes back as its title."""
+    (CH-50): the created file is the title, the `workspace-import` block and the team block, and
+    a second write changes nothing. The block imports `@specs/AGENTS.md` in the specs layout,
+    where the file is byte for byte the one `parent-claude --write` creates, and `@AGENTS.md`,
+    the file beside it, in the parent layout. The dry run before it names the import block among
+    what the release adds, and the one after it does not. The way back takes the team block out
+    and leaves the title and the import, which names the `AGENTS.md` that then holds the map."""
     ws = team_folder(tmp_path)
     tracked = specs_layout(ws) if layout == "specs" else parent_layout(ws)
     claude = ws / "CLAUDE.md"
     flags = ("--tracked-location", str(tracked), "--write")
     added = run_section(si(capsys, ws, *flags[:2]), "this release adds")
     named = [line for line in added if "workspace-import" in line]
-    assert len(named) == (1 if layout == "specs" else 0), added
-    assert all("CLAUDE.md: " in line and "specs/AGENTS.md" in line for line in named)
+    rules = "specs/AGENTS.md" if layout == "specs" else "AGENTS.md"
+    assert len(named) == 1, added
+    assert "CLAUDE.md: " in named[0] and named[0].endswith(f" {rules}"), named
     assert si(capsys, ws, *flags).code == 0
     block = "".join(f"{line}\n" for line in team_block_of(ws))
-    kept = f"# CLAUDE.md\n\n{RULES_IMPORT}" if layout == "specs" else "# CLAUDE.md\n"
+    kept = f"# CLAUDE.md\n\n{RULES_IMPORT}".replace("@specs/AGENTS.md", f"@{rules}")
     assert written(claude) == f"{kept}\n{block}"
     created = claude.read_bytes()
     again = si(capsys, ws, "--write")
@@ -13529,6 +13647,30 @@ def test_a_name_gets_an_import_exactly_when_claude_code_was_seen_to_load_one() -
     assert refused == set(NOT_LOADED_NAMES)
 
 
+def test_parent_claude_adds_the_import_when_its_own_write_drops_the_only_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The only import of the specs repository's rules stands in the team block, through a line of
+    `.ai/team-rules.md`, and the lead takes that line out. One `parent-claude --write` leaves a
+    `CLAUDE.md` that imports the rules, and the `status` after it says so."""
+    ws = team_folder(tmp_path)
+    specs = specs_layout(ws)
+    rules, claude = specs / ".ai" / "team-rules.md", ws / "CLAUDE.md"
+    write(rules, "Ask the lead first.\n\n@specs/AGENTS.md\n")
+    write(claude, "# Our folder\n")
+    assert si(capsys, ws, "--tracked-location", str(specs), "--write").code == 0
+    imported = f"rules import: present in {claude}"
+    before = team_project_run(capsys, "status", specs)
+    assert imported in before.lines, before.out  # positive precondition
+    assert written(claude).count("@specs/AGENTS.md") == 1
+    write(rules, "Ask the lead first.\n")
+    parent = team_project_run(capsys, "parent-claude", specs, "--write")
+    assert parent.code == 0, parent.out
+    after = team_project_run(capsys, "status", specs)
+    assert imported in after.lines, after.out
+    assert written(claude).count("@specs/AGENTS.md") == 1
+
+
 def test_a_write_adds_no_import_to_a_claude_md_that_is_there(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -13590,6 +13732,81 @@ def test_a_claude_md_that_is_a_link_takes_no_block_and_stops_no_write(
     assert not any(line.startswith("CLAUDE.md: the change") for line in again.lines), (
         again.out
     )
+
+
+def test_an_agents_md_linked_to_claude_md_keeps_the_team_block_out_and_every_run_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A monorepo whose `AGENTS.md` is a link to its `CLAUDE.md`, so the two are one file and the
+    write of each undid the other's. The write puts the pointer into it and no team block, and
+    says that the block is not written because `AGENTS.md` is a link; a second write changes
+    nothing; `status` names the link and its way out, and exits 1."""
+    root = monorepo(tmp_path / "shop", {**MONOREPO_FILES, "CLAUDE.md": "# The shop\n"})
+    agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
+    _link_to(agents, claude)
+    where = ("--tracked-location", str(root))
+    said = "CLAUDE.md: the team-block block, which is not written: AGENTS.md is a link"
+    added = run_section(si(capsys, root, *where), "this release adds")
+    assert [line for line in added if line.startswith(said)], added
+    assert si(capsys, root, *where, "--write").code == 0
+    assert agents.is_symlink() and pointer_lines(written(claude)), written(claude)
+    assert TEAM_BLOCK not in written(claude) and "# The shop" in written(claude)
+    first = snapshot(root)
+    assert si(capsys, root, "--write").code == 0
+    assert snapshot(root) == first
+    status = team_project_run(capsys, "status", root)
+    assert status.code == 1, status.out
+    (line,) = [line for line in status.lines if line.startswith("team block:")]
+    assert f"{agents}: it is a link" in line and "a file of its own" in line, line
+
+
+def test_the_way_back_keeps_the_table_where_agents_md_is_a_link_to_claude_md(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A written map with an Owner the team typed; then the team puts its `AGENTS.md` into
+    `CLAUDE.md` and links the one to the other. The way back moves the table into that one file:
+    the row and its Owner are there, the lookup reads them, and the run says to take the old
+    team block out by hand."""
+    root = written_monorepo(tmp_path, capsys)
+    set_cell(map_of(root), "apps/web", "Owner", "Payments team")
+    agents, claude = root / "AGENTS.md", root / "CLAUDE.md"
+    write(claude, f"{written(claude)}\n{written(agents)}")
+    agents.unlink()
+    _link_to(agents, claude)
+    back = si(capsys, root, IN_AGENTS_MD, "--write")
+    assert back.code == 0, back.out
+    assert not map_of(root).exists()
+    assert rows_of(written(claude))["apps/web"].owner == "Payments team", back.out
+    by_hand = [line for line in back.lines if "take that block out by hand" in line]
+    assert len(by_hand) == 1 and "AGENTS.md is a link" in by_hand[0], back.out
+    assert main(["team-map", "--workspace", str(root)]) == 0, capsys.readouterr()
+
+
+@pytest.mark.parametrize("state", ["ignored", "tracked all the same", "not ignored"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_a_claude_md_the_team_project_ignores_is_warned_about(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, state: str
+) -> None:
+    """The team project's `.gitignore` names `CLAUDE.md`, the file the team block goes into, so
+    no other member would get it. The dry run and the write say so in one line with the rule that
+    re-includes it, and exit 0. No line where git tracks the file all the same, where no rule
+    names it, and in the specs layout, whose `CLAUDE.md` is in no repository by design."""
+    ws = team_folder(tmp_path)
+    tracked = specs_layout(ws) if layout == "specs" else parent_layout(ws)
+    ignore = tracked / ".gitignore"
+    before = written(ignore) if ignore.exists() else ""
+    if state == "tracked all the same":
+        write(tracked / "CLAUDE.md", "# CLAUDE.md\n")
+        assert git_exit(tracked, "add", "CLAUDE.md") == 0
+    if state != "not ignored":
+        write(ignore, f"{before}CLAUDE.md\n")
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, "--tracked-location", str(tracked), *flags)
+        assert run.code == 0, run.out
+        said = [line for line in run.lines if "ignores CLAUDE.md" in line]
+        warned = layout == "parent" and state == "ignored"
+        assert len(said) == (1 if warned else 0), run.out
+        assert not warned or "!/CLAUDE.md" in said[0], said
 
 
 def block_bytes(lines: Sequence[str]) -> int:
@@ -13912,7 +14129,8 @@ def test_a_value_the_members_clone_reads_differently_is_held_and_named(
     assert held_lines(dry) == [
         "orders: your clone differs from the last write's: orders/openapi.yaml (edited); "
         "this can mean your orders clone is at another commit than the last writer's, or "
-        "holds uncommitted edits; its row and recorded values are kept",
+        "holds uncommitted edits or a file git ignores there, such as a generated one; its row "
+        "and recorded values are kept",
         f"orders: Produces {API1} -> {API2} not applied; "
         f"orders/openapi.yaml:{line - 2} reads {API2}",
         "orders: to apply this and record your clone's stamp, write again with "
@@ -13962,6 +14180,82 @@ def test_a_stamp_that_differs_with_no_value_held_names_no_value(
         '--accept "orders"',
     ], dry.out
     assert " not applied" not in dry.out
+
+
+def test_a_hold_names_the_interface_a_clone_lost_and_the_one_it_gained(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As TC-63, but this member's orders lost its OpenAPI document and gained another one with
+    an interface of its own. The dry run names both files with what happened to each, and both
+    interfaces, the lost one as not removed and the gained one as not added; the write leaves
+    the map file byte-identical."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    before = map_of(ws).read_bytes()
+    (ws / ORDERS_OPENAPI).unlink()
+    admin_added(ws)
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    first, *rest = held_lines(dry)
+    assert first.startswith(
+        "orders: your clone differs from the last write's: "
+        "orders/api/admin.openapi.yaml (appeared), orders/openapi.yaml (gone); "
+    ), dry.out
+    assert rest == [
+        f"orders: Produces {API1} not removed, though no source in your clone declares it",
+        "orders: Produces orders-admin@v1 not added; orders/api/admin.openapi.yaml:2 reads it",
+        "orders: to apply this and record your clone's stamp, write again with "
+        '--accept "orders"',
+    ], dry.out
+    assert si(capsys, ws, "--write").code == 0
+    assert map_of(ws).read_bytes() == before
+
+
+def test_a_hold_names_a_file_the_member_can_no_longer_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As TC-63, but this member's system refuses to read orders' OpenAPI document (mode 000).
+    The held line names the document as unread now, no line says its interface is gone, the
+    runs exit 2, and the write leaves the map file byte-identical. Skipped and counted where a
+    mode-000 file can still be read: on Windows and as root."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    before = map_of(ws).read_bytes()
+    target = ws / ORDERS_OPENAPI
+    refused = _made_unreadable(target)
+    try:
+        if not refused:
+            pytest.skip("a mode-000 file can still be read here: counted, never a pass")
+        dry = si(capsys, ws)
+        run = si(capsys, ws, "--write")
+    finally:
+        target.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert (dry.code, run.code) == (2, 2), dry.out + run.out
+    held = held_lines(dry)
+    assert "orders/openapi.yaml (unread now)" in held[0], dry.out
+    assert not [line for line in held if "not removed" in line], dry.out
+    assert map_of(ws).read_bytes() == before
+
+
+def test_a_held_service_listed_twice_keeps_both_rows_as_the_team_wrote_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The map lists orders twice, the second row with an Owner of its own, and this member's
+    orders differs from the last write's. The write leaves each row in its place with its own
+    Owner: the hold puts the first row back once, never over the second."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    set_cell(map_of(ws), "orders", "Owner", "first-team")
+    first = table_row(map_of(ws), "orders")
+    second = first.replace("first-team", "second-team")
+    edit(map_of(ws), f"{first}\n", f"{first}\n{second}\n")
+    p_edit(ws)
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert held_lines(run)[0].startswith("orders: your clone differs"), run.out
+    kept = [
+        line
+        for line in written(map_of(ws)).splitlines()
+        if line.startswith("| orders |")
+    ]
+    assert kept == [first, second], kept
 
 
 @pytest.mark.parametrize("column", [TEST_COLUMN, PRODUCES_COLUMN])
@@ -14125,9 +14419,52 @@ def test_a_merge_conflict_in_the_map_file_stops_every_write(
         f"{MAP_FILE.as_posix()}:{first}: could not measure: a git merge conflict, "
         f"lines {first} to {last}; "
     ), stop
-    assert "during a merge `git checkout --theirs -- .ai/team-map.md`" in stop, stop
-    assert "during a rebase `git checkout --ours -- .ai/team-map.md`" in stop, stop
+    assert "`git checkout origin/<default branch> -- .ai/team-map.md`" in stop, stop
     assert "`git add .ai/team-map.md`" in stop, stop
+    assert snapshot(ws) == before
+
+
+@pytest.mark.parametrize("flags", [["--write"], []], ids=["write", "dry"])
+def test_a_merge_conflict_in_the_team_kit_file_stops_the_write_and_keeps_its_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    """A git merge conflict in `.ai/team-kit.toml`, which is then no TOML: the write and its dry
+    run exit 2 naming the file, and no file changes, so the `Team kit:` line an earlier write put
+    into `CLAUDE.md` and `AGENTS.md` stays in both."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    kit_file(ws, own_release())
+    assert si(capsys, ws, "--write").code == 0
+    for name in ("CLAUDE.md", "AGENTS.md"):
+        assert f"Team kit: {own_release()}, packs core" in written(ws / name), name
+    kit = ws / ".ai" / "team-kit.toml"
+    ours = written(kit)
+    write(kit, f"<<<<<<< HEAD\n{ours}=======\n{ours}>>>>>>> theirs\n")
+    before = snapshot(ws)
+    run = si(capsys, ws, *flags)
+    assert run.code == 2, run.out
+    assert stop_line(run).startswith(".ai/team-kit.toml: could not measure: "), run.out
+    assert snapshot(ws) == before
+
+
+@pytest.mark.parametrize("flags", [["--write"], []], ids=["write", "dry"])
+def test_a_merge_conflict_in_the_team_rules_stops_the_write_naming_its_lines(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flags: list[str]
+) -> None:
+    """A git merge conflict in `.ai/team-rules.md`, whose lines the team block quotes: the write
+    and its dry run exit 2 naming the conflict's lines, and no file changes, so no conflict
+    marker reaches the `CLAUDE.md` every session loads."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    rules = ws / ".ai" / "team-rules.md"
+    write(rules, "The team's rules.\nBilling answers on v1 alone.\n")
+    assert si(capsys, ws, "--write").code == 0
+    first, last = conflict_planted(rules, "Billing answers")
+    before = snapshot(ws)
+    run = si(capsys, ws, *flags)
+    assert run.code == 2, run.out
+    assert stop_line(run).startswith(
+        f".ai/team-rules.md:{first}: could not measure: a git merge conflict, lines "
+        f"{first} to {last}"
+    ), run.out
     assert snapshot(ws) == before
 
 
@@ -14221,6 +14558,81 @@ def test_the_printed_add_command_quotes_a_name_and_runs_as_printed(
     run = si(capsys, ws, "--write", *words)
     assert run.code == 0, run.out
     assert sorted(rows_of(written(map_of(ws)))) == ["billing", "my scratch", "orders"]
+
+
+@pytest.mark.parametrize(
+    ("name", "said"),
+    [
+        ("caf\u00e9", "cannot be written into a table cell"),
+        ("$(touch PWNED)", "a character that a shell reads"),
+        ("100%", "a character that a shell reads"),
+        ("(group) @scope", None),
+    ],
+)
+def test_no_add_flag_is_printed_that_would_fail_or_that_a_shell_would_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str, said: str | None
+) -> None:
+    """A git folder with no row whose name no table cell can hold, or holds a character some
+    shell reads inside double quotes: the dry run and the write name the reason and the way out,
+    print no `--add`, and exit 0. The control, a name with a space and signs no shell reads
+    there, keeps its flag."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    stray_added(ws, name)
+    for flags in ((), ("--write",)):
+        run = si(capsys, ws, *flags)
+        assert run.code == 0, run.out
+        (line,) = section_lines(run, STRAY_SECTION)
+        if said is None:
+            assert line.endswith(f'--add "{name}"'), line
+        else:
+            assert said in line and line.endswith("; rename the folder"), line
+            assert "--add" not in line
+
+
+def test_a_held_service_whose_name_a_shell_reads_gets_no_accept_flag(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A service named `$(touch PWNED)`, given a row by name, then held: its value is named as not
+    applied, and the last line gives the reason no flag is printed in its place."""
+    name = "$(touch PWNED)"
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    stray_added(ws, name)
+    assert si(capsys, ws, "--write", "--add", name).code == 0
+    write(ws / name / "AGENTS.md", "# x\n\nTest command: make check\n")
+    dry = si(capsys, ws)
+    assert dry.code == 0, dry.out
+    held = held_lines(dry)
+    assert held[0].startswith(f"{name}: your clone differs"), held
+    assert "a character that a shell reads" in held[-1], held
+    assert "--accept" not in "\n".join(held), held
+
+
+@pytest.mark.parametrize("flag", ["--add", "--accept"])
+def test_the_flag_a_stop_line_echoes_runs_no_command_in_a_posix_shell(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], flag: str
+) -> None:
+    """A flag that names no service, its value holding `$(...)`, a backtick, a double quote and a
+    backslash: the stop line echoes it quoted. Run through `sh`, the echoed words are the flag and
+    the name as typed, and no command inside the name ran. Skipped, and counted, with no `sh`."""
+    shell = shutil.which("sh")
+    if shell is None:
+        pytest.skip("no sh here: counted")
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    name = '$(touch PWNED)`touch PWNED`"\\'
+    stop = stop_line(si(capsys, ws, "--write", flag, name))
+    echoed = stop.removeprefix("could not measure: ").partition(": the team")[0]
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    done = subprocess.run(
+        [shell],
+        input=f"printf '%s|' {echoed}\n",
+        cwd=empty,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode, done.stdout) == (0, f"{flag}|{name}|"), done.stderr
+    assert list(empty.iterdir()) == []
 
 
 def test_add_gives_a_named_git_folder_a_row(
@@ -14828,6 +15240,32 @@ def test_a_service_folder_with_no_lock_file_reads_the_root_one_and_names_its_fol
     assert dict(rows_of(unlocked.out)["apps/web"].cells)["Test command"] == "-"
 
 
+def test_a_root_lock_file_git_does_not_track_names_no_test_command(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A monorepo that tracks a lock file the kit does not know, and a member's own
+    `package-lock.json` at the root that git does not track. The row's test command stays `-`,
+    since the map is the team's and the stray file is one member's; `git add` of it, the control,
+    gives the command."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*"),
+            "bun.lock": "{}\n",
+            "package-lock.json": "{}\n",
+            "apps/web/package.json": package("web", "vitest run"),
+        },
+        untracked=["package-lock.json"],
+    )
+    where = ("--tracked-location", str(root))
+    dry = si(capsys, root, *where)
+    assert dry.code == 0, dry.out
+    assert dict(rows_of(dry.out)["apps/web"].cells)["Test command"] == "-", dry.out
+    git_add_all(root)
+    tracked = dict(rows_of(si(capsys, root, *where).out)["apps/web"].cells)
+    assert tracked["Test command"] == "`npm test` in apps/web", tracked
+
+
 def many_folders(root: Path, count: int, manifest: bool) -> None:
     """`count` folders `apps/s00001` and on under `root`, each with a `package.json` when
     `manifest`, else empty."""
@@ -14996,3 +15434,130 @@ def test_a_lead_list_line_naming_no_tracked_folder_is_noted_with_its_spelling(
         f"{LEAD_LIST}:3: Apps/Admin names no folder git tracks; it adds no row; on disk "
         "it is spelled apps/admin",
     ], listed
+
+
+# --- a repository inside a monorepo's root -----------------------------------------------------
+
+
+def team_project_run(
+    capsys: pytest.CaptureFixture[str], action: str, folder: Path, *flags: str
+) -> Run:
+    """`team-project <action> --project <folder> [flags]`, in-process."""
+    code = main(["team-project", action, "--project", str(folder), *flags])
+    return Run(code, capsys.readouterr().out)
+
+
+def repository_inside(root: Path, name: str) -> Path:
+    """A repository of its own at `<root>/<name>` with one commit, as a submodule or a member's
+    clone is; `git add` in `root` would record it as a gitlink."""
+    inside = root / name
+    write(inside / "README.md", f"# {name}\n")
+    git_init(inside)
+    git_add_all(inside)
+    git_done(
+        inside,
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "commit",
+        "-q",
+        "-m",
+        "first",
+    )
+    return inside
+
+
+@pytest.mark.parametrize("submodule", [True, False], ids=["submodule", "clone"])
+def test_a_tracked_lead_list_keeps_a_monorepo_one_whatever_repository_sits_inside_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], submodule: bool
+) -> None:
+    """A monorepo whose lead's list git tracks holds a repository of its own at `tools`: the
+    index gives the list's rows and none for `tools`, the lookup measures the service folder, and
+    `team-project status` checks the team block and lists no service."""
+    root = monorepo(tmp_path / "shop", {**MONOREPO_FILES, LEAD_LIST: "apps/web\n"})
+    repository_inside(root, "tools")
+    if submodule:
+        git_add_all(root)
+    run = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert run.code == 0, run.out
+    assert list(rows_of(written(map_of(root)))) == ["apps/web"], run.out
+    git_add_all(root)
+    assert main(["team-map", "--workspace", str(root), "--service", "apps/web"]) == 0
+    looked_up = capsys.readouterr()
+    assert "freshness apps/web: unchanged" in looked_up.out, looked_up
+    status = team_project_run(capsys, "status", root)
+    assert "team block: current" in status.out, status.out
+    assert "services in" not in status.out and "apps/web:" not in status.out, status.out
+
+
+def test_a_repository_below_a_folder_of_a_monorepo_is_no_service_to_move(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A monorepo with a repository at `third_party/proto`: its services are the folders it names, so
+    the run has no `not indexed: nested` line, which would say to clone that one into the top folder.
+    The control: the same folders with no declaration are a parent layout, and there it has."""
+    root = monorepo(tmp_path / "shop", MONOREPO_FILES)
+    parent = tmp_path / "parent"
+    for folder in (parent, parent / "orders"):
+        git_init(folder)
+    for folder in (root, parent):
+        repository_inside(folder, "third_party/proto")
+    nested = "not indexed: nested (third_party/proto)"
+    run = si(capsys, root, "--tracked-location", str(root))
+    assert run.code == 0 and list(rows_of(run.out)) == ["apps/web", "services/api"]
+    assert nested not in run.out, run.out
+    control = si(capsys, parent, "--tracked-location", str(parent))
+    assert nested in control.out, control.out
+
+
+@pytest.mark.parametrize("lead_list", [False, True], ids=["declaration", "lead-list"])
+def test_status_lists_the_services_whose_rows_hold_a_clone_url_unless_the_lead_list_is_tracked(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], lead_list: bool
+) -> None:
+    """A parent-layout team project whose root commits a `go.work` of its own, its one service not
+    cloned yet: `team-project status` lists the service as missing with its clone line, since its
+    row holds a clone URL. With the lead's list tracked too, the root is a monorepo and no service
+    is listed."""
+    address = "https://git.example.com/shop/orders.git"
+    files = {
+        "go.work": "go 1.22\n\nuse ./orders\n",
+        ".ai/team-map.md": (
+            "<!-- lemmi-ai-kit:begin team-map -->\n"
+            f"{PARENT_LOCATION}\n\n{WRITTEN_HEADER_ROW}\n{'| --- ' * 8}|\n"
+            f"| orders | - | - | - | - | - | - | {address} |\n{TEAM_MAP_END}\n"
+        ),
+    }
+    if lead_list:
+        files[LEAD_LIST] = "orders\n"
+    root = monorepo(tmp_path / "team", files)
+    status = team_project_run(capsys, "status", root)
+    assert status.code == 1, status.out
+    assert ("orders: missing" in status.lines) is not lead_list, status.out
+    assert (f"git clone -- {address} orders" in status.lines) is not lead_list
+    assert ("team block:" in status.out) is lead_list, status.out
+
+
+@pytest.mark.parametrize("untracked_list", [False, True], ids=["none", "untracked"])
+def test_a_repository_inside_with_no_tracked_list_leaves_the_declaration_unread_and_names_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], untracked_list: bool
+) -> None:
+    """The same monorepo with no lead's list, or with one git does not track: the child
+    repository is read as the one service, and one line names the declaration left unread and the
+    list to commit, in the index and in `team-project status`. The control, no repository
+    inside, prints no such line."""
+    files = dict(MONOREPO_FILES)
+    if untracked_list:
+        files[LEAD_LIST] = "apps/web\n"
+    root = monorepo(tmp_path / "shop", files, untracked=[LEAD_LIST])
+    control = si(capsys, root, "--tracked-location", str(root), "--write")
+    assert control.code == 0, control.out
+    assert not [line for line in control.lines if "tools" in line], control.out
+    repository_inside(root, "tools")
+    dry = si(capsys, root, "--tracked-location", str(root))
+    status = team_project_run(capsys, "status", root)
+    for run in (dry, status):
+        named = [line for line in run.lines if line.startswith("not read: ")]
+        assert len(named) == 1, run.out
+        assert "package.json" in named[0] and "tools" in named[0], named
+        assert LEAD_LIST in named[0] and "commit" in named[0], named
