@@ -410,6 +410,53 @@ def test_a_new_only_finding_with_no_judgment_is_unjudged_and_never_false(
     )
 
 
+_ROWLESS = "key items with no judgments row read: "
+_J1, _J2, _J3 = ["J1", "valid"], ["J2", "invalid"], ["J3", "invalid"]
+
+
+@pytest.mark.parametrize(
+    ("judgments", "named", "code"),
+    [
+        pytest.param([_J1, _J3], ["J2 (N5)"], 0, id="one row missing"),
+        pytest.param([], ["J1 (N4), J2 (N5)"], 2, id="every finding's row missing"),
+        pytest.param([_J1, [*_J2, "x"], _J3], ["J2 (N5)"], 1, id="a three-cell row"),
+        pytest.param([_J1, _J2, _J3], [], 0, id="every item judged"),
+        # The row was read, and a problem names its verdict.
+        pytest.param([_J1, ["J2", "maybe"], _J3], [], 1, id="a faulty verdict"),
+        # The control's own lines say that it was not judged.
+        pytest.param([_J1, _J2], [], 2, id="the control's row missing"),
+    ],
+)
+def test_a_key_item_with_no_judgments_row_read_is_named(
+    judgments: Rows,
+    named: list[str],
+    code: int,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    inputs = _inputs()
+    inputs.judgments = judgments
+    result = _score(_argv(tmp_path, inputs), capsys)
+    lines = result.lines()
+    expected = [_ROWLESS + ids for ids in named]
+    assert _starts(lines, _ROWLESS) == expected
+    # It stands right after the bound, which its findings hold back, and moves no exit code.
+    after = lines.index(_starts(lines, "two-run bound (rough):")[0]) + 1
+    assert _starts(lines[after : after + 1], _ROWLESS) == expected
+    assert result.code == code, result.out
+
+
+def test_a_finding_left_off_the_sheet_is_unjudged_and_not_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    inputs = _inputs()
+    _drop(inputs.judgments, 1)
+    _drop(inputs.key, 1)
+    lines = _score(_argv(tmp_path, inputs), capsys).lines()
+    assert "new findings: 5; matched: 3; new-only: 2; judged: 1; unjudged: 1" in lines
+    assert not _starts(lines, _ROWLESS)
+
+
 def test_a_mapping_naming_an_unknown_reference_id_fails_with_its_line(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

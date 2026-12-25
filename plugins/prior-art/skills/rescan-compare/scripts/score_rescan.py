@@ -65,7 +65,9 @@ OUTPUT
     over the judged new-only findings (`not computed (0 new findings)` for an empty list); the
     control's result; the rough two-run bound, computed only when every new-only finding is
     judged valid or invalid (an unsure one waits like an unjudged one, and the two are counted
-    apart: `not computed (<n> unjudged)`, or `not computed (<n> unjudged, <u> unsure)`); then
+    apart: `not computed (<n> unjudged)`, or `not computed (<n> unjudged, <u> unsure)`); then,
+    only when there is one, each new-only finding whose item in the key has no judgments row
+    read (`key items with no judgments row read: J2 (N5)`), which moves no exit code; then
     each cannot-measure reason and the problems, each with file and line. A judged item with no
     reason line voids precision: `precision: not computed (missing reasons)`. Every printed
     line writes a character a reader does not see (but the space) as a backslash-u escape, so
@@ -403,6 +405,8 @@ class Found:
 
     problems: list[Problem] = field(default_factory=lambda: list[Problem]())
     cannot: list[str] = field(default_factory=lambda: list[str]())
+    # Lines printed after the figures that change no figure and no exit code.
+    report_only: list[str] = field(default_factory=lambda: list[str]())
 
     def problem(self, table: Table, line: int, message: str) -> None:
         self.problems.append(Problem(table.path, line, message))
@@ -1275,12 +1279,17 @@ def unread_table_lines(lines: Sequence[str], scan: Scan) -> list[tuple[int, int]
     table (the file's, another at the margin, with or without leading pipes), no run nested in
     a region and no reported line, and that stands in no closed fenced block at the margin,
     with its count of `|`. A fence or container rule that reads a file otherwise than a renderer
-    can hide a table from the reading, and this catches most of them, not every one. Two shapes
+    can hide a table from the reading, and this catches most of them, not every one. These shapes
     are known limits: a fence opened on a list item's marker line
     (`1. ```text`) is seen by neither the reading nor `fenced_at_margin`, so a row after its
-    closer can be hidden from both; and a fence indented one to three columns outside a list
+    closer can be hidden from both; a fence indented one to three columns outside a list
     item is ended by the reading at a less indented line, so a table inside it is read as
-    data, and this does not report it either."""
+    data, and this does not report it either; a two-column table with no `|` at its line ends
+    holds one `|` a line, so in a block quote, or in a list item four or more columns in below a
+    blank line, it is neither read nor reported; and a draft that is the file's only table can be
+    read as data inside an HTML block other than a comment, in a fence with no blank line between
+    it and a line above that is only a tag, or in a fence or a comment opened four or more
+    columns in or on a list item's marker line."""
     placed = fenced_at_margin(lines)
     for table in scan.tables:
         placed.update((table.line, table.line + 1))
@@ -1555,8 +1564,9 @@ def read_judging(
     found: Found,
 ) -> Judging:
     key_rows, item_to_new, controls = read_key(key, new_rows, mapping, found)
+    judged_rows = index_ids(judgments, COLUMN_ITEM, found)
     verdict_of: dict[str, str] = {}
-    for item, row in index_ids(judgments, COLUMN_ITEM, found).items():
+    for item, row in judged_rows.items():
         verdict = row.cells[1]
         if item not in key_rows:
             found.problem(
@@ -1575,6 +1585,17 @@ def read_judging(
         for item, new_id in item_to_new.items()
         if item in verdict_of
     }
+    # No problem names an item whose row was not read, lost on the way or never judged, so this
+    # does. An item whose row was read with a faulty verdict is named by a problem already.
+    rowless = [
+        f"{item} ({new_id})"
+        for item, new_id in item_to_new.items()
+        if item not in judged_rows
+    ]
+    if rowless:
+        found.report_only.append(
+            f"key items with no judgments row read: {', '.join(rowless)}"
+        )
     reasoned = reasoned_items(judgments.below)
     unreasoned = tuple(item for item in verdict_of if seen_label(item) not in reasoned)
     if unreasoned:
@@ -1613,7 +1634,8 @@ def seen_label(text: str) -> str:
 
 def rendered_lines(lines: Sequence[str]) -> list[str]:
     """The lines a reader of the rendered file sees as text: none inside a fenced block or an
-    HTML comment, nor the lines that open and close them."""
+    HTML comment, nor the lines that open and close them. A known limit: it sees either only where
+    it opens first on its line, at most three columns in, so a reason line in any other counts."""
     shown: list[str] = []
     fence: Fence | None = None
     in_comment = False
@@ -1889,7 +1911,7 @@ def score(args: Arguments) -> int:
     lines = figures(reference, len(new_rows), mapping, judging, found)
     if found.problems:
         say(f"figures provisional: {len(found.problems)} problems below")
-    for line in lines:
+    for line in (*lines, *found.report_only):
         say(line)
     for reason in found.cannot:
         say(f"cannot measure: {reason}")
