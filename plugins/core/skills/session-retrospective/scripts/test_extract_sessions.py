@@ -13334,6 +13334,30 @@ def test_a_cut_next_to_nothing_and_a_reply_of_which_nothing_was_kept(
     }
 
 
+def test_a_record_the_harness_wrote_itself_is_no_reply(tmp_path, monkeypatch):
+    """Claude Code also writes an assistant record of its own that is no API error: a synthetic
+    model and a fixed sentence. It stands after a reply of 4 characters, before the cut of that
+    reply, and again before a second cut that has no reply. The first cut names the reply's own
+    model and its 4 characters, and the second one no reply and nothing kept."""
+
+    def own(clock, message_id):
+        row = _reply(clock, message_id, _text("No response requested."))
+        row["message"]["model"] = "<synthetic>"
+        return row
+
+    rows = [
+        _reply("10:01:00", "m1", _text("half")),
+        own("10:02:00", "s1"),
+        _cut("10:03:00"),
+        own("10:04:00", "s2"),
+        _cut("10:05:00"),
+    ]
+    agg = _cut_run(tmp_path, monkeypatch, rows)
+    replies = [(r["model"], r["kept"]) for r in _cut_of(agg)["replies"]]
+    assert replies == [(_CUT_MODEL, {"text": 4}), (None, {})]
+    assert agg["stats"]["cutReplies"]["main"]["keptNothing"] == 1
+
+
 def test_a_cut_in_a_sub_agent_counts_apart_and_sees_its_own_thread_only(
     tmp_path, monkeypatch
 ):

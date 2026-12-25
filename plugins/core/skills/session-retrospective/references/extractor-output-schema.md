@@ -414,7 +414,7 @@ reply or of a person is in it.
         "time": "<iso>",           // of the cut record; null when it holds none that can be read
         "model": "claude-a-1",     // of the reply that was cut; null when the transcript kept no record of it
         "kept": { "thinking": 120, "text": 22, "toolCall": 604 },   // characters the transcript KEPT, by kind; {} = nothing readable
-        "nearestCause": { "kind": "sleep", "seconds": -930 }   // however far; below 0 = before the cut; null = the thread holds none
+        "nearestCause": { "kind": "sleep", "seconds": -930 }   // however far; below 0 = before the cut; null = the thread holds none, or `time` is null
       }
     ]
   },
@@ -445,7 +445,8 @@ all records with the reply's message id: the characters of its thinking, of its 
 calls' input as JSON. The length of the lost reply is not in the transcript. Claude Code often keeps
 a thinking block signed and without its text; a reply of which only that is left is `{}` and counts in
 `keptNothing`, never as a size of 0. The reply is the last assistant record before the cut on the same
-thread, API errors passed over. When the harness cuts again before a new reply has a record, the
+thread that a model wrote: the harness's own, API errors and every other record whose model is
+`<synthetic>`, are passed over. When the harness cuts again before a new reply has a record, the
 second cut has none: `model` is `null` and `kept` is `{}`.
 
 **A cause next to a cut is a neighbour, not a proof.** `nearestCause` is the nearest in time of three
@@ -457,7 +458,8 @@ the current sign-in). `nextTo` counts a cut under it only within `nextToSeconds`
 reply's last record (up to 20 in one transcript store, mostly 15 to 18), so a close limit would miss
 what ended the reply. To try another distance, count again from `seconds`. `none` means none of these
 three is that near: a lost connection, a timeout or another API error is not looked at. `noTime` are
-the cuts whose `time` is `null`, and a cause without a time is left out.
+the cuts whose `time` is `null`: they have no distance to anything, so `nearestCause` is `null` too,
+even when the thread holds a cause. A cause without a time is left out.
 
 ### `sessions[].knowledgeUse` (v7; `ruleActions` v9)
 

@@ -1012,15 +1012,17 @@ def tool_input_summary(name, inp):
 # report-only, counts beside the classes, and holds no text of a reply or a person.
 #   * A record is judged by its own type and marks and by the start of its text. The same sentences
 #     stand in tool results, notifications, request blobs and prose, and none of those is a cut.
-#   * The reply is the last assistant record before the cut on the same thread. API errors are
-#     passed over, since the harness writes those, and one reply is taken by one cut. `kept` is what
-#     the transcript holds of it, over every record of its message id. It is never the reply's
-#     length: what was lost is in no record. A thinking block is often signed and without its text,
-#     so nothing readable was kept.
+#   * The reply is the last assistant record before the cut on the same thread that a model wrote.
+#     The harness writes assistant records of its own, API errors among them, under HARNESS_MODEL,
+#     and those are passed over. One reply is taken by one cut. `kept` is what the transcript holds
+#     of it, over every record of its message id. It is never the reply's length: what was lost is
+#     in no record. A thinking block is often signed and without its text, so nothing readable was
+#     kept.
 #   * A cause is a usage-limit stop, a sleep of the computer or a refused access on the same thread,
 #     before or after the cut. Next to is a distance in time and proves no cause.
 CUT_REPLY_OPENING = "Your response above was cut off mid-stream"
 SLEEP_SENTENCE = "Your computer went to sleep"
+HARNESS_MODEL = "<synthetic>"  # the model Claude Code names in a record it wrote itself
 # The harness's error codes for a refused sign-in, organisation, account or cloud credential: the
 # list of SDKAssistantMessageError in the Agent SDK reference (code.claude.com).
 ACCESS_ERROR_CODES = frozenset(
@@ -1111,6 +1113,8 @@ class _CutReplies:
         message = obj.get("message")
         message = message if isinstance(message, dict) else {}
         model, name = message.get("model"), message.get("id")
+        if model == HARNESS_MODEL:
+            return
         new = {"model": model if isinstance(model, str) and model else None, "kept": {}}
         named = isinstance(name, str) and name
         self.reply = self.replies.setdefault(name, new) if named else new
