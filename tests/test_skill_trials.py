@@ -138,7 +138,7 @@ say("system", subtype="permission_denied", message="Permission to use Bash has b
 say("assistant", message={"content": [{"type": "text", "text": "I look at the project."}, shell]})
 say("user", message={"content": [result | {"tool_use_id": "b", "content": done.stdout}]})
 say("assistant", message={"content": [{"type": "text", "text": answer}]})
-end = {"total_cost_usd": 0.5, "permission_denials": [], "num_turns": 3, "result": answer}
+end = {"total_cost_usd": 0.5 * number, "permission_denials": [], "num_turns": 3, "result": answer}
 say("result", subtype="success", is_error=False, duration_ms=1000, usage=usage, **end)
 """
 
@@ -863,6 +863,8 @@ def test_every_case_passes_at_the_good_end(played: Trial) -> None:
         "so far: tokens 6 input, 120 cache creation input, 1800 cache read input"
         in last
     )
+    # Each message ends with what the session has cost up to it, as Claude Code reports it.
+    assert "1 s; 0.50 USD" in last
     assert "6 s; 3.00 USD" in last
     # For a person: the answer of the message before, the text on the host and the last answer.
     assert "TC-113 passed, if the text below shows it" in last

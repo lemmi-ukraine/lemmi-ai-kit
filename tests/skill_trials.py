@@ -323,14 +323,15 @@ Set `REPO` to the folder of the kit's repository and `SEAL` to the word that `pr
 P={root}
 ```
 """
-# The brakes are starting values. A message of about 40 turns that each read 50000 cached tokens costs
-# about 2 USD on this model; correct both numbers after the first runs.
+# The brakes stop a run that has gone wrong. Measured on 2026-12-25: all six messages of TS-01 took 37
+# turns, at most 15 for one of them, and 0.99 USD. Whether the limit in dollars counts the messages
+# before is not known, so it leaves room for a whole run.
 MESSAGE = """
 ## Message {number}
 
 ```sh
-(cd "$P/start" && "$P/bin/claude" -p {typed} --{how} {session} --model opus --max-turns 80 \\
-  --max-budget-usd 5 --plugin-dir "$P/{kit}" --setting-sources project --settings "$P/settings.json" \\
+(cd "$P/start" && "$P/bin/claude" -p {typed} --{how} {session} --model opus --max-turns 40 \\
+  --max-budget-usd 3 --plugin-dir "$P/{kit}" --setting-sources project --settings "$P/settings.json" \\
   --add-dir "$P" --permission-mode dontAsk --tools "{tools}" \\
   --allowedTools "{tools}" --strict-mcp-config \\
   --output-format stream-json --verbose < /dev/null > "$P/{number}.jsonl")
@@ -456,14 +457,20 @@ def _under_test(
             raise Refusal(f"the skill was loaded from {base}, not from {kit}")
 
 
-def _cost(what: str, runs: Iterable[Turns]) -> str:
+def _spent(runs: Iterable[Turns]) -> float:
+    """What the session has cost after the last of `runs`. Claude Code reports with each message the
+    total of the whole session, so the totals are not added up."""
+    totals = [each["total_cost_usd"] for run in runs for each in run.results]
+    return totals[-1] if totals else 0.0
+
+
+def _cost(what: str, runs: Iterable[Turns], dollars: float) -> str:
     results = [each for run in runs for each in run.results]
     told: list[str] = []
     for name in ("input", "cache_creation_input", "cache_read_input", "output"):
         count = sum(each["usage"].get(f"{name}_tokens", 0) for each in results)
         told.append(f"{count} {name.replace('_', ' ')}")
     seconds = sum(each["duration_ms"] for each in results) / 1000
-    dollars = sum(each["total_cost_usd"] for each in results)
     return f"{what}: tokens {', '.join(told)}; {seconds:.0f} s; {dollars:.2f} USD"
 
 
@@ -532,7 +539,9 @@ def judge(name: str, folder: Path, number: int, seal: str) -> tuple[int, list[st
         raise Refusal("\n".join((what, *cases)))
     where = f"session {start['session']}, skill from {root / KIT}"
     lines = [f"{name} message {number}: {where}"]
-    lines += [_cost("this message", runs[-1:]), _cost("so far", runs)]
+    spent = _spent(runs)
+    lines.append(_cost("this message", runs[-1:], spent - _spent(runs[:-1])))
+    lines.append(_cost("so far", runs, spent))
     ends = runs[-1].results
     denied = [each for end in ends for each in end["permission_denials"]]
     lines += [f"refused by the session's own rules: {each}" for each in denied]
