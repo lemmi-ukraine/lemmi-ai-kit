@@ -390,6 +390,22 @@ profile = "prior-art"
 invocation = "user"
 summary = "Rescan a source analysed before, or take a repository's latest N releases: the delta between two pins, or a blind run scored against the earlier findings for recall and precision with a planted control"
 
+[[skills]]
+name = "team-progress"
+id = "LAK-S049"
+aliases = []
+profile = "core"
+invocation = "user"
+summary = "Change where a team's task stands by asking, each change through one pull request after a yes, and show or refresh the progress page"
+
+[[skills]]
+name = "team-docs"
+id = "LAK-S050"
+aliases = []
+profile = "core"
+invocation = "user"
+summary = "Add or change a doc a whole team shares, after a search for one that exists and a check of its facts against the code, each change through one pull request after a yes; name the docs that may be out of date"
+
 [[commands]]
 name = "scaffold"
 id = "LAK-C001"
@@ -463,6 +479,11 @@ aliases = []
 [[commands]]
 name = "team-project"
 id = "LAK-C015"
+aliases = []
+
+[[commands]]
+name = "team-docs"
+id = "LAK-C016"
 aliases = []
 
 # Retired entities. The shipped file holds no [[retired]] row and no `retired` key: a

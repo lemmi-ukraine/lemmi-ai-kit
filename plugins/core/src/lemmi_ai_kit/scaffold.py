@@ -26,9 +26,11 @@ the plugin cache. This module places only the files a project owns and edits:
   the stateful `.ai/*.md` logs (changelog, hypotheses), the learnings store's
   `.ai/learnings/README.md` and the registers a project fills in
   (`_SEED_REGISTER_FILES`), and at a team setup, which names the team's packs, the team
-  kit file `.ai/team-kit.toml`: the release part of the installed kit's version and those
-  packs (`team_kit_text`). Never touched on re-scaffold unless `reseed` is passed
-  explicitly. A seed that `reseed` replaces is reported as `overwritten`, as a managed
+  kit file `.ai/team-kit.toml`: the release part of the installed kit's version, those
+  packs and the docs home when one is named (`team_kit_text`). With a docs home named, also the
+  places of a team project (`team_setup`): a `.gitkeep` in each folder it still needs, and
+  `CONTRIBUTING.md`, which is never planned where the team has a page of its own. Never
+  touched on re-scaffold unless `reseed` is passed explicitly. A seed that `reseed` replaces is reported as `overwritten`, as a managed
   file `force` replaces is; `seeded` names a seed that was absent.
 
 A monorepo's service folder takes the folder-only seed (`ai_folder` False): `AGENTS.md` and
@@ -63,18 +65,28 @@ from __future__ import annotations
 
 import difflib
 import errno
+import json
 import os
 import re
-import stat
-import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from lemmi_ai_kit import __version__, checks, core_manifest, team_project, workspace
+from lemmi_ai_kit import (
+    __version__,
+    checks,
+    core_manifest,
+    team_project,
+    team_setup,
+    workspace,
+)
 from lemmi_ai_kit.manifest import Manifest, SkillEntry, assets_root
-from lemmi_ai_kit.spec_tables import parse_document
+from lemmi_ai_kit.spec_tables import CouldNotMeasure, parse_document, shown
+from lemmi_ai_kit.team_project import (
+    _checked_docs_home,  # pyright: ignore[reportPrivateUsage]
+)
+from lemmi_ai_kit.whole_file import write_whole
 
 Action = Literal[
     "written",
@@ -211,10 +223,6 @@ _ADAPTABLE_FILES: tuple[str, ...] = ("templates/handoff.md",)
 # suffix, so the project can compare the two and merge or replace.
 KIT_NEW_SUFFIX = ".kit-new"
 
-# Every write goes through a temporary file beside its destination, named
-# `.<name>.<process id>` plus this suffix, so two runs never share one (`_write`).
-_TEMPORARY_SUFFIX = ".lemmi-tmp"
-
 # The local-only folders the skills call gitignored, and `usage`, whose ledger records nothing
 # in a git project until git ignores it (`usage_ledger.check_ignore`). Each gets ONE self-ignoring
 # `.gitignore` -- a star, then an exception for the file itself -- so git ignores every
@@ -269,6 +277,8 @@ class FileResult:
 @dataclass
 class Report:
     results: list[FileResult] = field(default_factory=list)
+    # What to do about a docs home that no team kit file names once the run has ended.
+    not_recorded: str = ""
 
     def count(self, *actions: Action) -> int:
         return sum(1 for r in self.results if r.action in actions)
@@ -415,24 +425,36 @@ def _kind_inside_ai(rel_inside: str) -> Kind:
     return "managed"
 
 
-def team_kit_text(release: str, packs: Sequence[str]) -> bytes:
+def team_kit_text(
+    release: str, packs: Sequence[str], docs_home: str | None = None
+) -> bytes:
     """The team kit file a team setup seeds: `release`, the release part of the installed kit's
-    version, never the build stamp after a `+`, and each pack the lead chose, once, in the order
-    given. team-project status and service-index check every value before they use it."""
+    version, never the build stamp after a `+`, each pack the lead chose, once, in the order
+    given, and the docs home when one is given. team-project status and service-index check every
+    value before they use it."""
     listed = ", ".join(f'"{pack}"' for pack in dict.fromkeys(packs))
+    home = "" if docs_home is None else f"{_docs_home_line(docs_home)}\n"
     return (
         "# The team's kit release and packs. kit-setup wrote them at team setup; the lead edits\n"
         "# release to move the team, and every member's kit is checked against it.\n"
         f'release = "{release}"\n'
-        f"packs = [{listed}]\n"
+        f"packs = [{listed}]\n{home}"
     ).encode()
 
 
+def _docs_home_line(home: str) -> str:
+    """The team kit file's line for the docs home. A name that JSON quotes reads the same as TOML."""
+    return f"{team_project.DOCS_HOME_KEY} = {json.dumps(home, ensure_ascii=False)}"
+
+
 def plan(
-    manifest: Manifest, team_packs: Sequence[str] = (), ai_folder: bool = True
+    manifest: Manifest,
+    team_packs: Sequence[str] = (),
+    ai_folder: bool = True,
+    docs_home: str | None = None,
 ) -> list[PlannedFile]:
     """Compute every project-owned file a scaffold would place: with `team_packs`, a team
-    setup's, the team kit file too; without `ai_folder`, the folder-only seed of a monorepo's
+    setup's, the team kit file too, which names `docs_home`; without `ai_folder`, the folder-only seed of a monorepo's
     service folder, `AGENTS.md` and `CLAUDE.md` alone, so no `.ai/` there moves the kit project
     off the repository's top folder. Raises `ValueError` for a team setup when the installed kit
     cannot read its own release, which the file must hold, and for a team setup with no `.ai/`
@@ -471,10 +493,57 @@ def plan(
                 f"the installed kit cannot read its own release, so "
                 f"{team_project.TEAM_KIT_FILE} cannot be seeded"
             )
-        kit = team_kit_text(release, team_packs)
+        kit = team_kit_text(release, team_packs, docs_home)
         planned.append(PlannedFile(team_project.TEAM_KIT_FILE, kit, "seed"))
 
     return planned
+
+
+def _docs_home_of(target: Path, given: str, kit_file_stays: bool) -> str:
+    """The docs home `given` on the command line, checked as the team kit file's is. Raises
+    `ValueError` when it cannot be used, or when that file stays and names another one."""
+    home, refused = _checked_docs_home(target, given)
+    if home is None:
+        raise ValueError(refused)
+    other = team_setup.other_docs_home(target, home) if kit_file_stays else ""
+    if other:
+        raise ValueError(other)
+    return home
+
+
+def _team_places(target: Path, home: str) -> list[PlannedFile]:
+    """What the team project `target` still needs for its tasks and docs, `home` its docs home, and
+    its contribution page. A page of the team's own is no file of the plan, so no flag writes it.
+    Raises `ValueError` when a place cannot be used, so the run stops before its first write."""
+    try:
+        folders = team_setup.new_folders(target, home)
+        pages = team_setup.contributing_pages(target)
+    except CouldNotMeasure as problem:
+        where = shown(problem.path, target)
+        raise ValueError(f"{where}: {problem.what}") from None
+    kits = [page for page in pages if team_setup.is_the_kits(target, page)]
+    page = kits[:1] if pages else [team_setup.CONTRIBUTING]
+    return [
+        *(PlannedFile(f"{name}/{team_setup.HOLDER}", b"", "seed") for name in folders),
+        *(PlannedFile(name, team_setup.contributing_text(), "seed") for name in page),
+    ]
+
+
+def _not_recorded(target: Path, home: str, results: Sequence[FileResult]) -> str:
+    """What to do so that the team kit file names the docs home `home`; empty when it does, once the
+    run has made `results`. A file with that line alone would keep the next run from writing the
+    release and the packs into it, so without a file the run is to make it."""
+    kit_file = team_project.TEAM_KIT_FILE
+    made = any(
+        result.relative == kit_file and result.action in ("seeded", "overwritten")
+        for result in results
+    )
+    if made or team_setup.names_docs_home(target):
+        return ""
+    line = _docs_home_line(home)
+    if workspace.present(target / kit_file):
+        return f"write {line} into {kit_file}"
+    return f"run this again with --team-pack, which writes {line} into {kit_file}"
 
 
 def _same_once_lf(existing: bytes, kit: bytes) -> bool:
@@ -568,48 +637,13 @@ def _inside(path: Path, root: Path) -> bool:
 
 def _write(target: Path, item: PlannedFile, action: Action) -> None:
     """Carry out what `_decide` chose. A kept project file is never touched, nor is a
-    `skipped-link` one.
-
-    The bytes go to a temporary file beside the destination, created exclusively, so nothing
-    already at that name, a link included, is written through; it then replaces the
-    destination, so a write that fails leaves the old bytes and no half-written file. An
-    existing destination the user may not write still stops the run with `PermissionError`,
-    as an in-place write did, and an overwritten file keeps its permission bits. A folder
-    that refuses the temporary file stops the run with an error that names the destination.
-    On any error after the temporary file was made, a Ctrl-C included, it is removed and the
-    error raised again; nothing this run did not make is removed.
-    """
+    `skipped-link` one. Each file is written whole or not at all (`write_whole`)."""
     relative = _written_relative(item, action)
     if relative is None:
         return
     dest = target / relative
     dest.parent.mkdir(parents=True, exist_ok=True)
-    mode: int | None = None
-    if dest.exists():
-        if not os.access(dest, os.W_OK):
-            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), str(dest))
-        mode = stat.S_IMODE(os.stat(dest).st_mode)
-    temporary = dest.with_name(f".{dest.name}.{os.getpid()}{_TEMPORARY_SUFFIX}")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
-    if sys.platform == "win32":
-        flags |= os.O_BINARY  # else the C runtime writes each LF as CRLF
-    try:
-        handle = os.open(temporary, flags, 0o666)
-    except FileExistsError:
-        raise  # what sits at the temporary file's name is what the user must look at
-    except OSError as error:
-        # Nothing was created: name the file being written, not a name that never existed.
-        raise type(error)(error.errno, error.strerror, str(dest)) from error
-    try:
-        with os.fdopen(handle, "wb") as stream:
-            stream.write(item.content)
-        if mode is not None:
-            os.chmod(temporary, mode)
-        os.replace(temporary, dest)
-    except BaseException:
-        # A Ctrl-C too: the name holds the process id, so no later run would remove the file.
-        temporary.unlink(missing_ok=True)
-        raise
+    write_whole(dest, item.content)
 
 
 def _read_as_text(content: bytes) -> str | None:
@@ -842,10 +876,12 @@ def scaffold(
     dry_run: bool = False,
     team_packs: Sequence[str] = (),
     ai_folder: bool = True,
+    docs_home: str | None = None,
 ) -> Report:
     """Place the project-owned files into `target`. Returns a per-file report. With
     `team_packs`, a team setup's, the team kit file is placed too; without `ai_folder`, only
-    `AGENTS.md` and `CLAUDE.md` (`plan`).
+    `AGENTS.md` and `CLAUDE.md` (`plan`); with `docs_home`, the places of a team project too
+    (`_team_places`), and the report says so when no team kit file names it (`_not_recorded`).
 
     A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
     nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
@@ -853,7 +889,14 @@ def scaffold(
     and a linked file has none.
     """
     report = Report()
-    for item in plan(manifest, team_packs, ai_folder):
+    home: str | None = None
+    if docs_home is not None:
+        linked = _link_reason(target, team_project.TEAM_KIT_FILE) is not None
+        home = _docs_home_of(target, docs_home, linked or not (team_packs and reseed))
+    planned = plan(manifest, team_packs, ai_folder, home)
+    if home is not None:
+        planned += _team_places(target, home)
+    for item in planned:
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)
         relative = item.relative
@@ -871,4 +914,6 @@ def scaffold(
         report.results.append(
             FileResult(relative, action, item.kind, diagnosis, link_reason, replaced)
         )
+    if home is not None:
+        report.not_recorded = _not_recorded(target, home, report.results)
     return report

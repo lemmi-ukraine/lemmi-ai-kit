@@ -20,6 +20,7 @@ the team project, share it and join it, read [team-project.md](team-project.md) 
 | set-up child | a child that holds `.ai/` and an `AGENTS.md` carrying a kit marker block (`<!-- lemmi-ai-kit:begin`) |
 | team project | the tracked location once it is the repository the team publishes and shares |
 | team block | the `team-block` block of a `CLAUDE.md` that a `service-index` write keeps: the pointer's lines, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and the team's rules, as text, so it loads in a session started in a service with no approval (step 5) |
+| docs home | the team project's folder for docs that several services share: `docs/`, or the one the line `docs-home` in `.ai/team-kit.toml` names |
 | team files | `.ai/team-kit.toml` (the team release and packs), `.ai/team-rules.md` (rules every session gets, written by the lead) and, in a monorepo, `.ai/service-folders.txt` (the lead's list of service folders), all committed in the team project |
 
 Every write waits for the yes of the member who runs it. Any member the team lead allows may write
@@ -52,15 +53,18 @@ repository, ask the team lead before anything is written:
 /*/
 !/.specs/
 !/.ai/
+!/docs/
+!/tasks/
 ```
 
-A new service folder is then ignored with no edit, while the specs and the kit's `.ai/` files, the
-map file and the team files among them, stay tracked. Another top-level folder the team keeps
-there, such as `.claude/`, needs its own `!/<folder>/` line. A workspace folder that is already a git repository is the tracked
+A new service folder is then ignored with no edit, while the specs, the kit's `.ai/` files, the docs
+home and the team's tasks stay tracked. A docs home of another name (step 4) gets its line in place
+of `!/docs/`, and a service that is itself named `docs` or `tasks` gets none. Another top-level folder
+the team keeps there, such as `.claude/`, needs its own `!/<folder>/` line. A workspace folder that is already a git repository is the tracked
 location unless the team lead names a specs repository. Either way it must be the top folder of a git
 repository that does not ignore `.specs/`, nor `.ai/team-map.md` unless the team keeps the table in
 `AGENTS.md` with `--in-agents-md` (step 5); step 2 checks each. A monorepo is its own tracked
-location: the repository itself, with no `.gitignore` change ([A monorepo](#a-monorepo)).
+location: the repository itself, whose `.gitignore` changes only for a place it hides (step 2).
 
 ### 2. Index, and show the proposal
 
@@ -112,6 +116,26 @@ The proposal also shows what a team project needs; show each line to the team le
 - **What this release adds** to a map an earlier release wrote, under `this release adds:`: the
   Clone URL column, the team block, the `Team kit:` line, and `.ai/team-kit.toml` when it is
   missing. Every value the team wrote is kept.
+- **The places for tasks and docs,** in the same section, once a team map exists (on a first setup, run
+  this dry run once more after step 5's write): each one missing, a `docs/` that nobody named the docs
+  home yet, a `CONTRIBUTING.md` of the team's own, which is kept, with the kit's text below to take from
+  by hand, and each one git ignores. For that one the run gives the line for `.gitignore` that shows git
+  this one folder or file, and nothing in it that another rule hides. A line for a folder that holds
+  files says that it shows git what is in it, and one for a folder around the place that it shows the
+  rest of that folder too: look with the lead at what is in the folder first.
+  Where no line does it, the run names the rule, for the lead to take out or make narrower by hand.
+  None of these stops the run. When it asks which folder is the docs home, ask the lead that first (step 4):
+  while it is open, the run gives no line for `docs/`. Then show the lead one list and write nothing of it
+  before their yes: the answer's line `docs-home = "<folder>"` when `.ai/team-kit.toml` is there and has
+  none; the files that step 4's scaffold with `--docs-home` names in its dry run, among them each of the
+  kit's own files the project does not have, such as the templates, which this run does not name; and this
+  run's lines for `.gitignore`, to which the run after the scaffold can add some for the docs home. On the
+  yes, in this order:
+  1. **That line, then step 4's scaffold with `--docs-home`.**
+  2. **This dry run again.** Put the lines for `.gitignore` that it gives now at the end of that file. Show
+     the lead each one that was not in the list first.
+  3. **The team's rules** that the kit proposes (step 4). This run does not name them.
+  4. **This dry run once more:** of the places, it names only what the lead did not want.
 - **The release line** that the `status` action of `team-project` prints: the installed kit against the team
   release (step 4). A difference is reported, never blocked.
 - **`not indexed: nested (<folder>)`**: the git repositories one folder too deep to be services, one
@@ -137,17 +161,54 @@ On that yes, run kit-setup's own Steps 0 to 6 inline, with the tracked location 
 step: its detection reads that folder, the scaffold runs on it in place of the working directory,
 and Steps 3 and 4 write there. Do not invoke the skill again: a workflow skill is never nested.
 
+**The docs home first.** It is `docs/`, and you ask nothing, while the tracked location has no
+folder of that name. Where it has one of the team's own, ask the lead which folder holds the docs that
+several services share: that one or a new one, `handbook` say. What is in a folder that exists stays
+as it is, and none of it counts as a team doc until someone gives it the header lines that
+`CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
+`docs-home = "<folder>"`. When that file is there already, write this line into it on the lead's yes to
+the list, before the second command, which stops when the file names another folder. A last line
+`not recorded:` in its report says that no team kit file names the docs home, and what to do.
+
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --docs-home "<docs home>" --dry-run
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --docs-home "<docs home>"
 ```
+
+Show the lead the files the first command lists, and run the second on their yes. `--docs-home` makes
+a new docs home with `flows/`, `journeys/`, `reference/` and `decisions/`, then `tasks/`, and
+`CONTRIBUTING.md`, the page for a member without the kit. A folder or a contribution page of the team's
+own gets nothing, whatever the flags; a docs home with only some of these folders, all empty, gets the
+rest while there is no `tasks/`, which a whole run makes after them. It stops with exit 2, nothing
+written, when a place cannot be made, and says why. A service named `tasks` is such a case, in a monorepo once
+the team map names it: then leave `--docs-home` out of both commands, which place the kit's own files
+only.
 
 Give one `--team-pack` for each pack the team lead chose in Step 2 (`core`, `python`, `research`,
 `orchestration`, `skill-authoring`, `prior-art`). The scaffold then also seeds the team kit file,
 `.ai/team-kit.toml`, with the release part of the installed kit's version and those packs; it never
 overwrites one that is there. The lead edits its `release` line to move the team, and every member's
-`team-project` status check and `service-index` run compare their own kit with it. Rules the team wants
-in every session go into `.ai/team-rules.md`, which the lead writes and commits: step 5 copies it
-into the team block word for word.
+`team-project` status check and `service-index` run compare their own kit with it.
+
+**The team's rules.** Rules the team wants in every session go into `.ai/team-rules.md`, which the lead
+commits: step 5 copies it into the team block word for word. The kit has a draft for tasks and docs,
+`${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/team/team-rules.md`. For it, or any other draft:
+
+1. Read `.ai/team-rules.md` and the draft.
+2. Make a copy of the draft, in the tracked location's `.ai/tmp/` say, without each rule the team has
+   already, in whatever words. Keep each other rule whole and below its own heading. Begin the copy with
+   a heading when the team's file ends in a list of another kind, such as what never to do. When nothing
+   is left of the draft, say so and add nothing.
+3. Measure the copy, before a line of it is written:
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>" --rules-draft "<absolute path of the copy>"
+```
+
+4. Show the lead the copy and the size the run says the team block would have. Exit 2 with `refused`
+   means it would be over its limit: shorten the copy with the lead and measure it again.
+5. On the lead's yes, add the copy to the end of `.ai/team-rules.md`, after an empty line when that file
+   holds something.
 
 The tracked location becomes a full kit project: the kit's `AGENTS.md` rules, a `CLAUDE.md` whose
 `@AGENTS.md` import loads them, and `.ai/` with the spec templates and the learnings. The parent
@@ -296,7 +357,8 @@ only at an emptied `.ai/` it could not remove has done both files: delete that f
 write the values approved in step 2 into the table's cells in the map file, and give the team lead
 the fields still to fill, which they answer or write there by hand. Run the same write once more, so
 the overview follows the cells. A later run treats them all as the team's values (the merge rule,
-below).
+below). On a first setup, end with step 2's dry run: now that there is a map, it names each place for
+tasks and docs that git ignores.
 
 **A created `.ai/`.** A tracked location with no `.ai/` folder, as when step 4 was declined, gets
 one: once every check has passed, and only when the run writes the map file, the run makes it and

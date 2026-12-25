@@ -7,7 +7,7 @@ member then joins it with one request to their agent.
 
 The kit's own code never pushes, clones or grants access. Its steps are instructions your agent
 follows: before each step that changes something outside your machine (creating a repository, a
-push, an access grant, a clone), the agent shows a table of what it will run and waits for your yes.
+push, a pull request, an access grant, a clone), the agent shows a table of what it will run and waits for your yes.
 The steps, with every command, are in kit-setup's
 [team-project reference](../plugins/core/skills/kit-setup/references/team-project.md); the set-up is kit-setup's
 [workspace mode](../plugins/core/skills/kit-setup/references/workspace-mode.md). Words in **bold**
@@ -22,6 +22,7 @@ for one service go into that service's `AGENTS.md`: see the README's
 - [Choose a layout](#choose-a-layout)
 - [Set up, publish, share and join](#set-up-publish-share-and-join)
 - [Everyday work](#everyday-work)
+- [Tasks, the progress page and shared docs](#tasks-the-progress-page-and-shared-docs)
 - [Commit, close and push, per repository](#commit-close-and-push-per-repository)
 - [Move the team release](#move-the-team-release)
 - [What stays on your machine](#what-stays-on-your-machine)
@@ -109,9 +110,10 @@ another text than the installed kit writes, or, in the specs layout, `team block
 Say: **"Publish the team project."** The agent checks the files of the first commit before it makes
 it, and the files and the message of each commit you already made that the push would send too: no file
 from a service folder or a local-only folder, no URL with a password, no http or https URL with a user
-name, no absolute home path, and, on a first push, one branch only. **It finds no other secret:** a
-token or a key in a file passes, so read the table's list of files before you say yes. It names those
-commits, and each team file that git ignores, which no member would get. After your yes it creates the
+name, no absolute home path, no key or token of a form it knows, no file whose name says that it holds
+keys, such as `.env`, and, on a first push, one branch only. **It finds no other secret:** a password in
+plain words or a key in an archive passes, so read the table's list of files before you say yes. It names
+those commits, and each team file that git ignores, which no member would get. After your yes it creates the
 repository as private, reads its visibility back, and pushes only when that reads private. It never
 pushes with force, tags or a mirror.
 
@@ -137,6 +139,18 @@ pushes with force, tags or a mirror.
     the agent stops there: create it empty instead.
 - **A run that stopped part-way** is safe to start again. The agent reads what is done, shows the
   table again with those steps marked, and resumes. It never creates a second repository.
+
+### Protect (the lead)
+
+**Do this before a second person can push.** Whoever can change the default branch can change what every
+member's agent reads. Three settings of the git host hold that: no direct push to the default branch, a
+pull request with one approval, and no push with force. You switch them on yourself, on the host's web
+page; the agent reads back whether they are on. A private repository on GitHub's free plan cannot have
+them. The steps for GitHub, the two commands that read them back and who approves which change are in
+kit-setup's [protection page](../plugins/core/skills/kit-setup/references/protect-the-team-project.md).
+
+From then on a push to the default branch is refused, yours too: your own changes go on a branch and by a
+pull request.
 
 ### Share (the lead)
 
@@ -204,7 +218,7 @@ rest comes from Claude Code's documentation.
 
 - **Pull the team project before you start,** so your map, rules and specs are the team's latest.
 - **After a change to `.ai/team-rules.md`, the lead runs workspace mode again,** then commits and
-  pushes. That run copies the rules into the team block, which is what a session in a service
+  pushes, by a pull request when the default branch is protected. That run copies the rules into the team block, which is what a session in a service
   reads. In the specs layout a pull is not enough: each member's agent also rewrites the team
   folder's `CLAUDE.md`, on their yes, when the check says its team block is not current.
 - **The team block reaches every Claude Code session** started in the team folder or below it,
@@ -259,6 +273,37 @@ Each member writes the map from their own clones, so the map must not follow one
   services, the agent works from that description, and proposes its owners and callers for the map
   instead of asking you for them.
 
+## Tasks, the progress page and shared docs
+
+You ask in your own words, in any session in the team folder or below it. Two skills do the work, and both
+make each change in a folder of its own, so your checkout stays as it is:
+
+| You say | What happens |
+|---|---|
+| "add a task: refunds by card", "start the refund task", "block it, we wait for the client" | `team-progress` changes the lines at the top of the task's file in `tasks/` |
+| "what is in progress" | it reads the tasks as they are on the default branch |
+| "refresh the progress page" | it builds `PROGRESS.md` anew from the tasks |
+| "which merged tasks are not marked done" | it compares the tasks with their pull requests |
+| "document how a refund runs", "write down why we chose this" | `team-docs` looks for a doc that says it already, then changes that one or adds a new one |
+| "which docs may be out of date" | it lists the docs whose code has changed since they were checked |
+
+- **Each change is one pull request, after your yes.** You see a table first: what is pushed, where to, the
+  title and text of the pull request, and who is asked for a review. The agent merges none.
+- **The first lines of a task's file say where the task stands,** and nothing else does. `PROGRESS.md` is
+  built from them, so an edit by hand is lost at the next refresh. It shows the default branch as it was on
+  the day it names: an open pull request is not in it.
+- **The comparison works for `github.com` only.** The address of a pull request on another host, a company's
+  own GitHub address included, is listed as not checked, never as fine. The same holds for the list of open
+  pull requests, and there you open your own in the browser: the agent pushes the branch and gives you title and text.
+- **A merged pull request does not close its task.** The agent offers the change, and you say whether the task is done.
+- **A shared doc names what it was compared with:** the commit of each service and the folders it is about. "May be
+  out of date" means that this code has changed since, not that the doc is wrong. A service you have not cloned is
+  listed as not checked.
+- **Once a month the lead asks which docs may be out of date** and has each one checked against the code again; its owner
+  reviews the change.
+- **Without the kit** a member edits the same files on the host's web page. When the team project holds a
+  `CONTRIBUTING.md` from the set-up, the forms are there.
+
 ## Commit, close and push, per repository
 
 A task can change the team project and one or more services. Each is its own repository with its
@@ -286,7 +331,8 @@ written. A full commit id is also accepted, but then the check reads "unknown".
 
 1. **The lead moves first:** their own install, then the `release` line.
 2. **The lead runs workspace mode again,** which rewrites the `Team kit:` line in the pointer and the
-   team block, and commits and pushes the team project.
+   team block, and commits and pushes the team project, by a pull request when its default branch is
+   protected.
 3. **Each member pulls.** Their agent's next check reports both releases, the host's commands to
    move (the adoption guide's [Stay on a numbered release](adoption-guide.md#stay-on-a-numbered-release)),
    and that the move applies to all their projects. A release it cannot read is reported as unknown,
@@ -310,12 +356,16 @@ These are never committed, in any layout:
 
 ## What the kit never does
 
-- It never opens a pull request, merges, or deploys, in any repository.
+- It never merges or deploys, in any repository.
+- Its code opens no pull request. Your agent opens one in the team project only, when you ask it to change a
+  task, the progress page or a shared doc, and only after your yes to the table that shows the push, the
+  pull request and any request for a review. It never opens one in a service.
 - It never grants access to a service repository, and it never runs a git command that writes in a
-  service. In a service it reads only the files it declares, runs git read-only for the close line,
-  and clones a missing service on your yes.
+  service. In a service it reads only the files it declares and the code a shared doc speaks of, runs git
+  read-only for the close line and the check of shared docs, and clones a missing service on your yes.
 - It never writes into a service repository, unless you say yes to setting that service up.
-- It never runs `git push`, `gh` or a clone by itself. Your agent runs them, each after your yes.
+- Its code never runs `git push`, `gh` or a clone. Your agent runs them: whatever changes something, only after
+  your yes; `gh` also to read, such as the list of open pull requests.
 - It never asks for, reads, prints or stores a token, and it puts no credential in a URL.
 
 ## Codex

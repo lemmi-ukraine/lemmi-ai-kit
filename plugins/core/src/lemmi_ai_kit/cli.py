@@ -7,6 +7,7 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `scaffold` — place the project-owned files (AGENTS.md, CLAUDE.md, .ai/) into a
   project, with the CLAUDE.md skill index rendered from the shipped catalog; with
   `--team-pack`, a team setup's, the team kit file `.ai/team-kit.toml` too; with
+  `--docs-home`, the places of a team's tasks and docs and its CONTRIBUTING.md; with
   `--no-ai-folder`, a monorepo's service folder, AGENTS.md and CLAUDE.md alone. A target that is
   a `.ai` folder or lies inside one, in any letter case, is refused with exit 2 in every mode.
 - `list` — print the skill catalog (name, profile, invocation, summary).
@@ -74,7 +75,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   nothing else; with `--in-agents-md`, keep or return to the old layout,
   the team map and the overview in that AGENTS.md, no provenance block and no team block.
   A service whose clone differs from the last write's is held until `--accept <service>`, and
-  once a team map exists a git folder with no row gets one only with `--add <name>`. In a
+  once a team map exists a git folder with no row gets one only with `--add <name>`. A dry run with
+  `--rules-draft FILE` also says whether the team block fits its limit with that draft. In a
   monorepo its services are the service folders its declarations or `.ai/service-folders.txt`
   name. Exit 0 every declared source read, 2 could not measure or refused. See
   `service_index.py`.
@@ -87,12 +89,17 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   kit's release with the team's, lists each service of the team map with its state and prints
   `git clone -- <url> <folder>` for each missing one whose values pass the checks, and says
   whether the CLAUDE.md of the folder the services sit in holds the current team block, and in
-  the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
-  hold and refuses what must not be pushed;
+  the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the
+  files a first commit would hold (on a later push with `--branch` it only counts them) and
+  refuses what must not be pushed, the name of the branch (`--branch`) and the text of the pull
+  request (`--text`) included;
   `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
-  team block and that import in the specs layout. Read-only but for that write: it contacts no
-  remote and runs git only in the team project. Exit 0 ready, 1 something left or refused, 2
-  could not measure. See `team_project.py`.
+  team block and that import in the specs layout; `where` prints the team project that the folder
+  of `--from` belongs to: its path, layout, default branch and docs home, and the folder of its
+  services. Read-only but for that write: it contacts no remote and runs git only in the team
+  project, and for `where` in a service whose `.git` is a file (a worktree, a submodule) to find
+  its main checkout. Exit 0 ready, 1 something left or refused, or no team project found, 2 could
+  not measure. See `team_project.py`.
 - `cite-check` — resolve one document's line citations (`path:line`, `<commit>:path:line`,
   `wt:path:line`, a pinned GitHub URL), check that each pinned commit is held by a ref that is
   no backup, and hand each claim to a reader as a task. Read-only but for the `--tasks` file;
@@ -101,7 +108,23 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   and blocked tasks, then `Progress: <n> of <N> plan tasks closed` with an estimate only from
   measured closing times that names its basis, and a `may be stale` note when a newer hand-off
   of the plan exists. Read-only. Exit 0 read and sound, 1 a broken graph, 2 a file it could not
-  read (no Progress line; each line says how to fix it); see `plan_board.py`.
+  read (no Progress line; each line says how to fix it); see `plan_board.py`. With `--page`, in
+  place of the plans, one page that shows where every task of a team project stands, from the
+  headers of the files in its `tasks/`, on disk or in one commit (`--ref`). The page is printed
+  alone on stdout, or written to `PROGRESS.md` (`--write`, its only write), or left out
+  (`--check`); problems, notes and counts go to stderr. Exit 0 good, 1 a file that is not
+  readable or a spec whose tasks.md is not, 2 nothing built or not written; see
+  `progress_page.py`. With `--page --compare`, in place of the page, the tasks of the default
+  branch against the states of their pull requests, from a file an agent wrote: it writes
+  nothing and asks no git host. Exit 0 also when tasks differ, 1 a file that is not readable,
+  2 nothing compared; see `task_compare.py`.
+- `team-docs` — the docs of a team project, on disk or in one commit (`--ref`): `stale` says which
+  may be out of date, because the code they cover is another one on the default branch of a
+  service, as last fetched, and `changes` lists the change lines of all docs since a day.
+  Read-only, and it fetches nothing. The report is alone on stdout; notes go to stderr. Each
+  judges the lines it prints: `stale` the header lines, `changes` the change lines. Exit 0 these
+  read in each doc, also when a service could not be checked, 1 such a line or a file does not
+  read, 2 nothing done; see `team_docs.py`.
 - `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
   `usage append` takes the counts of an extractor aggregate, `usage lessons` the entries of the
   learnings store. Appends to `.ai/usage/ledger.jsonl` and creates its lock file
@@ -151,12 +174,15 @@ from lemmi_ai_kit import (
     checks,
     cite_check,
     plan_board,
+    progress_page,
     provenance,
     publish,
     scaffold,
     service_index,
     spec_check,
     spec_tables,
+    task_files,
+    team_docs,
     team_project,
     usage_check,
     usage_commands,
@@ -292,12 +318,23 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     scaffold_p.add_argument(
+        "--docs-home",
+        metavar="NAME",
+        help=(
+            "team setup in workspace mode: also make NAME, the folder of the team's docs, with "
+            "its four folders, tasks/ and CONTRIBUTING.md; a folder or a page of the team's own is "
+            "kept as it is, whatever the flags. The .ai/team-kit.toml that --team-pack makes "
+            "records NAME as docs-home; one that stays, as it does but for --team-pack with "
+            "--reseed, and names another folder stops the run"
+        ),
+    )
+    scaffold_p.add_argument(
         "--no-ai-folder",
         action="store_true",
         help=(
             "place AGENTS.md and CLAUDE.md only, and no .ai/ folder: a monorepo's service "
             "folder, so the repository's top folder stays the kit project (not with "
-            "--team-pack, whose file is under .ai/)"
+            "--team-pack, whose file is under .ai/, nor with --docs-home)"
         ),
     )
     scaffold_p.add_argument(
@@ -776,6 +813,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "has no row for, a row (repeatable); a name that is no such folder is refused"
         ),
     )
+    service_index_p.add_argument(
+        "--rules-draft",
+        metavar="FILE",
+        help=(
+            "a draft of rules for .ai/team-rules.md, absolute: say whether the team block fits its "
+            "limit with the whole draft at the end of that file; it writes nothing (not with "
+            "--write or --in-agents-md)"
+        ),
+    )
 
     team_map_p = sub.add_parser(
         "team-map",
@@ -811,8 +857,8 @@ def _build_parser() -> argparse.ArgumentParser:
     team_project_p = sub.add_parser(
         "team-project",
         help=(
-            "a team member's checks of a team project: release, services, first commit, and "
-            "the parent CLAUDE.md of the specs layout"
+            "a team member's checks of a team project: release, services, first commit, the "
+            "parent CLAUDE.md of the specs layout, and where the project is"
         ),
         description=(
             "status compares the installed kit's release with the team's .ai/team-kit.toml, "
@@ -820,15 +866,19 @@ def _build_parser() -> argparse.ArgumentParser:
             "name, present with another remote, "
             "present but not a repository, missing, refused or with no clone URL, and prints "
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
-            "preflight lists the files a first commit of the team project would hold and "
-            "refuses a file under a service folder (one the map names, or a repository at any "
-            "depth that the .gitmodules git tracks does not name) or a local-only folder, a URL "
-            "with user information or a password and an absolute home path, each in a file or in "
-            "the message of a commit the push would send, more than one branch where nothing was "
+            "preflight lists the files a first commit of the team project would hold (on a later "
+            "push with --branch it only counts them) and refuses a file under a service folder (one "
+            "the map names, or a repository at any depth that the .gitmodules git tracks does not "
+            "name) or a local-only folder, a file "
+            "whose name says that it holds keys, such as .env, a key or a token of a known form, a "
+            "URL with user information or a password and an absolute home path, each in a file, in "
+            "the message of a commit the push would send or in a text that --text names, a file or "
+            "branch name that holds such a key, more than one branch where nothing was "
             "pushed to origin yet, and a detached HEAD where something was. There it "
             "reads what HEAD's unpushed commits, those of a merge in progress and the uncommitted "
-            "changes hold, and no more. It reads a git-lfs file's content where this clone has it, "
-            "and UTF-16 or UTF-32 text only after a byte order mark. A 'left out:' line names a "
+            "changes hold, and no more. A refusal names the line and the oldest commit, never the "
+            "value, and each run prints the forms and names it looks for. A git-lfs file whose "
+            "content is not on this machine is could not measure. A 'left out:' line names a "
             "team file git ignores and changes no exit code. "
             "status also says whether the CLAUDE.md of the folder the services sit in holds the "
             "current team block, and in the specs layout whether it imports the specs "
@@ -836,9 +886,16 @@ def _build_parser() -> argparse.ArgumentParser:
             "parent-claude shows that CLAUDE.md with the current team block, and with the import "
             "when it has none, and with --write writes it; it refuses in any other layout. "
             "Both say why where no line can import that file. "
+            "where prints, from a folder of the team project or of a service, a line each for the "
+            "team project's path, its layout (parent, specs or monorepo), its default branch, its "
+            "docs home inside it and the folder of its services. When only the default branch is "
+            "not known, that line says how to correct it and the exit code is 2. A repository "
+            "inside a service, a service folder that is a link and, while the team map is kept in "
+            "AGENTS.md, every service that is a repository of its own are not found. "
             "Nothing else writes, nothing contacts a remote, and git runs only in the team "
-            "project. Exit 0 ready, 1 something left or refused, 2 could not measure. Every "
-            "path is absolute."
+            "project, and for where in a service whose .git is a file (a worktree, a submodule) "
+            "to find its main checkout. Exit 0 ready, 1 something left or refused, or for where "
+            "no team project found, 2 could not measure. Every path is absolute."
         ),
     )
     team_project_p.add_argument(
@@ -846,19 +903,44 @@ def _build_parser() -> argparse.ArgumentParser:
         choices=team_project.ACTIONS,
         help=(
             "status: the release, the services and the clone plan; preflight: the first "
-            "commit; parent-claude: the workspace folder's CLAUDE.md in the specs layout"
+            "commit; parent-claude: the workspace folder's CLAUDE.md in the specs layout; "
+            "where: the team project a folder belongs to"
         ),
     )
-    team_project_p.add_argument(
+    team_project_folder = team_project_p.add_mutually_exclusive_group(required=True)
+    team_project_folder.add_argument(
         "--project",
-        required=True,
         metavar="DIR",
         help="the team project, absolute: the repository that holds the team map",
+    )
+    team_project_folder.add_argument(
+        "--from",
+        dest="start",
+        metavar="DIR",
+        help="where only, in place of --project: any folder, absolute",
     )
     team_project_p.add_argument(
         "--write",
         action="store_true",
         help="parent-claude only: write the CLAUDE.md it shows",
+    )
+    team_project_p.add_argument(
+        "--branch",
+        metavar="NAME",
+        help=(
+            "preflight only: the name the branch gets on the host; without it the name of the local "
+            "branch is checked. On a later push the files are then counted, not listed"
+        ),
+    )
+    team_project_p.add_argument(
+        "--text",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help=(
+            "preflight only, any number of times: a UTF-8 text that goes out beside the push, such as "
+            "the title or the text of a pull request, absolute"
+        ),
     )
 
     cite_check_p = sub.add_parser(
@@ -946,7 +1028,10 @@ def _build_parser() -> argparse.ArgumentParser:
     board_p = sub.add_parser(
         "board",
         allow_abbrev=False,
-        help="how far along a plan is: the closed, ready and blocked tasks of its tasks.md files",
+        help=(
+            "how far along a plan is: the closed, ready and blocked tasks of its tasks.md files; "
+            "with --page, one page of all tasks of a team"
+        ),
         description=(
             "Reads each named tasks.md: the '### Task <id>:' or '### T<n>:' blocks under "
             "'## Task List', each with a '- **Status**:' that begins [ ] (open) or [x] (closed) "
@@ -964,13 +1049,20 @@ def _build_parser() -> argparse.ArgumentParser:
             "as a number alone ('needs 3') is dropped. A hand-off of the plan newer than the "
             "file prints a 'may be stale' note. Writes nothing. Exit 0 read and sound, 1 a "
             "broken graph (a dependency that names no task, or a cycle), 2 a file it could not "
-            "read, which wins over 1."
+            "read, which wins over 1. With --page and no PLAN it reads the headers of the files "
+            "directly in the tasks/ of a team project instead and builds one page that shows "
+            "where every task stands. The page alone goes to stdout; the problems, the notes "
+            "and the counts go to stderr. Exit 0 good, 1 a file that is not readable, or a spec "
+            "whose tasks.md is not (the page is still built, and its total says when it is "
+            "incomplete), 2 nothing built or not written. With --page --compare it prints, in "
+            "place of the page, which tasks of the default branch do not fit the states of their "
+            "pull requests, and exits 0 also when some do not."
         ),
     )
     board_p.add_argument(
         "plans",
         metavar="PLAN",
-        nargs="+",
+        nargs="*",
         help=(
             "a tasks.md, or a spec folder meaning its tasks.md; several give one total, a "
             "file named twice counted once. A relative path resolves against the project "
@@ -985,9 +1077,123 @@ def _build_parser() -> argparse.ArgumentParser:
             "project root, whose .ai/handoffs/ the stale note reads when the project that "
             "holds a plan's .specs/ folder has none "
             "(default: from the working directory up, the nearest folder holding .ai/, else "
-            "the nearest holding .git; exits 2 when there is none)"
+            "the nearest holding .git; exits 2 when there is none). With --page it is required: "
+            "the absolute path of the team project"
         ),
     )
+    board_p.add_argument(
+        "--page",
+        action="store_true",
+        help="build the page of a team's tasks; takes no PLAN",
+    )
+    board_p.add_argument(
+        "--ref",
+        metavar="REF",
+        help=(
+            "with --page: build it from this commit or branch, not from the files on disk; "
+            f"'{task_files.DEFAULT}' means the default branch of origin, as last fetched"
+        ),
+    )
+    board_p.add_argument(
+        "--write",
+        action="store_true",
+        help=(
+            f"with --page: write the page to {progress_page.PAGE} of the team project. A page "
+            "that this command did not write, or a link, is refused; one that would differ in "
+            "its commit and day alone is left as it is"
+        ),
+    )
+    board_p.add_argument(
+        "--check",
+        action="store_true",
+        help="with --page: print no page, only the problems, the notes and the counts",
+    )
+    board_p.add_argument(
+        "--date",
+        metavar="YYYY-MM-DD",
+        type=_usage_day,
+        help="with --page: the day to build the page for (default: today)",
+    )
+    board_p.add_argument(
+        "--compare",
+        metavar="FILE",
+        help=(
+            "with --page: compare the tasks of the default branch of origin, as last fetched, "
+            "with the states of their pull requests, and write nothing. FILE, an absolute path, "
+            "holds one JSON list of what 'gh pr view ADDRESS --json url,state' prints for each; "
+            "with the empty list [] the output names the addresses to read"
+        ),
+    )
+
+    team_docs_p = sub.add_parser(
+        "team-docs",
+        help="which docs of a team may be out of date, and what changed in them",
+        description=(
+            "Reads the team docs of a team project: the Markdown files in its docs home with the "
+            "header lines '- Owner:', '- Version:' and '- As of:' under the title. Writes nothing "
+            "and fetches nothing. The report goes to stdout, notes go to stderr. Each command judges "
+            "the lines it prints: 'stale' the header lines, 'changes' the change lines. Exit 0 "
+            "these read in each doc, also when a service could not be checked, 1 such a line or a "
+            "file does not read, 2 nothing could be done."
+        ),
+    )
+    team_docs_sub = team_docs_p.add_subparsers(dest="team_docs_command", required=True)
+    stale_p = team_docs_sub.add_parser(
+        "stale",
+        allow_abbrev=False,
+        help="which docs may be out of date, the oldest first",
+        description=(
+            "Compares the paths that a doc's 'As of' line names, per service, between the commit "
+            "there and the default branch of the service, as its clone last fetched it. Each doc "
+            "has one verdict: may be out of date, not checked, describes no code, or unchanged. "
+            "The report names each service's branch and the day of its last fetch. That day may be "
+            "older than the true one after a fetch in another linked worktree, and too new after a "
+            "copy of the folder that did not keep the times of its files, after 'git fetch "
+            "--append', and after a fetch that was refused because the host went back to an older "
+            "commit. Exit 1 when a header line does not read; change lines are not judged."
+        ),
+    )
+    stale_p.add_argument(
+        "--doc",
+        metavar="FILE",
+        help=(
+            "judge this one file, given by its absolute path or from the top of the team project, "
+            "such as docs/flows/payment.md; a missing '- Owner:' or '- Version:' line is then named "
+            "too, exit 1, beside the verdict"
+        ),
+    )
+    changes_p = team_docs_sub.add_parser(
+        "changes",
+        allow_abbrev=False,
+        help="what changed in all docs since a day, the newest first",
+        description=(
+            "Prints the lines of the '## Changes' list of each doc from a day on, the newest "
+            "first, and names each line there that does not read, and each doc without such a list. "
+            "Exit 1 in both cases; header lines are not judged."
+        ),
+    )
+    changes_p.add_argument(
+        "--since",
+        metavar="YYYY-MM-DD",
+        type=_usage_day,
+        required=True,
+        help="the first day to list, included",
+    )
+    for team_docs_action_p in (stale_p, changes_p):
+        team_docs_action_p.add_argument(
+            "--project",
+            metavar="DIR",
+            required=True,
+            help="the absolute path of the team project",
+        )
+        team_docs_action_p.add_argument(
+            "--ref",
+            metavar="REF",
+            help=(
+                "read the docs and the team map of this commit or branch, not the files on disk; "
+                f"'{task_files.DEFAULT}' means the default branch of origin, as last fetched"
+            ),
+        )
 
     usage_p = sub.add_parser(
         "usage",
@@ -2316,12 +2522,25 @@ def _print_block(prefix: str, heading: str, items: Sequence[str]) -> None:
     whose one placeholder is `{count}`, so any other brace in it is doubled; `prefix` is
     `"[dry-run] "` or `""` and goes before the heading only; each item is a finished line of
     ASCII, `<path>` or `<path>: <note>`, in plan order, with the path relative to the project.
+    Only the name of a docs home can hold more than ASCII: such a line goes out as UTF-8 bytes, as
+    `team-project where` prints a path, because the reported paths are used as printed.
     """
     if not items:
         return
     print(f"\n{prefix}{heading.format(count=len(items))}")
     for item in items:
-        print(f"  - {item}")
+        _print_as_typed(f"  - {item}")
+
+
+def _print_as_typed(line: str) -> None:
+    """A line that may hold the name of a docs home: UTF-8 bytes when it is not ASCII, whatever the
+    console's encoding."""
+    if line.isascii():
+        print(line)
+        return
+    sys.stdout.flush()
+    sys.stdout.buffer.write(f"{line}\n".encode())
+    sys.stdout.buffer.flush()
 
 
 def _print_action_blocks(report: scaffold.Report, prefix: str) -> None:
@@ -2509,6 +2728,12 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             "--team-pack seeds .ai/team-kit.toml, and --no-ai-folder places no .ai/ folder; "
             "use one of them"
         )
+    docs_home = cast("str | None", args.docs_home)
+    if docs_home is not None and not ai_folder:
+        raise _UsageError(
+            "--docs-home makes the places of a team project, and --no-ai-folder is for a service "
+            "folder in it; use one of them"
+        )
     dry_run: bool = args.dry_run
     manifest = load_manifest()
     try:
@@ -2520,9 +2745,11 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             dry_run=dry_run,
             team_packs=team_packs,
             ai_folder=ai_folder,
+            docs_home=docs_home,
         )
-    except ValueError as exc:  # a team setup whose kit cannot read its own release
-        print(f"error: could not measure: {exc}; nothing written")
+    except ValueError as exc:
+        # A team setup whose kit cannot read its own release, or a place that cannot be made.
+        print(checks.ascii_safe(f"error: could not measure: {exc}; nothing written"))
         return 2
 
     prefix = "[dry-run] " if dry_run else ""
@@ -2540,6 +2767,8 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     _print_hand_off_template_report(report, prefix)
     _print_kept_seeds_report(report, prefix)
     _print_skipped_links_report(report, prefix)
+    if report.not_recorded:
+        _print_as_typed(f"\n{prefix}not recorded: {report.not_recorded}")
     if args.diff:
         _print_overwrite_diffs(report, prefix)
     return 0
@@ -3064,6 +3293,12 @@ def _cmd_spec_check(args: argparse.Namespace) -> int:
 def _cmd_service_index(args: argparse.Namespace) -> int:
     """Print service-index's report; every path argument is checked absolute by the run."""
     tracked = cast("str | None", args.tracked_location)
+    draft = cast("str | None", args.rules_draft)
+    if draft is not None and (args.write or args.in_agents_md):
+        raise _UsageError(
+            "--rules-draft only measures, so it cannot be combined with --write or "
+            "--in-agents-md; add its lines to .ai/team-rules.md, then run --write without it"
+        )
     report = service_index.run(
         Path(cast(str, args.workspace)),
         None if tracked is None else Path(tracked),
@@ -3071,6 +3306,7 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
         in_agents_md=cast(bool, args.in_agents_md),
         accept=tuple(cast("list[str]", args.accept)),
         add=tuple(cast("list[str]", args.add)),
+        rules_draft=None if draft is None else Path(draft),
     )
     for line in report.lines:
         print(line)
@@ -3185,13 +3421,32 @@ def _cmd_team_map(args: argparse.Namespace) -> int:
 
 def _cmd_team_project(args: argparse.Namespace) -> int:
     """Print team-project's report; only `parent-claude --write` writes, with service-index's
-    composition of the team block, which team_project cannot import."""
+    composition of the team block, which team_project cannot import. `where`'s lines go out as
+    UTF-8 bytes, as `--print-skills-index` does it, because its caller uses the paths as printed:
+    a `?` for a letter outside ASCII would name another folder."""
+    action = cast(str, args.action)
+    project = cast("str | None", args.project)
+    start = cast("str | None", args.start)
+    asked = start if action == team_project.WHERE else project
+    if asked is None:
+        given, wanted = (
+            ("--project", "--from") if start is None else ("--from", "--project")
+        )
+        raise _UsageError(f"team-project {action} takes {wanted} DIR, not {given}")
     outcome = team_project.run(
-        cast(str, args.action),
-        Path(cast(str, args.project)),
+        action,
+        Path(asked),
         service_index.parent_claude,
         write=cast(bool, args.write),
+        branch=cast("str | None", args.branch),
+        texts=cast("list[str]", args.text),
     )
+    if action == team_project.WHERE:
+        sys.stdout.flush()
+        text = "".join(f"{team_project.printed(line)}\n" for line in outcome.lines)
+        sys.stdout.buffer.write(text.encode("utf-8"))
+        sys.stdout.buffer.flush()
+        return outcome.exit_code
     for line in outcome.lines:
         print(_printable(line))
     return outcome.exit_code
@@ -3220,13 +3475,99 @@ def _cmd_cite_check(args: argparse.Namespace) -> int:
 
 def _cmd_board(args: argparse.Namespace) -> int:
     """Print the board over the named plans; read-only. A relative PLAN is read against the
-    project root, as cite-check reads its FILE."""
+    project root, as cite-check reads its FILE. With --page, the page of a team's tasks."""
+    if cast(bool, args.page):
+        return _board_page(args)
+    given = {
+        "--ref": args.ref is not None,
+        "--write": args.write,
+        "--check": args.check,
+        "--date": args.date is not None,
+        "--compare": args.compare is not None,
+    }
+    if alone := [option for option, is_given in given.items() if is_given]:
+        raise _UsageError(
+            f"board takes {alone[0]} only with --page, as in: board --page {alone[0]} ..."
+        )
+    named = cast("list[str]", args.plans)
+    if not named:
+        raise _UsageError(
+            "board needs a PLAN, a tasks.md or a spec folder; for the page of a team's tasks "
+            "type: board --page --project DIR"
+        )
     root = _project_root(cast("str | None", args.project))
-    plans = [Path(plan) for plan in cast("list[str]", args.plans)]
+    plans = [Path(plan) for plan in named]
     report = plan_board.board(plans, root)
     for line in report.lines:
         print(_printable(line))
     return report.exit_code
+
+
+def _board_page(args: argparse.Namespace) -> int:
+    """Print or write the page of a team's tasks, or print their comparison with the pull requests."""
+    if cast("list[str]", args.plans):
+        raise _UsageError(
+            "board --page reads the tasks/ of the team project and takes no PLAN: leave out the "
+            "PLAN, or leave out --page"
+        )
+    write, check = cast(bool, args.write), cast(bool, args.check)
+    states = cast("str | None", args.compare)
+    not_with_states = {
+        "--ref": args.ref is not None,
+        "--date": args.date is not None,
+        "--write": write,
+        "--check": check,
+    }
+    if states is not None and any(not_with_states.values()):
+        option = next(name for name, is_given in not_with_states.items() if is_given)
+        raise _UsageError(
+            f"board --page --compare takes no {option}: it reads the default branch of origin, "
+            "whatever the day, and writes nothing; type: board --page --project DIR --compare FILE"
+        )
+    if write and check:
+        raise _UsageError(
+            "board --page takes --write or --check, not both: --check writes nothing, and "
+            "--write says the same problems and counts"
+        )
+    project = cast("str | None", args.project)
+    if project is None:
+        raise _UsageError(
+            "board --page needs --project DIR, the absolute path of the team project"
+        )
+    if states is not None:
+        outcome = progress_page.compare(Path(project), Path(states))
+    else:
+        outcome = progress_page.run(
+            Path(project),
+            cast("str | None", args.ref),
+            cast("date | None", args.date) or date.today(),
+            write=write,
+            check=check,
+        )
+    return _print_outcome(outcome)
+
+
+def _print_outcome(outcome: progress_page.Outcome) -> int:
+    """Print the page or the report alone on stdout, so it can be saved, and all else a run says on
+    stderr. Both are UTF-8 whatever the locale: a text in another script would be unreadable
+    otherwise."""
+    said = "".join(f"{line}\n" for line in outcome.lines)
+    for stream, text in ((sys.stdout, outcome.page), (sys.stderr, said)):
+        stream.flush()
+        stream.buffer.write(text.encode("utf-8"))
+        stream.buffer.flush()
+    return outcome.exit_code
+
+
+def _cmd_team_docs(args: argparse.Namespace) -> int:
+    """Print a report on the docs of a team project; read-only."""
+    project = Path(cast(str, args.project))
+    ref = cast("str | None", args.ref)
+    if args.team_docs_command == "stale":
+        outcome = team_docs.stale(project, ref, cast("str | None", args.doc))
+    else:
+        outcome = team_docs.changes(project, ref, cast(date, args.since))
+    return _print_outcome(outcome)
 
 
 def _print_usage(lines: list[str]) -> int:
@@ -3338,6 +3679,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_cite_check(args)
         if args.command == "board":
             return _cmd_board(args)
+        if args.command == "team-docs":
+            return _cmd_team_docs(args)
         if args.command == "usage":
             return _cmd_usage(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:

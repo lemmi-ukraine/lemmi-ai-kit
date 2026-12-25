@@ -99,15 +99,18 @@ in a real run; its gate decision is pending (see the Prior Art README's
 - It does not require you to change how you build, test, or deploy.
 - Its own code takes no outward action. It never creates a remote repository, pushes, grants
   access or clones. For a team, the kit writes the steps, and your agent runs each one only after
-  you say yes to a table that names the action and its target. Pull requests, merges, deploys and
-  access to the service repositories stay with your team.
+  you say yes to a table that names the action and its target. That holds for a pull request too, which your
+  agent opens in the team project only, when you ask it to change a task or a shared doc. Merges, deploys, pull
+  requests in the services and access to them stay with your team.
 
 The only files it ever puts in your repository are the ones listed in
 [section 4](#4-set-up-a-project), which also says which of them you own and which
 the kit manages. In [workspace mode](#several-service-repositories-workspace-mode),
 `service-index --write` also writes the team map, `.ai/team-map.md`, into the
 tracked location, with a short pointer to it in that location's `AGENTS.md`, and the team
-block into the `CLAUDE.md` of the folder that holds the services.
+block into the `CLAUDE.md` of the folder that holds the services. In a team project the set-up also adds
+`CONTRIBUTING.md`, when there is none, and the places for tasks and docs: `tasks/` and the folders of the
+docs home, a `.gitkeep` in each new one. `PROGRESS.md` comes later, when a member asks for the page.
 
 ---
 
@@ -432,7 +435,8 @@ a monorepo ([below](#one-repository-with-several-services)). Run this in that fo
 The repository that holds the team map is the *team project*: the one repository the team shares
 for its kit files, specs and lessons. Publishing it, sharing it and joining it are steps the agent
 runs on your yes; [Working as a team](working-as-a-team.md) walks through them for all three
-layouts.
+layouts, with what to protect before a second person can push, and how the team keeps its tasks, its
+progress page and its shared docs.
 
 The skill asks before it writes, in this order:
 

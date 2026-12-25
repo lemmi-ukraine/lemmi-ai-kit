@@ -446,13 +446,16 @@ def _raw_project(command: str) -> str | None:
 # The multi-service subcommands' path flags run under the same `uv --directory`, so a relative
 # path resolves inside the plugin there too, so every path argument is absolute. Their
 # printed placeholders say so: `<absolute workspace folder>`, `<absolute spec folder>`,
-# `<absolute flow document>`, `<absolute folder>` for service-index's tracked location.
+# `<absolute flow document>`, `<absolute folder>` for service-index's tracked location. `--from`
+# is the folder `team-project where` asks about, `--compare` the states file of `board --page`.
 _PATH_FLAGS = (
     "--workspace",
     "--spec",
     "--flows",
     "--tracked-location",
     "--aggregate",
+    "--from",
+    "--compare",
 )
 _ABSOLUTE_PLACEHOLDER = re.compile(r"^<absolute [^<>]+>$")
 
@@ -597,7 +600,10 @@ def _module_problems(
             "usage": "project",
             "learnings-file": "project",
         }.get(subcommand)
-        if project_flag and getattr(namespace, project_flag) is None:
+        given = project_flag and getattr(namespace, project_flag)
+        if subcommand == "team-project" and namespace.action == "where":
+            project_flag, given = "from", namespace.start
+        if project_flag and given is None:
             problems.append(
                 (
                     "no-project",
@@ -605,6 +611,9 @@ def _module_problems(
                     "is the plugin, so the check measures that directory, not the project",
                 )
             )
+        if subcommand == "board" and not (namespace.plans or namespace.page):
+            # The parser takes PLAN as optional, because `--page` has none; the command refuses this.
+            problems.append(("no-plan", "names no PLAN and has no --page"))
         if subcommand == "scaffold" and cast(str, namespace.target) == ".":
             problems.append(
                 (
@@ -1028,6 +1037,15 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
     ("no-project", _CORE, _fence(f"{_UV} publish-check")),
     ("no-project", _CORE, _fence(_CITE_CHECK_NO_PROJECT)),
     ("no-project", _CORE, _fence(f"{_UV} learnings-file --task alpha-task")),
+    ("no-project", _CORE, _fence(f"{_UV} board --page")),
+    ("no-plan", _CORE, _fence(f'{_UV} board --project "<absolute project root>"')),
+    (
+        "relative-project",
+        _CORE,
+        _fence(
+            f'{_UV} board --page --project "<absolute team project>" --compare <file>'
+        ),
+    ),
     (
         "relative-project",
         _CORE,
@@ -1126,6 +1144,17 @@ _PLANTED: tuple[tuple[str, str, str], ...] = (
 )
 
 _CLEAN: tuple[tuple[str, str], ...] = (
+    *(
+        (_CORE, _fence(f'{_UV} board {rest} --project "<absolute team project>"'))
+        for rest in (
+            ".specs/<slug>/tasks.md",
+            "--page",
+            "--page --check",
+            "--page --write --date <YYYY-MM-DD>",
+            "--page --ref default",
+            '--page --compare "<absolute states file>"',
+        )
+    ),
     (
         _CORE,
         _fence(
@@ -1244,6 +1273,7 @@ def test_every_rule_fires_on_its_planted_positive() -> None:
         "console-script",
         "parse",
         "no-project",
+        "no-plan",
         "relative-project",
         "file-after-option",
         "root-variable",
@@ -1469,11 +1499,17 @@ def test_each_relative_or_missing_team_map_workspace_is_flagged() -> None:
 # `team-project`'s printed form, design C4's first line, for each action: `--project` names the
 # team project, absolute, as `<absolute team project>`.
 _TEAM_PROJECT_ACTIONS = ("status", "preflight")
+_TEAM_PROJECT_WHERE = f'{_UV} team-project where --from "<absolute folder>"'
 _TEAM_PROJECT_PLANTED: tuple[tuple[str, str], ...] = (
     ("relative-project", f'{_UV} team-project status --project "<team project>"'),
     ("relative-project", f"{_UV} team-project preflight --project ./team"),
     ("parse", f"{_UV} team-project status"),
     ("parse", f'{_UV} team-project join --project "<absolute team project>"'),
+    ("relative-project", f'{_UV} team-project where --from "<folder>"'),
+    ("relative-project", f"{_UV} team-project where --from ."),
+    ("parse", f"{_UV} team-project where"),
+    ("no-project", f'{_UV} team-project where --project "<absolute team project>"'),
+    ("no-project", f'{_UV} team-project status --from "<absolute folder>"'),
 )
 
 
@@ -1481,9 +1517,12 @@ def test_each_team_project_line_parses_and_a_bad_project_is_flagged() -> None:
     """team-project-collaboration, design C4's printed form (the Phase 1 exit criterion "the new
     commands print the one form"): each action's line in the one form parses with no finding,
     and a relative or missing `--project`, or an action the parser does not have, fires its
-    rule."""
-    for action in _TEAM_PROJECT_ACTIONS:
-        clean = f'{_UV} team-project {action} --project "<absolute team project>"'
+    rule. `where` takes `--from` in its place, held to the same rules."""
+    lines = [
+        f'{_UV} team-project {action} --project "<absolute team project>"'
+        for action in _TEAM_PROJECT_ACTIONS
+    ]
+    for clean in (*lines, _TEAM_PROJECT_WHERE):
         found = [_render(_CORE, finding) for finding in _findings(_CORE, _fence(clean))]
         assert not found, f"clean text was flagged: {clean!r}\n" + "\n".join(found)
     for rule, text in _TEAM_PROJECT_PLANTED:

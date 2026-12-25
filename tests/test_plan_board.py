@@ -2190,3 +2190,31 @@ def test_row8_the_templates_closing_command_prints_a_stamp_the_board_reads(
         "Progress: 2 of 3 plan tasks closed; about 1 h left (measured over 2 closed tasks)",
         "estimate basis: median gap 1 h times 1 open task",
     ]
+
+
+@pytest.mark.parametrize(
+    ("name", "exit_code"),
+    [("sound", 0), ("broken", 1), ("unreadable", 2), ("letters", 0)],
+)
+@pytest.mark.parametrize("options_first", [False, True])
+def test_a_plan_is_printed_as_before_the_page_mode(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    name: str,
+    exit_code: int,
+    options_first: bool,
+) -> None:
+    """team-progress-and-docs#TC-134: `board PLAN` prints the bytes it printed before `board` had a
+    second mode. Each `printed.txt` is the standard output of that older code, for its `tasks.md`
+    copied to `.specs/<name>/` of an empty folder: `python -B -m lemmi_ai_kit board
+    .specs/<name>/tasks.md --project <folder>`. Never write one again from newer code."""
+    before = Path(__file__).parent / "fixtures" / "board-before-page" / name
+    where = f".specs/{name}/tasks.md"
+    (tmp_path / where).parent.mkdir(parents=True)
+    shutil.copyfile(before / "tasks.md", tmp_path / where)
+    options = ["--project", str(tmp_path)]
+    words = [*options, where] if options_first else [where, *options]
+    assert main(["board", *words]) == exit_code
+    printed = capsys.readouterr()
+    assert printed.out.encode("utf-8") == (before / "printed.txt").read_bytes()
+    assert printed.err == ""

@@ -1,0 +1,4 @@
+.specs/sound/tasks.md: 2 of 4 closed | closed: 1, 2 | ready: 3 | blocked: 4 (by 3; waits for: the client's answer)
+note: .specs/sound/tasks.md: no stale check, its project has no .ai/handoffs/ folder
+Progress: 2 of 4 plan tasks closed; about 5 h left (measured over 2 closed tasks)
+estimate basis: median gap 2.5 h times 2 open tasks
