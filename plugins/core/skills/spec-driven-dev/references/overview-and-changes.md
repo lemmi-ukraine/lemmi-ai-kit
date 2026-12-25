@@ -152,7 +152,8 @@ on makes the row at least `design`, even when you did not edit that sentence: co
 holds the old answer (one still expected "4 of 4 dropped" after the rule had changed), and run any reader
 trial of the old text again. Any other hit stays as approved: the row's Was → now cell names the passage
 and says what holds now, so a renamed helper or test file that only a task names waits for nobody. A pass
-value that measures the text itself (its line count, `numstat`, a hunk header) is no such hit: in the
+value that measures the text itself (its line count, `numstat`, a hunk header) is no such hit when it
+only records what the edit was expected to give (a limit that a criterion or an NFR sets is one): in the
 same commit put its new value into that cell, and run the check against it.
 
 ### The marker line and the Agreed cell
