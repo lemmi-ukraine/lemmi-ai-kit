@@ -1442,8 +1442,8 @@ def test_preflight_after_a_push_judges_a_pushed_file_only_when_it_is_sent_again(
     assert "old.md" in listed(run), run.out
     if not sent:
         assert (
-            "read: 0 index copies, 0 working copies, 0 paths the unpushed commits of HEAD "
-            "add or change"
+            "read: 0 index copies, 0 working copies, 0 versions of files and folders in the "
+            "unpushed commits of HEAD"
         ) in run.lines, run.out
 
 
@@ -4693,21 +4693,26 @@ def test_the_run_counts_the_messages_and_texts_it_read(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-progress-and-docs#NFR-05: the texts beside the files, counted, and whose name was read. A
-    content that a commit brings back at the same path is one of the paths with the first."""
+    content that a commit brings back at the same path is one version with the first, and each version
+    of a file in a folder is one of the folder too."""
     member = pushed_member(tmp_path)
     for text in ("a\n", "b\n", "a\n"):
-        committed(member, {"a.md": text})
+        committed(member, {"docs/a.md": text})
     write(tmp_path / "title.txt", "a title\n")
     run = check(capsys, member, "--text", tmp_path / "title.txt")
     said = [
-        "read: 0 index copies, 0 working copies, 2 paths the unpushed commits of HEAD add or "
-        "change",
+        "read: 0 index copies, 0 working copies, 4 versions of files and folders in the "
+        "unpushed commits of HEAD",
         "also read: 3 commit messages, the name of the local branch, 1 text files",
     ]
     assert run.lines[run.lines.index(said[0]) :][:2] == said, run.out
     git(member, "switch", "-q", "--detach")
     run = check(capsys, member)
     assert "also read: 3 commit messages, no branch name, 0 text files" in run.lines
+    git(member, "switch", "-q", "main")
+    git(member, "remote", "remove", "origin")
+    first = "read: 3 index copies, 3 working copies, 7 versions of files and folders on the local "
+    assert f"{first}branches" in check(capsys, member).lines
 
 
 # --- a git-lfs file whose content is not here (team-progress-and-docs#TC-62) ---

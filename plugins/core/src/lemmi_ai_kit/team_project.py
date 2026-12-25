@@ -1896,12 +1896,12 @@ def _next_push(project: Path) -> _Push:
         return _Push(
             # A detached `HEAD` can hold commits that no branch does.
             (_FIRST_PUSH, *(() if current else ("HEAD",)), *merged),
-            "paths the local branches hold",
+            "on the local branches",
             refusals,
             # Before the first commit no branch is there yet, and `HEAD` names the one to come.
             branch="" if refusals else "".join(branches) or current,
         )
-    where = "paths the unpushed commits of HEAD add or change"
+    where = "in the unpushed commits of HEAD"
     if current and f"{heads}{current}" not in _refs(project, f"{heads}{current}"):
         return _Push((), where, branch=current)
     parents = ("HEAD", *merged)
@@ -2217,7 +2217,7 @@ def preflight(
     lines += [f"  {relative}" for relative in sent.files]
     lines.append(
         f"read: {sent.staged} index copies, {sent.working} working copies, "
-        f"{sent.held} {push.where}"
+        f"{sent.held} versions of files and folders {push.where}"
     )
     named = "the name of the local branch" if push.branch else "no branch name"
     if branch is not None:
