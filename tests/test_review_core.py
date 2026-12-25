@@ -488,6 +488,38 @@ def test_a_root_that_holds_a_file_is_searched_and_fails_nothing(
     assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
 
 
+@pytest.mark.parametrize(
+    ("roots", "readers", "code_files"),
+    [
+        (["."], ["pages/[id]/view.ts", "src/user.py"], 3),
+        (["src"], ["src/user.py"], 2),
+        (["src/user.py"], ["src/user.py"], 1),
+        (["src/*.py"], ["src/user.py"], 2),
+        (["src/*"], ["src/user.py"], 2),
+        (["pages/[id]"], ["pages/[id]/view.ts"], 1),
+        (["docs", "src/user.py"], ["src/user.py"], 1),
+        ([":!src"], ["pages/[id]/view.ts"], 1),
+        (["docs/guide.md"], [], 0),
+    ],
+)
+def test_a_changed_name_is_searched_in_the_code_files_of_any_root(
+    tmp_path: Path, roots: list[str], readers: list[str], code_files: int
+) -> None:
+    """A file, a pattern, a folder whose name holds brackets and an exclusion reach the same readers
+    as a plain folder. The guide names `alpha` too and is no code file, so it is never listed."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "pages" / "[id]" / "view.ts", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "page")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    run = _run(repo, "--roots", *roots)
+    assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
+    lines = _section(run, 3)
+    listed = [x.split("\t")[1] for x in lines if x.startswith("  UNKNOWN\t")]
+    assert listed == readers, lines
+    assert any(f"derived names over {code_files} code files" in x for x in lines), lines
+
+
 @pytest.mark.parametrize("folder", [*_UNREAD, "."])
 def test_a_tests_entry_that_matches_no_file_is_not_checked_and_named(
     tmp_path: Path, folder: str
@@ -531,8 +563,9 @@ def test_a_tests_entry_that_matches_a_file_or_a_deleted_one_fails_nothing(
     reason="needs a folder this account may not enter",
 )
 def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
-    """One tracked file in a closed folder, as a container leaves behind: the run goes on, and says
-    so when it was sent there to search. Git reports the file as deleted, so `--tests` matches it."""
+    """One tracked file in a closed folder, as a container leaves behind: the run goes on, and each
+    search that would have opened the file says that it did not. Git reports the file as deleted, so
+    `--tests` matches it."""
     repo = _base_repo(tmp_path / "repo")
     _write(repo / "closed" / "test_it.py", "alpha(1)\n")
     _git(repo, "add", "-A")
@@ -542,13 +575,16 @@ def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
         plain = _run(repo)
         searched = _run(repo, "--roots", "closed")
         counted = _run(repo, "--tests", "closed")
+        elsewhere = _run(repo, "--roots", "src")
     finally:
         (repo / "closed").chmod(0o755)
-    for run in (plain, counted):
-        assert run.result.returncode == 0, (run.lines, run.result.stderr)
-        assert "7 of 7 sections ran" in run.lines[-1], run.lines[-1]
-    assert searched.result.returncode == 2, (searched.lines, searched.result.stderr)
-    assert len(_not_checked(searched)) == 1, searched.lines
+    refused = "1 file(s) git lists may not be read by this account (the first: closed/test_it.py)"
+    for run, lines in ((plain, 1), (counted, 1), (searched, 2)):
+        assert run.result.returncode == 2, (run.lines, run.result.stderr)
+        assert "6 of 7 sections ran" in run.lines[-1], run.lines[-1]
+        told = _not_checked(run)
+        assert len(told) == lines and refused in told[-1], run.lines
+    assert (elsewhere.result.returncode, _not_checked(elsewhere)) == (0, [])
 
 
 @pytest.mark.parametrize("option", ["--roots", "--tests"])
