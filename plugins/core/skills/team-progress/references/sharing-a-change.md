@@ -254,8 +254,9 @@ although the command failed. **Never create one twice.** The title and the text 
 as they are.
 
 **Only the pull request is missing.** The list of step 2 with `--state all` is empty: report the tool's line, say that the
-branch is on the host, and leave the worktree and its two files. When the member asks to try again, show a table with the
-`gh pr create` row alone, for the same branch.
+branch is on the host, and leave the worktree and its two files. In the same answer show a table with the `gh pr create` row
+alone, for the same branch, and ask whether to try once more. A yes to that covers this row and nothing else. Before you run
+the row, look with the list of step 2 whether the pull request is there by now.
 
 ## 8. Ask for a review
 
