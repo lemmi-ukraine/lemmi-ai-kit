@@ -181,7 +181,8 @@ def project_folder_names(root: str) -> list[str]:
     """The names to try for `root`'s folder, in order, each once: `encode_project(root)`, then
     that name with every character but an ASCII letter or digit replaced by `-` too, as the host
     was measured to name a path that holds a dot, a space, an underscore or an accented letter.
-    Other punctuation was not measured."""
+    Other punctuation was not measured, nor an accent stored apart from its letter, as some macOS
+    folder names hold it."""
     first = encode_project(root)
     second = re.sub(r"[^A-Za-z0-9]", "-", first)
     return [first] if second == first else [first, second]
