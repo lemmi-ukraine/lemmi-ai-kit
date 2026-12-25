@@ -11,7 +11,7 @@ import pytest
 from lemmi_ai_kit.checks import parse_frontmatter
 
 _SKILLS = Path(__file__).resolve().parents[1] / "plugins" / "core" / "skills"
-_TEAM_SKILLS = ("team-progress",)
+_TEAM_SKILLS = ("team-docs", "team-progress")
 _LIMIT = 550
 
 

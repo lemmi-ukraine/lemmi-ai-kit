@@ -111,6 +111,14 @@ invocation = "user"
 summary = "Change where a team's task stands by asking, each change through one pull request after a yes, and show or refresh the progress page"
 
 [[skills]]
+name = "team-docs"
+id = "LAK-S050"
+aliases = []
+profile = "core"
+invocation = "user"
+summary = "Add or change a doc a whole team shares, after a search for one that exists and a check of its facts against the code, each change through one pull request after a yes; name the docs that may be out of date"
+
+[[skills]]
 name = "plan-critic"
 id = "LAK-S013"
 aliases = []
