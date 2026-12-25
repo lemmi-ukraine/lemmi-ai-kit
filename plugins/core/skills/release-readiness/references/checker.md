@@ -1095,7 +1095,10 @@ store would have returned it, because C12 holds the two to one count.
   its entry, the count and the Outcome naming both: the `tier-not-run` line first, then the
   `state not read` line. With a team vocabulary adding the Kind `gate` and EC-1 written `gate`
   with the State `met`: the outcome `not-assessed (EC-1 unknown)`, the criteria line counting EC-1
-  as one unknown criterion, and the line `unknown: state not read 1 (EC-1): <the Kind's action>`.
+  as one unknown criterion, and the line `unknown: state not read 1 (EC-1): <the Kind's action>`;
+  with the State `unknown` for `tier-not-run` instead: the `tier-not-run` line alone. With EC-1's
+  Kind `gaet` or empty and no team vocabulary: the line with the Kind's action; with the Kind
+  `criterion` and the State `not-fired`: the line with the State's action.
 - The example with WV-2's Condition and Record `none`, `-`, `n/a` or `None`, its Approver `QA lead`
   and its Expiry `this-candidate`: exit 0, the line `waiver not valid: WV-2 (EC-2): incomplete
   (Condition, Record)`, and the outcome unchanged; with the Record `an email from the QA lead`:

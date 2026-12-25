@@ -2169,6 +2169,36 @@ def test_a_kind_a_team_adds_counts_as_an_unknown_criterion(tmp_path, capsys):
         "Follow-up: EC-1 decides the outcome and is in the Subject of no before-release entry"
         in out
     ), out
+    # With the State unknown the row has a Reason and is printed under it alone.
+    unknown = _plant(
+        added,
+        "| not-waivable | met | | | RUN-1 | |",
+        "| not-waivable | unknown | tier-not-run | | | the tier has no run on B-1 |",
+    )
+    _, out = _check(
+        capsys, _write(tmp_path, unknown), "structure", "--vocabulary", kinds
+    )
+    assert [line for line in out.split("\n") if line.startswith("unknown: ")] == [
+        "unknown: tier-not-run 1 (EC-1): run the tier on the candidate"
+    ], out
+
+
+def test_a_kind_that_is_no_key_is_put_right_in_the_kind_column(tmp_path, capsys):
+    """A mistyped Kind and an empty Kind cell get the action a Kind a team adds gets,
+    whatever the State says. The control: a criterion that holds a trigger's State has a
+    Kind that is read, so its action is the State's."""
+    for kind, state, action in (
+        ("criterion", "not-fired", _STATE_NOT_READ_ACTION),
+        ("gaet", "met", _KIND_NOT_READ_ACTION),
+        ("gaet", "not-fired", _KIND_NOT_READ_ACTION),
+        ("", "met", _KIND_NOT_READ_ACTION),
+    ):
+        text = _plant(_minimal(), "| EC-1 | criterion |", f"| EC-1 | {kind} |")
+        text = _plant(text, "| not-waivable | met |", f"| not-waivable | {state} |")
+        code, out = _check(capsys, _write(tmp_path, text))
+        assert code == 1, (kind, state, out)
+        line = f"unknown: state not read 1 (EC-1): {action}"
+        assert line in out.split("\n"), (kind, state, out)
 
 
 def test_spellings_of_unknown_none_and_a_date_are_not_recorded_values(tmp_path, capsys):
