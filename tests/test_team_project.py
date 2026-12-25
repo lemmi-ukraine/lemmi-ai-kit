@@ -3704,6 +3704,107 @@ def test_status_names_a_team_block_that_is_not_current_until_parent_claude_write
     assert current.code == 0, current.out
 
 
+def published_team(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> tuple[Path, Path]:
+    """The folder the services sit in and the team project of `layout`, all committed, its team block
+    current, with orders cloned and billing not."""
+    if layout == "specs":
+        folder, project = specs_team(root)
+        assert parent_claude(capsys, project, "--write").code == 0
+    else:
+        project = team(root, [(name, url(name)) for name in SERVICES])
+        folder = with_team_block(project, *SERVICES)
+        git(project, "add", "-A")
+        git(project, "commit", "-q", "-m", "team files")
+    repository(folder / "orders", origin=url("orders"))
+    return folder, project
+
+
+def worktree_of(project: Path, folder: Path) -> Path:
+    git(project, "worktree", "add", "-q", "-b", folder.name, str(folder))
+    return folder
+
+
+@pytest.mark.parametrize("inside", [True, False], ids=["in it", "elsewhere"])
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+def test_status_from_a_linked_worktree_finds_the_services_of_the_main_checkout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str, inside: bool
+) -> None:
+    """A session can stand in a worktree of the team project, which has no service in it or beside it.
+    The control is the answer from the main checkout, which is the same to the last line."""
+    folder, project = published_team(tmp_path.resolve(), capsys, layout)
+    held = project / ".claude" / "worktrees" if inside else tmp_path / "elsewhere"
+    change = worktree_of(project, held / "change")
+    control = cli(capsys, "status", project)
+    run = cli(capsys, "status", change)
+    assert f"services in {folder}:" in run.lines, run.out
+    assert {"orders: present", "billing: missing"} <= set(run.lines), run.out
+    assert f"clone plan, to run in {folder}:" in run.lines, run.out
+    assert f"team block: current in {folder / 'CLAUDE.md'}" in run.lines, run.out
+    assert (run.code, run.lines) == (control.code, control.lines)
+
+
+def test_a_worktree_with_another_map_lists_its_own_services_and_leaves_the_team_block_alone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team block of the folder the services sit in is written from the main checkout's map."""
+    folder, specs = published_team(tmp_path.resolve(), capsys, "specs")
+    change = worktree_of(specs, specs / ".ai" / "tmp" / "change")
+    rows = [(name, url(name)) for name in (*SERVICES, "web")]
+    write(change / ".ai" / "team-map.md", map_text(rows, SPECS_LOCATION))
+    run = cli(capsys, "status", change)
+    assert "web: missing" in run.lines, run.out
+    assert f"team block: current in {folder / 'CLAUDE.md'}" in run.lines, run.out
+
+
+def test_parent_claude_from_a_linked_worktree_writes_the_file_that_status_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder, specs = published_team(tmp_path.resolve(), capsys, "specs")
+    change = worktree_of(specs, specs / ".claude" / "worktrees" / "change")
+    claude = folder / "CLAUDE.md"
+    written = claude.read_bytes()
+    claude.unlink()
+    named = cli(capsys, "status", change)
+    assert any(
+        line.startswith(f"team block: not current in {claude}; parent-claude --write")
+        for line in named.lines
+    ), named.out
+    before = snapshot(specs)
+    assert parent_claude(capsys, change, "--write").code == 0
+    assert (claude.read_bytes(), snapshot(specs)) == (written, before)
+    assert f"team block: current in {claude}" in cli(capsys, "status", change).lines
+
+
+def test_a_root_that_declares_folders_is_no_monorepo_for_status_from_a_worktree_either(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The map has no clone URL, so only the repositories in the main checkout tell the team project
+    from a monorepo. The control is a monorepo, whose worktree has a `CLAUDE.md` of its own."""
+    root = tmp_path.resolve()
+    project = team(root, [("orders", "-")])
+    write(project / "package.json", '{"name": "team", "workspaces": ["tools/*"]}\n')
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "team files")
+    repository(project / "orders", origin=url("orders"))
+    change = worktree_of(project, root / "change")
+    for asked in (project, change):
+        run = cli(capsys, "status", asked)
+        assert f"services in {project}:" in run.lines, run.out
+        assert "orders: present" in run.lines, run.out
+    shop = written_shop(root, capsys)
+    git(shop, "add", "-A")
+    git(shop, "commit", "-q", "-m", "team files")
+    beside = worktree_of(shop, root / "shop-change")
+    run = cli(capsys, "status", beside)
+    assert run.lines[-2:] == [
+        f"team block: current in {beside / 'CLAUDE.md'}",
+        "status: ready",
+    ], run.out
+    assert "services in" not in run.out, run.out
+
+
 # The two forms of a `CLAUDE.md` linked to its `AGENTS.md` that the scaffold keeps.
 LINK_KINDS = ("symlink", "hard link")
 

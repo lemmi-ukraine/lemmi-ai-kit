@@ -880,6 +880,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "value, and each run prints the forms and names it looks for. A git-lfs file whose "
             "content is not on this machine is could not measure. A 'left out:' line names a "
             "team file git ignores and changes no exit code. "
+            "From a linked worktree status and parent-claude look at the main checkout for the "
+            "services and that file. "
             "status also says whether the CLAUDE.md of the folder the services sit in holds the "
             "current team block, and in the specs layout whether it imports the specs "
             "repository's AGENTS.md. "

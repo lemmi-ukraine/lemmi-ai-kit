@@ -15,7 +15,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   state is never touched; only a team project that holds a monorepo declaration has the files
   git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when
   the map's Spec location line names the workspace folder, and beside it when the line names a
-  specs repository. It also says whether the `CLAUDE.md` of the folder the services sit in holds
+  specs repository; from a linked worktree of the team project, in or beside its main checkout,
+  which the lines on the team block are about too. It also says whether the `CLAUDE.md` of the
+  folder the services sit in holds
   the current team block, which `parent-claude --write` writes in the specs layout, where no
   commit carries the file, and `service-index --write` elsewhere, where the file is committed:
   there a block with another text than this kit writes is named and does not count as left, since
@@ -891,6 +893,16 @@ def services_folder(block: workspace.MarkedBlock) -> Path:
     )
 
 
+def _place_of_services(block: workspace.MarkedBlock) -> tuple[Path, Path]:
+    """The folder the services of the map `block` sit in, and the main checkout of its team project,
+    in or beside which that folder is: a linked worktree has no service in it or beside it. Could
+    not measure as `services_folder` and `_main_checkout` are."""
+    tracked = block.tracked_location
+    beside = not workspace.same_path(services_folder(block), tracked)
+    checkout = _main_checkout(tracked)
+    return (checkout.parent if beside else checkout), checkout
+
+
 def _entries(folder: Path) -> tuple[str, ...]:
     try:
         return tuple(os.listdir(folder))
@@ -1092,18 +1104,16 @@ def _rules_import_line(path: Path, rules: RulesImport) -> str:
 
 
 def _team_block_check(
-    folder: Path,
-    tracked: Path,
-    services: Sequence[str],
-    compose: ComposeParentClaude,
-    release: Release,
+    folder: Path, tracked: Path, compose: ComposeParentClaude, release: Release
 ) -> TeamBlockCheck:
     committed = workspace.same_path(folder, tracked)
     writer, tail = f"{PARENT_CLAUDE} --write", ""
     if committed:
         writer, tail = SERVICE_INDEX_WRITE, LEAD_WRITES
     try:
-        parent = compose(folder, tracked, services)
+        # The map of `tracked`: a linked worktree of it, which `status` may have been asked about,
+        # can stand on a commit with other services.
+        parent = compose(folder, tracked, _services_of(_map_rows(tracked)[1]))
     except CouldNotMeasure as problem:
         return TeamBlockCheck(
             TeamBlock.NOT_MEASURED,
@@ -1249,14 +1259,11 @@ def _judged_rows(
 
 
 def _monorepo_status(
-    release: ReleaseCheck,
-    tracked: Path,
-    services: Sequence[str],
-    compose: ComposeParentClaude,
+    release: ReleaseCheck, tracked: Path, compose: ComposeParentClaude
 ) -> Outcome:
     """`status` in a monorepo: the release and the team block of its own `CLAUDE.md` only. Its
     service folders come with the one clone, so no service is listed and nothing is cloned."""
-    team_block = _team_block_check(tracked, tracked, services, compose, release.state)
+    team_block = _team_block_check(tracked, tracked, compose, release.state)
     return _status_lines(release, tracked, (), team_block, services_listed=False)
 
 
@@ -1298,27 +1305,36 @@ def _services_of(rows: Sequence[spec_tables.TeamMapRow]) -> list[str]:
     return list(dict.fromkeys(row.service for row in rows))
 
 
+def _map_rows(
+    project: Path,
+) -> tuple[workspace.MarkedBlock, tuple[spec_tables.TeamMapRow, ...]]:
+    """The team map that `workspace.find_team_map` finds for `project`, and its rows."""
+    block = workspace.find_team_map(project)
+    rows = spec_tables.read_team_map(block.path, block.body, block.begin_line)
+    return block, rows
+
+
 def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     """`team-project status` on the absolute folder `project`: see the module docstring.
     `compose` gives the current team block, read in every layout but the parent layout with its
     map in `AGENTS.md`, which has none."""
     try:
-        block = workspace.find_team_map(project)
-        _, rows = spec_tables.read_team_map_table(
-            block.path, block.body, block.begin_line
-        )
-        folder = services_folder(block)
+        block, rows = _map_rows(project)
+        folder, checkout = _place_of_services(block)
         tracked = block.tracked_location
         release = release_check(tracked)
-        same = workspace.same_path(folder, tracked)
+        same = workspace.same_path(folder, checkout)
         # A row with a clone URL names a repository to clone, which only the lead's list outweighs.
         cloned = any(_clone_cell(row) is not None for row in rows)
+        if not workspace.same_path(tracked, checkout):
+            # `is_monorepo` sees no repository in a linked worktree: they are in the main checkout.
+            cloned |= _has_repository(folder, frozenset(_services_of(rows)))
         if (
             same
             and is_monorepo(tracked)
             and (not cloned or service_list_tracked(tracked))
         ):
-            return _monorepo_status(release, tracked, _services_of(rows), compose)
+            return _monorepo_status(release, tracked, compose)
         judged, unread = _judged_rows(tracked, rows) if same else (rows, None)
         services = _judged(folder, judged)
     except CouldNotMeasure as problem:
@@ -1329,9 +1345,7 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     team_block = None
     # With some rows its own folders, its `CLAUDE.md` is checked as a monorepo's is.
     if not same or block.in_map_file or len(judged) < len(rows):
-        team_block = _team_block_check(
-            folder, tracked, _services_of(rows), compose, release.state
-        )
+        team_block = _team_block_check(folder, checkout, compose, release.state)
     outcome = _status_lines(release, folder, services, team_block)
     if unread is None:
         return outcome
@@ -1346,12 +1360,11 @@ def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> O
     Refused with exit 2 outside the specs layout and where that `CLAUDE.md` is a link, and
     nothing written."""
     try:
-        block = workspace.find_team_map(project)
-        _, rows = spec_tables.read_team_map_table(
-            block.path, block.body, block.begin_line
-        )
+        # From a linked worktree it is the file that every session beside the main checkout loads.
+        given = workspace.find_team_map(project).tracked_location
+        tracked = _main_checkout(given)
+        block, rows = _map_rows(tracked)
         folder = services_folder(block)
-        tracked = block.tracked_location
         if workspace.same_path(folder, tracked):
             return Outcome(
                 (
