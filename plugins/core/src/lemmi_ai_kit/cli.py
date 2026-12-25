@@ -2123,8 +2123,10 @@ def _names_on_refs(folder: Path) -> frozenset[str]:
     is on no ref, nor is a commit that only a detached HEAD names, so neither is seen. Empty outside
     a git repository; empty too when git cannot answer, and then one line on stderr says so.
 
-    git lists the folder and is not asked for each name: in a clone made without file contents it
-    calls a file `missing` whose name it knows."""
+    It reads every folder on the way down and asks git for no path: git says `missing` for a path
+    a tip does not have, and also for one it has and a clone made without file contents or folders
+    does not hold. So a file whose name is known here is seen, and a folder that is not here is an
+    answer git cannot give."""
     store = Path(os.path.realpath(folder))
     holders = (store, *store.parents)
     top = next(
@@ -2132,27 +2134,25 @@ def _names_on_refs(folder: Path) -> frozenset[str]:
     )
     if top is None:
         return frozenset()
-    names: set[str] = set()
+    names: set[bytes] = set()
     try:
         # The top tree of each tip; for an annotated tag, of the commit it names.
-        trees = set(_git(top, "for-each-ref", "--format=%(tree)%(*tree)").split())
-        # Two answers for each: whether it is here, and its tree for the folder git runs in, `./`,
-        # which is right for a project below the top of its repository too.
-        asked = b"".join(b"%b\n%b:./\n" % (tree, tree) for tree in trees)
-        form = "--batch-check=%(objecttype) %(objectname)"
-        answers = _git(top, "-C", str(store), "cat-file", form, feed=asked).splitlines()
-        if any(answer.endswith(b" missing") for answer in answers[::2]):
-            raise _GitFailed("the folders of a ref's tip are not in this clone")
-        kind = b"tree "
-        listed = {
-            answer.removeprefix(kind).decode("ascii")
-            for answer in answers[1::2]
-            if answer.startswith(kind)
-        }
-        for identity, tree in _blobs(top, sorted(listed)).items():
-            # An entry is a mode, a space, the name, a NUL and the object's id in bytes.
-            entry = rb"(?s)[0-7]+ ([^\0]+)\0.{%d}" % (len(identity) // 2)
-            names.update(os.fsdecode(name) for name in re.findall(entry, tree))
+        tips = _git(top, "for-each-ref", "--format=%(tree)%(*tree)")
+        trees = set(tips.decode("ascii").split())
+        # The way from the top of the repository to the store, as git spells it: `.ai/learnings/`.
+        way = _git(top, "-C", str(store), "rev-parse", "--show-prefix")
+        # Its last step, after the closing `/`, is empty: `names` is then what the store holds.
+        for step in way.removesuffix(b"\n").split(b"/"):
+            names.clear()
+            below: set[str] = set()
+            for identity, tree in _blobs(top, sorted(trees)).items():
+                # An entry is a mode, a space, the name, a NUL and the object's id in bytes.
+                entry = rb"(?s)([0-7]+) ([^\0]+)\0(.{%d})" % (len(identity) // 2)
+                for mode, name, held in re.findall(entry, tree):
+                    names.add(name)
+                    if name == step and int(mode, 8) == 0o40000:  # a folder
+                        below.add(held.hex())
+            trees = below
     except (_GitFailed, spec_tables.CouldNotMeasure) as problem:
         note = (
             f"note: git could not say which names the refs hold ({problem}), so a file of the "
@@ -2160,7 +2160,7 @@ def _names_on_refs(folder: Path) -> frozenset[str]:
         )
         print(checks.ascii_safe(note), file=sys.stderr)
         return frozenset()
-    return frozenset(names)
+    return frozenset(os.fsdecode(name) for name in names)
 
 
 def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:

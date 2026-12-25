@@ -390,6 +390,51 @@ def test_a_part_a_ref_holds_is_taken_too(
     assert _CHANGED not in out, out
 
 
+def test_a_part_a_ref_holds_is_taken_too_while_the_default_file_is_here(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The second session on one task: the first one's file is here and not committed, and part 2 is
+    on a branch, so part 3 is free."""
+    root = _repo(tmp_path, {})
+    _on_a_branch(root, "second", _part(2))
+    write_files(root, {_DEFAULT: _PEER})
+    before = _files(root)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_part(3)}\n", "")
+    assert _files(root) == {**before, _part(3): b""}
+
+
+def test_a_file_of_that_name_in_another_folder_of_a_ref_takes_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The folders above the store, those beside it and one inside it are not the store."""
+    root = _repo(tmp_path, {})
+    folders = ("", ".ai/", ".ai/handoffs/", "docs/learnings/", f"{_FOLDER}/old/")
+    _on_a_branch(root, "task", *(f"{folder}{_SLUG}.md" for folder in folders))
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_DEFAULT}\n", "")
+
+
+def test_a_ref_on_which_ai_is_a_submodule_holds_no_name_and_nothing_is_said(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The entry `.ai` of that tip names a commit of another repository, which is never here."""
+    root = _repo(tmp_path, {})
+    _run_git(root, "update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},.ai")
+    tree = _run_git(root, "write-tree")
+    _run_git(root, "read-tree", "HEAD")
+    commit = _run_git(root, "commit-tree", "-m", "a submodule", tree)
+    _run_git(root, "update-ref", "refs/heads/other", commit)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_DEFAULT}\n", "")
+
+
 def test_a_name_removed_on_every_tip_is_free_again(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -524,8 +569,16 @@ def test_a_clone_without_file_contents_still_sees_the_name(
     assert not _held_here(root, content), "the command fetched it"
 
 
+# Clones that lack a folder on the way to the branch's file: the filter, and the first one missing.
+_NO_FOLDERS = {
+    "a clone without folders": ("tree:0", "origin/task^{tree}"),
+    "a clone with the top folders alone": ("tree:1", "origin/task:.ai"),
+    "a clone without the store's folder": ("tree:2", f"origin/task:{_FOLDER}"),
+}
+
+
 @pytest.mark.parametrize(
-    "why", ["a ref's commit is gone", "a clone without folders", "no git program"]
+    "why", ["a ref's commit is gone", *_NO_FOLDERS, "no git program"]
 )
 def test_when_git_cannot_say_what_the_refs_hold_the_working_tree_decides_and_one_line_says_so(
     tmp_path: Path,
@@ -535,10 +588,11 @@ def test_when_git_cannot_say_what_the_refs_hold_the_working_tree_decides_and_one
 ) -> None:
     """The pick is the one of a run that asks no ref, exit 0, and stderr holds one line."""
     root = _repo(tmp_path / "source", {})
-    if why == "a clone without folders":
+    if why in _NO_FOLDERS:
+        kept_out, missing = _NO_FOLDERS[why]
         _on_a_branch(root, "task", _DEFAULT)
-        root = _partial_clone(root, tmp_path / "clone", "tree:0")
-        assert not _held_here(root, "origin/task^{tree}")
+        root = _partial_clone(root, tmp_path / "clone", kept_out)
+        assert not _held_here(root, missing)
     elif why == "a ref's commit is gone":
         ref = _run_git(root, "rev-parse", "--git-path", "refs/heads/gone")
         (root / ref).write_text("1" * 40 + "\n", encoding="utf-8")
