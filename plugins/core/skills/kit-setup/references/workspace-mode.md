@@ -162,7 +162,8 @@ several services share: that one or a new one, `handbook` say. What is in a fold
 as it is, and none of it counts as a team doc until someone gives it the header lines that
 `CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
 `docs-home = "<folder>"`. When that file is there already, write this line into it before the run,
-which stops when the file names another folder.
+which stops when the file names another folder. A last line `not recorded:` in its report says that no
+team kit file names the docs home, and what to do.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --docs-home "<docs home>" --dry-run

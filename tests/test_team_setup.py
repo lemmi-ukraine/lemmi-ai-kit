@@ -342,6 +342,72 @@ def test_a_docs_home_other_than_the_recorded_one_stops_the_scaffold(
         assert run.code == 0, run.out
 
 
+@pytest.mark.parametrize("link", [os.symlink, os.link], ids=["symbolic", "hard"])
+def test_a_linked_team_kit_file_stays_whatever_the_flags(
+    root: Path, capsys: pytest.CaptureFixture[str], link: Callable[[Path, Path], None]
+) -> None:
+    """No flag writes through a link. The control gives the folder that the file names."""
+    project = new_project(root, "monorepo")
+    held = 'release = "1.0.0"\npacks = ["core"]\ndocs-home = "handbook"\n'
+    write(project / "kit.toml", held)
+    link(project / "kit.toml", project / KIT)
+    before = snapshot(project)
+    asked = ("--team-pack", "core", "--reseed", "--docs-home")
+    run = scaffolded(capsys, project, *asked, "wiki")
+    assert run.code == 2 and snapshot(project) == before, run.out
+    assert "handbook" in run.lines[-1] and "wiki" in run.lines[-1]
+    assert scaffolded(capsys, project, *asked, "handbook").code == 0
+    assert (project / "kit.toml").read_text(encoding="utf-8") == held
+
+
+NO_LINE = 'release = "1.0.0"\npacks = ["core"]\n'
+RECORD = 'write docs-home = "{home}" into .ai/team-kit.toml'
+
+
+@pytest.mark.parametrize("dry", [(), ("--dry-run",)], ids=" ".join)
+@pytest.mark.parametrize("home", ["docs", "handbook", "\u0434\u043e\u043a\u0438"])
+@pytest.mark.parametrize(
+    ("held", "options", "said"),
+    [
+        (NO_LINE, (), RECORD),
+        (NO_LINE, ("--team-pack", "core"), RECORD),
+        (NO_LINE, ("--team-pack", "core", "--reseed"), ""),
+        (NO_LINE + 'docs-home = "{home}"\n', (), ""),
+        (None, (), "--team-pack"),
+        (None, ("--team-pack", "core"), ""),
+    ],
+    ids=["no line", "packs", "made again", "recorded", "no file", "new file"],
+)
+def test_a_docs_home_that_no_file_names_is_reported(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    held: str | None,
+    options: Sequence[str],
+    said: str,
+    home: str,
+    dry: Sequence[str],
+) -> None:
+    """A file with that line alone would keep the scaffold from writing the release into it."""
+    project = new_project(root, "monorepo")
+    if held is not None:
+        write(project / KIT, held.replace("{home}", home))
+    run = scaffolded(capsys, project, "--docs-home", home, *options, *dry)
+    assert run.code == 0, run.out
+    lines = [line for line in run.lines if "not recorded: " in line]
+    assert len(lines) == bool(said)
+    assert all(said.replace("{home}", home) in line for line in lines), lines
+    if said and not dry:
+        if held is None:
+            again = ("--team-pack", "core", "--docs-home", home)
+            assert scaffolded(capsys, project, *again).code == 0
+        else:
+            write(project / KIT, f'{held}docs-home = "{home}"\n')
+        assert team_project.read_team_kit(project).docs_home == home
+        assert (
+            "not recorded" not in scaffolded(capsys, project, "--docs-home", home).out
+        )
+
+
 def _a_file(project: Path) -> None:
     write(project / "docs", "not a folder\n")
 
@@ -1220,7 +1286,8 @@ def test_a_project_without_a_team_kit_file_gets_the_answer_from_the_scaffold(
     team = made(root, layout)
     (team.project / KIT).unlink()
     write(team.project / "docs" / "index.md", "# Docs\n")
-    assert "scaffold --docs-home" in dict(offers(dry_run(capsys, team), team))["docs/"]
+    said = dict(offers(dry_run(capsys, team), team))["docs/"]
+    assert "--team-pack" in said and "--docs-home" in said
     folder = str(team.project)
     options = ("--team-pack", "core", "--docs-home", "docs")
     assert main(["scaffold", folder, *options]) == 0

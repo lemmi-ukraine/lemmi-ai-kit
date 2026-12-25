@@ -10,8 +10,8 @@ folders, empty, is a set-up that was cut off, and gets the rest.
 ignores, the question which folder is the docs home, and a contribution page of the team's own. It is
 an offer: nothing here writes to the project, and nothing stops the run. A line for `.gitignore` names
 one folder or one file, so what another rule hides in that folder stays hidden, and it is given only
-after git, asked in a temporary folder with that line added, ignored the place no more. Where no such line
-helps, the rule is named instead.
+after git, asked in a temporary folder with that line added, ignored the place no more. Where no such
+line helps, the rule is named instead.
 
 It is a module of its own because the scaffold and `service-index` both read it, and the scaffold
 cannot import `service-index`.
@@ -184,7 +184,7 @@ def new_folders(project: Path, home: str) -> list[str]:
     return new if _there(project, TASKS) else [*new, TASKS]
 
 
-def _names_docs_home(project: Path) -> bool:
+def names_docs_home(project: Path) -> bool:
     """Whether the team kit file, which reads, has a line for the docs home."""
     try:
         text = (project / TEAM_KIT_FILE).read_text(encoding="utf-8")
@@ -199,7 +199,7 @@ def other_docs_home(project: Path, home: str) -> str:
     kit = team_project.read_team_kit(project)
     if kit.problem and workspace.present(project / TEAM_KIT_FILE):
         return f"{TEAM_KIT_FILE}: {kit.problem}"
-    if not _names_docs_home(project) or kit.docs_home == home:
+    if not names_docs_home(project) or kit.docs_home == home:
         return ""
     if kit.docs_home is None:
         return f"{TEAM_KIT_FILE}: {kit.docs_home_problem}"
@@ -223,7 +223,7 @@ def _asks_for_docs_home(project: Path) -> bool:
     file has no line for it, and the folder is not the kit's, whole or cut off."""
     docs = project / DOCS_HOME
     kits = all((docs / name).is_dir() for name in DOCS_FOLDERS) or _cut_off(docs)
-    return docs.is_dir() and not kits and not _names_docs_home(project)
+    return docs.is_dir() and not kits and not names_docs_home(project)
 
 
 def _ignored_by(
@@ -441,7 +441,8 @@ def offers(project: Path, root: Path, kit: TeamKit) -> Offers:
                 + (
                     f'write the answer as a line {DOCS_HOME_KEY} = "<folder>" into {kit_file}'
                     if workspace.present(project / TEAM_KIT_FILE)
-                    else f"give the answer to scaffold --docs-home, which writes it into {kit_file}"
+                    else "give the answer to scaffold --team-pack <pack> --docs-home <folder>, which "
+                    f"writes it into {kit_file}"
                 )
             )
         elif kinds or not there:

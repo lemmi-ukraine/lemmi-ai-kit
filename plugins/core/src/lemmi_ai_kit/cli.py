@@ -2503,12 +2503,18 @@ def _print_block(prefix: str, heading: str, items: Sequence[str]) -> None:
         return
     print(f"\n{prefix}{heading.format(count=len(items))}")
     for item in items:
-        if item.isascii():
-            print(f"  - {item}")
-            continue
-        sys.stdout.flush()
-        sys.stdout.buffer.write(f"  - {item}\n".encode())
-        sys.stdout.buffer.flush()
+        _print_as_typed(f"  - {item}")
+
+
+def _print_as_typed(line: str) -> None:
+    """A line that may hold the name of a docs home: UTF-8 bytes when it is not ASCII, whatever the
+    console's encoding."""
+    if line.isascii():
+        print(line)
+        return
+    sys.stdout.flush()
+    sys.stdout.buffer.write(f"{line}\n".encode())
+    sys.stdout.buffer.flush()
 
 
 def _print_action_blocks(report: scaffold.Report, prefix: str) -> None:
@@ -2735,6 +2741,8 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     _print_hand_off_template_report(report, prefix)
     _print_kept_seeds_report(report, prefix)
     _print_skipped_links_report(report, prefix)
+    if report.not_recorded:
+        _print_as_typed(f"\n{prefix}not recorded: {report.not_recorded}")
     if args.diff:
         _print_overwrite_diffs(report, prefix)
     return 0

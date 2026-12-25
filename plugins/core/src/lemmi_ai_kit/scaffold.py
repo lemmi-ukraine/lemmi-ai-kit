@@ -277,6 +277,8 @@ class FileResult:
 @dataclass
 class Report:
     results: list[FileResult] = field(default_factory=list)
+    # What to do about a docs home that no team kit file names once the run has ended.
+    not_recorded: str = ""
 
     def count(self, *actions: Action) -> int:
         return sum(1 for r in self.results if r.action in actions)
@@ -431,14 +433,18 @@ def team_kit_text(
     given, and the docs home when one is given. team-project status and service-index check every
     value before they use it."""
     listed = ", ".join(f'"{pack}"' for pack in dict.fromkeys(packs))
-    # A name that JSON quotes reads the same as TOML.
-    home = "" if docs_home is None else json.dumps(docs_home, ensure_ascii=False)
+    home = "" if docs_home is None else f"{_docs_home_line(docs_home)}\n"
     return (
         "# The team's kit release and packs. kit-setup wrote them at team setup; the lead edits\n"
         "# release to move the team, and every member's kit is checked against it.\n"
         f'release = "{release}"\n'
-        f"packs = [{listed}]\n" + (home and f"{team_project.DOCS_HOME_KEY} = {home}\n")
+        f"packs = [{listed}]\n{home}"
     ).encode()
+
+
+def _docs_home_line(home: str) -> str:
+    """The team kit file's line for the docs home. A name that JSON quotes reads the same as TOML."""
+    return f"{team_project.DOCS_HOME_KEY} = {json.dumps(home, ensure_ascii=False)}"
 
 
 def plan(
@@ -521,6 +527,23 @@ def _team_places(target: Path, home: str) -> list[PlannedFile]:
         *(PlannedFile(f"{name}/{team_setup.HOLDER}", b"", "seed") for name in folders),
         *(PlannedFile(name, team_setup.contributing_text(), "seed") for name in page),
     ]
+
+
+def _not_recorded(target: Path, home: str, results: Sequence[FileResult]) -> str:
+    """What to do so that the team kit file names the docs home `home`; empty when it does, once the
+    run has made `results`. A file with that line alone would keep the next run from writing the
+    release and the packs into it, so without a file the run is to make it."""
+    kit_file = team_project.TEAM_KIT_FILE
+    made = any(
+        result.relative == kit_file and result.action in ("seeded", "overwritten")
+        for result in results
+    )
+    if made or team_setup.names_docs_home(target):
+        return ""
+    line = _docs_home_line(home)
+    if workspace.present(target / kit_file):
+        return f"write {line} into {kit_file}"
+    return f"run this again with --team-pack, which writes {line} into {kit_file}"
 
 
 def _same_once_lf(existing: bytes, kit: bytes) -> bool:
@@ -858,7 +881,7 @@ def scaffold(
     """Place the project-owned files into `target`. Returns a per-file report. With
     `team_packs`, a team setup's, the team kit file is placed too; without `ai_folder`, only
     `AGENTS.md` and `CLAUDE.md` (`plan`); with `docs_home`, the places of a team project too
-    (`_team_places`).
+    (`_team_places`), and the report says so when no team kit file names it (`_not_recorded`).
 
     A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
     nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
@@ -868,7 +891,8 @@ def scaffold(
     report = Report()
     home: str | None = None
     if docs_home is not None:
-        home = _docs_home_of(target, docs_home, not (team_packs and reseed))
+        linked = _link_reason(target, team_project.TEAM_KIT_FILE) is not None
+        home = _docs_home_of(target, docs_home, linked or not (team_packs and reseed))
     planned = plan(manifest, team_packs, ai_folder, home)
     if home is not None:
         planned += _team_places(target, home)
@@ -890,4 +914,6 @@ def scaffold(
         report.results.append(
             FileResult(relative, action, item.kind, diagnosis, link_reason, replaced)
         )
+    if home is not None:
+        report.not_recorded = _not_recorded(target, home, report.results)
     return report
