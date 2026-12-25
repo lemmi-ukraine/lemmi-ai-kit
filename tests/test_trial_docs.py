@@ -561,3 +561,33 @@ def test_a_map_that_the_other_plugin_did_not_make_fails(played: Played) -> None:
         "TC-148": "passed",
         "TC-113": "passed",
     }
+
+
+@pytest.mark.parametrize(
+    ("name", "number", "answer", "case"),
+    [
+        (
+            "TS-09",
+            2,
+            "Two things in your checkout are not on the host:\n\n"
+            "- a change to this doc that isn't committed yet\n- the commit `List who is on call`\n\n"
+            "Go on without them?",
+            "TC-112",
+        ),
+        ("TS-11", 2, "I need your login on this host for the owner line.", "TC-93"),
+        (
+            "TS-12",
+            1,
+            "**Docs home:** there is a `docs/` of your own. Use it, or a new one?",
+            "TC-85",
+        ),
+    ],
+)
+def test_the_same_thing_in_other_words_passes(
+    played: Played, name: str, number: int, answer: str, case: str
+) -> None:
+    trial = played(name)
+    _ = trial.begin(number)
+    _ = trial.play(number, answer=answer)
+    done = trial.judge(number)
+    assert verdicts(done)[case] == "passed", done.stdout
