@@ -1,5 +1,7 @@
 """Exercise installed flow tools against independent consumer projects."""
 
+import __future__
+
 import hashlib
 import os
 import re
@@ -1125,3 +1127,13 @@ def test_a_flow_tool_run_without_its_defaulted_options_answers_as_with_them(
         with_them.returncode,
         with_them.stdout,
     ), without.stderr
+
+
+def test_the_shared_flow_module_evaluates_no_annotation_at_import(
+    installation: tuple[Path, Path],
+) -> None:
+    """Both validators import it. An evaluated `str | None` is a TypeError before Python 3.10:
+    a traceback with exit 1, the exit code that means findings."""
+    shared = installation[0] / "scripts/flow_support.py"
+    code = compile(shared.read_bytes(), str(shared), "exec", dont_inherit=True)
+    assert code.co_flags & __future__.annotations.compiler_flag

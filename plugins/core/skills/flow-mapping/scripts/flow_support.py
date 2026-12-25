@@ -1,5 +1,7 @@
 """Isolated, disposable project for the flow tools' exact certification probes."""
 
+from __future__ import annotations
+
 import argparse
 import errno
 import ntpath
