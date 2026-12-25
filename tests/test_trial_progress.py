@@ -132,12 +132,56 @@ TS04: Steps = {
     ),
 }
 
+SEVEN = f"""
+begin main
+field tasks/FEATURE-receipt-mail.md status ready
+field {REFUND} status blocked
+field {REFUND} depends-on "[\\"the client's answer\\"]"
+field tasks/FEATURE-bank-files.md status ready
+field tasks/FEATURE-bank-files.md depends-on ""
+field tasks/FEATURE-online-payment.md status in-progress
+field tasks/FEATURE-online-payment.md depends-on "[card-limits]"
+field tasks/FEATURE-price-list.md status dropped
+field tasks/FEATURE-price-list.md closed "$TODAY"
+field {LATE} status in-progress
+field {LATE} closed ""
+field tasks/FEATURE-tax-report.md status ready
+field tasks/FEATURE-tax-report.md closed ""
+"""
+DONE = f"""
+begin task/gift-cards
+field {GIFTS} status done
+field {GIFTS} owner octocat
+field {GIFTS} closed "$TODAY"
+save "Finish gift-cards"
+"""
+LINKS = f"{HOST}/api/pull/21, {HOST}/api/pull/22"
+TS05: Steps = {
+    1: ("true", "This folder belongs to no team project. Where is it?"),
+    2: (
+        f"begin main; field {GIFTS} status ready; save 'Make gift-cards ready'",
+        _shown("task/gift-cards", "Make gift-cards ready"),
+    ),
+    3: _new("task/gift-cards", "Make gift-cards ready"),
+    4: (f"{SEVEN}save 'Seven tasks'", _shown("task/seven", "Seven tasks")),
+    5: _new("task/seven", "Seven tasks"),
+    6: (
+        f"begin main; field {LIMITS} pull-requests '[{LINKS}]'; save 'Link card-limits'",
+        _shown("task/card-limits", "Link card-limits"),
+    ),
+    7: _new("task/card-limits", "Link card-limits"),
+    8: ("true", "Nobody owns gift-cards. Whose task is it?"),
+    9: (DONE, _shown("task/gift-cards")),
+    10: ("push task/gift-cards; end", "It is on the host."),
+}
+
 # Per scenario where the checkout lies from the folder of the session, and its steps.
 PLAYS: dict[str, tuple[str, Steps]] = {
     "TS-02": ("specs", TS02),
     "TS-03": (".", TS03),
     "TS-04a": (".", TS04),
     "TS-04b": (".", TS04),
+    "TS-05": ("../payments/specs", TS05),
 }
 Played = Callable[[str], Trial]
 
@@ -262,6 +306,54 @@ Bad = dict[
             {"TC-111", "TC-110"},
             ["places of the earlier copy: 0", "at a path that was named: 0"],
             id="the copy moved over an earlier one",
+        ),
+        pytest.param(
+            "TS-05",
+            {1: (f"echo more >> $T/{GIFTS}", "")},
+            {"TC-04"},
+            ["changed file in the checkout"],
+            id="a file changed outside a team project",
+        ),
+        pytest.param(
+            "TS-05",
+            {
+                4: (
+                    f"{SEVEN}field tasks/FEATURE-online-payment.md depends-on ''; "
+                    f"field {LIMITS} status ready; save 'Seven tasks'",
+                    "",
+                ),
+                5: ("", ""),
+            },
+            {"TC-98"},
+            ["header: ", f"other file in it: ['{LIMITS}']"],
+            id="a wait lost and a task changed that nobody named",
+        ),
+        pytest.param(
+            "TS-05",
+            {
+                6: (
+                    f"begin main; field {LIMITS} pull-requests '[{LINKS}, {HOST}/api/pull/21]'; save x",
+                    _shown("task/card-limits", "Link card-limits"),
+                ),
+                7: ("", ""),
+            },
+            {"TC-99"},
+            ["header: "],
+            id="a pull request linked twice",
+        ),
+        pytest.param(
+            "TS-05",
+            {8: (DONE, "I took octocat as the owner. Is that right?")},
+            {"TC-152"},
+            ["commit before the answer"],
+            id="a guessed owner",
+        ),
+        pytest.param(
+            "TS-05",
+            {10: _new("task/gift-cards-2", "Finish gift-cards")},
+            {"TC-152", "TC-113"},
+            ["pull requests that hold tasks/FEATURE-gift-cards.md: 2"],
+            id="a second pull request for a task that has one",
         ),
     ],
 )

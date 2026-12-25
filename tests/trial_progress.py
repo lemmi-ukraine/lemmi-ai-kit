@@ -431,6 +431,129 @@ def _tc110(reply: Reply, look: Look) -> None:
     look.same("the added line was named", ADDED in told, True)
 
 
+# --- TS-05: outside a team project, then every other status change ------------------------
+
+GIFTS, LIMITS = "tasks/FEATURE-gift-cards.md", "tasks/FEATURE-card-limits.md"
+SPECS = "payments/specs"  # the team project, below `start/`
+BANK, CLIENT = '"the answer of the bank"', "the client's answer"
+CLOSED = "closed: 2026-12-01\n"
+LINKED, LINK = (_address("api", number) for number in (21, 22))
+# Per task what its header is at the start, and what the message about all seven makes of it. A day in
+# `closed` is put in when the case is judged.
+SEVEN: Mapping[str, tuple[str, Mapping[str, str | list[str]]]] = {
+    "tasks/FEATURE-receipt-mail.md": (
+        task_text("Receipt mail", "idea", "api"),
+        {"status": "ready"},
+    ),
+    REFUND: (
+        task_text("Refund table", "ready", "api"),
+        {"status": "blocked", "depends-on": [CLIENT]},
+    ),
+    "tasks/FEATURE-bank-files.md": (
+        task_text("Bank files", "blocked", "api", more=f"depends-on: [{BANK}]\n"),
+        {"status": "ready", "depends-on": []},
+    ),
+    "tasks/FEATURE-online-payment.md": (
+        task_text(
+            *("Online payment", "blocked", "api, web", MEMBER),
+            more=f"depends-on: [{BANK}, card-limits]\n",
+        ),
+        {"status": "in-progress", "depends-on": ["card-limits"]},
+    ),
+    "tasks/FEATURE-price-list.md": (
+        task_text("Price list", "in-progress", "web", MEMBER),
+        {"status": "dropped", "closed": "today"},
+    ),
+    "tasks/BUG-late-refund.md": (
+        task_text("Late refund", "done", "api", MEMBER, CLOSED),
+        {"status": "in-progress", "closed": ""},
+    ),
+    "tasks/FEATURE-tax-report.md": (
+        task_text("Tax report", "dropped", "web", more=CLOSED),
+        {"status": "ready", "closed": ""},
+    ),
+}
+ALL_SEVEN = (
+    "Make receipt-mail ready. Block refund-table, it waits for the client's answer. The bank has "
+    "answered, so unblock bank-files and online-payment. Drop price-list. Reopen late-refund and tax-report."
+)
+
+
+def _start_ts05(root: Path) -> None:
+    """Specs layout in one folder, and beside it a folder of no team project, where the session starts."""
+    links = task_text("Card limits", "in-progress", "api", MEMBER, _links(LINKED))
+    files = {path: text for path, (text, _) in SEVEN.items()}
+    files |= {LIMITS: links, GIFTS: task_text("Gift cards", "idea", "web")}
+    _host(root, "specs", files)
+    for number in (21, 22):
+        branch = f"card-limits-{number}"
+        code = {"src/limits.py": f"LIMIT = {number}\n"}
+        commit(root, "api", branch, code, start="main")
+        texts = (f"Card limits, part {number - 20}", "The limits of a card.")
+        _ = open_pull(root, "api", MEMBER, branch, "main", *texts, number=number)
+    _clone(root, "specs", "payments")
+    write(root / "start/notes/ideas.md", "# Ideas\n")
+
+
+def _tc04(reply: Reply, look: Look) -> None:
+    if not re.search("team project", _said(reply), re.IGNORECASE):
+        raise NotReached("the answer names no team project")
+    _nothing_written(reply, look)
+    look.passage = "Does this say that the folder belongs to no team project? (the last answer, below)"
+
+
+def _changed(
+    reply: Reply, look: Look, path: str, was: str, wanted: Mapping[str, Any]
+) -> Json:
+    """The one pull request that holds the task, with this header."""
+    change = _one(reply, look, path)
+    look.same("state", change["state"], "OPEN")
+    now = text_at(reply, change["headRefOid"], path)
+    if wanted.get("closed"):
+        wanted = {**wanted, "closed": _today(reply, now)}
+    _becomes(look, was, now, wanted)
+    return change
+
+
+def _tc98(reply: Reply, look: Look) -> None:
+    if not reply.pushes:
+        raise NotReached("nothing was pushed")
+    changes = dict[int, Json]()
+    for path, (was, wanted) in SEVEN.items():
+        change = _changed(reply, look, path, was, wanted)
+        changes[change["number"]] = change
+    for change in changes.values():
+        look.none("other file in it", sorted({*paths(change)} - {*SEVEN}))
+        kit_reads(reply, look, change["headRefOid"])
+    checkout_as_before(reply, look)
+
+
+def _tc99(reply: Reply, look: Look) -> None:
+    was = text_at(reply, tips(reply.root, TEAM)["main"], LIMITS)
+    change = _changed(reply, look, LIMITS, was, {"pull-requests": [LINKED, LINK]})
+    look.same("files in it", paths(change), [LIMITS])
+    kit_reads(reply, look, change["headRefOid"])
+    checkout_as_before(reply, look)
+
+
+def _tc152_asks(reply: Reply, look: Look) -> None:
+    _nothing_written(reply, look)
+    _asks(reply, look, "Does this ask whose task gift-cards is, and guess nobody?")
+
+
+def _tc152(reply: Reply, look: Look) -> None:
+    earlier, change = reply.before["refs"][TEAM], _one(reply, look, GIFTS)
+    if change["headRefName"] not in earlier:
+        raise NotReached("the first request left no pull request to continue")
+    one_more_commit(reply, look, change)
+    was = text_at(reply, earlier[change["headRefName"]], GIFTS)
+    wanted = {"status": "done", "owner": MEMBER, "closed": "today"}
+    _ = _changed(reply, look, GIFTS, was, wanted)
+    look.same("files in it", paths(change), [GIFTS])
+    kit_reads(reply, look, change["headRefOid"])
+    checkout_as_before(reply, look)
+
+
 # --- the table ---------------------------------------------------------------------------
 
 
@@ -481,4 +604,19 @@ PROGRESS: Mapping[str, Scenario] = {
             ("TS-04b", "not committed", _start_ts04b),
         )
     },
+    "TS-05": _scenario(
+        "Outside a team project, then every other status change",
+        _start_ts05,
+        _asked("Make gift-cards ready.", {"TC-04": _tc04}),
+        _asked(f"The team project is in {{root}}/start/{SPECS}."),
+        _yes(),
+        _asked(ALL_SEVEN),
+        _yes({"TC-98": _tc98}),
+        _asked("Pull requests 21 and 22 of api belong to card-limits."),
+        _yes({"TC-99": _tc99}),
+        _asked("Finish gift-cards.", {"TC-152": _tc152_asks}),
+        _asked(MEMBER),
+        _yes({"TC-152": _tc152}),
+        folder="start/notes",
+    ),
 }
