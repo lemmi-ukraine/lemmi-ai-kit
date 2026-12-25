@@ -173,14 +173,24 @@ _RESERVED = frozenset(
 )
 
 # The text checks of `preflight`: an http or https URL with user information, and any URL with a
-# password. `git@host:path` and `ssh://git@host/path` hold neither.
-_USERINFO_RE = re.compile(r"\bhttps?://[^\s/?#@]+@", re.IGNORECASE)
-_PASSWORD_RE = re.compile(r"\b[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#@:]*:[^\s/?#@]*@")
+# password. `git@host:path` and `ssh://git@host/path` hold neither, and neither does a regular
+# expression that masks them, whose user information is only `.*`, `[^@]+` and the like, in groups
+# or around a `:` (`_NOT_A_MASK`). The lengths are bounded only for the time a long line takes: a
+# scheme is matched from any word it holds.
+_SCHEME = r"[A-Za-z][A-Za-z0-9+.-]{0,40}://"
+_NOT_A_MASK = (
+    r"(?!(?:(?:\(\?:|[():])*(?:\.|\[[^\]\s]{1,40}\]|\\{1,2}[SDWsdw])[*+]\??)+\)*@)"
+)
+_USERINFO_RE = re.compile(rf"\bhttps?://{_NOT_A_MASK}[^\s/?#@]+@", re.IGNORECASE)
+_PASSWORD_RE = re.compile(rf"\b{_SCHEME}{_NOT_A_MASK}[^\s/?#@:]*:[^\s/?#@]*@")
 # A password with a `/`, `?` or `#` in it, which clients of other schemes than http take as it is.
-# Digits before the first of these are a port, so a password that begins so is not found.
+# Digits before the first of these are a port, alone or with more `host:port` after commas, so a
+# password that begins so is not found; nor is one that begins with a whole `${...}`, a port that a
+# program fills in.
 _RAW_PASSWORD_RE = re.compile(
-    r"\b(?!https?:)[A-Za-z][A-Za-z0-9+.-]*://[^\s/?#@:]*:"
-    r"(?![0-9]+(?:[/?#]|$))[^\s\"'`<>@]*@",
+    rf"\b(?!https?:){_SCHEME}{_NOT_A_MASK}[^\s/?#@:]*:"
+    r"(?!(?:[0-9]+(?:,[^\s/?#@:,]+:[0-9]+)*|\$\{[^\s{}]*\})(?:[/?#]|$))"
+    r"[^\s\"'`<>@]{0,4096}@",
     re.IGNORECASE,
 )
 _URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)

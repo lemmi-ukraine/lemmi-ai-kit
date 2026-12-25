@@ -831,12 +831,17 @@ def test_preflight_reads_a_password_that_holds_a_slash_and_a_url_with_escaped_on
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-project-collaboration#TC-97, a password with a `/`, `?`, `#` or quote left unencoded,
-    which clients of other schemes than http take, and a URL in JSON whose writer escapes each slash.
-    The controls, not refused: an escaped URL with no user, and a port and a path before an
-    `@`."""
+    which clients of other schemes than http take, one that begins as a port or a placeholder does,
+    and a URL in JSON whose writer escapes each slash. The controls, not refused: an escaped URL with
+    no user, a port, a list of hosts with ports, or a port that a program fills in, each with an `@`
+    after it, and a regular expression that masks credentials."""
     project = set_up(tmp_path, capsys)
     held = {
         "amqp.txt": "amqp://u:p?q@mq.example.test\n",
+        "digits.txt": "postgres://app:12,ab/cd@db.example.test/orders\n",
+        "dollar.txt": "postgres://app:$ecret/cd@db.example.test/orders\n",
+        "escaped-signs.json": '{"origin": "https:\\/\\/u:p(x.*@example.test\\/x.git"}\n',
+        "escaped-user.json": '{"origin": "https:\\/\\/tok123@example.test\\/x.git"}\n',
         "escaped.json": '{"origin": "https:\\/\\/u:p@example.test\\/x.git"}\n',
         "hash.txt": "postgres://app:pa#ss@db.example.test/orders\n",
         "quote.txt": "postgres://app:pa'ss@db.example.test/orders\n",
@@ -845,8 +850,14 @@ def test_preflight_reads_a_password_that_holds_a_slash_and_a_url_with_escaped_on
     free = {
         "clean.json": '{"origin": "https:\\/\\/example.test\\/x.git"}\n',
         "digest.txt": "docker://reg.example.test:5000/image@sha256:aa\n",
+        "groups.js": "url.replace(/https:\\/\\/([^:]+):([^@]+)@/, 'https://')\n",
+        "hosts.yml": "hosts: mongodb://h1:27017,h2:27017/app?appName=a@b\n",
+        "mask.js": "url.replace(/https:\\/\\/.*@/, 'https://')\n",
+        "mask-amqp.js": "url.replace(/amqp:\\/\\/.*:.*@/, 'amqp://')\n",
+        "named-port.txt": "http://localhost:PORT/@vite/client\n",
         "port.txt": "http://localhost:8080/a@b https://localhost:8443/a@b\n",
         "query.txt": "redis://localhost:6379/0?name=a@b\n",
+        "template.ts": "const client = `ws://${host}:${port}/@vite/client`\n",
     }
     for name, text in {**held, **free}.items():
         write(project / name, text)
