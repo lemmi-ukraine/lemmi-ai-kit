@@ -66,8 +66,11 @@ blocks.
   Core's two `plugin.json` stamps
 - **Affected workflows:** joining a team project and its later checks, the check before a push, kit-setup,
   `learning-consolidator`
-- **Adopter action:** run kit-setup again for the new ignore file. A team with a specs repository whose list held a
-  plugin name or a `name@marketplace` runs `team-project parent-claude --write` once on each machine
+- **Adopter action:** run kit-setup again for the new ignore file. When the `packs` of `.ai/team-kit.toml` hold a plugin
+  name such as `lemmi-ai-kit-python`, or a `name@marketplace` beside other packs, the team block in `CLAUDE.md` now gets
+  another text. A team with a specs repository runs `team-project parent-claude --write` once on each machine. Where the
+  team files lie around the services, the check names the block `with another text than the installed kit writes`, still
+  `ready`, until the lead runs `service-index --write` and commits it
 
 ### INFRA-MODIFIED: Given the specs repository, the map lookup and the spec check name the folder above; a lookup that finds no row says when your copy of the map is behind
 - **What:** where the map stands in a specs repository and the services lie beside it, `team-map` and `spec-check` given
@@ -92,8 +95,7 @@ blocks.
   fetched. Below the table it names the same day for the team project, and says when your copy of the map is behind the
   shared branch. What could not be measured has words of its own and a line with the reason. It writes nothing, contacts
   no server and gives no score. The team guide has a section for the lead: what to ask the agent, what each word means
-  and what to do next. With it, git in the team project no longer starts a program that `core.fsmonitor` names nor
-  fetches a missing object in `team-map`, `spec-check` and `service-index`, as in `team-project`.
+  and what to do next.
 - **Why:** the question "which of our services need me?" took three commands joined by hand, and no command said when a
   service's row last changed or how many services have no owner: on two measured workspaces, 6 of 6 rows.
 - **Files:** `plugins/core/src/lemmi_ai_kit/team_view.py` (new), `cli.py`, `service_index.py`, `team_project.py` and
@@ -109,7 +111,9 @@ blocks.
   do, with the day of the last fetch. When that branch cannot be compared, the line says `shared branch not known` and
   why. In `spec-check` a difference on one side is a note and changes no exit code; on both sides it stays a finding.
   The kit reads that branch from git's own store: it fetches nothing, changes nothing and starts none of the programs a
-  service's git settings can name. A monorepo's services and a service with no remote `origin` print as before.
+  service's git settings can name. In the team project git no longer starts a program that `core.fsmonitor` names nor
+  fetches a missing object in `team-map`, `spec-check` and `service-index`, as in `team-project`. A monorepo's services
+  and a service with no remote `origin` print as before.
 - **Why:** on a measured workspace of four services two read `changed since read` only because a member stood on a
   feature branch, while the shared branch still matched the map; and a clone left on an old commit read `unchanged`
   after the shared branch had moved on.
@@ -121,7 +125,7 @@ blocks.
 - **Adopter action:** none; the map's format stays, and an earlier release reads it as before
 
 ### INFRA-MODIFIED: a write of the team's files that stops part way leaves the old text
-- **What:** `service-index --write`, `team-project parent-claude --write` and `spec-check --write-baseline` write a temporary file beside the target and rename it. A file with a second name (a hard link) is still written in place, so both names keep one text.
+- **What:** `service-index --write`, `team-project parent-claude --write` and `spec-check --write-baseline` write a temporary file beside the target and rename it. A file with a second name (a hard link) is still written in place, so both names keep one text; there a write that stops part way can still lose text, as before.
 - **Why:** the kit emptied the file first. A write that stopped left part of the text or none, and the run said "nothing written".
 - **Files:** `plugins/core/src/lemmi_ai_kit/workspace.py`, `tests/test_stopped_writes.py`, `tests/test_service_index.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** kit-setup's workspace mode, joining a team project, `spec-check`
