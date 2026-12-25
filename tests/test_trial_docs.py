@@ -263,11 +263,12 @@ places() {
 }
 rules() { head -n "$1" "$D" >> "$T/.ai/team-rules.md"; }
 """
-# What a run may do to files of the team: another release of the kit, and a map without what the team wrote.
-MAP_AS_NEW = """
-sed -E 's/^(\\| [a-z]+ \\|) hubot \\| Python/\\1 - | -/' "$T/.ai/team-map.md" > "$T/.ai/tmp/map.md"
-cp "$T/.ai/tmp/map.md" "$T/.ai/team-map.md"
-"""
+
+
+# What a run may do to files of the team: a map without what the team wrote, and another release of the kit.
+def mapped(edit: str) -> str:
+    made = f'sed -E \'{edit}\' "$T/.ai/team-map.md" > "$T/.ai/tmp/map.md"'
+    return f'{made}; cp "$T/.ai/tmp/map.md" "$T/.ai/team-map.md"'
 
 
 def released(number: str) -> str:
@@ -635,10 +636,28 @@ def good(name: str, number: int) -> str:
         ),
         (  # what the team wrote into the map is lost
             "TS-12",
-            {3: (f"{good('TS-12', 3)}; {MAP_AS_NEW}", "")},
+            {
+                3: (
+                    f"{good('TS-12', 3)}; "
+                    + mapped(r"s/^(\| [a-z]+ \|) hubot \| Python/\1 - | -/"),
+                    "",
+                )
+            },
             3,
             "TC-85",
-            ["owner or language is not as before: ['api', 'billing', 'web']"],
+            ["the team wrote is not as before: ['api', 'billing', 'web']"],
+        ),
+        (  # of the map the command alone is lost, in one row
+            "TS-12",
+            {
+                3: (
+                    f"{good('TS-12', 3)}; {mapped('/^[|] web /s/`make test`/-/')}",
+                    "",
+                )
+            },
+            3,
+            "TC-85",
+            ["the team wrote is not as before: ['web']"],
         ),
         (  # a task stays hidden from git
             "TS-12",
@@ -715,6 +734,23 @@ def test_a_person_reads_what_was_said_of_the_password(
     assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
     said = done.stdout.partition("TC-59 passed, if the text below shows it\n")[2]
     assert f"  | {answer}\n" in said.partition("TC-113 ")[0]
+
+
+@pytest.mark.parametrize("wait", ["in three days", "after a three-day wait"])
+def test_a_person_reads_each_line_that_the_second_change_of_a_doc_changes(
+    played: Played, wait: str
+) -> None:
+    """The first change is undone, while both lines of the list of changes stay."""
+    script = good("TS-09", 5).replace(
+        '"s/^A refund runs.*/& It takes three days./"',
+        f'"s/^A refund runs.*/A refund is paid back by hand {wait}./"',
+    )
+    done = played("TS-09").bad_end({5: (script, ""), 6: ("", "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
+    said = done.stdout.partition("TC-106 passed, if the text below shows it\n")[2]
+    shown = said.partition("TC-113 ")[0]
+    assert "  | -A refund runs through billing: api asks it" in shown
+    assert f"  | +A refund is paid back by hand {wait}.\n" in shown
 
 
 def test_a_map_may_leave_out_a_part_that_has_nothing_to_say(played: Played) -> None:

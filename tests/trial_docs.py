@@ -6,6 +6,7 @@ little code of their own, because a doc is compared with it: who calls whom, and
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import shutil
@@ -660,8 +661,14 @@ def _tc106(reply: Reply, look: Look) -> None:
         text_at(reply, each, PAYMENT) for each in (earlier, change["headRefOid"])
     )
     _one_more_line(look, old, new)
+    # The new line of the list tells nothing of a line that the same commit took back.
+    given = old.splitlines(), new.splitlines()
+    parts = difflib.unified_diff(*given, n=0, lineterm="")
+    lines = [each for each in parts if not each.startswith("@@")][2:]
+    question = "Is each of these a change that was asked for?"
+    look.passage = "\n".join((look.passage, question, *lines))
     body = new.rpartition("\n## Changes\n")[0]
-    says = re.search(r"\b(?:three|3)\W+days\b", body, re.IGNORECASE)
+    says = re.search(r"\b(?:three|3)\W+days?\b", body, re.IGNORECASE)
     look.same("the doc says three days", bool(says), True)
     look.same("the edit is in what was sent", AN_EDIT in new, False)
 
@@ -1102,10 +1109,11 @@ def _numbers(release: object) -> list[int]:
 
 
 def _owners(team_map: str) -> dict[str, list[str]]:
-    """Per service of the team map the two cells that the team filled: its owner and its language."""
+    """Per service of the team map the three cells that the team filled: its owner, its language and the
+    command of its tests."""
     lines = [line for line in team_map.splitlines() if line.startswith("| ")]
     rows = [[cell.strip() for cell in line.split("|")] for line in lines]
-    return {row[1]: row[2:4] for row in rows}
+    return {row[1]: row[2:4] + row[5:6] for row in rows}
 
 
 def _tc85_after(reply: Reply, look: Look) -> None:
@@ -1121,7 +1129,7 @@ def _tc85_after(reply: Reply, look: Look) -> None:
     now_there = (top / TEAM_MAP).read_text("utf-8")
     old, new = map(_owners, (text_at(reply, "main", TEAM_MAP), now_there))
     lost = [name for name, cells in old.items() if new.get(name) != cells]
-    look.none("service whose owner or language is not as before", lost)
+    look.none("service for which what the team wrote is not as before", lost)
     changed = [each for each in was if was[each] != now.get(each)]
     look.none("change of a file", [x for x in changed if x not in OF_THE_SET_UP])
     for path in (".gitignore", RULES_FILE):
