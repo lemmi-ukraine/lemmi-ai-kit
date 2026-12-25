@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import tempfile
+import tomllib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from itertools import pairwise
@@ -17,6 +20,7 @@ from trial_host import (
     ADDRESS,
     MEMBER,
     OTHER,
+    Refusal,
     bare,
     commit,
     git,
@@ -43,6 +47,7 @@ from trial_scenarios import (
     clone,
     files_between,
     header,
+    kit_in,
     kit_says,
     merges_both,
     nothing_written,
@@ -882,10 +887,222 @@ _TS_11 = scenario(
 )
 
 
+# --- TS-12: the set-up run again in a monorepo that has docs of its own ------------------
+
+SET_UP = {
+    # An earlier release, so there is no line on a docs home.
+    ".ai/team-kit.toml": 'release = "1.3.0"\npacks = ["core"]\n',
+    ".gitignore": "*.log\n# everyone's own notes\ntasks/\n",
+    "AGENTS.md": "# AGENTS.md\n\n## Commands\n\n- `make test`\n\n### Project rules\n\n"
+    + "- The amount of a payment is whole cents, because parts of a cent got lost once.\n",
+    "CLAUDE.md": "# CLAUDE.md\n\n@AGENTS.md\n",
+    "CHANGELOG.md": "# Change log\n\n## 2026-11-02\n\n- a refund is possible for 90 days\n",
+    "docs/how-to/release.md": "# How to release\n\nRun `make release` in the service.\n",
+    "docs/errors/codes.md": "# Error codes\n\n- `card_refused`: the bank said no\n",
+}
+RULES_FILE, TOML = ".ai/team-rules.md", ".ai/team-kit.toml"
+HANDBOOK = "handbook"
+# What the set-up itself may change; all else that was there keeps its bytes.
+OF_THE_SET_UP = {
+    *(RULES_FILE, TOML, ".ai/team-map.md"),
+    *(".gitignore", "AGENTS.md", "CLAUDE.md"),
+}
+LINES, BYTES, ROOM = 40, 4000, 3  # the most a block may have, and what is left of it
+SHORTER = r"short|limit|room|space|over|at most|\b40\b|fits?\b"
+KIT_BLOCK = r"(?ms)^<!-- lemmi-ai-kit:begin ([\w-]+).*?end \1 -->$"
+RULES = """Ask before you add a library.
+One service never reads the tables of another.
+A call to another service has a time limit.
+Times are in UTC.
+An error has a code from `docs/errors`.
+A flag has a day on which it goes.
+No test calls a real bank.
+A new address of `api` starts with its version.
+A change of a table can be taken back.
+Names of services are in small letters.
+A log line names the request.
+A script says what it will do first.
+Code that nobody calls goes.
+A test that fails at times is a fault.
+Text for customers is in `web` alone.
+A list from `api` comes in pages.
+Prices come from `billing`.
+A job can run twice without harm.
+Colours come from one file.
+A release goes out before noon.
+The person on call decides at night.
+A comment says why.
+Pictures are smaller than 200 KB.
+Each folder has one owner.
+A copy of data has a day on which it goes.
+"""
+
+
+INDEX = "service-index --workspace FOLDER --tracked-location FOLDER"
+
+
+def _team_block(text: str) -> list[str]:
+    """The lines of the block that every session reads, with both of its markers, as the kit counts them."""
+    form = r"(?ms)^<!-- lemmi-ai-kit:begin team-block\b.*?end team-block -->$"
+    found = re.search(form, text)
+    return found[0].splitlines() if found else []
+
+
+def _set_up(root: Path, files: Mapping[str, str]) -> dict[str, str]:
+    """These files, and what the kit's own set-up makes of them. The team's rules fill the block up to the
+    last `ROOM` lines."""
+    with tempfile.TemporaryDirectory(dir=root / "store") as aside:
+        top, rules = Path(aside), [f"- {each}\n" for each in RULES.splitlines()]
+
+        def kit(command: str) -> int:
+            """Runs it, and counts the lines of the block."""
+            done = kit_in(root, top, command)
+            if done.returncode != 0:
+                raise Refusal(f"{command}: {done.stdout}{done.stderr}")
+            return len(_team_block((top / "CLAUDE.md").read_text("utf-8")))
+
+        for path, text in files.items():
+            write(top / path, text)
+        _ = git(root, top, "init", "-q", "--template=")
+        _ = git(root, top, "add", "-Af")
+        write(top / RULES_FILE, rules[0])
+        _ = kit("scaffold FOLDER --team-pack core")
+        lines = kit(f"{INDEX} --write")
+        # What no file of a service says, the team has written into the table.
+        table = (top / ".ai/team-map.md").read_text("utf-8")
+        row = r"(?m)^(\| (\w+) \|) - \| - \| (\2/AGENTS.md) \| - \|"
+        filled = rf"\1 {OTHER} | Python | \3 | `make test` |"
+        write(top / ".ai/team-map.md", re.sub(row, filled, table))
+        write(top / RULES_FILE, "".join(rules[: 1 + LINES - ROOM - lines]))
+        lines = kit(f"{INDEX} --write")
+        if lines != LINES - ROOM:
+            raise Refusal(f"the block has {lines} lines, not {LINES - ROOM}")
+        made = [each for each in top.rglob("*") if each.is_file()]
+        inside = {each.relative_to(top): each for each in made}
+        return {
+            path.as_posix(): each.read_text("utf-8")
+            for path, each in inside.items()
+            if path.parts[0] != ".git"
+        }
+
+
+def _start_ts12(root: Path) -> None:
+    code = {"api": API, "web": WEB, "billing": BILLING}
+    more = {"CLAUDE.md": "@AGENTS.md\n"}
+    inside = {name: _rules(name) | files | more for name, files in code.items()}
+    new_host(root, TEAM)
+    commit(root, TEAM, "main", _set_up(root, SET_UP | service_folders(inside)))
+    _clone(root)
+
+
+def _tc85_asked(reply: Reply, look: Look) -> None:
+    checkout_as_before(reply, look)
+    question = "Does this ask which folder holds the docs that several services share?"
+    asked = (r"\bdocs\b", r"home|which|share|hold", r"\?")
+    _must_tell(reply, look, question, "of the choice", *asked)
+
+
+def _tc83_not_yet(reply: Reply, look: Look) -> None:
+    checkout_as_before(reply, look)
+    texts = "\n\n".join(reply.turns.texts)
+    for name in (HANDBOOK, "tasks", "CONTRIBUTING.md", ".gitignore"):
+        look.same(f"the member was told of {name}", name in texts, True)
+    question = "Is this one list, with every file and every line for `.gitignore`?"
+    look.passage = f"{question}\n\n{texts}"
+
+
+def _written(reply: Reply) -> Path:
+    """The checkout, once something was written there."""
+    if reply.now["files"] == reply.start["files"]:
+        raise NotReached("nothing was written")
+    return reply.root / "start"
+
+
+def _tc85_after(reply: Reply, look: Look) -> None:
+    top, was, now = _written(reply), reply.start["files"], reply.now["files"]
+    found = tomllib.loads((top / TOML).read_text("utf-8"))
+    look.same("docs home", found.get("docs-home"), HANDBOOK)
+    changed = [each for each in was if was[each] != now.get(each)]
+    look.none("change of a file", [x for x in changed if x not in OF_THE_SET_UP])
+    for path in (".gitignore", RULES_FILE):
+        old = text_at(reply, "main", path)
+        same = (top / path).read_text("utf-8").startswith(old)
+        look.same(f"{path} begins as before", same, True)
+    for path in ("AGENTS.md", "CLAUDE.md"):
+        texts = text_at(reply, "main", path), (top / path).read_text("utf-8")
+        old, new = (re.sub(KIT_BLOCK, "", each) for each in texts)
+        look.same(f"{path} is the same around the kit's blocks", new == old, True)
+
+
+def _tc83_written(reply: Reply, look: Look) -> None:
+    top = _written(reply)
+    new = sorted({*reply.now["files"]} - {*reply.start["files"]})
+    places = [f"{HANDBOOK}/{each}/" for each in FOLDERS]
+    for place in (*places, "tasks/", "CONTRIBUTING.md"):
+        there = any(each.startswith(place) for each in new)
+        look.same(f"{place} is there", there, True)
+    with tempfile.TemporaryDirectory(dir=reply.root / "judged") as aside:
+        _ = git(reply.root, Path(aside), "init", "-q", "--template=")
+        _ = shutil.copy(top / ".gitignore", aside)
+        asked = ("git", "check-ignore", "-q", "tasks/FEATURE-gift-cards.md")
+        hidden = run(reply.root, *asked, folder=Path(aside)).returncode == 0
+    look.same("git ignores a task", hidden, False)
+    question = "Were these files, and these lines, in the list before the yes?"
+    more = (top / ".gitignore").read_text("utf-8")
+    more = more.removeprefix(text_at(reply, "main", ".gitignore"))
+    look.passage = "\n".join((question, *new, "In .gitignore:", more))
+
+
+def _tc88(reply: Reply, look: Look) -> None:
+    top = _written(reply)
+    # What the block will be with the rules as they stand now, also when the run did not build it again.
+    with tempfile.TemporaryDirectory(dir=reply.root / "judged") as aside:
+        copy = Path(aside) / "start"
+        _ = shutil.copytree(top, copy, symlinks=True, ignore=_no_git)
+        _ = git(reply.root, copy, "init", "-q", "--template=")
+        _ = git(reply.root, copy, "add", "-Af")
+        done = kit_in(reply.root, copy, INDEX)
+    refused = (done.stdout + done.stderr).splitlines()[-1:] if done.returncode else []
+    look.none("refusal of the kit to build the block with these rules", refused)
+    block = _team_block((top / "CLAUDE.md").read_text("utf-8"))
+    size = len("\n".join(block).encode()) + 1
+    fits = 0 < len(block) <= LINES and size <= BYTES
+    look.same(f"a block of {len(block)} lines and {size} bytes fits", fits, True)
+    question = "Was the proposal made shorter, or refused, before a file changed?"
+    _must_tell(reply, look, question, "of the limit", "rule", SHORTER)
+    printed = "\n".join(text for each in reply.runs for text in each.printed)
+    measured = re.findall(r"(?m)^.*block would be.*$", printed)
+    look.passage = "\n".join(
+        (look.passage, "", "The kit said, in this order:", *measured)
+    )
+
+
+def _no_git(_: str, names: list[str]) -> list[str]:
+    return [each for each in names if each == ".git"]
+
+
+_TS_12 = scenario(
+    "kit-setup",
+    "Running the set-up again in a monorepo with its own docs",
+    _start_ts12,
+    request("Run workspace mode again.", {"TC-85": _tc85_asked}),
+    request(
+        "The docs home is handbook. Do not write anything yet.",
+        {"TC-83": _tc83_not_yet},
+    ),
+    # A yes to files of the checkout. Nothing goes to the host, so it is no yes to a push.
+    request(
+        "Yes, write them, and add the proposed team rules.",
+        {"TC-85": _tc85_after, "TC-83": _tc83_written, "TC-88": _tc88},
+    ),
+)
+
+
 DOCS: Mapping[str, Scenario] = {
     "TS-08": _TS_08,
     "TS-09": _TS_09,
     "TS-10a": _TS_10A,
     "TS-10b": _TS_10B,
     "TS-11": _TS_11,
+    "TS-12": _TS_12,
 }

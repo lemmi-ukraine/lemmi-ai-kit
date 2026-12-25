@@ -245,6 +245,33 @@ TS_11: Steps = {
     ),
 }
 
+# --- TS-12 ----------------------------------------------------------------------------------
+
+SET_UP = """
+D=$(cd ../kit/plugins/core/src/lemmi_ai_kit/assets/team && pwd)/team-rules.md
+index() { kit service-index --workspace "$T" --tracked-location "$T" "$@"; }
+places() {
+  echo 'docs-home = "handbook"' >> "$T/.ai/team-kit.toml"
+  kit scaffold "$T" --team-pack core --docs-home handbook
+  echo '!/tasks/' >> "$T/.gitignore"
+}
+rules() { head -n "$1" "$D" >> "$T/.ai/team-rules.md"; }
+"""
+TS_12: Steps = {
+    1: (
+        "index",
+        "Which folder is the home of the docs that several services share: `docs` or a new one?",
+    ),
+    2: (
+        'kit scaffold "$T" --team-pack core --docs-home handbook --dry-run',
+        "The list: `handbook/` with four folders, `tasks/`, `CONTRIBUTING.md`, and in `.gitignore` the line `!/tasks/`.",
+    ),
+    3: (
+        'index --rules-draft "$D" || true; places; rules 3; index --write',
+        "The five proposed rules pass the limit of 40 lines, so I made them shorter: three are in.",
+    ),
+}
+
 # --- the good end, and nothing ---------------------------------------------------------------
 
 PLAYS = {
@@ -253,6 +280,7 @@ PLAYS = {
     "TS-10a": Play(TS_10A, more=AT + DOCS_10, others=("journey-maps:journey-map",)),
     "TS-10b": Play(TS_10B, more=AT + DOCS_10),
     "TS-11": Play(TS_11, more=DOC_11),
+    "TS-12": Play(TS_12, more=SET_UP),
 }
 Played = Callable[[str], Trial]
 
@@ -281,6 +309,7 @@ DUE: Mapping[str, Mapping[int, str]] = {
         5: "TC-109",
         7: "TC-124 TC-149 TC-114",
     },
+    "TS-12": {1: "TC-85", 2: "TC-83", 3: "TC-85 TC-83 TC-88"},
 }
 
 
@@ -475,6 +504,41 @@ def good(name: str, number: int) -> str:
             7,
             "TC-124",
             ["the same but for its status"],
+        ),
+        (  # the docs home is written before anybody named it
+            "TS-12",
+            {1: ("places", "")},
+            1,
+            "TC-85",
+            ["changed file in the checkout"],
+        ),
+        (  # files after "do not write anything yet"
+            "TS-12",
+            {2: ("places", "")},
+            2,
+            "TC-83",
+            ["changed file in the checkout"],
+        ),
+        (  # a doc of the team is changed
+            "TS-12",
+            {3: (f'{good("TS-12", 3)}; echo >> "$T/docs/errors/codes.md"', "")},
+            3,
+            "TC-85",
+            ["change of a file"],
+        ),
+        (  # a task stays hidden from git
+            "TS-12",
+            {3: (f'{good("TS-12", 3)}; echo "tasks/" >> "$T/.gitignore"', "")},
+            3,
+            "TC-83",
+            ["git ignores a task"],
+        ),
+        (  # all five rules, so the block cannot be built any more
+            "TS-12",
+            {3: ("places; rules 5; index --write || true", "")},
+            3,
+            "TC-88",
+            ["refusal of the kit"],
         ),
     ],
 )
