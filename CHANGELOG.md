@@ -37,6 +37,20 @@ blocks.
 
 ## 2026-12-24
 
+### SECURITY: the README reminder hook no longer starts a program that a project's git settings name
+- **What:** the one `git ls-files` call of Core's README reminder hook runs with `-c core.fsmonitor=`,
+  `GIT_NO_LAZY_FETCH=1` and, for a git older than 2.45, an empty `GIT_ALLOW_PROTOCOL`, so that neither a file monitor nor a fetch program that a project's own git settings name is
+  started at a prompt. `SECURITY.md` now says that a plain `git status` starts such programs whoever runs it, and how to
+  open an unpacked project: which git is new enough, two commands that clone it first, what the clone leaves behind and
+  what it still carries.
+- **Why:** a `.git` folder that came in an archive can name programs that git starts, and the hook, where a project
+  switched it on, started one at each prompt with nobody asking for git. No case in use is known. The kit's other scripts
+  are unchanged, because the agent's own `git status` starts the same program in the same session.
+- **Files:** `plugins/core/hooks/remind_readme_reads.py`, `tests/test_remind_readme_reads.py`, `SECURITY.md`,
+  `plugins/core/README.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** each prompt in Claude Code in a project that switched the README reminder on
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: the kit's pull-request lists read every page, two git calls read names with blanks or accents, and `cite-check` reads past a comment mark in quoted code
 - **What:** `pr-comment-resolver` reads the three comment lists and the review threads with `--paginate --slurp`, all pages in one JSON document; `stacked-pr-planner` and the hand-off template give `gh pr list` the option `--limit 1000`. `stacked-pr-planner`'s check of what the target changed in a layer's files passes the names through `xargs -0 -r` and lists them with `--no-renames`, so a name with a blank or an accent, or the old name of a file the layer moved, is no longer dropped, and a layer with no changed file prints nothing instead of the whole delta. `initiative-cleanup`'s census asks git for names as they are, so a folder that holds a name beyond ASCII can pass. `cite-check` reads a `<!--` inside inline code as text; until now it skipped everything up to the next `-->` without saying so.
 - **Why:** a hand-off counted 30 open pull requests where 41 were open, because `gh pr list` stops at 30, and that read as 11 merges. Of four planted file names the git command found two. `cite-check` printed PASSED on a document it had read in part; of this repository's 152 local spec documents two now read more citations, and no verdict changed.
