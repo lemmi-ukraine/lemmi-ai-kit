@@ -102,8 +102,9 @@ session picks for itself becomes the default.
    line, and says in the report that Steps 0 to 8 and `task-learnings` run at the task's close.
 4. When no later session will close the task, this stop is its close: run every step, `task-learnings`
    included.
-5. The script sees the repositories and workspace folders recorded at the start. In a recorded worktree it
-   also looks at each repository the record does not hold, in a git-ignored folder or directly inside one: a
+5. The script sees the repositories and workspace folders recorded at the start. It also looks at each
+   repository the record does not hold in a git-ignored folder of a recorded worktree, directly inside such
+   a folder or directly inside a recorded workspace folder: a
    HEAD reflog or stash entry, or an uncommitted file, newer than the start there makes the stop full and is
    named, whoever made it. When the task made that change, give that repository its own `--repo` group in the
    `close_state.py` line (Step 9 of `review-checklist.md`): the line covers only the paths it is given.

@@ -319,6 +319,15 @@ class _Report:
         return 2 if self.not_checked else 0
 
 
+def _from_root(root: Path, path: Path) -> Path:
+    """An absolute path under the root, relative to it, also when it is typed through a link: git
+    prints the root with every link resolved. Any other path as given."""
+    for above in (path, *path.parents) if path.is_absolute() else ():
+        if os.path.isdir(above) and os.path.samefile(above, root):
+            return path.relative_to(above)
+    return path
+
+
 def _repository_of(root: Path, path: str) -> str | None:
     """The first folder below the root on the way down to `path` that holds a `.git`, if any."""
     folder = ""
@@ -352,6 +361,18 @@ def _ignored_repositories(root: Path) -> list[str]:
             if os.path.lexists(at / ".git") and os.path.realpath(at) not in own
         }
     )
+
+
+def _stored(file: Path) -> bytes:
+    """What git stores for a changed path: a link's own text, since the link may lead to a folder or
+    to nothing, else the file's content."""
+    return os.fsencode(os.readlink(file)) if file.is_symlink() else file.read_bytes()
+
+
+def _holds_lines(file: Path) -> bool:
+    """Whether a path is a file with lines of its own. Those behind a link are another file's, which
+    did not change with the link."""
+    return file.is_file() and not file.is_symlink()
 
 
 def _style(data: bytes) -> tuple[str, int, int]:
@@ -400,6 +421,13 @@ def _in_work_tree(entry: str) -> bool:
         or re.match(r"^[A-Za-z]:", entry) is not None
         or ".." in entry.split("/")
     )
+
+
+def _in_inner_repository(root: Path, entry: str) -> bool:
+    """Whether a plan entry, absolute or not, is in a repository inside this one. Section 1 names it
+    as not read, so no comparison may list it as not changed."""
+    path = _from_root(root, Path(entry)).as_posix()
+    return _in_work_tree(path) and _repository_of(root, path) is not None
 
 
 def _in_plan(entries: list[str], path: str) -> bool:
@@ -514,7 +542,7 @@ def _continued_signatures(
         if side == "removed":
             data = _git(root, "cat-file", "blob", f"{base}:{path}", ok=(0, 128))
         else:
-            data = (root / path).read_bytes() if (root / path).is_file() else b""
+            data = (root / path).read_bytes() if _holds_lines(root / path) else b""
         inside |= _changed_inside(path, data, numbers, side == "removed")
         for first, last, name in _signature_spans(data.decode("utf-8", "replace")):
             if first not in numbers and any(first < n <= last for n in numbers):
@@ -571,7 +599,7 @@ def _derive_symbols(
         note(name, "removed")
     for path in untracked:
         file = root / path
-        if Path(path).suffix.lower() in _CODE_EXTENSIONS and file.is_file():
+        if Path(path).suffix.lower() in _CODE_EXTENSIONS and _holds_lines(file):
             for line in file.read_text(encoding="utf-8", errors="replace").splitlines():
                 name = _definition(line, path)
                 if name:
@@ -620,9 +648,8 @@ def _scope(root: Path, pathspecs: list[str]) -> int:
 
 
 def _no_extension_row(file: Path) -> str:
-    """A file with no extension: the shell row if its first line starts a shell."""
-    with file.open("rb") as handle:
-        first = handle.readline(256)
+    """A file with no extension: the shell row if its first line starts a shell. A link holds none."""
+    first = _stored(file)[:256].split(b"\n")[0]
     return _SHELL_ROW if _SHELL_LINE.match(first) else _NO_EXTENSION
 
 
@@ -749,7 +776,7 @@ def _added_text(
         if (
             Path(path).suffix.lower() in _CODE_EXTENSIONS
             and _is_test_path(path, rule)
-            and file.is_file()
+            and _holds_lines(file)
         ):
             data = file.read_bytes()
             if b"\0" in data[:8000]:
@@ -930,6 +957,7 @@ def _test_changes(
             entry
             for entry in planned
             if not any(_covers(entry, path) for path in changed)
+            and not _in_inner_repository(root, entry)
         ]
         print(f"plan: {len(planned)} of {len(entries)} plan path(s) are test paths")
         print(
@@ -1183,10 +1211,7 @@ def main(argv: list[str] | None = None) -> int:
     for entry in beyond:
         print(f"NOTE: plan entry outside the work tree, not looked up in it: {entry}")
     given: list[str] = [*beyond, *args.roots, *(args.tests or [])]
-    paths = [
-        Path(p).relative_to(root) if Path(p).is_relative_to(root) else Path(p)
-        for p in given
-    ]
+    paths = [_from_root(root, Path(p)) for p in given]
     asked = [*local, *filter(_in_work_tree, (path.as_posix() for path in paths))]
     homes = {f"{path.rstrip('/')}/" for path in whole}
     homes |= {home for path in asked if (home := _repository_of(root, path))}
@@ -1227,7 +1252,7 @@ def main(argv: list[str] | None = None) -> int:
     added_total = deleted_total = binary = 0
     for path in changed:
         if path in untracked:
-            data = (root / path).read_bytes()
+            data = _stored(root / path)
             if _style(data)[0] == "binary":
                 counts[path] = ("-", "-")
             else:
@@ -1261,6 +1286,7 @@ def main(argv: list[str] | None = None) -> int:
             entry
             for entry in entries
             if not any(_covers(entry, path) for path in changed)
+            and not _in_inner_repository(root, entry)
         ]
         print(f"plan: {len(entries)} path(s) in {plan_name}")
         print(
@@ -1370,7 +1396,15 @@ def main(argv: list[str] | None = None) -> int:
     listing = ("ls-files", "-zoi", "--exclude-standard")
     # `.git`, which git never lists: a root deep in another repository alone makes git fail.
     roots = [*args.roots, ".git"] if homes else args.roots
-    hidden = _split_nul(_git(root, *listing, "--", *roots))
+    hidden: list[str] = []
+    unsearched = "an unknown number of"
+    try:
+        hidden = _split_nul(_git(root, *listing, "--", *roots))
+        unsearched = str(len(hidden))
+    except _GitError as exc:
+        report.fail(
+            f"dependents: the git-ignored files under the roots could not be listed ({exc})"
+        )
     top = set(_split_nul(_git(root, *listing, "--directory")))
     sizes: Counter[str] = Counter()
     for p in hidden:
@@ -1382,7 +1416,7 @@ def main(argv: list[str] | None = None) -> int:
         "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
         "not named, nor, outside Python, a method with no keyword, a constant typed with no colon, or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
-        f"not searched: {len(hidden)} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
+        f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
     )
     print(
@@ -1408,7 +1442,7 @@ def main(argv: list[str] | None = None) -> int:
     flagged = 0
     status_of = {path: letter for letter, path in tracked}
     for path in present:
-        style, lf, crlf = _style((root / path).read_bytes())
+        style, lf, crlf = _style(_stored(root / path))
         tally[style] += 1
         if style == "binary":
             print(f"{path}\tbinary (skipped)")
