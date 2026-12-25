@@ -52,8 +52,8 @@ service. `<main>` is the service's default branch as its clone last got it, such
 git -C "<service>" symbolic-ref --short refs/remotes/origin/HEAD
 ```
 
-When that prints nothing, the service counts as not checked. Read only services that `team-project status` in step 1 calls `present`, or
-`present` with another remote or none: in an empty folder git would answer for the team project around it. **In a monorepo** `status` lists no
+When that prints nothing, the service counts as not checked. Read only services that the status in step 1 calls `present`, or `present`
+with another remote or none: in an empty folder git would answer for the team project around it. **In a monorepo** the status lists no
 service: each service folder that the team map names counts, and its `<main>` is the team project's.
 
 When `git -C "<service>" config --get remote.origin.promisor` prints `true`, the clone holds a part of the files only, and reading fetches the
