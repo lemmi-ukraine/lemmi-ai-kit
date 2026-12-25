@@ -278,7 +278,10 @@ Your own words for it come after that line, never in its place.
   Nothing was pushed. For any other repository A2 applies: never tell the lead to delete it or to change
   its visibility.
 - **E4, the file check fails** (`preflight` exit 1 or 2). Stop before the commit and name each file or
-  commit with its reason, as the `refused:` lines give them. No commit was made.
+  commit with its reason, as the `refused:` lines give them. No commit was made. When a `not read:`
+  line stands above them, give the lead that line first: a repository sits directly inside a monorepo,
+  so every file of its service folders is refused until git tracks the `.ai/service-folders.txt` the
+  line asks for.
 - **E5, the push is rejected.** Paste the tool's own error line word for word, in a code block, then
   stop. Never retry with force. A fetch, a pull or a rebase is the lead's choice, and each needs its
   own yes. The commit and the repository stay.

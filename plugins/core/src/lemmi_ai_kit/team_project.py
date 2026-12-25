@@ -22,9 +22,10 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   included); a file that is absent or a link gets the team block's line alone. In a monorepo
   (`is_monorepo`), whose service folders come with the one clone, it lists no service and no clone
   plan: only the release and whether the repository's own `CLAUDE.md` holds the current team
-  block, which `service-index --write` writes. Where a repository sits directly inside and git
-  tracks no list of service folders, a first line, `not read:`, names each declaration left unread
-  and the list to commit.
+  block, which `service-index --write` writes. Where a row of its map holds a clone URL, `status`
+  lists the rows that name none of the project's own folders (`_without_own`). Where a repository
+  sits directly inside and git tracks no list of service folders, a first line, `not read:`, names
+  each declaration left unread and the list to commit.
   Exit 0 when nothing is left, 1 when anything is (a release other than a match, a team block
   that is not current and a missing rules import count), 2 when it cannot measure (a team kit
   file, a service or a team block it cannot read included).
@@ -62,8 +63,10 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   `home` in a relative path or in a web address is none; in binary content a drive letter counts
   only before `Users`); more than one local branch on a first push, since it sends exactly one;
   and a detached `HEAD` on a later one. It names each of the team's own files (`_TEAM_FILES`) that
-  git ignores in a `left out:` line, which changes no exit code, since a team may mean it. It runs
-  git only in the team project, read-only, and a git error is printed with exit 2.
+  git ignores in a `left out:` line, which changes no exit code, since a team may mean it. Before
+  the refusals it prints the `not read:` line of `status`, where a repository inside a monorepo makes
+  each service folder of its map count as a repository. It runs git only in the team project,
+  read-only, and a git error is printed with exit 2.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the
@@ -981,6 +984,40 @@ def is_monorepo(tracked: Path) -> bool:
     return workspace.declares_service_folders(tracked, _tracked_names(tracked))
 
 
+def _without_own(
+    tracked: Path, rows: Sequence[spec_tables.TeamMapRow]
+) -> list[spec_tables.TeamMapRow]:
+    """`rows` without those of the team project's own folders, whatever repository sits beside
+    them: a file git tracks in `tracked` names its service folders, git tracks a file in the row's
+    folder, and the row holds no clone URL."""
+    if not workspace.declares_service_folders(tracked):
+        return list(rows)
+    names = _tracked_names(tracked)
+    if not workspace.declares_service_folders(tracked, names):
+        return list(rows)
+    folders = {
+        folder.as_posix() for name in names for folder in PurePosixPath(name).parents
+    }
+    return [
+        row
+        for row in rows
+        if _clone_cell(row) is not None or row.service not in folders
+    ]
+
+
+def _judged_rows(
+    tracked: Path, rows: Sequence[spec_tables.TeamMapRow]
+) -> tuple[Sequence[spec_tables.TeamMapRow], str | None]:
+    """The rows of the map of `tracked`, which holds its services, that may name a repository, and
+    the `not read:` line of `declaration_not_read`. A map with a clone URL and no row for a folder
+    of `tracked` itself gets no such line: its services are repositories, whatever the root
+    declares."""
+    cloned = any(_clone_cell(row) is not None for row in rows)
+    judged = _without_own(tracked, rows) if cloned else rows
+    unread = not cloned or len(judged) < len(rows)
+    return judged, declaration_not_read(tracked) if unread else None
+
+
 def _monorepo_status(
     release: ReleaseCheck,
     tracked: Path,
@@ -1053,10 +1090,8 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
             and (not cloned or service_list_tracked(tracked))
         ):
             return _monorepo_status(release, tracked, _services_of(rows), compose)
-        # A row naming a folder inside a folder is a monorepo's, so its services are no clones.
-        inner = same and any("/" in row.service for row in rows)
-        unread = declaration_not_read(tracked) if inner else None
-        services = _judged(folder, rows)
+        judged, unread = _judged_rows(tracked, rows) if same else (rows, None)
+        services = _judged(folder, judged)
     except CouldNotMeasure as problem:
         release = release_check(project)
         return Outcome(
@@ -1065,6 +1100,11 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     team_block = None
     if not same:
         team_block = _team_block_check(folder, tracked, _services_of(rows), compose)
+    elif len(judged) < len(rows):
+        # Some rows are its own folders, so its `CLAUDE.md` is checked as a monorepo's is.
+        team_block = _team_block_check(
+            tracked, tracked, _services_of(rows), compose, SERVICE_INDEX_WRITE
+        )
     outcome = _status_lines(release, folder, services, team_block)
     if unread is None:
         return outcome
@@ -1682,24 +1722,27 @@ def _next_push(project: Path) -> _Push:
     return _Push((*parents, *_NOT_HELD), paths, refusal, parents)
 
 
-def _mapped_services(project: Path) -> dict[str, str]:
+def _mapped_services(project: Path) -> tuple[dict[str, str], str | None]:
     """The folder names of the team map's rows, case folded, when the services are repositories
-    that sit in the team project itself (the parent layout); none in the specs layout, where they
-    sit beside it. In a monorepo (`is_monorepo`), whose service folders are its own, only a row
+    that sit in the team project itself (the parent layout), and the `not read:` line of
+    `_judged_rows`, which says why a monorepo's own folders count as such; none in the specs
+    layout, where the services sit beside it. In a monorepo (`is_monorepo`), whose service folders are its own, only a row
     with a clone URL names such a repository: service-index writes none there, and keeps the
     `-` a person writes. Each name has what a refusal adds: there, why, with the way out."""
     block = workspace.find_team_map(project)
     _, rows = spec_tables.read_team_map_table(block.path, block.body, block.begin_line)
     if not workspace.same_path(services_folder(block), project):
-        return {}
-    why = ""
+        return {}, None
+    why, unread = "", None
     if is_monorepo(project):
         rows = [row for row in rows if _clone_cell(row) is not None]
         why = (
             "; the team map gives that service a clone URL: write - there if the folder is "
             "part of this repository"
         )
-    return dict.fromkeys((row.service.casefold() for row in rows), why)
+    else:
+        _, unread = _judged_rows(project, rows)
+    return dict.fromkeys((row.service.casefold() for row in rows), why), unread
 
 
 def _submodules(project: Path) -> frozenset[str]:
@@ -1811,7 +1854,7 @@ def preflight(project: Path) -> Outcome:
         _require_top(project)
         push = _next_push(project)
         sent = sent_copies(project, push)
-        services = _mapped_services(project)
+        services, unread = _mapped_services(project)
         embedded = _embedded(project, [copy.path for copy in sent.copies])
         refusals = list(
             dict.fromkeys(
@@ -1837,6 +1880,8 @@ def preflight(project: Path) -> Outcome:
         f"{sent.held} {push.paths}"
     )
     lines += left_out
+    if unread is not None:
+        lines.append(unread)
     lines += [f"refused: {refusal}" for refusal in refusals]
     if refusals:
         return Outcome((*lines, f"preflight: {len(refusals)} refused"), 1)

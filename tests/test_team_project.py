@@ -18,6 +18,7 @@ repository, so no case contacts a remote.
 from __future__ import annotations
 
 import ast
+import json
 import os
 import shlex
 import shutil
@@ -3429,3 +3430,99 @@ def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
         assert f"services in {project}:" in control.lines, control.out
         assert "orders: missing" in control.lines, control.out
         assert f"git clone -- {url('orders')} orders" in control.lines, control.out
+
+
+@pytest.mark.parametrize("folders", ["at the top", "below apps"])
+def test_a_repository_inside_a_monorepo_is_named_by_status_and_before_preflights_refusals(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folders: str
+) -> None:
+    """team-project-collaboration#TC-126, team-project-collaboration#TC-99, a monorepo that
+    declares its service folders in `package.json`, at its top or below `apps`, its map committed
+    and no list of service folders: once a member's own clone sits in it, `status` and `preflight`
+    print one line that names the declaration, that clone and the list to commit, `preflight` before
+    its refusals of the services' files. The line followed, both are as before the clone. The
+    controls, with no such line: no clone, and a team project beside whose services, repositories
+    with a clone URL each, its own `package.json` declares them."""
+    names = [f"apps/{x}" for x in SERVICES] if folders == "below apps" else SERVICES
+    shop = repository(tmp_path / "shop")
+    write(shop / "package.json", json.dumps({"name": "shop", "workspaces": [*names]}))
+    for name in names:
+        write(shop / name / "package.json", f'{{"name": "{name.split("/")[-1]}"}}\n')
+    write(shop / ".ai" / "team-kit.toml", kit_text(own_release()))
+    git(shop, "add", "-A")
+    where = ("--workspace", str(shop), "--tracked-location", str(shop), "--write")
+    assert run_cli(capsys, "service-index", *where).code == 0
+    git(shop, "add", "-A")
+    git(shop, "commit", "-q", "-m", "the team map")
+    before = {action: cli(capsys, action, shop) for action in ("status", "preflight")}
+    assert [run.code for run in before.values()] == [0, 0], before
+    assert not any("not read" in run.out for run in before.values()), before
+    repository(shop / "tools", commit=True)
+    write(shop / ".git" / "info" / "exclude", "/tools/\n")
+    status, preflight = (cli(capsys, action, shop) for action in before)
+    unread = [x for x in status.lines if x.startswith("not read: package.json: tools ")]
+    assert len(unread) == 1 and ".ai/service-folders.txt" in unread[0], status.out
+    assert status.lines[0] == unread[0], status.out
+    held = {
+        f"refused: {name}/package.json: a file under the service folder {name}"
+        for name in names
+    }
+    assert held <= set(refused(preflight)), preflight.out
+    at = preflight.lines.index(unread[0])
+    assert preflight.lines[at + 1 : -1] == refused(preflight), preflight.out
+    write(shop / ".ai" / "service-folders.txt", "".join(f"{x}\n" for x in names))
+    git(shop, "add", ".ai/service-folders.txt")
+    after = [cli(capsys, action, shop) for action in before]
+    assert [run.code for run in after] == [0, 0], after
+    assert not any("not read" in run.out for run in after), after
+    (tmp_path / "parent").mkdir()
+    project = set_up(tmp_path / "parent", capsys)
+    write(project / "package.json", json.dumps({"workspaces": [*SERVICES]}))
+    git(project, "add", "package.json")
+    parent = [cli(capsys, action, project) for action in before]
+    assert [run.code for run in parent] == [0, 0], parent
+    assert not any("not read" in run.out for run in parent), parent
+
+
+def test_status_lists_only_the_other_repository_of_a_monorepo_whose_map_names_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-126, a monorepo whose map also has a row for a repository of
+    its own, `legacy`, with a clone URL: `status` lists that service with its clone command and the
+    team block, and not the project's own `apps/web`. Once cloned as the plan says, `legacy` is
+    present, `apps/web` is still no service of its own, and `status` and `preflight` name the list
+    of service folders to commit."""
+    shop = written_shop(tmp_path, capsys)
+    team_map = shop / ".ai" / "team-map.md"
+    written = team_map.read_text(encoding="utf-8")
+    (row,) = [x for x in written.splitlines() if x.startswith("| apps/web | ")]
+    legacy = f"| legacy | - | - | - | - | - | - | {url('legacy')} |"
+    write(team_map, written.replace(row, f"{row}\n{legacy}"))
+    where = ("--workspace", str(shop), "--tracked-location", str(shop), "--write")
+    assert run_cli(capsys, "service-index", *where).code == 0
+    assert legacy in team_map.read_text(encoding="utf-8").splitlines()
+    git(shop, "add", "-A")
+    git(shop, "commit", "-q", "-m", "the team map")
+    release = [
+        f"release: match: installed {own_release()}, team {own_release()}",
+        "packs: core",
+        f"services in {shop}:",
+    ]
+    block = f"team block: current in {shop / 'CLAUDE.md'}"
+    run = cli(capsys, "status", shop)
+    assert run.lines == [
+        *release,
+        "legacy: missing",
+        f"clone plan, to run in {shop}:",
+        f"git clone -- {url('legacy')} legacy",
+        block,
+        "status: 1 left",
+    ], run.out
+    repository(shop / "legacy", origin=url("legacy"), commit=True)
+    cloned = cli(capsys, "status", shop)
+    unread = cloned.lines[0]
+    assert unread.startswith("not read: package.json: legacy "), cloned.out
+    assert cloned.lines[1:] == [*release, "legacy: present", block, "status: ready"], (
+        cloned.out
+    )
+    assert unread in cli(capsys, "preflight", shop).lines
