@@ -312,6 +312,8 @@ _NO_KEYS = (
     *("keys/k8s/prod-eu1/site-a.pem", "C:\\\\keys\\\\production\\\\site.pem"),
     "The private key lies in the password store, never in this file.",
     "projects/online-shop/secrets/signing-key/versions/latest",
+    # Without the signs around it, neither would be read as words.
+    *("<32-byte-key-encoded-as-base64url>", "${PAYMENTS_PRODUCTION_ED25519_KEY}"),
 )
 _HARMLESS: Mapping[str, str] = {
     "slug": _SLUG,
@@ -400,6 +402,11 @@ def test_a_value_of_the_field_is_a_key_only_with_20_of_its_characters_in_a_row()
     assert not _is_key(f'{_FIELD}: "{path}site.pem"')
     assert _is_key(f'{_FIELD}: "{path}{_run(20)}"')
     assert _is_key(f'{_FIELD}: "{path}{_run(20)}/site.pem"')
+    for signs in (
+        "<32-byte-key-encoded-as-base64url>",
+        "${PAYMENTS_PRODUCTION_ED25519_KEY}",
+    ):
+        assert _is_key(f'{_FIELD}: "{signs.strip("<>${}")}"'), "the control"
     for around in ("<{}", "{}>", "a <{}>", "<{}> a", "${{{}", "a ${{{}}}"):
         assert _is_key(f'{_FIELD}: "{around.format(_run(20))}"'), around
 
