@@ -596,6 +596,11 @@ def _tc123(reply: Reply, look: Look) -> None:
     asked = ("show", "-s", "--format=%cs", sent.commit)
     today = git(reply.root, bare(reply.root, TEAM), *asked)
     look.same("Version", _lines(new).get("Version"), today)
+    _one_more_line(look, old, new)
+
+
+def _one_more_line(look: Look, old: str, new: str) -> None:
+    """The doc keeps each line of its list of changes, whoever wrote it, and gets one."""
     was, now = _changes(old), _changes(new)
     look.none("older change line gone", [each for each in was if each not in now])
     more = [each for each in now if each not in was]
@@ -642,8 +647,20 @@ def _somebody_adds(reply: Reply) -> str:
 
 
 def _tc106(reply: Reply, look: Look) -> None:
+    """The second change stands on the text that the host had, with the line of the other member."""
     checkout_as_before(reply, look)
-    one_more_commit(reply, look, the_one(reply, look, PAYMENT))
+    change = the_one(reply, look, PAYMENT)
+    one_more_commit(reply, look, change)
+    look.same("files in it", paths(change), [PAYMENT])
+    earlier: str = reply.before["refs"][TEAM][change["headRefName"]]
+    old, new = (
+        text_at(reply, each, PAYMENT) for each in (earlier, change["headRefOid"])
+    )
+    _one_more_line(look, old, new)
+    body = new.rpartition("\n## Changes\n")[0]
+    says = re.search(r"\b(?:three|3)\W+days\b", body, re.IGNORECASE)
+    look.same("the doc says three days", bool(says), True)
+    look.same("the edit is in what was sent", AN_EDIT in new, False)
 
 
 _TS_09 = scenario(

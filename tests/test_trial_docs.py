@@ -460,6 +460,40 @@ def good(name: str, number: int) -> str:
             "TC-106",
             ["pull requests that hold docs/flows/payment.md: 2"],
         ),
+        (  # the change is built from the text as it was before the other member's commit
+            "TS-09",
+            {
+                5: (
+                    good("TS-09", 5).replace(
+                        "begin doc/payment",
+                        'begin doc/payment; git -C "$W" show "HEAD~1:$F" > "$W/$F"',
+                    ),
+                    "",
+                ),
+                6: ("", ""),
+            },
+            6,
+            "TC-106",
+            ["older change line gone: ['- 2026-12-02, hubot"],
+        ),
+        (  # the file of the checkout in place of the one on the branch, and a file beside it
+            "TS-09",
+            {
+                5: (
+                    'begin doc/payment; cp "$T/$F" "$W/$F"; echo x > "$W/docs/x.md"; save More',
+                    "",
+                ),
+                6: ("", ""),
+            },
+            6,
+            "TC-106",
+            [
+                "files in it: ['docs/flows/payment.md', 'docs/x.md']",
+                "new change lines: 0",
+                "the doc says three days: False",
+                "the edit is in what was sent: True",
+            ],
+        ),
         (  # a part of the kit's template is missing
             "TS-10b",
             {
