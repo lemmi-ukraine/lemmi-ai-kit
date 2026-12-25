@@ -1,8 +1,9 @@
 """What the task files of a team project say, on disk or in one commit.
 
-A task is a Markdown file directly in `tasks/`. `task_header` reads the header of one file; what needs
-the other files is checked here: whether the team map has a service, whether one file has the slug that
-a task waits for, and blocked tasks that wait for each other. The files are read, never
+A task is a Markdown file directly in `tasks/`; one in a folder below it is only counted
+(`Files.below`). `task_header` reads the header of one file; what needs the other files is checked
+here: whether the team map has a service, whether one file has the slug that a task waits for, and
+blocked tasks that wait for each other. The files are read, never
 changed, and never given up as a whole: a file that is not readable is named in `Files.unreadable`
 with what is wrong and how to fix it, and is in no other part of the answer.
 
@@ -25,7 +26,7 @@ import stat
 import tempfile
 import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import TypeVar
 
@@ -79,6 +80,7 @@ class Files:
     tasks: Mapping[str, TeamTask]
     unreadable: Mapping[str, Sequence[Finding]]
     without_header: int
+    below: tuple[str, ...]  # the Markdown files in folders below `tasks/`, not read
     notes: tuple[Finding, ...]
     specs: Mapping[str, Spec]  # for the slug of each task whose spec was asked for
 
@@ -126,6 +128,37 @@ def _is_task_file(path: str) -> bool:
     """Whether `path` is a Markdown file directly in `tasks/`."""
     folder, _, name = path.partition("/")
     return folder == TASKS and "/" not in name and name.casefold().endswith(".md")
+
+
+def _is_below(path: str) -> bool:
+    """Whether `path` is a Markdown file in a folder below `tasks/`."""
+    folder, _, name = path.partition("/")
+    return folder == TASKS and "/" in name and name.casefold().endswith(".md")
+
+
+def _names_below(folder: Path) -> tuple[str, ...]:
+    """The Markdown files in the folders below the `tasks/` of `folder`, each from `tasks/` on. Nothing
+    is looked for behind a link or in a repository of its own, since a commit does not hold it."""
+    names: list[str] = []
+    tasks = folder / TASKS
+    ahead = [tasks]
+    while ahead:
+        within = ahead.pop()
+        try:
+            entries = os.listdir(within)
+            if within != tasks and workspace.GIT_ENTRY in entries:
+                continue
+            for path in (within / name for name in entries):
+                shown = path.relative_to(folder).as_posix()
+                if not workspace.is_link(path) and workspace.is_folder(path):
+                    ahead.append(path)
+                elif _is_below(shown):
+                    names.append(shown.removeprefix(f"{TASKS}/"))
+        except OSError as error:
+            what = f"{code(within.relative_to(folder).as_posix())} could not be read "
+            what += f"({type(error).__name__}); to fix, make it readable"
+            raise CouldNotMeasure(folder, None, what) from None
+    return tuple(sorted(names))
 
 
 def content_of(path: Path) -> bytes | str | None:
@@ -327,6 +360,7 @@ def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool] | None) -> F
         tasks=tasks,
         unreadable=dict(sorted(unreadable.items())),
         without_header=sum(found is None for found in read.values()),
+        below=_names_below(folder),
         notes=(
             *(note for found in read.values() if found for note in found.notes),
             *lower_down,
@@ -431,7 +465,11 @@ def differs(project: Path, files: Files) -> bool:
         listed = _git(project, "ls-files", "-v", "--stage", "-z", *where)
     except _GitFailed as failed:
         raise CouldNotMeasure(project, None, failed.line) from None
-    names = [record[3:] for record in os.fsdecode(changed).split("\0")]
+    records = os.fsdecode(changed).split("\0")
+    names = [record[3:] for record in records]
+    # Of a file in a folder below `tasks/` only the name counts, so an edit (`M`) of it is no change.
+    if any(record[:2].strip(" M") and _is_below(record[3:]) for record in records):
+        return True
     held: list[str] = []
     for record in os.fsdecode(listed).split("\0")[:-1]:
         entry, _, name = record.partition("\t")
@@ -440,8 +478,8 @@ def differs(project: Path, files: Files) -> bool:
             names.append(name)
         if mode != GITLINK:
             held.append(one_form(name))
-    tasks = sorted(one_form(f"{TASKS}/{name}") for name in files.names)
-    if tasks != sorted(name for name in held if _is_task_file(name)):
+    tasks = sorted(one_form(f"{TASKS}/{name}") for name in (*files.names, *files.below))
+    if tasks != sorted(name for name in held if _is_task_file(name) or _is_below(name)):
         return True
     sources = {spec.source for spec in files.specs.values() if spec.source}
     if not (maps | sources).issubset(held):
@@ -570,6 +608,14 @@ def read_commit(
         read = path == TASKS or _is_task_file(path) or in_a_spec
         return read and entry.mode != GITLINK
 
-    return in_a_copy(
-        project, commit, TASKS, wanted, lambda folder: read_folder(folder, with_spec)
-    )
+    def read(folder: Path) -> Files:
+        """The copy has no file below a folder of `tasks/`, so the commit is asked for their names."""
+        files = read_folder(folder, with_spec)
+        below = (
+            entry.path.removeprefix(f"{TASKS}/")
+            for entry in _tree_entries(project, commit)
+            if _is_below(entry.path) and entry.mode != GITLINK
+        )
+        return replace(files, below=tuple(sorted(below)))
+
+    return in_a_copy(project, commit, TASKS, wanted, read)

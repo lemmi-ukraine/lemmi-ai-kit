@@ -9,7 +9,8 @@ comparison is printed in place of the page. Four rules hold:
    and how to fix it, is in no table and no total, and the total says that it is incomplete: exit 1.
    So is a task whose spec has a `tasks.md` that `board` cannot read, but that task counts. A file
    without a header is counted as such and is no error; one whose header is not at its top is named in
-   a note. No team map, no `tasks/`, or no commit: nothing is built, exit 2.
+   a note. The files in folders below `tasks/` are not read, and are counted when there are any.
+   No team map, no `tasks/`, or no commit: nothing is built, exit 2.
 2. **The page says what it was built from.** The commit, the day, and "plus uncommitted changes" when
    a file it was built from is another one in that commit, or is in none. With `--ref` it is built
    from a commit alone, whatever is on disk. The same files, commit and day give the same bytes.
@@ -91,6 +92,10 @@ class _Row:
 
 def _files(count: int) -> str:
     return "1 file" if count == 1 else f"{count} files"
+
+
+def _in_folders(files: Files) -> str:
+    return f"In folders below `{TASKS}/`, so not read: {_files(len(files.below))}"
 
 
 def _problems(files: Files) -> list[Finding]:
@@ -226,6 +231,8 @@ def _render(files: Files, commit: str, day: date, uncommitted: bool) -> str:
         f"Without a header, so not counted: {_files(files.without_header)}.",
         "",
     ]
+    if files.below:
+        lines += [f"{_in_folders(files)}.", ""]
     if len(open_rows) > GROUPS:
         lines += _by_service(open_rows, files.services)
     elif len(open_rows) > ONE_TABLE:
@@ -266,6 +273,7 @@ def _said(files: Files, day: date, notes: Iterable[str] = ()) -> list[str]:
         *(f"note: {line}" for line in [*_lines(files.notes), *to_come, *notes]),
         f"tasks read: {len(files.tasks)}, without a header: {files.without_header}, "
         f"not readable: {len(files.unreadable)}",
+        *([_in_folders(files)] if files.below else []),
     ]
 
 
