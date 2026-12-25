@@ -4476,11 +4476,20 @@ def test_only_a_path_with_a_content_is_refused_for_its_name(
 def test_a_file_refused_for_its_folder_is_refused_for_nothing_else(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """It must not be sent whatever it holds and is called."""
+    """It must not be sent whatever it holds and is called: one line for each file, though each holds a
+    token, has a name on the list and has a token in its name too."""
     member = pushed_member(tmp_path)
-    committed(member, {"online/.ai/tmp/.env": f"{TOKEN}\n"})
-    (line,) = refused(check(capsys, member))
-    assert "local-only folder" in line
+    names = {
+        "online/.ai/tmp/.env": "local-only folder",
+        "orders/.env": "service folder",
+    }
+    names |= {name.replace(".env", f"{TOKEN}.md"): why for name, why in names.items()}
+    for name, why in names.items():
+        write(member / name, f"{TOKEN}\n")
+        git(member, "add", "-f", name)
+        (line,) = refused(check(capsys, member))
+        assert f"a file under the {why} " in line, line
+        git(member, "rm", "-q", "-f", name)
 
 
 # --- the messages, the branch and the text of the pull request ---
