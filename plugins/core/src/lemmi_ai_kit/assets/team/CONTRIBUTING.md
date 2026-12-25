@@ -2,8 +2,8 @@
 # How to change something here
 
 This repository holds what the team shares: tasks, docs, decisions and rules. Every change to them is one pull request, also a
-small one, and another member reads and approves it before it is merged: any member for a task, the owner for a doc, the team lead for
-a rule. Ask that person when you open it. You need no tool of the kit for all this; the web page of the git host is enough.
+small one, and another member reads and approves it before it is merged: the owner for somebody else's doc, the team lead for a rule,
+otherwise any member. Ask that person when you open it. You need no tool of the kit for all this; the web page of the git host is enough.
 
 With the kit, ask your agent: "start the refund task", "add a doc about how a payment runs".
 
@@ -69,8 +69,8 @@ What the doc says.
 
 - `Version` is the day of the last change, and each change adds a line at the end of the list: the day, who, what and why.
 - `As of` says which commit of which service the doc was compared with, and which folders it is about. Write `not checked` for a
-  service you did not look at. Never write a commit that you did not read: when you only mend a sentence, leave this line as it is. A
-  doc about no code has only a day there.
+  service you did not look at. Never write a commit that you did not read: when you change the wording and no fact, leave this
+  line as it is. A doc about no code has only a day there.
 - Ask the doc's owner to read your change.
 - A decision has only a day in `As of`, and a fourth line, `- Status: accepted`. It is not rewritten: write a new one that names the
   old one, and in the old one change only that line, to `- Status: replaced by <file>`.

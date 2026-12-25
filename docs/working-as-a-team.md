@@ -297,11 +297,11 @@ in your own words, in any session in the team folder or below it. Two skills do 
 - **It counts once it is merged.** Until then everybody else still sees the old status or the old doc. The two skills
   never merge: a member does, on the host's web page. Where the lead has
   [protected the team project](../plugins/core/skills/kit-setup/references/protect-the-team-project.md), another
-  member has to approve it first. For a task that can be any member, and for a doc it is its owner.
-- **The host tells a person only when the table names them.** To have somebody asked for a review, say who, with
+  member has to approve it first. For somebody else's doc that is its owner, otherwise any member.
+- **The agent asks only a person whom the table names.** To have somebody asked for a review, say who, with
   their login. For a doc that somebody else owns, the agent puts the owner into the table by itself.
-- **To take a change back:** close its pull request if it is not merged. After the merge, ask for the opposite
-  ("reopen the refund task") or for a new change to the doc.
+- **To take a change back:** close its pull request if it is not merged. After the merge, "reopen" a closed task, have the
+  doc changed again, or edit the first lines of the task by hand on the host's web page.
 
 **Tasks and the progress page**
 
@@ -317,8 +317,8 @@ in your own words, in any session in the team folder or below it. Two skills do 
 
 **Shared docs**
 
-- **Each doc says what it was checked against:** a commit of each service, and the folders it is about. "May be out of
-  date" means that this code has changed since, not that the doc is wrong.
+- **A doc about code says what it was checked against:** a commit of each service, and the folders it is about. "May be
+  out of date" means that this code has changed since, not that the doc is wrong.
 - **First bring your copies of the services up to date** (`git fetch` in each). The skill compares with the copies on
   your machine and never fetches them itself. A service you have not cloned is listed as not checked, and a doc that is
   not on the list is not proven right.
@@ -327,7 +327,8 @@ in your own words, in any session in the team folder or below it. Two skills do 
 - **Once a month the lead asks which docs may be out of date,** and has each one on the list checked again.
 
 **Without the kit** a member edits the same files on the host's web page. `CONTRIBUTING.md` in the team project, which
-the set-up offers, says what a task and a doc look like. If there is none, copy the first lines of another task or doc.
+the set-up offers, says what a task and a doc look like. If there is none, take the first lines of another task or doc as
+the pattern, with your own values.
 
 ## Commit, close and push, per repository
 

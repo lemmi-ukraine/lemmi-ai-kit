@@ -5,7 +5,8 @@ agent loads the rules of this repository, so whoever can change its default bran
 
 You switch the protections on yourself, on the web page of the git host. The agent only reads back whether they are on, because
 they are what holds the agent too: it pushes with the login of the member it works for, so to the host the two are one. That it
-asks for a yes, and never merges, is a rule in the skills it follows. Only the protections still hold when an agent breaks a rule.
+asks for a yes, and never merges, is a rule in the skills it follows. The protections hold also when an agent breaks a rule, unless
+the member may bypass them.
 
 - [What to switch on](#what-to-switch-on)
 - [Switch them on at GitHub](#switch-them-on-at-github)
@@ -27,7 +28,7 @@ All three are for the default branch.
 **A private repository needs a paid plan** for this: GitHub Pro for a person, GitHub Team or Enterprise for an organisation. On the
 free plan the three are an agreement between people, and nothing holds them. Users report that GitHub lets you create the ruleset
 there all the same and does not enforce it (a [discussion](https://github.com/orgs/community/discussions/184363) of its community, not
-tried here), so trust the read-back below and not the word **Active**. Then pay for a plan, or tell the team in words what is
+tried here), so there trust neither the word **Active** nor the read-back below. Pay for a plan, or tell the team in words what is
 agreed: nobody pushes to the default branch, and nobody merges their own change unread.
 
 ## Switch them on at GitHub
@@ -114,7 +115,7 @@ AGENTS.md            @your-organisation/leads
 CLAUDE.md            @your-organisation/leads
 ```
 
-In the parent layout the line for `/.claude/` holds nothing, because that folder is not in the repository either. The last two have no
+In the parent layout the line for `/.claude/` holds nothing until the `.gitignore` lets that folder in. The last two have no
 `/` in front, so in a monorepo they count for the service folders too; put one there if each service approves its own. GitHub skips a
 line with a mistake in it. This prints the mistakes, and `[]` when there are none (run on public
 repositories on 2026-12-25; without such a file it says `Not Found`):
@@ -126,8 +127,8 @@ gh api --hostname github.com "repos/<owner>/<repository>/codeowners/errors" --jq
 ## What changes for the lead
 
 A push to the default branch is refused from now on, yours too. A new set-up run, a new team release and new team rules go on a
-branch, and in by a pull request that another member approves. Publish works that way in a repository that holds a commit already: the
-agent pushes a new branch after your yes, and you open the pull request on the host's page.
+branch, and in by a pull request that another member approves. Publish works that way when the host's repository holds a branch already:
+the agent pushes a new branch after your yes, and you open the pull request on the host's page.
 
 ## Another git host
 
