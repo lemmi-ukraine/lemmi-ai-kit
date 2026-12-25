@@ -22,6 +22,7 @@ Exit codes: 0 ok (count printed), 2 sessions dir missing.
 
 from __future__ import annotations
 
+import os
 import re
 import sys
 from pathlib import Path
@@ -120,7 +121,7 @@ def sweep(retro_dir: Path) -> list[str]:
                     blocks.append((cur_start, " ".join(cur_buf)))
                 cur_start, cur_buf = i, [ln[6:]]
             elif cur_start is not None:
-                if ln.startswith(("ASSISTANT", "  [", "---", "===")):
+                if ln.startswith(("ASSISTANT", "HOST: ", "  [", "---", "===")):
                     blocks.append((cur_start, " ".join(cur_buf)))
                     cur_start, cur_buf = None, []
                 else:
@@ -152,10 +153,12 @@ def main(argv: list[str]) -> int:
         return 2
     out_path = retro_dir / "user_corrections_sweep.txt"
     # bytes, so the file holds LF only: write_text would turn each line break into CR LF on Windows
+    out_path.unlink(missing_ok=True)  # a file written into would keep an older, open mode
     out_path.write_bytes("\n".join(results).encode("utf-8"))
     print(f"{len(results)} candidate USER messages with correction/change markers -> {out_path}")
     return 0
 
 
 if __name__ == "__main__":
+    os.umask(0o077)  # as the extractor: the sweep quotes the operator's messages
     raise SystemExit(main(sys.argv))

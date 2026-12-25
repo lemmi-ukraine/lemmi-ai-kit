@@ -126,7 +126,7 @@ def main(argv: list[str]) -> int:
             [find_program("git"), "show", f"{ref}:{f}"],
             capture_output=True,
             text=True,
-            encoding="utf-8",
+            encoding="utf-8-sig",  # a byte-order mark at the start is no code
         )
         if r.returncode != 0:
             print(f"MISSING-AT-REF {f}")
@@ -134,7 +134,7 @@ def main(argv: list[str]) -> int:
             continue
         try:
             a = code_tokens(r.stdout)
-            b = code_tokens(Path(f).read_text(encoding="utf-8"))
+            b = code_tokens(Path(f).read_text(encoding="utf-8-sig"))
         except (OSError, SyntaxError, tokenize.TokenError, UnicodeDecodeError) as e:
             print(f"PARSE-ERROR    {f}: {e}")
             bad += 1

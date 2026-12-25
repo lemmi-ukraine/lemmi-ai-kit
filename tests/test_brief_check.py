@@ -753,6 +753,83 @@ def test_a_write_scope_path_with_no_repository_folder_is_path_without_repository
     )
 
 
+def to_monorepo(ws: Path, brief: Path) -> None:
+    """The workspace as a monorepo: each service folder under `apps/`, its team-map row named by
+    that path, and every service and path of `brief` written so too."""
+    names = "orders|billing|shipping|payments"
+    (ws / "apps").mkdir()
+    for name in names.split("|"):
+        (ws / name).rename(ws / "apps" / name)
+    named = re.compile(
+        rf"(?<![\w./-])(?:(?<=\| )(?:{names})(?= \|)|(?:{names})(?=/)"
+        rf"|(?<=Repository: )(?:{names})$|(?<=--service )(?:{names}))",
+        re.MULTILINE,
+    )
+    for path in (ws / MAP_FILE, brief):
+        text = path.read_text(encoding="utf-8")
+        moved = named.sub(lambda match: f"apps/{match.group()}", text)
+        path.write_text(moved, encoding="utf-8", newline="\n")
+
+
+def test_a_monorepo_brief_passes_and_a_write_into_another_service_folder_does_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The billing brief of a monorepo, whose services are the folders `apps/billing` and on, each
+    row named by its path: every path it cites lies in one, so it passes. A write-scope path of
+    another service folder is `write-outside-repository`, multi-service-specs#TC-611's kind, and
+    one in no service folder, though in `apps`, is `path-without-repository`,
+    multi-service-specs#C-607's."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    to_monorepo(ws, brief)
+    text = brief.read_text(encoding="utf-8")
+    assert "- Repository: apps/billing\n" in text and "| apps/billing | - |" in text, (
+        text
+    )
+    clean = run_brief_check(capsys, brief, ws)
+    assert clean.code == 0, clean.out
+    assert_no_finding(clean)
+    scope = next(line for line in read_lines(brief) if line.startswith("- Write scope"))
+    line = plant_line(brief, scope, [f"{scope}, apps/orders/src/shared/"])
+    other = run_brief_check(capsys, brief, ws)
+    assert_one_finding(
+        other, "multi-service-specs#TC-611", "apps/orders/src/shared/", line
+    )
+    plant_line(brief, read_lines(brief)[line - 1], [f"{scope}, apps/shared/"])
+    nowhere = run_brief_check(capsys, brief, ws)
+    case = "multi-service-specs#C-607 no repository folder"
+    assert_one_finding(nowhere, case, "apps/shared/", line)
+
+
+def test_a_monorepo_brief_takes_a_path_for_the_innermost_service_folder_that_holds_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The billing brief of a monorepo with one more service, `apps/billing/ledger`, inside its own
+    folder: a write-scope path there is another service's, `write-outside-repository`,
+    multi-service-specs#TC-611's kind. A path in `apps/billing-admin`, a folder that is no service
+    and only begins with the name of one, is `path-without-repository`, multi-service-specs#C-607's.
+    The control: a path directly in `apps/billing` is its own."""
+    ws = copy_three_service(tmp_path)
+    brief = brief_path(ws, S3)
+    to_monorepo(ws, brief)
+    team_map = ws / MAP_FILE
+    text = team_map.read_text(encoding="utf-8")
+    (row,) = [x for x in text.splitlines() if x.startswith("| apps/shipping | ")]
+    inner = row.replace("| apps/shipping |", "| apps/billing/ledger |", 1)
+    team_map.write_text(text.replace(row, f"{row}\n{inner}"), encoding="utf-8")
+    scope = next(line for line in read_lines(brief) if line.startswith("- Write scope"))
+    line = plant_line(brief, scope, [f"{scope}, apps/billing/src/shared/"])
+    own = run_brief_check(capsys, brief, ws)
+    assert own.code == 0, own.out
+    assert_no_finding(own)
+    for path, case in (
+        ("apps/billing/ledger/src/", "multi-service-specs#TC-611"),
+        ("apps/billing-admin/src/", "multi-service-specs#C-607 no repository folder"),
+    ):
+        plant_line(brief, read_lines(brief)[line - 1], [f"{scope}, {path}"])
+        assert_one_finding(run_brief_check(capsys, brief, ws), case, path, line)
+
+
 # --- no verdict: an ordinary brief -----------------------------------------------------------
 
 

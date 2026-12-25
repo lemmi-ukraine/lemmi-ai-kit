@@ -353,8 +353,8 @@ to `orchestrate` and `agent-delegate` — cite them, do not restate. Record per 
    operator-driven by definition — there is nobody there to approve.
 2. **Enforce constraints by tool grant, not instruction.** A withheld tool cannot be used; an
    instruction can be forgotten (measured base rate: **5 of 6** audited sub-agents violated a stated
-   rule in one window). Withhold `Agent` from anything that should not fan out, and withhold
-   `Bash(git commit|push|checkout|stash *)` from every unattended session.
+   rule in one window). Disallow (`--disallowedTools`) `Agent` and `Workflow` where nothing should
+   fan out; in every unattended session `Bash(git commit *)`, `Bash(git push *)`, `Bash(git checkout *)`, `Bash(git stash *)`.
 3. **Nesting only where fan-out earns it.** The binding limit is **verification distance**, not the
    platform's 3 layers / 20 concurrent: a summary of a summary cannot be checked against its sources.
 4. **Per-launch context cost is a planning input.** A spawned session pays its whole startup context

@@ -9,7 +9,7 @@ description: >
   with multiple agents", "orchestrated research" — and yourself, outside another workflow skill, before you fan out any research or
   analysis wave over outside sources. For a single-agent quick lookup, use the built-in deep-research.
 argument-hint: "<research question>"
-allowed-tools: Read, Grep, Glob, Bash, Edit, Write, Agent, TodoWrite
+allowed-tools: Read, Grep, Glob, Edit, Write, Agent, TodoWrite
 metadata:
   type: workflow
 ---

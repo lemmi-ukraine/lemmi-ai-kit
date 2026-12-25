@@ -10,7 +10,7 @@ description: >
   manifest", "curate sources", "assign sources to agents", or BEFORE fanning out a
   multi-agent or multi-session deep research.
 argument-hint: "<research question | path to a candidate-source list>"
-allowed-tools: Read, Grep, Glob, Bash, WebSearch, WebFetch, Write, Edit
+allowed-tools: Read, Grep, Glob, WebSearch, WebFetch, Write, Edit
 metadata:
   type: task
 ---

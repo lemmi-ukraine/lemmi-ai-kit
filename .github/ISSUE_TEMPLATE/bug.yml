@@ -24,7 +24,8 @@ body:
       description: |
         What you ran, and what came back. Paste the actual output rather than
         describing it — for a skill, the agent's transcript of the step that went
-        wrong is the most useful thing you can include.
+        wrong is the most useful thing you can include. This page is public: first
+        take out secrets, private code and the names of private projects.
     validations:
       required: true
 
