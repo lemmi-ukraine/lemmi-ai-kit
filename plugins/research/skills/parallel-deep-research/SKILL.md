@@ -144,7 +144,9 @@ refuted outright, so a vote with two answers drops most of what a check finds. T
 the finding; otherwise any `partly` rewords it, and Phase 5 writes the corrected wording (the narrower one when
 two differ). Give at least one verifier a facts lens (does the source say it?) and one a judgment lens (does the
 claim follow from it?). One round per finding is enough, since those rounds moved three verdicts one step toward
-caution and none from reject to adopt; check a finding again only when the first round reworded it.
+caution and none from reject to adopt. Check a finding again only when the first round reworded it and its
+3 verifiers fit in what the cap leaves or the operator agreed to them; else print the corrected wording
+with a Phase 5 caveat that no second check ran.
 
 ### Phase 5 — Synthesize
 Merge all owners' findings into ONE cited report: group by theme, assign per-finding confidence, cite

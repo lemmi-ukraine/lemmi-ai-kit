@@ -216,13 +216,14 @@ to read each promoted paragraph beside its source entry in the pre-drain snapsho
 directory, the file under it that holds the entry, named in the brief, since two store files may
 hold one title) and list every place it changes the claim: a narrative inverted, two techniques
 fused into one, a sentence addressed to the promoter left in committed text, a dropped qualifier
-such as "not run" or "only".
-Spawn one fresh reader per about 70 promoted entries (a starting value, uncalibrated), who checks
-every clause of each entry's Finding and Impact, with one planted claim in each brief. The fix
-round's cap of four claims a brief does not hold here: one drain of 296 promotions would have needed
-74 readers. A promotion passes only when the read lists none. The read does not replace C1 to C8. A
-paragraph read beside its source entry when its batch was accepted (the consolidator's delegated
-promotion) and unchanged since counts as read here, and the Fidelity read line counts its entry.
+such as "not run" or "only". Spawn one fresh reader per about 35 promoted entries, who checks every
+clause of each entry's Finding and Impact, with one planted claim in each brief. (Measured once:
+after packs of about 65, packs of about 33 found 68 more gaps in the 195 entries read only once, 17
+of which would have misled a session.) The fix round's cap of four claims a brief does not hold
+here: one drain of 296 promotions would have needed 74 readers. A promotion passes only when the
+read lists none. The read does not replace C1 to C8. A paragraph read beside its source entry when
+its batch was accepted (the consolidator's delegated promotion) and unchanged since counts as read
+here, and the Fidelity read line counts its entry.
 
 Before you restore a clause that the read found dropped, search its target file for the rule the
 clause speaks to, and where two source entries disagree keep the later ruling: one restored clause

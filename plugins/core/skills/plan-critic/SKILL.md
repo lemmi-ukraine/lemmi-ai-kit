@@ -40,9 +40,9 @@ Run this skill **before presenting any plan document to the user**:
   together, outside the cap of two runs a document: one fresh reader, given four lenses (sync,
   verification, value, and feasibility against the code) and one planted false claim. After every
   document had passed its own runs, such a read, with a reader for each lens, found 35 Majors that lay
-  between the documents, among them stale statuses and a field that no task produced. When its
-  findings change the documents, one more reader gets that diff with the findings it answers: there it
-  found 2 more Majors in 78 fixes.
+  between the documents, among them stale statuses and a field that no task produced; one reader with
+  all four lenses is not yet measured. When its findings change the documents, one more reader gets
+  that diff with the findings it answers: there it found 2 more Majors in 78 fixes.
 
 Do NOT run this skill after implementation. The post-task-review skill covers that.
 
@@ -69,14 +69,16 @@ had passed the author's own run of this skill. A later one found 9 Majors in a p
 author's full run, 3 of them on the page the approver decides from, and another found 7, all in the
 top ten of a suggestion list whose every verdict had been re-checked: a citation that resolves does
 not test the change a row proposes, so this reader tries the changes. It costs one agent, about
-0.37M tokens, in place of the self re-read. The fresh reader's brief
+0.37M tokens, in place of the self re-read. A plan that asks only for one yes to the whole keeps the
+self re-read, and so does one whose reader the person refuses, or a run's agent cap leaves out with
+nobody to ask: the saved review then says that run 2 was a self re-read. The fresh reader's brief
 also asks the questions of "What run 2's fresh reader is asked" in
 [references/review-dimensions.md](references/review-dimensions.md). Where the plan carries the
 wording of a rule, the reader also takes that wording through the post-task-review skill's
 `references/rule-text-review.md` ("How to read rule text before it ships"). This skill's pass runs
-in full as run 1, whatever review ran before it, and a
-custom or independent review lane counts toward run 2 only when it runs after run 1. The re-run
-is part of the gate, never an option to offer.
+in full as run 1, whatever review ran before it, and a custom or independent review lane counts
+toward run 2 only when it runs after run 1. The re-run is part of the gate, never an option to
+offer.
 
 ---
 

@@ -12,7 +12,7 @@
 - **Scope**: durable
 
 ### [2026-12-25] Sixteen copies of the tree for a mutant run filled the disk for every session on the machine; 78 of the 94 MB in each copy were vendor binaries no test read
-- **Context**: rescan-findings-to-specs, a home-made mutant script that gave each of 16 cases a full export of `plugins/` and `tests/`, six at a time, on a disk with little room and five other sessions at work.
+- **Context**: rescan-findings-to-specs, a home-made mutant script that gave each of 16 cases a full export of `plugins/` and `tests/`, six at a time, on a disk with little room and five other sessions at work. A second case of a full disk: the first, test folders that no run cleared, stands in `docs/working-on-the-kit.md`, "Load and disk".
 - **Finding**: the script stopped with "No space left on device" and left its 1.6 GB behind, because the folder was removed on its last line and not in a `finally`. Four cases had by then reported failures that came from the full disk and not from the mutant, so their "caught" was worth nothing. The second version exports one base without `plugins/core/vendor`, clones it with `cp -c` (no space on APFS), deletes each copy when its case ends, and removes the folder in a `finally`: no measurable space, the same 15 of 15 caught, the control green.
 - **Impact**: a script that copies the tree leaves `plugins/core/vendor` out, clones where the disk can, deletes each copy at once and its folder in a `finally`. A mutant counts as caught only when the named test failed for the mutant's reason: read the failures' names, and throw the run away when the disk was full at any point of it.
 - **Category**: pitfall
@@ -21,4 +21,3 @@
 - **Enforce-via**: script
 - **Verify-at**: plugins/core/skills/post-task-review/scripts/mutant_run.py
 - **Scope**: durable
-- **Repeats**: .ai/learnings/rescan-findings-to-specs.md: Test folders that no run cleared filled the disk in the middle of a build, and the first sign was a git command that failed

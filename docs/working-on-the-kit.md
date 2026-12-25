@@ -818,12 +818,14 @@ least once, most often a zero that read as a clean result.
   `/bin/bash -n` on every script before handing it over. It also loads no functions from
   `source <(...)`, so two empty outputs compare equal: load functions from a file.
 - `mktemp -d` without a template ignores TMPDIR. Pass a template under `${TMPDIR:-/tmp}`, remove the
-  folder in an EXIT trap, and check the result is non-empty and the folder exists before `cd`, chained
-  with `&&`. With the value empty, `cd "$DIR"` exits 0 and stays where it is, so what follows runs
-  there; `cd "$DIR/"` lands in `/`; and a `cd` with no argument (an unquoted `cd $DIR`) goes to the
-  home folder, where one session's test repository landed. A rehearsal that steers a script's
-  temporary folder through TMPDIR also checks that it left nothing in `getconf DARWIN_USER_TEMP_DIR`,
-  where macOS mktemp writes first: two rehearsals left 45 and 122 clones there.
+  folder in an EXIT trap (the one exception in the `orchestrate` skill's
+  `references/scratch-cleanup.md`, section 5, to never giving `rm -rf` a variable), and check the
+  result is non-empty and the folder exists before `cd`, chained with `&&`. With the value empty,
+  `cd "$DIR"` exits 0 and stays where it is, so what follows runs there; `cd "$DIR/"` lands in `/`; and
+  a `cd` with no argument (an unquoted `cd $DIR`) goes to the home folder, where one session's test
+  repository landed. A rehearsal that steers a script's temporary folder through TMPDIR also checks
+  that it left nothing in `getconf DARWIN_USER_TEMP_DIR`, where macOS mktemp writes first: two
+  rehearsals left 45 and 122 clones there.
 - Run a probe that writes in a fresh repository of its own, with absolute paths:
   `git -C <repo> rev-parse --git-path info/exclude` prints a path relative to `<repo>`, so a write
   to it lands in the repository you stand in. Write
@@ -1004,8 +1006,8 @@ to name its command.
   With no network, `uv sync --dev --offline` works from uv's cache; a failure there that names a
   package the change did not add means that the cache lacks it, not that the change is wrong. Make a
   clone that a gate runs in with `git clone --no-local`: a hard-linked local one can fail outright.
-- Cite line numbers at a commit some remote ref holds (`git branch -r --contains <sha>` is
-  non-empty); a local commit in a clone dies with the clone.
+- Cite line numbers at a commit some remote ref holds (`git branch -r --contains "<sha>^{commit}"`
+  is non-empty); a local commit in a clone dies with the clone.
 - Count tracked files over `git ls-files -z` (or `-c core.quotepath=off`): the plain listing quotes
   a path with a non-ASCII letter, and a suffix match then drops it. Fire the count at a planted
   non-ASCII path first.
@@ -1218,10 +1220,10 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
   rounded on purpose, or the next reader corrects it back.
 - No test compares a skill with what other pages say of it. When it starts to call an outside program,
   add that to the README's table of what you need, and search the docs for the program's name and for
-  "no kit pack". When its `description` changes in meaning, read its line in the root `CLAUDE.md`
-  catalog and its `summary` in `assets/manifest.toml`, and record whether each follows. When you
-  document how a host behaves, search the other pages for timing words too (`once`, `automatically`,
-  `next update`).
+  "no kit pack", "needs" and "requires". When its `description` changes in meaning, read its line in
+  the root `CLAUDE.md` catalog and its `summary` in `assets/manifest.toml`, and record whether each
+  follows. When you document how a host behaves, search the other pages for timing words too (`once`,
+  `automatically`, `next update`).
 - No test reads a word's sense. Before a new line of the template that seeds every project's `AGENTS.md`
   (`assets/templates/AGENTS.md`) uses a word, search the template for the sense the word has there. When
   its rule on CI files was drafted, every line with "workflow" meant a skill or an AI workflow, so

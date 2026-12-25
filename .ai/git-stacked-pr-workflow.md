@@ -356,7 +356,8 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   commit's tree with the index untouched; `git checkout <commit> -- <paths>` writes the index too and
   left staged base copies.
 - **A fix to an accepted row is trial-merged with every open row above it,** not only its own tip
-  (`git merge-tree --write-tree <fix> origin/<branch>`), before it is reviewed: one, built and
+  (`git merge-tree --write-tree <fix> origin/<branch>`, which does not see edits still uncommitted in
+  that branch's worktree: `git -C <worktree> diff -- <file>`), before it is reviewed: one, built and
   reviewed, could not land. On a conflict ask whoever keeps the stack which row takes it, and say what
   ships without the fix if the rows below merge first. A fix that merges cleanly with every row above
   goes up as a fast-forward of its own row. One that conflicts but stays in its row is merged up

@@ -81,7 +81,9 @@ brief names.
 - Delete by a literal path written out in the command; a folder that
   `mktemp -d <scratch area>/<name>.XXXXXX` made is deleted by the path it printed. Never `rm -rf` a
   variable: a host's safety check can refuse it, and one unset or set in an earlier command deletes
-  the wrong folder, or nothing, without a word.
+  the wrong folder, or nothing, without a word. One exception, inside a script file: its own EXIT trap
+  may remove the folder that its own `mktemp -d` printed, after a check that the value is not empty and
+  is a folder: `trap '[ -n "$tmp" ] && [ -d "$tmp" ] && rm -rf -- "$tmp"' EXIT`.
 - Before deleting, check the target is inside your scratch area: resolve both paths (`pwd -P` inside
   each, or `realpath`) and go on only when the target's resolved path starts with the area's, followed
   by `/`. A path that does not resolve is not deleted, and the area itself is not deleted while a

@@ -3,7 +3,8 @@
 Open this when a change adds or rewords text that a person or an agent will act on: a rule, a step, a
 checklist line, an exit check, a tool's guide, a printed message. Tests and gates stay green whatever such
 text makes its reader do. So the author carries the cases below through the text before the review, and
-the review's reader gets them in the brief ([effort-weights.md](effort-weights.md), section 2).
+the review's reader gets them in the brief ([effort-weights.md](effort-weights.md), section 2) and
+takes them before it opens the diff, so they need no further agent.
 
 ## Cases for the reader
 
@@ -19,7 +20,8 @@ the review's reader gets them in the brief ([effort-weights.md](effort-weights.m
   read.
 - **The way to the rule, not only the rule.** For a rule kept in a reference, plan two reads: one with
   the reference in hand, and one with only `SKILL.md` and a user's question, the reader noting which step
-  opens which file. The first kind passed a rule that no step led to.
+  opens which file. The first kind passed a rule that no step led to. One reader can do both when the read
+  with only `SKILL.md` comes first.
 - **Who does it.** In a protocol an agent follows, a sentence with no actor is the agent's own next step:
   "Start the run again in the auto mode", meant for the person, showed a refused agent the way past the
   refusal. Write "the person, never you" in that sentence, and act the line out as the agent it stops.
@@ -50,6 +52,9 @@ the review's reader gets them in the brief ([effort-weights.md](effort-weights.m
 - **A rule that allows its listed items one at a time** is tried on a pair where one item needs the other
   and on an item that is already running, and says which of the two counts: one such rule never let a
   test suite start, because the containers the suite needs were on its own list.
+- **A rule by which sessions claim a task in a shared file** is walked through a lost race, its winner's
+  next check, a loser that waits and a second takeover, not only the first claim: as first written, one
+  such rule let a loser's line lock the task for good, or stop the winner.
 - **A rule that offers a choice says "either way" for what always holds, never "else".** Before one rule is
   restated in several files, write down what holds on both sides of the choice, and have one reader compare
   every restated place, across the files, for a project on each side. "One worktree each, else a declared

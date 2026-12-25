@@ -220,7 +220,9 @@ Each of these left an approved spec saying something false while every checker p
   (`git diff <old-base>..<new-base> -- AGENTS.md CONTRIBUTING.md <maintainers' guide>`) and test each
   added rule against every task's landing, not only against the files the spec names; rerun the
   Documentation Impact searches and compare their hits, and sweep the files the base move changed
-  for the claims the change alters (a count, a timing, a scope).
+  for the claims the change alters (a count, a timing, a scope). Whether a file the plan edits moved is
+  asked of its blob ids (`git rev-parse <base>:<path>` on both bases), never of its line count: two files
+  had changed by 16 lines added and 16 removed.
 - **A re-baseline's "added since approval"** is checked at the approval commit
   (`git cat-file -e <approval-base>:<path>` and a grep there) before it is written: a test that
   changed is not a test that was added.

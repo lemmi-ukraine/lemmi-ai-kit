@@ -35,8 +35,11 @@ A batch is the patches one piece of work delivers together. Check and close it i
 7. Freeze the tree (its files no longer change) once every commit has a reader: print
    `git log --format=%h <base>..HEAD -- <code paths>`, write each commit's own reader beside it (the
    batch's one cold read is not one), have a commit with none read first, and freeze only on a clean
-   return. Then run the gates once more; this is that long validation. One build froze on the last of
-   five fix rounds with no reader, and a later reader found four defects in it.
+   return: one that leaves open no Blocker or Major the operator has not ruled on. A commit that only
+   fixes the Minors of such a return needs no further reader: check each claim it changed again by
+   command, and write that beside the commit. Then run the gates once more; this is that long
+   validation. One build froze on the last of five fix rounds with no reader, and a later reader found
+   four Minors; the `close_state.py` line does not show such a commit.
 8. Write the outward texts (a pull-request body, a runbook, a review guide) last, by section 4 of
    [fix-rounds.md](fix-rounds.md).
 9. The operator's yes, then push.
@@ -68,12 +71,15 @@ patch costs a full run each time and finds what the first integrated run finds.
 - A script that acts on a remote (a push, a merge, a pull-request edit) gets one more independent
   reader.
 - The reader of a patch that changes text others act on (a rule, a step, a tool's guide, a printed
-  message) gets the cases of [rule-text-review.md](rule-text-review.md) in its brief.
-- A fix round gets one reviewer, unless the next bullet applies: section 2 of [fix-rounds.md](fix-rounds.md)
-  with the sweep of its note 2a (the tester of its note 2c when the round changed a checker), handed the
-  diff of the fixes, the findings it answers and each change the plan took after the patch was built (one
-  round closed 12 of 12 findings and wrote the one new rule as its opposite). A reader of the whole code
-  finds what was wrong before the fixes and hardly ever what a round of fixes broke.
+  message) gets the cases of [rule-text-review.md](rule-text-review.md) in its brief and takes them
+  first, from the text alone: `SKILL.md` and a user's question, then the reference, and only then the
+  diff. So no further agent runs; of two blind readers the one with the spec lens takes them.
+- A fix round gets one reviewer, unless the next bullet applies or section 1, step 7, says that its commit
+  needs none: section 2 of [fix-rounds.md](fix-rounds.md) with the sweep of its note 2a (the tester of its
+  note 2c when the round changed a checker), handed the diff of the fixes, the findings it answers and each
+  change the plan took after the patch was built (one round closed 12 of 12 findings and wrote the one new
+  rule as its opposite). A reader of the whole code finds what was wrong before the fixes and hardly ever
+  what a round of fixes broke.
 - The fix rounds of a patch that was itself 300 or more changed lines (counted as above, on the patch,
   not on one round's diff) are read together instead, by two independent blind readers, twice: once after the
   fixes of step 3 of section 1 are made, and again after the fixes of step 6 that touch that patch. Any
@@ -83,6 +89,21 @@ patch costs a full run each time and finds what the first integrated run finds.
   belongs to.
 - A reviewer that stops (a usage limit, an error), or returns nothing on its planted claim, has not
   reviewed the patch: resume or relaunch it, and never record the patch as clean.
+
+Other rules ask for a reader too. Each rule's own page says when; this table says which of them start an
+agent, so count those before the work starts. Each costs about 0.37M tokens (a starting value: the
+`orchestrate` skill's `references/fan-out-budget.md`, section 3).
+
+| The rule | An agent of its own? |
+|---|---|
+| plan-critic's second run, for the plans its `SKILL.md` names | yes, in place of the author's own re-read |
+| plan-critic's read of all documents of a Large spec before the build | yes, and one more when its findings change the documents |
+| test-planner's reader of a Large task's requirements, before the cases are written | yes |
+| test-case-review's baseline reader, and the reader who tries to refute its report | yes, each |
+| an outward text ([fix-rounds.md](fix-rounds.md), section 4) | yes, and again where that section asks for a second round |
+| the cases of [rule-text-review.md](rule-text-review.md) | no: the patch's reader, before the diff |
+| the finished pages read whole after a corrected claim ([review-checklist.md](review-checklist.md), Step 0) | no: the fix round's reviewer, who reads the pages before the diff |
+| a commit without a reader (section 1, step 7) | no, when a fix round's reviewer read it; else yes |
 
 ## 3. The weight of a stop
 

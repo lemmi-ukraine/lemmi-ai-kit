@@ -265,7 +265,7 @@ git -C "<target checkout>" ls-tree --name-only "<target pin>" -- .specs/ tasks/
 # a spec folder or task file: its first heading and Decision line (a spec's overview.md, else its first Markdown file)
 grep -m 2 -h -e '^# ' -e '^Decision:' "<the overview, the spec's first Markdown file, or the task file>"
 # a branch: its changed paths (the first 10 and the count), then its commit subjects, newest first
-git -C "<target checkout>" diff --name-only "<target pin>...<branch>"
+git -C "<target checkout>" diff --name-only --no-renames "<target pin>...<branch>"
 git -C "<target checkout>" log --format=%s "<target pin>..<branch>"
 # open pull requests, only with the engineer's word: owner and repository from the first line,
 # then number, branch and title (the default limit is 30)

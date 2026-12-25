@@ -38,7 +38,8 @@ and a writer. Standard runs 6 (a pilot, 3 area readers, a claim checker, a write
 starts only on the operator's word, with its token estimate shown. Two agents may join a run beyond its depth's
 count, each named in its depth table: the rerun, on the stronger model, of a claim checker that confirmed its
 planted false claim, and plan-critic's fresh reader (a plan review's cost, section 3). Each is asked of the operator
-first, with its token estimate, when it takes the run past 6.
+first, with its token estimate, when it takes the run past 6; the fresh reader once, in the run's first reply, and
+on a no the session reads the plan again itself.
 
 ## 2. Review agents and the close of a batch
 

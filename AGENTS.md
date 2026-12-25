@@ -43,6 +43,9 @@ uv run python -B -m lemmi_ai_kit lint learnings
 
 There is nothing to run or serve: the kit is a plugin plus a support CLI.
 
+Before you write code or a test, start a long run or work in a clone, open the table at the top of
+`docs/working-on-the-kit.md`: it names the section to read.
+
 ## Conventions
 
 Shared conventions live in the installed coding, architecture, and testing
@@ -488,8 +491,8 @@ paths and nothing else" above is about sessions that write here.
   first Edit and after any other writer (a script, a resume, a peer); never `sleep N`; write
   multi-line scripts and briefs with the Write tool, not a heredoc or `bash -c`. Misses: 94
   edit-before-read errors, 27 sleep denials. In any session, start no call of a parallel batch with
-  `cd` (absolute paths, or `git -C <repo>`): in auto mode the later calls come back "no verdict", so
-  send exactly the named call again, alone.
+  `cd` (absolute paths, or `git -C <repo>`): in auto mode the later calls can come back "no verdict"
+  (seen 2026-12-15); then send exactly the named call again, alone.
 
 #### Answering the operator
 
@@ -497,7 +500,9 @@ paths and nothing else" above is about sessions that write here.
   sessions they need and the time, labelled an estimate and taken from measured earlier durations,
   never from a guess; and post that line unasked at each milestone and after each wave.** In at
   least 5 of 41 sessions of the 2026-11-08 retrospective the operator did not understand what was
-  left or asked how long, and status was asked again in 6 sessions of the 2026-12-03 one.
+  left or asked how long, and status was asked again in 6 sessions of the 2026-12-03 one. Any direct
+  question gets its answer first too, from what is already measured: say what a lookup would add, and
+  run it afterwards.
 - **Never call a task finished, or a session safe to close, before the close is computed:** run the
   completion checklist, then paste the line post-task-review's `close_state.py` prints. In 8 of 8
   sessions read in full (2026-12-03) the operator had to ask about the commit, the lessons or the

@@ -148,7 +148,7 @@ Fall back to `git log -L` or `git blame <base>..<top>` on the anchor.
 Then map the commit to the owning layer:
 
 ```bash
-git branch --contains <that-sha>
+git branch --contains "<that-sha>^{commit}"
 ```
 
 **This returns the owner AND every layer above it** — on this repo one such probe returned 12
@@ -222,7 +222,7 @@ git branch --format='%(refname:short)' | sort | diff .ai/tmp/branches-before-<ru
 
 # 2. FIX SET == OWNERSHIP SET. For each fix sha, the lowest layer containing it
 #    must equal the "owning layer" cell written before the edit.
-git branch --contains <fix-sha>
+git branch --contains "<fix-sha>^{commit}"
 ```
 
 **A non-empty diff on (1) is not a shortcut to justify in the report — it is the defect.** If `k`
