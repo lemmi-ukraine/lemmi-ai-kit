@@ -4903,16 +4903,25 @@ def test_the_limit_on_wide_texts_without_a_mark_is_true(
 def test_the_limit_on_tags_and_authors_is_true(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A tag of its own text and the author of a commit, each with a token, and the check is ready. The
-    control: the same text as the message is refused."""
+    """A tag with a token in its text, a commit with one that only a tag holds, and the author of a
+    commit: the check is ready. The control: the same text as the message is refused."""
     member = pushed_member(tmp_path)
     committed(member, {"a.md": "a\n"})
     author = f"--author={TOKEN} <{TOKEN}@example.invalid>"
     git(member, "commit", "-q", "--allow-empty", "-m", "a change", author)
     git(member, "tag", "-a", "v1", "-m", TOKEN)
-    run = check(capsys, member)
-    assert (run.code, refused(run)) == (0, []), run.out
-    assert any("annotated tag" in x and "author" in x for x in limits(run)), run.out
+    git(member, "switch", "-q", "--detach")
+    committed(member, {"kept.md": f"{TOKEN}\n"})
+    git(member, "tag", "kept")
+    git(member, "switch", "-q", "main")
+    for _ in ("a later push", "a first push"):
+        run = check(capsys, member)
+        assert (run.code, refused(run)) == (0, []), run.out
+        assert any("only a tag holds" in x and "author" in x for x in limits(run)), (
+            run.out
+        )
+        if git(member, "remote"):
+            git(member, "remote", "remove", "origin")
     git(member, "commit", "-q", "--allow-empty", "-m", TOKEN)
     assert check(capsys, member).code == 1
 

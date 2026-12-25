@@ -1545,7 +1545,8 @@ _HEADER_NAME_RE = re.compile(r"[A-Za-z0-9-]+")
 # What a push can send and no run reads, and what a run judges though no push sends it. The last is
 # said only of a project that has a submodule.
 _NOT_READ = (
-    "An annotated tag is not read, nor is the author or the committer of a commit.",
+    "A tag is not read, nor is a commit that only a tag holds, nor the author and the committer of "
+    "a commit.",
     "A file that a filter stores in another form, such as an encrypted one, is also judged as it "
     "lies here, so it can be refused though the push sends no value.",
 )
