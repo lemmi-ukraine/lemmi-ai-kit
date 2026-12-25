@@ -12,7 +12,7 @@
 
 `read_doc` takes the name of one Markdown file and its text. It opens nothing and runs nothing. `As of`
 has one entry per service, with the commit that was read and the paths that the doc covers, or only a day
-for a doc about no code. Three rules hold:
+for a doc about no code. Four rules hold:
 
 1. **A line that only a person would read as a header line is named, never passed over**, whatever mark is
    before it. So is a value that goes on below its line, a line given twice, and a value of another form,
@@ -25,7 +25,8 @@ for a doc about no code. Three rules hold:
    rules for the docs people read ask for above a diagram or a table. So a doc about no code whose header
    stands in the wrong place and lacks its dashes is only counted as an older file. Under the title, in a
    file with no header line `As of`, the caption is named: it may be the header line without its dash.
-3. **A covered path is a plain name**, of a file or a folder inside the service, and never a pattern.
+3. **A change is never lost.** In the list of the changes a line that a day leads reads or is named.
+4. **A covered path is a plain name**, of a file or a folder inside the service, and never a pattern.
 
 The texts of a `TeamDoc` that say what is wrong are ready to print: what a file holds is in them as code.
 """
@@ -57,12 +58,12 @@ _FORMS: Mapping[str, str] = {
 _FIELD_RE = re.compile(
     rf" {{0,3}}[-*+][ \t]+(?P<name>{OWNER}|{VERSION}|{AS_OF}) *:(?P<value>.*)"
 )
-# What a person passes over before the first word of a line: tags, a ticked box, a number, any other mark.
-_MARKS = r"(?:<[^<>]*>|\[[xX]\]|[0-9]+[.)]|[\W_])*+"
+# What a person passes over before the first word of a line: a tag, a ticked box, a number, any other mark.
+_MARK = r"(?:<[^<>]*>|\[[xX]\]|[0-9]+[.)]|[\W_])"
 # What a person takes for one of the three lines, however its name is typed. The other colon is the wide
 # one of the keyboards for Chinese and Japanese.
 _NEAR_RE = re.compile(
-    rf"(?P<marks>{_MARKS})(?P<name>(?i:owner|version|as[\W_]*of))(?:<[^<>]*>|[*_`~\s])*[:\uff1a](?P<value>.*)"
+    rf"(?P<marks>{_MARK}*+)(?P<name>(?i:owner|version|as[\W_]*of))(?:<[^<>]*>|[*_`~\s])*[:\uff1a](?P<value>.*)"
 )
 _LIST_MARK_RE = re.compile(r"\s*[-*+]\s+")
 _CAPTION_RE = re.compile(
@@ -80,7 +81,9 @@ _ENTRY_RE = re.compile(
 )
 _ITEM_RE = re.compile(r"\s*[-*+](?:\s+(?P<text>.*))?")
 _CHANGE_RE = re.compile(r"(?P<day>[0-9-]{10}) *, *(?P<what>[^:]*[^:\s] *: *\S.*)")
-_LED_BY_A_DAY_RE = re.compile(r" ?(?:[0-9]+[.)]|\|)? *[0-9]{4}-[0-9]{2}-[0-9]{2}\b.*")
+_DAY = r"(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}\.[0-9]{2}\.[0-9]{4})(?![0-9])"
+_LED_BY_A_DAY_RE = re.compile(rf"(?:(?!{_DAY}){_MARK})*+{_DAY}.*")
+_UNDERLINE_RE = re.compile(r" {0,3}(?:-+|=+)[ \t]*")
 
 
 @dataclass(frozen=True)
@@ -313,29 +316,34 @@ class _Header:
 
 def _items(lines: Sequence[SourceLine]) -> list[tuple[int, str]]:
     """The entries of each `## Changes` list with the number of their line. The text of one goes on over
-    the lines below it, as in Markdown. A line that a day leads is one too, whatever is before the
-    day, so that it is refused and not passed over."""
+    the lines below it, as in Markdown. A line or a heading that a day leads is always an entry of its
+    own, whatever mark is before the day and however deep it stands, so that it reads or is refused, and
+    is never passed over nor taken for the text of an older change."""
     items: list[tuple[int, list[str]]] = []
     inside = joins = False
     depth: int | None = None  # of the item above; none below a heading
-    for line in lines:
-        head = None if line.fenced else spec_tables.HEADING_RE.fullmatch(line.text)
-        if head is not None:
+    for line, below in zip(lines, (*lines[1:], None), strict=True):
+        if line.fenced or not line.text.strip():
+            joins = False
+            continue
+        head = spec_tables.HEADING_RE.fullmatch(line.text)
+        dated = inside and _LED_BY_A_DAY_RE.fullmatch(line.text) is not None
+        if head is not None and not dated:
             if len(head[1]) <= 2:
                 inside = head.groups() == ("##", CHANGES)
-            depth = None
-        if head is not None or not line.text.strip():
-            joins = False
-        elif inside and not line.fenced:
+            depth, joins = None, False
+        elif inside:
             item = _ITEM_RE.fullmatch(line.text)
-            if depth is not None and _indent(line) >= depth + 2:
-                items[-1][1].append(line.text)
-            elif item is not None or _LED_BY_A_DAY_RE.fullmatch(line.text):
+            nested = depth is not None and _indent(line) >= depth + 2
+            if dated or item is not None and not nested:
                 items.append((line.number, [item["text"] or "" if item else ""]))
-                depth = _indent(line)
-                joins = True
-            elif joins:
+                depth, joins = _indent(line), True
+            elif nested or joins:
                 items[-1][1].append(line.text)
+            elif below is not None and _UNDERLINE_RE.fullmatch(below.text):
+                inside = (
+                    False  # this text is a heading, of the first or the second level
+                )
     return [(number, " ".join(" ".join(texts).split())) for number, texts in items]
 
 
@@ -351,7 +359,8 @@ def _changes(
         try:
             day = usage_report.parse_day(found["day"] if found else "")
         except ValueError:
-            what = f"this is no change; to fix, write it as `{_FORMS[CHANGES]}`"
+            what = f"this is no change; to fix, write it as `{_FORMS[CHANGES]}`, or, when it goes on "
+            what += "with the text above it, let it not begin with a day"
             faults.append(f"line {number}: {code(what)}")
         else:
             changes.append((day, str(found["what"]) if found else ""))

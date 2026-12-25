@@ -1457,6 +1457,21 @@ def test_changes_below_a_smaller_heading_belong_to_the_list(
         "2026-10-31, octocat: a change",
         "1. 2026-10-31, octocat: a change",
         "| 2026-10-31 | octocat | a change |",
+        "| **2026-10-31** | octocat | a change |",
+        "| 31.10.2026 | octocat | a change |",
+        "31.10.2026, octocat: a change",
+        "1. 31.10.2026, octocat: a change",
+        "-2026-10-31, octocat: a change",
+        "\u2022 2026-10-31, octocat: a change",
+        "\u2013 2026-10-31, octocat: a change",
+        "> - 2026-10-31, octocat: a change",
+        "**2026-10-31**, octocat: a change",
+        "- **2026-10-31**, octocat: a change",
+        "<b>2026-10-31</b>, octocat: a change",
+        "### 2026-10-31, octocat: a change",
+        "### 2026-10-31\n\noctocat: a change",
+        "## 2026-10-31\n\noctocat: a change",
+        "2026-10-31\n----------\n\noctocat: a change",
     ],
 )
 def test_a_change_line_that_does_not_read_is_named_beside_those_that_do(
@@ -1468,6 +1483,54 @@ def test_a_change_line_that_does_not_read_is_named_beside_those_that_do(
     run = docs(capsys, "changes", team, "--since", "2026-01-01")
     assert (run.code, len(change_lines(run))) == (1, 1), run.out
     assert "line 13" in listed(run)[UNREAD][name], run.out
+
+
+@pytest.mark.parametrize(
+    "line", ["-2026-10-31, hubot: a change", "**2026-10-31**, hubot: a change"]
+)
+def test_a_change_directly_below_another_is_no_part_of_its_text(
+    root: Path, capsys: pytest.CaptureFixture[str], line: str
+) -> None:
+    team = world(root)
+    good = "- 2026-11-02, octocat: a good one\n"
+    name = put(team, "one.md", doc("2026-10-05", changes=f"{good}{line}\n"))
+    run = docs(capsys, "changes", team, "--since", "2026-01-01")
+    (change,) = change_lines(run)
+    assert (run.code, "hubot" in change) == (1, False), run.out
+    assert "line 12" in listed(run)[UNREAD][name], run.out
+
+
+def test_a_newer_change_inside_an_older_one_is_a_change_of_its_own(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root)
+    text = f"- {day_of(1)}, octocat: old\n  - {day_of(4)}, hubot: new\n    and more\n"
+    put(team, "one.md", doc("2026-10-05", changes=text))
+    run = docs(capsys, "changes", team, "--since", day_of(2))
+    (change,) = change_lines(run)
+    assert run.code == 0 and change.endswith("hubot: new and more`"), run.out
+    both = change_lines(docs(capsys, "changes", team, "--since", day_of(1)))
+    assert [line.split("`")[-2] for line in both] == [
+        "hubot: new and more",
+        "octocat: old",
+    ]
+
+
+@pytest.mark.parametrize("line", ["-----", "=====", "-"])
+def test_a_heading_underlined_ends_the_list_and_a_line_across_the_page_does_not(
+    root: Path, capsys: pytest.CaptureFixture[str], line: str
+) -> None:
+    team = world(root)
+    first, second = (f"- {day_of(day)}, octocat: change\n" for day in (2, 1))
+    for between, told in (
+        (f"\nAnother part\n{line}\n\n", 1),
+        (f"\nAnother part\non two lines\n{line}\n\n", 1),
+        ("\nA text.\n\n---\n\n", 2),
+        ("---\n", 2),
+    ):
+        put(team, "one.md", doc("2026-10-05", changes=first + between + second))
+        run = docs(capsys, "changes", team, "--since", "2026-01-01")
+        assert (run.code, len(change_lines(run))) == (0, told), (between, run.out)
 
 
 @pytest.mark.parametrize(
