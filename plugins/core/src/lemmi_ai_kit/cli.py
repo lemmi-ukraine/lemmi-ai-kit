@@ -845,12 +845,14 @@ def _build_parser() -> argparse.ArgumentParser:
             "sentence on what freshness cannot see. With --view it prints the lead's table "
             "instead: counts, then one row per service with its owner, the day and the commit "
             "that last changed its row, how many of its values were read from files, typed or "
-            "left empty, its freshness in a word or two and whether it is cloned here. "
+            "left empty, its freshness in a word or two, whether it is cloned here and the day "
+            "its shared branch was last fetched, and below it the same day for the team project. "
             "Read-only: it opens the search's files and the printed services' read files, reads "
             "the shared branch, and with --view the map's history, through git and fetches "
             "nothing. Exit 0 printed, whatever the "
             "freshness, 1 no such service, 2 could not measure; exit 1 and 2 print one line "
-            "and no freshness. Every path is absolute."
+            "and no freshness, and exit 1 a second line when this copy of the map is behind the "
+            "team's. Every path is absolute."
         ),
     )
     team_map_p.add_argument(
@@ -3350,10 +3352,11 @@ def _team_map_lookup(
     says what it opens; none in a monorepo, whose services are folders of the one
     repository), and the sentence on what freshness cannot see (`provenance.BLIND_SPOT`),
     whatever the verdicts; 1, one line, when no row names
-    `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
-    `service`. Exits 1 and 2 print no freshness. Where the services or a verdict cannot
-    be measured, such as a monorepo's declaration no reader can read, the rows still print and
-    each verdict is `unknown` with what could not be measured; any other failure is raised to
+    `service`, and a second one when this copy of the map is behind the team's or cannot be compared
+    with it (`team_view.map_is_behind`); 2, one line, when the map cannot be read, its table has no
+    row, or two rows name `service`. Exits 1 and 2 print no freshness. Where the services or a
+    verdict cannot be measured, such as a monorepo's declaration no reader can read, the rows still
+    print and each verdict is `unknown` with what could not be measured; any other failure is raised to
     `main`, which exits 2 on it. It writes nothing; it opens
     the search's files, each through the workspace guard, and the read files of the printed
     services that the provenance block holds a digest for, as `verdicts` opens them, and it reads
@@ -3398,9 +3401,10 @@ def _team_map_lookup(
         chosen = [row for row in rows if row.service == service]
         if not chosen:
             names = ", ".join(dict.fromkeys(row.service for row in rows))
-            return [
-                f"{where}: no row for the service {service}; the team map's services: {names}"
-            ], 1
+            absent = f"{where}: no row for the service {service}; the team map's services: {names}"
+            # The row may stand in the team's map and not in this copy of it.
+            behind = team_view.map_is_behind(block, team_view.team_branch(block))
+            return [absent, behind] if behind else [absent], 1
         if len(chosen) > 1:
             numbers = ", ".join(str(row.line) for row in chosen)
             repeated = spec_tables.CouldNotMeasure(

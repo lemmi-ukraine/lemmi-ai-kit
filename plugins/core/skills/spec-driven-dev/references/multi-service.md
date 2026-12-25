@@ -35,13 +35,14 @@ consume a contract the change changes are named in other services' Produces and 
 no pointer loaded (no `CLAUDE.md` imports the tracked `AGENTS.md`), run the same command on the
 parent folder of the repositories. Exit 0 prints the table, names the file it read and then gives
 each printed service's freshness (below), whatever that freshness is. With `--service <service>` it
-prints that service's row and freshness only, and exit 1 means the map has no such service. Exit 2
-means it found no map or could not read it. No map (`no team-map block in`): go on as **Without a
-team map** below says. A map it could not read: stop before the design and report its line, and draw
-no graph from guesses. Exit 1 and exit 2 print one line and no freshness. A workspace set up before
-the map file existed still holds the table in its `AGENTS.md`, and the lookup reads it there until
-the next `--write` moves it; when that file is loaded, the table is in your context already, so use
-it from there.
+prints that service's row and freshness only, and exit 1 means the map has no such service; when a
+second line says that this copy of the map is behind the team's, pull the team project and ask again
+before you add a row. Exit 2 means it found no map or could not read it. No map
+(`no team-map block in`): go on as **Without a team map** below says. A map it could not read: stop
+before the design and report its line, and draw no graph from guesses. Exit 1 and exit 2 print no
+freshness. A workspace set up before the map file existed still holds the table in its `AGENTS.md`,
+and the lookup reads it there until the next `--write` moves it; when that file is loaded, the table
+is in your context already, so use it from there.
 
 **Freshness** says whether the source files the kit reads to fill a row have changed since the
 last `service-index` with `--write`: by content for each file whose content can change a value,

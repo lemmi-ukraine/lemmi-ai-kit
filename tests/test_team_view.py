@@ -21,6 +21,7 @@ import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
 
@@ -116,7 +117,8 @@ class View:
 
     @property
     def counts(self) -> dict[str, int]:
-        parts = (part.rsplit(": ", 1) for part in self.lines[0].split("; "))
+        said = next(line for line in self.lines if line.startswith("services: "))
+        parts = (part.rsplit(": ", 1) for part in said.split("; "))
         return {name: int(count) for name, count in parts}
 
 
@@ -598,6 +600,13 @@ GUIDE = Path(__file__).parents[1] / "docs" / "working-as-a-team.md"
 GUIDE_SECTION = "\n### Which services need me? (the lead)\n"
 
 
+def fetched_on(repo: Path, day: str) -> None:
+    """A fetch from `origin`, whose note then has the time of `day` at noon on this machine."""
+    git(repo, "fetch", "-q", "origin")
+    noon = datetime.fromisoformat(f"{day}T12:00:00").timestamp()
+    os.utime(repo / ".git" / "FETCH_HEAD", (noon, noon))
+
+
 def without_ids(lines: list[str]) -> list[str]:
     """`lines` with a mark for the commit after each day."""
     return [re.sub(r"(\d{4}-\d\d-\d\d) [0-9a-f]{8}", r"\1 (commit)", x) for x in lines]
@@ -611,6 +620,7 @@ def test_the_guides_sample_is_what_the_command_prints(
     shared branch is known, and it has no owner; the row of shipping is not committed.
     team-services-view#TC-31: the text of the whole output stands in the team guide, and only there."""
     names = ("billing", "catalog", "orders", "payments", "search", "shipping")
+    days = ("2026-06-25", "2026-12-08", "2026-12-08", "", "", "2026-12-07")
     hosts = {name: hosted(tmp_path, GO, name) for name in names}
     for host in hosts.values():
         cloned(host)
@@ -627,12 +637,20 @@ def test_the_guides_sample_is_what_the_command_prints(
     made.commit("2026-11-19")
     made.fill("payments", Owner="Team Blue")
     made.commit("2026-12-02")
+    git(tmp_path, "clone", "-q", "--bare", str(folder), "team.git")
+    git(folder, "remote", "add", "origin", (tmp_path / "team.git").as_uri())
+    fetched_on(folder, "2026-12-08")
+    git(folder, "remote", "set-head", "origin", "main")
     made.fill("shipping", Owner="Team Green")
     hosts["catalog"].push(MAKE)
     hosts["catalog"].fetch()
     hosts["orders"].feature(MAKE)
     hosts["payments"].clone.rename(tmp_path / "gone")
     git(hosts["search"].clone, "remote", "set-head", "origin", "--delete")
+    for host, day in zip(hosts.values(), days, strict=True):
+        if day:
+            fetched_on(host.clone, day)
+    made = Team(capsys, folder.rename(tmp_path / "shop"), tmp_path / "shop")
     section = GUIDE.read_text(encoding="utf-8").split(GUIDE_SECTION)[1]
     sample = section.split("```text\n")[1].split("\n```")[0]
     assert without_ids(made.view().lines) == without_ids(sample.split("\n"))
@@ -681,13 +699,222 @@ def test_long_names_are_cut_so_that_a_line_fits(
         assert name.startswith(head) and name.endswith(tail)
         assert row.owner == "Customer Plat..."
     owner = "Customer Integration"
-    room = 120 - widest(of(owner, "n" * 20))
-    whole = of(owner, "n" * (20 + room))
+    room = 120 - widest(of(owner, "n" * 10))
+    whole = of(owner, "n" * (10 + room))
     assert (widest(whole), CUT in whole.lines) == (120, False)
-    cut = of(owner, "n" * (21 + room))
+    cut = of(owner, "n" * (11 + room))
     assert (widest(cut), CUT in cut.lines) == (120, True)
     alike = [f"{'a' * 40}{middle}{'z' * 40}" for middle in ("one", "two")]
     assert [row.service for row in of(owner, *alike).rows] == alike
+
+
+# --- which team, and how old ----------------------------------------------------------------------
+
+
+def test_each_clone_has_the_day_of_its_last_fetch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-38: a clone fetched half a year ago, one that was never fetched since it
+    was made, whose word has a line of its own until it is fetched, and one with no `origin`."""
+    hosts = [hosted(tmp_path, GO, name) for name in SERVICES]
+    for host in hosts:
+        cloned(host)
+    folder, (old, new, none) = hosts[0].ws, (host.clone for host in hosts)
+    written(capsys, folder)
+    fetched_on(old, "2026-06-25")
+    git(none, "remote", "remove", "origin")
+    seen = Team(capsys, folder, folder).view()
+    assert [(row.freshness, row.cloned) for row in seen.rows] == [
+        ("unchanged", "yes, 2026-06-25"),
+        ("unchanged", "yes, not noted"),
+        ("unchanged", "yes"),
+    ]
+    assert sum("git fetch origin" in line for line in seen.lines) == 1
+    fetched_on(new, "2026-12-08")
+    seen = Team(capsys, folder, folder).view()
+    assert seen["catalog"].cloned == "yes, 2026-12-08"
+    assert not any("git fetch origin" in line for line in seen.lines)
+
+
+def test_the_first_line_names_the_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-37: the specs layout, from above and from the specs repository, and a
+    monorepo; the parent layout is the guide's sample."""
+    above, _ = beside_the_services(tmp_path / "specs", capsys, "orders")
+    assert above.view().lines[0] == "team folder: ws"
+    inside = Team(capsys, above.project, above.project)
+    assert inside.view().lines[0] == "team folder: team-specs"
+    one, _ = monorepo(tmp_path / "mono", capsys)
+    assert one.view().lines[0] == "team folder: ws"
+
+
+@dataclass(frozen=True)
+class SharedMap:
+    """A member's team project, whose origin a teammate pushes to from a clone of their own."""
+
+    mine: Team
+    theirs: Team
+
+    def push(self, day: str) -> None:
+        self.theirs.commit(day)
+        git(self.theirs.project, "push", "-q", "origin", "main")
+
+    def fetch(self, day: str = "2026-12-01") -> None:
+        fetched_on(self.mine.project, day)
+
+    @property
+    def read(self) -> str:
+        """The view's line on the file it read, which ends with the day of the last fetch."""
+        (line,) = (x for x in self.mine.view().lines if x.startswith("read from "))
+        return line
+
+    @property
+    def said(self) -> list[str]:
+        """What the view says of the member's copy of the map, right below the file it read."""
+        lines = self.mine.view().lines
+        at = next(n for n, line in enumerate(lines) if line.startswith("read from "))
+        return [line for line in lines[at + 1 : -3] if "your copy of the map" in line]
+
+
+def shared_map(
+    root: Path, capsys: pytest.CaptureFixture[str], *layout: str
+) -> SharedMap:
+    mine, _ = team(root, capsys, layout=layout)
+    host = root / "host.git"
+    git(root, "clone", "-q", "--bare", str(mine.project), str(host))
+    git(mine.project, "remote", "add", "origin", host.as_uri())
+    git(mine.project, "fetch", "-q", "origin")
+    git(mine.project, "remote", "set-head", "origin", "main")
+    git(root, "clone", "-q", host.as_uri(), "theirs")
+    theirs = root / "theirs"
+    return SharedMap(mine, Team(capsys, theirs, theirs, mine.map_file))
+
+
+BEHIND = "behind origin/main (last fetched: 2026-12-01)"
+
+
+def test_a_copy_of_the_map_that_lacks_the_teams_change_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-39: the shared branch goes on with another file, with a change of spaces,
+    with a row of the map and with its record alone; the member commits a row of their own before and
+    after that, and edits one. The day of the last fetch is there at each step, and most of all when a
+    newer map was not fetched; a clone never fetched since it was made has none."""
+    both = shared_map(tmp_path, capsys)
+    assert both.said == []
+    new = both.theirs.view().lines
+    assert any(line.endswith("holds it (last fetched: not noted)") for line in new)
+    assert sum("git fetch origin" in line for line in new) == 1
+    put(both.theirs.project, {"notes.md": "Notes\n"})
+    both.theirs.rewrite(lambda rows: [row.replace(" | ", "   | ") for row in rows])
+    both.push("2026-11-10")
+    both.fetch()
+    assert both.said == []  # behind, and not by a value of the map
+    both.mine.fill("billing", Owner="Team Blue")
+    assert both.said == []  # an edit
+    both.mine.commit("2026-11-11")
+    assert both.said == []  # ahead with it
+    both.fetch("2026-06-25")
+    both.theirs.fill("orders", Owner="Team Red")
+    both.push("2026-11-12")
+    assert both.said == []  # not fetched
+    assert both.read.endswith("holds it (last fetched: 2026-06-25)")
+    both.fetch()
+    (line,) = both.said  # behind, and ahead
+    assert BEHIND in line
+    assert both.read.endswith("holds it (last fetched: 2026-12-01)")
+    assert both.mine.view()["orders"].owner == "-"
+    git(both.mine.project, "reset", "-q", "--hard", "HEAD~1")
+    (line,) = both.said  # behind alone
+    assert BEHIND in line
+    both.mine.fill("orders", Owner="Team Red")
+    assert both.said == [line]  # and with an edit
+    git(both.mine.project, "checkout", "-q", "--", MAP)
+    git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
+    assert both.said == []
+    assert both.mine.view()["orders"].owner == "Team Red"
+    held = both.theirs.map.read_text(encoding="utf-8")
+    record = re.sub(r"sha256:[0-9a-f]{4}", "sha256:0000", held, count=1)
+    assert record != held
+    both.theirs.map.write_text(record, encoding="utf-8", newline="\n")
+    both.push("2026-11-13")
+    both.fetch()
+    assert both.said == [line]  # behind by what a write read, with the same rows
+
+
+def test_a_map_in_another_file_on_the_shared_branch_is_compared_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-39, a map that stands in `AGENTS.md`: another text there changes, then a
+    row; then a teammate moves the map to its own file. A pull brings each."""
+    both = shared_map(tmp_path, capsys, "--in-agents-md")
+    rules = both.theirs.map
+    rules.write_text(f"{rules.read_text(encoding='utf-8')}\nMore.\n", encoding="utf-8")
+    both.push("2026-11-10")
+    both.fetch()
+    assert both.said == []
+    both.theirs.fill("orders", Owner="Team Red")
+    both.push("2026-11-11")
+    both.fetch()
+    (line,) = both.said
+    assert BEHIND in line
+    git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
+    assert both.said == []
+    written(capsys, both.mine.folder)
+    moved = {name: (both.mine.project / name).read_bytes() for name in (MAP, RULES)}
+    git(both.mine.project, "checkout", "-q", "--", RULES)
+    (both.mine.project / MAP).unlink()
+    put(both.theirs.project, moved)
+    both.push("2026-11-12")
+    both.fetch()
+    (line,) = both.said
+    assert BEHIND in line
+    git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
+    assert both.said == []
+
+
+def test_a_copy_that_cannot_be_compared_is_not_called_current(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-40: no default branch is known, then no commit is shared; with no
+    `origin`, and in a folder that is no repository, there is nothing to be behind of."""
+    both = shared_map(tmp_path, capsys)
+    git(both.mine.project, "remote", "set-head", "origin", "--delete")
+    (line,) = both.said
+    assert "not known" in line and "git remote set-head origin --auto" in line
+    assert both.read.endswith("holds it")
+    git(both.mine.project, "remote", "set-head", "origin", "main")
+    both.theirs.fill("orders", Owner="Team Red")
+    git(both.theirs.project, "checkout", "-q", "--orphan", "again")
+    both.theirs.commit("2026-11-12")
+    git(both.theirs.project, "push", "-q", "--force", "origin", "again:main")
+    both.fetch()
+    (line,) = both.said
+    assert "not known" in line and "origin/main" in line and "git " not in line
+    assert both.read.endswith("holds it (last fetched: 2026-12-01)")
+    git(both.mine.project, "remote", "remove", "origin")
+    assert both.said == [] and both.read.endswith("holds it")
+    (both.mine.project / ".git").rename(tmp_path / "history")
+    assert both.said == [] and both.read.endswith("holds it")
+
+
+def test_a_lookup_that_finds_no_row_says_that_the_copy_is_behind(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-41: a teammate added the row; a pull brings it."""
+    both = shared_map(tmp_path, capsys)
+    asked = ("--service", "payments")
+    alone = both.mine.printed(*asked, code=1)
+    assert len(alone) == 1
+    both.theirs.rewrite(lambda rows: [*rows, rows[-1].replace("orders", "payments")])
+    both.push("2026-11-12")
+    both.fetch()
+    first, second = both.mine.printed(*asked, code=1)
+    assert [first] == alone and BEHIND in second
+    assert BEHIND not in "\n".join(both.mine.printed())
+    git(both.mine.project, "merge", "-q", "--ff-only", "origin/main")
+    assert any(line.startswith("| payments |") for line in both.mine.printed(*asked))
 
 
 # --- freshness and clones -------------------------------------------------------------------------
@@ -821,6 +1048,25 @@ def test_in_the_specs_layout_the_days_come_from_the_specs_repository(
     assert seen["orders"] == Row("orders", "-", first, AS_READ, "not measured", "yes")
     where_read = "read from team-specs/.ai/team-map.md, as your copy of the team project holds it"
     assert where_read in seen.lines
+
+
+def test_the_day_of_the_team_project_stands_in_a_line_that_fits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-42: a specs repository and a default branch with long names. The day
+    stands below the file read, and no line passes 120 characters."""
+    made, _ = beside_the_services(tmp_path, capsys, "orders")
+    specs = made.project.rename(made.folder / f"{'specs-' * 6}team")
+    git(specs, "branch", "-m", "the-branch-" * 6)
+    git(tmp_path, "clone", "-q", "--bare", str(specs), "host.git")
+    git(specs, "remote", "add", "origin", (tmp_path / "host.git").as_uri())
+    fetched_on(specs, "2026-06-25")
+    git(specs, "remote", "set-head", "origin", "--auto")
+    lines = Team(capsys, made.folder, specs).view().lines
+    at = next(n for n, line in enumerate(lines) if line.startswith("read from "))
+    assert lines[at].startswith(f"read from {specs.name}/")
+    assert lines[at + 1] == "last fetched: 2026-06-25"
+    assert max(map(len, lines)) <= 120
 
 
 def test_a_run_on_the_specs_repository_calls_no_service_missing(
@@ -1039,10 +1285,13 @@ def test_the_list_of_tracked_files_fetches_nothing(
 
 
 def test_the_module_starts_git_through_the_one_runner() -> None:
-    """team-services-view#TC-28: with four commands, each of which only reads, and the runner's
+    """team-services-view#TC-28: with five commands, each of which only reads, and the runner's
     reader of objects. The scan finds a fetch planted in a copy of the source."""
     source = Path(team_view.__file__).read_text(encoding="utf-8")
-    ways = ["git rev-parse", "git symbolic-ref", "git ls-tree", "git blame"]
+    ways = [
+        *("git rev-parse", "git symbolic-ref", "git ls-tree", "git blame"),
+        "git merge-base",
+    ]
     assert ways_to_start(source) == ways
     planted = f'{source}\n_git(Path("team"), "fetch", "origin")\n'
     assert ways_to_start(planted) == [*ways, "git fetch"]

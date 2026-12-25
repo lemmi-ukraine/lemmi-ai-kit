@@ -280,27 +280,32 @@ folder and show me all it prints."** The command,
 `team-map --workspace "<absolute team folder>" --view`, changes nothing and contacts no server:
 
 ```text
+team folder: shop
 services: 6; without an owner: 1; changed: 1; not measured: 2; not cloned here: 1
 
 for the whole team                                                   this machine only
-Service   Owner       Last change          Values                    Freshness     Cloned
---------  ----------  -------------------  ------------------------  ------------  ------
-billing   Team Blue   2026-11-05 cff6737a  3 read, 2 typed, 1 empty  unchanged     yes
-catalog   Team Red    2026-11-12 f0c3b908  3 read, 1 typed, 2 empty  changed       yes
-orders    Team Red    2026-11-19 b13d8a18  3 read, 3 typed, 1 empty  only yours    yes
+Service   Owner       Last change          Values                    Freshness     Cloned, fetched
+--------  ----------  -------------------  ------------------------  ------------  ---------------
+billing   Team Blue   2026-11-05 cff6737a  3 read, 2 typed, 1 empty  unchanged     yes, 2026-06-25
+catalog   Team Red    2026-11-12 f0c3b908  3 read, 1 typed, 2 empty  changed       yes, 2026-12-08
+orders    Team Red    2026-11-19 b13d8a18  3 read, 3 typed, 1 empty  only yours    yes, 2026-12-08
 payments  Team Blue   2026-12-02 cdab7df3  3 read, 1 typed, 2 empty  not measured  no
 search    -           2026-11-03 e5275eec  3 read, 0 typed, 3 empty  not measured  yes
-shipping  Team Green  not committed yet    3 read, 1 typed, 2 empty  unchanged     yes
+shipping  Team Green  not committed yet    3 read, 1 typed, 2 empty  unchanged     yes, 2026-12-07
 
-read from .ai/team-map.md, as your copy of the team project holds it
+read from .ai/team-map.md, as your copy of the team project holds it (last fetched: 2026-12-08)
 An old day is no fault. Freshness is as old as your last git fetch in each service.
 Freshness says nothing about typed values: only a person can tell whether they still hold.
 Why a service is not unchanged: team-map --workspace <this folder> prints a line for each service
 ```
 
-**The left part comes from your copy of the team project.** It is the same for everyone only when you
-have pulled and have nothing left to push: a row that reads `not committed yet`, and a commit you have
-not pushed, are yours alone. `history cut`, `no history`
+**The left part comes from your copy of the team project.** The line `read from` ends with the day you
+last fetched that copy: what the team changed later is not in it, so when that day is old, pull, and look
+again. A further line says when the copy is behind what you fetched: then pull too. When that line says
+that this is not known, it gives the reason; after `no commit in common`, your clone holds a part of the
+history only, and `git fetch --unshallow` brings the rest. The left part is the same for everyone only
+when you have pulled and have nothing left to push: a row that reads `not committed yet`, and a commit
+you have not pushed, are yours alone. `history cut`, `no history`
 and `not known` speak of your copy too. **The right part is what your machine can see:** a teammate with
 other clones reads other words there. It compares the map with each service's *shared branch*, the
 branch that the service's remote named `origin` calls its default.
@@ -315,13 +320,16 @@ branch that the service's remote named `origin` calls its default.
 | Last change `not known` | git could not give the day; a line below the table says why | the other columns still hold. In place of a link, commit the file itself; when git cannot read something, a new clone of the team project often helps |
 | `3 read, 1 typed, 2 empty` | three values were read from the service's files, one was written by a person or an agent, two cells are empty | check the typed ones by hand when the service changes. A value was read when, in the map file, a line that begins with `kit` under the service's name holds the same value |
 | Values `not known` | nothing records where a value came from: the map was written by an older kit, stands in `AGENTS.md`, or its record is damaged | the next write of the map into its own file adds the record; when it stops at a damaged one, it says what to repair |
-| `unchanged` | the map agrees with the service's shared branch, as your machine last fetched it | none, if you fetched that service lately; the same command without `--view` prints the day of the last fetch |
+| `unchanged` | the map agrees with the service's shared branch, as your machine last fetched it | none, if the day in the last column is recent enough for you; if not, `git fetch origin` in that service and look again |
 | `changed` | the shared branch differs from the map | in that service run `git fetch origin`, then `git remote set-head origin --auto`, and look again. If it stays, follow the steps below the table |
 | `only yours` | your clone differs from the map, the shared branch does not | none, and write nothing: the row still matches the shared branch |
 | `not measured` | the kit could not compare: no clone here, a shared branch git does not know here, or no record in the map. Neither good nor bad | the same command without `--view` says why, in one line for each service |
-| Cloned `no` | the kit found no clone under this name directly in the team folder. One may still be on your machine, for example in a folder below, behind a link, under a name with other capitals, or under another name when the row has no clone URL or the service has two rows. It says nothing about your teammates | none, unless you need the code; then look for such a clone before you make one |
-| Cloned `other name` | your clone is in a folder of another name, so the kit cannot use it | rename the folder; `team-project status` names it |
-| Cloned `not known` | the kit could not list the services on your machine, or the command was given the specs repository and the services lie in the folder above it; a line below the table says which | follow that line |
+| `yes, 2026-06-25` | the service is cloned here, and the day is the last fetch of its shared branch: Freshness knows nothing newer | fetch when you need a newer answer |
+| `yes, not noted` | cloned here, and git wrote down no such fetch, as in a clone just made | none; the next `git fetch origin` there sets the day |
+| `yes` alone | cloned here, and no shared branch was read: a monorepo, a service with no `origin`, or a line of its own without `--view` says why | none |
+| `no` in the last column | the kit found no clone under this name directly in the team folder. One may still be on your machine, for example in a folder below, behind a link, under a name with other capitals, or under another name when the row has no clone URL or the service has two rows. It says nothing about your teammates | none, unless you need the code; then look for such a clone before you make one |
+| `other name` | your clone is in a folder of another name, so the kit cannot use it | rename the folder; `team-project status` names it |
+| `not known` in the last column | the kit could not list the services on your machine, or the command was given the specs repository and the services lie in the folder above it; a line below the table says which | follow that line |
 
 **When a service stays `changed`,** its row may be out of date. Your agent can bring it up to date; ask:
 **"`<service>` stays `changed` in the lead's view. Follow the steps of the team guide for it, and ask me
