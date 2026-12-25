@@ -664,8 +664,7 @@ def test_read_names_a_whole_conflict_as_git_leaves_one_with_its_recovery(
     assert (caught.value.path, caught.value.line) == (path, line)
     what = caught.value.what
     assert what.startswith(f"a git merge conflict, lines {line} to {line + 4}; ")
-    assert "`git checkout --theirs -- .ai/team-map.md`" in what
-    assert "`git checkout --ours -- .ai/team-map.md`" in what
+    assert "`git checkout origin/<default branch> -- .ai/team-map.md`" in what
     assert CONFLICT not in what
     assert new[0] not in what
 
@@ -843,7 +842,7 @@ def text_of(verdict: provenance.Verdict) -> str:
 # (design C3, AC-24): that the member's clone may differ from the last writer's.
 CLONE_STATE = (
     "this can mean your {service} clone is at another commit than the last writer's, or "
-    "holds uncommitted edits"
+    "holds uncommitted edits or a file git ignores there, such as a generated one"
 )
 
 

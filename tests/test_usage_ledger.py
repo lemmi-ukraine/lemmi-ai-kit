@@ -34,7 +34,12 @@ from types import FrameType, ModuleType
 from typing import NoReturn, cast
 
 import pytest
-from test_kit_project import specs_team_layout, team_layout
+from test_kit_project import (
+    linked_worktree,
+    refuse,
+    specs_team_layout,
+    team_layout,
+)
 
 from lemmi_ai_kit import (
     __version__,
@@ -82,6 +87,7 @@ from lemmi_ai_kit.usage_ledger import (
     slug_is_valid,
 )
 from lemmi_ai_kit.usage_team import kit_usage_path
+from lemmi_ai_kit.workspace import kit_project
 
 _POSIX_ONLY = pytest.mark.skipif(
     sys.platform == "win32",
@@ -6737,6 +6743,63 @@ def test_a_sweep_of_a_team_folder_records_its_services_in_the_team_project(
     assert [path.name for path in services if (path / ".ai").exists()] == []
 
 
+@pytest.mark.parametrize(
+    ("layout", "kit", "label"),
+    [(team_layout, ".", ".."), (specs_team_layout, "specs", "../specs")],
+    ids=["parent", "specs"],
+)
+def test_a_table_of_a_listed_service_names_the_project_that_holds_its_records(
+    layout: Callable[[Path], Path],
+    kit: str,
+    label: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """team-project-collaboration#TC-54's layout and the specs layout, a session of `orders` in
+    the window: `usage sweep --project <orders>` records it in the team project, and `usage table
+    --project <orders>`, which reads `orders`' own ledger, first says where the records are. The
+    table of the team project counts the session and has no such line. Then, with a team map the
+    kit refuses, the table of `orders` says that its kit project could not be measured."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    space = layout(tmp_path / "team")
+    team, orders = (space / kit).resolve(), space / "orders"
+    _write(team / ".ai" / "usage" / ".gitignore", _SELF_IGNORING)
+    _stored(_store(home, orders), _S2, "2027-01-09")
+    swept, _ = _run(capsys, _sweep_argv(orders))
+    assert swept == 0
+    assert (_S2, UNATTRIBUTED, "sweep") in _rows_of(team)
+
+    code, table = _run(capsys, _table_argv(orders, *_SWEEP_TABLE))
+
+    assert code == 0
+    assert table[:2] == [
+        f"usage table: this folder's records are kept in its kit project, {label}, whose "
+        "ledger is not read here: run the table with --project on that folder",
+        "",
+    ], table
+    assert table[2].startswith("### "), table
+    assert str(tmp_path.resolve()) not in "\n".join(table)
+    _, of_team = _run(capsys, _table_argv(team, *_SWEEP_TABLE))
+    assert of_team[0] == table[2], of_team
+    assert [line for line in of_team if "kit project" in line] == []
+
+    refuse(team / ".ai" / "team-map.md", "end marker removed")
+    code, table = _run(capsys, _table_argv(orders, *_SWEEP_TABLE))
+
+    assert code == 0
+    assert table[:2] == [
+        "usage table: this folder's kit project could not be measured, so its records may be "
+        "in another folder's ledger",
+        "",
+    ], table
+    assert table[2].startswith("### "), table
+
+
 def test_two_folders_of_one_sweep_never_share_an_output_or_a_status(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -6764,6 +6827,152 @@ def test_two_folders_of_one_sweep_never_share_an_output_or_a_status(
     ) in out, out
     assert json.loads(status.read_bytes())["state"] == "no_store"
     assert not (orders / ".ai").exists() and not (nested / ".ai").exists()
+
+
+def test_the_sessions_of_a_repository_no_map_lists_stay_out_of_the_teams_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The layout of team-project-collaboration#TC-54 plus `private`, a member's repository in the
+    team folder that the map does not list, with no `.ai/`, and `deep/private`, one nested
+    deeper: the team folder is the kit project of both. The window holds a session of each and
+    one of the listed `orders`. A sweep of the team folder records the session of `orders`
+    alone. Then the team opts in, and a sweep, an append and a table in each of the two record
+    nothing in the team's ledger, share nothing of it and name no other folder. The next sweep
+    of the team folder shares the session of `orders`, the control, and none of theirs. Once
+    git ignores the ledger of `private`, its session is recorded there."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    team = _team(tmp_path / "team", ignores_usage=True)
+    private = _repo(team / "private", ignores_usage=False)
+    deep = _repo(team / "deep" / "private", ignores_usage=False)
+    for repository in (private, deep):
+        assert (
+            kit_project(repository) == team
+        )  # guard: the rule that led to the team's files
+    planted = {team / "orders": _S1, private: _S2, deep: _S3}
+    for repository, session in planted.items():
+        _stored(_store(home, repository), session, "2026-12-05")
+    window = ("2026-12-01", "2026-12-10")
+    aggregate = _one_session(tmp_path / "aggregate.json")
+
+    days = ("--since", window[0], "--until", window[1])
+
+    code, out = _run(capsys, _sweep_argv(team, *window))
+    assert code == 0, out
+    _write(kit_usage_path(team), "share = true\n")
+    for folder in (private, deep):
+        _, swept = _run(capsys, _sweep_argv(folder, *window))
+        _, appended = _run(capsys, _append_argv(aggregate, folder, slug=_TEAM_TASK))
+        _, table = _run(capsys, _table_argv(folder, *days))
+        assert appended[0].startswith("usage not recorded:"), appended
+        assert [line for line in (*swept, *appended) if "usage share:" in line] == []
+        assert [line for line in table if "kit project" in line] == []
+    assert _rows_of(team) == {(_S1, UNATTRIBUTED, "sweep")}
+
+    code, out = _run(capsys, _sweep_argv(team, *window))
+    assert code == 0, out
+    shared = "".join(
+        path.read_text(encoding="utf-8")
+        for path in (team / ".ai" / "team-usage").rglob("*.jsonl")
+    )
+    assert _S1 in shared, out
+    assert [s for s in (_S2, _S3, _SESSION_A) if s in shared] == []
+
+    _write(private / ".gitignore", ".ai/\n")
+    code, out = _run(capsys, _sweep_argv(private, *window))
+    assert code == 0, out
+    assert _rows_of(private) == {(_S2, UNATTRIBUTED, "sweep")}
+    assert _rows_of(team) == {(_S1, UNATTRIBUTED, "sweep")}
+
+
+@pytest.mark.parametrize("where", ["alone", "in a team folder"])
+def test_a_worktrees_usage_outlives_it_in_the_main_folder_of_its_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    """A linked worktree inside its repository, where Claude Code makes one: a repository alone,
+    which holds an `.ai/` that git ignores, or one with none, in a team folder whose map does not
+    list it. A record written in the worktree would go with `git worktree remove`, which says nothing.
+    `usage append` there records in the repository's main folder; the worktree gains no `.ai/`, and
+    the team's ledger no record."""
+    team = _team(tmp_path / "team", ignores_usage=True)
+    alone = where != "in a team folder"
+    private = _repo((tmp_path if alone else team) / "private", ignores_usage=False)
+    _write(private / ".gitignore", ".ai/\n.claude/\n")
+    _git(private, "add", ".gitignore")
+    _git(private, "commit", "-q", "-m", "ignores")
+    if alone:
+        (private / ".ai").mkdir()
+    fix = linked_worktree(private, private / ".claude" / "worktrees" / "fix")
+    aggregate = _one_session(tmp_path / "aggregate.json")
+
+    code, out = _run(capsys, _append_argv(aggregate, fix, slug=_TEAM_TASK))
+
+    assert (code, out[0]) == (
+        0,
+        "usage: appended 1, already present 0, not measured 0",
+    ), out
+    assert _rows_of(private) == {(_SESSION_A, _TEAM_TASK, "close")}
+    assert not (fix / ".ai").exists()
+    assert not (team / LEDGER_RELATIVE_PATH).exists()
+
+
+@pytest.mark.parametrize("git_folder", [".git", ".bare"])
+def test_a_worktree_of_a_bare_repository_keeps_its_own_usage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], git_folder: str
+) -> None:
+    """A bare repository in a folder that holds only its worktrees, in a team folder whose map does
+    not list it. It has no main folder, whatever its git folder is called: git answers nothing
+    there, so a record sent to it was written nowhere."""
+    team = _team(tmp_path / "team", ignores_usage=True)
+    source = _repo(tmp_path / "source", ignores_usage=False)
+    _write(source / ".gitignore", ".ai/\n")
+    _git(source, "add", ".gitignore")
+    _git(source, "commit", "-q", "-m", "ignores")
+    bare = team / "private" / git_folder
+    _git(tmp_path, "clone", "-q", "--bare", "--no-local", str(source), str(bare))
+    fix = linked_worktree(bare, team / "private" / "fix")
+    aggregate = _one_session(tmp_path / "aggregate.json")
+
+    code, out = _run(capsys, _append_argv(aggregate, fix, slug=_TEAM_TASK))
+
+    assert (code, out[0]) == (
+        0,
+        "usage: appended 1, already present 0, not measured 0",
+    ), out
+    assert _rows_of(fix) == {(_SESSION_A, _TEAM_TASK, "close")}
+    assert not (team / LEDGER_RELATIVE_PATH).exists()
+
+
+def test_a_sweep_counts_the_records_of_a_repository_no_map_lists_in_its_own_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two sessions of a linked worktree of `private`, both in the team folder and neither in its
+    map, last past the window, and the ledger of `private` holds a record of one: the sweep of the
+    worktree counts only the other as waiting. Its kit project is the team folder, whose ledger
+    holds neither."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    team = _team(tmp_path / "team", ignores_usage=True)
+    private = _repo(team / "private", ignores_usage=False)
+    _git(private, "commit", "-q", "--allow-empty", "-m", "first")
+    fix = linked_worktree(private, team / "private-fix")
+    for session in (_S1, _S2):
+        _stored_across(_store(home, fix), session, "2027-01-08", "2027-01-09")
+    bash = {"tools": {"main": {"Bash": 1}}}
+    handoff = {**_session(_S1, counts=bash), "event": "handoff", "date": "2027-01-08"}
+    _ledger(private, _lines(handoff))
+    assert kit_project(fix) == team  # guard: not the folder of the ledger
+
+    _, out = _run(capsys, _sweep_argv(fix, *_FIRST_WEEK))
+
+    left = "sessions that last past --until, left to the next window: 1"
+    assert f"usage sweep: .: {left}" in out, out
 
 
 def test_a_team_ledger_git_would_track_is_refused_naming_the_team_project_and_the_fix(

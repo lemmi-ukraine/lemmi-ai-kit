@@ -402,7 +402,9 @@ def mermaid_fences(
 
 # --- tables ---------------------------------------------------------------------------------
 
-DELIMITER_ROW_RE = re.compile(r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*")
+# No two runs of spaces stand side by side here without a character between them that must match,
+# so a long line of spaces that is no delimiter row is refused in one pass over it.
+DELIMITER_ROW_RE = re.compile(r"\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?")
 UNESCAPED_PIPE_RE = re.compile(r"(?<!\\)\|")
 
 
