@@ -22,11 +22,11 @@ drains empty it; no session writes to it any more.
     commit does not hold; otherwise the first free part file `<slug>--2.md` to `<slug>--9.md`,
     created empty and exclusively, so two sessions never get one new file. An untracked or ignored
     file holds such a change, and a file git cannot answer for is taken as held. A ref is a branch
-    (the current one too), a remote-tracking branch as last fetched, a tag, a ref under
-    `refs/backups` or the stash. A new file under a name that another branch holds would stop the
-    merge of that branch, so a session can get `<slug>--2.md` where no `<slug>.md` stands; when git
-    cannot say what the refs hold, the working tree alone decides and a `note:` line on stderr says
-    so. A committed file with no change goes to every session that asks
+    (the current one too), a remote-tracking branch as last fetched, a tag, or any other ref, such
+    as one under `refs/backups` or the stash. A new file under a name that another branch holds
+    would stop the merge of that branch, so a session can get `<slug>--2.md` where no `<slug>.md`
+    stands; when git cannot say what the refs hold, the working tree alone decides and a `note:`
+    line on stderr says so. A committed file with no change goes to every session that asks
     until one of them writes there, so a session asks at its first entry and writes straight after.
     Asked again, the command hands out a part file once the session's file holds anything
     uncommitted, and a file it has just created is untracked, so that holds from the start: the

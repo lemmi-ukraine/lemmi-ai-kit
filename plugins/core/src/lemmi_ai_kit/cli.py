@@ -33,12 +33,14 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   Its `blocks` target, never part of `lint all`, checks that the kit's marked blocks in
   `AGENTS.md` and `CLAUDE.md` are whole before kit-setup's refresh replaces one: each begin marker
   with its end, each id once, no block inside another, each marker alone on its line, no git
-  merge conflict mark inside a block. It writes nothing and is report-only: its last line is
-  `BLOCKS OK` or `BLOCKS BROKEN` with exit 0, or `BLOCKS NOT CHECKED` with exit 2 for a file
-  that is there and cannot be read. Neither file, a FILE, `--list-entries`, `--list-commands`,
-  `--stand-in`, `--check-digests`, `--print-digest`, `--strict` or `--no-attribution` is an
-  `error:` line with exit 2; it ignores a `--since` date (one that is no date is that `error:`
-  line) and `--resolve-anchors` (see `block_check.py`).
+  merge conflict mark inside a block (the first or the last line of a conflict as git writes it:
+  exactly seven `<` or `>` signs, then a blank or the end of the line; one in a code fence is not
+  named, and neither is a left-over line of seven `=` signs or seven pipes). It writes nothing and
+  is report-only: its last line is `BLOCKS OK` or `BLOCKS BROKEN` with exit 0, or
+  `BLOCKS NOT CHECKED` with exit 2 for a file that is there and cannot be read. Neither file, a
+  FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`,
+  `--strict` or `--no-attribution` is an `error:` line with exit 2; it ignores a `--since` date
+  (one that is no date is that `error:` line) and `--resolve-anchors` (see `block_check.py`).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
   when that file holds a change no commit holds, or is absent here while the tip of a branch or
@@ -373,9 +375,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "untracked or ignored file holds one, and a file git cannot answer for is taken as "
             "held); otherwise the first free part file <slug>--2.md to <slug>--9.md, where a part "
             "a ref holds is taken too. A ref holds a file when its tip does: every branch (the "
-            "current one too), remote-tracking branch as last fetched, tag and ref under "
-            "refs/backups of the store's repository, an old one too, and its stash, because a "
-            "new file of that name would stop the merge of that branch. A "
+            "current one too), remote-tracking branch as last fetched and tag of the store's "
+            "repository, or any other ref, such as one under refs/backups or the stash, an old "
+            "one too, because a new file of that name would stop the merge of that branch. A "
             "file that is only uncommitted in another worktree is on no ref and is not seen. When "
             "git cannot say what the refs hold, a 'note:' line on stderr says so and the working "
             "tree alone decides. A file it picks that is not there yet it creates, "
@@ -2118,8 +2120,9 @@ def _held(root: Path, relative: str, path: Path) -> str | None:
 
 def _names_on_refs(folder: Path) -> frozenset[str]:
     """Every name the tip of a ref holds in the store folder `folder`: a local or remote-tracking
-    branch, a tag, a backup or the stash of the repository that holds the folder. A file made here
-    under such a name is untracked, so git refuses to merge that branch or to switch to it.
+    branch, a tag, or any other ref, such as a backup or the stash, of the repository that holds
+    the folder. A file made here under such a name is untracked, so git refuses to merge that
+    branch or to switch to it.
 
     Only the tips count: a name a clean-up removed on all of them is free again, and one that an
     old branch or a backup still holds is not. A file that is only uncommitted in another worktree
