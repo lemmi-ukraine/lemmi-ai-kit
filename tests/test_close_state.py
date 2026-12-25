@@ -2867,13 +2867,13 @@ def test_running_work_is_named_once_for_each_time_it_is_given(tmp_path: Path) ->
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the ssh program is a shell script")
 @pytest.mark.usefixtures("isolated_git")
-@pytest.mark.parametrize("end", ["the limit", "an interrupt"])
+@pytest.mark.parametrize("end", ["the limit", "SIGINT", "SIGTERM", "SIGHUP"])
 def test_a_fetch_cut_short_leaves_nothing_running(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str
 ) -> None:
     """The remote answers over ssh, and a stand-in for that program waits without end. Git alone
-    was ended at the limit, and the ssh it had started ran on. The interrupt goes to the script's
-    own process, as a program that runs it would send one."""
+    was ended at the limit, and the ssh it had started ran on. A signal goes to the script's own
+    process, as `timeout`, or a program that runs the script, would send one."""
     root = _repo(tmp_path)
     _git(root, "remote", "add", "origin", "git@example.invalid:x.git")
     program, started = tmp_path / "ssh", tmp_path / "started"
@@ -2884,17 +2884,21 @@ def test_a_fetch_cut_short_leaves_nothing_running(
     )
     program.chmod(0o755)
     monkeypatch.setenv("GIT_SSH_COMMAND", str(program))
-    # The shipped limit is 30 s: lowered for the limit's own case, and out of the way of the other.
-    limit = 3 if end == "the limit" else 60
-    # A shell starts a background job with the interrupt ignored, and a test run there passes that
-    # on: the runner sets Python's own answer to it.
+    # A shell starts a background job with the interrupt ignored, and `nohup` does so with SIGHUP. A
+    # test run there passes that on: the runner sets each back to what a plain start has.
     runner = (
         "import runpy, signal, sys; "
         "signal.signal(signal.SIGINT, signal.default_int_handler); "
-        "module = runpy.run_path(sys.argv.pop(1)); "
-        f"module['main'].__globals__['FETCH_SECONDS'] = {limit}; "
-        "sys.exit(module['main']())"
+        "signal.signal(signal.SIGHUP, signal.SIG_DFL); "
     )
+    if end == "the limit":  # the shipped one is 30 s: lowered
+        runner += (
+            "module = runpy.run_path(sys.argv.pop(1)); "
+            "module['main'].__globals__['FETCH_SECONDS'] = 3; "
+            "sys.exit(module['main']())"
+        )
+    else:
+        runner += "runpy.run_path(sys.argv.pop(1), run_name='__main__')"
     closing = subprocess.Popen(
         [sys.executable, "-B", "-c", runner, str(_SCRIPT)]
         + ["--slug", _SLUG, "--paths", "task.py"],
@@ -2911,8 +2915,8 @@ def test_a_fetch_cut_short_leaves_nothing_running(
             assert closing.poll() is None and time.monotonic() < until, "no ssh started"
             time.sleep(0.05)
         waiting = [int(pid) for pid in started.read_text("utf-8").split()]
-        if end == "an interrupt":
-            closing.send_signal(signal.SIGINT)
+        if end != "the limit":
+            closing.send_signal(getattr(signal, end))
         output, errors = closing.communicate(timeout=60)
         until = time.monotonic() + 10
         while (left := _alive(waiting)) and time.monotonic() < until:
@@ -2926,8 +2930,41 @@ def test_a_fetch_cut_short_leaves_nothing_running(
     assert left == [], f"still running: {left}\n{output}{errors}"
     if end == "the limit":
         assert "push state unknown (fetch timed out)" in output, (output, errors)
-    else:
+    elif end == "SIGINT":
         assert output == "" and "KeyboardInterrupt" in errors, (output, errors)
+    else:
+        assert (output, errors) == ("", ""), end
+        assert closing.returncode == 128 + getattr(signal, end)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows sends no such signal")
+def test_a_second_signal_does_not_cut_the_first_ones_clean_up_short() -> None:
+    """GNU `timeout` sends its signal to the script and then to its whole group: a second one that
+    raised between the first and the end of git's group left the ssh running, or the script waiting
+    for it. A SIGHUP that the caller has ignored, as `nohup` does, stays ignored."""
+    runner = (
+        "import runpy, signal, sys\n"
+        "signal.signal(signal.SIGTERM, signal.SIG_DFL)\n"
+        "signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
+        "try:\n"
+        "    runpy.run_path(sys.argv[1], run_name='__main__')\n"
+        "except SystemExit:\n"
+        "    print('SIGHUP', signal.getsignal(signal.SIGHUP).name)\n"
+        "try:\n"
+        "    signal.raise_signal(signal.SIGTERM)\n"
+        "except SystemExit as first:\n"
+        "    signal.raise_signal(signal.SIGTERM)\n"
+        "    print('ended once', first.code)\n"
+    )
+    done = subprocess.run(
+        [sys.executable, "-B", "-c", runner, str(_SCRIPT), "--help"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=60,
+    )
+    assert done.stdout.endswith("\nSIGHUP SIG_IGN\nended once 143\n"), done
 
 
 def _alive(pids: list[int]) -> list[int]:

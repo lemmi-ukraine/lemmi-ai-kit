@@ -182,6 +182,8 @@ import unicodedata
 from collections.abc import Sequence
 from contextlib import suppress
 from pathlib import Path
+from types import FrameType
+from typing import NoReturn
 
 FETCH_SECONDS = 30
 # Settings that point git at another repository. Every git here names its own folder, so none is
@@ -257,8 +259,8 @@ def git(
     root: Path, *args: str, timeout: int = 60, ceiling: str | None = None
 ) -> subprocess.CompletedProcess[str]:
     """Run git with prompts off, so a fetch that needs credentials fails instead of waiting, and in
-    a session of its own, so what it starts, such as a fetch's ssh, ends with it at the limit or at
-    an interrupt.
+    a session of its own, so what it starts, such as a fetch's ssh, ends with it at the limit, at an
+    interrupt or at a signal that `stop_run` answers.
     `ceiling`, a folder git must not look for a repository in, is added to any the caller set."""
     env = {key: value for key, value in os.environ.items() if key not in PINNED}
     env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
@@ -281,7 +283,7 @@ def git(
         ) as started:
             try:
                 output, errors = started.communicate(timeout=timeout)
-            except BaseException:  # the time is up, or Ctrl-C
+            except BaseException:  # the time is up, or a signal
                 with suppress(AttributeError, OSError):  # Windows has no `killpg`
                     os.killpg(started.pid, signal.SIGKILL)  # with what git started
                 started.kill()
@@ -1963,5 +1965,19 @@ def report(args: argparse.Namespace) -> int:
     return 0
 
 
+def stop_run(signum: int, frame: FrameType | None) -> NoReturn:
+    """Ends the run at a SIGTERM or SIGHUP as an exception does, so that `git` ends what it started:
+    in a session of its own, no signal to this script's process group reaches it. Both are ignored
+    from here on, because a second one, as GNU `timeout` sends, could cut that short."""
+    del frame
+    for each in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(each, signal.SIG_IGN)
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
+    if sys.platform != "win32":
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            if signal.getsignal(number) == signal.SIG_DFL:  # `nohup` has SIGHUP ignored
+                signal.signal(number, stop_run)
     sys.exit(main())
