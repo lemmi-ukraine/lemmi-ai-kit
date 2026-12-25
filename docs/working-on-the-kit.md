@@ -362,8 +362,11 @@ These are the ways a mutation run or a planted control here read as proof while 
   that case alone, and owe a clean rerun of the gate.
 - Before calling a long background run hung, compare its elapsed time with its CPU time and look at
   the machine's top CPU consumers; take the run's own printed duration as its cost, never the
-  difference of two `date` readings across a wait. Estimate gate time from a run under the current
-  load: the full suite took 59 minutes with four other sessions busy.
+  difference of two `date` readings across a wait. A machine that slept leaves the same picture, so
+  rule that out first
+  ([sleep, reboots and power loss](../plugins/orchestration/skills/orchestrate/references/limit-recovery.md#sleep-reboots-and-power-loss)).
+  Estimate gate time from a run under the current load: the full suite took 59 minutes with four
+  other sessions busy.
 - Start any run that may outlast the Bash tool's foreground limit with `run_in_background` from the
   start: a run the tool moved there after the limit ran about 25 times slower.
 - On the Mac the suite split by file into 8 parts, each with its own `--basetemp`, ran in about a
@@ -636,11 +639,15 @@ docstring also states what an assertion cannot show.
 
 Measure an export, never this checkout: make a `git archive` export of the commit, write the suite
 below its plugin, and give the runner that plugin folder. The suite holds files git does not track,
-so in your checkout `publish-check` would refuse them, and an install would ship them.
+so in your checkout `publish-check` would refuse them, and an install would ship them. Convert
+every suite you need first, because the converter reads that skill's own `evals` folder. Then delete
+those folders from the export, as the second line below does: they hold the expected answers inside
+the plugin under test, and the runner hides only the suite's folder from a run.
 
 ```sh
 python -I -B tests/eval_suite.py <export>/plugins/core/skills/flow-mapping <export>/plugins/core/evals
-claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --max-cost-usd <usd> --output-dir <results> --report <results>/report.html <export>/plugins/core
+rm -rf <export>/plugins/core/skills/*/evals
+claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --keep-temp --max-cost-usd <usd> --output-dir <results> --report <results>/report.html <export>/plugins/core
 ```
 
 - **Cost.** Every run and every judge vote is a model call on your account. One case is six agent
@@ -653,11 +660,25 @@ claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model c
   your machine.
 - **Reading a run.** The suite exits 1 when any case scores below 1.0, and a usage limit ends a run
   with score 0 and no grading, so read each run's `error` field in the JSON, never the exit code. A
-  run has a verdict only when its `llm` grader holds `judgeVotes`, because a judge call can fail (a
-  usage limit) while the run's `error` stays null. A failed run's sandbox is kept in your temporary
+  run has a verdict only when each of its `llm` graders holds `judgeVotes`, because a judge call can
+  fail (a usage limit) while the run's `error` stays null. A failed run's sandbox is kept in your temporary
   folder, and the log prints the command that removes it. Read each grader's `scored` field too: with
   `--ablation none` the routing checks are scored, while a run with and without the plugin keeps them
   out of the score as indicators (the 2026-12-02 and 2026-12-07 runs).
+- **Did the plugin load?** A run with the plugin counts only when it did. A pack that depends on
+  Core, run without Core, never loaded, and its run still scored 0.5 with a null `error` and passed
+  the check that the skill fired (2026-12-23). `--keep-temp` keeps each run's trace, at the
+  `tracePath` of the JSON: `jq -c 'select(.subtype == "init") | [.plugins[].name], .plugin_errors' <tracePath>`
+  prints the plugins that loaded, and the one under test must be among them; no output means that the
+  run was not checked. A missing error proves nothing: traces without the pack print `null` too. Put
+  the answer into the record, then remove the kept folders: the log names each one and the `chmod`
+  that opens it.
+- **A trial you start by hand.** The runner gives each run a temporary home and configuration of its
+  own; a `claude` command you start yourself gets neither. Clear the inherited `CLAUDE_*` variables,
+  then give it its own `HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and `GIT_CONFIG_GLOBAL`, and
+  plan a login, because it does not find yours there: with `CLAUDE_CONFIG_DIR` alone, one install
+  wrote the real `~/.config/git/ignore` (2026-12-16). Write "isolated" or "not isolated" into the
+  record; a native sub-agent starts with your instructions, so its trial is "not isolated".
 - **Naming cases.** `--case` is a glob on case names, but in 2.1.334 a `[...]` class matched no
   case, so name each case whole.
 - **Usage window.** Each run is a `claude -p` child on your own credential and draws on the
