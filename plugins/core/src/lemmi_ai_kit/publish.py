@@ -78,13 +78,13 @@ designed not to look at the verdict.
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+from lemmi_ai_kit.checks import git_environment
 from lemmi_ai_kit.programs import find_program
 
 _GIT_TIMEOUT_SECONDS = 30
@@ -230,14 +230,13 @@ def _git(root: Path, argv: tuple[str, ...], *, stdin: bytes | None = None) -> by
     `MSYS_NO_PATHCONV` stops a Git-for-Windows shell rewriting the pathspecs into
     absolute Windows paths, which would silently match nothing.
     """
-    env = {**os.environ, "MSYS_NO_PATHCONV": "1"}
     try:
         completed = subprocess.run(
             (find_program("git"), *argv),
             cwd=root,
             input=stdin,
             capture_output=True,
-            env=env,
+            env=git_environment(),
             timeout=_GIT_TIMEOUT_SECONDS,
             check=False,
         )

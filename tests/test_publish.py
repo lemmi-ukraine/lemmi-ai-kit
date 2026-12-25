@@ -12,6 +12,7 @@ and turn a blocking probe green.
 """
 
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -452,6 +453,35 @@ def test_git_being_unavailable_cannot_pass(
     monkeypatch.setattr(subprocess, "run", no_git)
     with pytest.raises(publish.PublishCheckError, match="nothing was verified"):
         publish.check(repo)
+
+
+@pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_INDEX_FILE"])
+def test_a_variable_that_names_another_repository_is_not_measured(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+) -> None:
+    """Git sets these for a hook, and they win over the folder git runs in. The stranger is the
+    same checkout with the draft committed: measured through its `GIT_DIR`, the checkout that
+    holds the draft untracked passed."""
+    repo = _both(tmp_path)
+    stranger = tmp_path / "stranger"
+    shutil.copytree(repo, stranger)
+    for root in (repo, stranger):
+        _write(root / "plugins" / "core" / "skills" / "demo" / "DRAFT.md", "wip\n")
+    _git(stranger, "add", "-A")
+    _git(stranger, "commit", "-q", "--amend", "-m", "fixture, with the draft")
+    alone = main(["publish-check", "--repo", str(repo)]), capsys.readouterr().out
+    named = {"GIT_DIR": ".git", "GIT_INDEX_FILE": ".git/index"}[variable]
+
+    monkeypatch.setenv(variable, str(stranger / named))
+    code = main(["publish-check", "--repo", str(repo)])
+    out = capsys.readouterr().out
+
+    assert code == 1, out
+    assert "BLOCKED untracked in the payload (1)" in out
+    assert (code, out) == alone
 
 
 def test_an_unreadable_marketplace_is_not_silently_skipped(tmp_path: Path) -> None:

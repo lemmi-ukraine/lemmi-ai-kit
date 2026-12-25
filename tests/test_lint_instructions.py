@@ -25,6 +25,7 @@ the machine's own global file is never read.
 
 import re
 import subprocess
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -523,6 +524,68 @@ def test_tc211_an_untracked_config_applies_on_this_machine_only(
     assert _tracking(source) == "untracked: this machine only", source
     assert _verdict(out) == (40000, 65536, False, None)
     assert not [line for line in out if "NOTE" in line], out
+
+
+@pytest.mark.parametrize("variable", ["GIT_DIR", "GIT_INDEX_FILE"])
+def test_a_tracked_config_is_tracked_whatever_repository_a_variable_names(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    variable: str,
+) -> None:
+    """Git sets these variables for a hook, and they win over the folder git runs in: a config
+    that is tracked read as untracked when the hook was another repository's."""
+    root = _project(tmp_path / "project", _doc(100))
+    _write(root / _CONFIG, ["project_doc_max_bytes = 65536"])
+    _repository(root)
+    _git(root, "add", "-A")
+    stranger = tmp_path / "stranger"
+    stranger.mkdir()
+    _repository(stranger)
+    named = {"GIT_DIR": ".git", "GIT_INDEX_FILE": ".git/index"}[variable]
+
+    monkeypatch.setenv(variable, str(stranger / named))
+    code, out = _lint(capsys, root)
+
+    assert code == 0, out
+    assert _tracking(_budget(out)[1]) == "tracked", out
+
+
+def test_a_hook_in_a_linked_worktree_reports_a_tracked_config_below_the_top(
+    tmp_path: Path,
+) -> None:
+    """The case as git makes it, with a commit that runs a real hook. In a linked worktree git
+    gives the hook that worktree's `GIT_DIR`, and with it takes the folder it runs in for the top,
+    so the tracked config of a project below the top read as untracked."""
+    top = tmp_path / "top"
+    _write(
+        _project(top / "proj", _doc(100)) / _CONFIG, ["project_doc_max_bytes = 65536"]
+    )
+    _repository(top)
+    _git(top, "add", "-A")
+    _git(top, "commit", "-q", "-m", "the fixture")
+    linked = tmp_path / "linked"
+    _git(top, "worktree", "add", "-q", "-b", "linked", str(linked))
+    said = tmp_path / "said.txt"
+    hook = tmp_path / "hooks" / "pre-commit"
+    _write(
+        hook,
+        [
+            "#!/bin/sh",
+            f"exec > '{said.as_posix()}'",
+            'echo "GIT_DIR=$GIT_DIR"',
+            f"exec '{Path(sys.executable).as_posix()}' -B -m lemmi_ai_kit lint instructions"
+            f" --project '{(linked / 'proj').as_posix()}'",
+        ],
+    )
+    hook.chmod(0o755)
+
+    hooks = f"core.hooksPath={hook.parent.as_posix()}"
+    _git(linked, "-c", hooks, "commit", "-q", "--allow-empty", "-m", "run the hook")
+
+    given, *out = said.read_text(encoding="utf-8").splitlines()
+    assert Path(given.removeprefix("GIT_DIR=")).name == "linked", given
+    assert _tracking(_budget(out)[1]) == "tracked", out
 
 
 def test_tc221_outside_a_git_work_tree_the_tracking_is_git_could_not_answer(

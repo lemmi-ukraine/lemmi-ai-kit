@@ -3494,7 +3494,7 @@ def _config_tracking(root: Path) -> str:
             [find_program("git"), "ls-files", "-z", "--", CODEX_CONFIG],
             cwd=root,
             capture_output=True,
-            env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+            env=git_environment(),
             timeout=_GIT_TIMEOUT_SECONDS,
             check=False,
         )
