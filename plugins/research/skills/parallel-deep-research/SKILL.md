@@ -71,12 +71,14 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
    adds nothing for a single owner.
 4. Fix the manifest path once — `.specs/<short-topic>/source-manifest.md` — and reuse the *identical*
    string in the planner prompt (Phase 2) and every owner prompt (Phase 3).
-5. Before Phase 2, look for another deep research run or large agent wave in this project, and ask the
-   operator about runs you cannot see, in another session or project: two or three deep runs started
-   together used up a 5-hour usage window within 6 to 44 minutes, twice, one pair 14 seconds apart in two
-   projects, and a note that said "one at a time" had not stopped it. Run one a window: when another is
-   active or ran in this window, start after the window resets, or earlier only on the operator's word;
-   with no operator to ask about the runs you cannot see, say so in Phase 5's caveats.
+5. Before Phase 2, except on an account with no usage window (an API key, a cloud provider), look for
+   another deep research run that is active now: a `.specs/*/source-manifest.md` of this project whose
+   `status` is not `done`, changed in the last 5 hours (an older one was left by a run that stopped). Then
+   ask the operator whether a deep run or a large agent wave you cannot see is active, in another session
+   or project: two or three deep runs started together used up a 5-hour usage window within 6 to 44
+   minutes, twice, one pair 14 seconds apart in two projects. While one is active, start only after it ends
+   or the window resets, or on the operator's word; with no operator to ask about unseen runs, say so in
+   Phase 5's caveats.
 
 ### Phase 2 — Plan sources (build the manifest)
 Spawn **one** planner sub-agent (Agent tool, `general-purpose`) that **reads and follows**
