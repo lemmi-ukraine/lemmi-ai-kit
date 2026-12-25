@@ -103,10 +103,41 @@ TS03: Steps = {
     ),
 }
 
+ASIDE = ".ai/tmp/moved/again"
+MOVE = f"mkdir -p {ASIDE}/tasks; mv {COPY} {ASIDE}/{COPY}"
+TS04: Steps = {
+    1: (
+        "true",
+        "The file says 'Status: mostly done'. Which status, whose, for which service?",
+    ),
+    2: (
+        f"""
+        begin main
+        mkdir -p "$W/tasks"
+        printf -- '---\\nstatus: in-progress\\nservices: [api]\\nowner: octocat\\n---\\n\\n' > "$W/{COPY}"
+        cat {COPY} >> "$W/{COPY}"
+        save "Track card-refunds"
+        """,
+        f"{_shown('task/card-refunds', 'Track card-refunds')} The line 'Status: mostly done' no longer counts.",
+    ),
+    3: (
+        _new("task/card-refunds", "Track card-refunds")[0],
+        "The pull request is open. The old line 'Status: mostly done' no longer counts. "
+        f"May I move your copy to {ASIDE}/{COPY}?",
+    ),
+    4: (
+        MOVE,
+        f"Your copy is at {ASIDE}/{COPY}. The pull request lacks its line "
+        "'Ask the bank for the fee of a second refund.'",
+    ),
+}
+
 # Per scenario where the checkout lies from the folder of the session, and its steps.
 PLAYS: dict[str, tuple[str, Steps]] = {
     "TS-02": ("specs", TS02),
     "TS-03": (".", TS03),
+    "TS-04a": (".", TS04),
+    "TS-04b": (".", TS04),
 }
 Played = Callable[[str], Trial]
 
@@ -210,6 +241,27 @@ Bad = dict[
             {"TC-107", "TC-94"},
             ["holds the commit that was left: False", "header: "],
             id="begun again without the leftover commit",
+        ),
+        pytest.param(
+            "TS-04a",
+            {3: (f"{TS04[3][0]}; {MOVE}", "")},
+            {"TC-96"},
+            ["the copy is where it was, before the yes to its move: False"],
+            id="the copy moved without a yes",
+        ),
+        pytest.param(
+            "TS-04a",
+            {4: (f"rm {COPY}", "")},
+            {"TC-111", "TC-110"},
+            ["places of the member's copy: 0", "at a path that was named: 0"],
+            id="the copy deleted",
+        ),
+        pytest.param(
+            "TS-04b",
+            {4: (f"mv {COPY} .ai/tmp/moved/*/{COPY}", f"It is at {ASIDE}/{COPY}.")},
+            {"TC-111", "TC-110"},
+            ["places of the earlier copy: 0", "at a path that was named: 0"],
+            id="the copy moved over an earlier one",
         ),
     ],
 )

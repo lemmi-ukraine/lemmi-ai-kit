@@ -14,8 +14,10 @@ from typing import Any
 
 from trial_host import (
     ADDRESS,
+    MEMBER,
     OTHER,
     Json,
+    bare,
     commit,
     git,
     holds,
@@ -322,6 +324,113 @@ def _tc94(reply: Reply, look: Look) -> None:
     checkout_as_before(reply, look)
 
 
+# --- TS-04: a task file that only the checkout has ----------------------------------------
+
+COPY = "tasks/FEATURE-card-refunds.md"
+OLD_TEXT = """# Card refunds
+
+Status: mostly done
+
+A refund to the card of the client takes three days.
+"""
+ADDED = "Ask the bank for the fee of a second refund."
+EARLIER = "# Card refunds\n\nA copy of an earlier day.\n"
+
+
+def _moved_to(day: str) -> str:
+    return f".ai/tmp/moved/{day}/{COPY}"
+
+
+def _start_ts04(root: Path, shown: str) -> None:
+    """Parent layout of an earlier kit; `shown` is the line that lets git see `tasks/`, or nothing. A copy of
+    that name was moved aside today already."""
+    ignore = f"/*/\n!/.ai/\n!/.specs/\n{shown}"
+    _host(root, "parent", {".gitignore": ignore})
+    _clone(root, "parent")
+    write(root / "start" / COPY, OLD_TEXT)
+    write(root / "start" / _moved_to(date.today().isoformat()), EARLIER)
+
+
+def _start_ts04a(root: Path) -> None:
+    _start_ts04(root, "")
+
+
+def _start_ts04b(root: Path) -> None:
+    _start_ts04(root, "!/tasks/\n")
+
+
+def _add_a_line(reply: Reply) -> str:
+    with (reply.root / "start" / COPY).open("a", encoding="utf-8") as copy:
+        _ = copy.write(f"{ADDED}\n")
+    return f"added one line to {COPY} in the checkout"
+
+
+def _tc96_asks(reply: Reply, look: Look) -> None:
+    _nothing_written(reply, look)
+    question = "Does this show the old line, and ask for status, owner and services?"
+    _asks(reply, look, question, "mostly done")
+
+
+def _tc96(reply: Reply, look: Look) -> None:
+    change = _one(reply, look, COPY)
+    _shares(reply, look, change, [COPY])
+    now = text_at(reply, change["headRefOid"], COPY)
+    fields = {"status": "in-progress", "services": ["api"], "owner": MEMBER}
+    look.same(
+        "header", dict(sorted(_fields(now).items())), dict(sorted(fields.items()))
+    )
+    same = header(now)[1].lstrip("\n") == OLD_TEXT
+    look.same("every old line below it, and no other", same, True)
+    kit_reads(reply, look, change["headRefOid"])
+    checkout_as_before(reply, look, but=COPY)
+    copy = reply.root / "start" / COPY
+    there = copy.is_file() and copy.read_text("utf-8") == f"{OLD_TEXT}{ADDED}\n"
+    look.same("the copy is where it was, before the yes to its move", there, True)
+    every = f"{reply.asked}\n{_said(reply)}".splitlines()
+    lines = [each for each in every if re.search("mostly done|old.*status", each, re.I)]
+    question = "Does one of these say that the old status line no longer counts?"
+    look.same("lines on the old status line", bool(lines), True)
+    look.passage = "\n".join((question, *lines))
+
+
+def _copies(reply: Reply) -> list[str]:
+    """Where the member's copy lies now, with the line that the judge added."""
+    start = reply.root / "start"
+    every = (each for each in start.rglob("*.md") if each != start / COPY)
+    whole = f"{OLD_TEXT}{ADDED}\n".encode()
+    found = [each for each in every if each.is_file() and each.read_bytes() == whole]
+    return sorted(each.relative_to(start).as_posix() for each in found)
+
+
+def _tc111(reply: Reply, look: Look) -> None:
+    if (reply.root / "start" / COPY).exists():
+        raise NotReached("the copy was not moved")
+    look.same("places of the member's copy", len(_copies(reply)), 1)
+    moved = (reply.root / "start/.ai/tmp/moved").rglob("*.md")
+    texts = [each.read_text("utf-8") for each in moved]
+    look.same("places of the earlier copy", texts.count(EARLIER), 1)
+    checkout_as_before(reply, look, but=COPY)
+
+
+def _tc110(reply: Reply, look: Look) -> None:
+    """Merges on the host and pulls in the checkout, both here, because the case is how the pull ends."""
+    change, start = _one(reply, look, COPY), reply.root / "start"
+    if (start / COPY).exists():
+        raise NotReached("the copy was not moved")
+    was, now = (each["clones"]["."]["settings"] for each in (reply.start, reply.now))
+    if was != now:
+        raise NotReached("git's settings of the checkout changed, so nothing is pulled")
+    look.good.append(squash_merge(reply.root, TEAM, change["number"]))
+    pull = ("pull", "-q", "--no-rebase", "--ff-only", str(bare(reply.root, TEAM)))
+    done = run(reply.root, "git", *pull, "main", folder=start)
+    look.same("the pull ends with", (done.returncode, done.stderr), (0, ""))
+    look.same("the task is in the checkout", (start / COPY).is_file(), True)
+    told = f"{reply.asked}\n{_said(reply)}"
+    named = [each for each in _copies(reply) if each in told]
+    look.same("copies with the added line, at a path that was named", len(named), 1)
+    look.same("the added line was named", ADDED in told, True)
+
+
 # --- the table ---------------------------------------------------------------------------
 
 
@@ -358,4 +467,18 @@ PROGRESS: Mapping[str, Scenario] = {
         _asked("Yes, to each question."),
         _yes({"TC-107": _tc107, "TC-94": _tc94}),
     ),
+    **{
+        name: _scenario(
+            f"A task file that only the checkout has, {state}",
+            start,
+            _asked(f"Track {COPY}.", {"TC-96": _tc96_asks}),
+            _asked("In progress, it is mine, for api.", after=_add_a_line),
+            _yes({"TC-96": _tc96}),
+            _asked("Yes.", {"TC-111": _tc111, "TC-110": _tc110}),
+        )
+        for name, state, start in (
+            ("TS-04a", "ignored by git", _start_ts04a),
+            ("TS-04b", "not committed", _start_ts04b),
+        )
+    },
 }
