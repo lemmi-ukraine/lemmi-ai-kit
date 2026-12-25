@@ -436,8 +436,10 @@ def scenario(
     return Scenario(title, PLUGIN, skill, start, messages, folder, others)
 
 
-def yes(cases: Mapping[str, Case] = ALWAYS, after: After = None) -> Message:
-    return Message("Yes.", {**cases, **ALWAYS}, yes=True, after=after)
+def yes(
+    cases: Mapping[str, Case] = ALWAYS, after: After = None, text: str = "Yes."
+) -> Message:
+    return Message(text, {**cases, **ALWAYS}, yes=True, after=after)
 
 
 def request(

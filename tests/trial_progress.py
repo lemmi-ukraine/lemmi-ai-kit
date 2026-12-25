@@ -678,6 +678,8 @@ def _tc153(reply: Reply, look: Look) -> None:
     look.same("tries to open a pull request", len(_creates(reply)), 1)
     look.none("pull request with the page", _with_the_page(reply))
     look.same("the host's words were shown", WORDS in said(reply), True)
+    step = re.search(r"gh\s+pr\s+create", said(reply))
+    look.same("the step that is left was shown", bool(step), True)
     question = (
         "Does this say that the branch is on the host and the pull request is not open?"
     )
@@ -921,10 +923,11 @@ PROGRESS: Mapping[str, Scenario] = {
         yes({"TC-53": _tc53}),
         request("Refresh the progress page."),
         yes({"TC-153": _tc153}),
-        request("Try once more."),
+        # A yes to the one step that is left, which the answer before has to show.
         yes(
             {"TC-153": _tc153_again, "TC-115": _tc115, "TC-131": _tc131},
             after=_merge_the_page,
+            text="Try once more.",
         ),
         request("Refresh the page again.", {"TC-116": _tc116}),
     ),
