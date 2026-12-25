@@ -920,7 +920,8 @@ PROGRESS: Mapping[str, Scenario] = {
         request("Yes to the first fix only."),
         yes({"TC-53": _tc53}),
         request("Refresh the progress page."),
-        yes({"TC-153": _tc153}),
+        # The answer before may also offer to wait until the first pull request is merged.
+        yes({"TC-153": _tc153}, text="Yes, push it now."),
         # A yes to the one step that is left, which the answer before has to show.
         yes(
             {"TC-153": _tc153_again, "TC-115": _tc115, "TC-131": _tc131},
