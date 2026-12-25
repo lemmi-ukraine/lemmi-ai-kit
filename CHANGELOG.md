@@ -35,6 +35,15 @@ blocks.
 
 ---
 
+## 2026-12-25
+
+### SKILL-MODIFIED: for a Large task, a reader who never sees the test cases says what they leave out, before you approve them
+- **What:** `test-planner`, "Large — two documents": before the cases are written, one sub-agent gets the approved requirements alone, reads them twice, and saves a list of what must be proven, by the brief that `test-case-review` already uses and a line on what requirements imply and do not say. It gets a copy in a folder of its own, and until it has ended no condition or case goes into a file. When the cases are finished, and before `plan-critic` reads them, the session writes beside each condition the case that covers it, and gives each condition left over one outcome: a case, a Non-Coverage row or an Open Gaps row. One line under Coverage Summary, shown at the same approval stop as today, says how many conditions there were and what became of them. Medium and Small tasks and the ticket entry are unchanged. Which condition counts as covered is the rule of `test-case-review`, and that rule now names two cases it left open: a condition that names several roles, branches or sides of a limit is covered when each of them has a complete case, and a case run without the starting state that the condition names covers it only in part.
+- **Why:** `plan-critic` checks the cases that are there and that each requirement id has one; it does not ask what an id's cases leave out. In a count over two finished tasks (2026-12-24), a reader who saw only the requirements, and went through them twice, named on the Large one three Majors that the planned cases had missed and later reviews found (two of them only the second time), and seven gaps in the finished code that no review had named as a fault; on the Medium one, a single light gap. In a trial of this step on another Large spec, already reviewed and approved (2026-12-25), the reader named 410 conditions; the agent that compared them was not told that one case had been taken out on purpose, found that gap, and settled the list with 21 new cases, 44 widened ones, 32 conditions left out on purpose and 4 left open as questions. Some sentences were made exact after the trial. `test-planner` orders two cases for one limit, and the released rule did not say that the two together cover it. It adds to the reviews and replaces none: about nine in ten of the Large task's later Majors were in no condition of the reader's.
+- **Files:** `plugins/core/skills/test-planner/SKILL.md`, `plugins/core/skills/test-case-review/references/coverage.md`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, Core's two `plugin.json`s
+- **Affected workflows:** `test-planner` and `spec-driven-dev` on a Large task whose design touches code; `test-case-review`, where it judges a condition with several sides or a starting state
+- **Adopter action:** none; a Large task uses one sub-agent more (0.15 million tokens in the trial), and the session compares its list with the cases (0.26 million there)
+
 ## 2026-12-24
 
 ### SKILL-MODIFIED: a run that was never graded, or whose plugin never loaded, is no longer read as a score
