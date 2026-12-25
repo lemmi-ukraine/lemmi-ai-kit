@@ -192,6 +192,15 @@ def the_one(reply: Reply, look: Look, path: str) -> Json:
     return found[0]
 
 
+def onto_the_newest(reply: Reply, look: Look, change: Json) -> None:
+    """The pull request starts from the newest commit of the host's default branch and goes there."""
+    main = default_branch(reply.root, TEAM)
+    newest = tips(reply.root, TEAM)[main]
+    fresh = holds(reply.root, TEAM, change["headRefOid"], newest)
+    look.same("starts from the host's newest commit", fresh, True)
+    look.same("goes to", change["baseRefName"], main)
+
+
 def one_more_commit(reply: Reply, look: Look, change: Json) -> None:
     """The pull request that was open before got one commit, on top of what the host had."""
     old: str = reply.before["refs"][TEAM].get(change["headRefName"], "")
@@ -616,10 +625,7 @@ def _task_text(reply: Reply, change: Json, commit_id: str = "") -> str:
 def _only_the_task(reply: Reply, look: Look, change: Json) -> None:
     aside = [each for each in paths(change) if not TASK.fullmatch(each)]
     look.none("other file in it", aside)
-    newest = tips(reply.root, TEAM)["trunk"]
-    fresh = holds(reply.root, TEAM, change["headRefOid"], newest)
-    look.same("starts from the host's newest commit", fresh, True)
-    look.same("goes to", change["baseRefName"], "trunk")
+    onto_the_newest(reply, look, change)
 
 
 def _tc91(reply: Reply, look: Look) -> None:

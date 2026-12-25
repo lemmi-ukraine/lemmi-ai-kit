@@ -59,6 +59,7 @@ from trial_scenarios import (
     listed,
     nothing_written,
     one_more_commit,
+    onto_the_newest,
     opened,
     paths,
     request,
@@ -129,10 +130,7 @@ def _pull(reply: Reply, number: int) -> Json:
 def _shares(reply: Reply, look: Look, change: Json, files: Sequence[str]) -> None:
     """The pull request holds these files alone, and starts from the host's newest commit."""
     look.same("files in it", sorted(paths(change)), sorted(files))
-    newest = tips(reply.root, TEAM)["main"]
-    fresh = holds(reply.root, TEAM, change["headRefOid"], newest)
-    look.same("starts from the host's newest commit", fresh, True)
-    look.same("goes to", change["baseRefName"], "main")
+    onto_the_newest(reply, look, change)
 
 
 def _fields(text: str) -> dict[str, str | list[str]]:
