@@ -131,7 +131,7 @@ Sort every change into one kind before the work goes on:
 
 | Kind | Meaning | Example | What happens |
 | --- | --- | --- | --- |
-| `detail` | the approved meaning is unchanged | an extra file, a helper, a different test layout | log a CH row; approved documents are not edited; Agreed reads `none needed` |
+| `detail` | the approved meaning is unchanged | an extra file, a helper, a different test layout | log a CH row; approved documents are not edited, the two corrections below aside; Agreed reads `none needed` |
 | `design` | how, inside the approved scope | a different approach, component or interface; a model, version or default downgraded from the design | edit the approved section in place under the line `> Changed after approval: CH-nn`; log a row; the reviewer agrees before the tasks that depend on it go on, unless it falls in a class of decisions the reviewer delegated (Agreed reads `delegated (<ruling, date>)`); re-reconcile the test plan if the change reaches it |
 | `scope` | what is delivered | an AC-, UC- or NFR- id added, dropped or changed | STOP and ask the reviewer; record the answer; retire or add ids, never renumber; re-run test-planner's Step 1 (harvest) for the affected ids, then its Step 7 (reconcile); log a row |
 
@@ -139,18 +139,20 @@ Sort every change into one kind before the work goes on:
 "Files NOT to modify" entry, is never a `detail`. When unsure, take the higher kind: a change
 logged too low goes on without the agreement it needed, while one logged too high costs only a
 question. A row whose Updated cell names a spec document (spec, design, tasks, test plan) is
-`design` or `scope`, never `detail`, and each document it names carries a
-`Changed after approval: CH-nn` line for it: in one spec 6 of 15 `detail` rows had edited approved
+`design` or `scope`, never `detail`, the two corrections below aside, and each document it names carries
+a `Changed after approval: CH-nn` line for it: in one spec 6 of 15 `detail` rows had edited approved
 text. After writing a row, grep each document its Updated cell names for the row id. A row that
 swaps an approved rule for a record to be kept (a table, a file, a count) names who writes it and
 where, and the same step puts it into every brief that copies the old text: grep the briefs for the
 record's name before dispatch, and use `grep -E` when a pattern holds `{}` or `()`.
 
 **Search before you log a `detail`.** Search the approved documents for each number, name and answer
-the change alters. A hit makes the row at least `design`, even when you did not edit that sentence:
-correct each criterion that holds the old answer (one still expected "4 of 4 dropped" after the rule
-had changed), and run any reader trial of the old text again. In the same commit correct each pass
-value that measures the text itself (its line count, `numstat`, a hunk header).
+the change alters. A hit that a criterion, a decision or a contract rests on makes the row at least
+`design`, even when you did not edit that sentence: correct each criterion that holds the old answer
+(one still expected "4 of 4 dropped" after the rule had changed), and run any reader trial of the old
+text again. Two kinds are the exception, wherever they stand, and are corrected in the same commit under
+a `detail` row: the name of a renamed file or helper, and a pass value that measures the text itself (its
+line count, `numstat`, a hunk header). Leave any other hit as approved: the CH row says what holds now.
 
 ### The marker line and the Agreed cell
 
@@ -228,9 +230,10 @@ Each of these left an approved spec saying something false while every checker p
   changed is not a test that was added.
 - **After a re-baseline, diff each document against its `*.approved.md` copy** and require every
   changed hunk, progress ticks aside, to sit under a marker, with each marker's CH row naming the
-  passage in its Updated cell. A hunk that only a `detail` row covers was sorted too low: raise the
-  row to `design` or `scope` and add the marker. Work from the diff, never only from the change list:
-  passes that worked from the list missed three changed passages that only the diff showed.
+  passage in its Updated cell. A hunk that only a `detail` row covers was sorted too low, unless it is
+  one of the two corrections of "Search before you log a `detail`": raise the row to `design` or `scope`
+  and add the marker. Work from the diff, never only from the change list: passes that worked from the
+  list missed three changed passages that only the diff showed.
 - **Name a version or schema step as "the next after the base's", never a number,** and at build
   start search every origin ref for the next number with a control hit on the current one.
 - **Keep the exact text of a planned edit in the plan only,** fenced with `~~~` so that a code fence
