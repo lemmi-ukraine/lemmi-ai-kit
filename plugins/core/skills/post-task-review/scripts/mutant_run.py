@@ -172,8 +172,8 @@ where the test interpreter has no `tomllib`). A plant whose `expect_tests`
 were all skipped is accepted. A test with a skipped subtest counts as skipped:
 its kill is dropped. The tests can write wherever you can: pytest writes a
 run's JUnit report through a link that a test of that run left in place of
-the `junit` folder, and when a test moves the work folder away, the lock
-stays in it.
+the `junit` folder or of the report, and when a test moves the work folder
+away, the lock stays in it.
 
 Python 3.11 or later, standard library only.
 """
@@ -637,7 +637,9 @@ def run_command(
     the run too, and is raised again. The one start whose program the kit's
     census cannot prove: the first word is the interpreter the prober gave or `uv` printed."""
     log.parent.mkdir(parents=True, exist_ok=True)
-    with log.open("wb") as sink:
+    # A new file each time: a link that a test left at the log's name would be written through.
+    log.unlink(missing_ok=True)
+    with log.open("xb") as sink:
         process = subprocess.Popen(
             command,
             cwd=cwd,
@@ -957,7 +959,8 @@ class Runner:
     def clean(self) -> None:
         """Remove the files that an earlier run left in the copy, and the folders that leaves empty.
         The manifest's files and what the interpreter's set-up made (`kept`, its `.venv` too) stay."""
-        # A run deletes and writes in these folders by name: never through a link a test left.
+        # A run deletes and writes in these folders by name, so none of them may be a link a test left.
+        # One at a file's own name there is unlinked before the run (`run_command`, `execute`).
         own = [self.work / name for name in ("junit", "logs", "bt")]
         for folder in (self.copy, *own):
             if folder.resolve() != folder:

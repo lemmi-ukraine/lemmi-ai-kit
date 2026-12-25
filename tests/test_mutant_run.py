@@ -2434,6 +2434,53 @@ def test_a_folder_of_the_work_folder_turned_into_a_link_leads_to_no_delete_outsi
     assert_names(error_line(report), word(folder), "became a link")
 
 
+# Every file a run writes in the work folder by its name, less the copy's own files: a second
+# session of the same work folder writes the first two again.
+RUN_FILES = (
+    *("logs/provenance.txt", "logs/baseline.txt"),
+    *(f"logs/{label}.txt" for label in ("P", "M1", "closing")),
+    *("logs/P.compile.txt", "logs/M1.compile.txt"),
+    *(f"junit/{label}.xml" for label in ("baseline", "P", "M1", "closing")),
+)
+
+
+@POSIX_ONLY
+@pytest.mark.parametrize("link", ["symlink_to", "hardlink_to"])
+def test_a_link_at_the_name_of_a_file_a_run_writes_leads_to_no_write_outside(
+    tmp_path: Path, link: str
+) -> None:
+    # In each run a test puts a link at the name of every file the other runs write; pytest itself
+    # writes the running one's report, so that name is left alone.
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    for name in RUN_FILES:
+        (outside / Path(name).name).write_text("mine\n", encoding="utf-8")
+    expected = snapshot(outside)
+    links = (
+        "\n\ndef test_links(request):\n    assert add(1, 2) == 3\n"
+        "    running = Path(request.config.option.xmlpath).stem\n"
+        f"    for name in {RUN_FILES!r}:\n"
+        "        path = Path.cwd().parent / name\n"
+        "        if path.name.split('.')[0] != running:\n"
+        "            path.unlink(missing_ok=True)\n"
+        f"            path.{link}(Path({str(outside)!r}) / path.name)\n"
+    )
+    fx = build(
+        tmp_path,
+        [plant(), mutant("M1", ADD_BODY, "return a + b + 1")],
+        tests=["test_mod.py"],
+        files={
+            **DEFAULT_FILES,
+            "test_mod.py": "from pathlib import Path\n" + TEST_SOURCE + links,
+        },
+        probe_module="mod",
+    )
+    for report in (run_runner(fx), run_runner(fx)):
+        assert snapshot(outside) == expected, report.stdout + report.stderr
+        assert report.returncode == 0, report.stdout + report.stderr
+        assert run_labels(report) == ["baseline", "P", "M1", "closing"]
+
+
 @dataclass(frozen=True)
 class InATestFile:
     """A project whose mutant M1 is planted in a test file, and how the runner can know it is one."""
