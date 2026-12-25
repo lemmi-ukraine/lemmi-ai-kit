@@ -107,7 +107,7 @@ status is and which requests fit.
 - start or finish, and no login is known: whose is it? Never take a name from git's settings
 - track: which status, whose, which services, and for `done` or `dropped` which day. Show the old status
   line you found, and never take the answer from it. A name that is not `<PREFIX>-<slug>.md` needs a new one:
-  propose it here
+  propose it here. When the host has the file already, `git -C "<tree>" mv "<file>" "<new file>"` renames it there, and the table names both
 - the checkout holds an edit of this file, or commits of its own: what step 3 of sharing-a-change.md says about them
 - finish: first read each pull request that the task links, with the loop of step 4. Name each that is not merged and each that
   you could not read, with the reason, and ask whether the task is done all the same
@@ -189,8 +189,8 @@ printf '[%s]\n' "$(paste -sd , states.jsonl)" > states.json
 cat states.json
 ```
 
-After `stopped here`, no further `gh` call in this request: going on after a limit can get the member's account
-blocked. Run the second command above again and show its list as it is, with both figures: what differs, and what was
+After `stopped here` read no more of these addresses. After a limit (`rate limit`, `HTTP 429`) there is no further `gh` call at all in this
+request, because going on can get the member's account blocked. Run the second command above again and show its list as it is, with both figures: what differs, and what was
 not checked and why.
 
 Offer each fix as a request of step 2, and change only the tasks the member says yes to. A pull request

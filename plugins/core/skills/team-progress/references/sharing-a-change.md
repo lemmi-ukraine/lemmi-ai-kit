@@ -39,8 +39,9 @@ git -C "<team>" fetch origin && git -C "<team>" remote set-head origin --auto
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-project where --from "<absolute team project>"
 ```
 
-Go on only when the fetch ended with 0: on 1 some branches arrived and the default branch may be old, on 128 the
-host did not answer. `set-head` asks the host which branch is the default one, so `where` can name it now.
+Go on only when the first line ended with 0, so both of its commands did: on 1 a branch may be old, on 128 the host did
+not answer. `set-head` asks the host which branch is the default one; after `Not a valid ref`, `where` would still name the
+old one. Then the clone follows one branch only: the member runs `git -C "<team>" remote set-branches origin "*"`, and you begin again.
 
 Then the address, without a password that may stand in it. Never run `git remote -v`, which prints it whole:
 
@@ -74,17 +75,17 @@ Several files: `IN("<file>", "<another file>")`. **For a task that is not on the
 The answer is complete only when the command ended with 0 and nothing was cut:
 
 - `cut: true`: run it again with 1000 in both places. Still cut: the list was not read.
-- `files_cut: true` and nothing in `holds`: the host names at most 100 files here. Read them all with
+- `files_cut: true` and your file not in `holds`: the host names at most 100 files here. Read them all with
   `gh api --hostname github.com --paginate "repos/<owner>/<repository>/pulls/<number>/files?per_page=100" --jq '.[].filename'`
 
-The first row that fits counts:
+First leave out each one with `fork: false` whose `head` is `<default>`: it carries the default branch elsewhere and is no change
+of this file. Then the first row that fits what is left counts:
 
-| What you found | What you do |
+| What is left | What you do |
 |---|---|
 | nothing, and the answer is complete | a new change |
-| `fork: true` | name it and its author, and stop. Its branch is not in this repository |
-| `head` is `<default>` | leave it out: it carries the default branch elsewhere and is no change of this file |
-| `base` is not `<default>`, or `files` is much more than such a change needs, or there are two | it can be a release. Name each with its author, `head` and `base`, and ask which one, or none |
+| one with `fork: true` | name it and its author, and stop. Its branch is not in this repository |
+| there are two, or `base` is not `<default>`, or `head` is a branch that stays, such as `develop`, or `files` is much more than such a change needs | it can be a release. Name each with its author, `head` and `base`, and ask which one, or none |
 | one, by this member's login | continue it, and say so |
 | one, by somebody else | name the pull request and its author, and ask: add a commit to it? |
 
@@ -96,16 +97,24 @@ git -C "<team>" fetch origin "+refs/heads/<branch>:refs/remotes/origin/<branch>"
 git -C "<team>" show "origin/<branch>:<file>"
 ```
 
-**For a new change** `<branch>` is `task/<slug>`, `doc/<name>` or `progress-page`. Ask the host whether it is free:
+**For a new change** `<branch>` is `task/<slug>`, `doc/<name>` or `progress-page`. Ask the host whether the name was used before:
 
 ```bash
 git -C "<team>" ls-remote --exit-code origin "refs/heads/<branch>"
+gh pr list -R "github.com/<owner>/<repository>" --state all --head "<branch>" --json url,state,headRefOid
 ```
 
-- Exit 2: it is free. Exit 128: the host did not answer; stop.
-- Exit 0, and `<tree>` is still there with this commit as its `HEAD`: this very change was pushed and has no pull request yet. Go to
-  [Only the pull request is missing](#7-push-and-open-the-pull-request) in step 7.
-- Exit 0 otherwise: a branch that was merged, mostly. It is used up; try `<branch>-2`, then `-3`.
+Exit 2 of the first means that the host has no such branch, 128 that it did not answer: then stop.
+
+| The branch | The list | What you do |
+|---|---|---|
+| not there | `[]` | the name is free |
+| there | `[]`, and `<tree>` has the branch's commit as its `HEAD` | this change was pushed and has no pull request yet: [Only the pull request is missing](#7-push-and-open-the-pull-request) in step 7 |
+| there | `[]`, and no such `<tree>` | somebody else's: try `<branch>-2`, then `-3` |
+| either | a pull request | the name is used up, also when the host deleted the branch after the merge: try `<branch>-2`, then `-3` |
+
+With a number, `<name>` gets it too. A `<tree>` that a used-up name left behind: when its `HEAD` is the `headRefOid` in the list, all of it was
+sent, so clean it up with step 10. Else show the member what it holds, and leave it.
 
 ## 3. Make the worktree
 
@@ -116,7 +125,7 @@ git -C "<team>" status --porcelain --ignored -- "<file>"
 git -C "<team>" log --oneline "origin/<default>..refs/heads/<default>"
 ```
 
-- The first prints `??`, `!!` or `A `: the file is only on this machine. Copy it into the worktree, and do step 9 later.
+- The first prints `??`, `!!` or a first letter `A`: the file is only on this machine. Copy it into the worktree, and do step 9 later.
 - It prints anything else, such as ` M`: the member edited this file and did not commit it. The change will not hold that
   edit, and a later pull stops on it. Name it, and ask whether to go on without it.
 - The second prints commits: they are not on the host, and a later pull stops on them. Name them, and ask the same.
@@ -156,7 +165,7 @@ a bare `@login` sends that person a message.
 git -C "<tree>" add -f -- "<file>"
 git -C "<tree>" commit -F "<tree>.title.txt"
 git -C "<tree>" log --oneline "origin/<start>..HEAD"
-git -C "<tree>" diff --name-only "origin/<start>...HEAD"
+git -C "<tree>" diff --name-only --no-renames "origin/<start>...HEAD"
 ```
 
 `-f`, because an older set-up lets git ignore `tasks/` and `docs/`. The last two lines show what a push will send: every commit of
@@ -202,13 +211,18 @@ Only after a yes to the table of step 6. First, is it still true?
 
 ```bash
 git -C "<tree>" rev-parse HEAD
-git -C "<team>" fetch origin && git -C "<tree>" merge-base --is-ancestor "origin/<start>" HEAD
+git -C "<team>" fetch origin "+refs/heads/<start>:refs/remotes/origin/<start>"
+git -C "<team>" ls-remote --symref origin HEAD
+git -C "<tree>" merge-base --is-ancestor "origin/<start>" HEAD
 ```
 
-The first is the commit of the table. The second ends with 0 when nobody added a commit since; for a **new** change, 1 is
-fine as long as `git -C "<tree>" diff --quiet "HEAD...origin/<default>" -- "<file>"` ends with 0. Then run the list of step 2
-again, and for a new branch its `ls-remote` too, which must still end with 2. When anything is new, push nothing: go to
-[When something changed in between](#when-something-changed-in-between).
+- The first is the commit of the table, and the fetch ends with 0.
+- The third names the host's default branch, `ref: refs/heads/<default>`. It is never `<branch>`.
+- The last ends with 0 when nobody added a commit since. For a **new** change 1 is fine as long as
+  `git -C "<tree>" diff --quiet "HEAD...origin/<default>" -- "<file>"` ends with 0.
+
+Then run the list of step 2 again, and for a new branch its `ls-remote` too, which must still end with 2. When anything is new,
+push nothing: go to [When something changed in between](#when-something-changed-in-between).
 
 ```bash
 git -C "<tree>" push --porcelain --no-follow-tags origin "HEAD:refs/heads/<branch>"
@@ -227,8 +241,9 @@ It prints the address. When it fails, run the list of step 2 again before you sa
 although the command failed. **Never create one twice.** The title and the text of a pull request that was open before stay
 as they are.
 
-**Only the pull request is missing.** None is open: report the tool's line, say that the branch is on the host, and leave the
-worktree and its two files. When the member asks to try again, show a table with the `gh pr create` row alone, for the same branch.
+**Only the pull request is missing.** The list of step 2 with `--state all` is empty: report the tool's line, say that the
+branch is on the host, and leave the worktree and its two files. When the member asks to try again, show a table with the
+`gh pr create` row alone, for the same branch.
 
 ## 8. Ask for a review
 
@@ -261,7 +276,8 @@ have gone on writing, and then:
 [ ! -e "<kept>" ] && mkdir -p "$(dirname "<kept>")" && mv -n "<team>/<copy>" "<kept>" && ls -l "<kept>"
 ```
 
-When something is at that place, take `<today>-2`, then `-3`. Print the path in full.
+When something is at that place, take `<today>-2`, then `-3`. Print the path in full. When step 3 showed a first letter `A`, the file is
+also in the checkout's index, and a pull stops there too: `git -C "<team>" restore --staged -- "<copy>"`, named in the same question.
 
 ## 10. Clean up
 
@@ -272,27 +288,34 @@ edit in a worktree, but not a commit that was never pushed, and not a file that 
 git -C "<tree>" status --porcelain --ignored > "<tree>.left" && [ ! -s "<tree>.left" ] && \
   git -C "<team>" worktree remove "<tree>" && \
   git -C "<team>" update-ref -d "refs/heads/change/<name>" "<commit of the table>" && \
-  rm -f -- "<tree>.title.txt" "<tree>.text.md" "<tree>.pushed" "<tree>.left"
+  rm -f -- "<tree>.title.txt" "<tree>.text.md" "<tree>.pushed" "<tree>.mine" "<tree>.left"
 ```
 
 When it stops, `<tree>.left` names files that are in no commit: show them, and leave everything where it is. Never add `--force`.
 
 ## When something changed in between
 
-Somebody pushed to the branch, or changed the file on the default branch, before this change arrived:
+Somebody pushed to the branch, changed the file on the default branch, or opened a pull request for it, before this change arrived. For
+that pull request the table of step 2 counts again; when the member wants the change in it, its `head` is now `<branch>` and `<start>`.
+Then put this change's own commits on top of what is there:
 
 ```bash
-git -C "<team>" fetch origin && git -C "<tree>" rebase "origin/<start>"
+git -C "<team>" fetch origin "+refs/heads/<start>:refs/remotes/origin/<start>"
+git -C "<tree>" log --oneline HEAD --not --remotes=origin
+git -C "<tree>" rebase --no-autostash --onto "origin/<start>" "HEAD~<n>"
 ```
 
-- Exit 0: this change's own commits now stand on top of theirs. Read the file again, since the request may no longer fit
-  its status. Then steps 4 (its last two lines), 5 and 6: a new check and a new table.
-- Any other exit: both changed the same lines. `git -C "<tree>" rebase --abort` brings everything back. Show the member both, and ask.
-  To write the change once more on what is there now, `git -C "<tree>" reset --keep "origin/<start>"` drops this change's commits
-  first; then step 4.
-- Never `reset --soft "origin/<start>"`, and never push with force: both take the other member's lines away without a word.
+`<n>` is the number of commits that the second line printed. With none there is nothing to move: stop, and show what is there. A plain
+`rebase "origin/<start>"` can take commits of the default branch along into somebody's pull request.
 
-When an open change of the file appeared for a change that was to be new, stop and go back to step 2 with it.
+- **Exit 0:** read the file again, since the request may no longer fit it, and run the skill's own check of it: two clean changes can
+  still give a header two `owner` lines. Then steps 4 (its last two lines), 5 and 6: a new check and a new table.
+- **`CONFLICT` in the output:** both changed the same lines. `git -C "<tree>" rebase --abort` brings everything back. Then keep this
+  change's text beside the worktree: `git -C "<tree>" show "HEAD:<file>" > "<tree>.mine"`. Show the member both, and ask; only
+  `PROGRESS.md` needs no question, because it is built again. To write the change once more on what is there now,
+  `git -C "<tree>" reset --keep "origin/<start>"` drops this change's commits, and `<tree>.mine` still holds the text. Then step 4.
+- **Anything else** (an edit in the worktree, a hook, a signature that failed): give the line and stop. When a rebase had begun, `--abort` it.
+- Never `reset --soft "origin/<start>"`, and never push with force: both take the other member's lines away without a word.
 
 ## Without the list of pull requests
 
@@ -305,9 +328,11 @@ git -C "<team>" for-each-ref --format='%(refname)' refs/remotes/origin/ | while 
 done
 ```
 
-A branch in this list can be merged already or have no pull request. The change, the check, the table and the push stay the
-same; after a limit too, because it holds for `gh` and not for `git`. In place of `gh pr create`, show title and text, and the
-member opens the pull request in the browser. Without a sign-in the login is not known: ask for it where the header needs one.
+A branch in this list can be merged already or have no pull request. For the name of a new change only the `ls-remote` of
+step 2 answers: a branch that is there is used up, and when `<tree>` is there already, ask the member whether its pull request
+was merged. The change, the check, the table and the push stay the same; after a limit too, because it holds for `gh` and not
+for `git`. In place of `gh pr create`, show title and text, and the member opens the pull request in the browser. Without a
+sign-in the login is not known: ask for it where the header needs one.
 
 ## When a command fails
 
