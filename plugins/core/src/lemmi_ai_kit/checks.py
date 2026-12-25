@@ -4955,9 +4955,11 @@ def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
     not installed: `claude plugin list` also shows a pack that is off in this project, and
     it shows nothing of a teammate's set-up. A project may also keep a skill of its own
     under a kit name on purpose, so this is a NOTE: it never fails `--fail-on`. The caller
-    runs it only for a project's folder: the kit's pack folders hold the shipped skills
-    themselves and reach the audit with `claude_md=None`. The kit's name is printed without a slash, because a person cannot
-    type the skills that only Claude invokes.
+    runs it only for a folder with no plugin manifest beside it, a project's as a rule, but
+    also a personal skill root or a pack copied without its manifest: the kit's pack folders
+    hold the shipped skills themselves and reach the audit with `claude_md=None`. The kit's
+    name is printed without a slash, because a person cannot type the skills that only Claude
+    invokes.
     """
     catalog = _catalog_plugins()
     if not catalog:

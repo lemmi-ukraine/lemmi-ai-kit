@@ -140,7 +140,10 @@ Each of these was true of what it examined. The gap is between that and what it 
   count of tests, files or findings belongs to one run, and the run that gates the commit is a
   later one. Compare every figure in the draft with the final log before committing.
 - **A mutant that survives may be equivalent.** Trace why it survived before adding a test: the
-  mutated code may guard nothing the program can reach, and deleting it is then the fix. A mutation
+  mutated code may guard nothing the program can reach, and deleting it is then the fix, unless
+  another version you support needs it. Report kills per version, and name each equivalent mutant with
+  its reason before you call a test weak: 10 of 10 died on FastAPI 0.166.0 and 9 of 10 on 0.115.6,
+  which flattens included routers itself, so the mutant "no flatten" changes nothing there. A mutation
   runner needs, in the same run, an unmutated control (it must pass) and an old-wording control, the
   text the change replaced (it must fail). Its "applied" line proves only that the needle occurs
   once, so a needle that drifted onto a different construct "applies" and the mutant survives for
@@ -171,6 +174,11 @@ uses the kit. The gap is between that and what it was taken to cover.
   presence claims of the same document get none. A false presence claim closes a gap that is still
   open; a false absence claim reports one that is not there and costs a recheck. Say which
   population each probe covered, because one combined number hides the asymmetry.
+  A folder's name is such a claim, not its content: `ls -d .cursor .agents` became "they keep host
+  rules", told to the operator, while one folder held only plan files, the other only a marketplace
+  file, and one of the repositories did not use the kit at all. List what the folder holds
+  (`find <dir> -maxdepth 2`) and check that the repository uses the kit
+  (`grep -c lemmi-ai-kit AGENTS.md`), or report that the folder is there and no more.
 - **Editing the entries stales a document's own summary, and every check that walks the entries is
   blind to it.** Id uniqueness, required fields, row resolution and a backup-to-live diff all
   iterate entries; a header count, a histogram or a status table above them is prose. After any
@@ -221,6 +229,10 @@ uses the kit. The gap is between that and what it was taken to cover.
   before the count goes into an entry.** A search counts a name, and the sentence claims a property:
   counts of citations of `AGENTS.md` were written up as citations of paths that two trees share, and
   the check found 0 of those in two of five plans.
+- **Where the unit of a limit is not settled, a measurement gives both readings.** A cap of 4 agents a
+  wave and a bar of 4 a run gave one run that kept the rule two verdicts, since the rule's own two
+  waves allow 11 agents. Print the figure in both units, say which limit each one meets, and leave the
+  choice to the owner of the limit, never to the reading that passes.
 - **A summary of several commits generalises one commit's proof.** Before handing over a pull
   request text or a changelog entry, read each "every", "each", "both" and "any" against the commits
   and cases it covers, one at a time, and write a per-commit proof as per-commit sentences: readers
@@ -244,3 +256,11 @@ uses the kit. The gap is between that and what it was taken to cover.
   that X's own size can explain the gap: a cap on returns was credited with a threefold gap that the
   uncapped returns were too small to explain. When you correct one measured figure of a sentence,
   measure its other figures again on the same input, or drop them.
+- **A range from a few runs reads as a property of the change, and the next run contradicts it,**
+  because on a loaded machine the runs differ by more than the effect. Report a timing check that
+  passes as "within the N ms limit" with the number of sets, keep the values of each set in the log,
+  and quote no range in a changelog, a hand-over or a pull request body: 3 sets gave -0.5 to +0.7 ms,
+  and a reviewer's 6 on the same machine -0.3 to +1.9 ms, against a limit of 3 ms; the verdict held
+  and the range did not. Where a page does sum up measured results with a range (a README), each run's
+  own figure stands beside it, so that the reader sees how many runs it rests on and which gave each
+  end.

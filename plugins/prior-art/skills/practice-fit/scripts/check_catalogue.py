@@ -350,6 +350,12 @@ LINE_ENDING = re.compile(r"\r\n|\r|\n")
 # What a reader does not see in front of a `|`: format characters (zero-width spaces and joiners,
 # bidirectional marks, a byte-order mark, a soft hyphen), marks with no base (variation
 # selectors), controls, and the Hangul fillers; a `|` behind them still reads as a table line.
+# Three sibling scripts hold sets of their own, and a change here is read against all three:
+# score_rescan.py's is this one with unassigned code points (Cn) and U+2800 added, and it escapes
+# them in what it prints; scan_hidden_text.py reports Default_Ignorable_Code_Point, Cf and
+# controls, but no space and no other mark; acquire_local.py drops only Cf and what can split a token.
+# Category Cf alone is no such set: variation selectors, U+034F, the Hangul fillers and U+2028 lie
+# outside it, and unicodedata does not expose the derived property.
 INVISIBLE_CATEGORIES = frozenset({"Cf", "Mn", "Me", "Cc"})
 INVISIBLE_FILLERS = frozenset({"\u115f", "\u1160", "\u3164", "\uffa0"})
 # A header cell is compared without its punctuation and symbols (emphasis, code marks, colons).

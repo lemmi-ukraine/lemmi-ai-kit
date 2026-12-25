@@ -22,7 +22,9 @@ history is linear, so layers that each merge the one below stay ordinary pull re
 base. Before asking for a merge, read `.stack` in `gh api repos/<owner>/<repo>/pulls/<n>`: missing
 or null means an ordinary pull request; when it is set, `gh pr merge` refuses, and a merge-in stack
 has to be dissolved first (`gh api -X POST repos/<owner>/<repo>/stacks/<number>/unstack`), so ask
-for that in the same question as the merge. GitHub's asynchronous merge is untested on a stack that
+for that in the same question as the merge. On an Enterprise host add `--hostname <host>` to both
+`gh api` calls, the host in the link that `gh pr view <n> --json url` prints: without it they go to
+github.com when you are signed in to both. GitHub's asynchronous merge is untested on a stack that
 holds merge commits. On a native stack an admin bypass works only for the bottom-most unmerged pull
 request, so a merge of several layers at once needs the required review on each of them.
 
@@ -139,9 +141,10 @@ git log --oneline origin/<trunk>..<top> | grep -c '<your fix marker>'   # must e
 > **`--update-refs` also moves branches you never named.** It updates *every* ref pointing into the replayed range, not just your stack layers — one cascade here moved three unrelated branches (two of them old review-fix branches) under a success banner. Snapshot before, diff after, restore anything unintended:
 >
 > ```bash
-> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before
+> # <run>: a word of this cascade's own, the same in both commands, because sessions share .ai/tmp/
+> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before-<run>
 > # ...cascade...
-> git branch --format='%(objectname) %(refname:short)' | sort | diff .ai/tmp/refs-before -
+> git branch --format='%(objectname) %(refname:short)' | sort | diff .ai/tmp/refs-before-<run> -
 > ```
 Run the fast suite after the FIRST layer of a stacked change, not after the last — one session
 landed 13 commits before its first suite run, which then found 14 failures + 4 errors the static

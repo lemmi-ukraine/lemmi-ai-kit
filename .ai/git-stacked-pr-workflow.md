@@ -100,6 +100,11 @@ branch refs in one pass**. Never hand-rebase each descendant. Force-push the mov
 > commit with no error. This is why `OLD` is captured explicitly *before* the commit rather than
 > derived afterwards.
 
+**Before you commit the fix, `git grep` the owning branch for each document or fact that the message or
+the changed text cites:** a finding is often read on the combined top. One message credited "the FAQ"
+with a sentence that only a later layer's FAQ holds, and where a stack takes new commits only, the wrong
+credit stays. When only a later layer holds the fact, name that layer or its pull request.
+
 **Guard before any force-push** — a per-branch integrity check: `own-commits >= 1` and
 `behind-dev == 0`. Run it for every branch the rebase moved, not just the one you edited.
 
@@ -133,9 +138,10 @@ git log --oneline origin/dev..<top> | grep -c '<your fix marker>'   # must equal
 > **`--update-refs` also moves branches you never named.** It updates *every* ref pointing into the replayed range, not just your stack layers — one cascade here moved three unrelated branches (two of them old review-fix branches) under a success banner. Snapshot before, diff after, restore anything unintended:
 >
 > ```bash
-> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before
+> # <run>: a word of this cascade's own, the same in both commands, because sessions share .ai/tmp/
+> git branch --format='%(objectname) %(refname:short)' | sort > .ai/tmp/refs-before-<run>
 > # ...cascade...
-> git branch --format='%(objectname) %(refname:short)' | sort | diff /tmp/refs-before -
+> git branch --format='%(objectname) %(refname:short)' | sort | diff .ai/tmp/refs-before-<run> -
 > ```
 Run the fast suite after the FIRST layer of a stacked change, not after the last — one session
 landed 13 commits before its first suite run, which then found 14 failures + 4 errors the static
@@ -308,6 +314,11 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   By hand, look first at the line below the conflict: git keeps a last line that both new entries
   share (`- **Adopter action:** none`) there once, so joining the two sides leaves the upper entry
   without it. Give that entry its own copy and a blank line.
+  The surer way leaves the text between the markers alone: move the incoming entry whole from its own
+  commit (`git show <commit>:CHANGELOG.md`), then count with `grep -c '^### '` and
+  `grep -c '^- \*\*Adopter action:\*\*'` in the merge base, both parents and the result. Each count in
+  the result is the two parents' added, less the merge base's. `tests/test_changelog_adopter_action.py` sees
+  an entry without its line, not an entry that is gone, and reads `CHANGELOG.md` only; no lint sees either.
 - **A `CHANGELOG.md` entry dated 2026-12-16 or later** carries one `- **Adopter action:**` line, `none` or the
   one step an adopter takes: `tests/test_changelog_adopter_action.py` fails without it, so add the line to every
   such entry a merge or rebase brings in.
@@ -320,10 +331,20 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   It says nothing about the tests either: one that landed on `main` after a branch froze failed on a
   file only that branch held. Before a frozen branch is handed over, run `-m whole_surface` on its
   merge with today's `main`.
+- **A remark that another branch's check will refuse this branch's files is a claim until it is fired,**
+  and firing it takes minutes: export that branch's tip to a scratch folder, lay this branch's folder over
+  it (`git archive <tip> <folder> | tar -x -C <scratch>`), run that branch's test there in the export's own
+  environment, and run it once without the overlay as the control. One such remark went from review to
+  review unfired; left so, it would have reached the later branch's merge as a red suite.
 - **A batch with a payload-wide guard owes work to every row that lands below it:** trial-rebase it
   onto each new row below as soon as that row exists, and convert at the landing in one delta. To fold
   a late fix into an earlier commit that shares a file with a later one, build the earlier commit's
   file as the final file less the later commit's hunks, then run each commit's tests at that commit.
+- **A decision the owner may still reverse gets a commit of its own,** also when it shares files with
+  other fixes, or its revert takes them with it. Without `git add -p`: save the full files, write them
+  without the decision's hunks by replacements that are each asserted to occur once, commit by path,
+  restore the full files and commit again. Each commit script asserts its own base commit as well as the
+  tree: an assertion copied from the first script stopped a later commit before it ran.
 - **When the coordinator changes an earlier commit of a builder's cumulative patch series,** cut each
   later increment from the builder's per-task snapshots (snapshot N-1 to N) instead of re-applying a
   cumulative patch, and check the clone for `.orig` and `.rej` files. Ask for a snapshot per task in
@@ -353,6 +374,10 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
 - **A stack is delivered ready for the owner's review:** complete rows, current descriptions, a review
   guide that says what to skip and how a change is carried up. Ask about merging only after the owner
   says the review is done; a relay that names who merges is routing, not a time to merge.
+  The hand-over also says whether one reader has read all the branches together, or "not run", so that
+  the owner can order that read before merging. That reader looks only for what a branch-by-branch review
+  cannot see: one change gave a folder's absence a meaning, another creates that folder, and both had
+  passed every review of their own.
 
 ## Related
 

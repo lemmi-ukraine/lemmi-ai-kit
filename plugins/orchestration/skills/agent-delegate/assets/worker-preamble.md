@@ -153,6 +153,11 @@ Assume this checkout is shared and that other sessions are writing to it right n
   background job and read its completion notice, or use the host's monitor tool (Monitor) with an
   until-loop on the condition, then run the command (under a hand-back tool, wait in the foreground
   instead: section 4).
+- **Start no call of a parallel batch with `cd`: use absolute paths or `git -C <repo>`, and send a
+  `cd` alone.** In Claude Code's auto mode a first call that changes folder gets the later calls
+  refused with "no verdict": the review does not cover what would run in the new folder. Nothing in
+  them ran and nothing unsafe was found, so send exactly the named call again, by itself (seen
+  2026-12-15; batches that left the folder alone were not refused).
 
 **Durable state.** Work held only in a scratch clone or in your context is lost when you are
 stopped. Keep it where a stop or a cleanup cannot reach it:
@@ -207,7 +212,8 @@ successor can pick it up if you are stopped before the report or the continuatio
   repository: only a worker whose brief or sandbox bars every write keeps none, and it returns its
   findings through section 4 alone.
 - **A checkpoint says what is done, what is left and where the results are.** Name the commit ids,
-  the report files and paths, and the state of anything shared that you hold, such as a lock.
+  the report files and paths, each edit by the block it changed (a successor can then check it with
+  `grep`), and the state of anything shared that you hold, such as a lock.
 - **A checkpoint names its next wake condition: the event or the time that resumes the work, with
   the command that reads it.** A successor that cannot tell what you were waiting for starts over.
 - **Write it where your brief says.** That is the hand-off file it names, in its Status, "Not done"

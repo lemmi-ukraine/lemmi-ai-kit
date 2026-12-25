@@ -150,7 +150,10 @@ container (the pack's testing conventions call it a pure contract test: the proj
 must allow those, and it still declares the narrowest profile). It walks the dependency tree of
 each route of the app, those of included routers too, and fails on a body parameter of the
 caller's type or a subclass of it and on a dependency that builds one. It trusts the empty answer
-on the real app only because it first finds every shape planted in a throwaway app:
+on the real app only because it first finds every shape planted in a throwaway app, and because
+the routes it judged hold one that you name. The length of `app.routes` proves nothing: a new app
+already lists `/openapi.json`, `/docs`, `/docs/oauth2-redirect` and `/redoc` (FastAPI 0.168.4), so
+an app whose routers were never included would pass a floor of one route:
 
 ```python
 from typing import get_args
@@ -161,6 +164,17 @@ from fastapi.dependencies.models import Dependant
 
 from app.auth.caller import Caller
 from app.main import app
+
+
+def judged_routes(application: FastAPI) -> list[tuple[str, Dependant]]:
+    # Recent FastAPI releases keep an included router nested; iter_route_contexts flattens it.
+    flatten = getattr(fastapi.routing, "iter_route_contexts", iter)
+    judged: list[tuple[str, Dependant]] = []
+    for route in flatten(application.routes):
+        dependant = getattr(route, "dependant", None)
+        if isinstance(dependant, Dependant):
+            judged.append((getattr(route, "path", ""), dependant))
+    return judged
 
 
 def callers_from_request(application: FastAPI) -> list[tuple[str, str]]:
@@ -179,12 +193,8 @@ def callers_from_request(application: FastAPI) -> list[tuple[str, str]]:
         for child in dependant.dependencies:
             walk(path, child)
 
-    # Recent FastAPI releases keep an included router nested; iter_route_contexts flattens it.
-    flatten = getattr(fastapi.routing, "iter_route_contexts", iter)
-    for route in flatten(application.routes):
-        dependant = getattr(route, "dependant", None)
-        if isinstance(dependant, Dependant):
-            walk(getattr(route, "path", ""), dependant)
+    for path, dependant in judged_routes(application):
+        walk(path, dependant)
     return found
 
 
@@ -225,6 +235,8 @@ def test_the_walk_finds_every_planted_shape() -> None:
 
 
 def test_no_route_takes_the_caller_from_the_request() -> None:
+    # name a route of your own: an app whose routers were never included has none to judge
+    assert "/orders/{order_id}" in dict(judged_routes(app))
     assert callers_from_request(app) == []
 ```
 

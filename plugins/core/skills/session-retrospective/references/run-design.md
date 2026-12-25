@@ -64,6 +64,9 @@ after about 10.2M tokens.
   wrote still holds the copies. Since schema 12 the counts and digests leave a fork's copied record out too, since
   schema 13 its sub-agents' as well, when the run was given the source's transcript or another fork kept
   its copy, and keep it otherwise.
+- **Count sessions by the time of the first human message, not by transcript file:** a resumed session
+  repeats its history in a new file, and a file with no human message is a spawned worker. Under a slow
+  safety check, measure a session's work by its Bash calls, not its tokens.
 - **Count tool calls from `tool_use` blocks in assistant message records, deduplicated by id,** never
   by searching every record's text: `api-request-blob` records repeat earlier tool calls. Do not
   attribute work to a skill by `attributionSkill`; derive the skill's span from its load to the next

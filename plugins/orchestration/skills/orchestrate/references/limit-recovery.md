@@ -158,6 +158,11 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   estimate, and one job stands per stop.** Two scheduled runs started inside the limit window and
   did nothing, and two sessions created, deleted and recreated their resume jobs as the reset time
   moved (2026-12-03 retrospective).
+  It wakes the session that set it and no other: a job that lives in the session (Claude Code's
+  CronCreate) is gone when that session ends, so never count one as the continuation of work that
+  may outlive the session. Near the context limit, only the checkpoint and the hand-off note carry
+  the work on: keep them complete enough for a new session to go on from them alone, and tell the
+  operator that somebody has to open it.
 - **When the operator says they will be away, offer, unasked, one one-shot continuation per
   expected reset while they are gone,** each from a printed reset time plus a margin, and write each
   into the checkpoint with what it will do. Eight such continuations were set in four sessions and
@@ -184,6 +189,11 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   account's organization. Before a switch let agents finish and write checkpoints; after it, start a new
   session where a hand-off exists, fork only the other sessions with work of their own, and rerun the
   agents that died.
+- **Before you tell the operator to reopen a stopped session, read the Continue section of its
+  newest hand-off,** and set the size of its context against the work left. When the note names a
+  new session, give that paste line and the unfinished steps, and nothing else. Several replies in a
+  row once told the operator to reopen a session of about 393,000 tokens, for one lost check,
+  although its note had named a new session.
 - **In a Workflow script, an agent's null result is a refusal until shown otherwise.** Guard every
   later stage that reads it (two refused verifiers once crashed a run's overlap and completeness
   stages and cost its whole tail), send each null item again on a second model whose bucket a
@@ -299,11 +309,17 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 
 - **The Mac pauses an unattended session.** Left overnight, one session's builders wrote nothing for
   about six hours and its 3-second checks took over 10 minutes of wall time. Keep the machine awake
-  for the run (`caffeinate -dimsu` in a terminal, or the power settings), have each worker write its
-  checkpoint at least hourly, and when wall time far exceeds timed work look in `pmset -g log` for
-  `Entering Sleep state` between the run's start and its end before blaming contention (the whole
-  phrase: the word `Sleep` alone stands in lines of an awake machine too; on another system read its
-  own power log). `caffeinate` dies with the session that started it.
+  for the run (`caffeinate -dimsu` in a terminal, `caffeinate -i -s -t <seconds>` as a background
+  command before a long run, or the power settings: on AC power one Mac slept after 1 minute, agents
+  at work or not), have each worker write its checkpoint at least hourly, and when wall time far
+  exceeds timed work look in `pmset -g log` for `Entering Sleep state` between the run's start and
+  its end before blaming contention (the whole phrase: the word `Sleep` alone stands in lines of an
+  awake machine too; on another system read its own power log). `caffeinate` dies with the session
+  that started it. Before you call a worker slow or raise a forecast, compare the silent gaps of two
+  workers by the time stamps in their transcripts: equal gaps are the machine, not the work. Two
+  workers had 4 gaps of 15 to 18 minutes at the same moments, 67 of the first 89 minutes were sleep,
+  and the operator had already been told that the forecast was too low. Gaps that short may never
+  read STALLED in the register.
 - **Keep a wave's exports, mutant data and checkpoints outside the scratchpad and OS temp**, which a
   reboot or a power cut empties: write each output a later stage needs to a durable work folder named
   in the brief from the first draft, outside every git repository, and treat the scratchpad as a
@@ -339,6 +355,13 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   2026-11-08). The harness refuses a long sleep alone (`Blocked: standalone sleep N.`) or before a
   command (`Blocked: sleep N followed by: CMD`): a 30-second sleep before a command was refused
   and a 5-second one ran (observed, 2026-11-09).
+  The notice can come too late: those of sub-agents that a usage limit ended while the coordinator's
+  turn was over arrived only when the operator typed, 7.5 hours later (observed, 2026-12-08; test it
+  again on a newer host version). So stay in the turn when the next step needs the agents.
+  Otherwise, before you end a turn with agents running, arm a timer past the next expected reset,
+  even when no reset time has been printed (it wakes this session only: "A scheduled continuation"
+  above), and say in the status line when it fires and that nothing else restarts the session
+  without a message.
 - **A Monitor watch expires, so snapshot the state you wait on at each re-arm.** One session armed
   a Monitor 14 times, 7 of them after an expiry, and missed a verdict that arrived in a gap
   (observed once).

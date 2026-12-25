@@ -50,11 +50,26 @@ the review's reader gets them in the brief ([effort-weights.md](effort-weights.m
 - **A rule that allows its listed items one at a time** is tried on a pair where one item needs the other
   and on an item that is already running, and says which of the two counts: one such rule never let a
   test suite start, because the containers the suite needs were on its own list.
+- **A rule that offers a choice says "either way" for what always holds, never "else".** Before one rule is
+  restated in several files, write down what holds on both sides of the choice, and have one reader compare
+  every restated place, across the files, for a project on each side. "One worktree each, else a declared
+  file set" stood in 5 of 14 rewritten places and dropped the separate file set for those who chose
+  worktrees, who would have met it as a merge conflict; each sentence was right alone.
 - **An exception is carried through every other rule that uses its noun,** and every restatement of the
   rule in the file is qualified; when one round adds two exceptions, walk one item through each
   combination. Word it by the act ("no lane to wait for"), never as a new definition: "not a lane" also
   took those containers out of the rule for what to stop. Ask the reader too for every behaviour the
   changed text now has that no approved criterion states.
+- **A review rule, or a row under "do not flag", is read one sentence at a time** (the known false positives
+  of a review skill, a project's `.ai/review-rules.md`, an allow-list). When you put one project's exemption
+  into general words, give every such row the clause that keeps a real defect reportable ("a defect the
+  change introduces there is still a finding"), and read the row together with the instruction above its
+  table, not only its reason: "type errors outside the checker's paths", so reworded, exempted every
+  uncovered path of every repository, a defect the change itself adds there included. A rule that asks for a
+  finding names what goes wrong and its exemption in one sentence, and every sentence of evidence counts
+  only under that same condition: "a sibling method that takes the owner id proves the omission", read
+  alone, flagged code that checks the owner in the route. Probe it with a safe change whose flagged part
+  equals the unsafe one's.
 - **The lines around a change.** When a rule or a step comes to cover more, search its file and those that
   cite it for older lines that still let a step go on or ask for less ("or write", "not measured"), and
   read its checklist alone, for a project where the new part already fails for an old reason, looking for
@@ -75,6 +90,8 @@ the review's reader gets them in the brief ([effort-weights.md](effort-weights.m
   event, because its absence prints nothing; the report also gets a line that says there was none. The
   repair message of a failed score or gate never says "write what is missing", which invites an invented
   value: it names the rule's section, or a step that cannot raise the score (take the row out).
+  Where the reader is told to copy a printed path back in (an exclude list), the tool reads its own escapes
+  back, and a test copies one such path.
 - **A destructive step carries its whole condition in its own sentence.** "Delete a copy", with the
   condition one sentence earlier, would have removed a project's only copy. No test holds this: give the
   printed text alone to a reader, with cases where deleting is wrong. When the advice comes to reach
@@ -100,6 +117,13 @@ the review's reader gets them in the brief ([effort-weights.md](effort-weights.m
   both together" guards only an edit that starts at the copy that says it. Where the words must match,
   compare the two in a test. Run a shared format's fixtures against the sibling's checker before the two
   are integrated.
+- **A figure that several files need stands in one table; every other place names that table and gives no
+  number.** A fix in one file does not reach a paraphrase in another: agent counts stated in four places had
+  drifted into three answers. Check a comment pasted into several files in each of them (`grep -c`), not
+  only in the first, and a table moved out of a file with `cmp`: its lines that start with `|`, taken from
+  `git show <base>:<path>`, against the same lines of the new file. A reader of one unit does not see an old
+  wording left in another, so search it across all units: two changed rules outlived two fix rounds in a
+  sibling's text.
 
 ## Values that can be none or not measured
 
@@ -111,3 +135,18 @@ Where a rule drops an item because its quote or its link does not check out, say
 that has none, and carry that item as far as the line that reports it. For a rule that knows its own
 files by a mark it starts writing now, say what its first run does with the files from before the mark:
 which it reports, which it passes in silence, and the one step that settles each.
+
+A mark is copied with its file. Where a script may overwrite or delete by one, it compares the mark with the
+file's own place, and the rule is run on five planted steps before it is approved: copy the file, move it,
+rename it with its subject, replace the name everywhere in it, remove the subject. A script written from a
+wording that two plan reviews had passed deleted a skill that a person had started from a copied pointer,
+printed nothing about it and exited 0; with the mark tied to its folder, a pointer moved with its renamed
+skill then read as somebody else's file and stopped the script. No comparison sees a copy whose mark was
+renamed too, so the text says what a person does to keep a marked file. (A list of the written paths has no
+such hole: a copy is not on it.)
+
+When a rule changes how something is recorded (a list to a mark, a name to a hash, a folder to a file), read
+again every sentence that the old record covered, and name the kinds of file the new one cannot reach: the
+scripts, JSON and binaries of a copied folder cannot hold a comment mark and would have gone stale for good.
+The way out there was to let one marked file own its folder, and to say that the script deletes in that
+folder what the source no longer has.

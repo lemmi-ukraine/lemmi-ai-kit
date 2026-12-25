@@ -500,6 +500,9 @@ paths and nothing else" above is about sessions that write here.
   goes wrong and defining in one plain sentence every id or name the operator may not know (a
   package, a project, a version). 7 answers in 5 sessions said a question was not understood
   (2026-12-03).
+- **When the operator asks to be challenged on a measured question, derive and attack each finding again
+  before the first answer, and give each one's verdict in it (kept, corrected, retracted).** Until then a
+  conclusion is a draft: one had to ask twice, and the second pass corrected or withdrew several.
 
 #### This repository is public
 

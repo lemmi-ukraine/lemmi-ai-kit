@@ -87,3 +87,14 @@ status-line and verifier-stage rules were caught by the reader before they cost 
   claims they will make (each sentence that states an output, an exit or a refusal gets a run), give
   each fix round its own reviewer, and run one cold read across all the texts that compares their
   definitions, exceptions and exit codes with each other as well as with the code.
+- Before you pick several workers' commits onto one branch, check that each unit's files at its
+  range base equal the target's blobs: "no conflict" says only that git found no clash, and ancestry
+  does not show it on a branch built from earlier picks.
+- After the picks, check with two instruments, because each misses what the other sees: blob
+  equality of every file with its unit's tip (it misses a commit dropped and added again), and
+  `git patch-id --stable` plus the subject of every picked commit (it misses the end state). One
+  integration agreed on 40 of 40 files and 39 of 39 commits.
+- Give each such check a control that must print "no": one that compares a value with itself prints
+  "yes" whatever happened. A commit that removed bad content is the positive control of the scanner
+  meant to catch it. Run a unit's script from `git show <sha>:<path>`, never from a worktree that
+  may hold uncommitted edits.

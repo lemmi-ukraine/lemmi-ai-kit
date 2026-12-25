@@ -452,8 +452,8 @@ all, into `target-index.md` before any area brief is rendered. Every reader judg
 class against the counterpart in that role: the target's own CI, release and tooling are compared
 with the source's, so `Compared with` decides where a suggestion lands, never which source practices
 are judged. In a scored rescan of a repository, two missed findings had been rejected for what the
-target does not ship ("not a registry upload", "CI for an adopter's stack"), while the target tags
-releases and runs a CI of its own. In a delta from an old run folder, which has no pilot, you carry
+target does not ship, while the target plays the same role for itself. In a delta from an old run
+folder, which has no pilot, you carry
 the old `map.md`'s table into the new one with each counterpart re-read at the new target pin, or
 write it as the pilot would when the old map has none.
 
@@ -467,7 +467,12 @@ What goes in, and why:
   the row id, whose practice and source citation name the job and the source's own tokens (paths,
   flags, marker words) the checker searches with. In a scored rescan, 5 of 12 missed findings were
   rows judged `have` or `better` on a kit mechanism that exists but misses a surface the source
-  practice handles, and the claim checker had confirmed each citation without asking that;
+  practice handles, and the claim checker had confirmed each citation without asking that. Readers
+  who agree take no row off this list, because both can have matched the topic and not the content:
+  in one analysis with two independent readers, 294 `have` rows were each asked what the cited text
+  leaves out, and 92 held, 159 were partly right and 43 refuted; 201 rows left the status. The plan's
+  method says for how many of the reopened rows the target's own records were searched for a failure
+  (there the 14 likeliest gaps: none was found, so no row became a planned change);
 - the kit citation or `searched:` cell of every `adopt` and `adapt` row: each one sends work to the
   target;
 - in onboarding, the kit citation of every `conflict: ` row: a wrong one sends a team to settle a

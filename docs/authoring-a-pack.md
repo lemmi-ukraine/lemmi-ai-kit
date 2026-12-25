@@ -161,6 +161,17 @@ each was met rather than imagined:
   commit after the last edit to Core's payload: a new build suffix on the same
   release, `<release>+codex.<UTC time>`.
 
+**When several builders write one pack, register it first.** Land one commit with the steps
+above that apply, the pack's `README.md` and a stub `SKILL.md` per skill, and start each builder
+from it: an unregistered skill folder turns two tests red, manifest rows with no folder make
+`load_manifest()` raise, and without the README `tests/test_pack_isolation.py` stays red. Step 9
+waits for the batch's last commit, so expect `publish-check` to block until then.
+A link to a sibling skill's file that is not written yet goes in a file under `references/`,
+never in `SKILL.md`, where `audit-skills` reports it as MAJOR in each builder's own worktree:
+two of six builders dropped links the design asked for. On the integrated tree
+`tests/test_pack_isolation.py` reads the reference files too, and so shows whether the builders
+used the design's file names.
+
 The registration files are the reason there is no `--register` flag. Each is a
 place a reviewer looks; automating them would move the decision to the moment
 somebody was scaffolding rather than the moment somebody was reviewing.
@@ -177,7 +188,12 @@ PYTHONDONTWRITEBYTECODE=1 uv run python -B -m lemmi_ai_kit publish-check
 than merely present. `audit-skills` holds the new skills to the fleet's rules
 (frontmatter, the 500-line cap, resolvable links). Under `--fail-on`, a run that
 found no skill folder to audit exits 2 (could not measure), unless a finding at
-the threshold has already made it exit 1. `publish-check` refuses while
+the threshold has already made it exit 1. Both it and `publish-check` walk the
+registered packs only, so before §2 is done they exit 0 without reading yours:
+check that the `skill fleet audit:` line names `plugins/<pack>/skills` before you
+read the 0 as a pass. `tests/test_registry_ids.py` and
+`tests/test_content_safety.py` are the two that notice an unregistered folder.
+`publish-check` refuses while
 the payload carries anything git does not track, and your new pack is now part of
 that payload.
 
@@ -228,6 +244,17 @@ name.
 The reverse direction is fine for packs that require Core: their skills may
 name core skills. Keep a standalone Research or Python skill independent of
 Core unless you deliberately add and document a Core dependency.
+
+**Outside Core, a pack's root holds `.claude-plugin/`, `.codex-plugin/`, `README.md` and
+`skills/`, and nothing else.** `tests/test_pack_isolation.py` refuses hooks, agent
+definitions, `src/` and an MCP configuration there, although a plugin can carry them, as
+[CONTRIBUTING.md](../CONTRIBUTING.md#contributing-a-pack) warns. So a workflow pack starts
+general-purpose sub-agents and gives each one its `SKILL.md`, pasted or pointed at. Read this
+limit before you approve the pack's design. A pack declares at most one dependency, Core. Give
+its skills names of two words or more: a second one-word name beside `orchestrate` fails
+`tests/test_doc_references.py`. `new-pack` writes a conventions pack's text, so a workflow
+pack rewrites the description, the keywords, `defaultPrompt` and the skill's "Not this pack's
+job" section, which gives workflow to Core.
 
 A script a skill ships is printed in the form `tests/script_form.py` holds,
 `uv tool run --python "~=3.11" python -B -E "<script path>"`; see "Adding a skill" in

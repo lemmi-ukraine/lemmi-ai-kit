@@ -88,6 +88,12 @@ Starting values, each measured once or twice; log the next run's figure beside y
   Probe a bucket with an Explore agent and an explicit model (about 25K tokens, against about 78K
   for a general-purpose agent in a Workflow), and split two workers across two buckets when both
   answer.
+- An estimate written as count times rate: before it ships, read the rule that fills the list, work
+  the estimate out for the smallest and the largest input the rule allows, and give it a lower bound
+  where a part of the list does not grow with the count. "One claim a row", taken from one long run,
+  gave a 20-row area half of what it needs: its quick claims list also takes one source citation a
+  row, the counts and a planted claim, about 46 claims in all, so the budget got a lower bound (at
+  least 0.11M tokens).
 
 ## 4. One coordinator for a whole initiative (measured in three initiatives)
 

@@ -414,6 +414,8 @@ FLOW_KEY = re.compile(
 YAML_KEY_LINE = re.compile(r"[\"']?([A-Za-z_][A-Za-z0-9_.-]*)[\"']?[ \t]*:(?:[ \t]|$)")
 # A token may be written with `%xx` escapes, or split by an invisible character: a format
 # character (Cf), a variation selector, the combining grapheme joiner or a filler.
+# This is the smallest of the pack's four sets of such characters; the comment at
+# INVISIBLE_CATEGORIES in practice-fit's check_catalogue.py compares them: read it before a change.
 PERCENT_ESCAPE = re.compile(r"%([0-9A-Fa-f]{2})")
 IGNORABLE = (
     frozenset({0x34F, 0x115F, 0x1160, 0x3164, 0xFFA0})

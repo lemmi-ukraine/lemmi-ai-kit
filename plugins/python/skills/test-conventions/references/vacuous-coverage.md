@@ -210,9 +210,11 @@ in which the filter actually rejects — a zero from a detector nobody has seen 
 A test that scans a collection (every route, every stored object, every row) and asserts that none
 is bad is such a filter: it trusts its empty answer only after it finds a bad member planted in a
 throwaway copy, and only when it also asserts that the real scan read at least one member the test
-can name, because a harness that empties its stores between tests leaves none. python-conventions'
-`references/coding-patterns.md` shows the plant, in "The caller's identity comes only from
-verified request state".
+can name, because a harness that empties its stores between tests leaves none, and a new FastAPI
+app already lists four routes before any of yours (`/openapi.json`, `/docs`,
+`/docs/oauth2-redirect` and `/redoc` on 0.168.4). python-conventions'
+`references/coding-patterns.md` shows the plant and the floor, in "The caller's identity comes only
+from verified request state".
 
 ## Three assertions that pass for the wrong reason
 

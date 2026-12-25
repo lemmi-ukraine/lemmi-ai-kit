@@ -271,6 +271,9 @@ LABEL_MARKS = "*_`~ \t"
 # marks, a byte-order mark, a soft hyphen), marks with no base (the combining grapheme joiner,
 # variation selectors), controls, unassigned code points (U+2065 among the default-ignorable
 # ones), and the letters and symbols that render blank: the Hangul fillers and the braille blank.
+# Three sibling scripts hold sets of their own: practice-fit's check_catalogue.py, whose comment
+# compares the four, and practice-inventory's scan_hidden_text.py and acquire_local.py. Read all
+# three before a change here.
 INVISIBLE_CATEGORIES = frozenset({"Cf", "Mn", "Me", "Cc", "Cn"})
 BLANK_LETTERS = frozenset(
     chr(code) for code in (0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800)
@@ -280,7 +283,8 @@ BLANK_LETTERS = frozenset(
 # dingbat bars, the vertical em dash and low line, the integral extension, the dandas, the double
 # vertical line, the parallel sign and the white vertical bar; besides these, every box-drawing
 # character whose name ends in VERTICAL (light, heavy, double and dashed). A name rule wider than
-# that ("VERTICAL BAR" anywhere) also takes media and arrow symbols for pipes.
+# that ("VERTICAL BAR" or "VERTICAL LINE" anywhere) matched over 50 code points, media and arrow
+# symbols among them: count what a name rule matches before it ships.
 LOOKALIKE_PIPES = frozenset(
     chr(code)
     for code in (

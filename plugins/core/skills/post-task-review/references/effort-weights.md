@@ -50,10 +50,13 @@ patch costs a full run each time and finds what the first integrated run finds.
 ## 2. Readers per patch
 
 - One reviewer agent per patch, given one planted false claim about the patch
-  ([fix-rounds.md](fix-rounds.md) section 2).
+  ([fix-rounds.md](fix-rounds.md) section 2). Every reader's brief asks, beside each severity, how likely the
+  input is, and for the defect's one-line fix (note 2a there).
 - A code patch of 300 or more changed lines gets two independent blind readers instead, neither shown
-  the other's findings and each given its own planted claim. Adjudicate their findings against the
-  code; do not add them up. Count the changed lines with
+  the other's findings and each given its own planted claim and its own lens, an emphasis and never a
+  limit: spec and defect for a patch, answered findings and regression for its fix rounds, integration
+  where a pair reads a whole batch. In one build each of the 2 Blockers was found by one reader of its
+  pair only. Adjudicate their findings against the code; do not add them up. Count the changed lines with
   `git diff --numstat <base> <tip> -- . ':!tests' ':!docs' ':!*.md' | awk '{s+=$1+$2} END{print s+0}'`
   (added plus deleted), and adjust the excluded paths to the project's layout. The 300 is a starting
   value, not calibrated. `':!tests'` drops the top-level folder only: where tests sit beside their
@@ -75,7 +78,7 @@ patch costs a full run each time and finds what the first integrated run finds.
   fixes of step 3 of section 1 are made, and again after the fixes of step 6 that touch that patch. Any
   later fix to that patch, from whichever step, gets one reviewer, as the bullet above says. Each of the
   two readers reads as that bullet says, neither is shown the other's findings, and each is given its own
-  planted claim. One round of fixes is usually small, which is why the 300 is counted on the patch it
+  planted claim and lens. One round of fixes is usually small, which is why the 300 is counted on the patch it
   belongs to.
 - A reviewer that stops (a usage limit, an error), or returns nothing on its planted claim, has not
   reviewed the patch: resume or relaunch it, and never record the patch as clean.

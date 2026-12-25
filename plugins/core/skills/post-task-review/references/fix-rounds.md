@@ -7,8 +7,9 @@ The second is one more agent run, so it is kept for a round that rewrote claims;
 a round gets is in section 2 of effort-weights.md (one, for an agent that built its own change). Notes under it
 say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
 each fresh agent is when the round changed a checker (2c), what a reader cannot show about a test (2d)
-and when rounds over a parser stop (2e). Section 4 is a fourth rule of another kind: it says how a text
-that goes outward is written and read, so that it needs few rounds.
+and when rounds over a parser stop and how to close a class of its misses (2e). Section 4 is a fourth
+rule of another kind: it says how a text that goes outward is written and read, so that it needs few
+rounds.
 
 ## 1. Order: the dense spots first, and every new clause against the rest of the document
 
@@ -24,6 +25,11 @@ the inputs the skill's own references give it: grep them for inputs of the refus
 one as a control that must still pass (observed once: a clause that refused every query source whose
 use was not a pull also refused the history query the skill's own intake step asks for, and 295
 tests stayed green because none built that input).
+
+Build each fix from the design's own block at its present tip, not from the finding's quote, which is
+as old as the day it was copied, nor from a change file still under review, whose cells are drafts.
+Five points of one design changed after the first build, and a fix round that closed every listed
+finding built a late rule backwards. Read a file that another unit is fixing at its tip too.
 
 ## 2. A fresh reader, given a planted false claim
 
@@ -105,12 +111,25 @@ claims stands.
   3 of the 44 mutants that still applied survived. Write each plant's expected figure into the script before
   the first run, and find a planted row by its text, not its index. Compare a planted hook's counts with and
   without it, because a hook that never loaded also prints zero.
+- **A fix with parts is answered part by part, and a probe run again gets new cases.** Apply or narrow
+  each part of a suggested fix on its own, and write the words that narrow it into the change row: the
+  coordinator's wording had named one of a fix's two clauses. Keep the probe's old cases, which test
+  only the old scope, and add two for each finding the fix answers: one the new clause must catch and
+  one its exemption must let through.
 - **The return ends with what the reader did not check.** Step 9 of the review asks the same of its
   author. The reader lists the files, claims and places it did not reach and says how it knows the
   list is complete, or says UNKNOWN. A return with no such list does not say how far the reader got,
   so read it as unverified beyond what it names.
 - **A verdict on a claim that names a number of runs says how many the reader ran** (rounds of a race,
   seeds, repeats). Fewer than the claim names is UNKNOWN, never confirmed.
+- **Beside each severity, how likely the input is, and beside each defect its one-line fix.** A
+  severity says how bad the defect is if its input arrives. A brief that called any reachable false
+  verdict a Blocker turned four unlikely inputs (a path in another letter case, `--help` with
+  `--json`) into stops under the project's rule that a Major or worse after the second fix round goes
+  to the operator: 5 findings stayed open, each with a one-line fix the readers had named, and "low
+  likelihood" stood only in their prose, where no rule reads it. A stop rule reads both values, and
+  the stop then reaches the operator with the cheap options written. Likelihood never lowers a
+  security finding or a loss of data.
 
 ### 2b. A ledger commit is reviewed on one base
 
@@ -160,6 +179,20 @@ rounds stop: four rounds of two readers each found new shapes, and the last Majo
 files. A test of a class of text states that its list is no proof and shows that dropping any alternative
 lets a planted line through; a further spelling is then a planted line, not a round. Plant a negative for
 each exemption and combine it with the forbidden flags: an exempt `-b` let `git checkout -b x -f` through.
+An exemption keyed on what a form lacks also passes everything else that lacks it: "no extension, so
+an issue reference" let `scripts/run#12` and `bin/check#12` through. Plant those neighbours, decide
+with a second fact the tool already has (does a root hold a file at that path?), and write what stays
+undecidable (a path absent from every tree) down as a limit, never pass it in silence.
+
+To close a class of misses instead of patching each new shape, add a check that shares none of the
+parser's state (every table-shaped line of the file lies in a table that was read, else it is a
+problem), or parse the file in two ways and skip a line only when both hide it. A second, simpler
+parser alone is no such check: it shares the blind spots wherever both start from the same wrong line,
+and one that borrows the main parser's list of lines that end a table inherits its gaps. A rule that
+fails closed line by line can fail open across lines: end a fence early, and the real closing line
+opens a new one that hides the next table. So take what ends a block from the renderer's rules, and
+list every table a run reads, not only those it looks up. While the fix waits, a `grep` for the known
+odd shape before each run lets the run's numbers be used.
 
 ## 3. Order the checks by cost: the long validation last, once, on frozen files
 
@@ -194,6 +227,8 @@ references).
 2. Every count, commit id and range in it comes from a command run when the text is written, or the
    text names the command and gives no number. What was checked, and how, comes from the review records,
    never from the plan's acceptance criteria: one text described a planted case that nobody had planted.
+   A measured range (`-0.5 to +0.7 ms`) stays out even when a command prints it:
+   [claim-boundaries.md](claim-boundaries.md), the bullet on a range from a few runs.
 3. One reader checks it, given a planted false claim as in section 2. Section 2's cap of four real
    claims in a brief applies to the claims the reader re-derives; the generated facts need none, since a
    command produced them.

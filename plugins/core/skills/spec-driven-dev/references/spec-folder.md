@@ -62,6 +62,11 @@ and check connectivity instead of assuming a chain. A script that writes a spec 
 hard-coded texts puts approved edits back: update such a generator in the same change as the text it
 emits, or run it on a copy and diff before writing.
 
+**Each backup round gets a new folder,** named by `date +%H%M%S` and made with `mkdir` without `-p`, so
+that a reused name fails; or copy with `cp -n`, which overwrites nothing. Put one backup command on a
+line, and name the folder in the checkpoint: a second round's command line still held a copy to the
+first folder, and 3 of its 5 files were overwritten with edited ones while nothing failed.
+
 ## What Stays Outside
 
 - **The code, and the tests and fixtures the work ships**: they live where the project keeps them,

@@ -172,6 +172,14 @@ step 5). `score.md` carries both into its Limits row: a hit there makes recall a
 none, the versions are named as a limit of the method, because a kit that already ships an item lets
 the blind run find it by reading the target rather than the source.
 
+**While another scored run of the same source is possible, every text of a fix built from a score
+names the missed findings by class, never the job or the answer:** "two scored findings about a job
+the source does for its users". That holds for the skill text of a pack, which the blind session
+loads with the installed kit, and, where the fix lands in the target's repository, for its changelog,
+its `.ai/` ledgers and its lessons, which the export holds once the target pin includes the fix's
+commit. Check each text with a whole-word search for the scored jobs and answers, fired first at a
+copy that still names them.
+
 ## 3. The contamination search (after the run closed, before matching)
 
 Run it before anything of the run is deleted: it must read the run's `briefs/`, `scope.md` and
@@ -224,6 +232,12 @@ search at a control file first, holding four planted lines: a read tool's call o
 checkout by its full path, and one by a path that starts with `~`, both of which the first search
 must print; a `gh pr list --repo <owner>/<repo>`, which the second must print; and a `git clone` of
 the source's URL, which neither may print.
+
+Both searches look for the target's names alone, never for a name beside a list of commands, and you
+sort the hits. A list of git and `gh` words beside the name dropped 8 of the 14 remote reads that held
+the name in one piece, among them a web search, a browser's navigate, `git remote add` and a Python
+`urlopen`; the name alone printed all 14. When you change either search, plant one line per kind of
+tool: a control with one kind only had passed a form that printed 4 of 12 planted reads.
 
 ```bash
 grep -n -i -F -e '<checkout path>' -e '<its last two parts>' <file>   # a pair per checkout
@@ -355,9 +369,14 @@ unless it names the mechanism missing at the cited file, the judge did not test 
 `score.md` reports precision void with that reason, whatever the scorer printed. Before scoring,
 too, run section 3's searches on the judge's transcript, where the host keeps one: its patterns file
 with the new run's slug, the run folder's path, and the key folder's path and last part added (a path
-alone misses a read written with `~` or as a relative path), the checkouts, and the remote.
-Contamination there voids precision and the bound, not recall, and the Judge row says for each search
-how many lines it printed and how many of them are contamination, or why it did not run.
+alone misses a read written with `~` or as a relative path), the checkouts, and the remote. First
+plant one read of each added term in the control, and every one must print: the blind run's patterns
+alone printed 0 of 3 planted reads of the judge's secrets, which the score would have recorded as
+searched with 0 hits; with the two folders added they printed 3 of 3. Before you reuse a search on
+any other party, write down what that party must not see, and add it.
+Contamination in the judge's transcript voids precision and the bound, not recall, and the Judge row
+says for each search how many lines it printed and how many of them are contamination, or why it did
+not run.
 
 **A failed control** (the planted finding judged `valid` or `unsure`) voids that judge's precision.
 The second round is a new shuffle, new labels and a new planted finding, in `sheet-2.md`, `key-2.md`

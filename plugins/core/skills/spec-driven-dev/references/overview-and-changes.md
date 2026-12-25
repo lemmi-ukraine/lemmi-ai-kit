@@ -87,6 +87,14 @@ while a dated event stays true.
 - **One writer.** Only the session that holds the spec writes `overview.md` and gives out D-, Q-
   and CH- ids. A lane, a phase worker or a sub-agent reports its change in its hand-back instead,
   because two writers would give out the same number.
+- **The builders land while the writer works** (three units wrote change lists during one pass, and
+  four fixes landed in the 20 minutes of another): count their build reports again at the close
+  (`wc -l`), and put what landed late into the next pass's rows. Start a pass from the previous
+  writer's open-gap row, then the brief's list. A builder's list of the cases a change touches is only
+  a start: search the case tables for the changed line's own name before the pass closes.
+- **A changed contract reaches the shared fixtures before the rows,** or one new required input turns
+  every case on them red for an unnamed reason. A case whose Source cell gains a requirement id gets
+  its matrix row in the test plan in the same pass.
 
 ### Size
 
@@ -225,8 +233,12 @@ Each of these left an approved spec saying something false while every checker p
   inside it cannot cut it short, and have the apply script read it there. Put every later edit of
   that text, a rewrap included, back into the plan, or a restack that applies the plan again drops
   the fixes. To prove it, apply the plan to an export of the base and `cmp` the result with the tip,
-  once the check has caught a removed block and a changed word. After you edit such a script, run
-  every mode it has on the tree that mode is for, and anchor on the text each mode will meet.
+  once the check has caught a removed block and a changed word. That proof reads the plan with the same
+  parser, so a block cut short is cut again and passes: compare each applied block with the plan's own
+  read another way (its line count), not with the script's "applied". After you edit such a script, run
+  every mode it has on the tree that mode is for, and anchor on the text each mode will meet. When a
+  sibling layer's draft lags its shipped document, tell its owner, naming both: a review fix that never
+  went back into the draft broke the script that inserts it, and a restack from the draft drops the fix.
 
 ### Retiring an id
 

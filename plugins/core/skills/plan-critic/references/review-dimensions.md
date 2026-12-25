@@ -126,6 +126,10 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   name each test that changes. Sort the failures by the rule behind them: 138 failures behind one
   rule meant a wrong rule, not stale tests. Claim "no other test turns red" only from a run of the
   whole suite; after a smaller one, name the test files that ran.
+- Does each acceptance check name the step after which it must hold? Read the builder's steps once in
+  order, and ask at each check which files exist by then: a check on the whole set of changed files
+  stood where 4 of 7 existed, so a builder told to stop at any difference would have stopped on a
+  correct tree. Ask it of a single-slice plan too, which SKILL.md's Step 2.7 skips.
 
 **Scope Hygiene**
 - Is out-of-scope explicitly stated?
@@ -308,6 +312,12 @@ per record, or two limits on one quantity.** Skip it for every document that sta
   terms, and give a fresh reader the identity as a claim to refute.
 - **A rule shortened to fit a limit** can lose half of its decision while its size passes: list what
   the decision asks, one item a line, and mark each item in the words that stay.
+- **A text planned to a few bytes under its cap** makes every later review fix a budget decision: one
+  plan had 10 bytes to spare and 1 after two rounds of review wording, and a Minor stayed open because
+  its fix would have crossed the cap. Leave room for one review round, about 50 to 100 bytes for five
+  rule lines (a starting value, uncalibrated), or a few lines of a SKILL.md. Size each fix with every
+  other fix applied, and after each round search the plan for the old total and the old margin: that
+  plan still gave both in several rows, the risk row among them.
 - **A stale-copy grep in an acceptance criterion** lists the plant literals its own test plan adds as
   expected hits.
 - **A remedy never tried on the failures it answers.** The count of incidents shows that the problem
@@ -328,8 +338,11 @@ per record, or two limits on one quantity.** Skip it for every document that sta
   text that must not spread (a privacy scrub) cites those lines in prose and says which ones the
   check did not read. A `(@ fork base)` stamp is read at `--at` too and resolves to
   other lines without a word: rewrite each stamped group as `<commit>:path:line` in the checking
-  copy. Record lines the kit prints inside a fixture as counted false positives rather than
-  rewording the expected output, and have a script that edits citations work on whole list items (a
+  copy. It skips fenced lines, so a test-cases file fences a fixture's tables and literal lists, whose
+  made-up `path:line` cells gave one file 18 false findings, and gives a fixture file no extension
+  where the case allows it. Record lines the kit prints inside a fixture, where they cannot be fenced,
+  as counted false positives rather than rewording the expected output, and have a script that edits
+  citations work on whole list items (a
   wrapped item is one logical line, reported at its first line), then run the check again.
 
 ## What run 2's fresh reader is asked

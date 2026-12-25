@@ -252,6 +252,10 @@ the brief: apply each one to the brief you are about to send.
   checkout it passed (observed once). Such a brief also says that the worker's completion review
   lists the suite as not run, barred by the brief: the Close block orders that review, which runs
   the project's test command otherwise.
+- **A builder's brief says to read the spec's `test-cases.md`, when it exists, before the first red
+  run, and to look for it, or a newer version, again before the commit.** A verification plan that
+  landed in the middle of a build could be shown red only against a stub, after the code was written
+  (observed once).
 - **A brief never tells an agent to run a user-only skill.** For example `commit-message`: when the
   operator asks for a commit, the agent writes the message from the change itself and says the
   skill is the operator's to run.

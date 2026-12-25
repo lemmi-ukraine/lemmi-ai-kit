@@ -188,6 +188,15 @@ counting a session once when either is present, or subtract the overlap and repo
 figure. The same holds for any per-entity presence count: files touched, users affected, runs
 that hit a signal.
 
+**A count by kind does not give the form to quote.** A classifier that answers "which kind"
+drops the options a quoted command shows. Before a text quotes a command, print the forms the
+counted calls hold (the options between the verb and its target, and where each target points)
+and quote one of them. Observed once: 24 of 24 calls were rightly sorted as `python -B` runs,
+three drafts quoted them as `uv run python -B`, a form that none of the 24 had, and 14 pointed
+outside the repository or at a variable. Two verifiers of each draft passed it; a reader that
+ran its own script over the calls found it. A signal counted later by a form no call has reads
+zero.
+
 ## Measurement traps from past runs
 
 - **A before-run already at its ceiling can only show no harm.** When a change must show an

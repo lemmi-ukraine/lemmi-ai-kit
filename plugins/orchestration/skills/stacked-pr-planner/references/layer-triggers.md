@@ -69,7 +69,11 @@ Open pull requests are the other delta. List their files with
 `changedFiles`: `gh pr diff` refuses a pull request above 20,000 changed lines, so a loop that hid its
 errors skipped exactly the largest. List a pull request whose `files` is shorter with
 `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[].filename'`, and count the answers
-against the pull requests you asked about.
+against the pull requests you asked about. On an Enterprise host add `--hostname <host>`, the host in
+the link that `gh pr view <n> --json url` prints: `gh pr` takes its host from the remote, while `gh api`
+without it goes to github.com when the user is signed in to both (gh 2.106.1). `--hostname` takes an ssh
+alias literally, and `gh` then answers that you are not logged in. A `GH_TOKEN` is not sent to an
+Enterprise Server: that takes `GH_ENTERPRISE_TOKEN`, with `GH_HOST`.
 
 ## A claim that the target did not move lists every path class
 

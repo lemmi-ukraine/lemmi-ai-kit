@@ -128,10 +128,10 @@ because plugin skills are namespaced as `/plugin-name:skill-name`"*
 (<https://code.claude.com/docs/en/skills>).
 
 So recommend deleting a project copy and relying on the plugin only where the pack that ships
-that skill is enabled for everyone who works in the project (`claude plugin list` shows only the
-set-up of the person who runs it) and no edit of theirs is in the copy: elsewhere it is the only
-copy. Say plainly that installing the plugin does **not** on its own retire the copies, and that
-until they are deleted the older copy is what the bare name runs.
+that skill is enabled for everyone who works in the project (`claude plugin list`, run at its root,
+must say enabled, and it shows only the set-up of the person who runs it) and no edit of theirs is in
+the copy: elsewhere it is the only copy. Say plainly that installing the plugin does **not** on its
+own retire the copies, and that until they are deleted the older copy is what the bare name runs.
 
 ### Instruction files without the kit's sections
 

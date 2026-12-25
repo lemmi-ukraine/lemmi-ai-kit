@@ -58,12 +58,18 @@ and last run, because further runs mostly add churn: a later run edits only for 
 a contradiction, a missing item or an unsafe statement — not for wording, order or taste. The
 full re-read of the document belongs to that same run, not to an extra one, and a fresh-reader
 re-review counts as the second run, within the limits the post-task-review skill sets for a
-fresh reader. For a Large spec's requirements, and for any plan that carries approved wording into
-a shipped file, make the second run a fresh reader given a claims list with one claim false on
-purpose (the post-task-review skill's `references/fix-rounds.md`, § 2), not a self re-read: three
-such readers, over a plan, a Medium spec and a Large spec's requirements, each refuted its planted
-claim and together found 1 Blocker (an approved sentence that turns a CI test red), 16 Majors and
-19 Minors in documents that had passed the author's own run of this skill. The fresh reader's brief
+fresh reader. For a Large spec's requirements, for any plan that carries approved wording into a
+shipped file, and for a plan or a suggestion list with choices a person will decide on, make the
+second run a fresh reader given a claims list with one claim false on purpose (the post-task-review
+skill's `references/fix-rounds.md`, § 2), not a self re-read: three such readers, over a plan, a
+Medium spec and a Large spec's requirements, each refuted its planted claim and together found 1
+Blocker (an approved sentence that turns a CI test red), 16 Majors and 19 Minors in documents that
+had passed the author's own run of this skill. A later one found 9 Majors in a plan right after its
+author's full run, 3 of them on the page the approver decides from, and another found 7, all in the
+top ten of a suggestion list whose every verdict had been re-checked: a citation that resolves does
+not test the change a row proposes. So this reader tries the change of each top item: run the
+command, open the caller, count what the remedy would act on. It costs one agent, about 0.37M
+tokens, in place of the self re-read. The fresh reader's brief
 also asks the questions of "What run 2's fresh reader is asked" in
 [references/review-dimensions.md](references/review-dimensions.md). Where the plan carries the
 wording of a rule, the reader also takes that wording through the post-task-review skill's
@@ -284,10 +290,16 @@ Each question must produce either a confident answer or a finding:
      where it looked for earlier records of it, at the commit it is pinned to and not only in the
      working copy: CI logs, the AI changelog, the retrospectives, the hypotheses ledger, every test
      file, `tasks/`, `.specs/`, the lessons, and the added lines of each unmerged branch. One
-     unmerged branch already held parts of 4 of 12 "new" suggestions. Search for the rule's own
+     unmerged branch already held parts of 4 of 12 "new" suggestions. Read the lessons of both trees,
+     joined by title, and write how many each held: a working copy on an old branch lacked 443 of the
+     505 at the pinned commit, which lacked 354 of the copy's 416. Search for the rule's own
      expression as well as the function's name, since a copy has another name, and before you call
      something untested, break it in a copy and run every test file that names it or its parts: the
      gap is real only when all stay green.
+   - **"A check already reports this" is inherited too, until you plant the case and run the check,**
+     with a positive control beside it. A bug note was closed partly because an audit would report a
+     project skill that shares a kit skill's name: a planted project with two such names got 0 findings
+     and exit 0, while the control showed that the audit did read that project.
    - Flag as **Major Completeness** when a scoping claim carries no provenance. This is the plan-time
      twin of question 6 below: 6 asks who chose the sample, this asks who chose the frame.
    - **A review pass cannot audit its own framing.** Apart from the cross-document checks (Steps 2.5

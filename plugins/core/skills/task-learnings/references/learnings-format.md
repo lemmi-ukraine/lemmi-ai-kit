@@ -46,6 +46,11 @@ drains empty it; no session writes to it any more.
 - **Committing.** A session writes only to the path it was given, so a commit of its lessons names
   only that path. A peer's lines are in that file only when the peer was given the same file while
   it held no uncommitted change: before this session's first write there, or after its commit.
+  A recorded lesson is not yet a kept one: `lint handoffs` and post-task-review's close line show
+  that it reached the working copy, not a commit, and 110 of 118 lessons once counted as captured
+  lived in one working copy alone. Tell the owner how many of the store's lessons no commit holds,
+  as a backup decision, and put the strict rate, lessons with a home in a commit, beside any capture
+  rate that counts the working copy.
 
 ## Entry Structure
 
