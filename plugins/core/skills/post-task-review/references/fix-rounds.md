@@ -132,9 +132,9 @@ claims stands.
 - **Beside each severity, how likely the input is, and beside each defect its one-line fix.** A
   severity says how bad the defect is if its input arrives. A brief that called any reachable false
   verdict a Blocker turned unlikely inputs (a path in another letter case, `--help` with `--json`)
-  into stops under the project's rule that a Major or worse after the second fix round goes to the
-  operator: 5 findings stayed open, each with a one-line fix the readers had named, and "low
-  likelihood" stood only in their prose, where no rule reads it. Likelihood changes no severity, so
+  into stops under the rule that a Major or worse after the second fix round goes to the operator
+  ([effort-weights.md](effort-weights.md), section 1, step 7): 5 findings stayed open, each with a
+  one-line fix the readers had named, and "low likelihood" stood only in their prose, where no rule reads it. Likelihood changes no severity, so
   an unlikely Major still stops the rounds, and the operator gets it with both beside it. A project
   that wants fewer such stops writes both values into its stop rule.
 

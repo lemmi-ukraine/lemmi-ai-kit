@@ -33,15 +33,18 @@ A batch is the patches one piece of work delivers together. Check and close it i
    patch's own, compare the counts per test file before you call it changed.
 5. One cold read of the whole batch: one fresh agent over the integrated tree, not one per patch.
 6. Fix what it found; the fix round's readers (section 2) re-check only the claims the fixes changed.
-7. Freeze the tree (its files no longer change) once every commit has a reader: print
+7. Freeze the tree (its files no longer change) once every commit has a reader (an agent that built its
+   own change needs one for its fix rounds only, never for its first build): print
    `git log --format=%h <base>..HEAD -- <code paths>`, write each commit's own reader beside it (the
-   batch's one cold read is not one), have a commit with none read first, and freeze only on a clean
+   batch's one cold read is not one), have a commit that lacks one read first, and freeze only on a clean
    return: one that leaves open no Blocker or Major the operator has not ruled on. A commit that only
    fixes the Minors of such a return needs no further reader, in a large patch and for an agent that
    built its own change too: check each claim it changed again by command, and write that beside the
-   commit. Then run the gates once more; this is that long validation. One build froze on the last of
-   five fix rounds with no reader, though the read of each earlier round had held a Blocker or a Major;
-   a later reader found four Minors. The `close_state.py` line does not show such a commit.
+   commit. When the reader of a patch's second fix round still finds a Major or worse, stop: hand the
+   operator the open findings, and start a further round only on their word. After the clean return run the
+   gates once more; this is that long validation. One build froze on the last of five fix rounds with no
+   reader, though the read of each earlier round had held a Blocker or a Major; a later reader found four
+   Minors. The `close_state.py` line does not show such a commit.
 8. Write the outward texts (a pull-request body, a runbook, a review guide) last, by section 4 of
    [fix-rounds.md](fix-rounds.md).
 9. The operator's yes, then push.
@@ -116,9 +119,9 @@ is missing here may still start one. Each costs about 0.37M tokens (a starting v
 | consolidation-critic's fidelity read (C6) | yes, one for each pack of entries, in the size its `SKILL.md` gives |
 | a ledger commit rebuilt after a peer's commits landed first ([fix-rounds.md](fix-rounds.md), section 2b) | yes, it is read again on the new base |
 | an outward text ([fix-rounds.md](fix-rounds.md), section 4) | yes, and again where that section asks for a second round |
-| the cases of [rule-text-review.md](rule-text-review.md) | no: the patch's reader, before the diff; for an agent that built its own change, the fresh reader of its fix round |
-| the finished pages read whole after a corrected claim ([review-checklist.md](review-checklist.md), Step 0) | no: the fix round's reviewer, who reads the pages before the diff |
-| a commit without a reader (section 1, step 7) | no, when a fix round's reviewer read it or it only fixes the Minors of a clean return; else yes |
+| the cases of [rule-text-review.md](rule-text-review.md) | no: the patch's reader, before the diff; for an agent that built its own change, the fresh reader of its fix round, or with no such round its own pass |
+| the finished pages read whole after a corrected claim ([review-checklist.md](review-checklist.md), Step 0) | no: the fix round's reviewer, who reads the pages before the diff; with no fix round the patch's reader, or the agent itself when it built its own change |
+| a commit without a reader (section 1, step 7) | no, when it is an agent's first build of its own change, a fix round's reviewer read it, or it only fixes the Minors of a clean return; else yes |
 
 ## 3. The weight of a stop
 
