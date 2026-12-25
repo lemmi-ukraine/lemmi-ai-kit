@@ -59,7 +59,7 @@ it (Join, step 7).
 |---|---|---|
 | 1 | The lead asks to publish the team project. | same |
 | 2 | Checks, read-only: the sign-in, the default branch, whether there is a remote, and the files the first commit would hold. | `gh auth status` needs the network approval (unverified) |
-| 3 | Shows one approval table (below). On the web path it comes after the lead has created the repository (A1, below); in a repository that already has a remote, after the branch name and the visibility are known (A2, below). | same |
+| 3 | Shows one approval table (below). On the web path it comes after the lead has created the repository (A1, below); in a repository that already has a remote, after A2 (below) has looked whether that remote is empty, and the visibility and any new branch's name are known. | same |
 | 4 | Waits for the lead's yes to that table. | same |
 | 5 | Runs `preflight` on the files to commit and on each commit the push would send, its message too: no service folder, no local-only folder, no URL with a password, no http or https URL with a user name, no absolute home path. It looks for no other secret (below). | same (unverified) |
 | 6 | Makes the first commit, in the team project only. | same (unverified) |
@@ -96,7 +96,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 It lists the files the first commit would hold and ends with `preflight: ready` (exit 0),
 `preflight: <n> refused` (exit 1, a `refused:` line per problem) or `preflight: could not measure`
 (exit 2). It reads both the staged and the working copy of each file and, of every commit the push
-would send, the files and the message. Where `origin` already holds commits, as in A2, it lists a file
+would send, the files and the message. Where `origin` already holds commits, as mostly in A2, it lists a file
 that is unchanged since the last commit but does not read it. A
 `left out: <path>: git ignores it, so no member gets it; ...` line names a team file the commit will
 not hold, and changes no exit code: tell the lead each one before you show the table.
@@ -114,7 +114,7 @@ The approval table of step 3, one row per item:
 | repository name | as the lead chose it |
 | visibility | private; in A2, the one read back |
 | default branch | from `git symbolic-ref --short HEAD` |
-| first commit | the files `preflight` listed; in a repository that already has a commit, as in A2, the team files, one path per line (A2, below) |
+| first commit | the files `preflight` listed; in a repository that already has a commit, as mostly in A2, the team files, one path per line (A2, below) |
 | commits already made | each line of `git log --oneline HEAD --not --remotes=origin --`, run before the table is shown: the push sends them too. When the new branch will start at another commit, name that commit in place of `HEAD`. `none` when it prints nothing or the repository has no commit yet; above 20 lines, their number and that command |
 | commit message | the whole message of step 6, with any trailer the agent's tool adds to it |
 | commands | each command of steps 6 to 10, as below |
@@ -193,8 +193,28 @@ unverified: no git host's web interface was used):
 
 **A2, a team project whose repository already has a remote that no earlier run of these steps
 created:** a monorepo most often, or a specs repository or a team folder already in use. No repository
-is created: skip step 7, and A1's new repository with it. The pull request is the team's to open, and
-Share, step 7 waits for its merge.
+is created: skip step 7, and A1's new repository with it.
+
+**First look whether that remote holds a branch,** before you ask the lead for anything. This line
+only reads (on Codex it needs the network approval, unverified):
+
+```sh
+git ls-remote --heads origin
+```
+
+When it fails, paste its error line word for word, in a code block, then stop.
+
+**It prints nothing: the remote is empty,** as one is that the lead created on the git host and added
+with `git remote add`. Make no new branch: an empty repository has no branch that a pull request could
+go into. Before step 3's table, read the visibility with step 8's command, or, with no tool for the git
+host, have the lead give the one the web interface shows. Not private, and internal is not, is E3. The
+table shows that visibility, the default branch and the lines of steps 6, 9 and 10. After the yes, go on
+as for a repository these steps created, creating nothing: step 8 is the reading already made, step 9 is
+`git push --no-follow-tags -u origin <default branch>`, and step 10 is as above. Of the bullets below
+only those on staging apply, and only when the repository already has a commit.
+
+**It prints a line: the team files go on a new branch,** and every bullet below applies. The pull
+request is the team's to open, and Share, step 7 waits for its merge.
 
 - **Before step 3's table,** ask the lead for the name of a new branch, and read the existing
   repository's visibility with step 8's command, which changes nothing; the address that step 2's
@@ -253,8 +273,9 @@ applies. The workspace folder's `CLAUDE.md` is not in the team project; Join, st
 member's machine.
 
 **A4, a run after an earlier run stopped part-way.** Only when the lead confirms that the remote is
-the repository an earlier run's table named: any other remote is A2, and an A2 run that stopped goes on
-as A2, on the branch it made. At step 2 the team project may already have the remote that run created.
+the repository an earlier run's table named: any other remote is A2, which first looks whether it is
+empty, and an A2 run that stopped goes on as A2, on the branch it made or, where it found the remote
+empty, on the default branch. At step 2 the team project may already have the remote that run created.
 Read its visibility back (step 8), show step 3's table again with each step already done marked done,
 and on a new yes run `preflight` again on what the push would send, then go on from the first step not
 done. Never create a second repository, and never push on an earlier run's yes.
@@ -272,11 +293,13 @@ Your own words for it come after that line, never in its place.
   added and nothing was pushed. The taken name was run on GitHub 2026-12-23: `gh repo create` exits 1.
   The policy and the missing permission are unverified: not run on GitHub.
 - **E3, the visibility read back is not private,** for a repository that a run of these steps created,
-  or that the lead created for one (A1). Stop before any push. Tell the lead to make it private, or to
-  delete it in the web interface. On GitHub:
+  or that the lead created for one (A1), or for an empty one that the lead had added as the remote (A2).
+  Stop before any push. Tell the lead to make it private, or, except in A2, to delete it in the web
+  interface. On GitHub:
   `gh repo edit OWNER/NAME --visibility private --accept-visibility-change-consequences` (unverified: not run on GitHub)
-  Nothing was pushed. For any other repository A2 applies: never tell the lead to delete it or to change
-  its visibility.
+  Nothing was pushed. When the lead wants the empty one of A2 as it is, show the table with its
+  visibility, and push only on a yes that names it. For any other repository A2 applies: never tell the
+  lead to delete it or to change its visibility.
 - **E4, the file check fails** (`preflight` exit 1 or 2). Stop before the commit and name each file or
   commit with its reason, as the `refused:` lines give them. No commit was made.
 - **E5, the push is rejected.** Paste the tool's own error line word for word, in a code block, then
@@ -286,8 +309,8 @@ Your own words for it come after that line, never in its place.
 ## Share
 
 Before you start: Publish succeeded, and the lead may grant access on the team project's repository.
-After Publish A2, step 7 waits for the merge of the pull request: until the default branch holds
-`.ai/team-map.md`, a member's join finds no team map. After a `git fetch origin`,
+After a Publish A2 on a new branch, step 7 waits for the merge of the pull request: until the default
+branch holds `.ai/team-map.md`, a member's join finds no team map. After a `git fetch origin`,
 `git ls-tree origin/<default branch> -- .ai/team-map.md` prints a line once it is there; while it
 prints nothing, say so and print no join request.
 
