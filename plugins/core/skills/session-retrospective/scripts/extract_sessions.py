@@ -444,7 +444,9 @@ def _lf(text):
 
 
 def _write_lf(path, text):
-    """Write `text` to `path` as UTF-8 with LF line endings, on every OS."""
+    """Write `text` to `path` as UTF-8 with LF line endings, on every OS. An older file is removed
+    first: a file written into keeps the mode it had, which may let other accounts read it."""
+    Path(path).unlink(missing_ok=True)
     Path(path).write_text(_lf(text), encoding="utf-8", newline="\n")
 
 
@@ -6596,4 +6598,7 @@ def _validate_schema(out):
 
 
 if __name__ == "__main__":
+    # The host keeps transcripts in a folder closed to other accounts; what is copied out of them
+    # stays closed too. Set here and not in main(), so a caller of main() keeps its own mode.
+    os.umask(0o077)
     main()

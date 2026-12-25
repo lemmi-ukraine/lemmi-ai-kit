@@ -14,6 +14,8 @@ Pure stdlib, no network. Run with:
 
 import importlib.util
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -418,6 +420,35 @@ def test_a_misspelled_or_double_spaced_complaint_is_flagged(turn, tmp_path):
     hits = _sweep(tmp_path, [turn])
     assert len(hits) == 1, hits
     assert hits[0].endswith(turn), "the hit quotes the turn as written, spacing kept"
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="Windows has no permission bits for a group or for others",
+)
+def test_the_sweep_leaves_a_file_only_its_owner_can_read(tmp_path):
+    """The result quotes the operator's messages. Run as a process under the usual umask, 022, the
+    sweep leaves it closed to other accounts, also when an older run left the file open."""
+    _sweep(tmp_path, ["no, that is wrong, fix it again"])
+    result = tmp_path / "retro" / "user_corrections_sweep.txt"
+
+    for left_open in (False, True):
+        if left_open:
+            result.chmod(0o644)
+        done = subprocess.run(
+            [sys.executable, "-B", str(sweep.__file__), str(tmp_path / "retro")],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+            check=False,
+            umask=0o022,
+        )
+        assert done.returncode == 0, done.stderr
+        assert "that is wrong" in result.read_text(encoding="utf-8")
+        assert oct(result.stat().st_mode & 0o777) == "0o600", (
+            f"left open before: {left_open}"
+        )
 
 
 # The control: ordinary words near the misspelling-tolerant targets stay unflagged.

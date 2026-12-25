@@ -549,9 +549,10 @@ def test_an_explicit_session_dir_never_calls_the_derivation(tmp_path, monkeypatc
     assert agg["generatedFor"]["sessionDir"] == str(sdir)
 
 
-def _run_installed_copy(home, cwd, *args):
+def _run_installed_copy(home, cwd, *args, umask=-1):
     """The extractor as an installed plugin runs it: a copy of the script under the home
-    directory's plugin cache, started in `cwd`, with `home` as the home directory."""
+    directory's plugin cache, started in `cwd`, with `home` as the home directory, under
+    `umask` when one is given (-1, subprocess's own default, keeps this process's)."""
     cache = home / ".claude" / "plugins" / "cache" / "kit" / "scripts"
     cache.mkdir(parents=True, exist_ok=True)
     script = cache / "extract_sessions.py"
@@ -561,6 +562,7 @@ def _run_installed_copy(home, cwd, *args):
         [sys.executable, "-B", str(script), *args],
         cwd=cwd,
         env=env,
+        umask=umask,
         capture_output=True,
         encoding="utf-8",
         errors="replace",
@@ -11479,6 +11481,35 @@ def test_kit_tokens_count_a_response_written_as_three_records_once(tmp_path):
         "main": {_KT_MODEL: _kt_leaf(1, fresh=2, write=30, read=400, out=50)}
     }
     assert kit["tools"]["main"] == {"Bash": 1}
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows has no permission bits for a group or for others"
+)
+def test_a_run_leaves_nothing_another_account_can_read(short_tmp):
+    """The host keeps transcripts in a folder closed to other accounts, and a digest quotes them.
+    Run as a process under the usual umask, 022, the extractor leaves no file or folder with a
+    group or other bit, and closes a file that an older run left open."""
+    home, project = _fake_home_and_project(short_tmp)
+    store = _kit_tc11_store(short_tmp)
+    older = project / "out" / "aggregate.json"
+    older.parent.mkdir(mode=0o700)
+    older.write_text("{}", encoding="utf-8")
+    older.chmod(0o644)
+
+    args = (str(store), "out", "--session", _KIT_SID, "--digest")
+    done = _run_installed_copy(home, project, *args, umask=0o022)
+
+    assert done.returncode == 0, done.stderr
+    written = {path.relative_to(project).as_posix(): path for path in older.parent.rglob("*")}
+    files = {name for name, path in written.items() if path.is_file()}
+    assert {
+        "out/aggregate.json",
+        "out/interaction-digest.md",
+        f"out/sessions/{_KIT_SID}.md",
+    } < files
+    assert any(name.startswith(f"out/sessions/sub/{_KIT_SID}/") for name in files), files
+    assert {name: oct(p.stat().st_mode) for name, p in written.items() if p.stat().st_mode & 0o077} == {}
 
 
 def test_kit_tokens_add_the_responses_of_one_model(tmp_path):
