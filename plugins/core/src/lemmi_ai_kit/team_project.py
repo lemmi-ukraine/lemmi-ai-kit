@@ -19,11 +19,12 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   the current team block, which `parent-claude --write` writes in the specs layout, where no
   commit carries the file, and `service-index --write` elsewhere, where the file is committed:
   there a block with another text than this kit writes is named and does not count as left, since
-  another build or another release may have written it; one with no text counts as none. A map in `AGENTS.md`, the old layout, has
-  no such block: the parent layout then prints no line, while a monorepo, and the specs layout until
-  `parent-claude --write` writes one, print that it is not current. A `CLAUDE.md` that is a link
-  never holds it, and is named with its fix. In the specs layout a second line, `rules import:`, says
-  whether that `CLAUDE.md`
+  another build or another release may have written it; one with no text counts as none. There too
+  a file that does not import the `AGENTS.md` beside it is named, not left. A map in `AGENTS.md`,
+  the old layout, has no such block: the parent layout then prints no line, while a monorepo, and
+  the specs layout until `parent-claude --write` writes one, print that it is not current. A
+  `CLAUDE.md` that is a link never holds it, and is named with its fix. In the specs layout a
+  second line, `rules import:`, says whether that `CLAUDE.md`
   imports the specs repository's `AGENTS.md`, without which a session at the workspace folder
   loads none of the team's rules, or why no line can import it (that `AGENTS.md` not there
   included); a file that is absent or a link gets the team block's line alone. In a monorepo
@@ -335,10 +336,10 @@ class Service:
 
 @dataclass(frozen=True)
 class RulesImport:
-    """The import of the specs repository's `AGENTS.md` in the workspace folder's `CLAUDE.md`:
-    the `line` a write puts there, and whether the file has an import that loads that file
-    already. `refusal` says why a write adds no line though none does, with the way out, and is
-    empty otherwise."""
+    """The import of the team project's `AGENTS.md` in the workspace folder's `CLAUDE.md`:
+    the `line` a write puts there in the specs layout, and whether the file has an import that loads
+    that file already. `refusal` says why a write adds no line though none does, with the way out,
+    and is empty otherwise."""
 
     line: str
     present: bool
@@ -352,10 +353,10 @@ class ParentClaude:
     it already is that file byte for byte, its bytes then, and the diff from what it holds now.
     `link` marks a file that is a link, which neither is ever written through: it is not
     current, and holds no bytes and no diff. `absent` marks a file that is not there yet.
-    `block_there` is whether it holds a team block that says anything, whatever its text, and `block_current`
-    whether that is the current one, the import aside; `rules_import`
-    is None where there is no import to judge: the file is a link, or the layout is not the specs
-    layout."""
+    `block_there` is whether it holds a team block that says anything, whatever its text, and
+    `block_current` whether that is the current one, the import aside; `rules_import`
+    is None where there is no import to judge: the file is a link, or outside the specs layout it
+    is absent or no `AGENTS.md` lies beside it."""
 
     path: Path
     current: bool
@@ -1074,9 +1075,9 @@ class TeamBlock(Enum):
 @dataclass(frozen=True)
 class TeamBlockCheck:
     """`status`'s lines on the `CLAUDE.md` that holds the team block: the block's own, and
-    in the specs layout the rules import's. `import_line` is None when the block's line already
-    reports the file (absent, a link, or one that could not be measured) and in a monorepo;
-    `import_missing` counts as left."""
+    the rules import's, outside the specs layout only where it is missing. `import_line` is None
+    when the block's line already reports the file (absent, a link, or one that could not be
+    measured); `import_missing` counts as left, in the specs layout alone."""
 
     state: TeamBlock
     line: str
@@ -1101,6 +1102,12 @@ OTHER_TEXT = (
 OTHER_RELEASE = (
     "not compared: each release writes its own text, and the installed kit is not at the "
     "team's release"
+)
+
+NO_IMPORT = (
+    "rules import: missing in {path}: no import of the AGENTS.md beside it was found, so a session "
+    "may not load the team's rules; unless your team means that, the team lead adds the line "
+    "@AGENTS.md and commits the file (not counted as left)"
 )
 
 
@@ -1144,6 +1151,10 @@ def _team_block_check(
     rules = None if parent.absent else parent.rules_import
     import_line = None if rules is None else _rules_import_line(parent.path, rules)
     import_missing = rules is not None and not rules.present
+    if committed:
+        # Named and not left: a team may leave it out, and no member repairs a committed file.
+        import_line = NO_IMPORT.format(path=parent.path) if import_missing else None
+        import_missing = False
     if parent.block_current:
         return TeamBlockCheck(
             TeamBlock.CURRENT,
@@ -1154,12 +1165,13 @@ def _team_block_check(
     if committed and parent.block_there:
         if release is Release.DIFFERS:
             return TeamBlockCheck(
-                TeamBlock.NOT_COMPARED, f"team block: {OTHER_RELEASE}"
+                TeamBlock.NOT_COMPARED, f"team block: {OTHER_RELEASE}", import_line
             )
         return TeamBlockCheck(
             TeamBlock.OTHER_TEXT,
             f"team block: in {parent.path}, with another text than the installed kit writes: "
             f"{OTHER_TEXT}",
+            import_line,
         )
     return TeamBlockCheck(
         TeamBlock.NOT_CURRENT,

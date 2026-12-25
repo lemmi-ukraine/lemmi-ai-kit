@@ -4639,7 +4639,8 @@ def _may_be_a_link(data: bytes, tracked: Path) -> bool:
 
 def _imports_rules(path: Path, data: bytes, tracked: Path) -> bool:
     """Whether the workspace folder's `CLAUDE.md` at `path`, whose bytes are `data`, imports the
-    `AGENTS.md` of the specs repository `tracked`, whose name an import can hold; not when it
+    `AGENTS.md` of the specs repository `tracked`, whose name an import can hold, or the one beside
+    it when `tracked` is that folder; not when it
     cannot be read as text. In doubt the answer is no: that costs one more import line, which
     Claude Code loads once, and a wrong yes costs the team's rules.
 
@@ -4656,13 +4657,15 @@ def _imports_rules(path: Path, data: bytes, tracked: Path) -> bool:
     document = _claude_document(path, data)
     if document is None or CR_FRONT_MATTER_RE.match(data):
         return False
-    if _may_be_a_link(data, tracked):
+    beside = workspace.same_path(path.parent, tracked)
+    if not beside and _may_be_a_link(data, tracked):
         return False
     lines = [line.text for line in document.lines]
-    alone = LONE_SIGN_RE.search(tracked.name) is not None
-    prefix = re.escape(_needed_prefix(tracked)) or r"(?:\./)?"
+    alone = not beside and LONE_SIGN_RE.search(tracked.name) is not None
+    prefix = ("" if beside else re.escape(_needed_prefix(tracked))) or r"(?:\./)?"
+    name = "" if beside else f"{re.escape(_import_name(tracked))}/"
     imported = re.compile(
-        rf"(?<![^ \t])(?<!\\ )@{prefix}{re.escape(_import_name(tracked))}/"
+        rf"(?<![^ \t])(?<!\\ )@{prefix}{name}"
         rf"{re.escape(RULES_FILE)}(?![^ \t])"
     )
     for run in _text_runs(lines, data.startswith(BYTE_ORDER_MARK)):
@@ -4916,6 +4919,11 @@ def parent_claude(
                 refusal = NAME_MAY_BE_A_LINK if linked else NO_READABLE_PLACE
                 present, after = False, alone
         rules = team_project.RulesImport(line, present, refusal)
+    elif before is not None and workspace.is_file(tracked / RULES_FILE):
+        # That `CLAUDE.md` is committed and the import the team's to add, so no write adds it.
+        rules = team_project.RulesImport(
+            f"@{RULES_FILE}", _imports_rules(path, before, tracked)
+        )
     diff = _file_diff(shown(path, workspace_folder), before, after)
     document = None if before is None else _claude_document(path, before)
     return team_project.ParentClaude(

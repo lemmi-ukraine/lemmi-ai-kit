@@ -208,8 +208,10 @@ def team(
 
 
 def with_team_block(project: Path, *services: str) -> Path:
-    """The parent-layout team project `project`, its `CLAUDE.md` holding the team block a write
-    of the map puts there for `services`."""
+    """The parent-layout team project `project`, its `CLAUDE.md` holding the import of the
+    `AGENTS.md` beside it and the team block a write of the map puts there for `services`."""
+    if not (project / "CLAUDE.md").exists():
+        write(project / "CLAUDE.md", "# CLAUDE.md\n@AGENTS.md\n")
     after = service_index.parent_claude(project, project, services).after
     (project / "CLAUDE.md").write_bytes(after)
     return project
@@ -3416,6 +3418,41 @@ def test_status_counts_a_missing_rules_import_as_left(
     assert present.code == 0, present.out
 
 
+@pytest.mark.parametrize("layout", ["parent", "monorepo"])
+def test_a_missing_rules_import_is_named_and_not_left_outside_the_specs_layout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """The team-status-blind-spots task: the committed `CLAUDE.md` of a team project imports the
+    `AGENTS.md` beside it or `status` says that it does not, by the reading the specs layout uses,
+    and the exit code stays: with a current block, with another text and on another release. With
+    the import, or with no `AGENTS.md` there, it says nothing."""
+    project = (
+        written_shop(tmp_path, capsys) if layout == "monorepo" else ready_team(tmp_path)
+    )
+    claude, rules = project / "CLAUDE.md", project / "AGENTS.md"
+    block = team_block_text(project)
+    write(rules, "# AGENTS.md\n")
+    for top, missing in {
+        "@AGENTS.md\n\n": False,
+        "Read @./AGENTS.md first.\n\n": False,
+        "": True,
+        "```\n@AGENTS.md\n```\n\n": True,
+        "@docs/AGENTS.md\n\n": True,
+    }.items():
+        write(claude, f"# CLAUDE.md\n\n{top}{block}")
+        run = cli(capsys, "status", project)
+        assert len(import_lines(run)) == missing, (top, run.out)
+        assert (run.lines[-1], run.code) == ("status: ready", 0), run.out
+    write(claude, f"# CLAUDE.md\n\n{block.replace('Team kit:', 'The kit:')}")
+    other = cli(capsys, "status", project)
+    assert (len(import_lines(other)), other.code) == (1, 0), other.out
+    write(project / ".ai" / "team-kit.toml", kit_text("99.0.0"))
+    ahead = cli(capsys, "status", project)
+    assert (len(import_lines(ahead)), ahead.lines[-1]) == (1, "status: 1 left")
+    rules.unlink()
+    assert import_lines(cli(capsys, "status", project)) == []
+
+
 # A file in which an import of the rules stands where Claude Code loads none, each form measured
 # on the real client: the lines below the title, and then whole files. In the last form of
 # each, the first fence is none to the client, so the one that closes it opens a fence around the
@@ -4010,7 +4047,7 @@ def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
     assert ahead.lines[-2].startswith("team block: not compared: "), ahead.out
     assert (ahead.lines[-1], ahead.code) == ("status: 1 left", 1), ahead.out
     write(kit_file, same)
-    write(shop / "CLAUDE.md", "# CLAUDE.md\n")
+    write(shop / "CLAUDE.md", "# CLAUDE.md\n@AGENTS.md\n")
     stale = cli(capsys, "status", shop)
     assert stale.code == 1, stale.out
     assert stale.lines[-2:] == [

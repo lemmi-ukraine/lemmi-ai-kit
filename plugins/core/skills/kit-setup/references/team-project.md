@@ -523,6 +523,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   - `team block: could not measure: ...`: that `CLAUDE.md`, or a file the block is made from, cannot be
     read or breaks a rule, such as team rules over their limit, and the line names it. `status` ends with
     exit 2. The lead repairs the file and commits; a file only this machine cannot open is the member's.
+  - `rules import: missing in <path>: ...`: that `CLAUDE.md` does not import the `AGENTS.md` beside it. It
+    does not count as left, since a team may mean it. Else the lead adds `@AGENTS.md` and commits.
 - **Specs layout, on the workspace folder's `CLAUDE.md`:** `team block: current` or
   `team block: not current ...; parent-claude --write writes it`. Then
   `rules import: present in <path>` or
