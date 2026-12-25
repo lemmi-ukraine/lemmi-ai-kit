@@ -73,7 +73,9 @@ code and declaration files, at any depth too: C# `bin/`, `obj/`, `*.g.cs` and
 reads, `build/` and `dist/` in the search for unread code. A TypeScript source kept
 under a folder named `build` (`src/features/build/runner.ts`) is therefore reported
 missing: confirm with `--report-symbols` before calling such a symbol missing. Python is
-read from every `*.py` file outside the folders every language passes over.
+read from every `*.py` file outside the folders every language passes over. Three more things are
+passed over with no NOT CHECKED line: a folder your account may not list, a script whose name has no
+ending, and a `.pyw` file. Open the cited file before calling a symbol there missing.
 
 While any code is unread, a PascalCase word in a diagram that resolves nowhere may name a
 symbol in that code, so the diagram gets one NOT CHECKED line and the run exits 2, even for a

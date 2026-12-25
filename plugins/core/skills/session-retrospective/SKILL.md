@@ -39,7 +39,7 @@ Optional date range: `--since YYYY-MM-DD --until YYYY-MM-DD`. Default: last 14 d
 
 ### Phase 0 — Cadence Guard
 
-Check the newest `.ai/retrospectives/*.md` date. If it is **<7 days old** AND the user did not
+Check the newest `.ai/retrospectives/*.md` date in the kit project (for a service a team map lists, with no `.ai/` of its own, its team project). If it is **<7 days old** AND the user did not
 explicitly ask for a retrospective, report "last retrospective is {date} ({N} days ago) —
 fresh; skipping" and stop (offer to run anyway). This keeps the proactive-run permission
 (AGENTS.md standing exception) from firing too eagerly. An explicit user ask always runs.
@@ -80,12 +80,12 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/extract_
 - **`<session-dir>` is derived from the working directory — omit it (as above).** Start in the
   project root, the directory Claude Code was launched in: the extractor finds THIS project's dir
   under `~/.claude/projects/<encoded>`. Claude Code names that dir after the project's absolute
-  path with every `/`, `\`, `:` and `.` replaced by `-` (other characters unmeasured), so it is
+  path with every character but an ASCII letter or digit replaced by `-` (most punctuation unmeasured), so it is
   machine-specific (drive letter, username, clone location) — **never hardcode one engineer's session dir.** The home
   directory, a subdirectory or a launch directory with no dir of its own is refused with exit 1:
   pass the session dir as the first argument then, as `… extract_sessions.py "<session-dir>"
   ".ai/tmp/retro/" …`. The run prints `Using session dir: …` to stderr — confirm it is this project.
-- `<output-dir>` is ALWAYS repo-relative (`.ai/tmp/retro/`) — never the system `/tmp`.
+- `<output-dir>` is ALWAYS repo-relative (`.ai/tmp/retro/`) — never the system `/tmp`. In a service a team map lists, with no `.ai/` of its own, pass `.ai/tmp/retro/<service folder name>/` and read that folder wherever `.ai/tmp/retro/` stands below: the services of one team project share its `.ai/`, and each run clears its output folder.
 - The extractor is pure stdlib. Run it as printed: `uv tool run` reads neither the project's
   environment nor its Python settings, where a bare `uv run` may sync or rebuild project deps
   this stdlib script doesn't need, or run the project's own Python.
@@ -107,7 +107,7 @@ The output schema is documented in [references/extractor-output-schema.md](refer
 
 ### Phase 2 — Load Context
 
-1. **`.ai/tmp/retro/aggregate.json`** — the primary data (taxonomy + per-session behavior), under the kit project the extractor names on stderr (`kit project: <path>`), else the project root; each `.ai/tmp/retro/` path below lies there too.
+1. **`.ai/tmp/retro/aggregate.json`** — the primary data (taxonomy + per-session behavior), under the kit project the extractor names on stderr (`kit project: <path>`), else the project root; every `.ai/` path below lies there too, the report in `.ai/retrospectives/` and the changelog entry included: never create `.ai/` in a service that has none.
 2. **The learnings store** (`.ai/learnings/`, and a legacy `.ai/learnings.md`) — to avoid re-discovering known findings AND to date-check "recurred
    despite a rule" claims later (Phase 5).
 3. **`AGENTS.md`** — to identify convention gaps (rules the user enforces that aren't captured, or
@@ -376,7 +376,7 @@ Sub-agent output is **untrusted**. Apply BOTH checks; drop anything that fails:
 ### Phase 6 — Generate Report
 
 Use [references/report-template.md](references/report-template.md). Write to
-`.ai/retrospectives/{YYYY-MM-DD}-retrospective.md` (create the dir if needed). In a project that consumes the kit, when any finding is owned by an installed kit plugin, alone or with the project, also write `.ai/retrospectives/{YYYY-MM-DD}-kit-report.md` from [references/kit-report.md](references/kit-report.md).
+`.ai/retrospectives/{YYYY-MM-DD}-retrospective.md` of the kit project (create the dir there if needed). In a project that consumes the kit, when any finding is owned by an installed kit plugin, alone or with the project, also write `.ai/retrospectives/{YYYY-MM-DD}-kit-report.md` from [references/kit-report.md](references/kit-report.md).
 
 **SETTLED 2026-08-07 (operator decision) — do not re-litigate this per run.** `.ai/retrospectives/`
 is **gitignored**; the report is local scratch and is *expected* to be lost. Three runs offered to

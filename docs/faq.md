@@ -481,7 +481,7 @@ The lead publishes it, shares it, and each member joins, all through their agent
 [Working as a team](working-as-a-team.md) has the steps. In short:
 
 - **Publish.** The agent checks what the first commit would hold, creates a private remote
-  repository, reads its visibility back, and pushes one branch.
+  repository unless the project has one already, reads its visibility back, and pushes one branch.
 - **Share.** The agent gives the members you name write access to the team project. It
   grants no access to the service repositories: it lists the ones each member needs, for
   their owners to grant.
