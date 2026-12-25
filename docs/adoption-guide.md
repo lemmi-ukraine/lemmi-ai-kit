@@ -1406,7 +1406,8 @@ the contradiction out of the text. How often a session then follows your rule wa
 
 #### What the kit does not know about it
 
-`.ai/team-kit.toml` can name a company plugin in its `packs` list, but the kit does not know where
+`.ai/team-kit.toml` can name a company plugin in its `packs` list, by its bare name: with
+`@<marketplace>` after it the kit reads no pack from the list at all. The kit does not know where
 the plugin comes from. The release check and a member's join name it apart from the kit's packs and
 print no command that installs it, so the lead tells the members to install it.
 [Working as a team](working-as-a-team.md#set-up-the-lead) says how.
