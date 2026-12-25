@@ -72,8 +72,9 @@ grades, tier letters or agent shorthand in the verdict.
 
 **In a release window** the verdict names the window (the releases from the oldest to the newest tag in it) and says
 what those releases added or changed that is worth taking; the rest of the page is as above. Each block's Source
-mechanism names the releases whose Rows cell in `delta.md`'s Releases table holds one of the block's row ids, so
-the plan answers "what is new since that release" per suggestion. In a release window `delta.md` is therefore
+mechanism names the releases whose Rows cell in `delta.md`'s Releases table holds one of the block's row ids, and
+a block with a row of the `Not credited` line says `release not credited: <ids>`, so the plan answers "what is new
+since that release" per suggestion. In a release window `delta.md` is therefore
 written before the blocks (extension-plan's phase 6 says when).
 
 **In onboarding mode** the page addresses the team that is starting with the kit, in this order:

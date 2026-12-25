@@ -166,7 +166,12 @@ be told apart by whether their evidence moved, and they are not re-judged one by
 
 **New mechanisms.** Added files, and changed files that no old row cites, are inventoried with
 `practice-inventory`. A new row's id continues its area's numbering after the highest old id (A.48
-after A.47); a new area takes the next free letter.
+after A.47); a new area takes the next free letter. A new row whose mechanism was already there at
+the old pin, which the old run missed, is still `new`, and its Why cell opens `missed at the old
+pin: <path>:<lines>`, read at the old pin as section 6 says, so a reader of this file does not take
+it for an addition. Where the old content was not kept (a harness, a team's configuration, a text),
+the cell opens `old pin: not kept`, or `old pin: no file` when section 2's two file lists show the
+cited file as added.
 
 **Moved lines.** A changed file's cited line may hold something else now. Re-read the mechanism at
 the new pin and cite it there; never carry an old line number into the new catalogue.
@@ -222,13 +227,15 @@ unread after two stops, a report's items whose files did not change; or "nothing
 ```
 
 `Change` values, the same in every form (`added` is the file-change table's value, never a row's):
-`new` (a mechanism the old pin did not have), `changed` (from an old run folder: section 4 selected
+`new` (a mechanism the old pin did not have; from an old run folder, one no old row has, section
+4's "New mechanisms"), `changed` (from an old run folder: section 4 selected
 it, so it was judged again, the old and new verdicts side by side showing whether the verdict moved
 or held; from a report or in a release window: the mechanism existed at the old pin and changed
 since), `removed` (the source no longer has it). From a report and in a release window, where every
-row is judged fresh, a removed mechanism is a lesson: its Id is `lesson <n>` from its area file and
-its verdict cells are empty; the old columns are empty, `Old rows` is the report's item count (0 in
-a release window), and `Re-judged` and `Kept` read 0.
+row is judged fresh, a removed mechanism is a lesson: its Id is `lesson <n>` from its area file
+(`lesson <area letter> <n>` when two areas have that number) and its verdict cells are empty; the
+old columns are empty, `Old rows` is the report's item count (0 in a release window), and
+`Re-judged` and `Kept` read 0.
 
 **New or changed, from a report or in a release window, where no old row decides it.** The rule is
 about the mechanism, read at the old pin, never about the share of lines the change added:
@@ -333,7 +340,14 @@ case for each shape below.
 
    Both files are scanned for hidden text, as section 2 says, before anyone reads them. The window
    holds what it claims when the first command exits 0 and the releases that `window-tags.txt`
-   names (a release is named by any of its tags) are exactly the window's N. Otherwise a release was
+   names (a release is named by any of its tags) are exactly the window's N. Passed or failed,
+   `scope.md` records, beside the releases, the check in one line, so a check that found nothing
+   reads apart from one that did not run, for example `window check: old pin an ancestor: yes;
+   window-tags.txt names the window's 2 releases and no other; ties: none`. A failed check writes
+   `no` for the ancestor, the releases `window-tags.txt` names beside the window's, or the window's
+   it does not name; two releases of one commit time among the window's, the old pin's and the next
+   older one's (a tie there decides the old pin) write `ties: <release> = <release> at <seconds>`,
+   the higher version first. When the check fails, a release was
    tagged out of commit order: a maintenance release merged forward into the default branch after a
    newer mainline release is the newest by commit time, and the window would run backwards, listing
    the mainline's newer files as removed; one merged earlier, as the old pin, makes the window hold
@@ -370,7 +384,8 @@ case for each shape below.
 6. **The changes.** Section 2's repository commands between the old and the new pin, into
    `rescan/source-changes.md`, with the pilot's new `map.md` giving the areas. Sections 3 and 4 do
    not apply: there are no old rows. The area readers write rows only for mechanisms the window added
-   or changed; a mechanism it removed is a lesson with its `commit:` citation.
+   or changed, each citing the window commit that did it (step 7 credits the row by it); a mechanism
+   it removed is a lesson with its `commit:` citation.
 7. **`delta.md`, release-window form.** The section 6 format with `Old run` `none: release window`,
    `Target pins` one pin, `Old rows`, `Re-judged` and `Kept` 0, Change `new`, `changed` or
    `removed` (a removed mechanism's Id `lesson <n>`), and one more section:
@@ -383,15 +398,29 @@ case for each shape below.
    | 2.4.0 | 2026-03-02 | 4e5f6a7 | tag message; CHANGELOG.md | A.02, B.05 |
    ```
 
-   Rows are the catalogue ids that cite a file this command lists for the release, run for each
-   release of the window with its previous pin: the commit of the next older release in step 2's
-   order (by commit time), and for the window's oldest the old pin:
+   Rows are the ids credited to the release by a commit their Source evidence cites
+   (`commit:<hex>`): catalogue ids, and a removed mechanism's lesson id as `## Rows` writes it,
+   credited the same way.
+   Read each cited commit with these two commands; the second prints tag names, which are
+   `tags.txt`'s, scanned in step 2:
 
    ```bash
-   git -C "<clone>" diff --name-only "<previous pin>...<release pin>"  # from the two commits' merge base
+   git -C "<clone>" rev-parse --verify --quiet "<cited commit>^{commit}"  # exit 1: credits nothing
+   git -C "<clone>" tag --contains "<cited commit>^{commit}"              # the tags that hold it
    ```
 
-   The three dots diff from the merge base, so a maintenance release merged forward inside the
-   window is credited to itself and to the release whose range merged it, never to a release in
-   between that only follows it by date (two dots would list its files there as removed). Release
-   is the release's name, Date its commit date. Every count is derived by command, never typed.
+   A commit that a tag of the old pin's release holds came before the window and credits nothing.
+   Any other tag that names no window release (not a version, a pre-release not named, a tag step 2
+   set aside, a release outside the window) is ignored, and a commit no window release holds
+   credits nothing. Any other commit is credited to the oldest window release that one of its tags
+   holds: the one whose line stands lowest in `tagged.txt`, whatever the dates say, because
+   `--date-order` prints no commit above one that descends from it, while a commit can be dated
+   before its parent. So a maintenance release cut from an older one keeps its own commits, and the
+   newest release is never credited with a commit an older one of the window holds. (A release
+   outside the window, such as one cut from a branch never merged, may have shipped it before.) A row
+   is credited once to each release that is the oldest to hold one of its commits. A row none of
+   whose commits is credited (none cited, none in the window, or none that resolves) goes on one line
+   under the table, `Not credited: <ids>` (or `Not credited: none`), and in the plan a block that
+   holds such a row says `release not credited: <ids>` beside the releases it names, so the block is
+   not read as adding nothing elsewhere. Release is the release's name, Date its commit date. Every
+   count is derived by command, never typed.
