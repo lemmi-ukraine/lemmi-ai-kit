@@ -925,6 +925,11 @@ def test_a_diagnosis_changes_no_exit_code_file_action_or_byte(
 # 20,000 comment openers on one line, none closed: a reader that rescans the line from each
 # opener needs about 14 seconds here (measured at 1.1 s for 5,000, 13.6 s for 20,000 and 50 s
 # for 40,000), a linear one well under a tenth of a second, so the bound is wide on purpose.
+#
+# The growth report at the end of the two tests below sees less on Windows: one read at this size
+# takes about 2 ms (measured on macOS), under one step of the Windows processor clock, so there the
+# line is expected to say nan, and a reader that became quadratic but still reads within a step
+# raises no warning. The Linux and macOS runs see it; `reader_timing` says why n is not raised.
 _OPENERS = 20_000
 _BOUND_SECONDS = 2.0
 

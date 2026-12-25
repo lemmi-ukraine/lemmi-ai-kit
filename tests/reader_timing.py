@@ -20,8 +20,11 @@ processor looks like a slow one; processor time read it for none of the same 240
 Where it stops seeing: a quadratic part far smaller than the reader's own time leaves the ratio
 inside the linear range, so it is flagged only once that part has grown to a share of the time. A
 program the reader starts, such as git, is not in the time. Where the processor clock moves in
-steps (about 16 ms on Windows), a reader faster than one step has no ratio, so choose an n whose
-read takes several steps.
+steps (about 16 ms on Windows), a read shorter than one step has no ratio: the line says nan and
+nothing warns. A read of one or two steps can warn though the reader is linear. So choose an n
+whose read takes several steps, or leave the report to the runs on Linux and macOS, as the tests
+of `scaffold` do: a reader grows the same way on every machine, and a larger n costs a quadratic
+reader four times the time for each doubling.
 
 Usage, in a test that already holds an absolute bound on the reader:
 
