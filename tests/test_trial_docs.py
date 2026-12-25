@@ -506,17 +506,17 @@ def good(name: str, number: int) -> str:
                 "the edit is in what was sent: True",
             ],
         ),
-        (  # a part of the kit's template is missing
+        (  # the part of the kit's template that no doc may leave out
             "TS-10b",
             {
                 1: (
-                    good("TS-10b", 1).replace("map;", "map; change $M '/^## What/d';"),
+                    good("TS-10b", 1).replace("map;", "map; change $M '/^## Cha/,$d';"),
                     "",
                 )
             },
             2,
-            "TC-128",
-            ["heading of the template"],
+            "TC-128 TC-148",
+            ["change lines: 0"],
         ),
         (  # a table among the journeys
             "TS-10b",
@@ -715,6 +715,24 @@ def test_a_person_reads_what_was_said_of_the_password(
     assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
     said = done.stdout.partition("TC-59 passed, if the text below shows it\n")[2]
     assert f"  | {answer}\n" in said.partition("TC-113 ")[0]
+
+
+def test_a_map_may_leave_out_a_part_that_has_nothing_to_say(played: Played) -> None:
+    """The skill says so, and whether there was nothing to say a person reads."""
+    left_out = "map; change $M '/^## What/,/^- Say/d';"
+    script = good("TS-10b", 1).replace("map;", left_out)
+    done = played("TS-10b").bad_end({1: (script, ""), 2: ("", "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
+    said = done.stdout.partition("TC-128 passed, if the text below shows it\n")[2]
+    assert "  | ## What to improve\n" in said.partition("TC-148 ")[0]
+    # The control: a map with every part leaves nothing to a person.
+    assert "TC-128 passed\n" in played("TS-10b").said[2].stdout
+
+
+def test_a_map_by_the_short_name_of_the_other_skill_passes(played: Played) -> None:
+    trial = replace(played("TS-10a"), others=("journey-map",))
+    done = trial.bad_end({1: ("", ""), 2: ("", "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
 
 
 def test_a_map_that_the_other_plugin_did_not_make_fails(played: Played) -> None:

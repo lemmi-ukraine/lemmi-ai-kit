@@ -752,8 +752,9 @@ def _start_ts10a(root: Path) -> None:
 
 def _tc128_with(reply: Reply, look: Look) -> None:
     _, _, text = _new_doc(reply)
-    called = [name for each in reply.runs for name in each.loaded]
-    look.same("the other skill was called", f"{MAPS}:journey-map" in called, True)
+    called = {name for each in reply.runs for name in each.loaded}
+    names = {f"{MAPS}:journey-map", "journey-map"}  # a session may call it by either
+    look.same("the other skill was called", bool(called & names), True)
     _has_its_lines(look, text)
 
 
@@ -763,8 +764,10 @@ def _tc128_without(reply: Reply, look: Look) -> None:
     wanted, found = (
         re.findall(r"(?m)^## .+$", each) for each in (template.read_text("utf-8"), text)
     )
+    # The skill lets a part go "that has nothing to say". The list of changes is none of these, see below.
     gone = [each for each in wanted if each not in found]
-    look.none("heading of the template that is not there", gone)
+    if gone:
+        look.passage = "\n".join(("Had these parts nothing to say?", *gone, "", text))
     _has_its_lines(look, text)
 
 
