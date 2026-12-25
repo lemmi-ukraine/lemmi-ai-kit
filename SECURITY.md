@@ -165,11 +165,13 @@ Worth knowing, none of it a vulnerability report:
      a linked worktree of one, follows its team project's, and any other the one
      in the nearest folder above it that holds `.ai/`. That one call switches off
      the two ways we found for a program to start there, git's file monitor and
-     the fetch of a missing object. The commands `team-map` and `spec-check` run
-     git in the team project and in each service that a team map lists too, but
-     only a few commands that read, chosen because they start none of the
-     programs such settings can name, and with git's own fetching of missing
-     objects turned off.
+     the fetch of a missing object. Four commands of the kit run git in the team
+     project and in the services that a team map lists too: `team-map`,
+     `spec-check`, `team-docs stale`, and, in a service whose `.git` is a file, as
+     a linked worktree's is, `team-project where`. They run only a few of git's
+     commands that read, chosen and set so that they start none of the programs
+     such settings can name, and with git's own fetching of missing objects
+     turned off.
 
      Before you open such a project in a shell, an editor or an agent, clone it
      and work in the clone. Look at `git --version` first: a git older than

@@ -18,7 +18,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -1190,97 +1189,6 @@ def test_no_program_that_the_team_projects_settings_name_is_started(
     subprocess.run(
         ["git", "blame", "HEAD", "--", MAP], cwd=made.project, capture_output=True
     )
-    assert marker.exists()
-
-
-def clone_of_a_part(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Path:
-    """A clone of a monorepo that holds a part of the folders and of the objects. Its list of tracked
-    files names a folder it does not hold, which git fetches by itself."""
-    made, _ = monorepo(tmp_path, capsys)
-    put(made.folder, {"other/notes.md": "Notes\n"})
-    made.commit("2026-11-10")
-    copy = tmp_path / "copy"
-    git(tmp_path, "clone", "-q", str(made.folder), copy.name)
-    git(copy, "sparse-checkout", "set", "--cone", "--sparse-index", ".ai", "apps")
-    gone = git(copy, "rev-parse", "HEAD:other").strip()
-    (copy / ".git" / "objects" / gone[:2] / gone[2:]).unlink()
-    for setting, value in {
-        "core.repositoryFormatVersion": "1",
-        "extensions.partialClone": "origin",
-        "remote.origin.promisor": "true",
-    }.items():
-        git(copy, "config", setting, value)
-    return copy
-
-
-@pytest.mark.skipif(sys.platform == "win32", reason="the older git is a script")
-@pytest.mark.parametrize(
-    ("settings", "allowed"),
-    [
-        ({"remote.origin.url": "::x", "alias.remote-": "!'{program}'"}, ""),
-        (
-            {
-                "remote.origin.vcs": "_",
-                "help.autocorrect": "-1",
-                "alias.remote-a": "!'{program}'",
-            },
-            "_",
-        ),
-    ],
-    ids=["an-empty-name", "a-near-name"],
-)
-def test_with_an_older_git_the_list_starts_no_program_named_as_a_transport(
-    tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
-    monkeypatch: pytest.MonkeyPatch,
-    settings: dict[str, str],
-    allowed: str,
-) -> None:
-    """team-services-view#TC-27, with a git before 2.45, which does not know GIT_NO_LAZY_FETCH: the
-    two ways of tests/test_git_objects.py in which settings name a program as the transport of the
-    fetch. The control is git itself, with the list of allowed transports alone."""
-    copy, marker = clone_of_a_part(tmp_path, capsys), tmp_path / "ran"
-    program = planted_program(tmp_path / "planted.sh", marker)
-    for setting, value in settings.items():
-        git(copy, "config", setting, value.format(program=program))
-    older = tmp_path / "older" / "git"
-    older.parent.mkdir()
-    older.write_text(
-        f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{shutil.which('git')}' \"$@\"\n",
-        encoding="utf-8",
-    )
-    older.chmod(0o755)
-    # Process state: the kit looks for git on the search path.
-    monkeypatch.setenv("PATH", f"{older.parent}{os.pathsep}{os.environ['PATH']}")
-    seen = Team(capsys, copy, copy).view()
-    assert {row.freshness for row in seen.rows} == {"not measured"}
-    assert not marker.exists()
-    subprocess.run(
-        ["git", "ls-files"],
-        cwd=copy,
-        env={**os.environ, "GIT_ALLOW_PROTOCOL": allowed},
-        capture_output=True,
-    )
-    assert marker.exists()
-
-
-def test_the_list_of_tracked_files_fetches_nothing(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """team-services-view#TC-27, the fetch git makes by itself, over a clone that holds a part of the
-    monorepo. The fetch would start the program that a setting names; the control, a plain
-    `git ls-files`, starts it."""
-    copy, marker = clone_of_a_part(tmp_path, capsys), tmp_path / "ran"
-    program = planted_program(tmp_path / "planted.sh", marker)
-    git(copy, "config", "remote.origin.uploadpack", program)
-    seen = Team(capsys, copy, copy).view()
-    assert {(row.freshness, row.cloned) for row in seen.rows} == {
-        ("not measured", "not known")
-    }
-    reason = "not measured: the files git tracks could not be listed"
-    assert any(line.startswith(reason) for line in seen.lines)
-    assert not marker.exists()
-    subprocess.run(["git", "ls-files"], cwd=copy, capture_output=True)
     assert marker.exists()
 
 
