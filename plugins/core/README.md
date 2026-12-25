@@ -196,10 +196,11 @@ spelling to use instead:
   begin with `set -o pipefail;`;
 - in zsh, `${PIPESTATUS[0]}`, which is empty there. zsh has `${pipestatus[1]}`.
 
-A pipeline that ends in a command with an answer of its own, such as `grep -q` or `diff`, passes. The
-shell is read from the `SHELL` variable of the hook's own process: if the Bash tool is set to another
-shell, the hook does not see it. A script file that the command runs and a single-quoted string given
-to `eval` or `bash -c` are not read.
+A pipeline that ends in a command with an answer of its own, such as `grep -q` or `diff`, passes. A
+group, parentheses, a loop, an `if` or a `case` before the pipe is not judged. The shell is read from
+the `SHELL` variable of the hook's own process: if the Bash tool is set to another shell, the hook
+does not see it. A script file that the command runs and a single-quoted string given to `eval` or
+`bash -c` are not read.
 
 A hook wired into a settings file reached windows that were already open, on their next call, in one
 recorded case in another consumer: the delay was not timed, and for a plugin registration it is

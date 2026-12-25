@@ -2792,7 +2792,7 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
         )
         counts[kind] = len(in_header)
     # In numbers too: a limit dropped from the header and from the table together is still a change here.
-    assert counts == {"ALLOWED": 31, "REFUSED": 6}, counts
+    assert counts == {"ALLOWED": 32, "REFUSED": 6}, counts
 
 
 def test_the_header_names_the_switch_file_and_every_key() -> None:
@@ -3527,7 +3527,15 @@ _MISREAD_ROWS: list[Row] = [
         "allow",
         "",
     ),
+    (
+        "f and w with a modifier letter",
+        "git show $ref:fwupd/x",
+        "modifier",
+        "allow",
+        "",
+    ),
     ("f with a plain letter", 'git show "$ref:file.txt"', "allow", "allow", ""),
+    ("f and f with a plain letter", "git show $ref:ffmpeg/x", "allow", "allow", ""),
     ("a letter that is no modifier", 'git show "$ref:docs/x"', "allow", "allow", ""),
     ("a capital that is no modifier", "git show $ref:README.md", "allow", "allow", ""),
     ("a colon and a space", 'echo "$name: text" $name: text', "allow", "allow", ""),
@@ -3616,6 +3624,20 @@ _MISREAD_ROWS: list[Row] = [
     ),
     ("a quote that never closes", "echo it's $ref:tests/x", "allow", "allow", ""),
     ("a string that never closes", 'echo $ref:tests/x "a', "allow", "allow", ""),
+    (
+        "single quotes in a case in a substitution in quotes",
+        "echo \"$(case $x in a) echo '$ref:tests';; esac)\"",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a modifier after a case in a substitution in quotes",
+        'echo "$(case $x in a) echo b;; esac) $ref:tests"',
+        "modifier",
+        "allow",
+        "",
+    ),
     # `$?` straight after a pipeline
     ("the exit after tail", "make | tail -5; echo $?", "status", "status", ""),
     ("the exit in quotes", 'make 2>&1 | tail; echo "exit $?"', "status", "status", ""),
@@ -3647,8 +3669,59 @@ _MISREAD_ROWS: list[Row] = [
     ("a pipeline over two lines", "make |\n  tail -5\necho $?", "status", "status", ""),
     ("a pipe for both streams", "make |& tail; echo $?", "status", "status", ""),
     ("three commands", "make | grep x | head -3; echo $?", "status", "status", ""),
-    ("a group before the pipe", "(make; ls) | tail; echo $?", "status", "status", ""),
-    ("a pipeline in a group", "(make | tail; echo $?)", "status", "status", ""),
+    (
+        "a command after a group",
+        "(echo a) | make | tail; echo $?",
+        "status",
+        "status",
+        "",
+    ),
+    # a compound command before the pipe is not judged: these are correct, those of the limit are not
+    *(
+        (f"{name} before the pipe", f"{text} | tee f; echo $?", "allow", "allow", "")
+        for name, text in (
+            ("parentheses that print", "(echo a; echo b)"),
+            ("a group that prints", "{ echo a; echo b; } 2>&1"),
+            ("a group that forgives", "{ make || true; }"),
+            ("a loop that prints", "for i in 1 2; do echo $i; done"),
+            ("a loop over a command", "while read l; do echo $l; done < <(make)"),
+            ("an if that prints", "if [ -f g ]; then echo a; else :; fi"),
+            ("a case that prints", "case $x in (a) echo a;; (*) ;; esac"),
+        )
+    ),
+    (
+        "a case that prints in parentheses",
+        "(case $x in a) echo a;; esac | tee f; echo $?)",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "case patterns named like listed commands",
+        "case $x in head|tail) echo $?;; esac",
+        "allow",
+        "allow",
+        "",
+    ),
+    ("a pipeline in parentheses", "(make | tail; echo $?)", "status", "status", ""),
+    ("a pipeline in a group", "{ make | tail; echo $?; }", "status", "status", ""),
+    (
+        "a pipeline in a function",
+        "f() { make | tail; return $?; }",
+        "status",
+        "status",
+        "",
+    ),
+    ("the exit in a group", "make | tail; { echo $?; }", "status", "status", ""),
+    ("a brace that is an argument", "make { | tail; echo $?", "status", "status", ""),
+    ("a lookup", "command -v make | head -1; echo $?", "status", "status", ""),
+    (
+        "a command from a substitution",
+        "$(cat f) | tail; echo $?",
+        "status",
+        "status",
+        "",
+    ),
     (
         "a pipeline in a loop",
         "for i in 1 2; do make | tail; echo $?; done",
@@ -3785,6 +3858,73 @@ _MISREAD_ROWS: list[Row] = [
         "allow",
         "",
     ),
+    (
+        "a heredoc and a redirect before the pipe",
+        "cat <<'E' 2>/dev/null | tee f\nx\nE\necho $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a heredoc read by its dash",
+        "cat - <<'E' | tee f\nx\nE\necho $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a here-string before the pipe",
+        'cat <<< "$x" | tee f; echo $?',
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "a here-string that is a number",
+        "cat - <<<5 | tee f; echo $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    ("cat of its own input", "cat | tee f; echo $?", "allow", "allow", ""),
+    ("true before the pipe", "true | tee f; echo $?", "allow", "allow", ""),
+    ("a colon before the pipe", ": | tee f; echo $?", "allow", "allow", ""),
+    (
+        "a heredoc for the command before",
+        "cat <<'E' > g; cat f | tail; echo $?\nx\nE",
+        "status",
+        "status",
+        "",
+    ),
+    (
+        "echo before the pipe in a group",
+        '{ echo x | tee f; echo "rc=$?"; }',
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "echo before the pipe in a group after then",
+        "if ls; then { echo x | tee f; echo $?; }; fi",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "printf before the pipe in a function",
+        "log() { printf x | tee -a f; return $?; }",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
+        "printf before the pipe in a function with the keyword",
+        "function log { printf x | tee -a f; return $?; }",
+        "allow",
+        "allow",
+        "",
+    ),
+    ("a group after the pipe", "make | { tail; echo $?; }", "allow", "allow", ""),
     # `PIPESTATUS`, which zsh does not have
     ("PIPESTATUS", 'make | tail; echo "${PIPESTATUS[0]}"', "pipestatus", "allow", ""),
     ("a bare PIPESTATUS", "make | grep x; rc=$PIPESTATUS", "pipestatus", "allow", ""),
@@ -3866,6 +4006,20 @@ _MISREAD_ROWS: list[Row] = [
         "allowed:misread-later-status",
     ),
     (
+        "the exit after parentheses",
+        "(make | tail); echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-later-status",
+    ),
+    (
+        "the exit after an assignment from a pipeline",
+        "ls; x=$(make | tail -1); echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-later-status",
+    ),
+    (
         "the exit after a date",
         'make | tail; echo "$(date) $?"',
         "allow",
@@ -3878,6 +4032,23 @@ _MISREAD_ROWS: list[Row] = [
         "allow",
         "allow",
         "allowed:misread-later-status",
+    ),
+    *(
+        (name, f"{text} | tail; echo $?", "allow", "allow", "allowed:misread-compound")
+        for name, text in (
+            ("a failure in parentheses", "(cd x && make)"),
+            ("a failure in a group", "{ echo a; make; } 2>&1"),
+            ("a failure in a loop", "for f in a b; do make $f; done"),
+            ("a failure in an if", "if ls; then make; fi"),
+            ("a failure in a case", "case $x in a) make;; esac"),
+        )
+    ),
+    (
+        "tail in parentheses",
+        "make | (tail); echo $?",
+        "allow",
+        "allow",
+        "allowed:misread-last-command",
     ),
     (
         "tail by its path",
@@ -3947,9 +4118,9 @@ def test_the_misread_table_states_its_surface() -> None:
     names = [row[0] for row in _MISREAD_ROWS]
     assert len(set(names)) == len(names)
     assert dict(Counter(row[2] for row in _MISREAD_ROWS)) == {
-        "allow": 64,
-        "modifier": 21,
-        "status": 30,
+        "allow": 95,
+        "modifier": 23,
+        "status": 37,
         "pipestatus": 3,
         "move": 1,
     }
@@ -4027,12 +4198,18 @@ _LETTER_WORDS = [
         for second in _LETTERS
         if second not in _TAKING_THE_NEXT
     ),
+    # and they stack: `$ref:fwupd/x`
+    *(
+        first + second + third + "0/0"
+        for first in _TAKING_THE_NEXT
+        for second in _TAKING_THE_NEXT
+        for third in "ak"
+    ),
 ]
 
 
 def _loses_text(word: str) -> bool:
-    after = word[1] if word[0] in _TAKING_THE_NEXT else word[0]
-    return after in _MODIFIER_LETTERS
+    return word.lstrip(_TAKING_THE_NEXT)[0] in _MODIFIER_LETTERS
 
 
 def test_the_hook_refuses_the_letters_that_lose_text_and_no_other(
@@ -4106,6 +4283,9 @@ _MISREAD_HOSTILE: list[tuple[str, str]] = [
     ("names and colons in a string", '"' + "$a:x" * 20000 + '"'),
     ("pipelines", "a | tail; " * 8000),
     ("pipelines in parentheses", "(a | tail; " * 6000 + ")" * 6000),
+    ("braces that are arguments", "! " * 20000 + "x " + "{ " * 20000),
+    ("groups in groups", "{ a | tail; " * 8000 + "} " * 8000),
+    ("cases in cases", "case x in a) b | tail;; " * 6000),
     ("heredocs in substitutions", "\"$(cat <<'E'\nx\nE\n)\" " * 4000),
     ("an open string of escapes", '"' + "\\$" * 30000),
 ]
