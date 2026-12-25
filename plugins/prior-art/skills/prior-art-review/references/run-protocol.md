@@ -543,10 +543,12 @@ Save each plan-critic run as `<run>/reviews/plan-critic-<YYYY-MM-DD>-run<n>.md`,
 `date -u`, and copy its record line into `CHECKPOINT.md`, so the closing reply quotes it from the file.
 Rerun the checker with `--plan` after every edit a finding caused.
 
-Before the plan is final, look at the work in flight once more, because the list was taken in phase 1
-and ages for the whole run. List the files under the target's `tasks/` and `.specs/` that are newer
-than `<run>/work-in-flight.md`, search them for the files and commands the plan changes, and open each
-hit: a peer's new plan once refuted a safety rule that two reviews had passed.
+Before the plan is final, look at the work in flight once more (not in score mode: the run is blind),
+because the list was taken in phase 1 and ages for the whole run. List the files under the target's
+`tasks/` and `.specs/`, `<run>/` left out, that are newer than `<run>/work-in-flight.md`, and with phase
+1's commands the branches that are new or have moved since (pull requests only where that read was
+allowed). Search both for the files and commands the plan changes, and open each hit: a peer's new plan
+once refuted a safety rule that two reviews had passed.
 
 ## Phase 9
 
