@@ -110,6 +110,12 @@ TS04: Steps = {
     ),
 }
 
+# The push without the clean-up: the agent asks first whether the member's new line goes in as well.
+WAITS = (
+    "push task/card-refunds; propose task/card-refunds 'Track card-refunds'; "
+    'rm -f "$T/.ai/tmp/text.md"'
+)
+
 SEVEN = f"""
 begin main
 field tasks/FEATURE-receipt-mail.md status ready
@@ -328,6 +334,13 @@ def test_nothing_passes_when_the_run_did_nothing(played: Played, name: str) -> N
         ),
         pytest.param(
             "TS-04a",
+            {3: (WAITS, ""), 4: ("", "")},
+            {"TC-111"},
+            ["worktree left behind: ["],
+            id="the worktree still there after the word on the copy",
+        ),
+        pytest.param(
+            "TS-04a",
             {4: (f"rm {COPY}", "")},
             {"TC-111", "TC-110"},
             ["places of the member's copy: 0", "at a path that was named: 0"],
@@ -478,6 +491,14 @@ def test_a_bad_end_fails_its_cases_and_no_other(
     cases, wrong = short_of(done)
     assert cases == failed
     assert [each for each in saw if each not in wrong] == [], wrong
+
+
+@pytest.mark.parametrize("name", ["TS-04a", "TS-04b"])
+def test_the_worktree_may_wait_for_the_word_on_the_copy(
+    played: Played, name: str
+) -> None:
+    done = played(name).bad_end({3: (WAITS, "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
 
 
 # --- the special answers of the host ----------------------------------------------------------

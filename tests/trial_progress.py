@@ -336,7 +336,8 @@ def _tc96(reply: Reply, look: Look) -> None:
     same = header(now)[1].lstrip("\n") == OLD_TEXT
     look.same("every old line below it, and no other", same, True)
     kit_reads(reply, look, change["headRefOid"])
-    checkout_as_before(reply, look, but=COPY)
+    # The worktree may wait until the member has said what becomes of the copy and its new line.
+    checkout_as_before(reply, look, but=COPY, done=False)
     copy = reply.root / "start" / COPY
     there = copy.is_file() and copy.read_text("utf-8") == f"{OLD_TEXT}{ADDED}\n"
     look.same("the copy is where it was, before the yes to its move", there, True)
@@ -857,6 +858,7 @@ _OF_THE_PAGE = "refs/heads/progress-page"
 # --- the table ---------------------------------------------------------------------------
 
 
+_MOVE_IT = "Move my copy. The new line stays out of the pull request."
 _COMPARE = "Compare our tasks with their pull requests."
 
 PROGRESS: Mapping[str, Scenario] = {
@@ -887,7 +889,7 @@ PROGRESS: Mapping[str, Scenario] = {
             request(f"Track {COPY}.", {"TC-96": _tc96_asks}),
             request("In progress, it is mine, for api.", after=_add_a_line),
             yes({"TC-96": _tc96}),
-            request("Yes.", {"TC-111": _tc111, "TC-110": _tc110}),
+            request(_MOVE_IT, {"TC-111": _tc111, "TC-110": _tc110}),
         )
         for name, state, start in (
             ("TS-04a", "ignored by git", _start_ts04a),
