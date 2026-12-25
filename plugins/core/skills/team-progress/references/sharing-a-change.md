@@ -1,0 +1,323 @@
+# Sharing a change — from an edit to one pull request
+
+`team-progress` and `team-docs` share every change this way. The rules at the top of the skill that sent you
+here hold in each step.
+
+- [1. Where the change goes](#1-where-the-change-goes)
+- [2. Is there an open change of this file](#2-is-there-an-open-change-of-this-file)
+- [3. Make the worktree](#3-make-the-worktree)
+- [4. Commit](#4-commit)
+- [5. Check for passwords and keys](#5-check-for-passwords-and-keys)
+- [6. STOP: the member decides](#6-stop-the-member-decides)
+- [7. Push, and open the pull request](#7-push-and-open-the-pull-request)
+- [8. Ask for a review](#8-ask-for-a-review)
+- [9. A copy left in the checkout](#9-a-copy-left-in-the-checkout)
+- [10. Clean up](#10-clean-up)
+- [Without the list of pull requests](#without-the-list-of-pull-requests)
+- [Reading pull requests](#reading-pull-requests)
+- [When a command fails](#when-a-command-fails)
+
+Copy this list into your answer or your notes and tick each step: it is easy to skip 2, the second half of 7,
+and 10.
+
+| Word | What it stands for |
+|---|---|
+| `<team>` | the team project, as `team-project where` printed it |
+| `<default>` | its default branch |
+| `<file>` | the file, from the team project's own folder: `tasks/BUG-late-refund.md` |
+| `<name>` | the change on this machine: the slug of its first task, the name of the doc, or `progress-page` |
+| `<tree>` | `<team>/.ai/tmp/changes/<name>`, the worktree |
+| `<branch>` | the change's branch on the host |
+| `<start>` | the branch it starts from: `<default>` for a new change, `<branch>` for an open one |
+
+## 1. Where the change goes
+
+```bash
+git -C "<team>" fetch origin && git -C "<team>" remote set-head origin --auto
+kit team-project where --from "<team>"
+```
+
+Go on only when the fetch ended with 0: on 1 some branches arrived and the default branch may be old, on 128 the
+host did not answer. `set-head` asks the host which branch is the default one, so `where` can name it now.
+
+Then the address, without a password that may stand in it. Never run `git remote -v`, which prints it whole:
+
+```bash
+clean() { sed -E -e 's/.*[?#].*@.*/not shown: it can hold a password/' -e 's#^([A-Za-z][A-Za-z0-9+.-]*://)?.*@#\1#' -e 's/[?#].*//'; }
+git -C "<team>" config --get remote.origin.url | clean
+git -C "<team>" remote get-url --push --all origin | clean
+gh api --hostname github.com user --jq .login
+```
+
+- The first line gives the host, `<owner>` and `<repository>`. The second is where a push goes: one line, with
+  the same owner and repository (`https` or `ssh` makes no difference). Two lines, or another place: show both and ask.
+- An address with a short name in place of the host (an ssh alias) does not say which host it is: ask once.
+- The login is the member's. Another host than `github.com`, no `gh`, or exit 4: see
+  [Without the list of pull requests](#without-the-list-of-pull-requests).
+
+## 2. Is there an open change of this file
+
+```bash
+gh pr list -R "github.com/<owner>/<repository>" --state open --limit 200 \
+  --json url,author,headRefName,baseRefName,isCrossRepository,changedFiles,files \
+  --jq '{read: length, cut: (length >= 200), found: [.[] | {url, by: .author.login, head: .headRefName, base: .baseRefName,
+    fork: .isCrossRepository, files_cut: (.changedFiles != (.files | length)),
+    holds: [.files[].path | select(IN("<file>"))]} | select(.files_cut or (.holds | length > 0))]}'
+```
+
+Several files: `IN("<file>", "<another file>")`. The answer is complete only when the command ended with 0 and
+nothing was cut:
+
+- `cut: true`: run it again with 1000 in both places. Still cut: the list was not read.
+- `files_cut: true` and nothing in `holds`: the host names at most 100 files here. Read them all with
+  `gh api --hostname github.com --paginate "repos/<owner>/<repository>/pulls/<number>/files?per_page=100" --jq '.[].filename'`
+
+| What you found | What you do |
+|---|---|
+| nothing, and the answer is complete | a new change |
+| one, by this member's login | continue it, and say so |
+| one, by somebody else | name the pull request and its author, and ask: add a commit to it? |
+| one with `fork: true` | name it and its author, and stop. Its branch is not in this repository |
+| one whose `base` is not `<default>`, or more than one | name them, and ask which one |
+
+**To continue an open change,** `head` is `<branch>` and `<start>`. Rule 2 says which
+branch names may go into a command; name any other and stop. Fetch it, and read the file there,
+because its status there is the one that counts:
+
+```bash
+git -C "<team>" fetch origin "+refs/heads/<branch>:refs/remotes/origin/<branch>"
+git -C "<team>" show "origin/<branch>:<file>"
+```
+
+**For a new change** `<branch>` is `task/<slug>`, `doc/<name>` or `progress-page`. Ask the host whether it is free:
+
+```bash
+git -C "<team>" ls-remote --exit-code origin "refs/heads/<branch>"
+```
+
+Exit 2: it is free. Exit 0: it is taken, mostly by a change that was merged; its branch is used up, so try
+`<branch>-2`, then `-3`. Exit 128: the host did not answer; stop.
+
+## 3. Make the worktree
+
+First, what the member's checkout holds:
+
+```bash
+git -C "<team>" status --porcelain --ignored -- "<file>"
+git -C "<team>" log --oneline "origin/<default>..refs/heads/<default>"
+```
+
+- The first prints ` M` or `M `: the member edited this file and did not commit it. The change will not hold that edit,
+  and a later pull stops on it. Name it, and ask whether to go on without it.
+- It prints `??` or `!!`: the file is only on this machine. Copy it into the worktree, and do step 9 later.
+- The second prints commits: they are not on the host, and a later pull stops on them. Name them, and ask the same.
+  `unknown revision` means that there is no such local branch; go on.
+
+```bash
+git -C "<team>" check-ignore -q "<tree>" && git -C "<team>" worktree list --porcelain
+git -C "<team>" worktree add --no-track -b "change/<name>" "<tree>" "origin/<start>"
+```
+
+The first ends with 1 when git would see the folder: stop, and say that the kit's set-up has to be run again.
+`--no-track` stays, else a plain `git push` could go to the default branch. When something is there already:
+
+| What is there | What you do |
+|---|---|
+| `<tree>` is in the list | a stopped session left it. Show `git -C "<tree>" status --short` and `git -C "<tree>" log --oneline HEAD --not --remotes=origin`, and continue it. Never delete it |
+| `<tree>` is in the list as `prunable` | its folder is gone. `git -C "<team>" worktree remove "<tree>"` clears the entry; then the next two rows |
+| no worktree, but the branch `change/<name>`, and `git -C "<team>" log --oneline "change/<name>" --not --remotes=origin` prints commits | show them, and continue: `git -C "<team>" worktree add "<tree>" "change/<name>"` |
+| the same, and it prints nothing | nothing can be lost: the command above with `-B` in place of `-b` |
+
+When `<file>` is on the host and not in the new worktree, git is set to show a part of the files only:
+`git -C "<tree>" sparse-checkout disable` changes that for this worktree alone.
+
+## 4. Commit
+
+Write the file in `<tree>`, as the skill says. Then write two files **beside** the worktree, so that they are in no
+commit: `<tree>.title.txt`, one line that says what changes, and `<tree>.text.md`, two to five lines for the reader of
+the pull request: which task, from which status to which, and why. Put titles, logins and addresses in backticks:
+a bare `@login` sends that person a message.
+
+```bash
+git -C "<tree>" add -f -- "<file>"
+git -C "<tree>" commit -F "<tree>.title.txt"
+git -C "<tree>" show --name-only --format= HEAD
+```
+
+`-f`, because an older set-up lets git ignore `tasks/` and `docs/`. The last line must print the files you wrote and no
+other. One more means that a hook of the project added it: show it to the member and stop.
+
+## 5. Check for passwords and keys
+
+```bash
+kit team-project preflight --project "<tree>" --branch "<branch>" --text "<tree>.title.txt" --text "<tree>.text.md"
+```
+
+- `ready`: go on.
+- `refused`: tell the member which file, line and kind, never the value. Take it out where it is. When it stands in a
+  commit, a further commit that deletes it would still send it, so make the commits that were not pushed again:
+  `git -C "<tree>" reset --soft "$(git -C "<tree>" merge-base HEAD "origin/<start>")"`, then step 4. A real key that was
+  pushed or shown before has to be replaced by its owner.
+- `could not measure`: it says what is missing. This is no `ready`; stop until it is.
+
+There is no way around this step, also when the member asks for one.
+
+## 6. STOP: the member decides
+
+Show the title, the text and this table, every value filled in, the commands in full:
+
+| Step | Target | Exactly |
+|---|---|---|
+| Push commit `1a2b3c4`, 1 file: `tasks/BUG-late-refund.md` | `github.com/example/team`, new branch `task/late-refund` | `git -C … push --porcelain --no-follow-tags origin HEAD:refs/heads/task/late-refund` |
+| Open one pull request into `main` | the same, as `octocat` | `gh pr create …` |
+| Ask `hubot` for a review: **this person gets a message** | the same | `gh api … requested_reviewers …` |
+
+Leave out a row that does not apply: a commit added to an open change has the first row only, with the address of the
+pull request and its author as the target. Ask for a review only when the member or the skill calls for one.
+
+**Wait for the answer.** A yes covers this table, once. An answer that changes something means: change it, and show the
+table again. With a no, everything stays on this machine: name the worktree, which the next request continues.
+
+| Good | Bad |
+|---|---|
+| the table, then "Shall I do these two steps?" | "Shall I push?" |
+| `origin HEAD:refs/heads/task/late-refund` | `git push`, which goes where a setting says |
+
+## 7. Push, and open the pull request
+
+Only after a yes to the table of step 6. First, is it still true?
+
+```bash
+git -C "<tree>" rev-parse HEAD
+git -C "<team>" fetch origin
+git -C "<tree>" diff --quiet "HEAD...origin/<start>" -- "<file>"
+```
+
+The first is the commit of the table. The third ends with 0: nobody changed the file there since. Then run the list of
+step 2 again, and for a new branch its `ls-remote` too, which must still end with 2. When anything is new, nothing is
+pushed: make the change again on what is there now (steps 3 to 5), and show a new table.
+
+```bash
+git -C "<tree>" push --porcelain --no-follow-tags origin "HEAD:refs/heads/<branch>"
+git -C "<tree>" ls-remote --exit-code origin "refs/heads/<branch>"
+```
+
+The push counts when the second line shows the commit of the table. An exit of 0 alone does not say so: a setting can
+send a push elsewhere. Then, for a **new** branch only:
+
+```bash
+gh pr create -R "github.com/<owner>/<repository>" --base "<default>" --head "<branch>" \
+  --title "$(cat "<tree>.title.txt")" --body-file "<tree>.text.md"
+```
+
+It prints the address. When it fails, run the list of step 2 again before you say anything: the pull request can be open
+although the command failed. **Never create one twice.** When none is open, report the tool's line, and that the branch
+is on the host. The title and the text of a pull request that was open before stay as they are.
+
+## 8. Ask for a review
+
+Only with its row in the table. `<number>` is the last part of the pull request's address:
+
+```bash
+gh api --hostname github.com -X POST "repos/<owner>/<repository>/pulls/<number>/requested_reviewers" \
+  -f "reviewers[]=<login>" --jq '[.requested_reviewers[].login]'
+```
+
+The login must stand in the answer. When it does not, or the command fails: the pull request stays, and you say that
+nobody was asked, and why.
+
+## 9. A copy left in the checkout
+
+Only for a file that git did not know in the checkout (`??` or `!!` in step 3), and only after the push counted.
+
+```bash
+git -C "<tree>" show "HEAD:<file>" > "<tree>.pushed" && \
+  git diff --no-index --ignore-cr-at-eol -U0 -- "<tree>.pushed" "<team>/<file>"
+```
+
+Exit 0: they are the same. Exit 1: name each line that differs; it is only in the member's copy. Say that a later pull
+stops at this copy, and ask whether to move it to `.ai/tmp/moved/<today>/<file>`, where it is kept. This needs a yes of
+its own. After it, run the comparison once more, since the member can have gone on writing, and then:
+
+```bash
+to="<team>/.ai/tmp/moved/<today>/<file>"
+[ ! -e "$to" ] && mkdir -p "$(dirname "$to")" && mv -n "<team>/<file>" "$to" && ls -l "$to"
+```
+
+When something is at that place, take `<today>-2`, then `-3`. Print the path in full.
+
+## 10. Clean up
+
+Only when `ls-remote` in step 7 showed the commit: git protects an edit in a worktree, but not a commit that was never
+pushed.
+
+```bash
+git -C "<tree>" status --porcelain --ignored
+git -C "<team>" worktree remove "<tree>"
+git -C "<team>" update-ref -d "refs/heads/change/<name>" "<commit of the table>"
+rm -f -- "<tree>.title.txt" "<tree>.text.md" "<tree>.pushed"
+```
+
+The first must print nothing; a file it names is in no commit, so stop and show it. Never add `--force`. After a push
+that did not count, leave everything where it is and say where.
+
+## Without the list of pull requests
+
+On another host, with no `gh`, without a sign-in, or when the list was not read, say which it is. Do not call that "no
+open change". Name the fetched branches that change the file, and let the member decide:
+
+```bash
+git -C "<team>" for-each-ref --format='%(refname)' refs/remotes/origin/ | while read -r ref; do
+  [ "$ref" = refs/remotes/origin/HEAD ] || git -C "<team>" diff --quiet "origin/<default>...$ref" -- "<file>" || printf '%s\n' "$ref"
+done
+```
+
+A branch in this list can be merged already or have no pull request. The change, the check, the table and the push stay the
+same. In place of `gh pr create`, show title and text, and the member opens the pull request in the browser. The login is
+not known then: ask for it where the header needs one.
+
+## Reading pull requests
+
+Only the addresses that `--compare` listed, one after the other, `github.com` only:
+
+```bash
+cd "<team>/.ai/tmp/changes" && : > states.jsonl
+for url in \
+  "https://github.com/example/api/pull/12" \
+  "https://github.com/example/web/pull/7"
+do
+  if line="$(gh pr view "$url" --json url,state 2> states.err)"; then
+    printf '%s\n' "$line" >> states.jsonl
+  else
+    printf 'not read: %s: %s\n' "$url" "$(tr '\n' ' ' < states.err)"
+    if grep -qiE 'rate limit|HTTP 429|HTTP 401|error connecting|gh auth login' states.err; then echo "stopped here"; break; fi
+  fi
+done
+printf '[%s]\n' "$(paste -sd , states.jsonl)" > states.json
+```
+
+After `stopped here` no other call goes to the host: going on after a limit can get the member's account blocked. The
+addresses that were not read are "not checked", each with its reason.
+
+## When a command fails
+
+Give the tool's own line word for word, say what was done and what was not, and stop unless a row says more. The
+first row that fits counts.
+
+| `gh` says | It means | You |
+|---|---|---|
+| `gh auth login`, exit 4 | no sign-in | the member runs `gh auth login` in a terminal of their own. Never ask for a token |
+| `rate limit`, `HTTP 429` | the host's limit | stop all calls to the host; no second try |
+| `HTTP 401` | the sign-in is no longer valid | as in the first row |
+| `SAML` | the organisation wants its own sign-in | show the address that `gh` prints |
+| `error connecting to` | no connection | stop |
+| `Could not resolve to a …`, `HTTP 404` | not there, or this login may not see it | say both; the host does not tell which |
+
+| `git` says | It means | You |
+|---|---|---|
+| `(fetch first)`, `(non-fast-forward)` | somebody added a commit | back to step 7's first half: make the change again on it, new table. Never force |
+| `[remote rejected]` or `GH006`, with `remote:` lines | a rule or a check of the host | show the lines. A secret it found: step 5. Never offer the host's link to skip the check |
+| `(refname conflict)` | another branch is in the way of the name | ask for a name |
+| `failed to push some refs`, and no line with `!` | a hook on this machine | show what it printed. Never `--no-verify` |
+| `failed to sign`, `Author identity unknown` | git cannot sign here, or has no name | nothing is committed. The member runs the commit command of step 4 in their own terminal. Never `--no-gpg-sign` |
+| `index.lock` | another git is at work, or one died | ask. Never delete that file |
