@@ -149,12 +149,13 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   question ([its page](https://code.claude.com/docs/en/interactive-mode.md#wait-for-a-usage-limit-to-reset));
   keep the machine awake, because after a sleep of more than about 30 minutes across the reset it waits for
   Enter. It starts no such wait for a reset more than 24 hours away, in a `-p` run, in a background, Remote
-  Control or teammate session, or with an API key: there, and before a fourth limit that nobody will be there
-  for, arm one scheduled job, or one background waiter that exits a margin after that time, and probe again
-  when it wakes. Write into its text what stays forbidden (push, merge, spending), because nobody is there to
-  ask. That notice is then what restarts the work: with nothing armed, such a session waits until someone
-  types. A sub-agent is not restarted by a notice, so it stays in its turn instead ([runtime
-  hazards](../../agent-delegate/references/runtime-hazards.md)).
+  Control or teammate session, or with an API key: there arm one scheduled job, or one background waiter that
+  exits a margin after that time, and probe again when it wakes. Write into its text what stays forbidden
+  (push, merge, spending), because nobody is there to ask. That notice is then what restarts the work: with
+  nothing armed, such a session waits until someone types. A fourth limit that nobody will be there for
+  has no printed reset time yet: arm for it the wake-up on an estimate that the next bullet allows, which past
+  the reset you expect looks at the state first. A sub-agent is not restarted by a notice, so it stays in its
+  turn instead ([runtime hazards](../../agent-delegate/references/runtime-hazards.md)).
 - **A scheduled continuation is set from the printed reset time plus a margin, never from an
   estimate, and one job stands per stop.** Two scheduled runs started inside the limit window and
   did nothing, and two sessions created, deleted and recreated their resume jobs as the reset time
