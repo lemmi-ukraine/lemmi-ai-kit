@@ -874,7 +874,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "URL with user information or a password and an absolute home path, each in a file, in "
             "the message of a commit the push would send or in a text that --text names, a file or "
             "branch name that holds such a key, more than one branch where nothing was "
-            "pushed to origin yet, and a detached HEAD where something was. There it "
+            "pushed to origin yet, and a detached HEAD on either push. Where something was pushed it "
             "reads what HEAD's unpushed commits, those of a merge in progress and the uncommitted "
             "changes hold, and no more. A refusal names the line and the oldest commit, never the "
             "value, and each run prints the forms and names it looks for. A git-lfs file whose "
