@@ -16,7 +16,7 @@ opens nothing and runs nothing: it judges the bytes and names it is given. Four 
    to that by themselves: see `SecretForm.run`.
 4. **A content is searched whatever its encoding, and also when it is no text.** See `secrets_in`.
 
-What is not found stands in `LIMITS`, and only there. So a caller prints the names of `FORMS`,
+What is not found of these stands in `LIMITS`. So a caller prints the names of `FORMS`,
 `REFUSED_NAMES` and `LIMITS`, and that nothing else is looked for.
 """
 
@@ -63,6 +63,8 @@ LIMITS: tuple[str, ...] = (
     "A Google API key or a temporary AWS key is not found when more characters of its kind follow it"
     " directly, such as those of a second key.",
     "A key in a UTF-32 text without a byte order mark is not found.",
+    "These pass on purpose: words or numbers after sk-, small words after glpat- or GOCSPX-, a value"
+    " that ends in 12 equal characters, and a private_key field with a path or a short value.",
 )
 
 # What stands before most prefixes. After a letter or digit the prefix is as a rule the tail of a word,

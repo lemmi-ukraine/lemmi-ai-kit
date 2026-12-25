@@ -1362,13 +1362,15 @@ class SentCopy:
 @dataclass(frozen=True)
 class SentCopies:
     """What `preflight` reads: the files a first commit would hold, and every copy that commit
-    and the push could send, each kind counted."""
+    and the push could send, each kind counted; `submodules` is whether a gitlink is among them or
+    in the index."""
 
     files: tuple[str, ...]
     copies: tuple[SentCopy, ...]
     staged: int
     working: int
     held: int
+    submodules: bool
 
 
 @dataclass(frozen=True)
@@ -1441,6 +1443,14 @@ _COMMIT_AGAIN = (
     "; git commit --amend keeps it, so go back below that commit (git reset --soft <commit>~1) "
     "and commit again"
 )
+# What a push can send and no run reads, and what a run judges though no push sends it. The last is
+# said only of a project that has a submodule.
+_NOT_READ = (
+    "An annotated tag is not read, nor is the author or the committer of a commit.",
+    "A file that a filter stores in another form, such as an encrypted one, is also judged as it "
+    "lies here, so it can be refused though the push sends no value.",
+)
+_SUBMODULES_NOT_READ = "The commits of a submodule are not read."
 # The two in a monorepo whose own folder is taken for a repository. There no commit is wrong.
 _NAMED_WITH_A_URL = (
     "; the team map gives that service a clone URL: write - there if the folder is part of this "
@@ -1751,6 +1761,8 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
         len(staged),
         len(working),
         len({(entry.kind, entry.object_id, entry.path) for entry in held}),
+        any(entry.mode == _GITLINK for entry in every)
+        or any(entry.kind == "commit" for entry in held),
     )
 
 
@@ -2130,7 +2142,8 @@ def preflight(
         f"also read: {len(commits)} commit messages, {named}, "
         f"{len(dict.fromkeys(texts))} text files"
     )
-    lines += leak_check.looked_for()
+    not_read = (*_NOT_READ, _SUBMODULES_NOT_READ) if sent.submodules else _NOT_READ
+    lines += leak_check.looked_for(not_read)
     lines += left_out
     if unread is not None:
         lines.append(unread)

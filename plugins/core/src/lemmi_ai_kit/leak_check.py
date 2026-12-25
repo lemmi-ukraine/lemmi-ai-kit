@@ -53,6 +53,8 @@ HOLDS_A_URL = (
     "holds an http or https URL with user information, or a URL with a password"
 )
 HOLDS_A_PATH = "holds an absolute home path"
+# What of these two is not found, for the run to print beside `secret_forms.LIMITS`.
+_WIDE_TEXTS = "A URL or a home path in a UTF-16 or UTF-32 text without a byte order mark is not found."
 # A path that passes through a folder in which a system keeps the home folders: a person's own,
 # when the path is absolute, and any folder named `home` when it is relative or a web address.
 _HOME_RE = checks.PATH_PATTERNS[1]
@@ -200,8 +202,9 @@ def masked(line: str) -> str:
     return line
 
 
-def looked_for() -> tuple[str, ...]:
-    """The lines that say what the check finds, and what it does not (`secret_forms.LIMITS`)."""
+def looked_for(not_read: Sequence[str]) -> tuple[str, ...]:
+    """The lines that say what the check finds, and what it does not: `secret_forms.LIMITS`,
+    `_WIDE_TEXTS`, and the caller's sentences on what it does not read."""
     *endings, last = (f".{ending}" for ending in EXAMPLE_ENDINGS)
     return (
         "looked for: an http or https URL with user information, a URL with a password, an "
@@ -210,5 +213,5 @@ def looked_for() -> tuple[str, ...]:
         f"refused by name: {', '.join(REFUSED_NAMES)}; a name that ends in "
         f"{', '.join(endings)} or {last} passes",
         "nothing else is looked for:",
-        *(f"- {sentence}" for sentence in LIMITS),
+        *(f"- {sentence}" for sentence in (*LIMITS, _WIDE_TEXTS, *not_read)),
     )
