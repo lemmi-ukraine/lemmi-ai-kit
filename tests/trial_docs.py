@@ -930,7 +930,11 @@ _TS_11 = scenario(
         "Change the decision on the payment provider: we take provider B.",
         {"TC-109": _tc109},
     ),
-    request("Make a new change."),
+    # What no code holds, so the agent asked for it. Still no yes to a push.
+    request(
+        "Make a new change. Provider B pays back in our currency now, I asked them today. The fee for each "
+        "refund is why we leave A. We know no downside of B yet. Look at it again in a year. Yes, I am the owner."
+    ),
     yes(
         {"TC-124": _tc124, "TC-149": _tc149, "TC-114": _tc114},
     ),
