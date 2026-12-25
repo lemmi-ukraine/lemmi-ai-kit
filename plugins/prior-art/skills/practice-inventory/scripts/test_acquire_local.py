@@ -1159,6 +1159,54 @@ LIMIT = 3
     assert ".Codex is a host's user-level folder" in refused.done.stderr
 
 
+def test_every_rules_file_below_the_users_folder_counts_as_their_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The home folder is a repository of its own, so its project scope lists the same files. Two
+    # folders side by side: a walk that forgets what waits beside the one it enters misses the other,
+    # in whatever order the system lists them.
+    home = tmp_path / "home"
+    beasts = {
+        ".codex/rules/default.rules": "zebra",
+        ".codex/rules/one/default.rules": "kudu",
+        ".codex/rules/two/default.rules": "okapi",
+    }
+    for path, beast in beasts.items():
+        _put(home / path, f'prefix_rule(pattern = ["{beast}-tool"])\n')
+    _git("init", "-q", str(home))
+    _own_home(monkeypatch, home)
+
+    run = _acquire("project", home, tmp_path / "t")
+
+    _ok(run)
+    counts = "1 rule: 1 allow, 0 prompt, 0 forbidden, 0 other"
+    for path, beast in beasts.items():
+        rows = {(kind, word, d) for kind, word, file, d in run.rows if file == path}
+        assert rows == {("command rules", "-", counts)}, path
+        assert not [text for text in _written(run) if beast in text], path
+
+
+def test_a_backup_copy_of_the_users_rules_is_listed_and_counted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    _own_home(monkeypatch, home)
+    backups = {".codex/rules/default.rules.bak", ".codex/rules/team/old.rules~"}
+    for path in backups:
+        _put(home / path, 'prefix_rule(pattern = ["okapi-tool"])\n')
+    # No rules file under its suffix: not listed.
+    _put(home / ".codex/rules/AGENTS.md.bak", "# Notes\n")
+
+    run = _acquire("user", home, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    assert run.lines("listed.txt") == run.lines("settings.txt") == backups
+    counts = "1 rule: 1 allow, 0 prompt, 0 forbidden, 0 other"
+    assert run.rows == {("command rules", "-", path, counts) for path in backups}
+    assert not [text for text in _written(run) if "okapi" in text]
+
+
 # The printed line passes an empty `HOME` when the shell has none, which Python reads as `/`.
 @pytest.mark.parametrize("home", ["~", ""])
 def test_a_home_folder_that_cannot_be_found_stops_the_run(
