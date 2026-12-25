@@ -3846,7 +3846,7 @@ def test_a_repository_inside_a_monorepo_is_named_by_status_and_before_preflights
     git(shop, "commit", "-q", "-m", "the team map")
     before = {action: cli(capsys, action, shop) for action in ("status", "preflight")}
     assert [run.code for run in before.values()] == [0, 0], before
-    assert not any("not read" in run.out for run in before.values()), before
+    assert not any("\nnot read: " in f"\n{run.out}" for run in before.values()), before
     repository(shop / "tools", commit=True)
     write(shop / ".git" / "info" / "exclude", "/tools/\n")
     status, preflight = (cli(capsys, action, shop) for action in before)
@@ -3866,14 +3866,14 @@ def test_a_repository_inside_a_monorepo_is_named_by_status_and_before_preflights
     git(shop, "add", ".ai/service-folders.txt")
     after = [cli(capsys, action, shop) for action in before]
     assert [run.code for run in after] == [0, 0], after
-    assert not any("not read" in run.out for run in after), after
+    assert not any("\nnot read: " in f"\n{run.out}" for run in after), after
     (tmp_path / "parent").mkdir()
     project = with_team_block(set_up(tmp_path / "parent", capsys), *SERVICES)
     write(project / "package.json", json.dumps({"workspaces": [*SERVICES]}))
     git(project, "add", "package.json")
     parent = [cli(capsys, action, project) for action in before]
     assert [run.code for run in parent] == [0, 0], parent
-    assert not any("not read" in run.out for run in parent), parent
+    assert not any("\nnot read: " in f"\n{run.out}" for run in parent), parent
 
 
 def test_status_lists_only_the_other_repository_of_a_monorepo_whose_map_names_one(
@@ -4656,9 +4656,99 @@ def test_each_run_says_what_it_looks_for(
         if word.strip(",")[1:] in EXAMPLE_ENDINGS
     ], names
     at = run.lines.index("nothing else is looked for:") + 1
-    assert run.lines[at : at + len(LIMITS)] == [f"- {x}" for x in LIMITS], run.out
+    said = [x for x in run.lines[at:] if x.startswith("- ")]
+    assert said == run.lines[at : at + len(said)], "one list"
+    assert said[: len(LIMITS)] == [f"- {x}" for x in LIMITS], run.out
+    assert len(said) == len(LIMITS) + 3 and all(x.endswith(".") for x in said), run.out
     unread = check(capsys, member, "--text", tmp_path / "absent.txt")
     assert not any(x.startswith("looked for: ") for x in unread.lines), unread.out
+
+
+def limits(run: Run) -> list[str]:
+    """What the run says that it does not find or read, but for the sentences on the forms."""
+    known = {f"- {sentence}" for sentence in LIMITS}
+    return [x for x in run.lines if x.startswith("- ") and x not in known]
+
+
+def test_the_limit_on_wide_texts_without_a_mark_is_true(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A URL with a password and a home path in UTF-16 and UTF-32 without a mark. The control: with it
+    they are refused."""
+    member = pushed_member(tmp_path)
+    for mark in (False, True):
+        for encoding in ("utf-16", "utf-32"):
+            text = SECRET_LINE + HOME_LINE
+            held = text.encode(encoding if mark else f"{encoding}-le")
+            (member / f"{encoding}.txt").write_bytes(held)
+        run = check(capsys, member)
+        assert len(refused(run)) == (4 if mark else 0), run.out
+    (said,) = (x for x in limits(run) if "UTF-16" in x)
+    assert "URL" in said and "home path" in said and "UTF-32" in said, said
+
+
+def test_the_limit_on_tags_and_authors_is_true(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A tag of its own text and the author of a commit, each with a token, and the check is ready. The
+    control: the same text as the message is refused."""
+    member = pushed_member(tmp_path)
+    committed(member, {"a.md": "a\n"})
+    author = f"--author={TOKEN} <{TOKEN}@example.invalid>"
+    git(member, "commit", "-q", "--allow-empty", "-m", "a change", author)
+    git(member, "tag", "-a", "v1", "-m", TOKEN)
+    run = check(capsys, member)
+    assert (run.code, refused(run)) == (0, []), run.out
+    assert any("annotated tag" in x and "author" in x for x in limits(run)), run.out
+    git(member, "commit", "-q", "--allow-empty", "-m", TOKEN)
+    assert check(capsys, member).code == 1
+
+
+def test_the_limit_on_a_filter_that_stores_another_form_is_true(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A filter in the manner of git-crypt: what git stores, and a push sends, holds no value, and the
+    file here does. A first push is refused for it, a later one is not once the file was sent."""
+    member = pushed_member(tmp_path)
+    write(tmp_path / "hide.py", "import sys\nprint(len(sys.stdin.read()))\n")
+    script = (
+        f'"{Path(sys.executable).as_posix()}" "{(tmp_path / "hide.py").as_posix()}"'
+    )
+    git(member, "config", "filter.hide.clean", script)
+    committed(member, {".gitattributes": "*.key filter=hide\n"})
+    committed(member, {"a.key": f"{TOKEN}\n"})
+    assert TOKEN not in git(member, "show", "HEAD:a.key")  # positive precondition
+    later = check(capsys, member)
+    assert (later.code, refused(later)) == (0, []), later.out
+    git(member, "remote", "remove", "origin")
+    run = check(capsys, member)
+    assert (run.code, refused(run)) == (1, [holds_a_token("a.key")]), run.out
+    assert any("filter" in x and "refused" in x for x in limits(run)), run.out
+
+
+@pytest.mark.parametrize("push", ["later", "first"])
+def test_only_a_project_with_a_submodule_is_told_that_its_commits_are_not_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str
+) -> None:
+    """A submodule whose one commit holds a token is ready, and the run says why; so it does where only
+    an unpushed commit holds the submodule. The control, without one: no such sentence."""
+    member = pushed_member(tmp_path)
+    if push == "first":
+        git(member, "remote", "remove", "origin")
+    without = check(capsys, member)
+    assert not any("submodule" in x for x in limits(without)), without.out
+    committed(repository(member / "proto"), {"a.md": f"{TOKEN}\n"})
+    write(member / ".gitmodules", '[submodule "p"]\n\tpath = proto\n\turl = ../p\n')
+    git(member, "add", "-A")
+    staged = check(capsys, member)
+    git(member, "commit", "-q", "-m", "a submodule")
+    git(member, "rm", "-q", "--cached", "proto")
+    (member / "proto").rename(tmp_path / "proto")
+    git(member, "commit", "-q", "-m", "taken out")
+    for run in (staged, check(capsys, member)):
+        assert (run.code, refused(run)) == (0, []), run.out
+        (said,) = (x for x in limits(run) if "submodule" in x)
+        assert "commits" in said and "not read" in said, said
 
 
 def test_a_changed_sentence_on_what_is_not_found_changes_the_run(

@@ -553,11 +553,24 @@ _MISSED: tuple[tuple[bytes, ...], ...] = (
         (_ONE_EACH["Google API key"] + "_").encode(),
     ),
     (_ONE_EACH["npm token"].encode("utf-32-le"),),
+    tuple(
+        text.encode()
+        for text in (
+            *("sk" + "-my-company-prod-master-key", "sk" + "-" + "1234567890" * 2),
+            *(
+                "glpat" + "-correct-horse-battery",
+                "GOCSPX" + "-correct-horse-battery-pin",
+            ),
+            "npm" + "_" + _run(6) + "x" * 30,
+            f'{_FIELD}: "correct-horse-battery-staple"',
+            f'{_FIELD}: "{_run(19)}"',
+        )
+    ),
 )
 
 
 def test_each_limit_that_is_printed_is_true() -> None:
-    assert len(LIMITS) == len(_MISSED) == 6
+    assert len(LIMITS) == len(_MISSED) == 7
     for limit, contents in zip(LIMITS, _MISSED, strict=True):
         for content in contents:
             assert secrets_in(content) == (), limit
