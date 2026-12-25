@@ -282,6 +282,7 @@ in your own words, in any session in the team folder or below it. Two skills do 
 | You say | What happens |
 |---|---|
 | "add a task: refunds by card", "start the refund task", "block it, we wait for the client", "finish it" | `team-progress` changes the lines at the top of the task's file |
+| "track the file tasks/BUG-late-refund.md" | it gives an older task file, one without a status, its first lines, so that it is on the page |
 | "link this pull request to the refund task" | it adds the address to the task, so that the task can be compared later |
 | "what is in progress" | it reads the tasks as they are on the default branch |
 | "refresh the progress page" | it builds `PROGRESS.md` anew from the tasks |
