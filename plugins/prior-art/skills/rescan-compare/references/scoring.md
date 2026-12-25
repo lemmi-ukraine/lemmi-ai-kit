@@ -249,10 +249,21 @@ phase 7 may have added, merged or renumbered suggestions in the other. It writes
   words, so the owner can check the mapping in minutes. Write them as lines, never as a table: the
   scorer reads a line right after a table as one more row, and a reasons table invites a header
   close to the mapping's. A correction the owner makes is written into the file with the date.
+- **After the reason lines, the missed items whose gap a new finding names.** For an item marked
+  `yes` that no row covers, when a new finding names its gap (the same thing missing or wrong in the
+  target, as both texts state it) but proposes another change, one line:
+  `Same gap as <Ref>, another remedy in <New>: <why, at most 25 words>`. Several such findings share
+  the item's line, separated by `, `; a finding that fits two items stands in both lines. The
+  finding's own row does not change, whether it holds `-` or another item. An item that a row covers
+  gets no line, because it is found; one marked `no` or `rejected` gets none either, because the
+  lines are read beside the recall over `yes`. With no such item, the one line `Same gap: none`
+  shows that the matcher looked. The matcher writes these lines with the table, before the judging
+  sheet exists, and no verdict changes one. They hold no `|`, and the scorer reads none of them.
 
 Synthetic calibration: "add a pre-commit check that blocks a plan id in shipped code" covers "guard
 against plan ids leaking into published files" (same mechanism, same place); "write a checklist for
-reviewers" does not cover "add a reviewer bot" (same topic, different change).
+reviewers" does not cover "add a reviewer bot" (same topic, different change). "Count the plan ids in
+the published files" does not cover that guard either: it names the same gap, with another remedy.
 
 ## 6. The judging sheet and the judge
 
@@ -544,10 +555,29 @@ table pass behind a fence a renderer closes elsewhere.
 ## Reading them
 
 - <recall: valid, an upper figure, or void with the hits listed>
+- Same gap, another remedy: <the count from the command below this format, and each such missed item with its finding, then "these items stay missed"; or none; or not looked for; or void with recall>. Never add this count to recall.
 - <rejected items matched: proposed again with the same evidence, or with a new reason>
 - <unjudged new-only findings: how many, and why they were not judged>
 - <the bound: rough and likely low, beside the counts it came from>
 ````
+
+**The same-gap count** is the number of missed items whose gap a new finding names with another
+remedy, one line each in the mapping (section 5):
+
+```bash
+grep -c '^Same gap as ' "<new run folder>/rescan/mapping.md"
+```
+
+Before you take it, read every line that holds `Same gap` against the `missed` list of the
+`recall over yes` line: take out a line whose item is not in it, give each item one line of its own,
+starting at the margin with "Same gap as " and no mark before it, and write `Same gap: none` if you
+took out the last one. Where the matcher looked, an item that a later correction of the mapping or
+of a `Confirmed` mark made a miss gets its line now, if a new finding names its gap, and that line
+replaces a `Same gap: none`. A 0 comes with exit 1, and means none only when the file holds
+`Same gap: none`; with neither, write "not looked for": a miss then says nothing about its gap. For
+an item with a line, compare the two changes. For any other item of that list, once the matcher
+looked, no new finding names the gap: look in the new run's `catalogue.md` for the row that judged
+it away, or for no row at all.
 
 ## 9. Three worked examples (synthetic)
 

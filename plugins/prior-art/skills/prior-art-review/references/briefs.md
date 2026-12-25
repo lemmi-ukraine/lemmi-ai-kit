@@ -356,7 +356,7 @@ Inputs, read-only:
 - For context, the old analysis' text of each reference item: <the old report, or the old run's plan.md>
 - For context, the new plan's block of each new finding, in the plan as its writer left it: <run>/rescan/plan-as-written.md
 
-Output: <run>/rescan/mapping.md, these three parts in this order, a blank line between each two, and
+Output: <run>/rescan/mapping.md, these four parts in this order, a blank line between each two, and
 nothing else:
 1. Your checkpoint section (worker rule 1), written as lines, never as a table.
 2. One table with the header `| New | Ref |` and the separator `|---|---|`: every New id of the new
@@ -364,17 +364,26 @@ nothing else:
 3. One line per matched row (Ref not `-`): the row's New id, a colon and a space, then why it matches,
    at most 25 words. Write them as lines, never as a table: the scorer reads a line right after the
    table as one more row, and a reasons table invites a header close to the mapping's.
+4. One line per item marked `yes` that no row covers but whose gap a new finding names (the same
+   thing missing or wrong in the target, as both texts state it) while proposing another change:
+   `Same gap as <Ref>, another remedy in <New>: <why, at most 25 words>`. Several such findings share
+   the item's line, separated by `, `; a finding that fits two items stands in both lines. With no
+   such item, the one line `Same gap: none`. Put no `|` in these lines and no list mark before them,
+   and start no other line of the file with `Same gap`.
 
 Do:
 1. Your checkpoint first (worker rule 1).
 2. Map by "same underlying change", not by shared words: one new finding may cover several reference
    items, and several new findings one item.
 3. A new finding that covers no reference item maps to `-`; it is new-only, not wrong.
-4. Before you return, count: the table's rows equal the new findings' rows, and the reason lines equal
-   the rows whose Ref is not `-`.
+4. Then take each item marked `yes` that no row covers, and look for a new finding, mapped or not,
+   that names its gap; the same topic alone is not the same gap. A same-gap line changes no Ref.
+5. Before you return, count: the table's rows equal the new findings' rows, the reason lines equal
+   the rows whose Ref is not `-`, and `grep -c '^Same gap as ' "<run>/rescan/mapping.md"` prints
+   the number of same-gap lines you wrote.
 
 Return: the path and at most 10 lines: findings mapped, findings new-only, reference items covered,
-reason lines written.
+reason lines written, same-gap lines written.
 
 <the worker rules>
 ```
