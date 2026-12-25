@@ -33,7 +33,7 @@ import re
 import subprocess
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from enum import Enum, auto
 from pathlib import Path
@@ -1742,7 +1742,8 @@ class Citation:
     grammar's question. `commit` is carried by the two pinned forms and `ref` by a moving ref;
     `owner` and `repo` by a GitHub URL, pinned or moving; `name` by a symbol anchor. In a
     moving URL `ref` is the first segment after `/blob/` and `path` the rest, a guess: a
-    branch name that holds a `/` cannot be told from a folder.
+    branch name that holds a `/` cannot be told from a folder. `emphasis` is how many underscores
+    right before `text` were read as Markdown's emphasis and may be the name's own.
     """
 
     form: CitationForm
@@ -1757,6 +1758,7 @@ class Citation:
     owner: str | None = None
     repo: str | None = None
     name: str | None = None
+    emphasis: int = 0
 
 
 # `\w` is a letter or a digit of any script, or `_`, so a path may hold either; HEX and LINES
@@ -1976,7 +1978,7 @@ def _read_token(text: str, match: re.Match[str]) -> Citation:
     inner = _CITATION_RE.search(match.group()[marks:]) if marks else None
     if inner is None:
         return _token_citation(match, 0)
-    return _token_citation(inner, match.start() + marks)
+    return replace(_token_citation(inner, match.start() + marks), emphasis=marks)
 
 
 def _token_citation(match: re.Match[str], offset: int) -> Citation:
@@ -2043,7 +2045,10 @@ def scan_citations(text: str) -> list[Citation]:
     `127.0.0.1:8080` and `localhost:8080` from reading as citations, and the part of a Windows path
     after its last backslash from reading as a citation of its own. Underscores that emphasise a
     token (`_docs/a.md:3_`) are no part of it; those of a name are (`_config.yml:3`), so a token
-    that only begins the emphasis keeps its `_` (`_docs/a.md:3 holds it_`). URLs are read first and
+    that only begins the emphasis keeps its `_` (`_docs/a.md:3 holds it_`). A name that begins with
+    `_` and ends an emphasised phrase (`_see _config.yml:3_`) is written as a name in emphasis is, so
+    it is read without the `_` too, and `Citation.emphasis` says that one was taken off: only the
+    files that are there tell the two apart. URLs are read first and
     the text one covers is not scanned again, so a path or a port inside a URL is never a citation of
     its own; an SSH remote (`git@github.com:owner/repo.git`) is matched next and treated as a URL is, and is
     another host's line when it ends in lines (`deploy@box:docs/a.md:99`). A path
@@ -2138,17 +2143,25 @@ _MAX_BACKUP_REFS_NAMED = 3
 _GIT_TIMEOUT_SECONDS = 10
 # A full object id: 40 hex digits, or 64 in a repository that hashes with SHA-256.
 _OBJECT_ID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
-# Variables that point git at another repository, another object store, a namespace of refs or
-# another reading of a path. Git sets some of them for a hook, so a check that a hook runs judged
-# the repository they name and not the folder it was given.
+# The variables `git rev-parse --local-env-vars` lists as local to one repository (which one it is,
+# its objects, its index, its history), and those that choose a namespace of refs or another reading
+# of a path. Git sets some of them for a hook, so a check that a hook runs judged the repository they
+# name and not the folder it was given. The three that carry configuration (`GIT_CONFIG...`) are on
+# git's list and are kept: a container may mark its checkout as safe with them.
 _GIT_REDIRECTING = frozenset(
     (
         "GIT_DIR",
         "GIT_WORK_TREE",
+        "GIT_IMPLICIT_WORK_TREE",
+        "GIT_PREFIX",
         "GIT_COMMON_DIR",
         "GIT_INDEX_FILE",
         "GIT_OBJECT_DIRECTORY",
         "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_SHALLOW_FILE",
+        "GIT_GRAFT_FILE",
+        "GIT_NO_REPLACE_OBJECTS",
+        "GIT_REPLACE_REF_BASE",
         "GIT_NAMESPACE",
         "GIT_GLOB_PATHSPECS",
         "GIT_NOGLOB_PATHSPECS",

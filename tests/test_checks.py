@@ -1888,6 +1888,29 @@ def test_the_underscores_a_name_begins_with_stay_in_it(
     assert (citation.text, citation.path) == (expected, expected.partition(":")[0])
 
 
+@pytest.mark.parametrize(
+    ("written", "text", "marks"),
+    [
+        ("_docs/a.md:3_", "docs/a.md:3", 1),
+        ("__docs/a.md:3__", "docs/a.md:3", 2),
+        ("_see _config.yml:3_", "config.yml:3", 1),
+        ("_see __mocks/a.js:3_", "_mocks/a.js:3", 1),
+        ("_config.yml:3", "_config.yml:3", 0),
+        ("__see _config.yml:3__", "_config.yml:3", 0),
+        ("_see docs/a.md:3_", "docs/a.md:3", 0),
+    ],
+)
+def test_a_citation_says_how_many_underscores_before_it_were_read_as_emphasis(
+    written: str, text: str, marks: int
+) -> None:
+    """In `_see _config.yml:3_` the mark is the name's, and no text tells it from `_docs/a.md:3_`:
+    whoever looks for the file needs to know that a mark was taken off. The rows with none are the
+    controls."""
+    (citation,) = checks.scan_citations(_HOLDING.format(written))
+
+    assert (citation.text, citation.emphasis) == (text, marks)
+
+
 @pytest.mark.parametrize("written", ["docs/a.md:3_x", "docs/a.md:12_000", "_:3_x"])
 def test_a_number_that_goes_on_after_an_underscore_is_no_line(written: str) -> None:
     assert checks.scan_citations(_HOLDING.format(written)) == []

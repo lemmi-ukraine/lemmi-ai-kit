@@ -1635,6 +1635,36 @@ def test_a_hook_in_a_linked_worktree_judges_a_project_below_the_top(
     assert _read(report) == [(_FORM.COMMIT_PINNED, ("one",))]
 
 
+def test_the_variables_that_rewrite_the_history_change_no_verdict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other variables git calls local to one repository name its shallow boundary, its grafts
+    and its replacements. With the first two a commit that `main` holds was `orphaned`, and with
+    the last two the cited file was read as another one. The control is the run with none."""
+    repo = _Fixture(tmp_path / "repo")
+    longer = _write(tmp_path / "longer.md", "".join(f"r{n}\n" for n in range(1, 13)))
+    replacement = _git(repo.root, "hash-object", "-w", str(longer))
+    _git(repo.root, "replace", f"{repo.a}:docs/a.md", replacement)
+    _git(repo.root, "commit", "-q", "--allow-empty", "-m", "after A")
+    # The commits right after A that a ref holds: a history that ends at each no longer holds A.
+    ends = (_git(repo.root, "rev-parse", "HEAD"), repo.tag_only)
+    boundary = _write(tmp_path / "boundary", "".join(f"{end}\n" for end in ends))
+
+    for name, value in {
+        "": "",
+        "GIT_SHALLOW_FILE": str(boundary),
+        "GIT_GRAFT_FILE": str(boundary),
+        "GIT_NO_REPLACE_OBJECTS": "1",
+        "GIT_REPLACE_REF_BASE": "refs/elsewhere/",
+    }.items():
+        with monkeypatch.context() as hook:
+            if name:
+                hook.setenv(name, value)
+            report = _check(tmp_path, repo.root, f"See {repo.a}:docs/a.md:12.")
+        assert report.findings == (), name
+        assert _read(report) == [(_FORM.COMMIT_PINNED, ("r12",))], name
+
+
 # --- T4: each citation is resolved, refused, or left to the reader ----------------------------
 
 _FORM = checks.CitationForm
@@ -2118,6 +2148,86 @@ def test_a_path_in_another_letter_case_is_missing_on_every_system(
         ]
     kind, _, reason = _only(at_commit)
     assert kind == "missing-file" and "wt:" not in reason
+
+
+@pytest.mark.parametrize("at_a_commit", [False, True], ids=["on disk", "at a commit"])
+def test_the_file_decides_whose_an_underscore_before_an_emphasised_citation_is(
+    tmp_path: Path, at_a_commit: bool
+) -> None:
+    """`_see _config.yml:3_` ends a phrase in emphasis with a name that begins with `_`, and
+    `_docs/a.md:3_` is a name in emphasis: the text is the same, so the file that is there decides,
+    in a sentence that opens the emphasis and in one after it. Two files are `ambiguous`, never one
+    of them, and with none the citation is missing."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "_docs" / "b.md", "b1\nb2\nb3\n")
+    _write(repo.root / "__mocks" / "a.js", "m1\nm2\nm3\n")
+    _write(repo.root / "_config.yml", "short\n")
+    _write(repo.root / "config.yml", "long\n" * 200)
+    _write(repo.root / "_" / "y.md", "y1\n")
+    # A bare name that is only elsewhere is no file of either reading.
+    for name in ("top.md", "in/_top.md", "_low.md", "in/low.md"):
+        _write(repo.root / name, f"{name}\n")
+    _git(repo.root, "add", "-A")
+    _git(repo.root, "commit", "-q", "-m", "names")
+
+    report = _check(
+        tmp_path,
+        repo.root,
+        "_docs/a.md:3_",
+        "_see _docs/b.md:1_",
+        "_It opens here. The line is _docs/b.md:2_",
+        "_see __mocks/a.js:3_",
+        "_see _docs/b.md:99_",
+        "_see _config.yml:99_",
+        "_see _none.yml:3_",
+        "_see _/x.md:3_",
+        "_see _/y.md:1_",
+        "_top.md:1_",
+        "_see _low.md:1_",
+        at=_git(repo.root, "rev-parse", "HEAD") if at_a_commit else None,
+    )
+
+    assert report.not_checked == ()
+    assert _read(report) == [
+        (_FORM.PLAIN, ("l3",)),
+        (_FORM.PLAIN, ("b1",)),
+        (_FORM.PLAIN, ("b2",)),
+        (_FORM.PLAIN, ("m3",)),
+        (_FORM.PLAIN, ("y1",)),
+        (_FORM.PLAIN, ("top.md",)),
+        (_FORM.PLAIN, ("_low.md",)),
+    ]
+    assert [(f.kind, f.citation) for f in report.findings] == [
+        ("out-of-range", "_docs/b.md:99"),
+        ("ambiguous", "config.yml:99"),
+        ("missing-file", "none.yml:3"),
+        ("outside-root", "/x.md:3"),
+    ]
+    assert "_config.yml" in report.findings[1].reason
+    assert "- Cited: _docs/b.md:1, read " in cite_check.render_tasks(report)
+    for claim in report.claims:
+        for each in (resolution.citation for resolution in claim.resolutions):
+            assert claim.unit.text[each.start : each.end] == each.text
+
+
+def test_an_emphasised_citation_is_not_checked_when_one_of_its_files_cannot_be(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """At a commit git says which of the two files is there. When it cannot be started, and when the
+    one with the underscore is a link, which is not read at a commit, neither file is assumed."""
+    repo = _Fixture(tmp_path / "repo")
+    link = f"120000,{repo.blob},_docs/a.md"
+    _git(repo.root, "update-index", "--add", "--cacheinfo", link)
+    _git(repo.root, "commit", "-q", "-m", "a link")
+    commit = _git(repo.root, "rev-parse", "HEAD")
+
+    linked = _check(tmp_path, repo.root, "_docs/a.md:3_", at=commit)
+    monkeypatch.setenv("PATH", str(_write(tmp_path / "empty" / "x", "").parent))
+    no_git = _check(tmp_path, repo.root, "_docs/a.md:3_", at=commit)
+
+    for report, citation in ((linked, "_docs/a.md:3"), (no_git, "docs/a.md:3")):
+        assert report.findings == ()
+        assert [unread.citation for unread in report.not_checked] == [citation]
 
 
 def test_a_letter_spelled_in_two_ways_is_no_other_letter_case(tmp_path: Path) -> None:
@@ -2633,6 +2743,37 @@ def test_tc10_a_json_finding_is_located_by_its_json_path(
         "r.json#$.findings[0].evidence: ERROR out-of-range: docs/a.md:11 -- "
         "the file has 10 lines in the working tree"
     ) in cite_check.render(report)
+
+
+def test_a_citation_that_a_comment_hides_is_counted(
+    shared: _Fixture, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In the first text Markdown pairs the lone backtick with the one that opens the quoted `<!--`,
+    so a comment opens there and a page shows nothing of the dead citation. A reader of the source
+    sees it, so the run says that it did not read it. The last text is the control: with no
+    citation in a comment the line says nothing of comments."""
+    hidden = "; 1 in an HTML comment, not read"
+    for text, tail in (
+        (
+            "A lone ` tick, a quoted `<!--` and docs/a.md:99 before a quoted `-->`.",
+            hidden,
+        ),
+        ("<!-- an old line,\ndocs/a.md:99 -->", hidden),
+        ("Text <!-- a note with no line --> goes on.", ""),
+    ):
+        for name, body in (
+            ("doc.md", f"See docs/a.md:3.\n\n{text}\n"),
+            ("doc.json", json.dumps({"note": f"See docs/a.md:3.\n\n{text}\n"})),
+        ):
+            document = _write(tmp_path / name, body)
+
+            code, lines = _cli(capsys, str(document), "--project", str(shared.root))
+
+            assert code == 0, lines
+            assert lines[1] == (
+                "citations: 1 read (1 plain, 0 commit-pinned, 0 working-tree, 0 pinned URL); "
+                f"0 left to the reader (0 URL with no clone, 0 other host, 0 symbol){tail}"
+            ), (name, text)
 
 
 @pytest.mark.parametrize(

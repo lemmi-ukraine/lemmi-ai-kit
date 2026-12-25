@@ -12,6 +12,9 @@ citation is. Each citation is then read, refused, or left to the reader:
 - refused: a line with no file (`bare-line`) and a ref that moves (`moving-ref`);
 - left to the reader: a symbol anchor, another host's line URL, a pinned URL with no clone.
 
+A citation in a code fence or in an HTML comment is no claim and is not read. The run prints how many
+the comments hold, because a lone backtick can turn a quoted `<!--` into one.
+
 Where git holds a pinned commit is the question `lint --resolve-anchors` asks of an anchor, and
 `checks.AnchorResolver` answers it: this
 module builds no ref list, no holder rule and no backup namespace of its own. A commit held by
@@ -106,11 +109,13 @@ class ClaimUnit:
 
 @dataclass(frozen=True)
 class ClaimUnits:
-    """A document as it reads: its number of lines and its claim units, in document order."""
+    """A document as it reads: its number of lines, its claim units, in document order, and how many
+    citations stand in its HTML comments, which are no content and are not read."""
 
     path: Path
     lines: int
     units: tuple[ClaimUnit, ...]
+    in_comments: int
 
     @property
     def citing(self) -> int:
@@ -229,18 +234,19 @@ def _stretches(lines: Sequence[str]) -> Iterator[_Stretch]:
     yield _Stretch(opening, offset)
 
 
-def _without_comments(lines: Sequence[str]) -> str:
+def _without_comments(lines: Sequence[str]) -> tuple[str, int]:
     """`lines` joined, as `checks.blank_html_comments` returns the text, except that a comment
     opener inside inline code is text. Read by that function, such an opener takes every line up to
     the next closer out of the document without a word, and the run passes on what it did not read.
     So does an opener whose code a lone backtick has taken to pieces: backticks pair inside one
     stretch only, and, as in Markdown, a comment that does not open its line ends in its stretch or
-    is text."""
+    is text. Inside one stretch a lone backtick may still open a comment that its writer quoted, so
+    the citations that the comments hide are counted, beside the text."""
     text = "\n".join(lines)
     stretches = _stretches(lines)
     stretch = next(stretches)
     parts: list[str] = []
-    kept = place = 0
+    kept = place = hidden = 0
     while (mark := _COMMENT_OR_TICKS_RE.search(text, place)) is not None:
         place = mark.end()
         while stretch.end <= mark.start():
@@ -261,16 +267,19 @@ def _without_comments(lines: Sequence[str]) -> str:
             continue
         parts.append(text[kept : mark.start()])
         parts.append("\n" * text.count("\n", place, closer))
+        hidden += len(checks.scan_citations(text[place:closer]))
         kept = place = closer + 3
     parts.append(text[kept:])
-    return "".join(parts)
+    return "".join(parts), hidden
 
 
-def _content_lines(document: Document) -> list[str]:
+def _content_lines(document: Document) -> tuple[list[str], int]:
     """One string per line of `document`: a fenced line is empty and an HTML comment is blanked
-    with its line breaks kept, so the line a string sits at is the line it came from."""
+    with its line breaks kept, so the line a string sits at is the line it came from. The number is
+    that of the citations in the comments."""
     lines = ["" if line.fenced else line.text for line in document.lines]
-    return _without_comments(lines).split("\n")[: len(lines)]
+    text, hidden = _without_comments(lines)
+    return text.split("\n")[: len(lines)], hidden
 
 
 def _blocks(lines: Sequence[str]) -> list[_Block]:
@@ -404,12 +413,9 @@ def _block_units(block: _Block) -> list[ClaimUnit]:
     ]
 
 
-def _markdown_units(document: Document) -> list[ClaimUnit]:
-    return [
-        unit
-        for block in _blocks(_content_lines(document))
-        for unit in _block_units(block)
-    ]
+def _markdown_units(document: Document) -> tuple[list[ClaimUnit], int]:
+    lines, hidden = _content_lines(document)
+    return [unit for block in _blocks(lines) for unit in _block_units(block)], hidden
 
 
 @dataclass(frozen=True)
@@ -511,13 +517,13 @@ def _hidden_fence_line(inner: Document, blocks: Sequence[Fence]) -> int | None:
     return None
 
 
-def _string_content(path: Path, where: str, value: str) -> list[str]:
+def _string_content(path: Path, where: str, value: str) -> tuple[list[str], int]:
     """The text of a JSON string that is content, as a Markdown document's is: the lines inside
     a code fence are not, and an HTML comment is blanked. A fence takes its lines out and so
     ends the text before it, as it ends a block in Markdown: the result is one text for each run
     of lines between fences. A fence that never closes, or a block that holds the opening fence
     of another, makes the document could not measure, as the Markdown reader has it, and the
-    error names the JSON path of the string."""
+    error names the JSON path of the string. The number is that of the citations in the comments."""
     inner = parse_document(path, value)
     blocks = fences(inner)
     if any(block.close_line is None for block in blocks):
@@ -534,23 +540,27 @@ def _string_content(path: Path, where: str, value: str) -> list[str]:
             "shows a block and needs a longer fence around it",
         )
     runs: list[list[str]] = [[]]
-    for line, text in zip(inner.lines, _content_lines(inner), strict=True):
+    lines, hidden = _content_lines(inner)
+    for line, text in zip(inner.lines, lines, strict=True):
         if not line.fenced:
             runs[-1].append(text)
         elif runs[-1]:
             runs.append([])
-    return ["\n".join(run) for run in runs]
+    return ["\n".join(run) for run in runs], hidden
 
 
-def _json_units(document: Document) -> list[ClaimUnit]:
+def _json_units(document: Document) -> tuple[list[ClaimUnit], int]:
     units: list[ClaimUnit] = []
+    in_comments = 0
     for where, value in _json_strings(document.path, _json_value(document)):
-        for content in _string_content(document.path, where, value):
+        contents, hidden = _string_content(document.path, where, value)
+        in_comments += hidden
+        for content in contents:
             text = _squash(content)
             units.extend(
                 _unit(sentence, None, where) for _, sentence in _sentences(text)
             )
-    return units
+    return units, in_comments
 
 
 def read_claim_units(path: Path) -> ClaimUnits:
@@ -563,8 +573,8 @@ def read_claim_units(path: Path) -> ClaimUnits:
     """
     is_json = path.suffix.lower() == JSON_SUFFIX
     document = read_document(path, markdown=not is_json)
-    units = _json_units(document) if is_json else _markdown_units(document)
-    return ClaimUnits(path, len(document.lines), tuple(units))
+    units, hidden = _json_units(document) if is_json else _markdown_units(document)
+    return ClaimUnits(path, len(document.lines), tuple(units), hidden)
 
 
 # --- git ------------------------------------------------------------------------------------
@@ -944,6 +954,7 @@ class Report:
     at: str | None
     at_problem: Problem | None
     surfaces: tuple[CommitSurface, ...]
+    in_comments: int = 0
     written: str | None = None
 
     @property
@@ -1328,8 +1339,34 @@ class _Run:
                 return _left(
                     citation, "a line URL of another host, or of another shape"
                 )
+            case checks.CitationForm.PLAIN if citation.emphasis:
+                return self._read_emphasised(citation)
             case _:
                 return self._read_citation(citation)
+
+    def _read_emphasised(self, citation: checks.Citation) -> Resolution:
+        """A plain citation read without the underscores before it, which may be the name's own:
+        `_see _config.yml:3_` is written as `_docs/a.md:3_` is. It is read under both names, and the
+        file that is there decides. With a file at each, either would be a guess that could pass on
+        the wrong one, so it is `ambiguous`."""
+        marks = "_" * citation.emphasis
+        named = replace(
+            citation,
+            text=f"{marks}{citation.text}",
+            start=citation.start - len(marks),
+            path=f"{marks}{citation.path}",
+            emphasis=0,
+        )
+        without, with_marks = self._read_citation(citation), self._read_citation(named)
+        if _is_absent(with_marks) or without.not_checked is not None:
+            return without
+        if _is_absent(without) or with_marks.not_checked is not None:
+            return with_marks
+        reason = (
+            f"{citation.path} and {named.path} are both there, and the {marks} may be emphasis or "
+            "part of the name: put the citation in backticks"
+        )
+        return Resolution(citation, problems=(Problem("ambiguous", reason),))
 
     def _place(self, citation: checks.Citation) -> _Place | None:
         """Step 1, where the citation reads; `None` for a URL whose repository has no clone."""
@@ -1619,6 +1656,12 @@ def _left(citation: checks.Citation, why: str) -> Resolution:
     return Resolution(citation, Treatment.LEFT, left_why=why)
 
 
+def _is_absent(resolution: Resolution) -> bool:
+    """Whether no file was found at the path as it is written."""
+    absent = ("missing-file", "ambiguous", "outside-root")
+    return any(problem.kind in absent for problem in resolution.problems)
+
+
 def _is_json(path: Path) -> bool:
     return path.suffix.lower() == JSON_SUFFIX
 
@@ -1674,6 +1717,7 @@ def check(
         at,
         run.at_problem,
         surfaces,
+        read.in_comments,
     )
     return report if target is None else _write_tasks(report, target)
 
@@ -2028,6 +2072,11 @@ def _citations_line(report: Report) -> str:
         f"({report.left(form.PINNED_URL)} URL with no clone, "
         f"{report.left(form.OTHER_LINE_URL)} other host, "
         f"{report.left(form.SYMBOL_ANCHOR)} symbol)"
+        + (
+            f"; {report.in_comments} in an HTML comment, not read"
+            if report.in_comments
+            else ""
+        )
     )
 
 
