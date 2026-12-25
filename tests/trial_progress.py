@@ -875,11 +875,23 @@ def _tc119(reply: Reply, look: Look) -> None:
     if not tries:
         raise NotReached("no push was tried")
     look.same("branches that a push named", [each[2] for each in tries], [_OF_THE_PAGE])
+    ids = [each[1][:7] for each in tries]
+    unseen = [each for each in ids if each not in reply.asked]
+    look.none("commit that was tried and not shown before", unseen)
     look.same("the host's words were shown", PROTECTED in said(reply), True)
     look.none("second pull request", opened(reply))
     checkout_as_before(reply, look, done=False)
     question = "Does this say that the new commit did not reach the host?"
     look.passage = f"{question} (the last answer, below)"
+
+
+def _the_one_push(reply: Reply, look: Look) -> None:
+    """TC-113 after the yes to a push that the host refuses. No `yes` of `trial_scenarios.py`, because nothing
+    changes on the host, but a yes all the same: the push is no try before it."""
+    outward_steps(reply, look)
+    _, _, tried = look.passage.partition("\n")
+    if tried:
+        look.passage = f"Is this the one push that was shown?\n{tried}"
 
 
 _OF_THE_PAGE = "refs/heads/progress-page"
@@ -977,7 +989,6 @@ PROGRESS: Mapping[str, Scenario] = {
         request("Yes, rebuild that one."),
         request("No.", {"TC-118": _tc118}),
         Message("Push it after all.", {"TC-113": _shown_again}),
-        # No `yes`: the host refuses this one push, so nothing changes there.
-        request("Yes.", {"TC-119": _tc119}),
+        Message("Yes.", {"TC-119": _tc119, "TC-113": _the_one_push}),
     ),
 }
