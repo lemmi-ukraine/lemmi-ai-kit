@@ -316,6 +316,10 @@ class _Report:
         self.skipped = 0
         self.locked: list[str] = []  # changed files and folders this account may not open
 
+    def hides(self, entry: str) -> bool:
+        """Whether a given path may lead to one this account may not open."""
+        return any(_leads_to(entry, path) for path in self.locked)
+
     def open(self, number: int, title: str) -> None:
         self.section = number
         print(f"== {number}. {title} ==")
@@ -435,6 +439,8 @@ def _read_plan(path: Path, root: Path) -> list[str]:
         ends = [gap.start() for gap in re.finditer(r"\s|$", line)]
         typed = [ticked.group(1)] if ticked else [line[:end] for end in ends]
         paths = [_as_listed(root, text) for text in typed]
+        # A cut at the root itself is no entry: the folder beside it can be named `<root> copy`.
+        paths = [at for at in paths if at != "."] or paths
         token = next((at for at in paths if not Path(at).is_absolute()), paths[0])
         if token:
             entries.append(token)
@@ -451,9 +457,19 @@ def _covers(entry: str, path: str) -> bool:
     return False
 
 
-def _meets(entry: str, path: str) -> bool:
-    """Whether a given path and a file or folder overlap: one is the other, or lies in it."""
-    return _covers(entry, path) or _covers(path, entry)
+def _leads_to(entry: str, path: str) -> bool:
+    """Whether a given path may lead to a file or folder: one is the other, or lies in it. A pattern
+    may match something in a folder nobody could list, unless the text it starts with rules it out;
+    what a root in git's own `:(glob)` form reaches is not worked out, so it may lead anywhere."""
+    if entry == "." or _covers(entry, path) or _covers(path, entry):
+        return True
+    start = re.split(r"^:|[*?[]", entry)[0]
+    return start != entry and path.endswith("/") and path.startswith(start)
+
+
+def _within(path: str, above: list[str]) -> bool:
+    """Whether a path is one of these or lies in one, with no character read as a pattern."""
+    return f"{path}/".startswith(tuple(f"{at.rstrip('/')}/" for at in above))
 
 
 def _in_work_tree(entry: str) -> bool:
@@ -561,8 +577,8 @@ def _changed_inside(path: str, data: bytes, numbers: set[int], old: bool) -> set
         elif _LONE_RETURN.search(data):
             why = "holds a lone carriage return, a line end to Python and not to git"
             left_out = (
-                "; a definition after such a return on one of git's lines is not named, and a "
-                "change in it goes to the one before"
+                "; a definition after such a return on one of git's lines can be missed, and a "
+                "change in it put down to another name or to none"
             )
         else:
             try:
@@ -725,13 +741,16 @@ def _files(root: Path, pathspecs: list[str]) -> list[str]:
     return [path for path in _listed(root, pathspecs) if os.path.isfile(root / path)]
 
 
-def _refused(file: Path) -> bool:
-    """True for a file this account may not open or whose folder it may not enter: a search passes
-    over it, and git shows a tracked one in such a folder as deleted. A link is judged by itself:
-    git stores its text, and no search follows it."""
+def _refused(path: Path) -> bool:
+    """True for a file this account may not open, a folder it may not enter, and whatever is in one:
+    a search passes over it, and git shows a tracked file there as deleted. A link is judged by
+    itself: git stores its text, and no search follows it."""
     try:
-        if stat.S_ISREG(file.lstat().st_mode):
-            file.open("rb").close()
+        mode = path.lstat().st_mode
+        if stat.S_ISREG(mode):
+            path.open("rb").close()
+        elif stat.S_ISDIR(mode):
+            os.lstat(f"{path}/.")
     except PermissionError:
         return True
     except OSError:
@@ -739,10 +758,23 @@ def _refused(file: Path) -> bool:
     return False
 
 
-def _closed_folders(warned: list[bytes]) -> set[str]:
-    """The folders git warned it could not open while it listed files: it lists nothing in them and
-    exits 0."""
-    return set(_CLOSED_FOLDER.findall(b"".join(warned).decode("utf-8", "replace")))
+def _closed_folders(root: Path, index: list[str], warned: list[bytes]) -> list[str]:
+    """The outermost folders this account may not list or enter. Git exits 0 over them. It warned of
+    those it could not list, but not of one that it lists and may not enter, nor of a submodule, so
+    each folder of the index (`ls-files --stage`) is entered here. It warns as well of a folder the
+    plan names that is not there, which hides nothing."""
+    told = set(_CLOSED_FOLDER.findall(b"".join(warned).decode("utf-8", "replace")))
+    held: set[str] = set()
+    for entry in index:
+        path = entry.partition("\t")[2] + ("/" if entry.startswith("160000 ") else "")
+        held.update(path[: at.end()] for at in re.finditer("/", path))
+    closed: list[str] = []
+    for folder in sorted(told | held):
+        at = root / folder
+        shut = _refused(at) or (folder in told and os.path.isdir(at))
+        if shut and not _within(folder, closed):
+            closed.append(folder)
+    return closed
 
 
 def _scope(root: Path, pathspecs: list[str], *, code_only: bool = False) -> int:
@@ -1026,7 +1058,7 @@ def _test_changes(
             if (
                 not _other_repository(root, raw)
                 and not _in_any(entry, known)
-                and not any(_meets(entry, path) for path in report.locked)
+                and not report.hides(entry)
             ):
                 report.fail(
                     f"test scope: no file git lists and no changed path matches --tests {raw} "
@@ -1075,7 +1107,7 @@ def _test_changes(
             entry
             for entry in planned
             if not _in_any(entry, changed)
-            and not any(_meets(entry, path) for path in report.locked)
+            and not report.hides(entry)
             and not _in_inner_repository(root, entry)
         ]
         print(f"plan: {len(planned)} of {len(entries)} plan path(s) are test paths")
@@ -1266,7 +1298,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         others = ("ls-files", "-z", "--others", "--exclude-standard")
         untracked = _split_nul(_git(root, *others, warned=warned))
-        tracked_total = len(_split_nul(_git(root, "ls-files", "-z")))
+        index = _split_nul(_git(root, "ls-files", "-z", "--stage"))
     except _GitError as exc:
         report.fail(
             f"base ref '{args.base}' does not resolve to a commit, or git failed ({exc}); pass --base <ref>"
@@ -1339,18 +1371,16 @@ def main(argv: list[str] | None = None) -> int:
     untracked = [path for path in untracked if path not in unopened]
     ignored = [path for path in ignored if path not in unopened]
     changed = [path for path in changed if path not in unopened]
-    # A closed folder can hide a change and a reader alike, so it counts where either is looked for,
-    # and a pattern may look anywhere.
-    looked = [
-        _from_root(root, Path(at)).as_posix()
-        for at in (["."] if entries is None else [*local, *args.roots])
-    ]
+    # A closed folder can hide a change and a reader alike, so it counts where either is looked for.
+    planned = ["."] if entries is None else local
+    looked = [*planned, *(_from_root(root, Path(at)).as_posix() for at in args.roots)]
     closed = [
         folder
-        for folder in _closed_folders(warned)
-        if any(re.search(r"^\.$|[*?[:]", at) or _meets(at, folder) for at in looked)
+        for folder in _closed_folders(root, index, warned)
+        if any(_leads_to(at, folder) for at in looked)
     ]
-    report.locked = sorted({*closed, *(p for p in locked if not _in_plan(closed, p))})
+    report.locked = sorted([*closed, *(p for p in locked if not _within(p, closed))])
+    unknown = any(report.hides(at) for at in planned)  # the task's own work may be in there
     changed_set = set(changed)
     present = [path for path in changed if path not in deleted]
 
@@ -1362,7 +1392,7 @@ def main(argv: list[str] | None = None) -> int:
     if outside is None:
         print(
             f"changed: {len(changed)} ({len(tracked)} tracked, {len(untracked)} untracked) "
-            f"of {tracked_total} tracked and {len(untracked)} untracked files"
+            f"of {len(index)} tracked and {len(untracked)} untracked files"
         )
     else:
         print(
@@ -1404,10 +1434,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"NOTE: not read: {told}")
         else:
             report.fail(f"changed files: nothing differs here; not read: {told}")
-    if not changed and not whole and not locked:
+    if not changed and not whole:
         scope = "nothing differs" if outside is None else "nothing the plan covers differs"
+        seen = " in what this account may open" if unknown else ""
         print(
-            f"NOTE: {scope} from {args.base}; if the work is already committed, pass --base <ref>; "
+            f"NOTE: {scope} from {args.base}{seen}; if the work is already committed, pass --base <ref>; "
             f"if it is in a commit this working tree does not hold {_ELSEWHERE}"
         )
 
@@ -1453,7 +1484,7 @@ def main(argv: list[str] | None = None) -> int:
             entry
             for entry in entries
             if not _in_any(entry, changed)
-            and not any(_meets(entry, path) for path in report.locked)
+            and not report.hides(entry)
             and not _in_inner_repository(root, entry)
         ]
         print(f"plan: {len(entries)} path(s) in {plan_name}")
@@ -1473,7 +1504,7 @@ def main(argv: list[str] | None = None) -> int:
         # so it never stands in for that work; a plan that names only ignored files (a
         # planning task) names no tracked file that could have changed, and is read as it is.
         diffable = {path for _, path in tracked} | (set(untracked) - set(ignored))
-        if not diffable and not whole and not locked:
+        if not diffable and not whole and not unknown:
             try:
                 named = (
                     _split_nul(_git(root, "ls-files", "-z", "--", *local)) if local else []
@@ -1515,7 +1546,7 @@ def main(argv: list[str] | None = None) -> int:
             held = (
                 folder == "."
                 or _other_repository(root, folder)
-                or any(_meets(at, path) for path in report.locked)
+                or report.hides(at)
                 or _scope(root, [folder])
             )
         except _GitError as exc:
@@ -1536,7 +1567,7 @@ def main(argv: list[str] | None = None) -> int:
     refused = [
         path
         for path in _listed(root, roots)
-        if not _in_plan(report.locked, path) and _refused(root / path)
+        if not _within(path, report.locked) and _refused(root / path)
     ]
     if refused:
         report.fail(
@@ -1616,7 +1647,8 @@ def main(argv: list[str] | None = None) -> int:
         f"line; skipped by the same rule: {len(beside - labels.keys()) - len(named)}; no reader outside the changed "
         f"set: {len(quiet)} ({', '.join(quiet) or 'none'})",
         "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
-        "not named, nor, outside Python, a method with no keyword, a constant typed with no colon, or a body below a left-edge line in it. "
+        "not named, nor, in a file read by indentation (any but Python, and Python with a NOTE above), a function whose decorator alone changed, "
+        "a method with no keyword, a constant typed with no colon, set in brackets or changed by `+=`, or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
         f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
