@@ -2,10 +2,11 @@
 
 A session calls `learnings-file --task <slug>` (or `--topic <topic>` with no task) once, at its first
 lesson, and writes only to the path it prints. It picks `.ai/learnings/<slug>.md` when that file is
-absent, creating it exclusively, or when it holds no uncommitted change (an untracked file is one,
-and a file git cannot answer for is held); otherwise it creates the first free part file
-`<slug>--2.md` to `<slug>--9.md`, exclusively, and with all eight taken it creates nothing and exits
-1. A folder it cannot read or create exits 2, as a usage error does, before anything is written.
+absent and the tip of no ref holds it, creating it exclusively, or when it holds no uncommitted
+change (an untracked file is one, and a file git cannot answer for is held); otherwise it creates
+the first free part file `<slug>--2.md` to `<slug>--9.md`, exclusively, a part a ref holds being
+taken too, and with all eight taken it creates no file and exits 1. A folder it cannot read or
+create exits 2, as a usage error does, before anything is written.
 
 WHAT KEEPS IT HONEST. These drive the real command in real temporary folders, real git repositories
 among them, and the session's part (appending the lesson) is done by the test as a session does it.
@@ -21,7 +22,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -272,6 +273,286 @@ def test_with_every_part_file_taken_the_refusal_says_what_was_checked(
     assert f"{_DEFAULT} {reason}" in out, out
     if reason != _CHANGED:
         assert _CHANGED not in out, out
+
+
+# --- a name the tip of a ref holds: a file made here would stop that branch's merge --------------
+
+_ON_THE_BRANCH = "## Common Pitfalls\n\n" + _lesson("The other branch's lesson")
+
+
+def _run_git(root: Path, *args: str) -> str:
+    """`git <args>` in `root`, with an identity of its own; fails loudly when git refuses."""
+    identity = ("-c", "user.name=fixture", "-c", "user.email=fixture@example.invalid")
+    done = subprocess.run(
+        ["git", "-C", str(root), *identity, "-c", "commit.gpgsign=false", *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, f"git {' '.join(args)} failed: {done.stderr}"
+    return done.stdout.strip()
+
+
+def _on_a_branch(root: Path, branch: str, *paths: str) -> str:
+    """Commit `paths` on a new branch of the repository at `root`, and go back to the branch that
+    was checked out, which holds none of them. Returns the new branch's commit."""
+    _run_git(root, "checkout", "-q", "-b", branch)
+    write_files(root, dict.fromkeys(paths, _ON_THE_BRANCH))
+    _run_git(root, "add", "--", *paths)
+    _run_git(root, "commit", "-q", "-m", f"lessons on {branch}")
+    tip = _run_git(root, "rev-parse", "HEAD")
+    _run_git(root, "checkout", "-q", "-")
+    assert not any(root.joinpath(*path.split("/")).exists() for path in paths)
+    return tip
+
+
+def _pick_with_err(
+    capsys: pytest.CaptureFixture[str], root: Path, *flags: str
+) -> tuple[int, str, str]:
+    code = main(["learnings-file", *flags, "--project", str(root)])
+    captured = capsys.readouterr()
+    return code, captured.out, captured.err
+
+
+def test_the_branch_that_holds_the_name_still_merges_after_the_command_ran(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The fault itself: the task's file is on another branch and absent here. A file made here
+    under that name is untracked, so git refuses the merge ("untracked working tree files would be
+    overwritten"), and a session may not remove it."""
+    root = _repo(tmp_path, {})
+    _on_a_branch(root, "task", _DEFAULT)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+    assert code == 0, out
+    _append(root, out.strip(), "## Common Pitfalls\n\n" + _lesson("Mine"))
+    _run_git(root, "merge", "-q", "--no-edit", "task")
+
+    assert (out, err) == (f"{_part(2)}\n", "")
+    assert _files(root)[_DEFAULT] == _ON_THE_BRANCH.encode("utf-8")
+    assert b"Mine" in _files(root)[_part(2)]
+
+
+@pytest.mark.parametrize(
+    "ref",
+    [
+        "refs/heads/task",
+        "refs/remotes/origin/task",
+        "refs/backups/2026-12-01/task",
+        "refs/tags/task",
+    ],
+)
+def test_a_name_the_tip_of_any_one_ref_holds_is_taken(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], ref: str
+) -> None:
+    """The one ref that holds the name is a local branch, a remote-tracking one, a backup, or an
+    annotated tag, whose own object is no commit."""
+    root = _repo(tmp_path, {})
+    tip = _on_a_branch(root, "made-here", _DEFAULT)
+    _run_git(root, "branch", "-q", "-D", "made-here")
+    if ref.startswith("refs/tags/"):
+        _run_git(root, "tag", "-a", "-m", "a tag", "task", tip)
+    else:
+        _run_git(root, "update-ref", ref, tip)
+    assert _run_git(root, "for-each-ref", "--format=%(refname)", ref) == ref
+    before = _files(root)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_part(2)}\n", "")
+    assert _files(root) == {**before, _part(2): b""}
+
+
+def test_a_part_a_ref_holds_is_taken_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The default on one branch and part 2 on another give part 3; with every name on a branch no
+    file is made, the exit code is 1, and the reason says that a ref holds the default file."""
+    root = _repo(tmp_path, {})
+    _on_a_branch(root, "first", _DEFAULT)
+    _on_a_branch(root, "second", _part(2))
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_part(3)}\n", "")
+
+    root.joinpath(*_part(3).split("/")).unlink()
+    _on_a_branch(root, "third", *(_part(number) for number in range(3, 10)))
+    before = _files(root)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, err) == (1, ""), out
+    assert _files(root) == before
+    assert out.startswith("no file picked: "), out
+    assert "2 to 9" in out and "all taken" in out, out
+    assert f"{_DEFAULT} is not here, but the tip of a branch" in out, out
+    assert _CHANGED not in out, out
+
+
+def test_a_name_removed_on_every_tip_is_free_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Only the tips count, not the history: a clean-up that removed the file everywhere frees its
+    name."""
+    root = _repo(tmp_path, {})
+    _on_a_branch(root, "task", _DEFAULT)
+    _run_git(root, "merge", "-q", "--ff-only", "task")
+    _run_git(root, "rm", "-q", "--", _DEFAULT)
+    _run_git(root, "commit", "-q", "-m", "a clean-up")
+    _run_git(root, "branch", "-q", "-f", "task", "HEAD")
+    assert _run_git(root, "log", "--all", "--format=%s", "--", _DEFAULT) != ""
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_DEFAULT}\n", "")
+
+
+def test_outside_a_git_repository_an_absent_name_is_free_and_nothing_is_said(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _not_a_checkout(tmp_path / "project", tmp_path, monkeypatch)
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_DEFAULT}\n", "")
+
+
+def test_the_dated_file_of_a_topic_follows_the_same_rule(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The branch holds the topic's file of today and of tomorrow, so a midnight does not fail
+    it."""
+    root = _repo(tmp_path, {})
+    days = [(date.today() + timedelta(days=more)).isoformat() for more in (0, 1)]
+    _on_a_branch(root, "task", *(f"{_FOLDER}/{day}-beta-topic.md" for day in days))
+
+    code, out, err = _pick_with_err(capsys, root, "--topic", "beta-topic")
+
+    assert (code, err) == (0, ""), out
+    assert out in {f"{_FOLDER}/{day}-beta-topic--2.md\n" for day in days}
+
+
+def test_a_project_below_the_top_of_its_repository_asks_for_its_own_folder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A monorepo: a branch holds the name in the store of the service folder. Twin: a branch
+    holds it in the store at the top alone, which is another project's, so it is free."""
+    service = "services/orders"
+    rows = (
+        ("held", f"{service}/{_DEFAULT}", _part(2)),
+        ("free", _DEFAULT, _DEFAULT),
+    )
+    for name, held, picked in rows:
+        root = _repo(tmp_path / name, {f"{service}/.ai/keep.md": "kept\n"})
+        _on_a_branch(root, "task", held)
+
+        code, out, err = _pick_with_err(capsys, root / service, "--task", _SLUG)
+
+        assert (code, out, err) == (0, f"{picked}\n", ""), held
+
+
+def test_the_refs_asked_are_those_of_the_repository_that_holds_the_store(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A listed service's lessons go to its team project, a repository of its own. A branch of the
+    service that holds the name takes nothing there; one of the team project does. Git's own
+    variables, which a git hook that starts the command sets, point at the service, and change
+    neither answer."""
+    ws = specs_team_layout(tmp_path)
+    orders, specs = ws / "orders", ws / "specs"
+    commit_all(specs)
+    _repo(orders, {})
+    _on_a_branch(orders, "task", _TEAM_FILE)
+    assert not (orders / ".ai").exists(), "a service with .ai/ keeps its own lessons"
+    store = specs / ".ai" / "learnings"
+    monkeypatch.setenv("GIT_DIR", str(orders / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(orders))
+
+    code, out, _ = _team_pick(capsys, orders)
+
+    assert (code, out) == (0, [str(store / f"{_TEAM_TASK}.md")])
+
+    (store / f"{_TEAM_TASK}.md").unlink()
+    monkeypatch.delenv("GIT_DIR")
+    monkeypatch.delenv("GIT_WORK_TREE")
+    _on_a_branch(specs, "task", _TEAM_FILE)
+    monkeypatch.setenv("GIT_DIR", str(orders / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(orders))
+
+    code, out, _ = _team_pick(capsys, orders)
+
+    assert (code, out) == (0, [str(store / f"{_TEAM_TASK}--2.md")])
+
+
+def _partial_clone(source: Path, folder: Path, kept_out: str) -> Path:
+    """A clone of `source` at `folder` made with `--filter=<kept_out>`."""
+    _run_git(source, "config", "uploadpack.allowFilter", "true")
+    options = ("--no-local", f"--filter={kept_out}")
+    _run_git(source, "clone", "-q", *options, source.as_uri(), str(folder))
+    return folder
+
+
+def _held_here(root: Path, name: str) -> bool:
+    """Whether the object `name` is in the repository at `root`, asked without a fetch."""
+    done = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "-e", name],
+        capture_output=True,
+        env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"},
+        check=False,
+    )
+    return done.returncode == 0
+
+
+def test_a_clone_without_file_contents_still_sees_the_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """In a clone made with `--filter=blob:none` git answers `missing` for a file of another
+    branch by its name, since its content is not here. Its folder is here, and lists the name.
+    Nothing is fetched."""
+    source = _repo(tmp_path / "source", {})
+    _on_a_branch(source, "task", _DEFAULT)
+    root = _partial_clone(source, tmp_path / "clone", "blob:none")
+    content = f"origin/task:{_DEFAULT}"
+    assert not _held_here(root, content), "the premise: the content is not here"
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out, err) == (0, f"{_part(2)}\n", "")
+    assert not _held_here(root, content), "the command fetched it"
+
+
+@pytest.mark.parametrize(
+    "why", ["a ref's commit is gone", "a clone without folders", "no git program"]
+)
+def test_when_git_cannot_say_what_the_refs_hold_the_working_tree_decides_and_one_line_says_so(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    why: str,
+) -> None:
+    """The pick is the one of a run that asks no ref, exit 0, and stderr holds one line."""
+    root = _repo(tmp_path / "source", {})
+    if why == "a clone without folders":
+        _on_a_branch(root, "task", _DEFAULT)
+        root = _partial_clone(root, tmp_path / "clone", "tree:0")
+        assert not _held_here(root, "origin/task^{tree}")
+    elif why == "a ref's commit is gone":
+        ref = _run_git(root, "rev-parse", "--git-path", "refs/heads/gone")
+        (root / ref).write_text("1" * 40 + "\n", encoding="utf-8")
+    else:
+        (tmp_path / "empty").mkdir()
+        # The PATH the lookup of git reads: a folder that holds no program.
+        monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+
+    code, out, err = _pick_with_err(capsys, root, "--task", _SLUG)
+
+    assert (code, out) == (0, f"{_DEFAULT}\n"), err
+    (line,) = err.splitlines()
+    assert line.startswith("note: "), line
+    assert "another branch" in line, line
 
 
 # --- TC-121: asked again, the session's own file is held ----------------------------------------

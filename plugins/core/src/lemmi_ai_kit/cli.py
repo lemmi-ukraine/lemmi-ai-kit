@@ -190,6 +190,11 @@ from lemmi_ai_kit import (
     usage_sweep,
     workspace,
 )
+from lemmi_ai_kit.git_objects import (
+    _blobs,  # pyright: ignore[reportPrivateUsage]
+    _git,  # pyright: ignore[reportPrivateUsage]
+    _GitFailed,  # pyright: ignore[reportPrivateUsage]
+)
 from lemmi_ai_kit.manifest import (
     PACKS,
     ManifestError,
@@ -361,13 +366,19 @@ def _build_parser() -> argparse.ArgumentParser:
             "project beside the service that cannot be read, two team maps that list it) or "
             "whose path stdout cannot print exits 2, writing nothing. Run it once, at the "
             "first lesson, and "
-            "write only to that path. It picks <slug>.md when that file is absent or holds no "
-            "change a commit does not hold (an untracked or ignored file holds one, and a file "
-            "git cannot answer for is taken as held); otherwise the first free part file "
-            "<slug>--2.md to <slug>--9.md. A file it picks that is not there yet it creates, "
+            "write only to that path. It picks <slug>.md when that file is absent and no ref "
+            "holds it, or when it is there and holds no change a commit does not hold (an "
+            "untracked or ignored file holds one, and a file git cannot answer for is taken as "
+            "held); otherwise the first free part file <slug>--2.md to <slug>--9.md, where a part "
+            "a ref holds is taken too. A ref holds a file when its tip does: every branch, "
+            "remote-tracking branch as last fetched, tag and backup of the store's repository, an "
+            "old one too, because a new file of that name would stop the merge of that branch. A "
+            "file that is only uncommitted in another worktree is on no ref and is not seen. When "
+            "git cannot say what the refs hold, a 'note:' line on stderr says so and the working "
+            "tree alone decides. A file it picks that is not there yet it creates, "
             "empty and exclusively, so two sessions never get the same new file; it writes "
             "nothing else but the folders .ai/ and .ai/learnings/ when they are absent. Exit 0 "
-            "printed, 1 the part files 2 to 9 all taken (nothing written: report the lesson in "
+            "printed, 1 the part files 2 to 9 all taken (no file written: report the lesson in "
             "the hand-off), 2 a usage error or a folder it cannot read or create."
         ),
     )
@@ -2102,13 +2113,64 @@ def _held(root: Path, relative: str, path: Path) -> str | None:
     return None
 
 
+def _names_on_refs(folder: Path) -> frozenset[str]:
+    """Every name the tip of a ref holds in the store folder `folder`: a local or remote-tracking
+    branch, a tag, a backup or the stash of the repository that holds the folder. A file made here
+    under such a name is untracked, so git refuses to merge that branch or to switch to it.
+
+    Only the tips count: a name a clean-up removed on all of them is free again, and one that an
+    old branch or a backup still holds is not. A file that is only uncommitted in another worktree
+    is on no ref, nor is a commit that only a detached HEAD names, so neither is seen. Empty outside
+    a git repository; empty too when git cannot answer, and then one line on stderr says so.
+
+    git lists the folder and is not asked for each name: in a clone made without file contents it
+    calls a file `missing` whose name it knows."""
+    store = Path(os.path.realpath(folder))
+    holders = (store, *store.parents)
+    top = next(
+        (at for at in holders if os.path.lexists(at / workspace.GIT_ENTRY)), None
+    )
+    if top is None:
+        return frozenset()
+    names: set[str] = set()
+    try:
+        # The top tree of each tip; for an annotated tag, of the commit it names.
+        trees = set(_git(top, "for-each-ref", "--format=%(tree)%(*tree)").split())
+        # Two answers for each: whether it is here, and its tree for the folder git runs in, `./`,
+        # which is right for a project below the top of its repository too.
+        asked = b"".join(b"%b\n%b:./\n" % (tree, tree) for tree in trees)
+        form = "--batch-check=%(objecttype) %(objectname)"
+        answers = _git(top, "-C", str(store), "cat-file", form, feed=asked).splitlines()
+        if any(answer.endswith(b" missing") for answer in answers[::2]):
+            raise _GitFailed("the folders of a ref's tip are not in this clone")
+        kind = b"tree "
+        listed = {
+            answer.removeprefix(kind).decode("ascii")
+            for answer in answers[1::2]
+            if answer.startswith(kind)
+        }
+        for identity, tree in _blobs(top, sorted(listed)).items():
+            # An entry is a mode, a space, the name, a NUL and the object's id in bytes.
+            entry = rb"(?s)[0-7]+ ([^\0]+)\0.{%d}" % (len(identity) // 2)
+            names.update(os.fsdecode(name) for name in re.findall(entry, tree))
+    except (_GitFailed, spec_tables.CouldNotMeasure) as problem:
+        note = (
+            f"note: git could not say which names the refs hold ({problem}), so a file of the "
+            "same name on another branch is not seen, and the working tree alone decides"
+        )
+        print(checks.ascii_safe(note), file=sys.stderr)
+        return frozenset()
+    return frozenset(names)
+
+
 def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     """The store file `learnings-file` picks for `stem`, as (path, why none, exit code).
 
-    The default file when it is absent, created here exclusively, or when it is not held; else
-    the first part file 2 to 9 this call creates, exclusively. A create that loses a race moves
-    on to the next file, so two callers never get one file. With none free, the reason names
-    what was found at the default path (`_held`).
+    The default file when it is absent and no ref holds it, created here exclusively, or when it
+    is there and not held; else the first part file 2 to 9 that no ref holds and this call
+    creates, exclusively. A create that loses a race moves on to the next file, so two callers
+    never get one file. With none free, the reason names what was found at the default path
+    (`_held`) or that a ref holds it (`_names_on_refs`).
     """
     folder_name = checks.LEARNINGS_STORE_DIR
     folder = root.joinpath(*folder_name.split("/"))
@@ -2123,6 +2185,12 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
             held = _held(root, default, path)
             if held is None:
                 return default, "", 0
+            on_refs = _names_on_refs(folder)
+        elif path.name in (on_refs := _names_on_refs(folder)):
+            held = (
+                "is not here, but the tip of a branch or another ref holds it, so a file made "
+                "here would stop the merge of that branch"
+            )
         elif _create_exclusively(path):
             return default, "", 0
         else:
@@ -2132,14 +2200,15 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
             )
         for part in checks.LEARNINGS_PARTS:
             name = f"{stem}{checks.LEARNINGS_PART_SEPARATOR}{part}{checks.LEARNINGS_SUFFIX}"
-            if _create_exclusively(folder / name):
+            if name not in on_refs and _create_exclusively(folder / name):
                 return f"{folder_name}/{name}", "", 0
     except OSError as error:
         return None, f"{folder_name}/ cannot be written ({type(error).__name__})", 2
     return (
         None,
-        f"part files 2 to 9 of '{stem}' are all taken, and {default} {held}; nothing was "
-        "written. Report the lesson in the hand-off",
+        f"part files 2 to 9 of '{stem}' are all taken (each is here, or the tip of a branch or "
+        f"another ref holds it), and {default} {held}; no file was written. Report the lesson "
+        "in the hand-off",
         1,
     )
 
