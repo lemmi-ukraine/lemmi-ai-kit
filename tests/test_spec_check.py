@@ -77,7 +77,7 @@ TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
 # (design C3, AC-24), written out here so the cases owe it to the design, not to the code.
 CLONE_STATE = (
     "this can mean your {service} clone is at another commit than the last writer's, or "
-    "holds uncommitted edits"
+    "holds uncommitted edits or a file git ignores there, such as a generated one"
 )
 
 
@@ -98,6 +98,10 @@ def changed_since_read(service: str, files: str, unread: str | None = None) -> s
 # What `row-without-folder` says of a row since team-project-collaboration (design C3, AC-24):
 # a member need not clone every service. It is the finding's note, never its subject (CH-33).
 NOT_CLONED = "this can mean the service is not cloned on this machine"
+NO_ROW = (
+    "this can be a folder that is no service, such as a tool of your own; service-index "
+    "--write --add gives a service its row"
+)
 
 
 def note_line(text: str) -> str:
@@ -2280,13 +2284,15 @@ def test_a_workspace_run_prints_its_scan_surface_and_says_no_spec_was_given(
 def test_a_workspace_run_with_a_finding_exits_1(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-328"""
+    """multi-service-specs#TC-328. The finding's note says that a folder with no row may be no
+    service, and what gives a service its row."""
     ws = copy_three_service(tmp_path)
     remove_team_row(ws / MAP_FILE, "payments")
     run = run_spec_check(capsys, "--workspace", str(ws))
     assert run.code == 1, run.out
     printed = [line for line in run.lines if SEVERITY_TOKEN_RE.search(line)]
     assert len(printed) == 1 and printed[0].endswith("MAJOR repo-unmapped: payments")
+    assert run.lines[run.lines.index(printed[0]) + 1] == note_line(NO_ROW), run.out
     assert "0 blocker(s), 1 major(s)" in run.scan
     assert "4 workspace repositories" in run.scan
     assert_kinds("multi-service-specs#TC-328", run.findings)
@@ -6460,6 +6466,7 @@ def test_a_service_that_cannot_be_measured_never_hides_an_unrelated_finding(
     expected = [
         could_not_measure(("orders", "orders/openapi.yaml cannot be read now")),
         f"{MAP_SHOWN}:{begin}: MAJOR repo-unmapped: ledger",
+        note_line(NO_ROW),
         scan_line(1, 3, (1, 0, 1)),
         SENTENCE,
         WORKSPACE_ONLY,
@@ -6510,6 +6517,9 @@ def test_unknown_freshness_keeps_a_run_whose_every_finding_is_accepted_at_exit_2
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     ledger_repository(ws, {"AGENTS.md": "# ledger\n"})
     assert scan_of(capsys, ws, "--write-baseline").code == 0
+    accepted = json.loads((ws / accepted_findings.FILE_NAME).read_text("utf-8"))
+    (entry,) = accepted["entries"]
+    assert (entry["kind"], entry["subject"]) == ("repo-unmapped", "ledger")  # no note
     control = scan_of(capsys, ws, "--baseline")
     assert control.code == 0, control.out
     without_provenance(ws / MAP_FILE)
@@ -6518,6 +6528,7 @@ def test_unknown_freshness_keeps_a_run_whose_every_finding_is_accepted_at_exit_2
     expected = [
         could_not_measure((W2_ROWS, reason_text(provenance.Reason.NO_BLOCK))),
         f"{accepted_findings.PRE_EXISTING}{MAP_SHOWN}:{begin}: MAJOR repo-unmapped: ledger",
+        note_line(NO_ROW),
         scan_line(0, 3, (0, 0, 2)).removesuffix(" ---") + baseline_segment(),
         SENTENCE,
         WORKSPACE_ONLY,
@@ -7115,7 +7126,9 @@ def test_spec_check_names_a_merge_conflict_in_the_table_with_its_lines(
         f"{MAP_SHOWN}:{first}: could not measure: a git merge conflict, "
         f"lines {first} to {last}; "
     ), run.out
-    assert "`git checkout --theirs -- .ai/team-map.md`" in run.lines[0], run.out
+    assert (
+        "`git checkout origin/<default branch> -- .ai/team-map.md`" in run.lines[0]
+    ), run.out
 
 
 def test_a_changed_service_finding_names_the_members_clone_and_stays_major(
@@ -7139,7 +7152,7 @@ def test_a_changed_service_finding_names_the_members_clone_and_stays_major(
     at = run.lines.index(finding)
     assert run.lines[at + 1] == (
         "  this can mean your orders clone is at another commit than the last writer's, "
-        "or holds uncommitted edits"
+        "or holds uncommitted edits or a file git ignores there, such as a generated one"
     ), run.out
 
 

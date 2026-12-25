@@ -927,6 +927,13 @@ def test_commits_a_fetch_brings_in_are_not_the_tasks_work(tmp_path: Path) -> Non
     assert done.returncode == 0, done.stdout
 
 
+def _aged(clone: Path) -> Path:
+    """The clone committed long ago, with no reflog entry: what a test does there is all that is new."""
+    _git_dated_long_ago(clone, "commit", "-q", "--amend", "--no-edit")
+    _git(clone, "reflog", "expire", "--expire=now", "--all")
+    return clone
+
+
 def _workspace(tmp_path: Path, *clones: str) -> Path:
     """A repository that git-ignores the folders its clones are in, each clone committed long ago."""
     root = _repo(tmp_path)
@@ -934,9 +941,7 @@ def _workspace(tmp_path: Path, *clones: str) -> Path:
         stream.write("/svc-*\n/services/\n")
     for rel in clones:
         (root / rel).parent.mkdir(parents=True, exist_ok=True)
-        clone = _repo(root, rel)
-        _git_dated_long_ago(clone, "commit", "-q", "--amend", "--no-edit")
-        _git(clone, "reflog", "expire", "--expire=now", "--all")
+        _aged(_repo(root, rel))
     return root
 
 
@@ -963,6 +968,7 @@ def _set_start(root: Path, epoch: float) -> None:
         ("svc-a", "hidden"),
         ("svc-a", "submodule"),
         ("svc-a", "stash"),
+        ("svc-a", "orphan"),
     ],
 )
 def test_a_change_in_a_repository_the_record_does_not_hold_is_named(
@@ -988,8 +994,13 @@ def test_a_change_in_a_repository_the_record_does_not_hold_is_named(
         _write(clone, "src/a.py", "a = 2\n")
         if not _WINDOWS:
             os.utime(clone / "src" / "a.py", (0, 0))  # as a tool that keeps times does
-    if change == "commit":
+    if change in ("commit", "orphan"):
         _git(clone, "commit", "-qam", "w")
+    if change == "orphan":
+        # An empty branch with no commit: git reads no HEAD reflog there.
+        _git(clone, "checkout", "-q", "--orphan", "pages")
+        _git(clone, "rm", "-rfq", ".")
+        assert _git(clone, "status", "--porcelain") == "", "control: a clean tree"
     if change == "stash":  # by path, which writes no HEAD reflog entry
         _git(clone, "stash", "push", "-q", "--", "src/a.py")
         assert _git(clone, "status", "--porcelain") + _git(clone, "reflog") == ""
@@ -1003,8 +1014,13 @@ def test_a_change_in_a_repository_the_record_does_not_hold_is_named(
 def test_what_changes_no_file_of_an_unrecorded_repository_is_light(
     tmp_path: Path,
 ) -> None:
-    """A fetch, a file edited and restored, and its own `.ai/` are no offence there."""
-    root = _workspace(tmp_path, "svc-a")
+    """A fetch, a file edited and restored, and its own `.ai/` are no offence there, and neither is
+    a repository with no commit yet, or one switched to an empty branch before the start."""
+    root = _workspace(tmp_path, "svc-a", "svc-old")
+    _git(root, "init", "-q", "svc-new")
+    _git(root / "svc-old", "checkout", "-q", "--orphan", "pages")
+    _git(root / "svc-old", "rm", "-rfq", ".")
+    os.utime(root / "svc-old" / ".git" / "logs" / "HEAD", (10**9, 10**9))
     clone = root / "svc-a"
     source = tmp_path / "source"
     _git(tmp_path, "clone", "-q", str(clone), str(source))
@@ -1056,6 +1072,101 @@ def test_an_unrecorded_repository_git_cannot_read_is_never_light(
     _write(clone, "src/a.py", "a = 2\n")
     done = _check(root)
     assert done.returncode == 1 and len(done.stdout.splitlines()) == 2, done.stdout
+
+
+def test_a_change_in_a_repository_of_a_recorded_workspace_folder_is_named(
+    tmp_path: Path,
+) -> None:
+    """The folder is no repository, so nothing there reports a service that `start` was not given."""
+    parent = tmp_path / "parent"
+    parent.mkdir()
+    for name in ("svc-a", "svc-b", ".specs"):
+        _aged(_repo(parent, name))
+    root = _started(parent / "svc-a", "--workspace", str(parent))
+    _write(parent, ".specs/src/a.py", "a = 2\n")
+    done = _check(root)
+    assert done.returncode == 0, f"control: only `.specs` changed: {done.stdout}"
+    _write(parent, "svc-b/src/a.py", "a = 2\n")
+    done = _check(root)
+    assert (done.returncode, _named(done)) == (1, ["svc-b"]), done.stdout
+
+
+@pytest.mark.parametrize("kept_elsewhere", [False, True])
+def test_a_repository_set_bare_over_its_files_is_never_light(
+    tmp_path: Path, kept_elsewhere: bool
+) -> None:
+    """git lists it as bare and reports none of its files; when its git folder is kept elsewhere,
+    git lists that folder. Two layouts are bare on purpose: a bare clone in `.git`, and a clone
+    whose files were removed, which keeps its index; both have their files in a worktree."""
+    root = _workspace(tmp_path, "svc-a", "svc-old")
+    _git(root, "clone", "-q", "--bare", "svc-a", "svc-hub/.git")
+    _git(root / "svc-old", "config", "core.bare", "true")
+    for name in ("src", ".ai"):
+        shutil.rmtree(root / "svc-old" / name)
+    for name in ("svc-hub", "svc-old"):
+        _git_dated_long_ago(root / name, "worktree", "add", "-q", "main", "-b", "wt")
+    if kept_elsewhere:
+        shutil.move(root / "svc-a" / ".git", tmp_path / "kept")
+        _write(root, "svc-a/.git", f"gitdir: {(tmp_path / 'kept').as_posix()}\n")
+    _started(root)
+    done = _check(root)
+    assert done.returncode == 0, f"control: bare on purpose: {done.stdout}"
+    _write(root, "svc-a/src/a.py", "a = 2\n")
+    _git(root / "svc-a", "config", "core.bare", "true")
+    done = _check(root)
+    assert done.returncode == 2, done.stdout
+    assert "svc-a" in done.stdout and "core.bare" in done.stdout, done.stdout
+
+
+def test_a_folder_set_bare_over_its_files_is_not_light_from_its_linked_worktree(
+    tmp_path: Path,
+) -> None:
+    """Reached there, as the task's own repository or as a service of a workspace, the main folder
+    is a bare entry of git's list, and its files are in no worktree git names. The controls are bare
+    on purpose; `dot` keeps its git folder in `.bare`, with an index that names a file `config`."""
+    root = _workspace(tmp_path)
+    main, old, dot = (_repo(tmp_path, name) for name in ("main", "old", "dot"))
+    _write(dot, "config", "a tracked file\n")
+    _git(dot, "add", "config")
+    for folder in (main, old, dot):
+        _aged(folder)
+    _git(tmp_path, "clone", "-q", "--bare", "main", "hub/.git")
+    for folder in (old, dot):
+        _git(folder, "config", "core.bare", "true")
+        for name in ("src", ".ai"):
+            shutil.rmtree(folder / name)
+    (dot / "config").unlink()
+    (dot / ".git").rename(dot / ".bare")
+    _write(dot, ".git", "gitdir: ./.bare\n")
+    for folder in (main, old, dot, tmp_path / "hub"):
+        place = str(root / f"svc-{folder.name}")
+        _git_dated_long_ago(folder, "worktree", "add", "-q", place, "-b", "wt")
+    for folder in (root / "svc-old", root / "svc-hub", root):
+        done = _check(_started(folder))
+        assert done.returncode == 0, f"control: bare on purpose: {done.stdout}"
+    _git(main, "config", "core.bare", "true")
+    _write(main, "src/a.py", "a = 2\n")
+    done = _check(root)
+    assert done.returncode == 2, done.stdout
+    said = "core.bare is set over checked-out files in "
+    assert Path(done.stdout.strip().partition(said)[2]).name == "main", done.stdout
+    refused = _start(root / "svc-main")
+    assert refused.returncode == 2 and said in refused.stderr, refused
+    assert not _record(main).exists(), "a start that cannot see them records nothing"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="the system refuses such a name")
+def test_a_repository_in_a_folder_whose_name_is_not_utf8_is_named(
+    tmp_path: Path,
+) -> None:
+    """The name must lead back to the folder, or the folder is passed over without a word."""
+    root = _workspace(tmp_path)
+    clone = _aged(_repo(root, os.fsdecode(b"svc-\xe9")))
+    _started(root)
+    assert _check(root).returncode == 0, "control: an untouched clone is light"
+    _write(clone, "src/a.py", "a = 2\n")
+    done = _check(root)
+    assert (done.returncode, len(_named(done))) == (1, 1), done.stdout
 
 
 def test_every_worktree_of_an_unrecorded_repository_is_judged(tmp_path: Path) -> None:

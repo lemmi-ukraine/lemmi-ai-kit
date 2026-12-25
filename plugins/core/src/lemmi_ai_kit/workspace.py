@@ -30,7 +30,8 @@ in: the nearest folder holding `.ai/` from a folder up to its git top, else the 
 (the team project) of the one map at the git top's parent that counts there and lists the
 repository (`listing_team_project`, which judges every map that counts there, its services
 sitting in that folder, stops on such a map the kit refuses, and stops on an entry it cannot
-read when that folder shows a team), else `checks.find_project_root`.
+read when that folder shows a team), a linked worktree no map lists by its own folder looked up as
+its main folder (`main_worktree`), else `checks.find_project_root`.
 
 It also writes the blocks, for `service-index`, and finds them for every reader: the team map and
 the overview, and in the map file alone the provenance block below them (`PROVENANCE`), which
@@ -70,7 +71,7 @@ import re
 import stat
 import sys
 import tomllib
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TypeAlias, cast
@@ -131,13 +132,15 @@ class Repository:
     """A service: a repository directly inside the workspace, named by its folder, or a service
     folder of a monorepo, named by its path from the repository's top folder (`apps/web`).
     A monorepo's service folder carries the folders of the other services inside it (`inner`),
-    which its walk skips, and the repository's top folder (`top`), whose lock files its test
-    command may read; a repository carries neither."""
+    which its walk skips, and the repository's top folder (`top`) with the names of the lock files
+    git tracks there (`top_locks`), which its test command may read; a repository carries none of
+    them."""
 
     name: str  # the folder name, or a monorepo folder's path, the service's name everywhere
     path: Path
     inner: tuple[Path, ...] = ()
     top: Path | None = None
+    top_locks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -560,29 +563,35 @@ def _mapping(value: object) -> dict[str, object] | None:
     return cast("dict[str, object]", value) if isinstance(value, dict) else None
 
 
-def declares_service_folders(
+def declaring_files(
     folder: Path, tracked: Collection[str] | None = None
-) -> bool:
-    """Whether the repository whose top folder is `folder` names its service folders, as a
-    monorepo does: it holds the lead's list (`SERVICE_FOLDERS_FILE`), a `pnpm-workspace.yaml` or
-    a `go.work`, or one of the other declarations holding its key (`DECLARATION_KEYS`). A
-    declaration that is there and cannot be read counts, so the discovery names why. With
-    `tracked`, the paths git tracks under `folder`, a file git does not track counts for
-    nothing: a member's local file never makes a monorepo. A folder of the parent layout holds
-    none of them, with one known limit: its root may commit a declaration of its own, and then
-    reads as a monorepo while no service repository is cloned beside it. Could not measure when
-    the system will not say what is there."""
+) -> Iterator[str]:
+    """The files of the repository whose top folder is `folder` that name its service folders:
+    the lead's list (`SERVICE_FOLDERS_FILE`), a `pnpm-workspace.yaml` or a `go.work`, and each of
+    the other declarations that holds its key (`DECLARATION_KEYS`). A declaration that is there
+    and cannot be read counts, so the discovery names why. With `tracked`, the paths git tracks
+    under `folder`, a file git does not track counts for nothing: a member's local file never
+    makes a monorepo. Could not measure when the system will not say what is there."""
     for name in (SERVICE_FOLDERS_FILE, PNPM_WORKSPACE, GO_WORK):
         if present(folder / name) and (tracked is None or name in tracked):
-            return True
+            yield name
     for name, keys in DECLARATION_KEYS:
         path = folder / name
         if not present(path) or (tracked is not None and name not in tracked):
             continue
         table = _declaration_data(folder, path)
         if table is None or _holds_keys(table, keys):
-            return True
-    return False
+            yield name
+
+
+def declares_service_folders(
+    folder: Path, tracked: Collection[str] | None = None
+) -> bool:
+    """Whether the repository whose top folder is `folder` names its service folders, as a
+    monorepo does: one of its files does (`declaring_files`). A folder of the parent layout holds
+    none of them, with one known limit: its root may commit a declaration of its own, and then
+    reads as a monorepo while no service repository is cloned beside it."""
+    return next(declaring_files(folder, tracked), None) is not None
 
 
 def case_spelling(root: Path, parts: Sequence[str]) -> str | None:
@@ -689,7 +698,7 @@ def _in_closed_fences(document: Document) -> set[int]:
     }
 
 
-def _conflict_hunks(document: Document) -> list[tuple[int, int]]:
+def conflict_hunks(document: Document) -> list[tuple[int, int]]:
     """Each git merge conflict of `document` as the numbers of its first and last lines: a line
     that opens with `CONFLICT_OPEN` outside every code block that closes, and the next line
     after it that opens with `CONFLICT_CLOSE`, found on the raw lines, so a side that opens a
@@ -719,7 +728,7 @@ def _conflict_hunks(document: Document) -> list[tuple[int, int]]:
 
 def _marker_lines(document: Document, block: str) -> list[tuple[int, str]]:
     """The `block` marker lines of `document` outside every code block that closes, each with
-    its edge, `begin` or `end`, read on the raw lines as `_conflict_hunks` reads them."""
+    its edge, `begin` or `end`, read on the raw lines as `conflict_hunks` reads them."""
     examples = _in_closed_fences(document)
     found: list[tuple[int, str]] = []
     for line in document.lines:
@@ -747,15 +756,17 @@ def _overlaps_block(hunk: tuple[int, int], markers: Sequence[tuple[int, str]]) -
 
 
 def _map_file_conflict(path: Path, first: int, last: int) -> CouldNotMeasure:
-    """The stop on a conflict in a map file, which only the kit writes: take the whole file from
-    the side the team pushed and write again."""
+    """The stop on a conflict in a map file, which only the kit writes: take the whole file as
+    the team pushed it and write again. The version is named by its ref, since which side of a
+    conflict it stands on differs between a pull, a merge of a branch of one's own, a rebase and
+    a `git stash pop`."""
     name = f"{MAP_FOLDER}/{path.name}"
     return CouldNotMeasure(
         path,
         first,
         f"a git merge conflict, lines {first} to {last}; nothing is read from this file "
-        "until it is resolved. Keep the version the team pushed: during a merge "
-        f"`git checkout --theirs -- {name}`, during a rebase `git checkout --ours -- {name}`; "
+        "until it is resolved. Keep the version the team pushed: "
+        f"`git checkout origin/<default branch> -- {name}`; "
         "then run the team-map write again, read its dry run, redo any cell you had edited "
         f"by hand, `git add {name}` and finish the merge or rebase",
     )
@@ -781,19 +792,19 @@ def merge_conflict(document: Document, block: str) -> CouldNotMeasure | None:
     """The git merge conflict of `document` that stops a reader of its `block` block, named at
     its first line with its line range and the recovery; None when there is none.
 
-    Conflicts are found on the raw lines (`_conflict_hunks`), so an example inside a code block
+    Conflicts are found on the raw lines (`conflict_hunks`), so an example inside a code block
     that closes is text and a side that opens a fence it never closes is still a conflict. Only
     a file that holds a `block` marker is this reader's, so a service's own `AGENTS.md` in the
     middle of a merge stops no lookup. In a map file, which only the kit writes, any conflict
     stops the reader, from its first line to the last conflict's end, and the recovery takes the
-    whole file from one side. In any other file (the tracked `AGENTS.md`, a `CLAUDE.md` holding
+    whole file as the team pushed it. In any other file (the tracked `AGENTS.md`, a `CLAUDE.md` holding
     the team block), which the team also writes by hand, a conflict stops the reader only when
     it overlaps a `block` block (`_overlaps_block`), and the recovery is by hand; a conflict
     outside every kit block stops nothing. The text quotes nothing of the file's lines."""
     markers = _marker_lines(document, block)
     if not markers:
         return None
-    hunks = _conflict_hunks(document)
+    hunks = conflict_hunks(document)
     if not hunks:
         return None
     path = document.path
@@ -1037,6 +1048,10 @@ TEAM_BLOCK = "team-block"
 # call, and the hooks' own reads are capped (`read_capped`); a map larger than this is a file
 # that cannot be read.
 MAP_BYTES = 4 * 1024 * 1024
+# What a linked worktree's `.git` file starts with, before the path of the worktree's git folder,
+# and the most bytes read of it and of the `commondir` file there: each holds one path.
+GIT_POINTER = b"gitdir: "
+GIT_POINTER_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -1174,19 +1189,21 @@ def _folders_in(parent: Path) -> list[Path]:
         ) from None
 
 
-def _regular_within(path: Path, limit: int) -> bool:
-    """Whether the file at `path` is a regular file of at most `limit` bytes, found by reading it:
-    opened without waiting and statted open, so a named pipe or a device never holds the run,
-    and read no further than one byte past `limit`. OSError when it cannot be opened or read."""
+def _bytes_within(path: str | Path, limit: int) -> bytes | None:
+    """The bytes of the file at `path` when it is a regular file of at most `limit` bytes, else
+    None: opened without waiting and statted open, so a named pipe or a device never holds the
+    run, and read no further than one byte past `limit`. OSError when it cannot be opened or
+    read."""
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(path, flags)
     try:
         if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-            return False
+            return None
         with open(descriptor, "rb", closefd=False) as handle:
-            return len(handle.read(limit + 1)) <= limit
+            data = handle.read(limit + 1)
     finally:
         os.close(descriptor)
+    return data if len(data) <= limit else None
 
 
 def _map_file_of(parent: Path, folder: Path) -> Path | None:
@@ -1205,7 +1222,7 @@ def _map_file_of(parent: Path, folder: Path) -> Path | None:
     if guarded is None:
         raise CouldNotMeasure(map_path(folder), None, NOT_OPENED)
     try:
-        regular = _regular_within(guarded, MAP_BYTES)
+        regular = _bytes_within(guarded, MAP_BYTES) is not None
     except OSError as error:
         raise CouldNotMeasure(
             map_path(folder),
@@ -1418,6 +1435,34 @@ def listing_team_project(repository: Path) -> Path | None:
     return listing[0] if listing else None
 
 
+def main_worktree(top: Path) -> Path | None:
+    """The main folder of the repository that `top` is a linked worktree of, resolved, read from
+    git's own files with no git run: `top`'s `.git` file names the worktree's git folder, the
+    `commondir` file there names the repository's, and a repository's folder named `.git` stands
+    in its main folder.
+
+    None, never an error, for anything else: a plain clone, whose `.git` is a folder; a
+    submodule, whose git folder holds no `commondir`; a worktree whose main folder is gone, so
+    that nothing is read there; and a worktree of a bare repository or of a submodule, whose git
+    folder has another name and says nothing of a main folder."""
+    try:
+        named = _bytes_within(top / GIT_ENTRY, GIT_POINTER_BYTES)
+        if named is None or not named.startswith(GIT_POINTER):
+            return None
+        own = os.path.join(
+            top, os.fsdecode(named.removeprefix(GIT_POINTER).rstrip(b"\r\n"))
+        )
+        shared = _bytes_within(os.path.join(own, "commondir"), GIT_POINTER_BYTES)
+        if shared is None:
+            return None
+        common = Path(
+            os.path.realpath(os.path.join(own, os.fsdecode(shared.rstrip(b"\r\n"))))
+        )
+    except (OSError, ValueError):  # ValueError: bytes that are no path
+        return None
+    return common.parent if common.name == GIT_ENTRY else None
+
+
 def resolve_kit_project(folder: Path) -> KitProject:
     """The kit project of `folder`, resolved, by three rules, with `T` the git top: the nearest
     folder from `folder` up holding `.git` (a folder, or a worktree's or submodule's file). No
@@ -1426,7 +1471,10 @@ def resolve_kit_project(folder: Path) -> KitProject:
     1. The nearest folder from `folder` up to `T`, both included, that holds `.ai/`: a service
        or a monorepo's service folder set up with its own `.ai/` is its own kit project.
     2. The tracked location of the one team map that counts at `T`'s parent and lists `T`'s
-       folder name as a service (`listing_team_project`): the team project.
+       folder name as a service (`listing_team_project`): the team project. When none lists `T`
+       and `T` is a linked worktree, the same of its main folder (`main_worktree`), unless that
+       holds `.ai/` and so is a kit project of its own: a worktree of a listed service belongs
+       to the team project its service does, wherever it stands.
     3. Otherwise `checks.find_project_root(folder)`; with no `T`, rule 3 alone.
 
     Could not measure when rule 2 meets an entry it cannot read at a parent that shows a team, a
@@ -1444,6 +1492,11 @@ def resolve_kit_project(folder: Path) -> KitProject:
     listing = listing_team_project(top)
     if listing is not None:
         return KitProject(listing, top.name)
+    main = main_worktree(top)
+    if main is not None and not marks_a_project(main / KIT_FOLDER):
+        listing = listing_team_project(main)
+        if listing is not None:
+            return KitProject(listing, main.name)
     return KitProject(find_project_root(start))
 
 
@@ -1452,6 +1505,44 @@ def kit_project(folder: Path) -> Path | None:
     rules of `resolve_kit_project`; None when no folder from `folder` up holds `.ai/` or `.git`.
     Could not measure as `resolve_kit_project`."""
     return resolve_kit_project(folder).path
+
+
+# `bare = true` in a git configuration, in the forms git takes for true, the key alone included.
+_BARE_RE = re.compile(rb'(?im)^[ \t]*bare[ \t]*(?:=[ \t]*"?(?:true|yes|on|1)\b|$)')
+
+
+def _is_bare(git_folder: Path) -> bool:
+    """Whether the repository of `git_folder` is bare by its own configuration, `config.worktree`
+    included, which holds the key once worktrees have a configuration of their own. A file that is
+    absent or cannot be read says nothing."""
+    for name in ("config", "config.worktree"):
+        try:
+            data = _bytes_within(git_folder / name, GIT_POINTER_BYTES)
+        except OSError:
+            continue
+        if data is not None and _BARE_RE.search(data) is not None:
+            return True
+    return False
+
+
+def usage_project(folder: Path) -> Path | None:
+    """The folder whose usage ledger takes the sessions of `folder`: its kit project, except for
+    a repository that no team map lists and that holds no `.ai/`. A folder above it can be its
+    kit project, a team folder that shares its ledger among them, and what a member does in a
+    personal repository is not the team's: its sessions are recorded in its own git top, and those
+    of a linked worktree in its main folder, which outlives the worktree. A bare repository has no
+    main folder, one whose git folder is called `.git` neither: a worktree of it is its own. None,
+    and could not measure, as `kit_project`."""
+    found = resolve_kit_project(folder)
+    if found.path is None or found.service:
+        return found.path
+    start = folder.resolve()
+    chain = (start, *start.parents)
+    top = next((up for up in chain if marks_a_project(up / GIT_ENTRY)), None)
+    if top is not None and found.path in top.parents:
+        main = main_worktree(top)
+        return top if main is None or _is_bare(main / GIT_ENTRY) else main
+    return found.path
 
 
 # --- writing the blocks -----------------------------------------------------------------------
