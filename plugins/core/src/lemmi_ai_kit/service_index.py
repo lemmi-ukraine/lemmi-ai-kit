@@ -5518,7 +5518,9 @@ def _stamp_changes(
 ) -> tuple[tuple[str, str], ...]:
     """The files whose records differ between the entry the last write recorded and this run's
     stamp of the same service, by escaped path: gone, appeared, edited (a digest that differs),
-    and a path read by one and not by the other. None when the stamps are equal."""
+    and a path read by one and not by the other. A path this run could not read, or below a
+    folder it could not list, is unread now and nothing else: what it holds is not known. None
+    when the stamps are equal."""
     now = {
         record.path: record.digest
         for record in index.stamp
@@ -5539,7 +5541,13 @@ def _stamp_changes(
         (path, UNREAD_NOW if path in unread_now else READ_NOW)
         for path in unread_now ^ set(recorded.unread)
     ]
-    return tuple(sorted(changes))
+    return tuple(
+        sorted(
+            (path, change)
+            for path, change in changes
+            if change == UNREAD_NOW or not _waits(path, unread_now)
+        )
+    )
 
 
 def _differing(
@@ -5713,6 +5721,14 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
             for item in hold.differences
         ]
         lines += [_filled_line(name, item, root) for item in hold.filled]
+        unread = [item for item in hold.files if item[1] == UNREAD_NOW]
+        if unread:
+            named = ", ".join(_changed_file(name, *item) for item in unread)
+            lines.append(
+                f"{name}: {named}: make it readable, `could not read` above says why it is "
+                "not, then run again; accept nothing before"
+            )
+            continue
         changes = (
             hold.rewrites,
             hold.removals,

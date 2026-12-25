@@ -827,7 +827,10 @@ is reported and not written; the team accepts it by clearing the cell. A value t
 because it differed from its source stays the team's on later runs too. A service with a source
 the run could not read keeps its kit values as the kit's. If that source was readable when the map
 last recorded the service and is not now, or the reverse, the service is held as well. To update its
-values, make every source readable, then write with `--accept "<service>"`.
+values, make every source readable, then write with `--accept "<service>"`: the dry run prints no
+flag for a service while a source of it is `unread now`. When a document must keep a form the kit
+cannot read, a write with that flag records it as unread, and the lookup then says `unknown` for
+every member.
 
 ## Instruction files another tool wrote
 
