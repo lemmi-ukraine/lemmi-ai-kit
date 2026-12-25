@@ -362,7 +362,7 @@ an accepted gap is `accepted:`, and an Open Gaps row is what a `blocked:` annota
 <!-- vocabulary: coverage_states -->
 | Key | When |
 |---|---|
-| `covered` | A case drives the trigger and asserts the outcome as the condition states it, at its place |
+| `covered` | A case drives the trigger and asserts the outcome as the condition states it, at its place; where the condition names several roles, branches or sides of a limit, each has such a case |
 | `partial` | A case drives the trigger but does not assert the outcome as stated; `Missing` names what it lacks |
 | `not-covered` | No active case drives it, and every active case was read in full |
 | `not-checked` | No case that was read covers it, and an active case was not read in full, so the unread one may: not a coverage state, but the honest unknown beside the three |
@@ -371,7 +371,7 @@ an accepted gap is `accepted:`, and an Open Gaps row is what a `blocked:` annota
 | Key | The covering case lacks |
 |---|---|
 | `layer` | The place the condition names: it checks a table, say, where the condition names what the user sees |
-| `branch` | A branch or variant the condition names |
+| `branch` | A branch, variant or starting state the condition names |
 | `boundary` | The limit, or the point just past it |
 | `role` | The role the condition names |
 | `value` | The exact value the condition states; it asserts something weaker, or checks against the place it verifies |

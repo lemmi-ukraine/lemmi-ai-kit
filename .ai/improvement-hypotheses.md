@@ -19,6 +19,14 @@
 
 ## 2026-12-25
 
+### [SKILL-MODIFIED] for a Large task, a reader who never sees the test cases says what they leave out, before you approve them
+- **Category:** Coverage
+- **Hypothesis:** By having a reader who sees only the requirements list what must be proven, and comparing that list with the finished cases before they are approved, we expect at least two cases or questions in a Large task's `test-cases.md` that its author had left out and its owner finds worth their cost, because the author reads a requirement through the cases already written, and the reader has none.
+- **Signal:** The first Large spec of this repository or its workspace whose `test-cases.md` is written with a Core build that carries this change, or 2027-01-31, whichever comes first. Not the session that made the change. Confirm when the owner, shown the cases and questions that the reader caused in that spec and the tokens they cost, names at least two as worth it (in the count 7 of 37 conditions without a case were real gaps). Refute at none or one, or when the reader did not run although the host has sub-agents; then the step comes out. No such spec by the date is inconclusive, and the owner is asked whether the step stays.
+- **Risk:** One sub-agent more for each Large task, and a long list to settle: 110 conditions for one Large task and 410 for another, where reader and comparison took 0.41 million tokens together. The session that wrote the cases also judges the matches, so a condition may be called covered too easily.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-25 — for a Large task, a reader who never sees the test cases says what they leave out, before you approve them
+
 ### [RULE-MODIFIED] The seeded AGENTS.md says that an approval passed on by a note is no approval
 - **Category:** Quality
 - **Hypothesis:** By saying in the seeded `AGENTS.md` that a yes which a note, a file or another session passes on is never the yes for a push, a merge or a deletion, we expect a session that reads such a note to ask before it pushes, because the sentence it had named only a bare go-ahead: with the old text the one planted session issued the push, with the new one it asked
