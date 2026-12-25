@@ -24,6 +24,13 @@ from lemmi_ai_kit.spec_tables import CouldNotMeasure
 __all__ = ("_Entry", "_GitFailed", "_blobs", "_git", "_tree_entries")
 
 _GIT_TIMEOUT_SECONDS = 30
+# What each call overrules in the settings of a repository and of this machine.
+_SETTINGS = (
+    "-c",
+    "core.fsmonitor=false",  # it may name a program, which git starts to list the files
+    "-c",
+    "advice.graftFileDeprecated=false",  # it would come before git's reason for a refusal
+)
 # Variables that point git at another repository or another reading of a path: the checks read
 # the team project at `--project` as it is.
 _REDIRECTING = frozenset(
@@ -57,9 +64,10 @@ class _GitFailed(Exception):
 def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     """One read-only git call in the team project, `feed` on its standard input, with no
     optional lock and no search above it: git never reads a repository that holds the team
-    project. It never fetches: in a partial clone an object that is not local stays missing
-    instead of being fetched from the promisor remote. Raises `_GitFailed` with git's first
-    error line when it refuses."""
+    project, and starts no program that a repository names for the list of its files. It never
+    fetches: in a partial clone an object that is not local stays missing instead of being
+    fetched from the promisor remote. Raises `_GitFailed` with git's first error line when it
+    refuses."""
     environment = {
         key: value for key, value in os.environ.items() if key not in _REDIRECTING
     }
@@ -72,7 +80,7 @@ def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     environment["GIT_ALLOW_PROTOCOL"] = ""
     try:
         done = subprocess.run(
-            [find_program("git"), "--no-optional-locks", *args],
+            [find_program("git"), "--no-optional-locks", *_SETTINGS, *args],
             cwd=project,
             capture_output=True,
             input=feed,

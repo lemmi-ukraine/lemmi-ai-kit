@@ -2387,3 +2387,33 @@ def test_an_action_without_its_folder_is_refused_by_the_parser(
         main(["team-project", action])
     assert stopped.value.code == 2
     assert "--from" in capsys.readouterr().err
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the planted program is a script")
+@pytest.mark.parametrize(
+    "command",
+    [
+        ("team-project", "where", "--from", "{project}/web"),
+        ("team-project", "preflight", "--project", "{project}"),
+        ("board", "--page", "--project", "{project}"),
+    ],
+)
+def test_no_command_starts_the_program_that_a_repository_names_for_its_file_list(
+    root: Path, capsys: pytest.CaptureFixture[str], command: tuple[str, ...]
+) -> None:
+    """Git's setting `core.fsmonitor` names a program, which `git ls-files` and `git status` start. A
+    repository may bring such a setting with it, and the kit only reads. The control is git itself."""
+    team = made(root, "monorepo")
+    write(team.project / "docs" / "one.md", "# A doc\n")
+    write(team.project / "tasks" / "NOTES.md", "# Notes\n")
+    mark, program = root / "mark", root / "program.sh"
+    program.write_text(f"#!/bin/sh\n: > {shlex.quote(str(mark))}\n", encoding="utf-8")
+    program.chmod(0o755)
+    git(team.project, "config", "core.fsmonitor", shlex.quote(str(program)))
+    for asked in ("ls-files", "status"):
+        git(team.project, asked)
+        assert mark.exists(), asked
+        mark.unlink()
+    code = main([part.format(project=team.project) for part in command])
+    assert code == 0, capsys.readouterr()
+    assert not mark.exists()
