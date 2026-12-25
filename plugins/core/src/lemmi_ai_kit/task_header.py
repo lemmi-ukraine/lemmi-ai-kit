@@ -485,7 +485,7 @@ class _Header:
         return None
 
 
-def _not_text(content: bytes) -> tuple[int, str, str] | None:
+def not_text(content: bytes) -> tuple[int, str, str] | None:
     """The first line with a byte that is not UTF-8 or with a NUL, what is wrong and how to fix it;
     None when there is none. UTF-16 text without a byte order mark holds a NUL beside each plain
     letter: its bytes are UTF-8, and it would pass as a file without a header."""
@@ -519,7 +519,7 @@ def read_task(name: str, content: bytes) -> TeamTask | Unreadable | None:
     """The task in the file called `name` that holds `content`; None when it has no header."""
     header = _Header(name)
     body = content.removeprefix(spec_tables.BYTE_ORDER_MARK)
-    if (fault := _not_text(body)) is not None:
+    if (fault := not_text(body)) is not None:
         header.refuse(*fault)
         return header.unreadable()
     lines = spec_tables.parse_document(Path(name), body.decode("utf-8")).lines

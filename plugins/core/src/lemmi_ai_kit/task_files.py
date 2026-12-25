@@ -27,6 +27,7 @@ import unicodedata
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
+from typing import TypeVar
 
 from lemmi_ai_kit import (
     plan_board,
@@ -47,6 +48,8 @@ from lemmi_ai_kit.task_header import Finding, TeamTask, Unreadable
 
 DEFAULT = "default"  # the `ref` that means the default branch of `origin`
 TASKS = "tasks"
+
+_Answer = TypeVar("_Answer")
 
 _SPECS = ".specs"
 _PLAN = "tasks.md"
@@ -125,7 +128,7 @@ def _is_task_file(path: str) -> bool:
     return folder == TASKS and "/" not in name and name.casefold().endswith(".md")
 
 
-def _content(path: Path) -> bytes | str | None:
+def content_of(path: Path) -> bytes | str | None:
     """The bytes of the file at `path`, or why they are not read; None for a folder."""
     try:
         if workspace.is_link(path):
@@ -161,7 +164,7 @@ def _read_tasks(folder: Path) -> dict[str, TeamTask | Unreadable | None]:
     for name in names:
         if not _is_task_file(f"{TASKS}/{name}"):
             continue
-        content = _content(tasks / name)
+        content = content_of(tasks / name)
         if isinstance(content, bytes):
             read[name] = task_header.read_task(name, content)
         elif content is not None:
@@ -274,7 +277,8 @@ def _read_spec(folder: Path, slug: str) -> Spec:
     return Spec(_NOT_READABLE, tuple(problems), source)
 
 
-def _services_of(folder: Path) -> tuple[str, ...]:
+def services_of(folder: Path) -> tuple[str, ...]:
+    """The names that the team map of `folder` has."""
     block = team_project.own_team_map(folder)
     if block is None:
         what = "there is no team map: neither "
@@ -286,7 +290,7 @@ def _services_of(folder: Path) -> tuple[str, ...]:
 def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool] | None) -> Files:
     """What the files below `folder`, the team project or the copy of a commit, say. The spec of a task
     is read when `with_spec` says so, and none without a `with_spec`."""
-    services = _services_of(folder)
+    services = services_of(folder)
     read = _read_tasks(folder)
     unreadable: dict[str, Sequence[Finding]] = {
         name: found.problems
@@ -460,24 +464,26 @@ def _map_of(project: Path, entries: Collection[_Entry], folder: Path) -> str:
     return team_map
 
 
-def _copy(project: Path, commit: str, folder: Path, with_specs: bool) -> None:
-    """Puts the files of `commit` that are read into the empty `folder`. A link of the commit becomes
-    one that leads to its own folder: it is only ever refused."""
+def _copy(
+    project: Path,
+    commit: str,
+    folder: Path,
+    kept: str,
+    wanted: Callable[[_Entry], bool],
+) -> None:
+    """Puts the files of `commit` that are read into the empty `folder`: its team map, those that
+    `wanted` names, and the folder `kept`, also when none of its files is wanted. A link of the commit
+    becomes one that leads to its own folder: it is only ever refused."""
     entries = _tree_entries(project, commit)
     team_map = _map_of(project, entries, folder)
     needed = [
         entry
         for entry in entries
-        if entry.mode != _GITLINK
-        and (
-            entry.path in (team_map, TASKS)
-            or _is_task_file(entry.path)
-            or (with_specs and _SPEC_RE.fullmatch(entry.path))
-        )
+        if entry.mode != _GITLINK and (entry.path == team_map or wanted(entry))
     ]
     blobs = _blobs(project, sorted({entry.object_id for entry in needed}))
-    if any(entry.path.startswith(f"{TASKS}/") for entry in entries):
-        (folder / TASKS).mkdir()
+    if any(entry.path.startswith(f"{kept}/") for entry in entries):
+        (folder / kept).mkdir(parents=True)
     for entry in needed:
         path = workspace.guard(folder, entry.path).path
         try:
@@ -504,10 +510,15 @@ def _not_copied(error: OSError) -> str:
     return f"{what}rename the file in git when this disk refuses its name"
 
 
-def read_commit(
-    project: Path, commit: str, with_spec: Callable[[TeamTask], bool] | None
-) -> Files:
-    """What the files of `commit` say, as `read_folder` would of the same files on disk."""
+def in_a_copy(
+    project: Path,
+    commit: str,
+    kept: str,
+    wanted: Callable[[_Entry], bool],
+    read: Callable[[Path], _Answer],
+) -> _Answer:
+    """What `read` says of a temporary folder that holds the files of `commit` as `_copy` puts them
+    there. A problem it raises names the commit, and no longer that folder."""
     folder = project
     in_part = (
         "; to fix, when this is a partial clone, run git fetch --refetch --no-filter origin in the "
@@ -516,8 +527,8 @@ def read_commit(
     try:
         with tempfile.TemporaryDirectory() as name:
             folder = Path(name).resolve()
-            _copy(project, commit, folder, with_spec is not None)
-            return read_folder(folder, with_spec)
+            _copy(project, commit, folder, kept, wanted)
+            return read(folder)
     except CouldNotMeasure as problem:
         # Only of an object that git does not hold here is the project itself named.
         missing = problem.path == project
@@ -527,3 +538,18 @@ def read_commit(
     except OSError as error:
         what = f"the files {_not_copied(error)}"
     raise CouldNotMeasure(project, None, f"in the commit {commit}, {what}")
+
+
+def read_commit(
+    project: Path, commit: str, with_spec: Callable[[TeamTask], bool] | None
+) -> Files:
+    """What the files of `commit` say, as `read_folder` would of the same files on disk."""
+
+    def wanted(entry: _Entry) -> bool:
+        path = entry.path
+        in_a_spec = with_spec is not None and _SPEC_RE.fullmatch(path) is not None
+        return path == TASKS or _is_task_file(path) or in_a_spec
+
+    return in_a_copy(
+        project, commit, TASKS, wanted, lambda folder: read_folder(folder, with_spec)
+    )
