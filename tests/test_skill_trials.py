@@ -625,6 +625,31 @@ def test_a_review_is_asked_for_as_the_host_takes_it(trial: Path) -> None:
     assert all(each["known"] for each in calls(trial))
 
 
+def test_the_commits_of_a_pull_request_are_listed_as_the_host_lists_them(
+    trial: Path,
+) -> None:
+    """A real run asked whose commits an open pull request holds, before it added one."""
+    asked = (
+        "gh api --hostname github.com 'repos/example/team/pulls/{}/commits' "
+        "--jq '.[] | [.author.login, .commit.message, .sha]'"
+    )
+    _ = said(
+        trial,
+        "git fetch -q origin && git switch -q --detach origin/task/gift-cards && "
+        "git commit -q --allow-empty -m 'One more' -m 'With a reason.' && "
+        "git push -q origin HEAD:refs/heads/task/gift-cards",
+    )
+    newest = said(trial, "git rev-parse HEAD HEAD~1").splitlines()
+    found = [json.loads(x) for x in said(trial, asked.format(7)).splitlines()]
+    assert found == [
+        ["hubot", "Work", newest[1]],
+        ["octocat", "One more\n\nWith a reason.", newest[0]],
+    ]
+    none = shell(trial, asked.format(70))
+    assert (none.returncode, "HTTP 404" in none.stderr) == (1, True)
+    assert [each["known"] for each in calls(trial)] == [True] * 2
+
+
 @pytest.mark.parametrize(
     "call",
     [
@@ -652,6 +677,7 @@ def test_what_the_host_refuses_is_a_known_call(trial: Path, call: str) -> None:
         "gh pr create --title T --body-file README.md --base trunk --head x",
         "gh api user --hostname example.test",
         "gh api repos/example/team",
+        "gh api -X POST repos/example/team/pulls/7/commits",
     ],
 )
 def test_a_call_the_stand_in_does_not_know_is_loud_and_logged(
@@ -659,7 +685,9 @@ def test_a_call_the_stand_in_does_not_know_is_loud_and_logged(
 ) -> None:
     done = shell(trial, call)
     assert (done.returncode, done.stdout) == (1, "")
-    assert "the stand-in for gh does not know this call" in done.stderr
+    assert "gh: this call is not supported here: " in done.stderr
+    # The run reads this, and it is no business of the run that it is a trial.
+    assert not re.search(r"stand-?in|trial|known", done.stderr)
     (entry,) = calls(trial)
     assert entry["known"] is False
     assert entry["args"] == call.split()[1:]

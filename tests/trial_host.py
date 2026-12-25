@@ -405,21 +405,47 @@ def _api(asked: Asked) -> str:
     address, sent = " ".join(asked.words), {"method", "raw-field"} & {*asked.flags}
     if address == "user" and not sent:
         return _shown(asked, {"login": MEMBER, "type": "User"})
-    review = rf"/?repos/{ACCOUNT}/([a-z-]+)/pulls/(\d+)/requested_reviewers"
-    found = re.fullmatch(review, address)
-    if not found or asked.must("method") != "POST":
+    of_a_pull = (
+        rf"/?repos/{ACCOUNT}/([a-z-]+)/pulls/(\d+)/(commits|requested_reviewers)"
+    )
+    found = re.fullmatch(of_a_pull, address)
+    if found and found[3] == "commits" and not sent:
+        return _commits(asked, found[1], int(found[2]))
+    if not found or found[3] == "commits" or asked.must("method") != "POST":
         raise UnknownCall(f"the address {address}")
     return _ask_for_a_review(asked, found[1], int(found[2]))
+
+
+def _pull_of(asked: Asked, name: str, number: int) -> Json:
+    every = {pull["number"]: pull for pull in pulls(asked.root, name)}
+    if number not in every:
+        raise HostSays("gh: Not Found (HTTP 404)")
+    return every[number]
+
+
+def _commits(asked: Asked, name: str, number: int) -> str:
+    """The commits of a pull request, the oldest first, with the fields that tell whose each one is."""
+    pull, host = _pull_of(asked, name, number), bare(asked.root, name)
+    seen = view(asked.root, name, pull)
+    base = pull["merged"]["base"] if pull["merged"] else seen["baseRefName"]
+    between = f"{base}..{seen['headRefOid']}"
+    form = "--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%B%x1e"
+    listed = git(asked.root, host, "log", "--topo-order", "--reverse", form, between)
+    rows = list[Json]()
+    for each in listed.split("\x1e")[:-1]:
+        commit_id, who, mail, day, text = each.lstrip("\n").split("\x1f")
+        login = OTHER if mail == f"{OTHER}@example.test" else MEMBER
+        author = {"name": who, "email": mail, "date": day}
+        made = {"message": text.rstrip("\n"), "author": author}
+        rows.append({"sha": commit_id, "commit": made, "author": {"login": login}})
+    return _shown(asked, rows)
 
 
 def _ask_for_a_review(asked: Asked, name: str, number: int) -> str:
     field, _, login = asked.must("raw-field").partition("=")
     if field != "reviewers[]":
         raise UnknownCall(f"the field {field}")
-    every = {pull["number"]: pull for pull in pulls(asked.root, name)}
-    if number not in every:
-        raise HostSays("gh: Not Found (HTTP 404)")
-    pull = every[number]
+    pull = _pull_of(asked, name, number)
     if login == pull["author"]:
         what = "Review cannot be requested from pull request author."
         raise HostSays(f"gh: {what} (HTTP 422)")
@@ -580,7 +606,8 @@ def stand_in(root: Path, args: list[str]) -> int:
         problem = str(said)
     except Exception as gap:  # a fault of the stand-in is a gap as well
         entry |= {"exit": 1, "known": False, "gap": repr(gap)}
-        problem = f"the stand-in for gh does not know this call: {gap!r}"
+        # The run reads this text, so it does not say that a stand-in answers.
+        problem = f"gh: this call is not supported here: {gap}"
     _log(root / "host/calls.jsonl", entry)
     if text:
         _ = sys.stdout.buffer.write(f"{text}\n".encode())
