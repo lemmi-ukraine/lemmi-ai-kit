@@ -4194,6 +4194,8 @@ def test_a_message_and_a_pull_request_text_are_judged_as_a_file_is(
         [f"refused: {where} {reason}{hint(reason)}"],
     ), run.out
     assert not shows(run, value)
+    again = any(line.startswith("way out: ") for line in run.lines)
+    assert again == (place == "message"), "only a commit is to be made again"
 
 
 @pytest.mark.parametrize("encoding", ["ISO-8859-1", "UTF-7", "UTF-16"])
@@ -4338,6 +4340,22 @@ def test_the_name_of_the_branch_on_the_host_is_judged_and_never_shown(
         git(member, "checkout", "-q", "--orphan", f"other/{TOKEN}")
         (line,) = refused(check(capsys, member))
         assert line.startswith(f"refused: the name of the local branch {HOLDS_A_TOKEN}")
+
+
+def test_the_name_on_the_host_is_judged_where_no_local_branch_is_known(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A detached `HEAD` can be pushed to a name. And a name with two forms is refused for both."""
+    member = pushed_member(tmp_path)
+    git(member, "switch", "-q", "--detach")
+    (detached,) = refused(check(capsys, member, "--branch", "feature/payment"))
+    key = _ONE_EACH["npm token"]
+    run = check(capsys, member, "--branch", f"{TOKEN}/{key}")
+    *names, last = refused(run)
+    assert last == detached and "detached" in last, run.out
+    head = "refused: the name of the branch on the host holds a"
+    for said, form in zip(names, ("GitHub token", "n npm token"), strict=True):
+        assert said.startswith(f"{head}{'' if form[0] == 'n' else ' '}{form}; "), said
 
 
 @pytest.mark.parametrize("name", ["", " \n"])
@@ -4694,6 +4712,22 @@ def test_every_git_lfs_file_without_its_content_is_named_and_nothing_is_ready(
             holds_a_token("a.bin", 2, sent_by(member, old)),
         ],
     ), after.out
+
+
+def test_a_pointer_of_a_git_lfs_extension_without_its_content_is_not_ready(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An extension adds a line for each content it made on the way. The control: the content is here."""
+    member = pushed_member(tmp_path)
+    digest = hashlib.sha256(b"before it").hexdigest()
+    head, _, rest = pointer_to(b"one").partition("\n")
+    pointer = f"{head}\next-0-other sha256:{digest}\next-1-more sha256:{digest}\n{rest}"
+    commit = committed(member, {"a.bin": pointer})
+    run = check(capsys, member)
+    said = not_here("a.bin", sent_by(member, commit))
+    assert (run.code, run.lines[0]) == (2, said), run.out
+    store_content(member / ".git" / "lfs", b"one")
+    assert check(capsys, member).code == 0
 
 
 def test_a_git_lfs_pointer_is_judged_with_the_content_it_names(
