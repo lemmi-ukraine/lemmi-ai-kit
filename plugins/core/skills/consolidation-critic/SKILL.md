@@ -231,7 +231,8 @@ Before you restore a clause that the read found dropped, search its target file 
 clause speaks to, and where two source entries disagree keep the later ruling: one restored clause
 allowed what a newer rule of the same batch forbids. The reviewer of such a fix compares each
 restored clause with the rest of its file. Where the drain also closes as a batch (`post-task-review`'s
-`references/effort-weights.md`, section 1), the cold read of its step 5 runs after this read.
+`references/effort-weights.md`, section 1), the cold read of its step 5 runs after this read,
+never before it.
 
 A reader that may not open the snapshot, because the project bars sub-agents from it, gets the
 source entry of each of its paragraphs in its brief in place of the snapshot's path, the
