@@ -144,11 +144,35 @@ Worth knowing, none of it a vulnerability report:
    - **Environment variables set by the project**, through your agent's
      settings or a tool such as direnv.
    - **Git settings inside the project.** A `.git` folder that came in an
-     archive, not through `git clone`, can name programs that git starts. The
-     kit's scripts run git, and so does the README-reminder hook, at each
-     prompt, in a project whose `.ai/readme-reminder-hook.json` switches it on,
-     and in a service with no `.ai/` of its own that a team map lists, when its
-     team project's file does.
+     archive or a copied folder, not through `git clone`, can name programs that
+     git starts. A plain `git status` is enough, run by you, your agent, a shell
+     prompt or one of the kit's scripts. The README-reminder hook, where a
+     project or its team project switched it on, runs git at each prompt; that
+     one call switches off the two ways we found for a program to start there,
+     git's file monitor and the fetch of a missing object.
+
+     Before you open such a project in a shell, an editor or an agent, clone it
+     and work in the clone. Look at `git --version` first: a git older than
+     2.45.1 can start such a program during the clone itself, unless it is a
+     patched release of an older line (from 2.39.4, 2.40.2, 2.41.1, 2.42.2,
+     2.43.4 or 2.44.1 on). Git's manual advises the clone too, and says that
+     some risk stays (`git help git`, under SECURITY). From the folder that
+     holds the unpacked one, here called `project`:
+
+     ```bash
+     git clone --no-local -o origin project project-clean &&
+       git -C project-clean remote remove origin
+     ```
+
+     The clone has neither the settings nor the git hooks of `project/.git`, and
+     the second command keeps a later `git push` from starting those hooks. It
+     holds the checked-out branch and the tags. Other branches, stashes, the
+     address of the project's own remote, uncommitted edits and files that git
+     does not track stay behind in `project`. It still carries the project's own
+     agent settings. A folder in it that is itself laid out as a git repository
+     keeps its settings, and a link in it can lead back into `project`: run no
+     git in either. If the clone fails, open neither `project` nor
+     `project-clean`.
    - **Commands that run the project's code on purpose**: its tests, its build,
      and the app import in the Bruno steps.
 6. **The Prior Art pack reads outside sources as data.** It fetches the named
