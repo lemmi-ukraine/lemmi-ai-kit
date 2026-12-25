@@ -3699,7 +3699,8 @@ def lint_file(
         raise ValueError(f"not a data-file lint target: {target!r}")
     findings = lint(text, where, since)
     if target == "changelog":
-        only = "this lint reads this file only, never CHANGELOG.md"
+        only = f"this lint reads {_FILE_TARGETS[target]} only; a separate CHANGELOG.md "
+        only += "is not read"
         findings.insert(0, LintFinding(where, 1, only, note=True))
     return findings
 

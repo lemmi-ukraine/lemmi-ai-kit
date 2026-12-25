@@ -2624,10 +2624,29 @@ def test_the_changelog_lint_names_the_file_it_read(
 
     assert main(["lint", "changelog", "--project", str(root)]) == 0
     assert capsys.readouterr().out.splitlines() == [
-        ".ai/ai-changelog.md:1: this lint reads this file only, never CHANGELOG.md",
+        ".ai/ai-changelog.md:1: this lint reads .ai/ai-changelog.md only; a separate "
+        "CHANGELOG.md is not read",
         "--- changelog: 0 finding(s) ---",
         "LINT PASSED (0 finding(s))",
     ]
+
+
+def test_the_changelog_lint_does_not_deny_the_file_a_link_leads_to(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With one log for both names the lint does read `CHANGELOG.md`, through the link."""
+    root = _project(tmp_path)
+    _write(root / "CHANGELOG.md", _GOOD_CHANGELOG)
+    try:
+        (root / ".ai" / "ai-changelog.md").symlink_to(root / "CHANGELOG.md")
+    except OSError as error:
+        pytest.skip(f"no symlinks here ({type(error).__name__}): counted, never a pass")
+
+    assert main(["lint", "changelog", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "CHANGELOG.md:1: this lint reads .ai/ai-changelog.md only; a separate "
+        "CHANGELOG.md is not read"
+    )
 
 
 def test_lint_all_skips_a_missing_file_without_failing(
