@@ -92,8 +92,8 @@ below it that holds no `.ai/`. To keep a hook off there, give that repository it
 `"enabled": false`. That gives it an `.ai/`: its lessons and usage records then stay in it, and no
 other switch file of the parent folder reaches it. A linked worktree of a bare repository, of a
 submodule or of a repository whose git folder lies elsewhere is not taken for a listed service's: it
-keeps its own usage records, and its lessons go to the nearest folder above it that holds `.ai/`, or
-stay in it when there is none. In any linked worktree the compaction card hook looks in the worktree and its
+keeps its own usage records, and from its first record on, which gives it an `.ai/`, its lessons too.
+In any linked worktree the compaction card hook looks in the worktree and its
 main worktree first ([its section](#the-compaction-card-hook)).
 
 ### Hooks per host

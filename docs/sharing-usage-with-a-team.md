@@ -103,8 +103,9 @@ nearest folder holding `.ai/` from the folder they are given up to the top of it
 A service the team map lists that has no `.ai/` folder of its own has none, so its kit project
 is the team project, the team map's tracked location; the same holds for a linked worktree of
 that service, unless the service is a bare repository, a submodule or one whose git folder lies
-elsewhere: such a worktree keeps its own usage records, and its lessons too unless a folder above
-it holds `.ai/`, as in the parent layout, where they go there. Every team map that counts for the folder
+elsewhere: such a worktree keeps its own usage records, and from its first record on, which
+gives it an `.ai/`, its lessons too; before that they go to the nearest folder above it that holds
+`.ai/`, as in the parent layout. Every team map that counts for the folder
 holding the service is read: the folder's own map, and the map of each repository in it whose
 services sit in that folder, as in the specs layout. So two team repositories side by side each serve the services they list, and
 the map of a team folder whose services sit inside it (the parent layout, a monorepo) does not
@@ -112,9 +113,10 @@ count from beside it. Such a session's usage goes to the team project's ledger a
 to the team project's `.ai/learnings/`, the run shares from there, and nothing is written in the
 service. A service set up with its own `.ai/` folder keeps its own ledger and lessons, and
 shares as the table says. A repository that no team map lists records its sessions in its own
-ledger, also when a team folder above it is its kit project. Where a folder above a linked worktree
-of it holds `.ai/`, the repository itself or a team folder, the worktree's sessions are recorded in
-the repository's main folder, so the records outlive the worktree.
+ledger, also when a team folder above it is its kit project. A linked worktree of it that holds
+no `.ai/`, below a folder that does (the repository itself or a team folder), records in the
+repository's main folder, so the records outlive the worktree. A worktree with an `.ai/` of its own,
+as where git tracks that folder, keeps its records, and they go when the worktree is removed.
 
 `learnings-file` and `lint learnings` stop with exit 2, naming what stopped them, and the `usage`
 runs print `usage not recorded:` naming it and exit 0, writing nothing, when:

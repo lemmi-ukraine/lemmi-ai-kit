@@ -6919,12 +6919,40 @@ def test_a_worktrees_usage_outlives_it_in_the_main_folder_of_its_repository(
     assert not (team / LEDGER_RELATIVE_PATH).exists()
 
 
+@pytest.mark.parametrize("git_folder", [".git", ".bare"])
+def test_a_worktree_of_a_bare_repository_keeps_its_own_usage(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], git_folder: str
+) -> None:
+    """A bare repository in a folder that holds only its worktrees, in a team folder whose map does
+    not list it. It has no main folder, whatever its git folder is called: git answers nothing
+    there, so a record sent to it was written nowhere."""
+    team = _team(tmp_path / "team", ignores_usage=True)
+    source = _repo(tmp_path / "source", ignores_usage=False)
+    _write(source / ".gitignore", ".ai/\n")
+    _git(source, "add", ".gitignore")
+    _git(source, "commit", "-q", "-m", "ignores")
+    bare = team / "private" / git_folder
+    _git(tmp_path, "clone", "-q", "--bare", "--no-local", str(source), str(bare))
+    fix = linked_worktree(bare, team / "private" / "fix")
+    aggregate = _one_session(tmp_path / "aggregate.json")
+
+    code, out = _run(capsys, _append_argv(aggregate, fix, slug=_TEAM_TASK))
+
+    assert (code, out[0]) == (
+        0,
+        "usage: appended 1, already present 0, not measured 0",
+    ), out
+    assert _rows_of(fix) == {(_SESSION_A, _TEAM_TASK, "close")}
+    assert not (team / LEDGER_RELATIVE_PATH).exists()
+
+
 def test_a_sweep_counts_the_records_of_a_repository_no_map_lists_in_its_own_ledger(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Two sessions of `private`, a repository in the team folder that the map does not list, last
-    past the window, and its own ledger holds a record of one: the sweep counts only the other as
-    waiting. The team's ledger, its kit project's, holds none of them."""
+    """Two sessions of a linked worktree of `private`, both in the team folder and neither in its
+    map, last past the window, and the ledger of `private` holds a record of one: the sweep of the
+    worktree counts only the other as waiting. Its kit project is the team folder, whose ledger
+    holds neither."""
     home = tmp_path / "home"
     home.mkdir()
     # Process state the extractor reads: where its session stores are.
@@ -6932,13 +6960,16 @@ def test_a_sweep_counts_the_records_of_a_repository_no_map_lists_in_its_own_ledg
     monkeypatch.setenv("USERPROFILE", str(home))
     team = _team(tmp_path / "team", ignores_usage=True)
     private = _repo(team / "private", ignores_usage=False)
+    _git(private, "commit", "-q", "--allow-empty", "-m", "first")
+    fix = linked_worktree(private, team / "private-fix")
     for session in (_S1, _S2):
-        _stored_across(_store(home, private), session, "2027-01-08", "2027-01-09")
+        _stored_across(_store(home, fix), session, "2027-01-08", "2027-01-09")
     bash = {"tools": {"main": {"Bash": 1}}}
     handoff = {**_session(_S1, counts=bash), "event": "handoff", "date": "2027-01-08"}
     _ledger(private, _lines(handoff))
+    assert kit_project(fix) == team  # guard: not the folder of the ledger
 
-    _, out = _run(capsys, _sweep_argv(private, *_FIRST_WEEK))
+    _, out = _run(capsys, _sweep_argv(fix, *_FIRST_WEEK))
 
     left = "sessions that last past --until, left to the next window: 1"
     assert f"usage sweep: .: {left}" in out, out

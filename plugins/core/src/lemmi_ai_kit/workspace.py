@@ -1507,13 +1507,32 @@ def kit_project(folder: Path) -> Path | None:
     return resolve_kit_project(folder).path
 
 
+# `bare = true` in a git configuration, in the forms git takes for true, the key alone included.
+_BARE_RE = re.compile(rb'(?im)^[ \t]*bare[ \t]*(?:=[ \t]*"?(?:true|yes|on|1)\b|$)')
+
+
+def _is_bare(git_folder: Path) -> bool:
+    """Whether the repository of `git_folder` is bare by its own configuration, `config.worktree`
+    included, which holds the key once worktrees have a configuration of their own. A file that is
+    absent or cannot be read says nothing."""
+    for name in ("config", "config.worktree"):
+        try:
+            data = _bytes_within(git_folder / name, GIT_POINTER_BYTES)
+        except OSError:
+            continue
+        if data is not None and _BARE_RE.search(data) is not None:
+            return True
+    return False
+
+
 def usage_project(folder: Path) -> Path | None:
     """The folder whose usage ledger takes the sessions of `folder`: its kit project, except for
     a repository that no team map lists and that holds no `.ai/`. A folder above it can be its
     kit project, a team folder that shares its ledger among them, and what a member does in a
     personal repository is not the team's: its sessions are recorded in its own git top, and those
-    of a linked worktree in its main folder, which outlives the worktree. None, and could not
-    measure, as `kit_project`."""
+    of a linked worktree in its main folder, which outlives the worktree. A bare repository has no
+    main folder, one whose git folder is called `.git` neither: a worktree of it is its own. None,
+    and could not measure, as `kit_project`."""
     found = resolve_kit_project(folder)
     if found.path is None or found.service:
         return found.path
@@ -1521,7 +1540,8 @@ def usage_project(folder: Path) -> Path | None:
     chain = (start, *start.parents)
     top = next((up for up in chain if marks_a_project(up / GIT_ENTRY)), None)
     if top is not None and found.path in top.parents:
-        return main_worktree(top) or top
+        main = main_worktree(top)
+        return top if main is None or _is_bare(main / GIT_ENTRY) else main
     return found.path
 
 
