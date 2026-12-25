@@ -66,6 +66,8 @@ _JWT = ".".join(
     (_segment('{"alg":"RS256","typ":"JWT"}'), _segment('{"iss":"12345"}'), _run(60))
 )
 _FIELD = '"private' + '_key"'
+# 32 bytes whose base64 text holds a `/` and a `+`, as the raw key of a curve has them.
+_BYTES = bytes(range(3, 256, 8))
 _PEM = "-----BEGIN {}" + "PRIVATE KEY-----"
 _GITLAB = (
     *("pat", "oas", "dt", "rt", "rtr", "cbt", "jsrt", "ptt", "ft", "agent", "wt"),
@@ -137,8 +139,15 @@ _KINDS: Mapping[str, Mapping[str, str]] = {
         "of small letters and digits": "sk" + "-" + _run(32, "a7c3"),
     },
     "private_key field in JSON": {
-        "close": f'{_FIELD}:"{_run(8)}"',
+        "least": f'{_FIELD}:"{_run(20)}"',
         "apart": f'{_FIELD} : "{_run(40)}"',
+        "base64": f'{_FIELD}: "{base64.b64encode(_BYTES).decode()}"',
+        "base64 for URLs": f'{_FIELD}: "{base64.urlsafe_b64encode(_BYTES).decode()}"',
+        "base64 with each slash escaped": f'{_FIELD}: "'
+        + base64.b64encode(_BYTES).decode().replace("/", "\\/")
+        + '"',
+        "hexadecimal": f'{_FIELD}: "{_BYTES.hex()}"',
+        "words before it": f'{_FIELD}: "the key is {_run(20)}, keep it"',
     },
 }
 _EVERY_KIND = [(form, kind) for form, kinds in _KINDS.items() for kind in kinds]
@@ -179,7 +188,7 @@ def test_the_tables_of_this_file_hold_every_form_and_every_kind() -> None:
     assert set(_GUARDED) < set(names) and len(set(_GUARDED)) == 12
     assert (
         len(_EVERY_KIND)
-        == 5 + 2 + 17 + 11 + 1 + 2 + 1 + 5 + 2 + 1 + 2 + 1 + 5 + 2 + 4 + 2
+        == 5 + 2 + 17 + 11 + 1 + 2 + 1 + 5 + 2 + 1 + 2 + 1 + 5 + 2 + 4 + 7
     )
     assert all(name.isprintable() and name.strip() == name != "" for name in names)
 
@@ -295,6 +304,15 @@ _AFTER_SK = (
     *("ecdsa-sha2-nistp256", "SK-ViktoriaNeural", "toggleable__content"),
     *("cubeGridScaleDelay", "YOUR_OPENAI_API_KEY", "learn-migration-plan-"),
 )
+# What the field `private_key` holds in the place of a key.
+_NO_KEYS = (
+    *("<your token>", "<paste the private key of the service here>", "${PRIVATE_KEY}"),
+    *("${PAYMENTS_PRODUCTION_PRIVATE_KEY_2026}", "REDACTED", "keys/site.pem"),
+    *("config/keys/production/site.pem", "config\\/keys\\/production\\/site.pem"),
+    *("keys/k8s/prod-eu1/site-a.pem", "C:\\\\keys\\\\production\\\\site.pem"),
+    "The private key lies in the password store, never in this file.",
+    "projects/online-shop/secrets/signing-key/versions/latest",
+)
 _HARMLESS: Mapping[str, str] = {
     "slug": _SLUG,
     **{f"name sk + {name}": "sk" + "-" + name for name in _AFTER_SK},
@@ -338,6 +356,7 @@ _HARMLESS: Mapping[str, str] = {
     "placeholder of Google": "GOCSPX" + "-your-client-secret-here",
     "public key": "-----BEGIN PUBLIC KEY-----",
     "empty field": f'{_FIELD}: ""',
+    **{f"{value} in the field": f'{_FIELD}: "{value}"' for value in _NO_KEYS},
 }
 
 
@@ -347,6 +366,42 @@ def test_a_harmless_text_passes(name: str) -> None:
     text = _HARMLESS[name]
     assert secrets_in(_page(f"see {text} here").encode()) == ()
     assert secrets_in_name(text) == ()
+
+
+@pytest.mark.parametrize("form", sorted(_ONE_EACH))
+def test_a_placeholder_in_the_place_of_the_secret_passes(form: str) -> None:
+    """A person who puts the `<your token>` of a refusal in the place of the whole value, or behind its
+    beginning, is not refused again. The value of the field is what stands between its quotes."""
+    value = _ONE_EACH[form]
+    if form == "private_key field in JSON":
+        texts = [f'{_FIELD}: "<your token>"', f'{_FIELD}:"<your token>"']
+    else:
+        (begun,) = (
+            value[: len(each)]
+            for each in next(x.letters for x in FORMS if x.name == form)
+            if value.startswith(each)
+        )
+        texts = [f'"token": "{before}<your token>"' for before in ("", begun)]
+    for text in texts:
+        assert secrets_in(_page(text).encode()) == (), text
+
+
+def test_a_value_of_the_field_is_a_key_only_with_20_of_its_characters_in_a_row() -> (
+    None
+):
+    """Words with a sign between them are a path or a name, however long; with one part that is no word
+    the whole run counts."""
+    for run in (_run(19), _run(19, "/Q+7_z"), "0123456789abcdef012"):
+        assert not _is_key(f'{_FIELD}: "{run}"')
+        assert not _is_key(f'{_FIELD}: "{run} {run}.{run}"')
+        assert _is_key(f'{_FIELD}: "{run}Q"')
+        assert _is_key(f'{_FIELD}: "{run}.{run}Q.{run}"')
+    path = "config/keys/production/"
+    assert not _is_key(f'{_FIELD}: "{path}site.pem"')
+    assert _is_key(f'{_FIELD}: "{path}{_run(20)}"')
+    assert _is_key(f'{_FIELD}: "{path}{_run(20)}/site.pem"')
+    for around in ("<{}", "{}>", "a <{}>", "<{}> a", "${{{}", "a ${{{}}}"):
+        assert _is_key(f'{_FIELD}: "{around.format(_run(20))}"'), around
 
 
 def test_a_name_and_the_same_beginning_with_a_key_after_it_are_told_apart() -> None:
@@ -360,10 +415,10 @@ def test_a_name_and_the_same_beginning_with_a_key_after_it_are_told_apart() -> N
 
 
 # The least value without its last character is not complete; the field needs its end, so there the value
-# inside is one shorter.
+# between the quotes is one shorter.
 _CUT = {
     **{form: value[:-1] for form, value in _ONE_EACH.items()},
-    "private_key field in JSON": f'{_FIELD}:"{_run(7)}"',
+    "private_key field in JSON": f'{_FIELD}:"{_run(19)}"',
 }
 
 
@@ -427,7 +482,7 @@ def test_one_key_type_of_ssh_passes_and_nothing_that_only_begins_like_it() -> No
 
 
 def test_made_up_keys_of_each_usual_shape_are_found() -> None:
-    """2,000 of each. Measured on a million of each: at most 2 are taken for words, all of them UUIDs."""
+    """2,000 of each. Measured on a million of each: a few are taken for words, those that are UUIDs."""
     drawn = random.Random(20261225)
     small, mixed = "0123456789abcdef", "abcdefghijklmnopqrstuvwxyz0123456789"
     mixed += mixed[:26].upper()
@@ -444,6 +499,21 @@ def test_made_up_keys_of_each_usual_shape_are_found() -> None:
     for shape, value in shapes.items():
         missed = sum(not _is_key("sk" + "-" + value()) for _ in range(2000))
         assert missed == 0, shape
+
+
+def test_made_up_keys_in_the_field_are_found() -> None:
+    """2,000 of each. Measured on two million of each: none is taken for a path. Of keys with 16 bytes
+    in base64 for URLs one in about a thousand is."""
+    drawn = random.Random(20261225)
+    shapes: Mapping[str, Callable[[bytes], str]] = {
+        "base64": lambda key: base64.b64encode(key).decode(),
+        "base64 for URLs": lambda key: base64.urlsafe_b64encode(key).decode(),
+        "escaped": lambda key: base64.b64encode(key).decode().replace("/", "\\/"),
+        "hexadecimal": bytes.hex,
+    }
+    for shape, written in shapes.items():
+        values = (written(drawn.randbytes(32)) for _ in range(2000))
+        assert not sum(not _is_key(f'{_FIELD}: "{value}"') for value in values), shape
 
 
 def test_a_placeholder_is_one_repeated_character_to_the_end() -> None:
@@ -597,6 +667,10 @@ _LONG_LINES: Mapping[str, tuple[str, str]] = {
     "a field without its value": (" ", _FIELD),
     "a field with a colon and no value": (" ", _FIELD + ":"),
     "a name that is a key in its last character": ("-a", "sk" + "-a"),
+    **{
+        f"{unit} again and again in the field": (unit, _FIELD + ': "')
+        for unit in ("a", "a/", "ab1-", "\\/", "\\", "<", "a ", "x1", "Qz7W")
+    },
     "one letter": ("a", ""),
     "line ends": ("\n", ""),
 }
@@ -608,6 +682,8 @@ def test_a_line_of_a_million_characters_takes_no_more_than_seconds(name: str) ->
     start needs minutes for the start of a JSON web token, so the limit is far from both."""
     unit, before = _LONG_LINES[name]
     content = (before + unit * (_MILLION // len(unit)) + "_").encode()
+    if before.endswith('"'):
+        content += b'."'  # the field is complete, so what it holds is read to its end
     start = time.perf_counter()
     secrets_in(content)
     assert time.perf_counter() - start < 10
