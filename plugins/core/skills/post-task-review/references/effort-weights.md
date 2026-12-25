@@ -33,8 +33,8 @@ A batch is the patches one piece of work delivers together. Check and close it i
    patch's own, compare the counts per test file before you call it changed.
 5. One cold read of the whole batch: one fresh agent over the integrated tree, not one per patch.
 6. Fix what it found; the fix round's readers (section 2) re-check only the claims the fixes changed.
-7. Freeze the tree (its files no longer change) once every commit has a reader (an agent that built its
-   own change needs one for its fix rounds only): print
+7. Freeze the tree (its files no longer change) once every commit has a reader (an agent that works
+   alone, with no coordinator, needs one for its fix rounds only): print
    `git log --format=%h <base>..HEAD -- <code paths>`, write each commit's own reader beside it (the
    batch's one cold read is not one), have a commit that lacks one read first, and freeze only on a clean
    return: one that leaves open no Blocker or Major the operator has not ruled on. A commit that only
@@ -121,7 +121,7 @@ is missing here may still start one. Each costs about 0.37M tokens (a starting v
 | an outward text ([fix-rounds.md](fix-rounds.md), section 4) | yes, and again where that section asks for a second round |
 | the cases of [rule-text-review.md](rule-text-review.md) | no: the patch's reader, before the diff; for an agent that built its own change, the fresh reader of its fix round; with no fix round, or one that needs no reviewer, its own pass |
 | the finished pages read whole after a corrected claim ([review-checklist.md](review-checklist.md), Step 0) | no: the fix round's reviewer, who reads the pages before the diff; with no fix round, or one that needs no reviewer, the patch's reader, or the agent itself in its own change |
-| a commit without a reader (section 1, step 7) | no, when it is an agent's first build of its own change, a fix round's reviewer read it, or it only fixes the Minors of a clean return; else yes |
+| a commit without a reader (section 1, step 7) | no, when it is the first build of an agent that works alone, with no coordinator, when a fix round's reviewer read it, or when it only fixes the Minors of a clean return; else yes |
 
 ## 3. The weight of a stop
 
