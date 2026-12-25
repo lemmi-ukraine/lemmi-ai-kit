@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -19,9 +20,12 @@ import pytest
 from test_git_objects import NO_MAINTENANCE
 from test_team_project import (
     NO_NETWORK,
+    PARENT_LOCATION,
+    SPECS_LOCATION,
     WORKSPACE_IGNORE,
     Run,
     git,
+    map_text,
     repository,
     snapshot,
     write,
@@ -30,6 +34,7 @@ from test_team_project_where import KIT, LAYOUTS, Team, made
 
 from lemmi_ai_kit import cli, service_index, team_project, team_setup
 from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.manifest import assets_root
 
 SERVICES = ("api", "web")
 FOLDERS = ("flows", "journeys", "reference", "decisions")
@@ -662,3 +667,271 @@ def test_a_write_and_the_old_layout_offer_no_places(
     team = made(root, "monorepo")
     run = dry_run(capsys, team, *options)
     assert (run.code, named(run, team)) == (0, []), run.out
+
+
+# --- a draft of the team rules (AC-26) ---------------------------------------------------------
+
+RULES_FILE = ".ai/team-rules.md"
+KIT_RULES = assets_root() / "team" / "team-rules.md"
+SIZE_RE = re.compile(r"would be ([\d,]+) lines and ([\d,]+) bytes")
+
+
+def draft_run(
+    capsys: pytest.CaptureFixture[str], team: Team, draft: Path, *options: str
+) -> Run:
+    return dry_run(capsys, team, "--rules-draft", str(draft), *options)
+
+
+def to_add(run: Run) -> list[str]:
+    """The lines the run proposes, without their place in the draft."""
+    listed = section(run, service_index.RULES_TO_ADD)
+    return [line.split(": ", 1)[1] for line in listed]
+
+
+def stated_size(run: Run) -> tuple[int, int]:
+    """The lines and bytes the run states for the team block with the draft."""
+    (line,) = (line for line in run.out.splitlines() if "with this draft" in line)
+    found = SIZE_RE.search(line)
+    assert found is not None, line
+    return int(found[1].replace(",", "")), int(found[2].replace(",", ""))
+
+
+def block_size(team: Team) -> tuple[int, int]:
+    """The lines and bytes of the team block in the `CLAUDE.md` that sessions load."""
+    text = (team.services / "CLAUDE.md").read_text(encoding="utf-8")
+    start = text.index(service_index.TEAM_BLOCK_BEGIN)
+    end = text.index(service_index.TEAM_BLOCK_END) + len(service_index.TEAM_BLOCK_END)
+    block = text[start:end] + "\n"
+    return block.count("\n"), len(block.encode("utf-8"))
+
+
+def without_rules(capsys: pytest.CaptureFixture[str], team: Team) -> tuple[int, int]:
+    """The size of the block with one rule of one letter, less that line."""
+    write(team.project / RULES_FILE, "x\n")
+    assert dry_run(capsys, team, "--write").code == 0
+    lines, size = block_size(team)
+    (team.project / RULES_FILE).unlink()
+    assert dry_run(capsys, team, "--write").code == 0
+    return lines - 1, size - 2
+
+
+def rules_of(lines: int, size: int, letter: str = "x") -> str:
+    """`lines` different rules of `size` bytes in all, line ends included."""
+    each = [f"- {number:02}" for number in range(lines)]
+    left = size - sum(len(rule) + 1 for rule in each)
+    width = len(letter.encode("utf-8"))
+    assert left >= 0
+    each[-1] += letter * (left // width) + "x" * (left % width)
+    return "".join(f"{rule}\n" for rule in each)
+
+
+LINES, BYTES = service_index.TEAM_BLOCK_LINES, service_index.TEAM_BLOCK_BYTES
+
+
+@pytest.mark.parametrize(
+    ("lines", "size", "letter", "fits"),
+    [
+        (LINES, None, "x", True),
+        (LINES + 1, None, "x", False),
+        (None, BYTES, "x", True),
+        (None, BYTES + 1, "x", False),
+        (None, BYTES + 1, "\u0436", False),
+    ],
+    ids=["40 lines", "41 lines", "4,000 bytes", "4,001 bytes", "fewer letters"],
+)
+def test_a_draft_is_measured_on_the_block_as_it_would_be_written(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    lines: int | None,
+    size: int | None,
+    letter: str,
+    fits: bool,
+) -> None:
+    """TC-86. A write of the same rules is the second instrument."""
+    team = made(root, "monorepo")
+    base_lines, base_size = without_rules(capsys, team)
+    count = 3 if lines is None else lines - base_lines
+    held = count * 10 if size is None else size - base_size
+    draft = root / "draft.md"
+    write(draft, rules_of(count, held, letter))
+    if letter != "x":
+        block = base_size + len(draft.read_text(encoding="utf-8"))
+        assert block < BYTES, "the letters alone must be under the limit"
+    before = snapshot(root)
+    run = draft_run(capsys, team, draft)
+    assert run.code == (0 if fits else 2), run.out
+    assert stated_size(run) == (base_lines + count, base_size + held)
+    assert snapshot(root) == before
+
+    write(team.project / RULES_FILE, draft.read_text(encoding="utf-8"))
+    assert dry_run(capsys, team, "--write").code == run.code
+    if fits:
+        assert block_size(team) == stated_size(run)
+
+
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_the_rules_the_kit_proposes_fit_and_reach_the_file_that_sessions_load(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """TC-87"""
+    team = made(root, layout)
+    location = SPECS_LOCATION if layout == "specs" else PARENT_LOCATION
+    names = ("api", "web", "billing", "search", "mail")
+    if layout != "monorepo":
+        rows = [(name, f"https://example.test/team/{name}.git") for name in names]
+        write(team.project / ".ai" / "team-map.md", map_text(rows, location))
+    write(team.project / RULES_FILE, "- Ask before a release.\n")
+    run = draft_run(capsys, team, KIT_RULES)
+    assert run.code == 0, run.out
+    rules = KIT_RULES.read_text(encoding="utf-8").splitlines()
+    assert to_add(run) == rules and rules
+
+    with (team.project / RULES_FILE).open("a", encoding="utf-8") as file:
+        file.writelines(f"{line}\n" for line in to_add(run))
+    assert dry_run(capsys, team, "--write").code == 0
+    loaded = (team.services / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
+    held = (team.project / RULES_FILE).read_text(encoding="utf-8").splitlines()
+    assert set(rules) <= set(loaded) and set(rules) <= set(held)
+    assert block_size(team) == stated_size(run)
+
+    again = draft_run(capsys, team, KIT_RULES)
+    assert (again.code, to_add(again)) == (0, [])
+    assert stated_size(again) == stated_size(run)
+
+
+@pytest.mark.parametrize(
+    "held",
+    [
+        b"- One.\n- Two.\n",
+        b"- One.\n- Two.",
+        b"- One.\r\n- Two.\r\n",
+        b"\xef\xbb\xbf- One.\n- Two.  \n",
+    ],
+    ids=["plain", "no last line end", "CRLF", "byte order mark"],
+)
+def test_the_teams_rules_and_the_draft_are_measured_together(
+    root: Path, capsys: pytest.CaptureFixture[str], held: bytes
+) -> None:
+    team = made(root, "monorepo")
+    (team.project / RULES_FILE).write_bytes(held)
+    draft = root / "draft.md"
+    draft.write_bytes(
+        b"\xef\xbb\xbf- Two.\r\n\r\n- Three.\r\n- One.\r\n- Three.\r\n\r\n"
+    )
+    run = draft_run(capsys, team, draft)
+    assert (run.code, to_add(run)) == (0, ["- Three."])
+    assert (team.project / RULES_FILE).read_bytes() == held
+    ends = b"" if held.endswith(b"\n") else b"\n"
+    (team.project / RULES_FILE).write_bytes(held + ends + b"- Three.\n")
+    assert dry_run(capsys, team, "--write").code == 0
+    assert block_size(team) == stated_size(run)
+
+
+def test_a_code_block_and_a_paragraph_of_the_draft_stay_as_they_are(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = made(root, "monorepo")
+    write(team.project / RULES_FILE, "- Build:\n\n```sh\nmake\n```\n")
+    draft = root / "draft.md"
+    write(draft, "\n- Build:\n\n\nmake\n\n- Test:\n\n```sh\nmake\n\n\nmake\n```\n")
+    listed = section(draft_run(capsys, team, draft), service_index.RULES_TO_ADD)
+    numbers = [int(line.split(":")[1]) for line in listed]
+    assert numbers == [5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+
+
+def _no_draft(draft: Path) -> None:
+    assert not draft.exists()
+
+
+def _a_folder(draft: Path) -> None:
+    draft.mkdir()
+
+
+def _a_link(draft: Path) -> None:
+    write(draft.with_name("private.md"), "- A private line.\n")
+    draft.symlink_to(draft.with_name("private.md"))
+
+
+def _a_conflict(draft: Path) -> None:
+    write(draft, "<<<<<<< ours\n- One.\n=======\n- Two.\n>>>>>>> theirs\n")
+
+
+def _a_marker(draft: Path) -> None:
+    write(draft, f"- One.\n{service_index.TEAM_BLOCK_END}\n")
+
+
+def _an_open_code_block(draft: Path) -> None:
+    write(draft, "- One.\n\n```sh\nmake\n")
+
+
+def _another_encoding(draft: Path) -> None:
+    draft.write_bytes("- One.\n".encode("utf-16"))
+
+
+@pytest.mark.parametrize(
+    "plant",
+    [
+        *(_no_draft, _a_folder, _a_link, _a_conflict, _a_marker),
+        *(_an_open_code_block, _another_encoding),
+    ],
+)
+def test_a_draft_that_cannot_be_a_rules_file_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str], plant: Callable[[Path], None]
+) -> None:
+    team = made(root, "monorepo")
+    draft = root / "draft.md"
+    plant(draft)
+    run = draft_run(capsys, team, draft)
+    assert run.code == 2 and section(run, service_index.RULES_TO_ADD) == []
+    assert "A private line" not in run.out
+    if draft.is_dir():
+        draft.rmdir()
+    else:
+        draft.unlink(missing_ok=True)
+    write(draft, "- One.\n")
+    assert draft_run(capsys, team, draft).code == 0
+
+
+def test_a_draft_is_measured_before_there_is_a_team_map(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = made(root, "parent")
+    (team.project / ".ai" / "team-map.md").unlink()
+    run = draft_run(capsys, team, KIT_RULES)
+    assert run.code == 0, run.out
+    write(team.project / RULES_FILE, KIT_RULES.read_text(encoding="utf-8"))
+    assert dry_run(capsys, team, "--write").code == 0
+    assert block_size(team) == stated_size(run)
+
+
+@pytest.mark.parametrize("options", [("--write",), ("--in-agents-md",)])
+def test_a_draft_goes_with_no_write(
+    root: Path, capsys: pytest.CaptureFixture[str], options: Sequence[str]
+) -> None:
+    team = made(root, "monorepo")
+    write(root / "draft.md", "- One.\n")
+    before = snapshot(root)
+    run = draft_run(capsys, team, root / "draft.md", *options)
+    assert run.code == 2 and snapshot(root) == before
+
+
+def test_a_draft_is_named_by_its_whole_path(
+    root: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    team = made(root, "monorepo")
+    write(root / "draft.md", "- One.\n")
+    # Process state: the folder the command is started in.
+    monkeypatch.chdir(root)
+    assert draft_run(capsys, team, Path("draft.md")).code == 2
+
+
+def test_a_claude_md_that_is_a_link_hides_no_size(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """No write puts the block there, so the draft is all that says whether it fits."""
+    team = made(root, "monorepo")
+    write(team.project / "AGENTS.md", "# Rules\n")
+    (team.project / "CLAUDE.md").symlink_to("AGENTS.md")
+    write(root / "draft.md", rules_of(LINES, LINES * 10))
+    run = draft_run(capsys, team, root / "draft.md")
+    assert run.code == 2 and stated_size(run)[0] > LINES

@@ -75,7 +75,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   nothing else; with `--in-agents-md`, keep or return to the old layout,
   the team map and the overview in that AGENTS.md, no provenance block and no team block.
   A service whose clone differs from the last write's is held until `--accept <service>`, and
-  once a team map exists a git folder with no row gets one only with `--add <name>`. In a
+  once a team map exists a git folder with no row gets one only with `--add <name>`. A dry run with
+  `--rules-draft FILE` also says whether the team block fits its limit with that draft. In a
   monorepo its services are the service folders its declarations or `.ai/service-folders.txt`
   name. Exit 0 every declared source read, 2 could not measure or refused. See
   `service_index.py`.
@@ -797,6 +798,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "give SERVICE, a git folder directly inside the team project that the team map "
             "has no row for, a row (repeatable); a name that is no such folder is refused"
+        ),
+    )
+    service_index_p.add_argument(
+        "--rules-draft",
+        metavar="FILE",
+        help=(
+            "a draft of rules for .ai/team-rules.md, absolute: list its lines that the team does "
+            "not have yet and say whether the team block fits its limit with them; it writes "
+            "nothing (not with --write or --in-agents-md)"
         ),
     )
 
@@ -3249,6 +3259,12 @@ def _cmd_spec_check(args: argparse.Namespace) -> int:
 def _cmd_service_index(args: argparse.Namespace) -> int:
     """Print service-index's report; every path argument is checked absolute by the run."""
     tracked = cast("str | None", args.tracked_location)
+    draft = cast("str | None", args.rules_draft)
+    if draft is not None and (args.write or args.in_agents_md):
+        raise _UsageError(
+            "--rules-draft only measures, so it cannot be combined with --write or "
+            "--in-agents-md; add its lines to .ai/team-rules.md, then run --write without it"
+        )
     report = service_index.run(
         Path(cast(str, args.workspace)),
         None if tracked is None else Path(tracked),
@@ -3256,6 +3272,7 @@ def _cmd_service_index(args: argparse.Namespace) -> int:
         in_agents_md=cast(bool, args.in_agents_md),
         accept=tuple(cast("list[str]", args.accept)),
         add=tuple(cast("list[str]", args.add)),
+        rules_draft=None if draft is None else Path(draft),
     )
     for line in report.lines:
         print(line)

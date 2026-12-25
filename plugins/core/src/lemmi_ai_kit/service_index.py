@@ -233,7 +233,9 @@ block, whose import still names the `AGENTS.md` that then holds the map.
 The dry run shows that file's change as a diff
 with no line of context, names what this release adds that the team project lacks, the places for
 its tasks and docs once it has a map among them (`team_setup.offers`), and names a
-git repository one folder too deep to be a service. Every run that finds a usable tracked
+git repository one folder too deep to be a service. With a draft of team rules it also lists the
+draft's lines that the team does not have, and measures the team block as a write would compose it
+once `.ai/team-rules.md` held them; over the limit, exit 2. Every run that finds a usable tracked
 location prints the release lines `team-project status` prints, a stopped one too, report-only.
 
 **A monorepo.** Where the tracked location is the workspace folder and git tracks the lead's list
@@ -4106,16 +4108,15 @@ def measured_team_kit(tracked: Path) -> team_project.TeamKit:
     return kit
 
 
-def team_rules(folder: Path, tracked: Path) -> list[str]:
-    """The lines of the team project's `TEAM_RULES_FILE`, verbatim; none when there is no such
-    file. Could not measure, as `read_document` reads a Markdown file (not UTF-8, a code fence
-    that never closes), for a path that is no file, for a link, which could name a private file
-    of this machine and copy its lines into a shared one, for a git merge conflict, whose
-    markers every session would load, and for a kit marker outside a fence, which would end or
-    nest a block inside the one that quotes it."""
-    path = tracked / TEAM_RULES_FILE
+def _rules_in(path: Path, folder: Path) -> tuple[SourceLine, ...]:
+    """The lines of the rules file `path`, which lies in `folder`; none when it is not there. Could
+    not measure, as `read_document` reads a Markdown file (not UTF-8, a code fence that never
+    closes), for a path that is no file, for a link, which could name a private file of this
+    machine and copy its lines into a shared one, for a git merge conflict, whose markers every
+    session would load, and for a kit marker outside a fence, which would end or nest a block
+    inside the one that quotes it."""
     if not workspace.present(path):
-        return []
+        return ()
     if workspace.is_link(path):
         raise CouldNotMeasure(
             path, None, "it is a link; replace it with a file of its own"
@@ -4138,7 +4139,34 @@ def team_rules(folder: Path, tracked: Path) -> list[str]:
                 f"a kit block marker, which would break the {scaffold.TEAM_BLOCK} block "
                 "that quotes this file",
             )
-    return [line.text for line in document.lines]
+    return document.lines
+
+
+def team_rules(folder: Path, tracked: Path) -> list[str]:
+    """The lines of the team project's `TEAM_RULES_FILE`, verbatim; none when there is no such
+    file. Could not measure as `_rules_in` is."""
+    return [line.text for line in _rules_in(tracked / TEAM_RULES_FILE, folder)]
+
+
+def drafted_rules(
+    draft: Sequence[SourceLine], held: Sequence[SourceLine]
+) -> list[SourceLine]:
+    """The lines of `draft` that the team's rules `held` do not have yet, each once, blanks at a
+    line's end ignored. A code block of the draft stays whole, and empty lines are kept only
+    between two lines, one at a time."""
+    known = {line.text.rstrip() for line in held if not line.fenced}
+    new: list[SourceLine] = []
+    for line in draft:
+        text = line.text.rstrip()
+        if line.fenced or (text and text not in known):
+            new.append(line)
+            if not line.fenced:
+                known.add(text)
+        elif not text and new and new[-1].text.strip():
+            new.append(line)
+    while new and not new[-1].text.strip():
+        new.pop()
+    return new
 
 
 def team_block(
@@ -4163,17 +4191,23 @@ def _size(lines: Sequence[str]) -> int:
     return sum(len(line.encode("utf-8")) + 1 for line in lines)
 
 
+def _measured(block: Sequence[str]) -> tuple[str, bool]:
+    """The size of a team block and whether it fits both `TEAM_BLOCK_LINES` lines and
+    `TEAM_BLOCK_BYTES` bytes."""
+    lines, size = len(block), _size(block)
+    fits = lines <= TEAM_BLOCK_LINES and size <= TEAM_BLOCK_BYTES
+    return f"{lines:,} lines and {size:,} bytes", fits
+
+
 def team_block_over(block: Sequence[str], rules: Sequence[str]) -> str | None:
     """Why the block may not be written, naming its size, the limit and the part that is over,
     the team's rules `rules` quotes: with its `Services:` line giving a count, no other part
-    grows with the team. None when it fits both `TEAM_BLOCK_LINES` lines and
-    `TEAM_BLOCK_BYTES` bytes."""
-    lines = len(block)
-    size = _size(block)
-    if lines <= TEAM_BLOCK_LINES and size <= TEAM_BLOCK_BYTES:
+    grows with the team. None when it fits."""
+    size, fits = _measured(block)
+    if fits:
         return None
     return (
-        f"the {scaffold.TEAM_BLOCK} block would be {lines:,} lines and {size:,} bytes, over "
+        f"the {scaffold.TEAM_BLOCK} block would be {size}, over "
         f"its limit of {TEAM_BLOCK_LINES:,} lines and {TEAM_BLOCK_BYTES:,} bytes; the part "
         f"over it is {TEAM_RULES_FILE}, {len(rules):,} lines and {_size(rules):,} bytes of "
         "it: shorten that file"
@@ -4587,9 +4621,11 @@ def composed_team_block(
     tracked: Path,
     services: Sequence[str],
     kit: team_project.TeamKit,
+    drafted: Sequence[str] = (),
 ) -> TeamBlockText:
     """The team block of the team project `tracked`, whose services sit in `workspace_folder`:
-    the pointer's lines for `services`, the lookup, the team kit's line and the team's rules.
+    the pointer's lines for `services`, the lookup, the team kit's line and the team's rules,
+    with the lines `drafted` below them as if the team's file held them.
     Over its limit, the `Services:` line gives the count of services alone
     (`SERVICES_COUNTED`) when that is shorter than the names, and `over` says why a block
     still over may not be written. Could not measure as `team_rules` is."""
@@ -4599,7 +4635,7 @@ def composed_team_block(
         services,
     )
     kit_line = team_kit_line(kit)
-    rules = team_rules(workspace_folder, tracked)
+    rules = [*team_rules(workspace_folder, tracked), *drafted]
     block = team_block(pointer, kit_line, rules)
     listed = services_line(services)
     counted = SERVICES_COUNTED.format(count=len(dict.fromkeys(services)))
@@ -4856,11 +4892,12 @@ def _tracked(
 
 
 def _arguments(
-    workspace_folder: Path, tracked: Path | None
+    workspace_folder: Path, tracked: Path | None, rules_draft: Path | None
 ) -> tuple[Path, Path | None]:
     for flag, path in (
         ("--workspace", workspace_folder),
         ("--tracked-location", tracked),
+        ("--rules-draft", rules_draft),
     ):
         if path is not None and not path.is_absolute():
             raise _Stop(
@@ -4935,9 +4972,12 @@ class _Located:
 
 
 def _located(
-    workspace_folder: Path, tracked_location: Path | None, in_agents_md: bool
+    workspace_folder: Path,
+    tracked_location: Path | None,
+    in_agents_md: bool,
+    rules_draft: Path | None,
 ) -> _Located:
-    folder, given = _arguments(workspace_folder, tracked_location)
+    folder, given = _arguments(workspace_folder, tracked_location, rules_draft)
     found = workspace.search_team_map(folder)
     tracked = _tracked(folder, given, found.block)
     _usable(folder, tracked, map_file=not in_agents_md)
@@ -5583,6 +5623,7 @@ def run(
     in_agents_md: bool = False,
     accept: Collection[str] = (),
     add: Collection[str] = (),
+    rules_draft: Path | None = None,
 ) -> Report:
     """Index the workspace, merge into the team map, and with `write` put the table, the
     overview and the provenance block into the tracked location's map file and the pointer into
@@ -5602,10 +5643,14 @@ def run(
     records read, and none written, the merge fill-only for every service and no `kit values
     changed` section, nothing held, no team block and a line saying so, and with `write` a map
     file removed once `AGENTS.md` is written (the way back) and the team block an earlier write
-    left in `CLAUDE.md` taken out. Every run whose tracked location is usable prints the release
+    left in `CLAUDE.md` taken out. With `rules_draft`, a file with rules a lead may add, a dry
+    run also lists the lines of it that the team does not have, and says whether the team block
+    fits its limit with them (`_draft_lines`). Every run whose tracked location is usable prints the release
     lines, a stopped one too. Every path must be absolute."""
     try:
-        located = _located(workspace_folder, tracked_location, in_agents_md)
+        located = _located(
+            workspace_folder, tracked_location, in_agents_md, rules_draft
+        )
     except CouldNotMeasure as problem:
         return _stopped(problem.render(Path(os.path.normpath(workspace_folder))))
     except _Stop as stop:
@@ -5718,6 +5763,13 @@ def run(
         lines += _section(RELEASE_ADDS, [*added, *offered.lines])
     if offered.page:
         lines += _section(KIT_PAGE, offered.page)
+    draft_fits = True
+    if rules_draft is not None and kit is not None:
+        try:
+            said, draft_fits = _draft_lines(prepared, services, kit, rules_draft)
+        except CouldNotMeasure as problem:
+            return _stopped(problem.render(root), release=release)
+        lines += said
     lines += _warnings(prepared, composed)
     lines += release
     lines += _surface(indexes, not in_agents_md)
@@ -5739,7 +5791,7 @@ def run(
         if problem is not None:
             return _stopped(problem.render(root), done, release)
         lines += done
-    code = 2 if unread or refused or over is not None else 0
+    code = 2 if unread or refused or over is not None or not draft_fits else 0
     return Report(tuple(_printable(line) for line in lines), code)
 
 
@@ -5749,6 +5801,8 @@ def run(
 RELEASE_ADDS = "this release adds"
 # The section with the kit's contribution page, shown to a team that has one of its own.
 KIT_PAGE = "the kit's CONTRIBUTING.md"
+# The section with the lines of a draft that the team's rules do not hold yet.
+RULES_TO_ADD = "team rules to add"
 
 
 def _indexed(
@@ -5937,6 +5991,38 @@ def _release_adds(
             "kit's release and the team's packs"
         )
     return lines
+
+
+def _draft_lines(
+    prepared: _Prepared,
+    services: Sequence[str],
+    kit: team_project.TeamKit,
+    path: Path,
+) -> tuple[list[str], bool]:
+    """What the dry run says of the draft of team rules at `path`: its new lines, each with its place
+    in the draft, and the size of the team block once the team's rules file holds them too; and
+    whether that block fits. Could not measure when either file cannot be read (`_rules_in`)."""
+    root = prepared.workspace
+    if not workspace.present(path):
+        raise CouldNotMeasure(path, None, "the draft of the team rules is not there")
+    rules = prepared.tracked / TEAM_RULES_FILE
+    new = drafted_rules(_rules_in(path, path.parent), _rules_in(rules, root))
+    block = composed_team_block(
+        root, prepared.tracked, services, kit, [line.text for line in new]
+    )
+    size, fits = _measured(block.lines)
+    limit = f"{TEAM_BLOCK_LINES:,} lines and {TEAM_BLOCK_BYTES:,} bytes"
+    said = f"{shown(rules, root)}: with this draft the {scaffold.TEAM_BLOCK} block would be {size}"
+    if not fits:
+        said += f", over its limit of {limit}: refused; shorten the draft"
+    elif new:
+        said += f", within its limit of {limit}; add the lines at the end of this file"
+    else:
+        said += (
+            f", within its limit of {limit}; this file holds every line of it already"
+        )
+    listed = [f"{path.name}:{line.number}: {line.text}" for line in new]
+    return [*_section(RULES_TO_ADD, listed), said], fits
 
 
 def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[str]:
