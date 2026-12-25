@@ -1455,14 +1455,14 @@ _TAKEN_FOR_A_REPOSITORY = (
 @dataclass(frozen=True)
 class _Push:
     """The next push of the team project to `origin`: its commits as `git log` takes them, empty
-    when there is none to send; the words that name the paths they hold; why it is refused, with
-    the way out, or empty; and on a later push the parents of the next commit, `HEAD` and what a
-    merge in progress brings in, whose own files `origin` holds or `commits` send. `branch` is the
-    local name of the branch it sends, empty when that is not known."""
+    when there is none to send; the words that say where they are; why it is refused, each reason
+    with the way out; and on a later push the parents of the next commit, `HEAD` and what a merge
+    in progress brings in, whose own files `origin` holds or `commits` send. `branch` is the local
+    name of the branch it sends, empty when that is not known."""
 
     commits: tuple[str, ...]
-    paths: str
-    refusal: str = ""
+    where: str
+    refusals: tuple[str, ...] = ()
     parents: tuple[str, ...] = ()
     branch: str = ""
 
@@ -1766,31 +1766,17 @@ def _git_folder(project: Path, which: str) -> Path:
 
 
 def _next_push(project: Path) -> _Push:
-    """What the next push of the team project to `origin` sends (`_FIRST_PUSH`, `_NOT_HELD`). The
-    first one sends exactly one branch, so more than one is refused. Once a remote-tracking ref of
-    `origin` exists, other local branches do not matter, but a detached `HEAD` is no branch a push
-    could send."""
+    """What the next push of the team project to `origin` sends (`_FIRST_PUSH`, `_NOT_HELD`). A
+    detached `HEAD` is no branch a push could send, so it is refused. The first push sends exactly
+    one branch, so more than one is refused too; once a remote-tracking ref of `origin` exists,
+    other local branches do not matter."""
     heads = "refs/heads/"
     git_folder = _git_folder(project, "--git-dir")
     # One line for each commit a merge in progress brings in.
     merge_head = _read(git_folder / "MERGE_HEAD") or b""
     merged = merge_head.decode("ascii", "replace").split()
     current = os.fsdecode(_git(project, "branch", "--show-current").rstrip(b"\n"))
-    if not _refs(project, "--count=1", _ORIGIN_REFS):
-        branches = [name.removeprefix(heads) for name in _refs(project, heads)]
-        return _Push(
-            (_FIRST_PUSH, *merged),
-            "paths the local branches hold",
-            f"more than one branch to push ({', '.join(branches)}); the first push sends "
-            "exactly one: keep each other branch as a tag (git tag <tag> <branch>) and delete it "
-            "(git branch -D <branch>), which loses no commit"
-            if len(branches) > 1
-            else "",
-            # Before the first commit no branch is there yet, and `HEAD` names the one to come.
-            branch="" if len(branches) > 1 else "".join(branches) or current,
-        )
-    paths = "paths the unpushed commits of HEAD add or change"
-    refusal = ""
+    refusals: tuple[str, ...] = ()
     if not current:
         first = (
             "finish or quit the rebase, git am, merge, cherry-pick or revert that git status "
@@ -1799,14 +1785,31 @@ def _next_push(project: Path) -> _Push:
             if any(workspace.present(git_folder / name) for name in _IN_PROGRESS)
             else ""
         )
-        refusal = (
+        refusals = (
             f"HEAD is detached, so there is no branch to push; {first}run git switch -c "
-            "<branch>, which keeps its commits and your changes"
+            "<branch>, which keeps its commits and your changes",
         )
-    elif f"{heads}{current}" not in _refs(project, f"{heads}{current}"):
-        return _Push((), paths, branch=current)
+    if not _refs(project, "--count=1", _ORIGIN_REFS):
+        branches = [name.removeprefix(heads) for name in _refs(project, heads)]
+        if len(branches) > 1:
+            refusals += (
+                f"more than one branch to push ({', '.join(branches)}); the first push sends "
+                "exactly one: keep each other branch as a tag (git tag <tag> <branch>) and delete "
+                "it (git branch -D <branch>), which loses no commit",
+            )
+        return _Push(
+            # A detached `HEAD` can hold commits that no branch does.
+            (_FIRST_PUSH, *(() if current else ("HEAD",)), *merged),
+            "paths the local branches hold",
+            refusals,
+            # Before the first commit no branch is there yet, and `HEAD` names the one to come.
+            branch="" if refusals else "".join(branches) or current,
+        )
+    where = "paths the unpushed commits of HEAD add or change"
+    if current and f"{heads}{current}" not in _refs(project, f"{heads}{current}"):
+        return _Push((), where, branch=current)
     parents = ("HEAD", *merged)
-    return _Push((*parents, *_NOT_HELD), paths, refusal, parents, current)
+    return _Push((*parents, *_NOT_HELD), where, refusals, parents, current)
 
 
 def _mapped_services(project: Path) -> tuple[dict[str, str], str | None]:
@@ -2113,13 +2116,12 @@ def preflight(
     refusals += _commit_refusals(commits.values())
     refusals += _branch_refusals(push.branch, branch)
     refusals += beside
-    if push.refusal:
-        refusals.append(_Refusal(push.refusal))
+    refusals += [_Refusal(why) for why in push.refusals]
     lines = [f"the first commit would hold {len(sent.files)} files:"]
     lines += [f"  {relative}" for relative in sent.files]
     lines.append(
         f"read: {sent.staged} index copies, {sent.working} working copies, "
-        f"{sent.held} {push.paths}"
+        f"{sent.held} {push.where}"
     )
     named = "the name of the local branch" if push.branch else "no branch name"
     if branch is not None:
