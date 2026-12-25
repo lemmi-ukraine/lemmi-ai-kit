@@ -1698,7 +1698,7 @@ class CitationForm(Enum):
     `COMMIT_PINNED`: HEX `:` PATH `:` LINES.
     `WORKING_TREE`: `wt:` PATH `:` LINES.
     `PINNED_URL`: `https://github.com/` OWNER `/` REPO `/blob/` HEX `/` PATH `#L` N, with
-    `-L` M after it for a range.
+    `-L` M after it for a range. A column after a line (`#L3C5-L4C2`) is no part of the lines.
     `MOVING_REF`: REF `:` PATH `:` LINES whose REF is neither HEX nor `wt`, or a GitHub
     `/blob/` URL of lines whose ref is not HEX. Either names lines that change when the ref
     moves.
@@ -1771,6 +1771,8 @@ _LINE = r"[0-9]{1,18}"
 # and the comma ends the citation, a limit `--help` and every task file state.
 _RANGE_DASH = r"[-\u2013\u2014\u2212]"
 _LINES = rf"{_LINE}(?:{_RANGE_DASH}{_LINE})?"
+# The column GitHub writes after a line for a selection inside it. A run checks lines, not columns.
+_COLUMN = rf"(?:C{_LINE})?"
 _SEGMENT = r"[\w.@+-]+"
 # An extension is a `.`, a letter, then up to nine letters or digits. No list of extensions is
 # kept, which is why `Makefile:12` is no citation and `example.com:443` is one.
@@ -1814,6 +1816,9 @@ _URL_PATH_RE = re.compile(rf"(?:{_SEGMENT}/)*[\w.@+-]*{_EXTENSION}")
 # token that began before it covers the same text. One after an `@` or a `+` that begins the token
 # (a mention, a diff mark) is kept. The second look-behind is two characters wide, so a mark at
 # the very start of the text has nothing before it to look at.
+# A `_` is a word character, and it is Markdown's emphasis too: underscores after the lines end the
+# token unless the word goes on after them, and `_opening_emphasis` tells which ones before it are
+# no part of it. A line with no file is read after underscores only when some follow it.
 _CITATION_RE = re.compile(
     rf"""
     (?<![\w./\\-])              # never from inside a word, a number or a longer path
@@ -1826,12 +1831,15 @@ _CITATION_RE = re.compile(
         )?
         (?P<path>{_PATH}) : (?P<lines>{_LINES})
       | (?P<symbol_path>{_PATH}) : (?P<name>{_NAME})
-      | : (?P<bare>{_LINES})
+      | (?:_+ (?=:{_LINES}_))? : (?P<bare>{_LINES})
     )
-    (?!\w)
+    (?!_*[^\W_])
     """,
     re.VERBOSE,
 )
+_UNDERSCORES_RE = re.compile(r"_+")
+# A name that both begins and ends with two underscores, as `__init__` does.
+_DUNDER_RE = re.compile(r"__[^\W_]\w*__(?!\w)")
 # Every character `_CITATION_RE` can match, and no other. The scan looks for a citation only
 # inside a run of these, so a character that pattern gains must be added here too.
 _TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:^~{}\u2013\u2014\u2212-]+")
@@ -1853,11 +1861,11 @@ _SSH_REMOTE_RE = re.compile(
     re.VERBOSE,
 )
 # The lines a remote ends in: `:` N, or N, a dash and M. A sentence leaves a `.`, a `:` or a `-` on
-# the end of the run, and they are no part of the lines.
+# the end of the run, and emphasis a `_`, and they are no part of the lines.
 _REMOTE_LINES_RE = re.compile(
     rf":(?P<first>{_LINE})(?:{_RANGE_DASH}(?P<last>{_LINE}))?\Z"
 )
-_REMOTE_TRAILERS = ".:-"
+_REMOTE_TRAILERS = ".:-_"
 # A path written with a placeholder (`<name>`) or a glob star names no file, and the part after
 # the placeholder or the star surfaces as a path of its own. A tail that is only an extension
 # (`from-<author>.md:3`, `2026-*.md:3`) would read as a citation of a file named `.md`, so it is
@@ -1872,15 +1880,17 @@ _PATTERN_HEAD_REACH = 200
 # punctuation of the sentence around it. Brackets it opens itself stay in it (`[::1]`, `_(x)`).
 _URL_CHAR = r"[^\s<>`\"|()\[\]]"
 _URL_RE = re.compile(
-    rf"(?<!\w)https?://(?:{_URL_CHAR}|\({_URL_CHAR}*\)|\[{_URL_CHAR}*\])+"
+    rf"(?<![^\W_])https?://(?:{_URL_CHAR}|\({_URL_CHAR}*\)|\[{_URL_CHAR}*\])+"
 )
-_URL_TRAILERS = ".,;:!?'*}"
+_URL_TRAILERS = ".,;:!?'*_}"
 _GITHUB_LINES_URL_RE = re.compile(
     rf"https://github\.com/(?P<owner>[A-Za-z0-9_.-]+)/(?P<repo>[A-Za-z0-9_.-]+)"
     rf"/blob/(?P<pin>[^/?#]+)/(?P<path>[^?#]+)(?P<query>\?[^#]*)?"
-    rf"#L(?P<first>{_LINE})(?:-L(?P<last>{_LINE}))?"
+    rf"#L(?P<first>{_LINE}){_COLUMN}(?:-L(?P<last>{_LINE}){_COLUMN})?"
 )
-_LINES_FRAGMENT_RE = re.compile(rf"#L(?P<first>{_LINE})(?:-L?(?P<last>{_LINE}))?\Z")
+_LINES_FRAGMENT_RE = re.compile(
+    rf"#L(?P<first>{_LINE}){_COLUMN}(?:-L?(?P<last>{_LINE}){_COLUMN})?\Z"
+)
 
 
 def _url_citation(url: str, start: int) -> Citation | None:
@@ -1945,9 +1955,34 @@ def _remote_citation(remote: str, start: int) -> Citation | None:
     )
 
 
-def _token_citation(match: re.Match[str]) -> Citation:
-    """The citation one match of `_CITATION_RE` is."""
-    text, start, end = match.group(), match.start(), match.end()
+def _opening_emphasis(text: str, match: re.Match[str]) -> int:
+    """How many of the underscores `match` begins with open the emphasis that the ones right after
+    it close: as many as close it, or none when the name has fewer to give, because the emphasis
+    then opened before the token (`_see __init__.py:3_`)."""
+    closing = _UNDERSCORES_RE.match(text, match.end())
+    if closing is None:
+        return 0
+    token = match.group()
+    leading = len(token) - len(token.lstrip("_"))
+    if leading >= 2 and _DUNDER_RE.match(token, leading - 2):
+        leading -= 2
+    marks = len(closing.group())
+    return marks if marks <= leading else 0
+
+
+def _read_token(text: str, match: re.Match[str]) -> Citation:
+    """The citation a match of `_CITATION_RE` in `text` is, without the marks of emphasis."""
+    marks = _opening_emphasis(text, match)
+    inner = _CITATION_RE.search(match.group()[marks:]) if marks else None
+    if inner is None:
+        return _token_citation(match, 0)
+    return _token_citation(inner, match.start() + marks)
+
+
+def _token_citation(match: re.Match[str], offset: int) -> Citation:
+    """The citation one match of `_CITATION_RE` is, in a text that begins `offset` into the one
+    that is scanned."""
+    text, start, end = match.group(), offset + match.start(), offset + match.end()
     name: str | None = match["name"]
     if name is not None:
         return Citation(
@@ -2004,11 +2039,13 @@ def scan_citations(text: str) -> list[Citation]:
 
     A token is looked for anywhere, inside or outside backticks and parentheses. The character
     before it may not be a letter, a digit, `_`, `.`, `/`, `\\` or `-`, and the one after it may
-    not be a letter, a digit or `_`, which is what keeps `18:03`, `127.0.0.1:8080` and
-    `localhost:8080` from reading as citations, and the part of a Windows path after its last
-    backslash from reading as a citation of its own. URLs are read first and the text one covers is
-    not scanned again, so a path or a port inside a URL is never a citation of its own; an SSH
-    remote (`git@github.com:owner/repo.git`) is matched next and treated as a URL is, and is
+    not be a letter, a digit or a `_` that the word goes on after, which is what keeps `18:03`,
+    `127.0.0.1:8080` and `localhost:8080` from reading as citations, and the part of a Windows path
+    after its last backslash from reading as a citation of its own. Underscores that emphasise a
+    token (`_docs/a.md:3_`) are no part of it; those of a name are (`_config.yml:3`), so a token
+    that only begins the emphasis keeps its `_` (`_docs/a.md:3 holds it_`). URLs are read first and
+    the text one covers is not scanned again, so a path or a port inside a URL is never a citation of
+    its own; an SSH remote (`git@github.com:owner/repo.git`) is matched next and treated as a URL is, and is
     another host's line when it ends in lines (`deploy@box:docs/a.md:99`). A path
     that is only an extension and follows a star or a `<name>` placeholder that a path
     character precedes (`from-<author>.md:3`, `2026-*.md:3`) is the tail of a pattern, not a
@@ -2043,7 +2080,7 @@ def scan_citations(text: str) -> list[Citation]:
     for run in _TOKEN_RUN_RE.finditer(rest):
         if ":" in run.group():
             found.extend(
-                _token_citation(match)
+                _read_token(rest, match)
                 for match in _CITATION_RE.finditer(rest, run.start(), run.end())
                 if not _is_pattern_tail(rest, match)
             )
@@ -2101,6 +2138,32 @@ _MAX_BACKUP_REFS_NAMED = 3
 _GIT_TIMEOUT_SECONDS = 10
 # A full object id: 40 hex digits, or 64 in a repository that hashes with SHA-256.
 _OBJECT_ID_RE = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+# Variables that point git at another repository, another object store, a namespace of refs or
+# another reading of a path. Git sets some of them for a hook, so a check that a hook runs judged
+# the repository they name and not the folder it was given.
+_GIT_REDIRECTING = frozenset(
+    (
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_NAMESPACE",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+        "GIT_LITERAL_PATHSPECS",
+    )
+)
+
+
+def git_environment() -> dict[str, str]:
+    """The environment a check starts git in: this process's without the variables that would have
+    git read anything but the folder it runs in, and with `MSYS_NO_PATHCONV`, which stops a
+    Git-for-Windows shell rewriting slashes."""
+    kept = {k: v for k, v in os.environ.items() if k not in _GIT_REDIRECTING}
+    return {**kept, "MSYS_NO_PATHCONV": "1"}
 
 
 class AnchorState(Enum):
@@ -2304,7 +2367,7 @@ class AnchorResolver:
                 [find_program("git"), *args],
                 cwd=self.root,
                 capture_output=True,
-                env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+                env=git_environment(),
                 timeout=_GIT_TIMEOUT_SECONDS,
                 check=False,
             )

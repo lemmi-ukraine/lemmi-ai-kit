@@ -61,6 +61,7 @@ from lemmi_ai_kit.spec_tables import (
     DELIMITER_ROW_RE,
     FENCE_LINE_RE,
     HEADING_RE,
+    UNESCAPED_PIPE_RE,
     UNPRINTABLE_RE,
     CouldNotMeasure,
     Document,
@@ -173,28 +174,91 @@ def _starts_table(lines: Sequence[str], index: int) -> bool:
     )
 
 
-# What decides how the text after it reads: a comment's opener, or a run of backticks.
-_COMMENT_OR_TICKS_RE = re.compile(r"<!--|`+")
-# Inline code ends with its paragraph: at a blank line, or at a line that opens a comment.
-_PARAGRAPH_END_RE = re.compile(r"\n[ \t>]*(?=\n|<!--)")
+# What decides how the text after it reads: a comment's opener, or a run of backticks. An escaped
+# backtick opens no code, and an escaped backslash escapes nothing.
+_COMMENT_OR_TICKS_RE = re.compile(r"<!--|`+|\\[\\`]")
+# A line, without its blockquote markers, that never goes on with the paragraph above it: a blank
+# one, one that opens a comment, a list item, a heading or the underline of one. A rule is
+# `_RULE_RE`'s.
+_NEW_BLOCK_RE = re.compile(
+    r"[ \t]*(?:$|<!--|(?:[-*+]|[0-9]+[.)])(?:[ \t]|$))"
+    r"|[ \t]{0,3}(?:(?P<heading>#{1,6}(?:[ \t]|$))|(?:=+|-+)[ \t]*$)"
+)
+# The blanks and the markers of quotes and list items that a line opens with.
+_LINE_MARKERS_RE = re.compile(r"[ \t>]*(?:(?:[-*+]|[0-9]+[.)])[ \t][ \t>]*)*")
 
 
-def _without_comments(text: str) -> str:
-    """`text` as `checks.blank_html_comments` returns it, except that a comment opener inside
-    inline code is text. Read by that function, such an opener takes every line up to the next
-    closer out of the document without a word, and the run passes on what it did not read."""
+@dataclass(frozen=True)
+class _Stretch:
+    """Content whose backticks pair among themselves: the lines of one block, or one cell of a
+    table row. `end` is the offset it ends at; it begins where the one before it ends. `opening` is
+    where the text of its first line begins, after the markers: for a cell, that of its row."""
+
+    opening: int
+    end: int
+
+
+def _stretches(lines: Sequence[str]) -> Iterator[_Stretch]:
+    """The stretches of `lines` joined by line breaks, comments not yet blanked. A row that opens
+    with a comment is no row: the comment takes the line."""
+    offset = quoted = opening = 0
+    in_table = after_heading = False
+    for index, line in enumerate(lines):
+        text = _unquoted(line)
+        depth = line.count(">", 0, len(line) - len(text))
+        is_row = _is_row(text) and (in_table or _starts_table(lines, index))
+        new_block = _NEW_BLOCK_RE.match(text)
+        if (
+            is_row
+            or in_table
+            or after_heading
+            or depth > quoted
+            or new_block
+            or _RULE_RE.fullmatch(text)
+        ):
+            yield _Stretch(opening, offset)
+            quoted = depth
+            markers = _LINE_MARKERS_RE.match(line)
+            opening = offset + (markers.end() if markers else 0)
+            if is_row and not text.lstrip().startswith("<!--"):
+                for pipe in UNESCAPED_PIPE_RE.finditer(line):
+                    yield _Stretch(opening, offset + pipe.start())
+        in_table = is_row
+        after_heading = new_block is not None and new_block["heading"] is not None
+        offset += len(line) + 1
+    yield _Stretch(opening, offset)
+
+
+def _without_comments(lines: Sequence[str]) -> str:
+    """`lines` joined, as `checks.blank_html_comments` returns the text, except that a comment
+    opener inside inline code is text. Read by that function, such an opener takes every line up to
+    the next closer out of the document without a word, and the run passes on what it did not read.
+    So does an opener whose code a lone backtick has taken to pieces: backticks pair inside one
+    stretch only, and, as in Markdown, a comment that does not open its line ends in its stretch or
+    is text."""
+    text = "\n".join(lines)
+    stretches = _stretches(lines)
+    stretch = next(stretches)
     parts: list[str] = []
     kept = place = 0
     while (mark := _COMMENT_OR_TICKS_RE.search(text, place)) is not None:
         place = mark.end()
+        while stretch.end <= mark.start():
+            stretch = next(stretches)
+        if mark[0][0] == "\\":
+            continue
         if mark[0] != "<!--":
-            closing = re.compile(rf"(?<!`){mark[0]}(?!`)").search(text, place)
-            if closing and not _PARAGRAPH_END_RE.search(text, place, closing.start()):
+            closing = re.compile(rf"(?<!`){mark[0]}(?!`)").search(
+                text, place, stretch.end
+            )
+            if closing:
                 place = closing.end()
             continue
-        closer = text.find("-->", place)
+        limit = len(text) if mark.start() == stretch.opening else stretch.end
+        closer = text.find("-->", place, limit)
         if closer == -1:
-            break
+            place = limit  # no later opener before the limit has a closer either
+            continue
         parts.append(text[kept : mark.start()])
         parts.append("\n" * text.count("\n", place, closer))
         kept = place = closer + 3
@@ -205,8 +269,8 @@ def _without_comments(text: str) -> str:
 def _content_lines(document: Document) -> list[str]:
     """One string per line of `document`: a fenced line is empty and an HTML comment is blanked
     with its line breaks kept, so the line a string sits at is the line it came from."""
-    text = "\n".join("" if line.fenced else line.text for line in document.lines)
-    return _without_comments(text).split("\n")[: len(document.lines)]
+    lines = ["" if line.fenced else line.text for line in document.lines]
+    return _without_comments(lines).split("\n")[: len(lines)]
 
 
 def _blocks(lines: Sequence[str]) -> list[_Block]:
@@ -531,16 +595,17 @@ class _GitAnswer:
 
 
 def _git(folder: Path, *args: str) -> _GitAnswer:
-    """One git call in `folder`: an argument list and no shell, `MSYS_NO_PATHCONV` set so a
-    Git-for-Windows shell never rewrites a slash, and a timeout. A token from a document
-    reaches git only as a validated commit id, as `<full id>:<path>`, or after `--`."""
+    """One git call in `folder`: an argument list and no shell, the environment the classifier
+    starts git in, so both read `folder` and nothing a hook's variables name, and a timeout. A
+    token from a document reaches git only as a validated commit id, as `<full id>:<path>`, or
+    after `--`."""
     try:
         done = subprocess.run(
             [find_program("git"), *args],
             cwd=folder,
             capture_output=True,
             stdin=subprocess.DEVNULL,
-            env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+            env=checks.git_environment(),
             timeout=_GIT_TIMEOUT_SECONDS,
             check=False,
         )
@@ -1201,6 +1266,7 @@ class _Run:
                 )
             self.clones[name.lower()] = repository
         self._guards: dict[str, workspace.GuardedPath] = {}
+        self._names: dict[str, frozenset[str]] = {}
         self._reads: dict[tuple[str, ...], _Read] = {}
         self._tracked: dict[tuple[str, ...], list[str] | None] = {}
         self.at = at
@@ -1393,7 +1459,14 @@ class _Run:
             key = ("disk", str(target))
             if key not in self._reads:
                 self._reads[key] = self._read_disk(place, path, target)
-            return self._reads[key]
+            read = self._reads[key]
+            written = self._in_other_case(path) if isinstance(read, _FileText) else None
+            if written is None:
+                return read
+            return _Unread(
+                "missing-file",
+                f"no such file {place.phrase} in this letter case: write {written}",
+            )
         commit = place.repository.commit(place.commit).id
         if commit is None:
             # The gate lets a commit through only when git named it, which gave its id: reached
@@ -1414,6 +1487,31 @@ class _Run:
         except OSError as error:
             return _Unread(None, f"the file could not be read ({type(error).__name__})")
         return _decode(data)
+
+    def _in_other_case(self, path: str) -> str | None:
+        """The path as the folders below the root spell it, when `path`, which the system opens,
+        differs from that in letter case; `None` when it does not, or when a folder cannot say.
+        Each folder is listed once, and only as the guard returns it."""
+        written: list[str] = []
+        for part in os.path.normpath(path).split(os.sep):
+            folder = "/".join(written) or "."
+            if folder not in self._names:
+                listed = self._guard(folder).path
+                try:
+                    held = [] if listed is None else os.listdir(listed)
+                except OSError:
+                    held = []
+                self._names[folder] = frozenset(held)
+            names = self._names[folder]
+            if part not in names:
+                folded = part.casefold()
+                same = sorted(name for name in names if name.casefold() == folded)
+                if not same:
+                    return None
+                part = same[0]
+            written.append(part)
+        found = "/".join(written)
+        return None if found == os.path.normpath(path).replace(os.sep, "/") else found
 
     def _read_blob(
         self, place: _Place, repository: _Repository, commit: str, path: str
@@ -1457,7 +1555,7 @@ class _Run:
         if target is None:
             return False
         try:
-            return workspace.is_file(target)
+            return workspace.is_file(target) and self._in_other_case(path) is None
         except CouldNotMeasure:
             return False
 
@@ -1721,11 +1819,18 @@ def reading_tasks(report: Report) -> tuple[ReadingTask, ...]:
     )
 
 
+# The 8-bit controls, one of which starts a terminal sequence, and the marks that show the text after
+# them in another order than it is written in.
+_DISPLAY_CONTROL_RE = re.compile(r"[\x80-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
 def _clean(text: str) -> str:
-    """`text` for a task file: no control character, and no lone surrogate that UTF-8 would
-    refuse. A cited line is quoted as it is; every other piece of the document's text a task
-    carries (the claim, the citation as written, the place) is cleaned."""
-    return UNPRINTABLE_RE.sub("?", text).encode("utf-8", "replace").decode("utf-8")
+    """`text` for a task file: no control character, no mark that overrides the direction of the
+    text, and no lone surrogate that UTF-8 would refuse. A cited line is quoted as it is; every
+    other piece of the document's text a task carries (the claim, the citation as written, the
+    place) is cleaned."""
+    text = _DISPLAY_CONTROL_RE.sub("?", UNPRINTABLE_RE.sub("?", text))
+    return text.encode("utf-8", "replace").decode("utf-8")
 
 
 def _quote(first_line: int, lines: Sequence[str]) -> list[str]:

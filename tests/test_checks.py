@@ -1814,6 +1814,106 @@ def test_marks_around_a_real_path_leave_it_a_citation(
     assert [c.text for c in found] == [expected]
 
 
+# Emphasis written with underscores. `_` is a letter to a regular expression, so the mark was read
+# as part of the token on both sides of it: the citation inside was no citation of any form, and a
+# document with a dead line in it passed.
+_COMMIT_ID = "0123456789abcdef" * 2 + "01234567"
+_IN_UNDERSCORES = (
+    ("_docs/a.md:3_", ["docs/a.md:3"]),
+    ("__docs/a.md:3__", ["docs/a.md:3"]),
+    ("___docs/a.md:2-10___", ["docs/a.md:2-10"]),
+    ("(_docs/a.md:3_).", ["docs/a.md:3"]),
+    ("_docs/a.md:3_, _docs/b.md:4_", ["docs/a.md:3", "docs/b.md:4"]),
+    ("_docs/a.md:3_\u2014_docs/b.md:4_", ["docs/a.md:3", "docs/b.md:4"]),
+    ("_see docs/a.md:3_", ["docs/a.md:3"]),
+    ("_docs/a.md:3 and docs/b.md:4_", ["_docs/a.md:3", "docs/b.md:4"]),
+    ("_4be65a6:docs/a.md:3_", ["4be65a6:docs/a.md:3"]),
+    ("_wt:docs/a.md:3_", ["wt:docs/a.md:3"]),
+    ("_main:docs/a.md:3_", ["main:docs/a.md:3"]),
+    ("_@docs/a.md:3_", ["docs/a.md:3"]),
+    ("_:3_", [":3"]),
+    (
+        f"_https://github.com/o/r/blob/{_COMMIT_ID}/docs/a.md#L3_",
+        [f"https://github.com/o/r/blob/{_COMMIT_ID}/docs/a.md#L3"],
+    ),
+    (
+        "__see https://gitlab.example/x/y/-/blob/main/a.md#L3__",
+        ["https://gitlab.example/x/y/-/blob/main/a.md#L3"],
+    ),
+    ("_see deploy@box:docs/a.md:99_", ["deploy@box:docs/a.md:99"]),
+)
+# A name that begins with underscores keeps them: only as many as close the emphasis open it, and
+# the two of `__init__` belong to the name.
+_UNDERSCORES_OF_A_NAME = (
+    ("_config.yml:3", "_config.yml:3"),
+    ("`_config.yml:3`", "_config.yml:3"),
+    ("_`_config.yml:3`_", "_config.yml:3"),
+    ("__config.yml:3_", "_config.yml:3"),
+    ("__init__.py:3", "__init__.py:3"),
+    ("_see __init__.py:3_", "__init__.py:3"),
+    ("__see __init__.py:3__", "__init__.py:3"),
+    ("___init__.py:3_", "__init__.py:3"),
+    ("__see _config.yml:3__", "_config.yml:3"),
+)
+
+
+@pytest.mark.parametrize(("written", "expected"), _IN_UNDERSCORES)
+def test_a_citation_in_underscore_emphasis_is_read(
+    written: str, expected: list[str]
+) -> None:
+    """Each token is the one it is without the marks, in its own form, at the place it is written.
+    The control is the emphasis written with stars, which is read the same."""
+    sentence = _HOLDING.format(written)
+
+    found = checks.scan_citations(sentence)
+
+    assert [c.text for c in found] == expected
+    assert [sentence[c.start : c.end] for c in found] == expected
+    for citation in found:
+        (alone,) = checks.scan_citations(f"*{citation.text}*")
+        assert citation.form is alone.form
+        assert (citation.path, citation.commit, citation.ref) == (
+            alone.path,
+            alone.commit,
+            alone.ref,
+        )
+
+
+@pytest.mark.parametrize(("written", "expected"), _UNDERSCORES_OF_A_NAME)
+def test_the_underscores_a_name_begins_with_stay_in_it(
+    written: str, expected: str
+) -> None:
+    (citation,) = checks.scan_citations(_HOLDING.format(written))
+
+    assert (citation.text, citation.path) == (expected, expected.partition(":")[0])
+
+
+@pytest.mark.parametrize("written", ["docs/a.md:3_x", "docs/a.md:12_000", "_:3_x"])
+def test_a_number_that_goes_on_after_an_underscore_is_no_line(written: str) -> None:
+    assert checks.scan_citations(_HOLDING.format(written)) == []
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        pytest.param("_" * 100000 + ":", id="a run of underscores"),
+        pytest.param("a.md:3" + "_" * 100000 + "x", id="a line and a run of them"),
+        pytest.param("_a.md:3_ " * 20000, id="many tokens in emphasis"),
+        pytest.param("_a.md:3_x" * 12000, id="many tokens that go on"),
+        pytest.param("__a" * 30000 + ".md:3_", id="a name of many parts"),
+    ],
+)
+def test_a_hostile_run_of_underscores_is_scanned_in_linear_time(hostile: str) -> None:
+    """The rows end in no citation, or in many. The one after the run is the control that the scan
+    did read."""
+    started = time.perf_counter()
+    found = checks.scan_citations(f"{hostile} docs/a.md:3")
+    elapsed = time.perf_counter() - started
+
+    assert found[-1].text == "docs/a.md:3"
+    assert elapsed < 1.0, f"{elapsed:.1f} seconds"
+
+
 # citation-resolver#CH-04, R2-1: a path written with backslashes is ONE token, the whole path. `\` joins the segments of a path as `/` does, and a path may start from
 # a root or a drive of either kind. Read as the grammar used to read it, only the part after the
 # last backslash was a citation, a plain one relative to the project root: a document that cited
@@ -2523,6 +2623,44 @@ def test_a_github_url_is_pinned_at_the_same_lengths(
     assert citation.commit == (
         digits if form is checks.CitationForm.PINNED_URL else None
     )
+
+
+@pytest.mark.parametrize(
+    ("fragment", "lines"),
+    [
+        ("#L3C5-L4C2", (3, 4)),
+        ("#L3C5-L3C9", (3, 3)),
+        ("#L3C5", (3, 3)),
+        ("#L3-L4C2", (3, 4)),
+        ("#L3-L4", (3, 4)),
+    ],
+)
+@pytest.mark.parametrize(
+    ("base", "form"),
+    [
+        (
+            f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md",
+            checks.CitationForm.PINNED_URL,
+        ),
+        (
+            "https://github.com/o/r/blob/main/docs/a.md",
+            checks.CitationForm.MOVING_REF,
+        ),
+        (
+            f"https://github.com/o/r/blob/{_HEX_DIGITS[:40]}/docs/a.md?plain=1",
+            checks.CitationForm.OTHER_LINE_URL,
+        ),
+    ],
+)
+def test_a_url_that_marks_columns_cites_its_lines(
+    base: str, form: checks.CitationForm, fragment: str, lines: tuple[int, int]
+) -> None:
+    """GitHub writes a selection inside a line as `#L3C5-L4C2`. Read as no citation, the link was
+    neither checked nor counted. The last fragment, with no column, is the control."""
+    (citation,) = checks.scan_citations(_HOLDING.format(base + fragment))
+
+    assert (citation.text, citation.form) == (base + fragment, form)
+    assert (citation.first_line, citation.last_line) == lines
 
 
 @pytest.fixture(scope="module")
