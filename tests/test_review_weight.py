@@ -1196,22 +1196,32 @@ def _bare_around(root: Path, inner: str, tracked: str) -> Path:
     return hub
 
 
-@pytest.mark.parametrize(("inner", "tracked"), [("src", "a.py"), ("main", "main")])
+@pytest.mark.parametrize(
+    ("inner", "tracked", "filled"),
+    [
+        ("src", "a.py", "src/a.py"),
+        ("SRC", "a.py", "src/a.py"),
+        ("main", "main", "main"),
+        ("fix/login", "fix", "fix"),
+    ],
+)
 def test_a_worktree_inside_a_bare_folder_is_not_taken_for_its_files(
-    tmp_path: Path, inner: str, tracked: str
+    tmp_path: Path, inner: str, tracked: str, filled: str
 ) -> None:
-    """Named like a tracked folder and holding a file of the same name, or named like a tracked file,
+    """Named like a tracked folder and holding a file of the same name, in any letter case where the
+    disk ignores it, or named like a tracked file or below one, as a branch name with a slash is,
     the worktree fills a place the index of the bare folder names. It is judged as a worktree; a file
     of the bare folder beside it still cannot be measured."""
     root = _workspace(tmp_path)
     hub = _bare_around(root, inner, tracked)
-    assert os.path.lexists(hub / ("src/a.py" if inner == "src" else tracked))
+    apart = inner == "SRC" and not (hub / "src").exists()  # letter case counts here
+    assert apart or os.path.lexists(hub / filled), "control: the place is filled"
     for folder in (hub / inner, root):
         done = _check(_started(folder))
         assert done.returncode == 0, done.stdout
     _write(hub / inner, "src/a.py", "a = 2\n")
     done = _check(root)
-    assert (done.returncode, _named(done)) == (1, [inner]), done.stdout
+    assert (done.returncode, _named(done)) == (1, [Path(inner).name]), done.stdout
     _write(hub, ".ai/keep.md", "keep\n")
     done = _check(root)
     assert done.returncode == 2 and "core.bare is set over" in done.stdout, done.stdout
@@ -1232,6 +1242,30 @@ def test_a_folder_that_is_no_worktree_any_more_does_not_cover_files_of_a_bare_on
     done = _check(root)
     assert done.returncode == 2, done.stdout
     assert locked or "core.bare is set over" in done.stdout, done.stdout
+
+
+def test_a_folder_in_place_of_a_file_of_a_bare_one_counts_by_the_files_in_it(
+    tmp_path: Path,
+) -> None:
+    """`git worktree remove` leaves the folder around the worktree, which is no checked-out file. A
+    worktree there excuses only itself: one beside it that lost its `.git` is reported by nothing."""
+    root = _workspace(tmp_path)
+    hub = _bare_around(root, "fix/login", "fix")
+    for name in ("fix/old", "other"):
+        _git_dated_long_ago(hub, "worktree", "add", "-q", name, "-b", Path(name).name)
+    _started(root)
+    (hub / "fix" / "old" / ".git").unlink()
+    done = _check(root)
+    assert done.returncode == 2 and "core.bare is set over" in done.stdout, done.stdout
+    shutil.rmtree(hub / "fix" / "old")
+    _git(hub, "worktree", "remove", "fix/login")
+    assert os.listdir(hub / "fix") == [], "control: the empty folder stays"
+    done = _check(root)
+    assert done.returncode == 0, done.stdout
+    if not _WINDOWS:  # a link to a folder can be a tracked file itself
+        (hub / "fix").rmdir()
+        (hub / "fix").symlink_to("other")
+        assert _check(root).returncode == 2
 
 
 def test_a_worktree_around_a_bare_folder_does_not_cover_its_files(

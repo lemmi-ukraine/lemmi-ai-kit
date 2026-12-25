@@ -247,27 +247,44 @@ class Tree:
         self.prunable = prunable
 
 
+def folder_id(folder: Path) -> tuple[int, int]:
+    """What tells a folder from every other one, in whatever letter case its path is written."""
+    info = os.stat(folder)
+    return info.st_dev, info.st_ino
+
+
+def holds_file(at: Path, judged: set[tuple[int, int]]) -> bool:
+    """Whether a file is at `at`, or in the folder there, outside the `judged` worktrees."""
+    if at.is_symlink() or not at.is_dir():
+        return os.path.lexists(at)
+    return folder_id(at) not in judged and any(
+        holds_file(at / name, judged) for name in os.listdir(at)
+    )
+
+
 def refuse_files_under_bare(any_folder: Path, listed: Path, trees: list[Tree]) -> None:
     """Raise Unmeasured when files are checked out in the main folder of a repository git lists as
     bare: core.bare is set there by mistake, and git reports nothing of them. `listed`, the path in
     git's list, is that folder, also when `any_folder` is a linked worktree. Of a git folder kept
     elsewhere it is not; `any_folder`, when bare itself, always is.
 
-    A name the index holds can also be there because one of the linked worktrees, `trees`, is in its
-    place: what a worktree inside the folder holds is judged as that worktree's. A prunable one is
-    judged nowhere, and one around the folder holds every file of it, so neither excuses a name."""
+    A linked worktree, one of `trees`, can be inside the folder, in the place of a name the index
+    holds or below it. What it holds is judged as that worktree's, so only a file outside every
+    worktree counts. A prunable worktree is judged nowhere, and its files count."""
     bare = git(any_folder, "rev-parse", "--is-bare-repository").strip() == b"true"
     place = any_folder if bare else listed
     if not os.path.lexists(place / ".git"):
         return
     # Of a repository it takes for bare, git lists files only when told where they are.
     held = nul_fields(git(place, "--work-tree=.", "ls-files", "-z"))
-    top = Path(real(place))
-    judged = [Path(real(tree.path)) for tree in trees if not tree.prunable]
-    inside = [tree for tree in judged if top in tree.parents]
+    ids = {folder_id(t.path) for t in trees if not t.prunable and t.path.is_dir()}
+    # Python gives inode 0 where the file system has none: it tells nothing apart.
+    judged = {(device, inode) for device, inode in ids if inode}
     for name in held:
-        if os.path.lexists(place / name) and not any(
-            (top / name).is_relative_to(tree) for tree in inside
+        # The folders between the two, never `place` itself: a worktree around it holds every file.
+        between = (place / folder for folder in Path(name).parents[:-1])
+        if holds_file(place / name, judged) and judged.isdisjoint(
+            map(folder_id, between)
         ):
             raise Unmeasured(f"core.bare is set over checked-out files in {place}")
 
