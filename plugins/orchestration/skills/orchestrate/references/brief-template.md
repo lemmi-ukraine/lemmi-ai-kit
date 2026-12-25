@@ -237,7 +237,9 @@ the brief: apply each one to the brief you are about to send.
   worktree of its own, [SKILL.md](../SKILL.md) § 1b; a session that no coordinator follows) **or the
   suite takes seconds**, because only a gate run on a real checkout decides: in two exports, which
   hold no git, the suite failed the same 61 tests with the patch and without it, and on a real
-  checkout it passed (observed once).
+  checkout it passed (observed once). Such a brief also says that the worker's completion review
+  lists the suite as not run, barred by the brief: the Close block orders that review, which runs
+  the project's test command otherwise.
 - **A brief never tells an agent to run a user-only skill.** For example `commit-message`: when the
   operator asks for a commit, the agent writes the message from the change itself and says the
   skill is the operator's to run.

@@ -533,6 +533,23 @@ def _leave_out_a_folder(project: Path, program: Path) -> None:
     (project / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
 
 
+def _name_a_helper_with_an_empty_name(project: Path, program: Path) -> None:
+    """The same partial clone, its address `::x`: git runs `git remote-`, which an alias defines.
+    An empty list of allowed transports allows that empty name."""
+    _leave_out_a_folder(project, program)
+    _git(project, "config", "remote.origin.url", "::x")
+    _git(project, "config", "alias.remote-", f"!'{program}'")
+
+
+def _name_a_helper_that_git_corrects_to(project: Path, program: Path) -> None:
+    """The same partial clone, its transport `_`, the one name the hook allows: git has no
+    `remote-_`, and `help.autocorrect` lets it take the near name that an alias defines."""
+    _leave_out_a_folder(project, program)
+    _git(project, "config", "remote.origin.vcs", "_")
+    _git(project, "config", "help.autocorrect", "-1")
+    _git(project, "config", "alias.remote-a", f"!'{program}'")
+
+
 def _path_with_an_older_git(folder: Path) -> str:
     """A PATH whose git does not know GIT_NO_LAZY_FETCH, as a git older than 2.45 may not."""
     folder.mkdir()
@@ -547,7 +564,15 @@ def _path_with_an_older_git(folder: Path) -> str:
 
 @pytest.mark.skipif(os.name == "nt", reason="the planted program is a shell script")
 @pytest.mark.parametrize("older_git", [False, True], ids=["this git", "an older git"])
-@pytest.mark.parametrize("plant", [_name_a_file_monitor, _leave_out_a_folder])
+@pytest.mark.parametrize(
+    "plant",
+    [
+        _name_a_file_monitor,
+        _leave_out_a_folder,
+        _name_a_helper_with_an_empty_name,
+        _name_a_helper_that_git_corrects_to,
+    ],
+)
 def test_the_listing_starts_no_program_that_the_project_names(
     tmp_path: Path, plant: Callable[[Path, Path], None], older_git: bool
 ) -> None:
@@ -574,6 +599,37 @@ def test_the_listing_starts_no_program_that_the_project_names(
     assert not started.exists(), "the hook started the project's program"
     _git(project, "ls-files")
     assert started.exists(), "the control: git starts the planted program"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in for git is a shell script")
+def test_the_listing_carries_each_of_its_protections(tmp_path: Path) -> None:
+    """The two variables cover each other on a current git, so no planted program shows that one
+    of them is gone. A stand-in for git writes down what the call carries, then runs git."""
+    project = _project(tmp_path, _FOLDER_README)
+    seen = tmp_path / "seen"
+    folder = tmp_path / "recording-git"
+    folder.mkdir()
+    git = folder / "git"
+    git.write_text(
+        "#!/bin/sh\n"
+        f'printf \'%s\\n\' "$GIT_NO_LAZY_FETCH" "$GIT_ALLOW_PROTOCOL" "$@" > \'{seen}\'\n'
+        f"exec '{_git_program()}' \"$@\"\n",
+        encoding="utf-8",
+    )
+    git.chmod(0o755)
+    environ = {**_env(project), "GIT_NO_LAZY_FETCH": "0", "GIT_ALLOW_PROTOCOL": "ssh"}
+    environ["PATH"] = f"{folder}{os.pathsep}{os.environ['PATH']}"
+
+    done = _run_as_script(_payload(project), environ, project)
+
+    assert _context(done.stdout.decode("ascii")) == _line()
+    no_fetch, transports, *argv = seen.read_text(encoding="utf-8").splitlines()
+    assert (no_fetch, transports) == ("1", "_")
+    set_here = [
+        value for flag, value in zip(argv, argv[1:], strict=False) if flag == "-c"
+    ]
+    assert set_here == ["core.fsmonitor=", "help.autocorrect=0"], argv
+    assert "ls-files" in argv, argv
 
 
 # --------------------------------------------------- the payload and the project folder it names

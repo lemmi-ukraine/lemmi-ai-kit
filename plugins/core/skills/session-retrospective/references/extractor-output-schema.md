@@ -13,8 +13,8 @@ longer count in both sessions (**Forked sessions**, below).
 
 v12 renames, adds and removes no key. It changes what is counted, so its
 figures are not comparable with those of an aggregate of version 11 or lower: the records a fork's
-main transcript copied from its source are left out of the session's counts and digest when another
-session of the run counts them (before, only the `kitUsage` pass and its tokens left them out).
+main transcript copied from its source are left out of the session's counts and digest when the run
+was given the source's transcript or another fork kept its copy (before, only the `kitUsage` pass and its tokens left them out).
 v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its
 counts without a new version, so from the Core build that carries both, a window's counts are not
 comparable with an aggregate made before: a forked session's response, token and other `kitUsage`
@@ -575,7 +575,7 @@ to **Size limit** below describe them.
 |---|---|
 | `registry` | `"read"`, or `"not read"` when `manifest.toml` could not be read; then `registryReason` is a fixed phrase and the id-keyed keys are absent (the by-name counts remain, as `skillsByName` and `commandsByName`) |
 | `ccVersions` | the sorted distinct `version` strings of the session's records that fit the ledger's version shape (1 to 64 letters, digits and `.+_-`, the first a letter or a digit); each other one is left out and counted under `notCounted.unknownShapes` |
-| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, a name is no key (below) and counts under `_other`, or, in a run over that one session, a call is in a record a fork copied (**Forked sessions**, below) |
+| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, a name is no key (below) and counts under `_other`, or a call is in a record a fork copied and the run kept (**Forked sessions**, below) |
 | `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file; `seconds` run from the load's own timestamp (with none, from the first stamped record after it) to the latest record in the span. A slash command is a load when the registry maps its name, or unless the next user, assistant or system record begins with a built-in's local output: a built-in that printed local output (`/context`, `/model`) is not one and does not end a span, and a command at the end of the file, or followed by an assistant record or an operator prompt, is a load |
 | `exposure` | the sorted `LAK-Snnn` ids the session's `skill_listing` attachments named |
 | `commands` | `{ "LAK-Cnnn": use leaf }`: support-CLI runs by subcommand id. The leaf of `lint` also holds `"targets": { target: use leaf }`, the target being the first word after `lint`'s options and the values of those that take one (`learnings`, `changelog`, `hypotheses`, `handoffs` or any other, as typed); a run with no word left, such as `lint --help`, has no target |
@@ -674,7 +674,8 @@ A fork's folder also holds copies of its source's sub-agent transcripts. Their r
 names the session whose folder it is in. Since schema 13 a record of a sub-agent transcript that
 names another session is left out under the same two rules: `kitUsage` always skips it when it is a
 user or an assistant record (the others are read as above), and `subAgents`, its error taxonomy and
-the sub-agents' part of `knowledgeUse` skip it when another session of the run counts it, as above.
+the sub-agents' part of `knowledgeUse` skip it when the run was given the source's transcript or
+another fork kept its copy, as above, also where the source's own folder no longer holds that file.
 There a sub-agent whose transcript holds such copies and no message of the fork's own is not in the
 fork's `count`; one the fork went on with counts in both sessions, in each by the records made there,
 and its `bytes` stay those of the whole file. A record with no `sessionId` counts.

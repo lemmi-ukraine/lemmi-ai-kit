@@ -107,6 +107,7 @@ gh api --paginate --slurp repos/{owner}/{repo}/issues/{n}/comments  # PR-level c
 
 **All three, or the inventory silently drops comments.** A review built from two of them misses the
 summary bodies entirely. Each prints one array of pages: count the entries inside, not the pages.
+`--slurp` needs gh 2.48 or later (`gh --version`): an older one refuses it, so have it updated first.
 
 **The GraphQL shortcut is the trap, and it caught a session building this very inventory.** Only
 GraphQL `reviewThreads` carries `isResolved` — REST does not — so the convenient move is to run one
