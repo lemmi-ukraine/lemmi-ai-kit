@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-25
 
+### SKILL-MODIFIED: a sub-agent a forked session copied counts once
+- **What:** a fork's folder holds copies of its source's sub-agent transcripts, and `session-retrospective`'s extractor now leaves their records out of the fork: always in `kitUsage`, its tokens included, and in the sub-agent figures when the source session, or another fork of it, is in the same run. Otherwise it keeps them in those figures, and it prints how many of each. A copied record is told by its `sessionId`, which still names the source session. A sub-agent the fork went on with counts in each session by the records made there. `schemaVersion` is 13.
+- **Why:** the usage table adds sessions up, so such a sub-agent's tokens, tool calls and skill loads counted twice. Over the sessions of nine days the report read 1,558 sub-agents where there were 1,411 and 1,082 sub-agent errors where there were 974, and the sub-agents' output tokens, workflows apart, read 75.9 million where they were 64.2 million; the main thread's and the workflows' figures did not move.
+- **Files:** `plugins/core/skills/session-retrospective/` (`scripts/extract_sessions.py`, `scripts/test_extract_sessions.py`, `references/extractor-output-schema.md`, `references/kit-usage.md`, `references/run-design.md`, `references/report-template.md`), `tests/test_usage_forked_sessions.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `session-retrospective`; `task-learnings`, in its task digest over several sessions and in the counts it appends at a hand-off and a close; `usage sweep` and `usage table`
+- **Adopter action:** do not compare sub-agent or token figures made before with ones made after (`schemaVersion` 12 or lower against 13); a usage record written before keeps the copies until its session is measured and appended again
+
 ### INFRA-MODIFIED: The team check says when the shared block is missing or has another text, keeps a team's packs beside a plugin of its own, and offers no second copy of a service
 - **What:** `team-project status` now looks at the team block in the parent layout too. With no block it says so and
   counts it as left. A block with another text than the installed kit writes is named, in a monorepo too, and does not

@@ -6834,7 +6834,7 @@ def _version_paragraph(text, version):
 
 
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """The schemaVersion is 12, every v6 key kept, knowledgeUse v7's one new
+    """The schemaVersion is 13, every v6 key kept, knowledgeUse v7's one new
     session key (v8 then adds transcriptOmittedBytes, v9 adds none and v10 adds kitUsage) holding
     homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
     knowledgeUse block, its version and its v12 paragraph agree with the code."""
@@ -6842,7 +6842,7 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 12
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 13
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {
@@ -11938,6 +11938,169 @@ def test_a_fork_stays_when_anything_in_it_is_its_own_and_is_dropped_when_nothing
     assert "USER: use the other file" in _digest_of(agg, _FORK)
     assert agg["unmeasured"] == [{"sessionId": empty, "reason": "no user message"}]
     assert not (tmp_path / "out" / "sessions" / "sub" / empty).exists()
+
+
+def _of_session(sid, *rows):
+    """`rows` as Claude Code writes them in a helper's transcript: each names its session."""
+    return [{**row, "sessionId": sid} for row in rows]
+
+
+def _fork_with_helpers(tmp_path):
+    """A and its fork B, and the helpers in their folders. A ran helper `a` (response h1 with a Bash
+    call that failed) and helper `b` (response h2, a Skill load). B's folder holds both files as
+    copies, whose records still name A and carry no forkedFrom; B then went on with `b`, which made
+    response h3 with a Bash call that failed, and got the late failure of a call A's `b` had made."""
+    shared, own = _fork_source_rows()
+    helper_a = _of_session(
+        _FORK_SOURCE,
+        {**_A_TASK, "uuid": "ha0"},
+        _fork_call("msg_h1", 1, "10:01:00", "ha1", "toolu_h1", "Bash", {"command": "ls"}),
+        {**_kit_result("toolu_h1", "10:01:01", is_error=True), "uuid": "ha2"},
+    )
+    helper_b = _of_session(
+        _FORK_SOURCE,
+        {**_A_TASK, "uuid": "hb0"},
+        _fork_call("msg_h2", 2, "10:02:00", "hb1", "toolu_h2", "Skill", {"skill": _FORK_SKILL}),
+        {**_kit_result("toolu_h2", "10:02:01"), "uuid": "hb2"},
+        {**_kit_call("toolu_h3", "Bash", "10:02:02", {"command": "true"}), "uuid": "hb3"},
+    )
+    went_on = _of_session(
+        _FORK,
+        {**_kit_result("toolu_h3", "11:01:00", is_error=True), "uuid": "hb4"},
+        _fork_call("msg_h3", 4, "11:01:01", "hb5", "toolu_h4", "Bash", {"command": "ls"}),
+        {**_kit_result("toolu_h4", "11:01:02", is_error=True), "uuid": "hb6"},
+    )
+    store = _kit_store(
+        tmp_path,
+        [*shared, *own],
+        agents={"a": helper_a, "b": helper_b},
+        sid=_FORK_SOURCE,
+        folder="store",
+    )
+    _kit_store(
+        tmp_path,
+        _fork_rows(shared),
+        agents={"a": helper_a, "b": [*helper_b, *went_on]},
+        sid=_FORK,
+        folder="store",
+    )
+    return store
+
+
+def test_kit_usage_counts_a_helper_a_fork_copied_only_in_the_session_that_ran_it(tmp_path):
+    """The helpers' part of A holds h1 and h2 (output 3,000), two Bash calls and the Skill load; B's
+    holds h3 alone (output 4,000) and its one call. Read alone or beside A, B reads the same. Guard:
+    a helper's records with no sessionId, or with B's own, are B's."""
+    store = _fork_with_helpers(tmp_path)
+
+    source = ex.kit_usage_for_session(store / f"{_FORK_SOURCE}.jsonl")
+    fork = ex.kit_usage_for_session(store / f"{_FORK}.jsonl")
+
+    assert source["tokens"]["agent"] == {
+        _KT_MODEL: _kt_leaf(2, fresh=3, write=30, read=300, out=3000)
+    }
+    assert fork["tokens"]["agent"] == {
+        _KT_MODEL: _kt_leaf(1, fresh=4, write=40, read=400, out=4000)
+    }
+    assert source["tools"]["agent"] == {"Bash": 2, "Skill": 1}
+    assert fork["tools"]["agent"] == {"Bash": 1}
+    assert source["skills"][_PLAN_CRITIC_ID]["loads"]["agent"] == 1
+    assert fork["skills"] == {}
+
+    unnamed = [_A_TASK, _kt_response("msg_h1", _fork_usage(1), clock="10:01:00")]
+    for name, rows in {"unnamed": unnamed, "named": _of_session(_KIT_SID, *unnamed)}.items():
+        kit = _kt_pass(tmp_path / name, [], agents={"a": rows})
+        assert kit["tokens"]["agent"][_KT_MODEL]["responses"] == 1, name
+
+
+def test_kit_usage_reads_a_main_transcript_by_the_fork_key_alone(tmp_path):
+    """A main transcript's record that names another session but carries no forkedFrom still counts:
+    only a helper's record is told by the session it names."""
+    rows = _of_session(_FORK_SOURCE, _kt_response("msg_m1", _fork_usage(1), clock="10:01:00"))
+
+    kit = _kt_pass(tmp_path, rows)
+
+    assert kit["tokens"]["main"][_KT_MODEL]["responses"] == 1
+
+
+def test_a_helper_with_no_message_still_counts_beside_the_copied_ones(tmp_path, monkeypatch):
+    """B's folder also holds a helper of its own that wrote an attachment and no message. It counts
+    as it does in a session that is no fork; only a file that is copies and nothing more is left
+    out. It is read after the copied files, so the copies are those of each file, not of the run."""
+    store = _fork_with_helpers(tmp_path)
+    own = _of_session(_FORK, {"type": "attachment", "timestamp": _kit_clock("11:02:00")})
+    (store / _FORK / "subagents" / "agent-c.jsonl").write_text(
+        json.dumps(own[0]) + "\n", encoding="utf-8"
+    )
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    fork = _session_of(agg, _FORK)["subAgents"]
+    assert [fork[key] for key in ("count", "msgs")] == [2, 3]
+
+
+def test_a_run_over_a_fork_and_its_source_counts_a_copied_helper_once(
+    tmp_path, monkeypatch, capsys
+):
+    """A counts its two helpers, one with a failed call. B counts one helper, the one it went on
+    with, by its own three records: both failures are Bash's, the late one too, whose call is in a
+    copied record. B's digest of it shows no copied line, and stderr counts the 8 records of the
+    main transcript and the 7 of the helpers."""
+    store = _fork_with_helpers(tmp_path)
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    source, fork = (_session_of(agg, sid)["subAgents"] for sid in (_FORK_SOURCE, _FORK))
+    counted = ("count", "msgs", "agentsWithErrors")
+    assert [source[key] for key in counted] == [2, 7, 1]
+    assert [fork[key] for key in counted] == [1, 3, 1]
+    assert (len(source["agents"]), len(fork["agents"])) == (2, 1)
+    assert source["errorsByCategory"] == {"runtime-exit": 1}
+    assert fork["errorsByCategory"] == {"runtime-exit": 2}
+    assert (len(source["skillInvocations"]), fork["skillInvocations"]) == (1, [])
+    assert agg["subAgentErrorTaxonomy"]["byCategory"]["runtime-exit"]["count"] == 3
+    (emitted,) = fork["highSignal"]
+    assert emitted["file"] == "agent-b.md"
+    assert "do the task" not in Path(emitted["transcriptPath"]).read_text(encoding="utf-8")
+    assert not (tmp_path / "out" / "sessions" / "sub" / _FORK / "agent-a.md").exists()
+    assert "left out 15 record(s) that 1 session(s) copied" in capsys.readouterr().err
+
+
+def test_a_run_over_one_fork_keeps_the_helpers_it_copied(tmp_path, monkeypatch, capsys):
+    """B alone: no other transcript of the run counts what its folder copied, so its figures hold
+    both helpers whole, and stderr says how many records were kept. Its kit usage still holds its
+    own alone, because the usage table adds sessions up over runs."""
+    store = _fork_with_helpers(tmp_path)
+    (store / f"{_FORK_SOURCE}.jsonl").unlink()
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    fork = _session_of(agg, _FORK)["subAgents"]
+    assert [fork[key] for key in ("count", "msgs", "agentsWithErrors")] == [2, 10, 2]
+    assert fork["errorsByCategory"] == {"runtime-exit": 3}
+    assert _kit_usage_of(agg, _FORK)["tools"]["agent"] == {"Bash": 1}
+    assert "kept 15 record(s) that 1 session(s) copied" in capsys.readouterr().err
+
+
+def test_two_forks_of_an_absent_source_count_the_helpers_they_copied_once(tmp_path, monkeypatch):
+    """A's transcript is gone and two forks hold copies of its helpers. The run counts each copied
+    helper in the first fork alone; the second keeps only what it did with `b` itself."""
+    store = _fork_with_helpers(tmp_path)
+    (store / f"{_FORK_SOURCE}.jsonl").unlink()
+    twin = _FORK[:-1] + ("0" if _FORK[-1] != "0" else "1")
+    for path in [store / f"{_FORK}.jsonl", *(store / _FORK / "subagents").glob("*.jsonl")]:
+        copy = store / path.relative_to(store).as_posix().replace(_FORK, twin)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text(
+            path.read_text(encoding="utf-8").replace(_FORK, twin), encoding="utf-8"
+        )
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    first, second = (_session_of(agg, sid)["subAgents"] for sid in sorted((_FORK, twin)))
+    counted = ("count", "msgs", "agentsWithErrors")
+    assert [first[key] for key in counted] == [2, 10, 2]
+    assert [second[key] for key in counted] == [1, 3, 1]
 
 
 def test_kit_tokens_split_cache_writes_and_thinking_into_buckets_that_never_overlap(

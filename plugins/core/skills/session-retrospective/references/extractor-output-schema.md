@@ -6,7 +6,12 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **12**. v12 renames, adds and removes no key. It changes what is counted, so its
+`schemaVersion`: **13**. v13 renames, adds and removes no key. It changes what is counted, so its
+sub-agent figures and its `kitUsage`, tokens included, are not comparable with those of an aggregate
+of version 12 or lower: the sub-agent transcripts a fork's folder holds as copies of its source's no
+longer count in both sessions (**Forked sessions**, below).
+
+v12 renames, adds and removes no key. It changes what is counted, so its
 figures are not comparable with those of an aggregate of version 11 or lower: the records a fork's
 main transcript copied from its source are left out of the session's counts and digest when another
 session of the run counts them (before, only the `kitUsage` pass and its tokens left them out).
@@ -123,7 +128,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 12,
+  "schemaVersion": 13,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -650,7 +655,7 @@ left: what the fork copied counts in the source's record, or nowhere when the so
 recorded. The main thread of a fork's `kitUsage` therefore holds only what it did after the fork,
 and a task closed in a fork shows the skills loaded before the fork only through the source
 session's record. An attachment is still read, so a copied skill listing still gives the fork its
-`exposure`, and each record's `version` still counts in `ccVersions`. A copy that lacks the marker is counted again. The
+`exposure`, and each record's `version` still counts in `ccVersions`. The
 rule came on 2026-12-16 within schema 11, so an aggregate written earlier counts a fork's copies
 in the fork as well. Since schema 12 the session's other keys (`counts`, `toolsUsed`,
 `errorsByCategory`, `skillInvocations` and the rest) and its digest leave a copy out when another
@@ -664,11 +669,18 @@ copies, so in a run over a window it can bring in calls made before the window. 
 copy names one session only: when that one is missing from the run, the copy is kept although an
 older session, or a fork of an older session, counts it too.
 
-**Copies that are still counted.** The interaction digest of a task's sessions lists the operator
-turns a fork copied. A fork's folder also holds copies of its source's sub-agent transcripts, and
-their records carry no `forkedFrom`, so every figure taken from helpers counts them in both
-sessions: `subAgents` and its error taxonomy, the helpers' part of `knowledgeUse`, and everything
-`kitUsage` holds under the `agent` and `workflow` threads.
+A fork's folder also holds copies of its source's sub-agent transcripts. Their records carry no
+`forkedFrom`, but each still names the source in its `sessionId`, where a sub-agent's own record
+names the session whose folder it is in. Since schema 13 a record of a sub-agent transcript that
+names another session is left out under the same two rules: `kitUsage` always skips it when it is a
+user or an assistant record (the others are read as above), and `subAgents`, its error taxonomy and
+the sub-agents' part of `knowledgeUse` skip it when another session of the run counts it, as above.
+There a sub-agent whose transcript holds such copies and no message of the fork's own is not in the
+fork's `count`; one the fork went on with counts in both sessions, in each by the records made there,
+and its `bytes` stay those of the whole file. A record with no `sessionId` counts.
+
+**Copies that are still listed.** The interaction digest of a task's sessions lists the operator
+turns a fork copied.
 
 **Tokens.** Claude Code writes one API response as several assistant records (a thinking, a text
 and a tool-call record, say) that share its `message.id` and repeat its `message.usage`, so a sum
