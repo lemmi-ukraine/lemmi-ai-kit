@@ -114,9 +114,15 @@ shipped spec.
 | `keep untracked` | never committed | kept | the local folder only |
 | any other text after `Shipped specs:`, or two such lines | (unchanged) | cleanup asks the operator and deletes nothing | (unchanged) |
 
-A multi-service spec follows [multi-service.md](multi-service.md): it is committed once in the
-workspace's tracked location whatever the label, and the label decides only what cleanup does once
-the work ships.
+A multi-service spec, and any spec of a team project, follows [multi-service.md](multi-service.md):
+with no line it lives in the tracked location and is committed there once all its documents are
+approved, or with the implementing code in the monorepo layout, except one that streams will build,
+which is committed before their briefs are cut. With a line, its
+[Where the spec lives](multi-service.md#where-the-spec-lives-and-when-it-is-committed) says what
+each label changes there: under `keep untracked`, or `delete` where `.specs/` is ignored, the spec
+is a single uncommitted copy; under `commit with the code` and `delete` a multi-service spec is
+still committed once, and the label decides only cleanup; a team project's specs follow
+[A team project's specs](multi-service.md#a-team-projects-specs).
 
 With no line, today's rule applies: the first row, which SKILL.md's Spec Storage Convention states.
 The warning for the `delete` choice, in one sentence:

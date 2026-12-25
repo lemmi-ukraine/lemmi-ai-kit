@@ -47,6 +47,50 @@ orchestration and prior-art. On Codex install or update core first; no custom re
 Research and Python do not require core. Use the host's native project/user scope
 and enable/disable controls instead of copying skills into a project.
 
+## Stay on the team release
+
+A team project records the release its members work on, and the packs, in `.ai/team-kit.toml`
+(`release = "<release>"`, `packs = [...]`). Workspace mode's scaffold seeds it at team setup
+([workspace-mode.md](workspace-mode.md), step 4); the lead edits `release` to move the team.
+
+**Never move the team to 1.4.0 or an earlier release.** The 1.4.0 tag has none of the team project's
+steps, so every machine of the team needs a kit release later than 1.4.0, and tags up to 1.3.0 also
+carry the interpreter issue that the kit's SECURITY.md describes.
+
+The `status` action of `team-project` compares a member's installed kit with it and, when they
+differ, prints the commands below with the team's release and packs filled in. Committed project settings cannot hold
+a team to one release on either host, so each member moves their own install, and the move applies
+to all of that member's projects: a host keeps one copy of a marketplace per person.
+
+On Claude Code, the steps of the kit's adoption guide, "Stay on a numbered release". They were run
+there with a local repository standing in for GitHub; not run again for this page (unverified):
+
+1. Save what `claude plugin list --json` prints in each of your projects: each pack's scope and
+   project, and whether it is on. Step 2 erases that record.
+2. Outside your projects: `claude plugin marketplace remove lemmi`. It uninstalls every pack and
+   forgets whether auto-update was on.
+3. `claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit@<release>`
+4. Install each pack again with its own scope, from that project's folder for a project or local
+   scope, and turn off again what was off:
+   `claude plugin install lemmi-ai-kit-core@lemmi --scope <the scope it had>`, one line per pack,
+   then `claude plugin disable <plugin>@lemmi` with the same `--scope` for each that was off.
+
+On Codex (unverified: not run on Codex; the `--ref` pin is from Codex's documentation):
+
+```sh
+codex plugin marketplace add lemmi-ukraine/lemmi-ai-kit --ref <release>
+```
+
+Then start a new session: a running one keeps the packs it loaded.
+
+**The team block on Codex.** Codex never reads `CLAUDE.md`, so a Codex member gets the team map's
+pointer and the `Team kit:` line from `AGENTS.md`, never the team block's rules, and reads
+`.ai/team-rules.md` instead. A Codex session inside a service reads only that service's
+`AGENTS.md`; start it at the team folder, or set `project_root_markers` in your own Codex
+configuration (both unverified: not run on Codex). No Codex hook is added for this: a new hook goes
+to Claude Code only until it has run on Codex. [team-project.md](team-project.md) gives the Codex
+route of each publish, share and join step.
+
 ## Upgrade from the previously bundled core
 
 Version 0.2.0 moves research, orchestration and skill-authoring out of core. A user

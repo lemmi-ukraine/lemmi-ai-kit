@@ -14,7 +14,7 @@ does not change, and payments is not touched.
 |---|---|
 | workspace | the parent folder that holds a team's service repositories; never a worker's sandbox |
 | tracked location | the one git repository that holds the team map and the specs: the workspace folder itself, or a specs repository directly inside it |
-| service | one repository directly inside the workspace, named by its folder; the specs repository is not a service |
+| service | one repository directly inside the workspace, or one service folder of a monorepo, named as its team-map row names it; the specs repository is not a service |
 | contract | an interface between services as one spec uses it, with an id and a version |
 | stream | a group of tasks that one session runs |
 
@@ -36,10 +36,12 @@ no pointer loaded (no `CLAUDE.md` imports the tracked `AGENTS.md`), run the same
 parent folder of the repositories. Exit 0 prints the table, names the file it read and then gives
 each printed service's freshness (below), whatever that freshness is. With `--service <service>` it
 prints that service's row and freshness only, and exit 1 means the map has no such service. Exit 2
-means it found no map or could not read it: stop before the design and report its line, as for a
-missing map below, and draw no graph from guesses. Exit 1 and exit 2 print one line and no
-freshness. A workspace set up before the map file existed still holds the table in its `AGENTS.md`,
-and the lookup reads it there until the next `--write` moves it.
+means it found no map or could not read it. No map (`no team-map block in`): go on as **Without a
+team map** below says. A map it could not read: stop before the design and report its line, and draw
+no graph from guesses. Exit 1 and exit 2 print one line and no freshness. A workspace set up before
+the map file existed still holds the table in its `AGENTS.md`, and the lookup reads it there until
+the next `--write` moves it; when that file is loaded, the table is in your context already, so use
+it from there.
 
 **Freshness** says whether the source files the kit reads to fill a row have changed since the
 last `service-index` with `--write`: by content for each file whose content can change a value,
@@ -61,11 +63,11 @@ rows name it, then one sentence on what freshness cannot see. Each line gives on
   `could not read:` each file or folder that the last write could not read or that cannot be listed
   or read now. It means that a file the kit read to fill the row has changed, not that a value has.
   Every edit of an OpenAPI document, a `.proto` file or the root `Makefile` that changes more
-  than its line endings (a CRLF reads as LF) reads `changed since read` until the next
-  `service-index` with `--write`, and so does an edit of the command on the first
-  `Test command:` line that gives one, or of a section whose heading holds `Routes`, in the root
-  `AGENTS.md` or `README.md`, or of what the kit reads from a `package.json`: whether it parses as
-  a JSON object, whether it declares `typescript` in `dependencies` or `devDependencies` and, in
+  than its line endings (a CRLF reads as LF) reads `changed since read` until a
+  `service-index` run with `--write --accept "<service>"`, and so does an edit of the command on the
+  first `Test command:` line that gives one, or of a section whose heading holds `Routes`, in the
+  root `AGENTS.md` or `README.md`, or of what the kit reads from a `package.json`: whether it parses
+  as a JSON object, whether it declares `typescript` in `dependencies` or `devDependencies` and, in
   the root one, its `scripts.test`; so does a root `README.md` left with a code block that never
   closes or with bytes that are not UTF-8 text, while a root `AGENTS.md` left so gives no verdict:
   the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A row added to
@@ -75,9 +77,11 @@ rows name it, then one sentence on what freshness cannot see. Each line gives on
   service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one
   and its Routes sections, reads `unchanged`, and so does a dependency's new version in a
   `package.json`. Read the named files before you rely on that row;
-  the dry run of `service-index` lists under `kit values changed` each of the kit's own values that
-  a write would rewrite or remove, and each interface it would add to a Produces cell that holds
-  others; a value that only fills an empty cell shows in the table.
+  the dry run of `service-index` lists the service under
+  `held, your clone differs from the last write's`, with each value that accepting it would change,
+  or `no value differs`. A write without `--accept "<service>"` keeps the row as it is. When a value
+  differs, tell the person and offer the update (kit-setup's [workspace
+  mode](../../kit-setup/references/workspace-mode.md#when-a-service-changes)).
 - `unknown`, then the reason the kit could not compare: the table is still in `AGENTS.md`, the old
   layout, which records nothing to compare; the map file holds no provenance block yet, until the
   next write the team lead approves; the block cannot be read, at the line it names: if
@@ -98,7 +102,8 @@ Decide from the table and from where the task's files to modify lie:
 | found | one service, and the change changes a contract that another service consumes | the sections apply |
 | found | one service, in every other case: no contract changes, or the changed contract has no consumer in another service | the sections do not apply, and no spec document carries them |
 | none | one repository | nothing on this page applies |
-| none | two or more git repositories | stop before the design and report the missing team map |
+| none, and an instruction file of the team describes the services | two or more git repositories | that description stands in for the team map (below) |
+| none, and nothing describes them | two or more git repositories | stop before the design and report the missing team map |
 
 **With a team map**, the presented classification gains one line, shown here in general and for
 the example change. It adds no score: the size still comes from the six dimensions.
@@ -108,7 +113,8 @@ Services touched: N (<names>); parties to changed contracts: <names or none>; mu
 Services touched: 3 (orders, billing, shipping); parties to changed contracts: billing, shipping; multi-service sections apply
 ```
 
-- **Services touched:** the repositories that hold the task's files to modify.
+- **Services touched:** the repositories, or in a monorepo the service folders, that hold the task's
+  files to modify.
 - **Parties to changed contracts:** the other services that produce or consume a contract this
   change changes, which is every party except the service that changes it. Read them from the
   team map's Produces and Consumes cells.
@@ -116,11 +122,30 @@ Services touched: 3 (orders, billing, shipping); parties to changed contracts: b
 
 **Without a team map**, a change whose files lie in one repository gets nothing from this page:
 the classification keeps its three lines, no document gains a section, and plan-critic skips its
-multi-service step. A change whose files lie in two or more git repositories needs a team map.
-Run the lookup on their parent folder: it looks in the `.ai/team-map.md` and then the `AGENTS.md` of
-that folder and of each repository in it. If it prints a table, the rules above apply. If it finds
-none, it exits 2: stop before the design, report that the team map is missing (kit-setup's workspace
-mode writes it), and draw no graph from guesses.
+multi-service step. A change whose files lie in two or more git repositories needs to know the
+services. Run the lookup on their parent folder: it looks in the `.ai/team-map.md` and then the
+`AGENTS.md` of that folder and of each repository in it. If it prints a table, the rules above
+apply. If it finds none, it exits 2; then look at what the team has already written before you ask
+for anything: the instruction files you have loaded, and the `AGENTS.md` and `CLAUDE.md` of the
+parent folder and of its repositories, which a session started inside one service may not have
+loaded.
+
+- **The team describes its services in an instruction file** (a table, a list or prose, in an
+  `AGENTS.md` or a `CLAUDE.md`, that names the repositories and says who owns them, what they offer
+  or who calls whom). That is the team's knowledge, not a guess: take it for the team map in the
+  decisions above, name the file and the lines you read, and ask only for what the change needs and
+  they do not say. Offer once to keep it as the kit's team map, which the checks can read:
+  kit-setup's workspace mode proposes the rows from the repositories and from that description, so
+  nobody types again what the team has written. On a no, go on to the design from the description.
+  `spec-check` then exits 2, could not measure: report it as "not run: the team keeps no kit team
+  map", never as clean, and do not ask for the map again in this spec. Where a later step prints or
+  copies a row of the team map, as a brief for one service does, write that row from the description
+  and name its file and lines. The repository that holds the description takes the place of the
+  tracked location, so the spec goes into its `.specs/`; when that repository is one of the services,
+  or no repository holds the description, as with an `AGENTS.md` in a plain parent folder, ask where
+  the spec should live before you write one.
+- **Nothing describes them:** stop before the design, report that the team map is missing (kit-setup's
+  workspace mode writes it), and draw no graph from guesses.
 
 ## The workspace, the team map and the hosts
 
@@ -134,9 +159,11 @@ each value the team put in a cell, though one that equals what
 its source declares becomes the kit's; a value of the kit's follows its source, and a cell the team
 clears is filled again. In the old layout, on the write that moves the table into the map file, and
 for a service with a source the write could not read, the write keeps every value in the table and
-only fills an empty cell. Workspace mode also puts a pointer into the tracked location's `AGENTS.md`: a
-block with the same id and the same heading, the `Spec location` line, a `Services:` line and one
-sentence, and no table. The languages and commands below are only examples.
+only fills an empty cell. A service whose source files read differently from what the map last
+recorded is held, before any of these rules: its row stays as it is until a write names it with
+`--accept`. Workspace mode also puts a pointer into the tracked
+location's `AGENTS.md`: a block with the same id and the same heading, the `Spec location` line, a
+`Services:` line and one sentence, and no table. The languages and commands below are only examples.
 
 ```markdown
 <!-- lemmi-ai-kit:begin team-map (service-index writes this block and keeps every value the team wrote) -->
@@ -144,18 +171,20 @@ sentence, and no table. The languages and commands below are only examples.
 
 Spec location: the workspace folder, `.specs/`
 
-| Service | Owner | Language | Rules file | Test command | Produces | Consumes |
-|---|---|---|---|---|---|---|
-| orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` | orders-events@v1 | - |
-| billing | - | C# | billing/AGENTS.md | `dotnet test` | billing-api@v1 | orders-events@v1 |
-| shipping | team-shipping | Go | shipping/AGENTS.md | `go test ./...` | - | orders-events@v1, billing-api@v1 |
-| payments | team-payments | Python | payments/AGENTS.md | `uv run pytest` | payments-api@v1 | - |
+| Service | Owner | Language | Rules file | Test command | Produces | Consumes | Clone URL |
+|---|---|---|---|---|---|---|---|
+| orders | team-orders | Python | orders/AGENTS.md | `uv run pytest` | orders-events@v1 | - | https://git.example.com/shop/orders.git |
+| billing | - | C# | billing/AGENTS.md | `dotnet test` | billing-api@v1 | orders-events@v1 | https://git.example.com/shop/billing.git |
+| shipping | team-shipping | Go | shipping/AGENTS.md | `go test ./...` | - | orders-events@v1, billing-api@v1 | https://git.example.com/shop/shipping.git |
+| payments | team-payments | Python | payments/AGENTS.md | `uv run pytest` | payments-api@v1 | - | - |
 <!-- lemmi-ai-kit:end team-map -->
 ```
 
-- **One row per service, seven fields:** Service (the repository's folder name, spelled exactly),
-  Owner, Language, Rules file (a path that starts with the repository folder), Test command,
-  Produces and Consumes (interface names, each with `@<version>`). Several values in one cell are
+- **One row per service, eight fields:** Service (the repository's folder name, spelled exactly, or
+  in a monorepo the service folder's path, `apps/web`), Owner, Language, Rules file (a path that
+  starts with that folder), Test command, Produces and Consumes (interface names, each with
+  `@<version>`), and Clone URL (where a new member clones the service from). A map an older kit
+  wrote has no Clone URL column until the next write adds it. Several values in one cell are
   separated by a comma and a space (the checks ignore spaces around the comma), and an empty cell
   is `-`.
 - **One block.** The checks look for exactly one `team-map` block with a table, between its two
@@ -169,15 +198,19 @@ Spec location: the workspace folder, `.specs/`
   the map file's when both hold the same. None, a pointer with no map file, two map files, two
   tables, any other pair of a map file and a table, or a marker without its pair is "could not
   measure", and the line names each file.
-- **Two layouts.** Either the workspace folder is itself a git repository, one that ignores the
+- **Three layouts.** Either the workspace folder is itself a git repository, one that ignores the
   service folders: the team map sits in its `.ai/team-map.md`, its `AGENTS.md` holds the pointer, its
   `CLAUDE.md` imports `@AGENTS.md`, and specs live in `.specs/`. Or the team keeps a specs repository
   directly inside the workspace (say `specs`): the team map sits in `specs/.ai/team-map.md`,
   `specs/AGENTS.md` holds the pointer, the workspace folder's `CLAUDE.md` imports
   `@specs/AGENTS.md`, the block's Spec location line names that repository, and specs live in
   `specs/.specs/`. The specs repository is not a service: it has no row, and the checks skip it.
+  Or one repository, a monorepo, holds the services as folders: its own `.ai/team-map.md`,
+  `AGENTS.md`, `CLAUDE.md` and `.specs/` play the same parts, and each service folder has a row
+  (kit-setup's [workspace mode](../../kit-setup/references/workspace-mode.md#a-monorepo)).
 - **Kept true by the check.** Every `spec-check` run compares the team map with the git
-  repositories directly inside the workspace, in both directions: a repository with no row is
+  repositories directly inside the workspace, or with a monorepo's service folders, in both
+  directions: a repository with no row is
   `repo-unmapped`, and a row that names no service repository directly inside the workspace is
   `row-without-folder`. Each is a Blocker when the change touches that service (it is on the
   spec's service dependency graph) and a Major otherwise. A run that names no spec has no change
@@ -189,11 +222,18 @@ change, so read the page again before you rely on a quote.
 - **Claude Code** ("How Claude remembers your project", <https://code.claude.com/docs/en/memory>):
   "CLAUDE.md and CLAUDE.local.md files in the directory hierarchy above the working directory are
   loaded at launch." and "CLAUDE.md files can import additional files using `@path/to/import`
-  syntax." So a session started in the workspace folder, or in a service below it, gets the pointer
-  through the workspace `CLAUDE.md` and its import. The import costs context in every such session
-  ("imported files load together with the CLAUDE.md that imports them"), so keep that `AGENTS.md`
-  short: it holds the pointer and not the table, which sits in the map file that no file imports and
-  is read on demand.
+  syntax." So a session started in the workspace folder gets the pointer through the workspace
+  `CLAUDE.md` and its import. A session started in a service below it loads that `CLAUDE.md` too,
+  but its import is external there, so it loads only after the person approves it. The same page,
+  read again on 2026-12-21: "An import in a project-level memory file is external when its path
+  resolves outside your working directory" and "If you decline, the imports stay disabled and the
+  dialog doesn't appear again"; the page names that approval dialog only for an interactive
+  terminal session. So `service-index` with `--write` also writes the pointer's lines as text into
+  that `CLAUDE.md`, in the kit's marked block `team-block`, and a service session gets the
+  `## Team map` heading from there. The old layout (`--in-agents-md`) writes no such block. The
+  import and the block cost context in every such session ("imported files load together with the
+  CLAUDE.md that imports them"), so keep that `AGENTS.md` short: it holds the pointer and not the
+  table, which sits in the map file that no file imports and is read on demand.
 - **Claude Code, same page:** "By default, Claude reads `AGENTS.md` only when you have no
   `CLAUDE.md` in your working directory or above it." Under a workspace `CLAUDE.md`, a service's
   own `AGENTS.md` is therefore not read by default. The page's remedy: "you can still keep it as
@@ -214,22 +254,60 @@ change, so read the page again before you rely on a quote.
 - **Once, in the tracked location:** `<tracked location>/.specs/<slug>/`, the spec location the
   team map names, written from the templates in that location's `.ai/templates/`. No service
   repository holds a copy.
-- **Tracked by git, checked before the first document.**
+- **Tracked by git, checked before the first document,** when the tracked location's `AGENTS.md`
+  records no `Shipped specs:` line, or records `commit with the code` or `delete`.
   `git -C "<absolute tracked location>" rev-parse --show-toplevel` must print that folder, and
   `git -C "<absolute tracked location>" check-ignore -q .specs/probe` must exit 1: exit 0 means
   the repository ignores `.specs/`. If either check fails, stop, write no document, and report
-  that the spec would be a single untracked copy, naming the location.
-- **Committed once, before development starts.** The spec stays uncommitted while its documents
-  are written and approved. When all of them are approved (requirements, design, tasks and the
-  verification plan) and the user asks for the commit, the whole folder goes into one commit in
-  the tracked location, and development starts only after it. The skill's usual timing, the spec
-  committed together with the implementing code, cannot hold here: the code lands in other
-  repositories, and a worker's brief names a committed spec revision. The risk that timing guards
-  against cannot arise either: no service code lives in the tracked location, and the overview's
-  Documents table, whose Approval column carries the approval events, says what the spec is. The
-  cost: until that commit the spec is a single uncommitted copy.
+  that the spec would be a single untracked copy, naming the location; the one exception is
+  `delete` with the second check at exit 0. Under `keep untracked`, or `delete` in a repository
+  that ignores `.specs/`, an untracked spec is the team's choice: write it there, and say that it
+  is a single uncommitted copy that no commit will hold, naming the location. Under
+  `separate specs repository`, the team's own mechanics decide, in the repository its next line
+  names.
+- **Committed once, before development starts,** unless the team keeps it untracked (the bullet
+  above); under `commit with the code` and `delete` it is still committed here, once, and the
+  label decides only what cleanup does once the work ships. The spec stays uncommitted while its
+  documents are written and approved. When all of them are approved (requirements, design, tasks
+  and the verification plan) and the user asks for the commit, the whole folder goes into one
+  commit in the tracked location, and development starts only after it. The skill's usual
+  timing, the spec committed together with the implementing code, cannot hold here: the code
+  lands in other repositories, and a worker's brief names a committed spec revision. The risk that
+  timing guards against cannot arise either: no service code lives in the tracked location, and
+  the overview's Documents table, whose Approval column carries the approval events, says what the
+  spec is. The cost: until that commit the spec is a single uncommitted copy.
 - **Afterwards** a change to the spec is a new commit. Anything else kept under the same
   `.specs/`, such as an initiative's `topology.md`, follows the same timing.
+
+### A team project's specs
+
+A team project is the tracked location once the team shares it as a git repository that every
+member clones. It has one of three layouts. In the parent layout the workspace folder is the team
+project, and the services are repositories inside it. In the specs layout a specs repository inside
+the workspace is the team project. In the monorepo layout one repository holds the services as
+folders, and that repository is the team project.
+
+Every spec started in a team project lives in the team project's `.specs/<slug>/`, the spec
+location every session there reads. That holds for a spec whose code lands in one service too, not
+only for a multi-service spec. When it is committed depends on the layout:
+
+- **Parent and specs layouts: once all its documents are approved.** A one-service spec is committed
+  as a multi-service spec is (above): in one commit in the team project, once every document is
+  approved and the person asks. The skill's default, the spec committed with its implementing code,
+  cannot hold here, because that code lands in the service's own repository.
+- **Monorepo layout: with the implementing code.** The code lands in the team project itself, so
+  the skill's default applies: the spec is committed together with the code it specifies, or after
+  it. A multi-service spec that streams will build is the exception: commit it on the working branch
+  once its documents are approved and the person asks, before the briefs are cut, so that each brief
+  names a commit that holds it.
+- **A `Shipped specs:` line the team records wins over both.** When the team project's `AGENTS.md`
+  holds one below its `### Project rules` heading, that choice decides where the spec is kept and
+  when it is committed ([spec-folder.md](spec-folder.md#shipped-specs-the-teams-choice) lists the
+  labels). Under `keep untracked`, for example, the spec is written in the same folder, even one
+  git ignores, and never committed (the "Tracked by git" bullet above).
+
+In the reply that presents the spec's first document, say which of these rules applies, so the person
+knows when the spec will be committed.
 
 ## The three sections of `design.md`
 
@@ -426,6 +504,10 @@ requests are open. `## Streams`, one row per stream:
   for every pull request any of its rows names, and its own rows count as waited for. So a pull
   request that carries the `add` and a `move` of one contract, or a `move` and the `remove`, is
   in order, where the same two steps on two pull requests must be joined by Waits for.
+- **A monorepo is one repository:** name its pull requests by it (`shop#12`), not by a service folder;
+  the Repository cell still holds the service's name from the team map (`apps/web`). When the rows that
+  add and move a contract are in one pull request, neither names that pull request in Waits for (`none`
+  when it waits for no other): a row that waits for its own pull request is a cycle.
 - **A cycle has no safe order.** When changed contracts form a producer-to-consumer cycle that
   holds an incompatible change, the run on the design reports it as a Blocker naming its
   contracts (`contract-cycle`). Stop at the design gate and write no `tasks.md` until the design
@@ -540,7 +622,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 - **Report-only for now.** Until the kit's maintainers rule on blocking, a finding is recorded at
   the gate as a Major marked `spec-check`, whatever severity the check printed: it is shown,
   does not stop approval, and may be fixed. A run that could not measure is recorded as
-  unresolved.
+  unresolved, except for a team that keeps no kit team map ("Without a team map", above), where it
+  is recorded as not run.
 - **What it cannot see.** It compares declared ids only. A call between services that no table,
   diagram or flow document declares is invisible to it.
 - **`lint` and `audit-skills`** read the kit project, which in a workspace is the tracked location:

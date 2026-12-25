@@ -2,7 +2,8 @@
 guard every path a document cites passes before anything opens it.
 
 A **service** is one repository directly inside the workspace, named by its folder,
-and never the tracked location's specs repository. The **team map** is the one `team-map`
+and never the tracked location's specs repository; in a monorepo, a service folder of the one
+repository, named by its path. The **team map** is the one `team-map`
 block of the tracked location's map file, `.ai/team-map.md`: the workspace folder's own, or a
 child repository's when the specs live in a repository of their own. The `AGENTS.md` beside
 it, which sessions load, holds the **pointer**: a `team-map` block with no table, naming the
@@ -21,6 +22,17 @@ unchanged, are a move or a way back that stopped halfway; readers take the fulle
 file's when they hold the same, and any other such pair is could not measure. Reading the
 block's table is `spec_tables.read_team_map`'s.
 
+`team_map_at` says which map counts at a folder, the folder being its workspace, and
+`listing_tracked_location` whether the map that counts at a repository's parent lists that
+repository as a service: the share's rules, which `usage_team` keeps, taking a map they cannot
+read as no map. `kit_project` is the folder whose `.ai/` a session's lessons and usage belong
+in: the nearest folder holding `.ai/` from a folder up to its git top, else the tracked location
+(the team project) of the one map at the git top's parent that counts there and lists the
+repository (`listing_team_project`, which judges every map that counts there, its services
+sitting in that folder, stops on such a map the kit refuses, and stops on an entry it cannot
+read when that folder shows a team), a linked worktree no map lists by its own folder looked up as
+its main folder (`main_worktree`), else `checks.find_project_root`.
+
 It also writes the blocks, for `service-index`, and finds them for every reader: the team map and
 the overview, and in the map file alone the provenance block below them (`PROVENANCE`), which
 records what service-index read of each service and which `provenance` composes and parses;
@@ -30,7 +42,16 @@ the blocks it is told to remove, and keeping every other byte, line endings incl
 `write_file` writes them through the guard, `make_folder` makes the map file's folder through
 it, and `remove_file` removes the map file through it on the way back to the old layout, after
 which `remove_empty_folder` removes the folder when the map file was all it held. A broken or
-repeated marker is could not measure, so nothing is written over a block it cannot find.
+repeated marker is could not measure, so nothing is written over a block it cannot find, and so
+is a git merge conflict (`merge_conflict`): any in a map file, which only the kit writes, with
+the recovery that takes the file from one side; and in a file the team also writes by hand, one
+over the block, with a recovery by hand. A conflict elsewhere in such a file stops nothing.
+
+A monorepo's service folders are a service-index matter (`service_index.service_scan`); this
+module gives it what touches the file system: whether a repository names its service folders
+(`declares_service_folders`), and each declared pattern checked before any folder is listed
+(`pattern_refusal`) and expanded inside the repository one segment at a time
+(`expand_pattern`), never entering a link, within a bound on the folders listed.
 
 Nothing here follows a link out of the workspace. A child that is a symlink or a Windows
 junction is never entered, wherever it leads, and is listed as skipped for the callers to name;
@@ -42,29 +63,40 @@ it. Standard library only.
 
 from __future__ import annotations
 
+import fnmatch
 import itertools
+import json
 import os
 import re
 import stat
 import sys
-from collections.abc import Sequence
+import tomllib
+from collections.abc import Collection, Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeAlias
+from typing import TypeAlias, cast
 
-from lemmi_ai_kit.checks import marks_a_project
+from lemmi_ai_kit.checks import find_project_root, marks_a_project
 
 # `_is_row` is the line test `read_table` applies, so a block in `AGENTS.md` is a table exactly
 # when the table reader would read one there; `spec_tables.py` keeps the predicate private.
+# `_cells` is its cell splitter, which rule 2 of the kit project uses to read a map's service
+# names before the reader's refusals apply.
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
+    DELIMITER_ROW_RE,
     HEADING_RE,
     TEAM_MAP_COLUMNS,
     CouldNotMeasure,
     Document,
     SourceLine,
     TeamMapRow,
+    _cells,  # pyright: ignore[reportPrivateUsage]
     _is_row,  # pyright: ignore[reportPrivateUsage]
+    # The refusal of a code block that never closes, which `read_document` makes; a kit
+    # block's reader makes it after looking for a merge conflict (`read_kit_document`).
+    _refuse_open_fences,  # pyright: ignore[reportPrivateUsage]
+    fences,
     read_document,
     read_team_map_table,
     shown,
@@ -83,6 +115,7 @@ MAP_FILE = f"{MAP_FOLDER}/{MAP_NAME}"
 # The two list columns, which the interrupted pair's comparison reads as the merge normalises
 # them, and the team map's empty token.
 PRODUCES, CONSUMES = TEAM_MAP_COLUMNS[-2:]
+SERVICE = TEAM_MAP_COLUMNS[0]
 EMPTY = "-"
 # kit-setup's marker syntax: `<!-- lemmi-ai-kit:begin <id> (<note>) -->` and
 # `<!-- lemmi-ai-kit:end <id> -->`, each alone on its line.
@@ -96,8 +129,18 @@ NOT_OPENED = "it resolves outside the workspace or cannot be resolved; not opene
 
 @dataclass(frozen=True)
 class Repository:
-    name: str  # the folder name, which is the service's name everywhere
+    """A service: a repository directly inside the workspace, named by its folder, or a service
+    folder of a monorepo, named by its path from the repository's top folder (`apps/web`).
+    A monorepo's service folder carries the folders of the other services inside it (`inner`),
+    which its walk skips, and the repository's top folder (`top`) with the names of the lock files
+    git tracks there (`top_locks`), which its test command may read; a repository carries none of
+    them."""
+
+    name: str  # the folder name, or a monorepo folder's path, the service's name everywhere
     path: Path
+    inner: tuple[Path, ...] = ()
+    top: Path | None = None
+    top_locks: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -110,6 +153,9 @@ class WorkspaceScan:
     links_skipped: tuple[
         str, ...
     ]  # child entries that are symlinks or junctions, never entered
+    # In a monorepo, what the discovery of its service folders says: each folder with how it
+    # was found, then its notes. None outside a monorepo.
+    service_folders: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -292,11 +338,295 @@ def scan_workspace(
     return WorkspaceScan(workspace, services, specs, tuple(links))
 
 
+# --- a monorepo's service folders ------------------------------------------------------------
+
+# The lead's list of a monorepo's service folders, in the team project beside the map file: one
+# relative POSIX path or pattern per line, `#` comments and `!` exclusions. When it is there it is
+# the only source.
+SERVICE_FOLDERS_FILE = f"{MAP_FOLDER}/service-folders.txt"
+# The files at a repository's top folder that may declare its service folders, and the keys
+# that make one of the four structured ones a declaration: `package.json` `workspaces`,
+# `lerna.json` `packages`, uv's `[tool.uv.workspace]` and Cargo's `[workspace]`. The other two,
+# `pnpm-workspace.yaml` and `go.work`, declare by being there.
+PACKAGE_JSON, PNPM_WORKSPACE, LERNA_JSON = (
+    "package.json",
+    "pnpm-workspace.yaml",
+    "lerna.json",
+)
+PYPROJECT_TOML, CARGO_TOML, GO_WORK = "pyproject.toml", "Cargo.toml", "go.work"
+DECLARATION_KEYS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (PACKAGE_JSON, ("workspaces",)),
+    (LERNA_JSON, ("packages",)),
+    (PYPROJECT_TOML, ("tool", "uv", "workspace")),
+    (CARGO_TOML, ("workspace",)),
+)
+DECLARATION_FILES = (
+    PACKAGE_JSON,
+    PNPM_WORKSPACE,
+    LERNA_JSON,
+    PYPROJECT_TOML,
+    CARGO_TOML,
+    GO_WORK,
+)
+# The bounds of one discovery: the folders one pattern's expansion lists, and the folders found.
+# Past either the run stops: a list cut short would drop services silently.
+MAX_LISTED = 20_000
+MAX_FOUND = 200
+_PATTERN_CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_PATTERN_DRIVE_RE = re.compile(r"[A-Za-z]:")
+GLOB = "**"
+
+
+class ListingBound(Exception):
+    """A pattern's expansion listed more than `MAX_LISTED` folders: nothing it found is used."""
+
+
+@dataclass(frozen=True)
+class Expansion:
+    """The folders a pattern names, walking from the repository's top folder, and the links it
+    met there, by their path from that folder; a link is named, never entered."""
+
+    folders: tuple[Path, ...]
+    links: tuple[str, ...]
+
+
+def pattern_refusal(pattern: str) -> str | None:
+    """Why a declared pattern may not be expanded, checked before any folder is listed; None
+    when it may. Refused: an empty pattern, a control character, an absolute path or a drive, a
+    backslash, braces, a character class and a `..` segment, any of which could name a folder
+    outside the repository or one this reader cannot match as the tool would."""
+    if not pattern or _PATTERN_CONTROL_RE.search(pattern):
+        return "it is empty or holds a control character"
+    if pattern.startswith("/") or _PATTERN_DRIVE_RE.match(pattern):
+        return "an absolute path"
+    if "\\" in pattern:
+        return "a backslash"
+    if "{" in pattern or "}" in pattern:
+        return "braces, which this reader does not expand"
+    if "[" in pattern or "]" in pattern:
+        return "a character class, which this reader does not read"
+    if ".." in pattern.split("/"):
+        return "a .. segment, which can leave the repository"
+    return None
+
+
+def pattern_parts(pattern: str) -> tuple[str, ...]:
+    """The segments of a pattern `pattern_refusal` passed, `.` and empty ones dropped: none for
+    the repository's top folder itself."""
+    return tuple(part for part in pattern.split("/") if part not in ("", "."))
+
+
+def path_matches(parts: Sequence[str], path: Sequence[str]) -> bool:
+    """Whether the folder whose path segments are `path` matches the pattern `parts`: `*` and
+    `?` within a segment, `**` across any number of them, compared as text."""
+    if not parts:
+        return not path
+    if parts[0] == GLOB:
+        return any(path_matches(parts[1:], path[at:]) for at in range(len(path) + 1))
+    return (
+        bool(path)
+        and fnmatch.fnmatchcase(path[0], parts[0])
+        and path_matches(parts[1:], path[1:])
+    )
+
+
+class _Expanding:
+    """One pattern's walk from the repository's top folder `root`: `listed` counts each folder
+    or link any of its listings saw, `links` names each link met, and `skipped` holds the folder
+    names a wildcard never enters besides the dot-folders."""
+
+    def __init__(self, root: Path, skipped: frozenset[str]) -> None:
+        self.root = root
+        self.skipped = skipped
+        self.listed = 0
+        self.links: list[str] = []
+
+    def entries(self, folder: Path) -> list[os.DirEntry[str]]:
+        try:
+            with os.scandir(folder) as found:
+                entries = sorted(found, key=lambda entry: entry.name)
+        except OSError as error:
+            raise CouldNotMeasure(
+                folder,
+                None,
+                f"the folder could not be listed ({type(error).__name__})",
+            ) from None
+        self.listed += sum(
+            entry.is_symlink() or entry.is_dir(follow_symlinks=False)
+            for entry in entries
+        )
+        if self.listed > MAX_LISTED:
+            raise ListingBound
+        return entries
+
+    def folder(self, path: Path) -> bool:
+        """Whether `path` is a folder to go on from; a link is named and never entered."""
+        if is_link(path):
+            self.links.append(path.relative_to(self.root).as_posix())
+            return False
+        try:
+            return stat.S_ISDIR(os.lstat(path).st_mode)
+        except (FileNotFoundError, NotADirectoryError):
+            return False
+        except OSError as error:
+            raise CouldNotMeasure(
+                path, None, f"the folder could not be read ({type(error).__name__})"
+            ) from None
+
+    def spelled(self, folder: Path, part: str) -> bool:
+        """Whether `folder` holds an entry spelled exactly `part`, case included, so a literal
+        segment names the same folder on a system that folds case as on one that does not; a
+        listing for this is not counted toward the bound."""
+        try:
+            return part in os.listdir(folder)
+        except OSError as error:
+            raise CouldNotMeasure(
+                folder,
+                None,
+                f"the folder could not be listed ({type(error).__name__})",
+            ) from None
+
+    def wildcard(self, folder: Path, part: str) -> list[Path]:
+        return [
+            Path(entry.path)
+            for entry in self.entries(folder)
+            if fnmatch.fnmatchcase(entry.name, part)
+            and (part.startswith(".") or not entry.name.startswith("."))
+            and entry.name not in self.skipped
+            and self.folder(Path(entry.path))
+        ]
+
+    def below(self, folder: Path) -> list[Path]:
+        """`folder` and every folder below it, no link, dot-folder or skipped folder entered."""
+        found = [folder]
+        for entry in self.entries(folder):
+            if entry.name.startswith(".") or entry.name in self.skipped:
+                continue
+            if self.folder(Path(entry.path)):
+                found += self.below(Path(entry.path))
+        return found
+
+
+def expand_pattern(
+    root: Path, parts: Sequence[str], skipped: frozenset[str]
+) -> Expansion:
+    """The folders the pattern `parts` names under the repository's top folder `root`, walked
+    one segment at a time with `os.scandir`: `*` and `?` within a segment, `**` across segments,
+    a literal segment as it is spelled. No link or junction is entered and each one met is
+    named; a wildcard enters no dot-folder (unless the segment starts with `.`) and no folder of
+    `skipped`. `ListingBound` when the walk lists more than `MAX_LISTED` folders; could not
+    measure for a folder it cannot list."""
+    walk = _Expanding(root, skipped)
+    frontier = [root]
+    for part in parts:
+        reached: list[Path] = []
+        for folder in frontier:
+            if part == GLOB:
+                reached += walk.below(folder)
+            elif "*" in part or "?" in part:
+                reached += walk.wildcard(folder, part)
+            elif walk.spelled(folder, part) and walk.folder(folder / part):
+                reached.append(folder / part)
+        frontier = list(dict.fromkeys(reached))
+    return Expansion(tuple(frontier), tuple(dict.fromkeys(walk.links)))
+
+
+def _declaration_data(folder: Path, path: Path) -> dict[str, object] | None:
+    """The JSON or TOML file at `path` as a table, read through the guard; None when it is a
+    link, no regular file, outside `folder`, or does not parse."""
+    opened = guard(folder, path).path
+    if is_link(path) or opened is None or not is_file(opened, path):
+        return None
+    try:
+        data = opened.read_bytes()
+        parsed: object = (
+            json.loads(data)
+            if path.suffix == ".json"
+            else tomllib.loads(data.decode("utf-8"))
+        )
+    except (OSError, ValueError, RecursionError):
+        return None
+    return _mapping(parsed)
+
+
+def _holds_keys(table: dict[str, object], keys: Sequence[str]) -> bool:
+    value: object = table
+    for key in keys:
+        found = _mapping(value)
+        if found is None or key not in found:
+            return False
+        value = found[key]
+    return True
+
+
+def _mapping(value: object) -> dict[str, object] | None:
+    return cast("dict[str, object]", value) if isinstance(value, dict) else None
+
+
+def declaring_files(
+    folder: Path, tracked: Collection[str] | None = None
+) -> Iterator[str]:
+    """The files of the repository whose top folder is `folder` that name its service folders:
+    the lead's list (`SERVICE_FOLDERS_FILE`), a `pnpm-workspace.yaml` or a `go.work`, and each of
+    the other declarations that holds its key (`DECLARATION_KEYS`). A declaration that is there
+    and cannot be read counts, so the discovery names why. With `tracked`, the paths git tracks
+    under `folder`, a file git does not track counts for nothing: a member's local file never
+    makes a monorepo. Could not measure when the system will not say what is there."""
+    for name in (SERVICE_FOLDERS_FILE, PNPM_WORKSPACE, GO_WORK):
+        if present(folder / name) and (tracked is None or name in tracked):
+            yield name
+    for name, keys in DECLARATION_KEYS:
+        path = folder / name
+        if not present(path) or (tracked is not None and name not in tracked):
+            continue
+        table = _declaration_data(folder, path)
+        if table is None or _holds_keys(table, keys):
+            yield name
+
+
+def declares_service_folders(
+    folder: Path, tracked: Collection[str] | None = None
+) -> bool:
+    """Whether the repository whose top folder is `folder` names its service folders, as a
+    monorepo does: one of its files does (`declaring_files`). A folder of the parent layout holds
+    none of them, with one known limit: its root may commit a declaration of its own, and then
+    reads as a monorepo while no service repository is cloned beside it."""
+    return next(declaring_files(folder, tracked), None) is not None
+
+
+def case_spelling(root: Path, parts: Sequence[str]) -> str | None:
+    """The on-disk spelling of the literal path `parts` under `root` when a folder there
+    matches it only with its case folded, segment by segment; None when the pattern holds a
+    wildcard, no folder matches, a segment is a link, or the spelling is the pattern's own. It
+    lists folders and opens no file."""
+    if any("*" in part or "?" in part for part in parts):
+        return None
+    folder, spelled = root, list[str]()
+    for part in parts:
+        try:
+            names = sorted(os.listdir(folder))
+        except OSError:
+            return None
+        match = (
+            part
+            if part in names
+            else next(
+                (name for name in names if name.casefold() == part.casefold()), None
+            )
+        )
+        if match is None or is_link(folder / match) or not (folder / match).is_dir():
+            return None
+        folder = folder / match
+        spelled.append(match)
+    return None if spelled == list(parts) else "/".join(spelled)
+
+
 def marked_blocks(workspace: Path, path: Path, block: str) -> list[MarkedBlock]:
     """Every `block` block of the file at `path`; none when the file is absent.
 
     A file that resolves outside the workspace or cannot be resolved is could not measure and
-    never opened; the file read is the path the guard returned. The markers are read as
+    never opened; the file read is the path the guard returned, through `read_kit_document`,
+    so a merge conflict is named before a code block it leaves open. The markers are read as
     `blocks_in` reads them.
     """
     if not present(path):
@@ -306,16 +636,22 @@ def marked_blocks(workspace: Path, path: Path, block: str) -> list[MarkedBlock]:
         raise CouldNotMeasure(path, None, NOT_OPENED)
     if not is_file(guarded, path):
         return []
-    return blocks_in(read_document(path, guarded), block)
+    return blocks_in(read_kit_document(path, guarded, block), block)
 
 
 def blocks_in(document: Document, block: str) -> list[MarkedBlock]:
     """Every `block` block of `document`.
 
-    Markers inside a code fence are examples, not blocks. A begin marker with no end, a second
-    begin before the end and an end with no begin are each could not measure.
+    Markers inside a code fence are examples, not blocks. A git merge conflict that stops a
+    reader of `block` (`merge_conflict`: any conflict in a map file, one over the block in any
+    other file) is could not measure, before any marker is read, so the lookup, the write and
+    spec-check all name it. A begin marker with no end, a second begin before the end and an end
+    with no begin are each could not measure.
     """
     path = document.path
+    conflict = merge_conflict(document, block)
+    if conflict is not None:
+        raise conflict
     found: list[MarkedBlock] = []
     opened: SourceLine | None = None
     for line in document.lines:
@@ -343,6 +679,154 @@ def blocks_in(document: Document, block: str) -> list[MarkedBlock]:
             path, opened.number, f"a begin marker of {block} with no end marker"
         )
     return found
+
+
+# The lines git writes around the two sides of a conflict it could not merge.
+CONFLICT_OPEN = "<<<<<<<"
+CONFLICT_CLOSE = ">>>>>>>"
+
+
+def _in_closed_fences(document: Document) -> set[int]:
+    """The numbers of the lines inside a code block that closes, its fence lines included: an
+    example there is text. A block that never closes is left out, since one side of a conflict
+    may open it and hide the rest of the conflict behind it."""
+    return {
+        number
+        for fence in fences(document)
+        if fence.close_line is not None
+        for number in range(fence.open_line, fence.close_line + 1)
+    }
+
+
+def conflict_hunks(document: Document) -> list[tuple[int, int]]:
+    """Each git merge conflict of `document` as the numbers of its first and last lines: a line
+    that opens with `CONFLICT_OPEN` outside every code block that closes, and the next line
+    after it that opens with `CONFLICT_CLOSE`, found on the raw lines, so a side that opens a
+    code fence it never closes still ends at its marker. A lone `=======` is text."""
+    examples = _in_closed_fences(document)
+    hunks: list[tuple[int, int]] = []
+    after = 0
+    for line in document.lines:
+        if line.number <= after or line.number in examples:
+            continue
+        if not line.text.startswith(CONFLICT_OPEN):
+            continue
+        end = next(
+            (
+                later.number
+                for later in document.lines[line.number :]
+                if later.text.startswith(CONFLICT_CLOSE)
+            ),
+            None,
+        )
+        if end is None:
+            break
+        hunks.append((line.number, end))
+        after = end
+    return hunks
+
+
+def _marker_lines(document: Document, block: str) -> list[tuple[int, str]]:
+    """The `block` marker lines of `document` outside every code block that closes, each with
+    its edge, `begin` or `end`, read on the raw lines as `conflict_hunks` reads them."""
+    examples = _in_closed_fences(document)
+    found: list[tuple[int, str]] = []
+    for line in document.lines:
+        match = None if line.number in examples else MARKER_RE.fullmatch(line.text)
+        if match is not None and match["id"] == block:
+            found.append((line.number, match["edge"]))
+    return found
+
+
+def _overlaps_block(hunk: tuple[int, int], markers: Sequence[tuple[int, str]]) -> bool:
+    """Whether the conflict `hunk` touches a `block` block: a marker line inside it, or the
+    hunk inside a block's begin and end markers."""
+    first, last = hunk
+    if any(first <= number <= last for number, _ in markers):
+        return True
+    begin: int | None = None
+    for number, edge in markers:
+        if edge == "begin":
+            begin = number
+        elif begin is not None:
+            if begin < first and last < number:
+                return True
+            begin = None
+    return False
+
+
+def _map_file_conflict(path: Path, first: int, last: int) -> CouldNotMeasure:
+    """The stop on a conflict in a map file, which only the kit writes: take the whole file as
+    the team pushed it and write again. The version is named by its ref, since which side of a
+    conflict it stands on differs between a pull, a merge of a branch of one's own, a rebase and
+    a `git stash pop`."""
+    name = f"{MAP_FOLDER}/{path.name}"
+    return CouldNotMeasure(
+        path,
+        first,
+        f"a git merge conflict, lines {first} to {last}; nothing is read from this file "
+        "until it is resolved. Keep the version the team pushed: "
+        f"`git checkout origin/<default branch> -- {name}`; "
+        "then run the team-map write again, read its dry run, redo any cell you had edited "
+        f"by hand, `git add {name}` and finish the merge or rebase",
+    )
+
+
+def _hand_written_conflict(
+    path: Path, block: str, first: int, last: int
+) -> CouldNotMeasure:
+    """The stop on a conflict over a kit block of a file the team also writes by hand: taking
+    the whole file from one side would drop the member's own edits, so it is resolved there by
+    hand."""
+    return CouldNotMeasure(
+        path,
+        first,
+        f"a git merge conflict, lines {first} to {last}, over its {block} block; nothing is "
+        f"read from this file until it is resolved. Resolve this conflict in {path.name} by "
+        "hand, keeping your own edits to the file; then run the team-map write again, read "
+        f"its dry run, `git add {path.name}` and finish the merge or rebase",
+    )
+
+
+def merge_conflict(document: Document, block: str) -> CouldNotMeasure | None:
+    """The git merge conflict of `document` that stops a reader of its `block` block, named at
+    its first line with its line range and the recovery; None when there is none.
+
+    Conflicts are found on the raw lines (`conflict_hunks`), so an example inside a code block
+    that closes is text and a side that opens a fence it never closes is still a conflict. Only
+    a file that holds a `block` marker is this reader's, so a service's own `AGENTS.md` in the
+    middle of a merge stops no lookup. In a map file, which only the kit writes, any conflict
+    stops the reader, from its first line to the last conflict's end, and the recovery takes the
+    whole file as the team pushed it. In any other file (the tracked `AGENTS.md`, a `CLAUDE.md` holding
+    the team block), which the team also writes by hand, a conflict stops the reader only when
+    it overlaps a `block` block (`_overlaps_block`), and the recovery is by hand; a conflict
+    outside every kit block stops nothing. The text quotes nothing of the file's lines."""
+    markers = _marker_lines(document, block)
+    if not markers:
+        return None
+    hunks = conflict_hunks(document)
+    if not hunks:
+        return None
+    path = document.path
+    if path.name == MAP_NAME and path.parent.name == MAP_FOLDER:
+        return _map_file_conflict(path, hunks[0][0], hunks[-1][1])
+    for first, last in hunks:
+        if _overlaps_block((first, last), markers):
+            return _hand_written_conflict(path, block, first, last)
+    return None
+
+
+def read_kit_document(path: Path, opened: Path, block: str) -> Document:
+    """The Markdown document at `path`, read at `opened`, for a reader of its `block` block: a
+    git merge conflict that stops that reader (`merge_conflict`) is could not measure first,
+    then a code block that never closes, as `read_document` refuses it. So a conflict whose
+    one side opens a fence it never closes is named as the conflict it is."""
+    document = read_document(path, opened, markdown=False)
+    conflict = merge_conflict(document, block)
+    if conflict is not None:
+        raise conflict
+    _refuse_open_fences(document)
+    return document
 
 
 def map_path(folder: Path) -> Path:
@@ -551,6 +1035,516 @@ def guard(workspace: Path, cited: str | Path, base: Path | None = None) -> Guard
     return GuardedPath(as_cited, resolved, None)
 
 
+# --- the map that counts at a folder, and the kit project ---------------------------------------
+
+# The two entries the kit project's rules look for: the kit's own folder and git's.
+KIT_FOLDER = ".ai"
+GIT_ENTRY = ".git"
+# A sign of a team in a folder that holds no `.ai/`: the block `parent-claude --write` places in
+# its `CLAUDE.md`, by the kit's marker syntax (`MARKER_RE`).
+CLAUDE_FILE = "CLAUDE.md"
+TEAM_BLOCK = "team-block"
+# The most bytes rule 2 reads of a map file at a repository's parent: a hook runs it on every
+# call, and the hooks' own reads are capped (`read_capped`); a map larger than this is a file
+# that cannot be read.
+MAP_BYTES = 4 * 1024 * 1024
+# What a linked worktree's `.git` file starts with, before the path of the worktree's git folder,
+# and the most bytes read of it and of the `commondir` file there: each holds one path.
+GIT_POINTER = b"gitdir: "
+GIT_POINTER_BYTES = 64 * 1024
+
+
+@dataclass(frozen=True)
+class TeamMapAt:
+    """A team map that counts at a folder: its tracked location, and the services it lists whose
+    names each name one folder."""
+
+    tracked_location: Path
+    services: frozenset[str]
+
+
+@dataclass(frozen=True)
+class KitProject:
+    """The kit project of a folder (`resolve_kit_project`). `path` is None when no folder from it
+    up holds `.ai/` or `.git`. `service` is the folder name of the listed service whose team
+    project `path` is, when the team map gave the answer; empty otherwise."""
+
+    path: Path | None
+    service: str = ""
+
+
+def _holds_git_entry(folder: Path) -> bool:
+    """Whether `folder` holds a `.git` entry of any kind: a folder, a worktree's file or a link.
+    `os.path.lexists` answers False where the system refuses to say, so a folder the user cannot
+    enter is no repository here."""
+    return os.path.lexists(folder / GIT_ENTRY)
+
+
+def _map_file_near(folder: Path) -> bool:
+    """Whether the map file sits in `folder` or in a repository directly inside it: one `stat`
+    per entry, and one more for an entry that holds the file. A folder that cannot be listed
+    holds no map the kit's search could read."""
+    try:
+        with os.scandir(folder) as entries:
+            names = [entry.name for entry in entries]
+    except OSError:
+        return False
+    return os.path.lexists(map_path(folder)) or any(
+        os.path.lexists(map_path(folder / name)) and _holds_git_entry(folder / name)
+        for name in names
+    )
+
+
+def _is_folder_name(name: str) -> bool:
+    """A service name that names one folder: no separator, and neither `.` nor `..`."""
+    return bool(name) and name not in (".", "..") and not ({"/", "\\"} & set(name))
+
+
+def _has_repository(folder: Path, services: frozenset[str]) -> bool:
+    """Whether a service in `services` is a repository directly inside `folder`: one `stat` each."""
+    return any(_holds_git_entry(folder / name) for name in services)
+
+
+def team_map_at(folder: Path) -> TeamMapAt | None:
+    """The team map that counts at `folder`, or None: no map file near it, or a map whose
+    workspace `folder` is not.
+
+    A map counts at `folder` only when `folder` is its workspace: its tracked location is
+    `folder` itself, or the tracked location is a repository directly inside `folder`, at least
+    one service the map lists is a repository directly inside `folder`, and none is one directly
+    inside the tracked location. Could not measure when the kit's search refuses the map or
+    cannot complete it (`find_team_map`), or the table reader refuses its table: the caller says
+    what that means for it."""
+    if not _map_file_near(folder):
+        return None
+    block = find_team_map(folder)
+    rows = read_team_map_table(block.path, block.body, block.begin_line)[1]
+    tracked = block.tracked_location
+    services = frozenset(row.service for row in rows if _is_folder_name(row.service))
+    if same_path(tracked, folder):
+        return TeamMapAt(tracked, services)
+    beside = same_path(tracked.parent, folder) and _has_repository(folder, services)
+    if beside and not _has_repository(tracked, services):
+        return TeamMapAt(tracked, services)
+    return None
+
+
+def listing_tracked_location(repository: Path) -> Path | None:
+    """The tracked location of the team map that counts at `repository`'s parent and lists
+    `repository`'s folder name as a service; None when no map counts there or it does not list
+    that name. Could not measure as `team_map_at`."""
+    parent = repository.parent
+    if parent == repository:
+        return None
+    above = team_map_at(parent)
+    if above is None or repository.name not in above.services:
+        return None
+    return above.tracked_location
+
+
+def _seen(path: Path, named: Path) -> bool:
+    """Whether anything sits at `path`, a link counted and never followed: False when it is
+    absent (`FileNotFoundError`, `NotADirectoryError`), and could not measure naming `named`
+    when the system refuses to say. Unlike `os.path.lexists`, which reads such an entry as
+    absent, this tells an absent entry from one that cannot be read."""
+    try:
+        os.lstat(path)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+    except OSError as error:
+        raise CouldNotMeasure(
+            named, None, f"it could not be read ({type(error).__name__})"
+        ) from None
+    return True
+
+
+@dataclass(frozen=True)
+class _ParentScan:
+    """What rule 2 found at the parent of a repository: the map files it read whole, and what it
+    could not read (the parent's listing, an entry, an entry's `.ai/` or a map file), each one
+    could not measure naming it, in the order met."""
+
+    maps: tuple[Path, ...]
+    unread: tuple[CouldNotMeasure, ...]
+
+
+def _folders_in(parent: Path) -> list[Path]:
+    """The folders directly inside `parent`, in name order, a link never among them. An entry
+    whose name starts with `.` is skipped by its name, before any `stat`, as discovery skips it:
+    no service or team folder starts with `.`, and a dot-folder the user cannot read (a desktop's
+    trash in a home folder) must not stop a run. Could not measure, naming `parent`, when it
+    cannot be listed."""
+    try:
+        with os.scandir(parent) as entries:
+            return sorted(
+                Path(entry.path)
+                for entry in entries
+                if not entry.name.startswith(".")
+                and entry.is_dir(follow_symlinks=False)
+                and not is_link(Path(entry.path))
+            )
+    except OSError as error:
+        raise CouldNotMeasure(
+            parent, None, f"the folder could not be listed ({type(error).__name__})"
+        ) from None
+
+
+def _bytes_within(path: str | Path, limit: int) -> bytes | None:
+    """The bytes of the file at `path` when it is a regular file of at most `limit` bytes, else
+    None: opened without waiting and statted open, so a named pipe or a device never holds the
+    run, and read no further than one byte past `limit`. OSError when it cannot be opened or
+    read."""
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            return None
+        with open(descriptor, "rb", closefd=False) as handle:
+            data = handle.read(limit + 1)
+    finally:
+        os.close(descriptor)
+    return data if len(data) <= limit else None
+
+
+def _map_file_of(parent: Path, folder: Path) -> Path | None:
+    """The map file of `folder` (`parent` itself, or a folder directly inside it), read whole
+    through the guard, or None when `folder` is no repository (`parent` excepted) or holds no
+    map file. Could not measure, naming it, for the entry, its `.ai/` or its map file when it
+    cannot be read: any of them may be the team project. A map file that is no regular file (a
+    named pipe, a device) or holds more than `MAP_BYTES` is one that cannot be read."""
+    if folder != parent and not _seen(folder / GIT_ENTRY, folder):
+        return None
+    if not _seen(folder / KIT_FOLDER, folder) or not _seen(
+        map_path(folder), folder / KIT_FOLDER
+    ):
+        return None
+    guarded = guard(parent, map_path(folder)).path
+    if guarded is None:
+        raise CouldNotMeasure(map_path(folder), None, NOT_OPENED)
+    try:
+        regular = _bytes_within(guarded, MAP_BYTES) is not None
+    except OSError as error:
+        raise CouldNotMeasure(
+            map_path(folder),
+            None,
+            f"the file could not be read ({type(error).__name__})",
+        ) from None
+    if not regular:
+        raise CouldNotMeasure(
+            map_path(folder),
+            None,
+            f"the file is no regular file of at most {MAP_BYTES} bytes; not read",
+        )
+    return map_path(folder)
+
+
+def _scan_parent(parent: Path) -> _ParentScan:
+    """The map files at `parent` (its own, then each repository's directly inside it, in name
+    order) and what could not be read there, every entry looked at whatever another gave."""
+    maps: list[Path] = []
+    unread: list[CouldNotMeasure] = []
+    try:
+        folders = [parent, *_folders_in(parent)]
+    except CouldNotMeasure as problem:
+        unread.append(problem)
+        folders = [parent]
+    for folder in folders:
+        try:
+            found = _map_file_of(parent, folder)
+        except CouldNotMeasure as problem:
+            unread.append(problem)
+            continue
+        if found is not None:
+            maps.append(found)
+    return _ParentScan(tuple(maps), tuple(unread))
+
+
+def _holds_kit_folder(folder: Path) -> bool:
+    """Whether `folder` holds a `.ai/` folder; False when the system refuses to say."""
+    try:
+        return stat.S_ISDIR(os.stat(folder / KIT_FOLDER).st_mode)
+    except OSError:
+        return False
+
+
+def _claude_holds_team_block(folder: Path) -> bool:
+    """Whether `folder`'s `CLAUDE.md` holds a `team-block` marker outside a code fence, as
+    `parent-claude --write` leaves it. A file that is absent, cannot be read or resolves outside
+    `folder` shows nothing; a broken `team-block` marker is a marker all the same."""
+    path = folder / CLAUDE_FILE
+    try:
+        guarded = guard(folder, path).path if present(path) else None
+        if guarded is None or not is_file(guarded, path):
+            return False
+        document = read_document(path, guarded)
+    except CouldNotMeasure:
+        return False
+    try:
+        return bool(blocks_in(document, TEAM_BLOCK))
+    except CouldNotMeasure:
+        return True
+
+
+def _names_listed(lines: Sequence[SourceLine]) -> frozenset[str]:
+    """The service names `lines` list, read leniently, with none of the table reader's
+    refusals: the cells of the `Service` column under the first row that holds such a cell,
+    delimiter rows skipped, each a name of one folder. Lines with no such row list none.
+    Enough to tell where a map's services sit, and never a reading of the map itself."""
+    rows = [line.text for line in lines if _is_row(line)]
+    header = next(
+        (index for index, row in enumerate(rows) if SERVICE in _cells(row)), None
+    )
+    if header is None:
+        return frozenset()
+    column = _cells(rows[header]).index(SERVICE)
+    names: set[str] = set()
+    for row in rows[header + 1 :]:
+        cells = _cells(row)
+        if DELIMITER_ROW_RE.fullmatch(row) or column >= len(cells):
+            continue
+        if _is_folder_name(cells[column]):
+            names.add(cells[column])
+    return frozenset(names)
+
+
+def _counts_at(parent: Path, tracked: Path, services: frozenset[str]) -> bool:
+    """Whether a map whose tracked location is `tracked`, listing `services`, counts at `parent`:
+    its tracked location is `parent` itself, or its services sit in `parent`, at least one a
+    repository directly inside it and none one directly inside the tracked location, as in the
+    specs layout. A map whose services sit inside its own folder (a parent-layout team folder, a
+    monorepo, whose services are paths) belongs to that folder."""
+    if same_path(tracked, parent):
+        return True
+    return _has_repository(parent, services) and not _has_repository(tracked, services)
+
+
+def _map_read_whole(parent: Path, map_file: Path) -> TeamMapAt:
+    """The map of `map_file`, a map file at `parent`, read with every refusal of the kit: its
+    one `team-map` block and that block's table. Could not measure for a broken marker, no
+    `team-map` block at all (both its marker lines gone, which the kit's search refuses too),
+    two `team-map` blocks, bytes that are not UTF-8 or a table the reader refuses (no `Service`
+    column, a row with a stray cell)."""
+    blocks = marked_blocks(parent, map_file, TEAM_MAP)
+    if not blocks:
+        raise CouldNotMeasure(map_file, None, f"the map file holds no {TEAM_MAP} block")
+    if len(blocks) > 1:
+        raise _copies(parent, blocks)
+    block = blocks[0]
+    rows = read_team_map_table(block.path, block.body, block.begin_line)[1]
+    services = frozenset(row.service for row in rows if _is_folder_name(row.service))
+    return TeamMapAt(block.tracked_location, services)
+
+
+def _names_read_leniently(parent: Path, map_file: Path) -> frozenset[str]:
+    """The service names of `map_file`, a map file at `parent` the kit refused, read without the
+    marker parser: `_names_listed` over every line of the file. No name when the file cannot be
+    read as UTF-8 text or no row of it holds a `Service` cell."""
+    guarded = guard(parent, map_file).path
+    if guarded is None:
+        return frozenset()
+    try:
+        document = read_document(map_file, guarded, markdown=False)
+    except CouldNotMeasure:
+        return frozenset()
+    return _names_listed(document.lines)
+
+
+@dataclass(frozen=True)
+class _MapJudged:
+    """What rule 2 makes of one map file at the parent: `counting`, the map, when it reads and
+    counts there; `unread`, the kit's refusal of a map of which nothing can be read, which
+    counts as an entry that cannot be read; neither, for a map that does not count there."""
+
+    counting: TeamMapAt | None = None
+    unread: CouldNotMeasure | None = None
+
+
+def _judged_map(parent: Path, map_file: Path) -> _MapJudged:
+    """What rule 2 makes of `map_file`, a map file at `parent`: a map that reads and counts
+    there (`_counts_at`) is judged; one that reads and does not count is passed over, no sign of
+    a team.
+
+    A map the kit refuses (`_map_read_whole`) is not passed over: its service names are read
+    leniently (`_names_read_leniently`). Where they show it counts at `parent`, the refusal is
+    raised; the parent's own map always counts there, so its refusal always stops the run.
+    Where none can be read, the refusal is the map's `unread`, which stops the run only where
+    the parent shows a team. A refused map whose names sit elsewhere is passed over: its
+    refusal stops nothing."""
+    tracked = map_file.parent.parent
+    try:
+        found = _map_read_whole(parent, map_file)
+    except CouldNotMeasure as refusal:
+        names = _names_read_leniently(parent, map_file)
+        if _counts_at(parent, tracked, names):
+            raise
+        return _MapJudged() if names else _MapJudged(unread=refusal)
+    if not _counts_at(parent, tracked, found.services):
+        return _MapJudged()
+    return _MapJudged(counting=found)
+
+
+def _shows_a_team(parent: Path, counting: Sequence[TeamMapAt]) -> bool:
+    """Whether `parent` shows a team: it holds `.ai/` (the parent layout), a readable map there
+    counts at it (`counting`), or its `CLAUDE.md` holds the `team-block` block (the specs layout
+    after `parent-claude --write`). A map that belongs to a folder inside it is no sign."""
+    return (
+        bool(counting) or _holds_kit_folder(parent) or _claude_holds_team_block(parent)
+    )
+
+
+def listing_team_project(repository: Path) -> Path | None:
+    """Rule 2 of the kit project: the tracked location of the one team map at `repository`'s
+    parent (its own, or a repository's directly inside it) that counts there (`_judged_map`)
+    and lists `repository`'s folder name as a service; None when no map there lists it.
+
+    Every map that counts there is judged, so a team repository beside another never stops a
+    repository neither lists, and a map that belongs to a folder inside the parent is passed
+    over. Could not measure when two or more list it, naming them, and when a map that counts
+    is refused, read leniently to tell. What cannot be read there (the parent's listing, an
+    entry, its `.ai/`, its map file, or a refused map of which nothing can be read) may be the
+    team project, so it stops the run too, naming the first, but only when the parent shows a
+    team (`_shows_a_team`): in a folder that shows none, it is passed over as before, and a
+    folder the user cannot read never stops a repository there."""
+    parent = repository.parent
+    if parent == repository:
+        return None
+    scan = _scan_parent(parent)
+    judged = [_judged_map(parent, map_file) for map_file in scan.maps]
+    counting = [found.counting for found in judged if found.counting is not None]
+    unread = [
+        *scan.unread,
+        *(found.unread for found in judged if found.unread is not None),
+    ]
+    if unread and _shows_a_team(parent, counting):
+        raise unread[0]
+    listing = [
+        found.tracked_location
+        for found in counting
+        if repository.name in found.services
+    ]
+    if len(listing) > 1:
+        files = [map_path(tracked) for tracked in listing]
+        named = " and ".join(shown(map_file, parent) for map_file in files)
+        raise CouldNotMeasure(
+            files[0],
+            None,
+            f"{len(listing)} team maps at {parent.name} list {repository.name} as a service, "
+            f"{named}; no map is picked",
+            files,
+        )
+    return listing[0] if listing else None
+
+
+def main_worktree(top: Path) -> Path | None:
+    """The main folder of the repository that `top` is a linked worktree of, resolved, read from
+    git's own files with no git run: `top`'s `.git` file names the worktree's git folder, the
+    `commondir` file there names the repository's, and a repository's folder named `.git` stands
+    in its main folder.
+
+    None, never an error, for anything else: a plain clone, whose `.git` is a folder; a
+    submodule, whose git folder holds no `commondir`; a worktree whose main folder is gone, so
+    that nothing is read there; and a worktree of a bare repository or of a submodule, whose git
+    folder has another name and says nothing of a main folder."""
+    try:
+        named = _bytes_within(top / GIT_ENTRY, GIT_POINTER_BYTES)
+        if named is None or not named.startswith(GIT_POINTER):
+            return None
+        own = os.path.join(
+            top, os.fsdecode(named.removeprefix(GIT_POINTER).rstrip(b"\r\n"))
+        )
+        shared = _bytes_within(os.path.join(own, "commondir"), GIT_POINTER_BYTES)
+        if shared is None:
+            return None
+        common = Path(
+            os.path.realpath(os.path.join(own, os.fsdecode(shared.rstrip(b"\r\n"))))
+        )
+    except (OSError, ValueError):  # ValueError: bytes that are no path
+        return None
+    return common.parent if common.name == GIT_ENTRY else None
+
+
+def resolve_kit_project(folder: Path) -> KitProject:
+    """The kit project of `folder`, resolved, by three rules, with `T` the git top: the nearest
+    folder from `folder` up holding `.git` (a folder, or a worktree's or submodule's file). No
+    git is run.
+
+    1. The nearest folder from `folder` up to `T`, both included, that holds `.ai/`: a service
+       or a monorepo's service folder set up with its own `.ai/` is its own kit project.
+    2. The tracked location of the one team map that counts at `T`'s parent and lists `T`'s
+       folder name as a service (`listing_team_project`): the team project. When none lists `T`
+       and `T` is a linked worktree, the same of its main folder (`main_worktree`), unless that
+       holds `.ai/` and so is a kit project of its own: a worktree of a listed service belongs
+       to the team project its service does, wherever it stands.
+    3. Otherwise `checks.find_project_root(folder)`; with no `T`, rule 3 alone.
+
+    Could not measure when rule 2 meets an entry it cannot read at a parent that shows a team, a
+    map that counts there and is refused, or two such maps that list `T`: which project a listed
+    service's session writes in is then unknown, and nothing may be written."""
+    start = folder.resolve()
+    chain = (start, *start.parents)
+    top = next((up for up in chain if marks_a_project(up / GIT_ENTRY)), None)
+    if top is None:
+        return KitProject(find_project_root(start))
+    below_top = chain[: chain.index(top) + 1]
+    own = next((up for up in below_top if marks_a_project(up / KIT_FOLDER)), None)
+    if own is not None:
+        return KitProject(own)
+    listing = listing_team_project(top)
+    if listing is not None:
+        return KitProject(listing, top.name)
+    main = main_worktree(top)
+    if main is not None and not marks_a_project(main / KIT_FOLDER):
+        listing = listing_team_project(main)
+        if listing is not None:
+            return KitProject(listing, main.name)
+    return KitProject(find_project_root(start))
+
+
+def kit_project(folder: Path) -> Path | None:
+    """The folder whose `.ai/` the lessons and usage of a session at `folder` belong in, by the
+    rules of `resolve_kit_project`; None when no folder from `folder` up holds `.ai/` or `.git`.
+    Could not measure as `resolve_kit_project`."""
+    return resolve_kit_project(folder).path
+
+
+# `bare = true` in a git configuration, in the forms git takes for true, the key alone included.
+_BARE_RE = re.compile(rb'(?im)^[ \t]*bare[ \t]*(?:=[ \t]*"?(?:true|yes|on|1)\b|$)')
+
+
+def _is_bare(git_folder: Path) -> bool:
+    """Whether the repository of `git_folder` is bare by its own configuration, `config.worktree`
+    included, which holds the key once worktrees have a configuration of their own. A file that is
+    absent or cannot be read says nothing."""
+    for name in ("config", "config.worktree"):
+        try:
+            data = _bytes_within(git_folder / name, GIT_POINTER_BYTES)
+        except OSError:
+            continue
+        if data is not None and _BARE_RE.search(data) is not None:
+            return True
+    return False
+
+
+def usage_project(folder: Path) -> Path | None:
+    """The folder whose usage ledger takes the sessions of `folder`: its kit project, except for
+    a repository that no team map lists and that holds no `.ai/`. A folder above it can be its
+    kit project, a team folder that shares its ledger among them, and what a member does in a
+    personal repository is not the team's: its sessions are recorded in its own git top, and those
+    of a linked worktree in its main folder, which outlives the worktree. A bare repository has no
+    main folder, one whose git folder is called `.git` neither: a worktree of it is its own. None,
+    and could not measure, as `kit_project`."""
+    found = resolve_kit_project(folder)
+    if found.path is None or found.service:
+        return found.path
+    start = folder.resolve()
+    chain = (start, *start.parents)
+    top = next((up for up in chain if marks_a_project(up / GIT_ENTRY)), None)
+    if top is not None and found.path in top.parents:
+        main = main_worktree(top)
+        return top if main is None or _is_bare(main / GIT_ENTRY) else main
+    return found.path
+
+
 # --- writing the blocks -----------------------------------------------------------------------
 
 LINE_END_RE = re.compile(r"\r\n|\r|\n")
@@ -596,9 +1590,10 @@ def placed_blocks(
     order mark included, and the new lines take the file's first line ending. A file that does
     not exist yet is `header`, then the blocks.
 
-    Could not measure, before anything is written: a block with broken markers, two of one
-    block, two blocks that overlap, and a file that resolves outside the workspace, which is
-    never opened.
+    Could not measure, before anything is written: a git merge conflict that stops a reader of
+    one of the blocks (`merge_conflict`), named before a code block it leaves open, a block with
+    broken markers, two of one block, two blocks that overlap, and a file that resolves outside
+    the workspace, which is never opened.
     """
     if not present(path):
         created = [*header]
@@ -610,7 +1605,12 @@ def placed_blocks(
         raise CouldNotMeasure(path, None, NOT_OPENED)
     if not is_file(opened, path):
         raise CouldNotMeasure(path, None, "it is not a file")
-    document = read_document(path, opened)
+    document = read_document(path, opened, markdown=False)
+    for block in (*(block for block, _ in blocks), *remove):
+        conflict = merge_conflict(document, block)
+        if conflict is not None:
+            raise conflict
+    _refuse_open_fences(document)
     try:
         data = opened.read_bytes()
         text = data.removeprefix(BYTE_ORDER_MARK).decode("utf-8")

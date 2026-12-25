@@ -67,12 +67,14 @@ from test_service_index import (
     git_done,
     line_of,
     map_of,
+    monorepo,
     no_folder,
     opened_key,
     opened_under,
     opens_recorded,
     over_in,
     p_edit,
+    package,
     padded,
     parts_digest_of,
     piped,
@@ -83,10 +85,13 @@ from test_service_index import (
     specs_layout,
     w2_before_its_write,
     without_block,
+    workspaces,
     write,
     written,
+    written_monorepo,
 )
 from test_spec_check import (
+    CLONE_STATE,
     MAP_FILE,
     MAP_NAMED_PARENT,
     MAP_NAMED_SPECS,
@@ -97,6 +102,7 @@ from test_spec_check import (
     THREE_SERVICE,
     _guard_answering_with,  # pyright: ignore[reportPrivateUsage]
     _link_to,  # pyright: ignore[reportPrivateUsage]
+    changed_since_read,
     copy_four_language,
     copy_three_service,
     freshness_workspace,
@@ -1483,10 +1489,10 @@ AC07_ROWS = {
     "new source file": "orders/api/admin.openapi.yaml (appeared)",
     "deleted": "orders/openapi.yaml (gone)",
     "go service, new requirements.txt": "orders/requirements.txt (appeared)",
-    "edit beside an unreadable file": (
-        "orders/openapi.yaml (edited); could not read: orders/README.md"
-    ),
+    "edit beside an unreadable file": "orders/openapi.yaml (edited)",
 }
+# What a row's verdict names as could not read, after the clone-state sentence.
+AC07_UNREAD = {"edit beside an unreadable file": "orders/README.md"}
 
 
 @pytest.mark.parametrize("row", list(AC07_ROWS))
@@ -1510,7 +1516,7 @@ def test_a_changed_source_file_is_named_in_orders_tail_and_billing_reads_unchang
             readme.chmod(0o600)
     expected = {
         "billing": "unchanged",
-        "orders": f"changed since read: {AC07_ROWS[row]}",
+        "orders": changed_since_read("orders", AC07_ROWS[row], AC07_UNREAD.get(row)),
     }
     assert_tail(run, ws, expected)
 
@@ -1520,7 +1526,7 @@ def test_a_changed_source_file_is_named_in_orders_tail_and_billing_reads_unchang
     [
         ("dist", "unchanged"),
         (".cache", "unchanged"),
-        ("api", "changed since read: orders/api/openapi.yaml (appeared)"),
+        ("api", changed_since_read("orders", "orders/api/openapi.yaml (appeared)")),
     ],
 )
 def test_a_source_named_file_the_walk_never_reaches_prints_unchanged(
@@ -1606,7 +1612,7 @@ def test_a_crlf_map_file_prints_unchanged_and_its_write_changes_no_kit_value(
     [
         ("package-lock.json", "unchanged"),
         ("tsconfig.json", "unchanged"),
-        ("package.json", "changed since read: orders/package.json (edited)"),
+        ("package.json", changed_since_read("orders", "orders/package.json (edited)")),
     ],
 )
 def test_an_edit_to_a_file_counted_by_its_name_prints_unchanged(
@@ -1666,8 +1672,11 @@ def ledger_row(ws: Path) -> None:
     (b)), the row last in the table."""
     plant_repository(ws, "ledger", {"AGENTS.md": "# ledger\n"})
     last = table_lines(map_of(ws))[-1]
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
     replace_line(
-        map_of(ws), last, [last, "| ledger | - | Go | ledger/AGENTS.md | - | - | - |"]
+        map_of(ws),
+        last,
+        [last, "| ledger | - | Go | ledger/AGENTS.md | - | - | - | - |"],
     )
 
 
@@ -1707,7 +1716,9 @@ AC12_ROWS = {
         "unknown: no source file of orders to compare: neither the block nor the folder "
         "lists one"
     ),
-    "no source file, then one": "changed since read: orders/AGENTS.md (appeared)",
+    "no source file, then one": changed_since_read(
+        "orders", "orders/AGENTS.md (appeared)"
+    ),
 }
 
 
@@ -1859,7 +1870,7 @@ def test_a_write_by_an_older_kit_keeps_the_block_so_the_edit_still_prints(
     assert provenance_bytes(path) == kept
     assert data.index(service_index.OVERVIEW_END.encode()) < data.index(kept)
     run = lookup(capsys, ws, "--service", "orders")
-    edited = {"orders": "changed since read: orders/openapi.yaml (edited)"}
+    edited = {"orders": changed_since_read("orders", "orders/openapi.yaml (edited)")}
     assert_tail(run, ws, edited, service="orders")
 
 
@@ -2000,9 +2011,8 @@ def test_a_file_name_with_a_line_break_or_outside_ascii_is_named_with_question_m
     (api / "line\nbreak.proto").unlink()
     shown = "caf" + "?" * (len(accented) - len("caf.proto")) + ".proto"
     run = lookup(capsys, ws, "--service", "orders")
-    verdict = (
-        f"changed since read: orders/api/{shown} (edited), "
-        "orders/api/line?break.proto (gone)"
+    verdict = changed_since_read(
+        "orders", f"orders/api/{shown} (edited), orders/api/line?break.proto (gone)"
     )
     assert_tail(run, ws, {"orders": verdict}, service="orders")
 
@@ -2017,7 +2027,8 @@ def test_a_service_name_outside_ascii_is_masked_in_its_verdict_as_in_its_row(
     ws = w2(tmp_path, capsys)
     name = f"ord{chr(0xEB)}rs"
     last = table_lines(map_of(ws))[-1]
-    replace_line(map_of(ws), last, [last, f"| {name} | - | Go | - | - | - | - |"])
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
+    replace_line(map_of(ws), last, [last, f"| {name} | - | Go | - | - | - | - | - |"])
     table = [line.replace(name, "ord?rs") for line in table_lines(map_of(ws))]
     run = lookup(capsys, ws)
     assert (run.code, run.err) == (0, ""), run
@@ -2109,7 +2120,7 @@ def test_the_whole_lookup_opens_only_the_search_and_the_stamped_read_files(
     admin_added(ws)
     seen = opens_recorded(monkeypatch)
     run = lookup(capsys, ws)
-    appeared = "changed since read: orders/api/admin.openapi.yaml (appeared)"
+    appeared = changed_since_read("orders", "orders/api/admin.openapi.yaml (appeared)")
     assert_tail(run, ws, {"billing": "unchanged", "orders": appeared})
     stamped = {
         opened_key(ws / service / name)
@@ -2143,7 +2154,7 @@ def test_a_path_read_from_the_block_is_never_opened_and_reads_gone(
     edit(map_of(ws), "file openapi.yaml ", f"{record}\nfile openapi.yaml ")
     seen = opens_recorded(monkeypatch)
     run = lookup(capsys, ws, "--service", "orders")
-    gone = {"orders": "changed since read: orders/dist/openapi.yaml (gone)"}
+    gone = {"orders": changed_since_read("orders", "orders/dist/openapi.yaml (gone)")}
     assert_tail(run, ws, gone, service="orders")
     opened = {opened_key(path) for path in seen}
     assert opened_key(ws / ORDERS_OPENAPI) in opened, sorted(opened)
@@ -2163,8 +2174,9 @@ def test_a_row_names_a_folder_only_through_the_scan(
     write(outside / "openapi.yaml", _openapi("outside-api", "v1"))
     git_init(outside)
     last = table_lines(map_of(ws))[-1]
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
     added = [
-        f"| {name} | - | Go | - | - | - | - |" for name in ("../outside", "Orders")
+        f"| {name} | - | Go | - | - | - | - | - |" for name in ("../outside", "Orders")
     ]
     replace_line(map_of(ws), last, [last, *added])
     seen = opens_recorded(monkeypatch)
@@ -2193,7 +2205,8 @@ def test_a_row_named_for_the_specs_repository_prints_unknown_its_folder_named(
     assert si(capsys, ws, "--tracked-location", str(specs), "--write").code == 0
     path = map_of(specs)
     last = table_lines(path)[-1]
-    replace_line(path, last, [last, "| specs | - | Go | - | - | - | - |"])
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
+    replace_line(path, last, [last, "| specs | - | Go | - | - | - | - | - |"])
     run = lookup(capsys, ws, "--service", "specs")
     expected = {"specs": unknown("specs", provenance.Reason.NO_FOLDER)}
     assert_tail(run, ws, expected, service="specs", read=path)
@@ -2285,16 +2298,18 @@ def test_a_file_the_write_could_not_read_reads_unknown_until_a_write_reads_it(
 ) -> None:
     """team-map-provenance#TC-15 and team-map-provenance#TC-19 (team-map-provenance#UC-01 A3):
     the first case's state written (exit 2), then orders' lookup names the admin document the write
-    could not read; with its 0xFF byte removed, a write exits 0 and orders reads `unchanged`."""
+    could not read; with its 0xFF byte removed, a write exits 0 and orders reads `unchanged`.
+    Both writes accept orders, whose stamp each changes (team-project-collaboration design
+    C3)."""
     ws = a3_workspace(tmp_path, capsys)
-    assert si(capsys, ws, "--write").code == 2
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 2
     unread = "unknown: the last service-index --write could not read "
     run = lookup(capsys, ws, "--service", "orders")
     admin = {"orders": f"{unread}orders/api/admin.openapi.yaml"}
     assert_tail(run, ws, admin, service="orders")
     path = ws / "orders" / "api" / "admin.openapi.yaml"
     path.write_bytes(path.read_bytes().replace(b"\xff\n", b""))
-    assert si(capsys, ws, "--write").code == 0
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
     run = lookup(capsys, ws, "--service", "orders")
     assert_tail(run, ws, {"orders": "unchanged"}, service="orders")
 
@@ -2315,7 +2330,9 @@ def test_a_folder_the_write_could_not_list_reads_unknown_by_the_last_write(
             pytest.skip(
                 "an unlistable folder can still be listed here: counted, never a pass"
             )
-        assert si(capsys, ws, "--write").code == 2
+        # Accepted: the edit and the folder change orders' stamp (team-project-collaboration
+        # design C3), and only an accepted write records the new one.
+        assert si(capsys, ws, "--write", "--accept", "orders").code == 2
         run = lookup(capsys, ws, "--service", "orders")
     finally:
         clients.chmod(0o700)
@@ -2328,13 +2345,14 @@ def test_after_the_first_move_over_a_written_block_orders_reads_unchanged(
 ) -> None:
     """team-map-provenance#TC-24 (2) (team-map-provenance#UC-01 A6): W2's map file kept aside,
     the way back run, the copy put back, orders' document edited, and the move written (exit
-    0): the move writes the block anew, so orders reads `unchanged`."""
+    0): the move accepts orders, whose stamp the edit changes (team-project-collaboration
+    design C3), and writes the block anew, so orders reads `unchanged`."""
     ws = w2(tmp_path, capsys)
     aside = map_of(ws).read_bytes()
     assert si(capsys, ws, "--write", "--in-agents-md").code == 0
     write(map_of(ws), aside)
     p_edit(ws)
-    assert si(capsys, ws, "--write").code == 0
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
     run = lookup(capsys, ws, "--service", "orders")
     assert_tail(run, ws, {"orders": "unchanged"}, service="orders")
 
@@ -2369,7 +2387,7 @@ def test_a_file_edited_between_its_digest_and_its_read_prints_changed_since_read
     # This cell proves digest-first: a read-first write keeps the version read before the edit.
     assert "orders-api@v2" in cells(row_line(map_of(ws), "orders"))[5]
     run = lookup(capsys, ws, "--service", "orders")
-    edited = {"orders": "changed since read: orders/openapi.yaml (edited)"}
+    edited = {"orders": changed_since_read("orders", "orders/openapi.yaml (edited)")}
     assert_tail(run, ws, edited, service="orders")
 
 
@@ -2392,7 +2410,7 @@ def test_a_stale_or_thinned_block_prints_what_it_still_measures(
         lines = lines_of(map_of(ws))
         (record,) = [line for line in lines if line.startswith("file pyproject.toml")]
         replace_line(map_of(ws), record, [])
-        appeared = "changed since read: orders/pyproject.toml (appeared)"
+        appeared = changed_since_read("orders", "orders/pyproject.toml (appeared)")
         expected = {"billing": "unchanged", "orders": appeared}
     run = lookup(capsys, ws)
     assert_tail(run, ws, expected)
@@ -2405,8 +2423,9 @@ def test_after_a_write_over_a_class_table_disagreement_every_service_reads_uncha
 ) -> None:
     """team-map-provenance#TC-163 (4) (team-map-provenance#CH-02): W2 with one `file` record of
     orders made to disagree with the source classes, which the lookup reads as a block it
-    cannot read (the positive precondition), then written: the write rewrites the stamps whole,
-    and both services read `unchanged`."""
+    cannot read (the positive precondition), then written: the write, which accepts orders
+    (the record makes its stamp differ, team-project-collaboration design C3), rewrites the
+    stamps whole, and both services read `unchanged`."""
     ws = w2(tmp_path, capsys)
     class_table_disagreement(ws, kind)
     refused = lookup(capsys, ws)
@@ -2414,7 +2433,7 @@ def test_after_a_write_over_a_class_table_disagreement_every_service_reads_uncha
         refused.code == 0
         and "unknown: the provenance block cannot be read" in refused.out
     )
-    assert si(capsys, ws, "--write").code == 0
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
     assert_tail(lookup(capsys, ws), ws, UNCHANGED_W2)
 
 
@@ -2436,7 +2455,8 @@ def test_a_read_file_linked_out_of_the_workspace_reads_unknown_by_the_last_write
         pytest.skip(f"no file links here ({type(error).__name__}): counted")
     readme = ws / "billing" / "README.md"
     edit(readme, "Test command: dotnet test", "Test command: dotnet test --nologo")
-    assert si(capsys, ws, "--write").code == 2
+    # Accepted: the plants change billing's stamp (team-project-collaboration design C3).
+    assert si(capsys, ws, "--write", "--accept", "billing").code == 2
     run = lookup(capsys, ws, "--service", "billing")
     text = "unknown: the last service-index --write could not read billing/src/package.json"
     assert_tail(run, ws, {"billing": text}, service="billing")
@@ -2510,19 +2530,19 @@ COMMAND_EDITS: dict[str, tuple[Path, str, str, dict[str, str]]] = {
         ORDERS_AGENTS,
         ORDERS_COMMAND,
         "Test command: uv run pytest -q\n",
-        both(orders="changed since read: orders/AGENTS.md (edited)"),
+        both(orders=changed_since_read("orders", "orders/AGENTS.md (edited)")),
     ),
     "b-billing-command-changed": (
         BILLING_README,
         "Test command: dotnet test\n",
         "Test command: dotnet test --nologo\n",
-        both(billing="changed since read: billing/README.md (edited)"),
+        both(billing=changed_since_read("billing", "billing/README.md (edited)")),
     ),
     "c-orders-command-deleted": (
         ORDERS_AGENTS,
         ORDERS_COMMAND,
         "",
-        both(orders="changed since read: orders/AGENTS.md (edited)"),
+        both(orders=changed_since_read("orders", "orders/AGENTS.md (edited)")),
     ),
     "d-control-command-in-backticks": (
         ORDERS_AGENTS,
@@ -2571,7 +2591,7 @@ def test_a_readme_command_counts_where_the_rules_files_command_wins(
     assert_tail(
         lookup(capsys, ws),
         ws,
-        both(orders="changed since read: orders/README.md (edited)"),
+        both(orders=changed_since_read("orders", "orders/README.md (edited)")),
     )
 
 
@@ -2603,7 +2623,7 @@ def test_an_edit_inside_a_routes_section_prints_changed_since_read(
     before = target.read_bytes()
     ROUTES_EDITS[row](target)
     assert target.read_bytes() != before
-    edited = both(billing="changed since read: billing/README.md (edited)")
+    edited = both(billing=changed_since_read("billing", "billing/README.md (edited)"))
     assert_tail(lookup(capsys, ws), ws, edited)
 
 
@@ -2721,7 +2741,7 @@ def test_an_edit_to_a_part_of_a_package_json_prints_changed_since_read(
     plant(ws / relative)
     shown = relative.as_posix()
     run = lookup(capsys, ws, "--service", "orders")
-    edited = {"orders": f"changed since read: {shown} (edited)"}
+    edited = {"orders": changed_since_read("orders", f"{shown} (edited)")}
     assert_tail(run, ws, edited, service="orders")
 
 
@@ -2821,21 +2841,25 @@ def test_a_tsconfig_json_beside_a_package_json_appears_and_goes(
     if row.startswith("a-"):
         ws = w2(tmp_path, capsys)
         write(ws / "orders" / "clients" / "js" / "tsconfig.json", "{}\n")
-        verdict = "changed since read: orders/clients/js/tsconfig.json (appeared)"
+        verdict = changed_since_read(
+            "orders", "orders/clients/js/tsconfig.json (appeared)"
+        )
     else:
         ws = lone_tsconfig_workspace(tmp_path, capsys)
         web = ws / "orders" / "web" / "package.json"
         write(web, '{"name": "web"}\n')
         change = "appeared"
         if row.startswith("c-"):
-            assert si(capsys, ws, "--write").code == 0
+            # Accepted: the new file changes orders' stamp (team-project-collaboration,
+            # design C3), and only an accepted write records both.
+            assert si(capsys, ws, "--write", "--accept", "orders").code == 0
             records = file_records(ws, "orders")
             assert {"web/package.json", "web/tsconfig.json"} <= set(records), records
             web.unlink()
             change = "gone"
-        verdict = (
-            f"changed since read: orders/web/package.json ({change}), "
-            f"orders/web/tsconfig.json ({change})"
+        verdict = changed_since_read(
+            "orders",
+            f"orders/web/package.json ({change}), orders/web/tsconfig.json ({change})",
         )
     run = lookup(capsys, ws, "--service", "orders")
     assert_tail(run, ws, {"orders": verdict}, service="orders")
@@ -2873,16 +2897,19 @@ def test_a_content_fault_in_a_root_readme_prints_changed_since_read(
     before = target.read_bytes()
     plant(target)
     assert target.read_bytes() != before
-    edited = "changed since read: billing/README.md (edited)"
+    edited = changed_since_read("billing", "billing/README.md (edited)")
     verdicts = both(billing=edited) if faulty else UNCHANGED_W2
     assert_tail(lookup(capsys, ws), ws, verdicts)
     scan = scan_of(capsys, ws)
     finding = (
         f"{MAP_FILE.as_posix()}:{row_number(ws, 'billing')}: MAJOR changed-since-read: "
-        f"billing: billing/README.md (edited)"
+        "billing: billing/README.md (edited)"
     )
+    # The clone-state sentence is the finding's note line, right under it (CH-33).
+    note = f"  {CLONE_STATE.format(service='billing')}"
     if faulty:
         assert scan.code == 1 and finding in scan.lines, scan.out
+        assert scan.lines[scan.lines.index(finding) + 1] == note, scan.out
     else:
         assert scan.code == 0, scan.out
 
@@ -2890,11 +2917,11 @@ def test_a_content_fault_in_a_root_readme_prints_changed_since_read(
 PACKAGE_FAULTS: dict[str, tuple[Callable[[Path], None], str]] = {
     "a-a-json-array": (
         lambda target: write(target, "[]\n"),
-        "changed since read: orders/package.json (edited)",
+        changed_since_read("orders", "orders/package.json (edited)"),
     ),
     "b-no-json": (
         lambda target: write(target, '{"name": '),
-        "changed since read: orders/package.json (edited)",
+        changed_since_read("orders", "orders/package.json (edited)"),
     ),
     "c-control-its-keys-reversed": (
         lambda target: write(
@@ -3026,7 +3053,7 @@ def test_a_parts_kind_edited_between_its_digest_and_its_read_prints_changed_sinc
     # This cell proves digest-first: a read-first write keeps the command read before the edit.
     assert cells(row_line(map_of(ws), "orders"))[4] == "`uv run pytest -q`"
     run = lookup(capsys, ws, "--service", "orders")
-    edited = {"orders": "changed since read: orders/AGENTS.md (edited)"}
+    edited = {"orders": changed_since_read("orders", "orders/AGENTS.md (edited)")}
     assert_tail(run, ws, edited, service="orders")
 
 
@@ -3081,20 +3108,25 @@ def test_a_block_written_before_ch_39_reads_changed_since_read_until_one_write(
     `package.json`, and its lone `tsconfig.json` is gone, the safe direction; no verdict reads
     `unknown`, the record format being unchanged and a `tsconfig.json` record classed from its
     path alone. (2) One write exits 0, changes no kit value, records no `tsconfig.json`, and
-    the four records hold the parts digests again. (3) Both services read `unchanged`."""
+    the four records hold the parts digests again. (3) Both services read `unchanged`. The
+    write accepts both services: their stamps differ from the older build's
+    (team-project-collaboration design C3)."""
     ws = lone_tsconfig_workspace(tmp_path, capsys)
     whole_file_block(ws)
     first = lookup(capsys, ws)
     stale = both(
-        billing="changed since read: billing/AGENTS.md (edited), billing/README.md (edited)",
-        orders=(
-            "changed since read: orders/AGENTS.md (edited), "
-            "orders/clients/js/package.json (edited), orders/web/tsconfig.json (gone)"
+        billing=changed_since_read(
+            "billing", "billing/AGENTS.md (edited), billing/README.md (edited)"
+        ),
+        orders=changed_since_read(
+            "orders",
+            "orders/AGENTS.md (edited), orders/clients/js/package.json (edited), "
+            "orders/web/tsconfig.json (gone)",
         ),
     )
     assert_tail(first, ws, stale)
     assert "unknown" not in first.out
-    again = si(capsys, ws, "--write")
+    again = si(capsys, ws, "--write", "--accept", "billing", "--accept", "orders")
     assert again.code == 0, again.out
     assert "kit values changed: 0" in again.lines, again.out
     assert "web/tsconfig.json" not in file_records(ws, "orders")
@@ -3102,3 +3134,249 @@ def test_a_block_written_before_ch_39_reads_changed_since_read_until_one_write(
         record = f"file {name} {parts_digest_of(W2_PARTS[f'{service}/{name}'])}"
         assert record in entry_of(ws, service), entry_of(ws, service)
     assert_tail(lookup(capsys, ws), ws, UNCHANGED_W2)
+
+
+# --- team-project-collaboration, design C3: a merge conflict, and the clone-state sentence ----
+
+CONFLICT_SIDES = ("<<<<<<< HEAD", "=======", ">>>>>>> theirs")
+
+
+def conflict_in(path: Path, starts: str) -> tuple[int, int]:
+    """A git merge conflict as git leaves one, in place of the one line of `path` that starts
+    with `starts`: that line on our side, the same line with `v1` made `v2` on theirs. The
+    numbers of its first and last lines."""
+    lines = path.read_text(encoding="utf-8").split("\n")
+    (at,) = [n for n, line in enumerate(lines) if line.startswith(starts)]
+    theirs = lines[at].replace("v1", "v2")
+    assert theirs != lines[at], lines[at]
+    ours, middle, end = CONFLICT_SIDES
+    lines[at : at + 1] = [ours, lines[at], middle, theirs, end]
+    write(path, "\n".join(lines))
+    return at + 1, at + 5
+
+
+def test_the_lookup_names_a_merge_conflict_in_the_table_and_its_recovery(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-67: W2's table holds a git merge conflict around orders'
+    row. The lookup exits 2 with one line: the map file at the conflict's first line, `a git
+    merge conflict, lines <first> to <last>`, and the recovery in its order: `git checkout`
+    of the pushed version, then the write, then `git add`."""
+    ws = w2(tmp_path, capsys)
+    first, last = conflict_in(map_of(ws), "| orders |")
+    run = lookup(capsys, ws)
+    assert run.code == 2, run.out
+    (line,) = run.lines
+    assert line.startswith(
+        f"{MAP_FILE.as_posix()}:{first}: could not measure: a git merge conflict, "
+        f"lines {first} to {last}; "
+    ), line
+    order = [
+        "`git checkout origin/<default branch> -- .ai/team-map.md`",
+        "run the team-map write again",
+        "`git add .ai/team-map.md`",
+    ]
+    assert all(part in line for part in order), line
+    assert [line.index(part) for part in order] == sorted(
+        line.index(part) for part in order
+    )
+
+
+def test_a_service_agents_md_in_the_middle_of_a_merge_never_stops_the_lookup(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-71: orders' own `AGENTS.md`, which the search reads,
+    holds a git merge conflict; the map file is clean. The lookup exits 0 and prints the table:
+    a file that holds no team-map marker is not the map's, whatever it holds."""
+    ws = w2(tmp_path, capsys)
+    agents = ws / ORDERS_AGENTS
+    assert agents in workspace.search_team_map(ws).searched
+    ours, middle, end = CONFLICT_SIDES
+    write(agents, f"{written(agents)}{ours}\nours\n{middle}\ntheirs\n{end}\n")
+    run = lookup(capsys, ws)
+    assert run.code == 0, run.out
+    table = table_lines(map_of(ws))
+    assert run.lines[: len(table)] == table, run.out
+    assert "merge conflict" not in run.out
+
+
+def conflict_document(lines: Sequence[str]) -> spec_tables.Document:
+    """A map file's text: the team-map block holding `lines` after its heading."""
+    text = "\n".join([TEAM_MAP_BEGIN, "## Team map", *lines, TEAM_MAP_END, ""])
+    return spec_tables.parse_document(Path(MAP_FILE), text)
+
+
+def conflict_named(document: spec_tables.Document) -> str | None:
+    """What `blocks_in` says of `document`'s team-map block: the conflict text it stops on, or
+    None when it finds the block, which it must then find once."""
+    try:
+        found = workspace.blocks_in(document, workspace.TEAM_MAP)
+    except spec_tables.CouldNotMeasure as refused:
+        return f"{refused.line}: {refused.what}"
+    assert len(found) == 1, found
+    return None
+
+
+def test_conflict_markers_inside_a_code_fence_are_an_example() -> None:
+    """team-project-collaboration#TC-69: `<<<<<<<` and `>>>>>>>` lines inside a fenced code
+    block of the map file are an example: `blocks_in` reports no conflict and finds the block.
+    The control, the same lines outside the fence, is a conflict at its first line, line 3."""
+    ours, middle, end = CONFLICT_SIDES
+    example = [ours, "ours", middle, "theirs", end]
+    assert conflict_named(conflict_document(["```", *example, "```"])) is None
+    named = conflict_named(conflict_document(example))
+    assert named is not None and named.startswith(
+        "3: a git merge conflict, lines 3 to 7;"
+    )
+
+
+@pytest.mark.parametrize(
+    ("lines", "conflict"),
+    [
+        pytest.param(["======="], False, id="a-lone-middle"),
+        pytest.param(["<<<<<<< HEAD", "ours"], False, id="b-an-open-and-no-end"),
+        pytest.param([">>>>>>> theirs", "<<<<<<< HEAD"], False, id="c-the-end-first"),
+        pytest.param(["<<<<<<< HEAD", ">>>>>>> theirs"], True, id="d-the-control"),
+    ],
+)
+def test_only_an_open_and_a_later_end_marker_are_a_conflict(
+    lines: list[str], conflict: bool
+) -> None:
+    """team-project-collaboration#TC-70: a lone `=======` line is no conflict, and neither is an
+    open marker with no later end nor an end before the open; an open and a later end (d), the
+    control, are."""
+    named = conflict_named(conflict_document(lines))
+    assert (named is not None) == conflict, named
+    if conflict:
+        assert named is not None and ": a git merge conflict, lines 3 to 4;" in named
+
+
+def test_the_changed_since_read_verdict_names_the_members_clone_as_a_cause(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-76 (AC-24): orders' OpenAPI document edited after the
+    write. Orders' lookup prints its verdict with the clone-state sentence after the file;
+    billing, the control, reads `unchanged` with none."""
+    ws = w2(tmp_path, capsys)
+    p_edit(ws)
+    run = lookup(capsys, ws)
+    assert run.code == 0, run.out
+    assert (
+        "freshness orders: changed since read: orders/openapi.yaml (edited); this can mean "
+        "your orders clone is at another commit than the last writer's, or holds "
+        "uncommitted edits or a file git ignores there, such as a generated one"
+        in run.lines
+    ), run.out
+    assert "freshness billing: unchanged" in run.lines, run.out
+
+
+# --- team-project-collaboration, design C1 and C2: the nested note, monorepo freshness --------
+
+
+def test_the_lookup_names_a_nested_repository_as_the_dry_run_does(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-16, the lookup's run (CH-19, design C1): W2 written, then a
+    git repository at `group/billing`, one folder too deep to be a service. The lookup's notes
+    hold `not indexed: nested (group/billing)` with its fix, before the blind-spot sentence,
+    the line the dry run prints; the control, `group/notes` with no `.git`, adds no such
+    note."""
+    ws = w2(tmp_path, capsys)
+    (ws / "group" / "notes").mkdir(parents=True)
+    control = lookup(capsys, ws)
+    assert control.code == 0, control.out
+    assert not any("not indexed: nested" in line for line in control.lines), control.out
+    git_init(ws / "group" / "billing")
+    run = lookup(capsys, ws)
+    assert run.code == 0, run.out
+    note = "not indexed: nested (group/billing): if it is a service, clone it directly into the team folder"
+    assert run.lines[-2:] == [note, provenance.BLIND_SPOT], run.out
+    dry = si(capsys, ws)
+    assert note in dry.lines, dry.out
+
+
+def test_a_monorepo_lookup_judges_each_service_folder_from_the_same_scan(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-151: TC-10's monorepo written, then `apps/web`'s declared
+    `package.json` edited. The lookup reads `freshness apps/web: changed since read` with the
+    file named, and `freshness services/api: unchanged`."""
+    root = written_monorepo(tmp_path, capsys)
+    path = root / "apps" / "web" / "package.json"
+    write(path, package("web", "vitest run --coverage"))
+    run = lookup(capsys, root)
+    assert run.code == 0, run.out
+    web = next(line for line in run.lines if line.startswith("freshness apps/web: "))
+    assert web.startswith("freshness apps/web: changed since read: "), web
+    assert "apps/web/package.json (edited)" in web, web
+    assert "freshness services/api: unchanged" in run.lines, run.out
+
+
+def test_a_monorepo_names_no_repository_inside_it_as_a_service_to_clone(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-10's monorepo written, then a repository of its own at `third_party/proto`, as a
+    submodule sits: neither the lookup nor the dry run names it as one folder too deep, and the
+    verdicts stay, since the services are the folders the declaration names."""
+    root = written_monorepo(tmp_path, capsys)
+    git_init(root / "third_party" / "proto")
+    run = lookup(capsys, root)
+    assert run.code == 0, run.out
+    assert "freshness apps/web: unchanged" in run.lines, run.out
+    dry = si(capsys, root)
+    assert dry.code == 0, dry.out
+    for out in (run.out, dry.out):
+        assert "third_party" not in out, out
+
+
+@pytest.mark.parametrize("cause", ["a refused pattern", "no git repository"])
+def test_a_monorepo_whose_folders_cannot_be_listed_still_prints_its_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], cause: str
+) -> None:
+    """TC-10's monorepo written, then its `package.json` declares a pattern the kit refuses, or
+    git can no longer say what it tracks. The map is committed and readable, so the lookup prints
+    the row and exits 0; the service's freshness is `unknown`, with what could not be measured,
+    and nothing goes to stderr."""
+    root = written_monorepo(tmp_path, capsys)
+    row = next(
+        line for line in written(map_of(root)).splitlines() if "| apps/web |" in line
+    )
+    if cause == "a refused pattern":
+        write(root / "package.json", workspaces("apps/{web,admin}"))
+        said = "package.json:"
+    else:
+        (root / ".git").rename(root / "git-away")
+        said = "the files git tracks could not be listed"
+    assert main(["team-map", "--workspace", str(root), "--service", "apps/web"]) == 0
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert row in lines, captured.out
+    (fresh,) = [line for line in lines if line.startswith("freshness ")]
+    assert fresh.startswith("freshness apps/web: unknown: ") and said in fresh, fresh
+    assert lines[-1] == provenance.BLIND_SPOT, captured.out
+    assert captured.err == ""
+
+
+def test_the_blind_spot_sentence_names_a_monorepo_services_root_lock_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-154: as TC-153, written; the lookup's blind-spot sentence
+    names files outside the service folder, the root lock file among them. Its control: the
+    root lock file edited, the verdict still reads `unchanged`, which is the blind spot the
+    sentence names."""
+    root = monorepo(
+        tmp_path / "shop",
+        {
+            "package.json": workspaces("apps/*"),
+            "pnpm-lock.yaml": "lockfileVersion: '9.0'\n",
+            "apps/web/package.json": package("web", "vitest run"),
+        },
+    )
+    assert si(capsys, root, "--tracked-location", str(root), "--write").code == 0
+    write(root / "pnpm-lock.yaml", "lockfileVersion: '9.1'\n")
+    run = lookup(capsys, root)
+    assert run.code == 0, run.out
+    assert "freshness apps/web: unchanged" in run.lines, run.out
+    sentence = run.lines[-1]
+    assert sentence == provenance.BLIND_SPOT, run.out
+    assert "outside the service's folder" in sentence and "root lock file" in sentence

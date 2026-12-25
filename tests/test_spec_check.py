@@ -73,6 +73,47 @@ TEAM_MAP_END = "<!-- lemmi-ai-kit:end team-map -->"
 # --- helpers the other new test files import -------------------------------------------------
 
 
+# What a `changed since read` verdict says after its files since team-project-collaboration
+# (design C3, AC-24), written out here so the cases owe it to the design, not to the code.
+CLONE_STATE = (
+    "this can mean your {service} clone is at another commit than the last writer's, or "
+    "holds uncommitted edits or a file git ignores there, such as a generated one"
+)
+
+
+def changed_detail(service: str, files: str, unread: str | None = None) -> str:
+    """What `service`'s `changed-since-read` finding says after the service: its files, then
+    what could not be read when there is any. The clone-state sentence is the finding's note
+    (`note_line`), never its subject, the key an accepted-findings file matches on (CH-33)."""
+    return files if unread is None else f"{files}; could not read: {unread}"
+
+
+def changed_since_read(service: str, files: str, unread: str | None = None) -> str:
+    """The text of `service`'s `changed since read` verdict after `freshness <service>: `: its
+    files, the clone-state sentence, and what could not be read when there is any."""
+    said = f"changed since read: {files}; {CLONE_STATE.format(service=service)}"
+    return said if unread is None else f"{said}; could not read: {unread}"
+
+
+# What `row-without-folder` says of a row since team-project-collaboration (design C3, AC-24):
+# a member need not clone every service. It is the finding's note, never its subject (CH-33).
+NOT_CLONED = "this can mean the service is not cloned on this machine"
+NO_ROW = (
+    "this can be a folder that is no service, such as a tool of your own; service-index "
+    "--write --add gives a service its row"
+)
+
+
+def note_line(text: str) -> str:
+    """A finding's note as spec-check prints it, on its own line under the finding."""
+    return f"  {text}"
+
+
+def clone_note(service: str) -> str:
+    """The note line of `service`'s `changed-since-read` finding."""
+    return note_line(CLONE_STATE.format(service=service))
+
+
 def git_init(folder: Path) -> None:
     """`git init` in `folder`; fail loudly if git cannot."""
     done = subprocess.run(
@@ -2243,13 +2284,15 @@ def test_a_workspace_run_prints_its_scan_surface_and_says_no_spec_was_given(
 def test_a_workspace_run_with_a_finding_exits_1(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """multi-service-specs#TC-328"""
+    """multi-service-specs#TC-328. The finding's note says that a folder with no row may be no
+    service, and what gives a service its row."""
     ws = copy_three_service(tmp_path)
     remove_team_row(ws / MAP_FILE, "payments")
     run = run_spec_check(capsys, "--workspace", str(ws))
     assert run.code == 1, run.out
     printed = [line for line in run.lines if SEVERITY_TOKEN_RE.search(line)]
     assert len(printed) == 1 and printed[0].endswith("MAJOR repo-unmapped: payments")
+    assert run.lines[run.lines.index(printed[0]) + 1] == note_line(NO_ROW), run.out
     assert "0 blocker(s), 1 major(s)" in run.scan
     assert "4 workspace repositories" in run.scan
     assert_kinds("multi-service-specs#TC-328", run.findings)
@@ -2494,7 +2537,11 @@ def test_a_finding_about_the_map_is_printed_in_the_file_that_holds_the_table(
     elif plant == "ledger-row-added":
         add_ledger_row(table)
         expected = Printed(
-            shown, line_of(table, LEDGER_ROW), "MAJOR", "row-without-folder", "ledger"
+            shown,
+            line_of(table, LEDGER_ROW),
+            "MAJOR",
+            "row-without-folder",
+            "ledger",
         )
     else:
         first, second = repeat_line(table, TEAM_ROWS["billing"])
@@ -5928,9 +5975,15 @@ def test_a_changed_service_is_one_major_finding_at_its_first_row(
     assert not [digest for digest in digests if digest in run.out], run.out
     finding = (
         f"{MAP_SHOWN}:{row_number(ws, 'orders')}: MAJOR changed-since-read: "
-        "orders: orders/openapi.yaml (edited)"
+        f"orders: {changed_detail('orders', 'orders/openapi.yaml (edited)')}"
     )
-    expected = [finding, scan_line(1, 2, (1, 1, 0)), SENTENCE, WORKSPACE_ONLY]
+    expected = [
+        finding,
+        clone_note("orders"),
+        scan_line(1, 2, (1, 1, 0)),
+        SENTENCE,
+        WORKSPACE_ONLY,
+    ]
     assert (run.code, run.lines, run.err) == (1, expected, ""), run.out
     assert_kinds("team-map-provenance#TC-98", run.findings)
     assert snapshot(ws) == before
@@ -5958,7 +6011,13 @@ def ac18_run(
         billing = row_number(ws, "billing")
         _remove_tree(ws / "billing")
         finding = f"{MAP_SHOWN}:{billing}: MAJOR row-without-folder: billing"
-        expected = [whole, finding, scan_line(1, 1, (0, 0, 2)), *tail]
+        expected = [
+            whole,
+            finding,
+            note_line(NOT_CLONED),
+            scan_line(1, 1, (0, 0, 2)),
+            *tail,
+        ]
     elif row == "old layout":
         written = main(
             ["service-index", "--workspace", str(ws), "--write", "--in-agents-md"]
@@ -6144,7 +6203,10 @@ def test_a_run_that_names_a_spec_prints_no_freshness_and_keeps_its_exit_code(
         alone = scan_of(capsys, ws)
         assert alone.code == 1, alone.out
         assert [(p.kind, p.subject) for p in alone.findings] == [
-            ("changed-since-read", "orders: orders/AGENTS.md (edited)")
+            (
+                "changed-since-read",
+                f"orders: {changed_detail('orders', 'orders/AGENTS.md (edited)')}",
+            )
         ], alone.out
     run = run_b0(capsys, ws)
     assert (run.code, run.lines, run.err) == (0, [CLEAN_SCAN, PARTICIPANTS], "")
@@ -6167,12 +6229,25 @@ def test_a_row_without_folder_has_no_freshness_unless_the_whole_map_has_a_reason
     )
     _remove_tree(ws / "billing")
     run = scan_of(capsys, ws)
-    expected = [finding, scan_line(1, 1, (1, 0, 0)), SENTENCE, WORKSPACE_ONLY]
+    expected = [
+        finding,
+        note_line(NOT_CLONED),
+        scan_line(1, 1, (1, 0, 0)),
+        SENTENCE,
+        WORKSPACE_ONLY,
+    ]
     assert (run.code, run.lines) == (1, expected), run.out
     without_provenance(ws / MAP_FILE)
     twin = scan_of(capsys, ws)
     first = could_not_measure((W2_ROWS, reason_text(provenance.Reason.NO_BLOCK)))
-    expected = [first, finding, scan_line(1, 1, (0, 0, 2)), SENTENCE, WORKSPACE_ONLY]
+    expected = [
+        first,
+        finding,
+        note_line(NOT_CLONED),
+        scan_line(1, 1, (0, 0, 2)),
+        SENTENCE,
+        WORKSPACE_ONLY,
+    ]
     assert (twin.code, twin.lines) == (1, expected), twin.out
 
 
@@ -6189,8 +6264,12 @@ def test_a_scan_that_judges_no_service_prints_todays_scan_line(
         _remove_tree(ws / service / ".git")
     run = scan_of(capsys, ws)
     findings = [
-        f"{MAP_SHOWN}:{line}: MAJOR row-without-folder: {service}"
+        printed
         for service, line in rows.items()
+        for printed in (
+            f"{MAP_SHOWN}:{line}: MAJOR row-without-folder: {service}",
+            note_line(NOT_CLONED),
+        )
     ]
     expected = [*findings, scan_line(2, 0, None), WORKSPACE_ONLY]
     assert (run.code, run.lines) == (1, expected), run.out
@@ -6215,7 +6294,9 @@ def test_a_repeated_service_gets_one_verdict_at_its_first_row(
     )
     run = scan_of(capsys, ws)
     expected = [
-        f"{MAP_SHOWN}:{first}: MAJOR changed-since-read: billing: billing/README.md (edited)",
+        f"{MAP_SHOWN}:{first}: MAJOR changed-since-read: "
+        f"billing: {changed_detail('billing', 'billing/README.md (edited)')}",
+        clone_note("billing"),
         f"{MAP_SHOWN}:{second}: MAJOR duplicate-id: billing (first at line {first})",
         scan_line(2, 2, (1, 1, 0)),
         SENTENCE,
@@ -6244,7 +6325,10 @@ def test_a_file_name_that_cannot_print_is_named_with_question_marks_in_the_scan(
         pytest.skip(
             f"no line break in a file name here ({type(error).__name__}): counted"
         )
-    assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
+    # Accepted: the two new files change orders' stamp (team-project-collaboration design
+    # C3), and only an accepted write records them.
+    written = ["service-index", "--workspace", str(ws), "--write", "--accept", "orders"]
+    assert main(written) == 0
     capsys.readouterr()
     clean = scan_of(capsys, ws)
     assert (clean.code, clean.lines[0]) == (0, scan_line(0, 2, (2, 0, 0))), clean.out
@@ -6259,7 +6343,7 @@ def test_a_file_name_that_cannot_print_is_named_with_question_marks_in_the_scan(
             run = scan_of(capsys, ws)
             first = (
                 f"{MAP_SHOWN}:{row_number(ws, 'orders')}: MAJOR changed-since-read: "
-                f"orders: {names.replace(',', ' (edited),')} (edited)"
+                f"orders: {changed_detail('orders', names.replace(',', ' (edited),') + ' (edited)')}"
             )
         else:
             if not all([_made_unreadable(path) for path in files]):
@@ -6324,11 +6408,12 @@ def test_an_accepted_changed_service_stays_accepted_through_a_later_edit(
     row = row_number(ws, "orders")
     old = (
         f"{accepted_findings.PRE_EXISTING}{MAP_SHOWN}:{row}: MAJOR changed-since-read: "
-        "orders: orders/AGENTS.md (edited), orders/openapi.yaml (edited)"
+        f"orders: {changed_detail('orders', 'orders/AGENTS.md (edited), orders/openapi.yaml (edited)')}"
     )
     segment = f"; baseline {accepted_findings.FILE_NAME}: 1 pre-existing, 0 stale ---"
     scan = scan_line(0, 2, (1, 1, 0)).removesuffix(" ---") + segment
-    assert (run.code, run.lines) == (0, [old, scan, SENTENCE, WORKSPACE_ONLY]), run.out
+    expected = [old, clone_note("orders"), scan, SENTENCE, WORKSPACE_ONLY]
+    assert (run.code, run.lines) == (0, expected), run.out
     assert file.read_bytes() == held
 
 
@@ -6381,6 +6466,7 @@ def test_a_service_that_cannot_be_measured_never_hides_an_unrelated_finding(
     expected = [
         could_not_measure(("orders", "orders/openapi.yaml cannot be read now")),
         f"{MAP_SHOWN}:{begin}: MAJOR repo-unmapped: ledger",
+        note_line(NO_ROW),
         scan_line(1, 3, (1, 0, 1)),
         SENTENCE,
         WORKSPACE_ONLY,
@@ -6397,7 +6483,8 @@ def test_a_service_with_nothing_to_compare_keeps_the_scan_at_exit_2(
     same run with `--baseline`."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     ledger_repository(ws, {"notes.txt": "notes\n"})
-    insert_lines(ws / MAP_FILE, TEAM_MAP_END, [LEDGER_ROW])
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
+    insert_lines(ws / MAP_FILE, TEAM_MAP_END, [LEDGER_ROW + " - |"])
     assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
     capsys.readouterr()
     reason = "no source file of ledger to compare: neither the block nor the folder lists one"
@@ -6430,6 +6517,9 @@ def test_unknown_freshness_keeps_a_run_whose_every_finding_is_accepted_at_exit_2
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     ledger_repository(ws, {"AGENTS.md": "# ledger\n"})
     assert scan_of(capsys, ws, "--write-baseline").code == 0
+    accepted = json.loads((ws / accepted_findings.FILE_NAME).read_text("utf-8"))
+    (entry,) = accepted["entries"]
+    assert (entry["kind"], entry["subject"]) == ("repo-unmapped", "ledger")  # no note
     control = scan_of(capsys, ws, "--baseline")
     assert control.code == 0, control.out
     without_provenance(ws / MAP_FILE)
@@ -6438,6 +6528,7 @@ def test_unknown_freshness_keeps_a_run_whose_every_finding_is_accepted_at_exit_2
     expected = [
         could_not_measure((W2_ROWS, reason_text(provenance.Reason.NO_BLOCK))),
         f"{accepted_findings.PRE_EXISTING}{MAP_SHOWN}:{begin}: MAJOR repo-unmapped: ledger",
+        note_line(NO_ROW),
         scan_line(0, 3, (0, 0, 2)).removesuffix(" ---") + baseline_segment(),
         SENTENCE,
         WORKSPACE_ONLY,
@@ -6485,6 +6576,7 @@ def test_an_accepted_row_without_folder_reaches_exit_0(
         scan = scan_line(0, 1, (1, 0, 0)).removesuffix(" ---") + baseline_segment()
         expected = [
             accepted_findings.PRE_EXISTING + old,
+            note_line(NOT_CLONED),
             scan,
             SENTENCE,
             WORKSPACE_ONLY,
@@ -6547,7 +6639,8 @@ def test_one_service_whose_freshness_cannot_be_measured_stops_a_write(
     naming ledger alone."""
     ws = freshness_workspace(tmp_path, capsys, "two-service")
     ledger_repository(ws, {"notes.txt": "notes\n"})
-    insert_lines(ws / MAP_FILE, TEAM_MAP_END, [LEDGER_ROW])
+    # Eight cells: a write's map has Clone URL last (team-project-collaboration, design C1).
+    insert_lines(ws / MAP_FILE, TEAM_MAP_END, [LEDGER_ROW + " - |"])
     assert main(["service-index", "--workspace", str(ws), "--write"]) == 0
     capsys.readouterr()
     reason = "no source file of ledger to compare: neither the block nor the folder lists one"
@@ -6704,7 +6797,7 @@ def test_a_finding_names_every_changed_file_sorted_and_none_cut(
     ]
     finding = (
         f"{MAP_SHOWN}:{row_number(ws, 'orders')}: MAJOR changed-since-read: "
-        f"orders: {', '.join(files)}"
+        f"orders: {changed_detail('orders', ', '.join(files))}"
     )
     assert (run.code, run.lines[0]) == (1, finding), run.out
 
@@ -6781,7 +6874,10 @@ def test_what_the_last_write_could_not_read_is_named_until_a_write_reads_it(
             pass
         else:
             pytest.skip("a mode-0o111 folder can still be listed here: counted")
-        assert main(["service-index", "--workspace", str(ws), "--write"]) == 2
+        # Accepted: the folder changes orders' stamp (team-project-collaboration design
+        # C3), and only an accepted write records what it could not read.
+        written = ["service-index", "--workspace", str(ws), "--write"]
+        assert main([*written, "--accept", "orders"]) == 2
     finally:
         target.chmod(0o755)
     capsys.readouterr()
@@ -6791,9 +6887,15 @@ def test_what_the_last_write_could_not_read_is_named_until_a_write_reads_it(
     if edited:
         first = (
             f"{MAP_SHOWN}:{row_number(ws, 'orders')}: MAJOR changed-since-read: "
-            f"orders: orders/AGENTS.md (edited); could not read: {folder}"
+            f"orders: {changed_detail('orders', 'orders/AGENTS.md (edited)', folder)}"
         )
-        expected = [first, scan_line(1, 2, (1, 1, 0)), SENTENCE, WORKSPACE_ONLY]
+        expected = [
+            first,
+            clone_note("orders"),
+            scan_line(1, 2, (1, 1, 0)),
+            SENTENCE,
+            WORKSPACE_ONLY,
+        ]
     else:
         reason = f"the last service-index --write could not read {folder}"
         first = could_not_measure(("orders", reason))
@@ -6993,3 +7095,233 @@ def test_a_contract_a_service_consumes_from_itself_is_no_cycle(
     assert [(f.severity, f.kind, f.subject) for f in run.findings] == [
         ("BLOCKER", "contract-not-drawn", "C1 (orders -> orders)")
     ], run.out
+
+
+# --- team-project-collaboration, design C3: a merge conflict, and two wordings -----------------
+
+
+def test_spec_check_names_a_merge_conflict_in_the_table_with_its_lines(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-143: as TC-67, W2's table holding a git merge conflict
+    around orders' row: the scan exits 2, its first line naming the map file at the conflict's
+    first line and `a git merge conflict, lines <first> to <last>`, as the lookup does (one
+    seam, `workspace.blocks_in`)."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    lines = _lines(ws / MAP_FILE)
+    (at,) = [n for n, line in enumerate(lines) if line.startswith("| orders |")]
+    theirs = lines[at].replace("v1", "v2")
+    lines[at : at + 1] = [
+        "<<<<<<< HEAD",
+        lines[at],
+        "=======",
+        theirs,
+        ">>>>>>> theirs",
+    ]
+    (ws / MAP_FILE).write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    first, last = at + 1, at + 5
+    run = scan_of(capsys, ws)
+    assert run.code == 2, run.out
+    assert run.lines[0].startswith(
+        f"{MAP_SHOWN}:{first}: could not measure: a git merge conflict, "
+        f"lines {first} to {last}; "
+    ), run.out
+    assert (
+        "`git checkout origin/<default branch> -- .ai/team-map.md`" in run.lines[0]
+    ), run.out
+
+
+def test_a_changed_service_finding_names_the_members_clone_and_stays_major(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-77 (AC-24, team-map-provenance#D-22 standing): as TC-76,
+    orders' OpenAPI document edited after the write. The scan's finding is `MAJOR
+    changed-since-read`, its subject as before, with the clone-state sentence on its note line
+    right under it (CH-33), and the run exits 1, as before."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    path = ws / "orders" / "openapi.yaml"
+    text = path.read_text(encoding="utf-8")
+    assert text.count("version: v1") == 1
+    path.write_text(text.replace("version: v1", "version: v2"), encoding="utf-8")
+    run = scan_of(capsys, ws)
+    assert run.code == 1, run.out
+    finding = (
+        f"{MAP_SHOWN}:{row_number(ws, 'orders')}: MAJOR changed-since-read: orders: "
+        "orders/openapi.yaml (edited)"
+    )
+    at = run.lines.index(finding)
+    assert run.lines[at + 1] == (
+        "  this can mean your orders clone is at another commit than the last writer's, "
+        "or holds uncommitted edits or a file git ignores there, such as a generated one"
+    ), run.out
+
+
+def test_row_without_folder_says_the_service_may_not_be_cloned_here(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-78: W2 with billing's folder absent. The
+    `row-without-folder` finding adds that this can mean the service is not cloned on this
+    machine, on its note line right under the finding; its severity is Major and the run exits
+    1, as before. Its CH-33 run: an accepted-findings file that accepts that finding as an
+    earlier release wrote it, subject `billing`: `--baseline` reports it `pre-existing`,
+    never new, and exits 0."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    _remove_tree(ws / "billing")
+    run = scan_of(capsys, ws)
+    assert run.code == 1, run.out
+    finding = (
+        f"{MAP_SHOWN}:{row_number(ws, 'billing')}: MAJOR row-without-folder: billing"
+    )
+    at = run.lines.index(finding)
+    assert run.lines[at + 1] == (
+        "  this can mean the service is not cloned on this machine"
+    ), run.out
+    report = spec_check.check(ws)
+    (found,) = report.findings
+    assert spec_check.key_of(found, ws).subject == "billing"
+    accepted_file(ws, ("row-without-folder", "billing"))
+    judged = scan_of(capsys, ws, "--baseline")
+    assert judged.code == 0, judged.out
+    assert accepted_findings.PRE_EXISTING + finding in judged.lines, judged.out
+    assert finding not in judged.lines, judged.out
+
+
+CONFLICT_SIDES = ("<<<<<<< HEAD", "=======", ">>>>>>> theirs")
+
+
+def conflict_around(
+    path: Path, starts: str, ours_first: Sequence[str] = ()
+) -> tuple[int, int]:
+    """A git merge conflict as git leaves one in place of the one line of `path` that starts
+    with `starts`: `ours_first` and that line on our side, the line with a word added on theirs.
+    The numbers of its first and last lines."""
+    lines = _lines(path)
+    (at,) = [n for n, line in enumerate(lines) if line.startswith(starts)]
+    ours, middle, end = CONFLICT_SIDES
+    side = [*ours_first, lines[at]]
+    lines[at : at + 1] = [ours, *side, middle, f"{lines[at]} theirs", end]
+    _write_lines(path, lines)
+    return at + 1, at + len(side) + 4
+
+
+def lookup_of(capsys: pytest.CaptureFixture[str], ws: Path) -> Run:
+    """`team-map --workspace <ws>` in process."""
+    code = main(["team-map", "--workspace", str(ws)])
+    captured = capsys.readouterr()
+    return Run(code, captured.out, captured.err)
+
+
+@pytest.mark.parametrize(
+    "plant", ["agents-md outside the pointer", "agents-md inside the pointer"]
+)
+def test_a_conflict_in_the_tracked_agents_md_stops_only_over_the_pointer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], plant: str
+) -> None:
+    """team-project-collaboration#TC-143, its CH-28 runs on the tracked `AGENTS.md`, which the
+    team also writes by hand: a conflict below the pointer block stops nothing, spec-check and
+    the lookup exiting 0 as before this work; one over the pointer's `Spec location:` line stops
+    both with exit 2, naming `AGENTS.md`'s range and a recovery by hand, never `git checkout
+    --theirs`, which would drop the member's own edits to the file."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    agents = ws / "AGENTS.md"
+    if plant.endswith("outside the pointer"):
+        _write_lines(agents, [*_lines(agents), "", "A note the team wrote."])
+        first, last = conflict_around(agents, "A note the team wrote.")
+    else:
+        first, last = conflict_around(agents, "Spec location:")
+    for run in (scan_of(capsys, ws), lookup_of(capsys, ws)):
+        if plant.endswith("outside the pointer"):
+            assert run.code == 0, run.out
+            assert "merge conflict" not in run.out
+            continue
+        assert run.code == 2, run.out
+        (line,) = [line for line in run.lines if "merge conflict" in line]
+        assert line.startswith(
+            f"AGENTS.md:{first}: could not measure: a git merge conflict, lines {first} to "
+            f"{last}, over its team-map block; "
+        ), line
+        assert "Resolve this conflict in AGENTS.md by hand" in line, line
+        assert "git checkout" not in line and "--theirs" not in line, line
+
+
+def test_a_conflict_whose_side_opens_an_unclosed_fence_is_named_as_a_conflict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-143, its CH-28 fenced run: W2's map holds a conflict
+    around orders' row whose one side opens a code fence it never closes. spec-check exits 2
+    naming the conflict and its lines, not the open code block; the control, the same fence
+    line with no conflict, is the open code block."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    map_file = ws / MAP_FILE
+    clean = _lines(map_file)
+    first, last = conflict_around(map_file, "| orders |", ours_first=["```text"])
+    run = scan_of(capsys, ws)
+    assert run.code == 2, run.out
+    assert run.lines[0].startswith(
+        f"{MAP_SHOWN}:{first}: could not measure: a git merge conflict, lines {first} to "
+        f"{last}; "
+    ), run.out
+    assert "never closed" not in run.out
+    at = next(n for n, line in enumerate(clean) if line.startswith("| orders |"))
+    _write_lines(map_file, [*clean[:at], "```text", *clean[at:]])
+    control = scan_of(capsys, ws)
+    assert control.code == 2, control.out
+    assert "a code block that is never closed" in control.lines[0], control.out
+
+
+def test_spec_check_takes_a_monorepos_service_folders_as_service_index_writes_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-151, spec-check's run (design C2: `spec_check._read` takes
+    the same scan): a monorepo whose `package.json` declares `apps/*`, written by service-index.
+    spec-check counts its 2 service folders, finds no `row-without-folder` and no
+    `repo-unmapped`, and judges both `unchanged`; once `apps/web`'s `package.json` is edited it
+    judges that one changed since read. The control, a third declared folder added and tracked,
+    is a `repo-unmapped` finding: the scan is the monorepo's, not the workspace's child
+    repositories, of which it holds none."""
+    root = tmp_path / "shop"
+    files = {
+        "package.json": '{"name": "shop", "workspaces": ["apps/*"]}\n',
+        "package-lock.json": "{}\n",
+        "apps/web/package.json": '{"name": "web", "scripts": {"test": "vitest"}}\n',
+        "apps/admin/package.json": '{"name": "admin"}\n',
+    }
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    git_init(root)
+    assert (
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=False).returncode
+        == 0
+    )
+    written = main(
+        [
+            "service-index",
+            "--workspace",
+            str(root),
+            "--tracked-location",
+            str(root),
+            "--write",
+        ]
+    )
+    assert written == 0, capsys.readouterr().out
+    capsys.readouterr()
+    clean = scan_of(capsys, root)
+    assert clean.code == 0, clean.out
+    assert "row-without-folder" not in clean.out and "repo-unmapped" not in clean.out
+    assert "2 workspace repositories" in clean.scan, clean.out
+    assert "freshness: 2 unchanged, 0 changed since read" in clean.scan, clean.out
+    (root / "apps" / "web" / "package.json").write_text(
+        '{"name": "web", "scripts": {"test": "vitest run"}}\n', encoding="utf-8"
+    )
+    edited = scan_of(capsys, root)
+    assert "freshness: 1 unchanged, 1 changed since read" in edited.scan, edited.out
+    assert "apps/web" in edited.out, edited.out
+    (root / "apps" / "new").mkdir()
+    (root / "apps" / "new" / "package.json").write_text("{}\n", encoding="utf-8")
+    assert (
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=False).returncode
+        == 0
+    )
+    control = scan_of(capsys, root)
+    assert "repo-unmapped" in control.out and "apps/new" in control.out, control.out

@@ -411,7 +411,7 @@ the error's name); the session stays in the run and the exit code does not chang
 number, because counting tool calls needs no root. Write the reason, never a 0. Both threads carry
 the same status: the sub-agents are measured against the main thread's root.
 
-Rule actions are `not-configured` when the run's working directory holds no
+Rule actions are `not-configured` when the kit project of the run's working directory holds no
 `.ai/rule-actions.json`, and `not-counted` when the file cannot be read, is not UTF-8 JSON or is not
 in the format below, each with a reason of its own, or when counting them raised (`could not be
 counted`, with the error's name); `counts`, `unlocated` and `samples` are then empty, and the home
@@ -479,8 +479,10 @@ The text cannot tell what a run did, so a read that an `&&` skipped, or one afte
 failed, is counted where the text places it.
 
 **Rule actions (v9).** A project lists the actions its rules forbid in `.ai/rule-actions.json`,
-read once per run from the **working directory of the run**: the project the extractor is started
-from, whatever folder a session started in. The kit ships no list: one project's rules read as
+read once per run from the **kit project the extractor names** (`kit project: <path>` on stderr;
+for a service a team map lists, with no `.ai/` of its own, the team project), else from the
+**working directory of the run**: the project the extractor is started from, whatever folder a
+session started in. The kit ships no list: one project's rules read as
 every project's would be wrong for the rest, so a project writes its own, for example:
 
 ```json
@@ -513,7 +515,7 @@ every project's would be wrong for the rest, so a project writes its own, for ex
 - The 2,000-character cut bounds the length a pattern reads, not the time it takes: a pattern with
   nested quantifiers (`(a+)+`) can still stall a run, so keep patterns linear.
 - A `rootOnly` rule counts a command only where it runs inside the folder that holds the rule file
-  (the run's working directory), not the session's root: the record's `cwd`, then each move before
+  (that kit project, else the run's working directory), not the session's root: the record's `cwd`, then each move before
   the command that still holds there, followed as for the shell reads above, and for a git command
   its own `-C` options before the subcommand, each placed against the one before. A move into that
   folder or within it keeps the command there; a command placed elsewhere counts nowhere. One

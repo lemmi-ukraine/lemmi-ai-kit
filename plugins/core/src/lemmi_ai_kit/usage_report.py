@@ -10,9 +10,10 @@ session-retrospective prints it under its report's Skill Effectiveness section, 
   has no real `[YYYY-MM-DD]` date, or no text after the date and whitespace (text glued to its `]` is none),
   is counted, none above its file's first `## ` heading, and one date and heading two files hold
   counts once;
-- each folder's last sweep output (`.ai/tmp/usage-sweep/aggregate.json`): only its window and its
-  sessions' first days, to name the days with no transcript left;
-- each folder's last sweep status (`.ai/tmp/usage-sweep/status.json`): its window, its state and
+- each folder's last sweep output (`.ai/tmp/usage-sweep/aggregate.json`, in its kit project as
+  `usage_sweep.sweep_place` places it): only its window and its sessions' first days, to name
+  the days with no transcript left;
+- each folder's last sweep status (`status.json` beside that output): its window, its state and
   its reason, to tell a day a finished sweep covered from one it did not;
 - `<project>/.ai/kit-usage.toml` for the mandated skills, and the kit's registry for names.
 
@@ -25,7 +26,9 @@ it has; a per-task cell counts it under each slug. Missing data reads not measur
 folder, the days before its first session record and the days after its last one
 that no finished sweep of that folder covered. The table prints ids, registry names, slugs,
 tool, program and Workflow-kind names, model keys, plugin versions, folder labels, counts and
-dates only: never a path.
+dates only: never a full path. When the records of `--project` are kept in another folder, its kit
+project (`workspace.usage_project`), a line before the parts names that folder relative to
+`--project`, since its ledger is not one the table reads.
 
 The seven parts, each under its own `###` heading: Kit entities, Mandated skills, Never used,
 Unregistered names, Context tables, Tokens and Coverage.
@@ -45,6 +48,7 @@ from pathlib import Path
 from typing import cast
 
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
+from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.usage_commands import (
     _known_slugs,  # pyright: ignore[reportPrivateUsage]
     _read_aggregate,  # pyright: ignore[reportPrivateUsage]
@@ -66,14 +70,17 @@ from lemmi_ai_kit.usage_ledger import (
     newest_session_records,
     read_ledger,
 )
+from lemmi_ai_kit.usage_share import (
+    _label,  # pyright: ignore[reportPrivateUsage]
+)
 from lemmi_ai_kit.usage_sweep import (
     AGGREGATE_NAME,
     STATUS_NAME,
-    SWEEP_OUTPUT,
     RunState,
     StatusReason,
     folder_label,
     os_reason,
+    sweep_place,
     usage_folders,
 )
 from lemmi_ai_kit.usage_team import (
@@ -86,6 +93,7 @@ from lemmi_ai_kit.usage_team import (
     record_identity,
 )
 from lemmi_ai_kit.usage_tokens import TokenRow, TokenWindow, render_part
+from lemmi_ai_kit.workspace import usage_project
 
 PREFIX = "usage table: "
 NOT_MEASURED = "not measured"
@@ -345,10 +353,19 @@ def _day(value: object) -> datetime.date | None:
         return None
 
 
-def _transcripts(folder: Path) -> Transcripts | None:
-    """The window and the first session day of `folder`'s last sweep output, read from three
-    fields of its aggregate and nothing else."""
-    data, _ = _read_aggregate(folder / SWEEP_OUTPUT / AGGREGATE_NAME)
+def _sweep_output(folder: Path, label: str) -> Path | None:
+    """Where the sweep leaves `folder`'s output and status (`usage_sweep.sweep_place`, in its kit
+    project); None when its kit project cannot be measured, since the sweep then wrote none."""
+    try:
+        return sweep_place(folder, label).output
+    except CouldNotMeasure:
+        return None
+
+
+def _transcripts(output: Path) -> Transcripts | None:
+    """The window and the first session day of a folder's last sweep output, in `output`, read
+    from three fields of its aggregate and nothing else."""
+    data, _ = _read_aggregate(output / AGGREGATE_NAME)
     if data is None:
         return None
     generated = _mapping(data.get("generatedFor"))
@@ -383,12 +400,12 @@ def _consistent(state: RunState, reason: StatusReason) -> bool:
     return reason not in (StatusReason.SWEPT, StatusReason.NO_STORE)
 
 
-def _status(folder: Path) -> SweepStatus | None:
-    """`folder`'s last sweep status, or None when it has none or holds anything but what the
-    sweep writes (a file that is not JSON, an unknown state or reason): one that cannot be
-    trusted covers no day."""
+def _status(output: Path) -> SweepStatus | None:
+    """A folder's last sweep status, in `output`, or None when it has none or holds anything but
+    what the sweep writes (a file that is not JSON, an unknown state or reason): one that cannot
+    be trusted covers no day."""
     try:
-        raw = (folder / SWEEP_OUTPUT / STATUS_NAME).read_bytes()
+        raw = (output / STATUS_NAME).read_bytes()
         fields = _mapping(json.loads(raw.decode("utf-8")))
         state = RunState(fields.get("state"))
         reason = StatusReason(fields.get("reason"))
@@ -425,14 +442,15 @@ def _folder(folder: Path, label: str) -> Folder:
         problem = ""
     except OSError as error:
         read, problem = None, os_reason(error)
+    output = _sweep_output(folder, label)
     return Folder(
         label=label,
         read=read,
         problem=problem,
         entries=_entries(folder),
         known_slugs=frozenset(_known_slugs(folder)[0]),
-        transcripts=_transcripts(folder),
-        status=_status(folder),
+        transcripts=None if output is None else _transcripts(output),
+        status=None if output is None else _status(output),
     )
 
 
@@ -2000,6 +2018,26 @@ def part_coverage(model: Model) -> list[str]:
 # --- the command --------------------------------------------------------------------------------
 
 
+def _kept_elsewhere(root: Path) -> list[str]:
+    """The line that names `root`'s kit project when that is another folder, so its empty parts
+    are not read as no use, and the blank line after it; else nothing."""
+    try:
+        kit = usage_project(root) or root
+    except CouldNotMeasure:
+        return [
+            f"{PREFIX}this folder's kit project could not be measured, so its records may be "
+            "in another folder's ledger",
+            "",
+        ]
+    if kit == root:
+        return []
+    return [
+        f"{PREFIX}this folder's records are kept in its kit project, {_label(kit, root)}, whose "
+        "ledger is not read here: run the table with --project on that folder",
+        "",
+    ]
+
+
 def _table_lines(project: str, since: datetime.date, until: datetime.date) -> list[str]:
     # A relative path would resolve against the CLI's own working folder, not the caller's.
     if _relative_path_refusal("--project", project) is not None:
@@ -2019,6 +2057,7 @@ def _table_lines(project: str, since: datetime.date, until: datetime.date) -> li
     model = build_model([*folders, *team.folders], since, until, registry)
     model.team = team
     return [
+        *_kept_elsewhere(root),
         *part_entities(model),
         "",
         *part_mandated(model, read_mandated(root)),

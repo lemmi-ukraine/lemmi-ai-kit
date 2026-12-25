@@ -167,7 +167,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    State that the measurement failed and move on.
 
    **Counts — usage append, at a hand-off and at the task's close, whatever the gate decided.** The
-   extractor's `aggregate.json` (in `.ai/tmp/task-learnings/<SESSION-ID>/` under the project root) holds
+   extractor's `aggregate.json` (in `.ai/tmp/task-learnings/<SESSION-ID>/` under the kit project the extractor names on stderr as `kit project: <path>`, else under the project root) holds
    what its measured sessions used: kit skills and commands, Claude Code tools, shell programs. One run
    of the command below records them in the project's usage ledger, which git ignores: at a close the
    sessions are this one and those the received hand-offs list, at a hand-off this one alone. A
@@ -194,7 +194,7 @@ otherwise it runs items 1 to 8 and appends no counts.
    put that line in your report. Its failure never stops this step: run it as its own command, never
    joined to another with &&, and go on whatever it prints (to item 6, or to Step 1 when the gate held).
 
-6. **Read `.ai/tmp/task-learnings/<SESSION-ID>/interaction-digest.md`** and derive candidates from it.
+6. **Read `.ai/tmp/task-learnings/<SESSION-ID>/interaction-digest.md`** (under the kit project the extractor named, else the project root) and derive candidates from it.
    A task digest opens with the task, its ids, the totals across the measured sessions and the
    unmeasured ids, then gives each session a section of what a one-session digest holds:
    - *counted repetition signals* — already filtered to the re-read threshold (default 6, tunable
@@ -347,7 +347,8 @@ Fifteen days later the identical defect blocked the pipeline again.
 
 ### Step 5: Write Entries to the Learnings Store
 
-1. **Dedup check first** — scan the whole store in its order (titles + findings): the legacy buffer
+1. **Dedup check first** — scan the whole store in its order (titles + findings), under the kit project the
+   extractor or item 2's command names on stderr (`kit project: <path>`), else the project root: the legacy buffer
    `.ai/learnings.md`, then each `*.md` at the top of `.ai/learnings/` but `README.md`, by path. Skip a
    finding already promoted to its home (grep the Step 6 targets for the key terms). Extend only an
    entry this session wrote: no session edits another task's file, so a finding another entry records
@@ -404,7 +405,7 @@ Fifteen days later the identical defect blocked the pipeline again.
    it could not read; an `error:` line, `error: no such file: .ai/learnings.md, and no .ai/learnings/ folder`, says
    there is no store at all) leaves the count unknown, never 0 nor the number printed: surface the line below with
    `unknown` for `{N}`. If the store holds **> 25 entries** OR the last drain is **≥ 7 days old** (the newest `CONSOLIDATION`
-   entry in `.ai/ai-changelog.md` whose `- **Drained:** N entries` line has N above 0; one without the line counts
+   entry in that kit project's `.ai/ai-changelog.md` whose `- **Drained:** N entries` line has N above 0; one without the line counts
    as drained), you MUST surface one line in your user-facing output: `intake at {N} entries, last drain {D} days ago →
    run /lemmi-ai-kit-core:learning-consolidator`. Never refuse or defer the append itself (a lost learning is worse
    than a fat store) — the surfaced line is the enforcement. This is the capture-side twin of the consolidator's

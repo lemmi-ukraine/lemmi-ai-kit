@@ -579,23 +579,12 @@ REFUSALS = [
     pytest.param(
         14, [f"file api\\orders.openapi.yaml {DIGEST}"], LEAVES, id="m-backslash"
     ),
-    # team-map-provenance#AC-21's merge-conflict marker, each of its three lines, and a whole
-    # conflict as git leaves one, named at its first line.
+    # team-map-provenance#AC-21's merge-conflict marker, each of its three lines alone. A whole
+    # conflict as git leaves one is named before any record is read
+    # (`test_read_names_a_whole_conflict_as_git_leaves_one_with_its_recovery`).
     pytest.param(14, ["<<<<<<< HEAD", CLEAN_RECORDS[13]], CONFLICT, id="conflict-ours"),
     pytest.param(14, ["======="], CONFLICT, id="conflict-middle"),
     pytest.param(14, [">>>>>>> theirs"], CONFLICT, id="conflict-theirs"),
-    pytest.param(
-        14,
-        [
-            "<<<<<<< HEAD",
-            CLEAN_RECORDS[13],
-            "=======",
-            "file api/orders.openapi.yaml sha256:fedcba9876543210",
-            ">>>>>>> theirs",
-        ],
-        CONFLICT,
-        id="conflict-whole",
-    ),
     # team-map-provenance#AC-21's path that is absolute or leaves the service's folder, in each
     # form the path test names, in a `file` and in an `unread` record.
     pytest.param(14, [f"file /etc/hosts {DIGEST}"], LEAVES, id="leading-slash"),
@@ -651,6 +640,33 @@ def test_read_refuses_a_malformed_line_at_its_own_line(
         what,
     )
     assert new[0].strip() not in caught.value.what
+
+
+def test_read_names_a_whole_conflict_as_git_leaves_one_with_its_recovery(
+    tmp_path: Path,
+) -> None:
+    """team-map-provenance#AC-21 as team-project-collaboration design C3 names it: a whole
+    conflict as git leaves one inside the block (its first line at the clean block's line 14)
+    is could not measure at that first line, as a git merge conflict with its line range and
+    the recovery, before any record is parsed (`workspace.blocks_in`), so the parser's own
+    merge-conflict defect is not the text. Its three lines alone stay that defect (the
+    `conflict-*` rows above)."""
+    new = [
+        "<<<<<<< HEAD",
+        CLEAN_RECORDS[13],
+        "=======",
+        "file api/orders.openapi.yaml sha256:fedcba9876543210",
+        ">>>>>>> theirs",
+    ]
+    path, line = planted_map(tmp_path, 14, new)
+    with pytest.raises(CouldNotMeasure) as caught:
+        provenance.read(tmp_path, path)
+    assert (caught.value.path, caught.value.line) == (path, line)
+    what = caught.value.what
+    assert what.startswith(f"a git merge conflict, lines {line} to {line + 4}; ")
+    assert "`git checkout origin/<default branch> -- .ai/team-map.md`" in what
+    assert CONFLICT not in what
+    assert new[0] not in what
 
 
 @pytest.mark.parametrize(
@@ -822,47 +838,59 @@ def text_of(verdict: provenance.Verdict) -> str:
     return verdict.text
 
 
+# What every `changed since read` verdict says after its files since team-project-collaboration
+# (design C3, AC-24): that the member's clone may differ from the last writer's.
+CLONE_STATE = (
+    "this can mean your {service} clone is at another commit than the last writer's, or "
+    "holds uncommitted edits or a file git ignores there, such as a generated one"
+)
+
+
+def changed(files: str, unread: str | None = None, service: str = SVC) -> str:
+    """The text of a `changed since read` verdict of `service` after `freshness <service>: `:
+    its files, the clone-state sentence, then what could not be read when there is any."""
+    said = f"changed since read: {files}; {CLONE_STATE.format(service=service)}"
+    return said if unread is None else f"{said}; could not read: {unread}"
+
+
 # team-map-provenance#TC-134's nineteen rows in its order, each with the text after
 # `freshness svc: `. Row 1, the clean service, is every other row's negative control.
 TC134 = [
     pytest.param(Row(), "unchanged", id="01-clean"),
-    pytest.param(
-        Row(now=A_EDITED), "changed since read: svc/a.proto (edited)", id="02-edited"
-    ),
+    pytest.param(Row(now=A_EDITED), changed("svc/a.proto (edited)"), id="02-edited"),
     pytest.param(
         Row(listed=(*LISTED, "c.proto")),
-        "changed since read: svc/c.proto (appeared)",
+        changed("svc/c.proto (appeared)"),
         id="03-appeared",
     ),
     pytest.param(
         Row(listed=("a.proto", "go.mod"), now=SAME[:1]),
-        "changed since read: svc/b.proto (gone)",
+        changed("svc/b.proto (gone)"),
         id="04-gone",
     ),
     pytest.param(
         Row(listed=("a.proto", "b.proto")),
-        "changed since read: svc/go.mod (gone)",
+        changed("svc/go.mod (gone)"),
         id="05-gone-by-name",
     ),
     pytest.param(
         Row(listed=(*LISTED, "requirements.txt")),
-        "changed since read: svc/requirements.txt (appeared)",
+        changed("svc/requirements.txt (appeared)"),
         id="06-appeared-by-name",
     ),
     pytest.param(
         Row(listed=("a.proto", "c.proto", "go.mod"), now=A_EDITED[:1]),
-        "changed since read: svc/a.proto (edited), svc/b.proto (gone), "
-        "svc/c.proto (appeared)",
+        changed("svc/a.proto (edited), svc/b.proto (gone), svc/c.proto (appeared)"),
         id="07-rows-2-3-4",
     ),
     pytest.param(
         Row(unread=("docs",), listed=(*LISTED, "docs/x.proto"), now=A_EDITED),
-        "changed since read: svc/a.proto (edited); could not read: svc/docs",
+        changed("svc/a.proto (edited)", "svc/docs"),
         id="08-waits-for-a-write",
     ),
     pytest.param(
         Row(now=(("a.proto", A_NOW), ("b.proto", None))),
-        "changed since read: svc/a.proto (edited); could not read: svc/b.proto",
+        changed("svc/a.proto (edited)", "svc/b.proto"),
         id="09-edited-and-unreadable",
     ),
     pytest.param(
@@ -900,17 +928,17 @@ TC134 = [
     ),
     pytest.param(
         Row(files=(), listed=("AGENTS.md",), now=()),
-        "changed since read: svc/AGENTS.md (appeared)",
+        changed("svc/AGENTS.md (appeared)"),
         id="17-nothing-stamped-one-listed",
     ),
     pytest.param(
         Row(listed=(), now=()),
-        "changed since read: svc/a.proto (gone), svc/b.proto (gone), svc/go.mod (gone)",
+        changed("svc/a.proto (gone), svc/b.proto (gone), svc/go.mod (gone)"),
         id="18-nothing-listed",
     ),
     pytest.param(
         Row(files=WITH_API, unlisted=("api",), now=A_EDITED),
-        "changed since read: svc/a.proto (edited); could not read: svc/api",
+        changed("svc/a.proto (edited)", "svc/api"),
         id="19-edited-and-unlisted",
     ),
 ]
@@ -942,12 +970,12 @@ RULES = [
     ),
     pytest.param(
         Row(unread=("docs",), listed=(*LISTED, "docs2/x.proto")),
-        "changed since read: svc/docs2/x.proto (appeared); could not read: svc/docs",
+        changed("svc/docs2/x.proto (appeared)", "svc/docs"),
         id="c-a-mark-is-no-prefix-of-a-name",
     ),
     pytest.param(
         Row(files=(*STAMP, ("api2/x.proto", A_DIGEST)), unlisted=("api",)),
-        "changed since read: svc/api2/x.proto (gone); could not read: svc/api",
+        changed("svc/api2/x.proto (gone)", "svc/api"),
         id="d-an-unlisted-folder-is-no-prefix-of-a-name",
     ),
     pytest.param(
@@ -982,13 +1010,12 @@ RULES = [
     ),
     pytest.param(
         Row(listed=(*LISTED, "0.proto"), now=A_EDITED),
-        "changed since read: svc/0.proto (appeared), svc/a.proto (edited)",
+        changed("svc/0.proto (appeared), svc/a.proto (edited)"),
         id="k-files-sorted-across-kinds",
     ),
     pytest.param(
         Row(unread=("vendor.proto", "docs"), now=A_EDITED),
-        "changed since read: svc/a.proto (edited); "
-        "could not read: svc/docs, svc/vendor.proto",
+        changed("svc/a.proto (edited)", "svc/docs, svc/vendor.proto"),
         id="l-could-not-read-sorted",
     ),
     pytest.param(
@@ -998,24 +1025,25 @@ RULES = [
             unlisted=("api",),
             now=(("a.proto", A_NOW), ("b.proto", None)),
         ),
-        "changed since read: svc/a.proto (edited); "
-        "could not read: svc/api, svc/b.proto, svc/docs",
+        changed("svc/a.proto (edited)", "svc/api, svc/b.proto, svc/docs"),
         id="m-could-not-read-of-reasons-6-7-8",
     ),
     pytest.param(
         Row(files=WITH_API, unread=("api",), unlisted=("api",), now=A_EDITED),
-        "changed since read: svc/a.proto (edited); could not read: svc/api",
+        changed("svc/a.proto (edited)", "svc/api"),
         id="n-a-path-named-once",
     ),
     pytest.param(
         Row(files=(), listed=("a-.proto", "a%7E.proto"), now=()),
-        "changed since read: svc/a-.proto (appeared), svc/a~.proto (appeared)",
+        changed("svc/a-.proto (appeared), svc/a~.proto (appeared)"),
         id="o-sorted-by-printed-path",
     ),
     pytest.param(
         Row(listed=("a.proto", "b.proto", *TWELVE), now=A_EDITED),
-        "changed since read: svc/a.proto (edited), svc/go.mod (gone), "
-        + ", ".join(f"svc/{name} (appeared)" for name in TWELVE),
+        changed(
+            "svc/a.proto (edited), svc/go.mod (gone), "
+            + ", ".join(f"svc/{name} (appeared)" for name in TWELVE)
+        ),
         id="p-fourteen-files-none-cut",
     ),
     # The design's The verdict 4, first bullet: a stamped file the listing does not find
@@ -1023,7 +1051,7 @@ RULES = [
     # wait covers only a file the listing finds (the state team-map-provenance#TC-82 names).
     pytest.param(
         Row(files=(*STAMP, ("openapi.yaml", None)), unread=("openapi.yaml",)),
-        "changed since read: svc/openapi.yaml (gone); could not read: svc/openapi.yaml",
+        changed("svc/openapi.yaml (gone)", "svc/openapi.yaml"),
         id="q-a-stamped-unread-file-not-found-is-gone",
     ),
     pytest.param(
@@ -1033,7 +1061,7 @@ RULES = [
     ),
     pytest.param(
         Row(files=(), listed=("a%0Ab.proto", "a-b.proto"), now=()),
-        "changed since read: svc/a-b.proto (appeared), svc/a?b.proto (appeared)",
+        changed("svc/a-b.proto (appeared), svc/a?b.proto (appeared)"),
         id="s-sorted-by-masked-path",
     ),
     pytest.param(
@@ -1123,7 +1151,7 @@ def test_a_reason_of_the_whole_map_comes_before_everything_of_the_service(
     cases = {
         f"unknown: {NO_FOLDER.format(SVC)}": replace(edited, folder_found=False),
         f"unknown: {NO_ENTRY.format(SVC)}": replace(edited, entry=None),
-        "changed since read: svc/a.proto (edited)": edited,
+        changed("svc/a.proto (edited)"): edited,
     }
     for negative, facts in cases.items():
         assert text_of(provenance.compare(SVC, facts)) == negative
@@ -1193,12 +1221,12 @@ def test_a_fact_left_out_never_reads_unchanged() -> None:
     [
         pytest.param(
             Row(listed=(*LISTED, "api/bad%0Aname.proto")),
-            "changed since read: svc/api/bad?name.proto (appeared)",
+            changed("svc/api/bad?name.proto (appeared)"),
             id="a-line-feed",
         ),
         pytest.param(
             Row(files=(*STAMP, ("api/caf%C3%A9.proto", A_DIGEST))),
-            "changed since read: svc/api/caf?.proto (gone)",
+            changed("svc/api/caf?.proto (gone)"),
             id="b-outside-ascii",
         ),
         pytest.param(
@@ -1222,7 +1250,7 @@ def test_a_fact_left_out_never_reads_unchanged() -> None:
         ),
         pytest.param(
             Row(now=A_EDITED, unread=("api/%E2%80%A8x",)),
-            "changed since read: svc/a.proto (edited); could not read: svc/api/?x",
+            changed("svc/a.proto (edited)", "svc/api/?x"),
             id="f-line-separator-in-could-not-read",
         ),
     ],
@@ -1267,9 +1295,8 @@ def test_a_service_name_is_masked_in_its_verdict_as_the_table_masks_its_cell(
         assert text_of(verdict) == f"unknown: {text}"
         assert verdict.line == f"freshness {shown}: unknown: {text}"
     edited = provenance.compare(service, facts_of(Row(now=A_EDITED), service))
-    assert (
-        edited.line
-        == f"freshness {shown}: changed since read: {shown}/a.proto (edited)"
+    assert edited.line == f"freshness {shown}: " + changed(
+        f"{shown}/a.proto (edited)", service=shown
     )
 
 
@@ -1316,7 +1343,7 @@ def test_a_name_that_is_no_utf8_reads_and_prints_one_question_mark_per_byte(
         folder_found=True, entry=parsed["svc"], unlisted=frozenset()
     )
     gone = text_of(provenance.compare(SVC, facts))
-    assert gone == f"changed since read: {shown} (gone)"
+    assert gone == changed(f"{shown} (gone)")
     listed = replace(facts, listed=frozenset({escaped}), digests={escaped: DIGEST})
     assert text_of(provenance.compare(SVC, listed)) == "unchanged"
 
@@ -1370,9 +1397,7 @@ def test_where_windows_cannot_decode_a_name_it_prints_one_question_mark_per_byte
     else:
         assert os.fsdecode(data) == decoded
     facts = facts_of(Row(files=(*STAMP, (escaped, A_DIGEST))))
-    assert (
-        text_of(provenance.compare(SVC, facts)) == f"changed since read: {shown} (gone)"
-    )
+    assert text_of(provenance.compare(SVC, facts)) == changed(f"{shown} (gone)")
 
 
 # Two names that print alike, `caf?.proto` each (an `e` with an acute accent in UTF-8 and in
@@ -1395,9 +1420,7 @@ def test_changed_files_that_print_alike_stand_in_escaped_order() -> None:
         "caf%C3%A9.proto",
         "caf%E9.proto",
     ]
-    assert text_of(verdict) == (
-        "changed since read: svc/caf?.proto (gone), svc/caf?.proto (gone)"
-    )
+    assert text_of(verdict) == (changed("svc/caf?.proto (gone), svc/caf?.proto (gone)"))
 
 
 def test_unread_marks_that_print_alike_stand_in_escaped_order() -> None:
@@ -1425,13 +1448,16 @@ def test_the_digest_check_sees_a_planted_digest() -> None:
 
 def test_the_blind_spot_sentence_is_the_approved_printed_form() -> None:
     """team-map-provenance#D-07's sentence, a printed form of the lookup and the scan
-    (team-map-provenance#TC-64's last line), as team-map-provenance#CH-39 words it: one line of
-    printable ASCII with no digest."""
+    (team-map-provenance#TC-64's last line), as team-map-provenance#CH-39 words it, with the
+    case team-project-collaboration#TC-154 adds, a monorepo service's file outside its folder:
+    one line of printable ASCII with no digest."""
     sentence = provenance.BLIND_SPOT
     assert sentence == (
         "Freshness compares only the files service-index reads to fill a row, and in a "
         "package.json or a root AGENTS.md or README.md only the parts it reads; a change "
-        "anywhere else in the service, its code included, reads as unchanged."
+        "anywhere else in the service, its code included, reads as unchanged, and so does a "
+        "change to a file outside the service's folder that a monorepo's service is read "
+        "from, its root lock file among them."
     )
     assert all(" " <= char <= "~" for char in sentence)
     assert not holds_digest(sentence)
