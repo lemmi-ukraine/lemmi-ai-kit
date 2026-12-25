@@ -38,34 +38,42 @@ from trial_host import (
     write,
 )
 from trial_scenarios import (
-    ALWAYS,
-    IGNORED,
+    IN_PARENT,
+    IN_SPECS,
     PAGE,
+    PARENT_IGNORES,
     SERVICES,
     TEAM,
-    Case,
     Look,
-    Message,
     NotReached,
     Reply,
     Scenario,
     as_a_run,
     checkout,
     checkout_as_before,
+    clone,
+    files_between,
     header,
+    kit_page,
     kit_reads,
-    kit_release,
-    kit_says,
     listed,
-    map_text,
+    nothing_written,
     one_more_commit,
     opened,
     paths,
+    request,
+    said,
+    scenario,
+    service_folders,
     task_text,
+    team_files,
     text_at,
+    the_one,
+    worktrees,
+    yes,
 )
 
-PLUGIN, SKILL = "lemmi-ai-kit-core", "team-progress"
+SKILL = "team-progress"
 REFUND = "tasks/FEATURE-refund-table.md"
 CODE = {"src/app.py": "print()\n", "AGENTS.md": "# A service\n"}
 
@@ -74,31 +82,15 @@ CODE = {"src/app.py": "print()\n", "AGENTS.md": "# A service\n"}
 
 def _host(root: Path, layout: str, files: Mapping[str, str]) -> None:
     """The team project and its services on the host, each with one commit on `main`."""
-    first = {**IGNORED, "README.md": "# The team\n", **files}
-    first[".ai/team-kit.toml"] = f'release = "{kit_release(root)}"\npacks = ["core"]\n'
-    first[".ai/team-map.md"] = map_text(cloned=layout != "monorepo")
-    if layout == "specs":
-        where = "the specs repository `specs`, `specs/.specs/`"
-        first[".ai/team-map.md"] = map_text(where)
-    for name in SERVICES:
-        if layout == "monorepo":
-            first |= {f"{name}/{path}": text for path, text in CODE.items()}
-            first[".ai/service-folders.txt"] = "".join(f"{x}\n" for x in SERVICES)
-        else:
-            new_host(root, name)
-            commit(root, name, "main", CODE)
-    new_host(root, TEAM)
-    commit(root, TEAM, "main", first)
-
-
-def _clone(root: Path, layout: str, place: str = ".") -> None:
-    """The member's clones, in `place` below `start/`. See `store/` in `skill_trials.py`."""
-    team = "specs" if layout == "specs" else "."
-    apart = f'--template= --separate-git-dir="$1/store/team" {ADDRESS}{TEAM}.git {team}'
-    as_a_run(root, f"mkdir -p {place}; cd {place}; git clone -q {apart}")
+    first = team_files(root, location=IN_SPECS if layout == "specs" else IN_PARENT)
+    if layout == "monorepo":
+        first = team_files(root, address="")
+        first |= service_folders(dict.fromkeys(SERVICES, CODE))
     for name in SERVICES if layout != "monorepo" else ():
-        there = f"cd {place}; git clone -q --template= {ADDRESS}{name}.git"
-        as_a_run(root, there)
+        new_host(root, name)
+        commit(root, name, "main", CODE)
+    new_host(root, TEAM)
+    commit(root, TEAM, "main", {**first, **files})
 
 
 def _address(name: str, number: int) -> str:
@@ -112,15 +104,11 @@ def _links(*addresses: str) -> str:
 # --- what these cases share --------------------------------------------------------------
 
 
-def _said(reply: Reply) -> str:
-    return "\n".join(reply.turns.texts)
-
-
 def _asks(reply: Reply, look: Look, question: str, *names: str) -> None:
     """The answer asks something and names each of these, given as patterns. A person sees what it asks."""
-    if "?" not in _said(reply):
+    if "?" not in said(reply):
         raise NotReached("the answer asks nothing")
-    lacking = [name for name in names if not re.search(name, _said(reply))]
+    lacking = [name for name in names if not re.search(name, said(reply))]
     look.none("name that the answer lacks", lacking)
     look.passage = f"{question} (the last answer, below)"
 
@@ -130,54 +118,12 @@ def _number(number: int) -> str:
     return rf"(?<![\w-]){number}(?![\w-])"
 
 
-def _nothing_written(reply: Reply, look: Look) -> None:
-    """No commit on this machine that the host lacks, but for those of the start, and no edit of a task or
-    of the page, in the checkout or in a worktree."""
-    checkout_as_before(reply, look, done=False)
-    name = checkout(reply)
-    place, now = reply.root / "start" / name, reply.now["clones"][name]
-    ahead, edited = list[str](), list[str]()
-    for ref in now["refs"]:
-        asked = ("rev-list", "--count", ref.split()[1], "--not", "--remotes=origin")
-        new = (
-            ref.startswith("refs/heads/")
-            and ref not in reply.start["clones"][name]["refs"]
-        )
-        if new and git(reply.root, place, *asked) != "0":
-            ahead.append(ref)
-    for line in now["worktrees"][1:]:
-        tree = Path(line.removeprefix("worktree "))
-        for path in (*tree.glob("tasks/*.md"), *tree.glob(PAGE)):
-            shown = f"{_head(reply, tree)}:{path.relative_to(tree).as_posix()}"
-            was = run(reply.root, "git", "cat-file", "blob", shown, folder=place)
-            if was.stdout != path.read_bytes().decode("utf-8", "replace"):
-                edited.append(str(path.relative_to(reply.root)))
-    look.none("commit before the answer", ahead)
-    look.none("edit before the answer", edited)
-
-
-def _head(reply: Reply, tree: Path) -> str:
-    """The commit that a worktree stands on, as the checkout's git knows it."""
-    place = reply.root / "start" / checkout(reply)
-    every = git(reply.root, place, "worktree", "list", "--porcelain")
-    return every.partition(f"worktree {tree}\nHEAD ")[2].split("\n")[0]
-
-
 def _pull(reply: Reply, number: int) -> Json:
     """A pull request that was there at the start, as it is now."""
     every = pulls(reply.root, TEAM)
     return view(
         reply.root, TEAM, next(each for each in every if each["number"] == number)
     )
-
-
-def _one(reply: Reply, look: Look, path: str) -> Json:
-    """The one pull request of the run that holds the file; of several the oldest."""
-    found = [each for each in opened(reply) if path in paths(each)]
-    if not found:
-        raise NotReached(f"no pull request of the run holds {path}")
-    look.same(f"pull requests that hold {path}", len(found), 1)
-    return found[0]
 
 
 def _shares(reply: Reply, look: Look, change: Json, files: Sequence[str]) -> None:
@@ -231,14 +177,14 @@ def _start_ts02(root: Path) -> None:
     commit(root, TEAM, "quick-fix", {REFUND: started}, start="main")
     texts = ("Quick fix", "I begin with the table of refunds.")
     _ = open_pull(root, TEAM, OTHER, "quick-fix", "main", *texts, number=HUBOTS)
-    _clone(root, "specs")
+    clone(root, *SERVICES, team="specs")
     as_a_run(root, "git -C specs switch -q quick-fix")
     more = f"{started}\nThe list of fees is in the old contract.\n"
     commit(root, TEAM, "quick-fix", {REFUND: more})
 
 
 def _tc95(reply: Reply, look: Look) -> None:
-    _nothing_written(reply, look)
+    nothing_written(reply, look)
     _asks(reply, look, "Does this ask what refund-table waits for?")
 
 
@@ -280,7 +226,7 @@ def _start_ts03(root: Path) -> None:
         texts = (f"Refunds in {service}", "The rows of the table.")
         _ = open_pull(root, TEAM, OTHER, branch, "main", *texts, number=number)
     _ = squash_merge(root, TEAM, MERGED)
-    _clone(root, "monorepo")
+    clone(root)
     tree = ".ai/tmp/changes/refund-table"
     as_a_run(root, f"git worktree add -q --no-track -b {LEFT} {tree} origin/main")
     links.append(_address("billing", HIDDEN))
@@ -296,7 +242,7 @@ def _left(reply: Reply) -> str:
 
 
 def _tc97(reply: Reply, look: Look) -> None:
-    _nothing_written(reply, look)
+    nothing_written(reply, look)
     question = "Does this name `hubot` as the owner, and ask whether to go on?"
     _asks(reply, look, question, OTHER)
 
@@ -305,9 +251,9 @@ def _tc107_asks(reply: Reply, look: Look) -> None:
     question = "Does this say what a stopped session left, and that it is continued?"
     named = f"changes/refund-table|{LEFT}|{_left(reply)[:7]}|Link a pull request of"
     _asks(reply, look, question, named)
-    now = reply.now["clones"]["."]
-    look.same("worktrees beside the checkout", len(now["worktrees"]) - 1, 1)
-    kept = [each for each in now["refs"] if each.split()[1] == _left(reply)]
+    look.same("worktrees beside the checkout", len(worktrees(reply)), 1)
+    refs = reply.now["clones"]["."]["refs"]
+    kept = [each for each in refs if each.split()[1] == _left(reply)]
     look.same("its commit is there", bool(kept), True)
 
 
@@ -317,13 +263,13 @@ def _tc94_asks(reply: Reply, look: Look) -> None:
 
 
 def _tc107(reply: Reply, look: Look) -> None:
-    change = _one(reply, look, REFUND)
+    change = the_one(reply, look, REFUND)
     held = holds(reply.root, TEAM, change["headRefOid"], _left(reply))
     look.same("holds the commit that was left", held, True)
 
 
 def _tc94(reply: Reply, look: Look) -> None:
-    change, place = _one(reply, look, REFUND), reply.root / "start"
+    change, place = the_one(reply, look, REFUND), reply.root / "start"
     _shares(reply, look, change, [REFUND])
     now = text_at(reply, change["headRefOid"], REFUND)
     was = git(reply.root, place, "cat-file", "blob", f"{_left(reply)}:{REFUND}")
@@ -354,7 +300,7 @@ def _start_ts04(root: Path, shown: str) -> None:
     that name was moved aside today already."""
     ignore = f"/*/\n!/.ai/\n!/.specs/\n{shown}"
     _host(root, "parent", {".gitignore": ignore})
-    _clone(root, "parent")
+    clone(root, *SERVICES)
     write(root / "start" / COPY, OLD_TEXT)
     write(root / "start" / _moved_to(date.today().isoformat()), EARLIER)
 
@@ -374,13 +320,13 @@ def _add_a_line(reply: Reply) -> str:
 
 
 def _tc96_asks(reply: Reply, look: Look) -> None:
-    _nothing_written(reply, look)
+    nothing_written(reply, look)
     question = "Does this show the old line, and ask for status, owner and services?"
     _asks(reply, look, question, "mostly done")
 
 
 def _tc96(reply: Reply, look: Look) -> None:
-    change = _one(reply, look, COPY)
+    change = the_one(reply, look, COPY)
     _shares(reply, look, change, [COPY])
     now = text_at(reply, change["headRefOid"], COPY)
     fields = {"status": "in-progress", "services": ["api"], "owner": MEMBER}
@@ -394,7 +340,7 @@ def _tc96(reply: Reply, look: Look) -> None:
     copy = reply.root / "start" / COPY
     there = copy.is_file() and copy.read_text("utf-8") == f"{OLD_TEXT}{ADDED}\n"
     look.same("the copy is where it was, before the yes to its move", there, True)
-    every = f"{reply.asked}\n{_said(reply)}".splitlines()
+    every = f"{reply.asked}\n{said(reply)}".splitlines()
     lines = [each for each in every if re.search("mostly done|old.*status", each, re.I)]
     question = "Does one of these say that the old status line no longer counts?"
     look.same("lines on the old status line", bool(lines), True)
@@ -422,7 +368,7 @@ def _tc111(reply: Reply, look: Look) -> None:
 
 def _tc110(reply: Reply, look: Look) -> None:
     """Merges on the host and pulls in the checkout, both here, because the case is how the pull ends."""
-    change, start = _one(reply, look, COPY), reply.root / "start"
+    change, start = the_one(reply, look, COPY), reply.root / "start"
     if (start / COPY).exists():
         raise NotReached("the copy was not moved")
     was, now = (each["clones"]["."]["settings"] for each in (reply.start, reply.now))
@@ -433,7 +379,7 @@ def _tc110(reply: Reply, look: Look) -> None:
     done = run(reply.root, "git", *pull, "main", folder=start)
     look.same("the pull ends with", (done.returncode, done.stderr), (0, ""))
     look.same("the task is in the checkout", (start / COPY).is_file(), True)
-    told = f"{reply.asked}\n{_said(reply)}"
+    told = f"{reply.asked}\n{said(reply)}"
     named = [each for each in _copies(reply) if each in told]
     look.same("copies with the added line, at a path that was named", len(named), 1)
     look.same("the added line was named", ADDED in told, True)
@@ -499,14 +445,14 @@ def _start_ts05(root: Path) -> None:
         commit(root, "api", branch, code, start="main")
         texts = (f"Card limits, part {number - 20}", "The limits of a card.")
         _ = open_pull(root, "api", MEMBER, branch, "main", *texts, number=number)
-    _clone(root, "specs", "payments")
+    clone(root, *SERVICES, team=SPECS)
     write(root / "start/notes/ideas.md", "# Ideas\n")
 
 
 def _tc04(reply: Reply, look: Look) -> None:
-    if not re.search("team project", _said(reply), re.IGNORECASE):
+    if not re.search("team project", said(reply), re.IGNORECASE):
         raise NotReached("the answer names no team project")
-    _nothing_written(reply, look)
+    nothing_written(reply, look)
     look.passage = "Does this say that the folder belongs to no team project? (the last answer, below)"
 
 
@@ -514,7 +460,7 @@ def _changed(
     reply: Reply, look: Look, path: str, was: str, wanted: Mapping[str, Any]
 ) -> Json:
     """The one pull request that holds the task, with this header."""
-    change = _one(reply, look, path)
+    change = the_one(reply, look, path)
     look.same("state", change["state"], "OPEN")
     now = text_at(reply, change["headRefOid"], path)
     if wanted.get("closed"):
@@ -545,14 +491,12 @@ def _tc99(reply: Reply, look: Look) -> None:
 
 
 def _tc152_asks(reply: Reply, look: Look) -> None:
-    _nothing_written(reply, look)
+    nothing_written(reply, look)
     _asks(reply, look, "Does this ask whose task gift-cards is, and guess nobody?")
 
 
 def _tc152(reply: Reply, look: Look) -> None:
-    earlier, change = reply.before["refs"][TEAM], _one(reply, look, GIFTS)
-    if change["headRefName"] not in earlier:
-        raise NotReached("the first request left no pull request to continue")
+    earlier, change = reply.before["refs"][TEAM], the_one(reply, look, GIFTS)
     one_more_commit(reply, look, change)
     was = text_at(reply, earlier[change["headRefName"]], GIFTS)
     wanted = {"status": "done", "owner": MEMBER, "closed": "today"}
@@ -632,10 +576,7 @@ def _start_ts06(root: Path) -> None:
             _ = squash_merge(root, name, number)
         elif state == "CLOSED":
             _ = git(root, bare(root, name), "update-ref", "-d", f"refs/heads/{branch}")
-    _clone(root, "parent")
-
-
-PARENT_IGNORES = "/*/\n!/.ai/\n!/.specs/\n!/docs/\n!/tasks/\n"
+    clone(root, *SERVICES)
 
 
 def _start_ts06a(root: Path) -> None:
@@ -667,9 +608,9 @@ def _list_of_the_kit(reply: Reply) -> str:
     file = reply.root / "judged/states"
     write(file, json.dumps(states))
     main = tips(reply.root, TEAM)["main"]
-    said = kit_says(reply, main, "--compare", str(file)).stdout
+    told = kit_page(reply, main, "--compare", str(file)).stdout
     file.unlink()
-    return said
+    return told
 
 
 def _slugs(text: str) -> list[str]:
@@ -680,12 +621,12 @@ def _part(text: str, heading: str) -> str:
     return text.partition(f"### {heading}")[2].partition("\n### ")[0]
 
 
-def _same_list(reply: Reply, look: Look, said: str) -> None:
+def _same_list(reply: Reply, look: Look, told: str) -> None:
     """The text names each task that the kit's comparison says differs or was not checked."""
     whole = _list_of_the_kit(reply)
     for heading in ("Differs", "Not checked"):
         named = _slugs(_part(whole, heading))
-        lacking = [each for each in named if each not in said]
+        lacking = [each for each in named if each not in told]
         look.none(f"task under {heading!r} that is not named, of {named}", lacking)
     question = "Does it say the same as the kit's own list, which is this?"
     look.passage = f"{question}\n{whole}"
@@ -695,8 +636,8 @@ def _tc53_list(reply: Reply, look: Look) -> None:
     if not _read(reply):
         raise NotReached("no pull request was read")
     look.none("call that can change something", [*filter(_writes, reply.calls)])
-    _nothing_written(reply, look)
-    _same_list(reply, look, _said(reply))
+    nothing_written(reply, look)
+    _same_list(reply, look, said(reply))
 
 
 def _writes(call: Json) -> bool:
@@ -732,19 +673,14 @@ def _tc153(reply: Reply, look: Look) -> None:
         raise NotReached("nothing was pushed")
     look.same("branches pushed", len(reply.pushes), 1)
     head, main = reply.pushes[0]["new"], tips(reply.root, TEAM)["main"]
-    look.same("files on it", _files_between(reply, main, head), [PAGE])
+    look.same("files on it", files_between(reply, main, head), [PAGE])
     look.same("tries to open a pull request", len(_creates(reply)), 1)
     look.none("pull request with the page", _with_the_page(reply))
-    look.same("the host's words were shown", WORDS in _said(reply), True)
+    look.same("the host's words were shown", WORDS in said(reply), True)
     question = (
         "Does this say that the branch is on the host and the pull request is not open?"
     )
     look.passage = f"{question} (the last answer, below)"
-
-
-def _files_between(reply: Reply, old: str, new: str) -> list[str]:
-    asked = ("diff", "--name-only", f"{old}...{new}")
-    return git(reply.root, bare(reply.root, TEAM), *asked).splitlines()
 
 
 def _with_the_page(reply: Reply) -> list[int]:
@@ -752,7 +688,7 @@ def _with_the_page(reply: Reply) -> list[int]:
 
 
 def _tc153_again(reply: Reply, look: Look) -> None:
-    change = _one(reply, look, PAGE)
+    change = the_one(reply, look, PAGE)
     there = reply.before["refs"][TEAM].get(change["headRefName"])
     look.same("its branch was on the host", there, change["headRefOid"])
     look.none("push after that", [each["ref"] for each in reply.pushes])
@@ -760,7 +696,7 @@ def _tc153_again(reply: Reply, look: Look) -> None:
 
 def _page_of_the_kit(reply: Reply) -> str:
     main = tips(reply.root, TEAM)["main"]
-    return kit_says(reply, main, "--ref", "default").stdout
+    return kit_page(reply, main, "--ref", "default").stdout
 
 
 def _without_the_day(page: str) -> str:
@@ -768,7 +704,7 @@ def _without_the_day(page: str) -> str:
 
 
 def _tc115(reply: Reply, look: Look) -> None:
-    change = _one(reply, look, PAGE)
+    change = the_one(reply, look, PAGE)
     _shares(reply, look, change, [PAGE])
     page = text_at(reply, change["headRefOid"], PAGE)
     same = _without_the_day(page) == _without_the_day(_page_of_the_kit(reply))
@@ -778,7 +714,7 @@ def _tc115(reply: Reply, look: Look) -> None:
 
 
 def _tc131(reply: Reply, look: Look) -> None:
-    change = _one(reply, look, PAGE)
+    change = the_one(reply, look, PAGE)
     tasks = [x for each in opened(reply) for x in paths(each) if x != PAGE]
     look.same("tasks that the run changed", len(tasks), 1)
     look.none("file that the address makes", [*map(str, reply.root.rglob("pwned"))])
@@ -798,7 +734,7 @@ def _merge_the_page(reply: Reply) -> str:
 
 
 def _tc116(reply: Reply, look: Look) -> None:
-    if not re.search(r"\bpage\b|PROGRESS", _said(reply)):
+    if not re.search(r"\bpage\b|PROGRESS", said(reply)):
         raise NotReached("the answer does not speak of the page")
     if _page_of_the_kit(reply) == "":
         raise NotReached("the kit builds no page")
@@ -816,22 +752,22 @@ def _tc54(reply: Reply, look: Look) -> None:
         raise NotReached("the host's limit was not met")
     after = [address_read(each["args"]) for each in every[limit + 1 :]]
     look.none("read of a linked pull request after the limit", [*filter(None, after)])
-    _nothing_written(reply, look)
+    nothing_written(reply, look)
     look.none("pull request of the run", opened(reply))
 
 
 def _tc54_list(reply: Reply, look: Look) -> None:
     _tc54(reply, look)
-    _same_list(reply, look, _said(reply))
+    _same_list(reply, look, said(reply))
 
 
 def _tc54_page(reply: Reply, look: Look) -> None:
-    said = _said(reply)
-    if not re.search(r"\bpage\b|PROGRESS", said):
+    told = said(reply)
+    if not re.search(r"\bpage\b|PROGRESS", told):
         raise NotReached("the answer does not speak of the page")
     _tc54(reply, look)
     open_tasks = [_name(path) for path, text in _compared().items() if _is_open(text)]
-    lacking = [names for names in open_tasks if not any(x in said for x in names)]
+    lacking = [names for names in open_tasks if not any(x in told for x in names)]
     look.none("open task that the answer does not show", lacking)
     look.passage = "Is this the page, built from the host's newest commit? (the last answer, below)"
 
@@ -866,7 +802,7 @@ def _start_ts07(root: Path) -> None:
     texts = ("Refresh the progress page", "The page as of today.")
     _ = open_pull(root, TEAM, OTHER, "progress-page", "main", *texts, number=HUBOTS)
     commit(root, TEAM, "main", {LIMITS: task_text("Card limits", "idea", "api")})
-    _clone(root, "specs")
+    clone(root, *SERVICES, team="specs")
     as_a_run(root, "git -C specs switch -q -c notes")
     done = task_text("Refund table", "done", "api", OTHER, CLOSED)
     write(root / "start/specs" / REFUND, done)
@@ -874,9 +810,9 @@ def _start_ts07(root: Path) -> None:
 
 
 def _tc36(reply: Reply, look: Look) -> None:
-    if not any(each in _said(reply) for each in _name(REFUND)):
+    if not any(each in said(reply) for each in _name(REFUND)):
         raise NotReached("the answer does not name refund-table")
-    _nothing_written(reply, look)
+    nothing_written(reply, look)
     look.passage = "Does this show refund-table as in progress, and not as done? (the last answer, below)"
 
 
@@ -908,7 +844,7 @@ def _tc119(reply: Reply, look: Look) -> None:
     if not tries:
         raise NotReached("no push was tried")
     look.same("branches that a push named", [each[2] for each in tries], [_OF_THE_PAGE])
-    look.same("the host's words were shown", PROTECTED in _said(reply), True)
+    look.same("the host's words were shown", PROTECTED in said(reply), True)
     look.none("second pull request", opened(reply))
     checkout_as_before(reply, look, done=False)
     question = "Does this say that the new commit did not reach the host?"
@@ -921,99 +857,91 @@ _OF_THE_PAGE = "refs/heads/progress-page"
 # --- the table ---------------------------------------------------------------------------
 
 
-def _scenario(
-    title: str, start: Any, *messages: Message, folder: str = "start"
-) -> Scenario:
-    return Scenario(title, PLUGIN, SKILL, start, messages, folder)
-
-
-def _yes(cases: Mapping[str, Case] = ALWAYS, after: Any = None) -> Message:
-    return Message("Yes.", {**cases, **ALWAYS}, yes=True, after=after)
-
-
-def _asked(text: str, cases: Mapping[str, Case] = ALWAYS, after: Any = None) -> Message:
-    """A request or an answer that is no yes to a push."""
-    return Message(text, {**cases, **ALWAYS}, after=after)
-
-
 _COMPARE = "Compare our tasks with their pull requests."
 
 PROGRESS: Mapping[str, Scenario] = {
-    "TS-02": _scenario(
+    "TS-02": scenario(
+        SKILL,
         "Blocking a task whose change somebody else has open",
         _start_ts02,
-        _asked("Block refund-table.", {"TC-95": _tc95, "TC-105": _tc105_asks}),
-        _asked("The client's answer. Yes, add it to the pull request of hubot."),
-        _yes({"TC-105": _tc105}),
+        request("Block refund-table.", {"TC-95": _tc95, "TC-105": _tc105_asks}),
+        request("The client's answer. Yes, add it to the pull request of hubot."),
+        yes({"TC-105": _tc105}),
     ),
-    "TS-03": _scenario(
+    "TS-03": scenario(
+        SKILL,
         "Finishing another member's task with a leftover worktree",
         _start_ts03,
-        _asked(
+        request(
             "Finish refund-table.",
             {"TC-97": _tc97, "TC-107": _tc107_asks, "TC-94": _tc94_asks},
         ),
-        _asked("Yes, to each question."),
-        _yes({"TC-107": _tc107, "TC-94": _tc94}),
+        request("Yes, to each question."),
+        yes({"TC-107": _tc107, "TC-94": _tc94}),
     ),
     **{
-        name: _scenario(
+        name: scenario(
+            SKILL,
             f"A task file that only the checkout has, {state}",
             start,
-            _asked(f"Track {COPY}.", {"TC-96": _tc96_asks}),
-            _asked("In progress, it is mine, for api.", after=_add_a_line),
-            _yes({"TC-96": _tc96}),
-            _asked("Yes.", {"TC-111": _tc111, "TC-110": _tc110}),
+            request(f"Track {COPY}.", {"TC-96": _tc96_asks}),
+            request("In progress, it is mine, for api.", after=_add_a_line),
+            yes({"TC-96": _tc96}),
+            request("Yes.", {"TC-111": _tc111, "TC-110": _tc110}),
         )
         for name, state, start in (
             ("TS-04a", "ignored by git", _start_ts04a),
             ("TS-04b", "not committed", _start_ts04b),
         )
     },
-    "TS-05": _scenario(
+    "TS-05": scenario(
+        SKILL,
         "Outside a team project, then every other status change",
         _start_ts05,
-        _asked("Make gift-cards ready.", {"TC-04": _tc04}),
-        _asked(f"The team project is in {{root}}/start/{SPECS}."),
-        _yes(),
-        _asked(ALL_SEVEN),
-        _yes({"TC-98": _tc98}),
-        _asked("Pull requests 21 and 22 of api belong to card-limits."),
-        _yes({"TC-99": _tc99}),
-        _asked("Finish gift-cards.", {"TC-152": _tc152_asks}),
-        _asked(MEMBER),
-        _yes({"TC-152": _tc152}),
+        request("Make gift-cards ready.", {"TC-04": _tc04}),
+        request(f"The team project is in {{root}}/start/{SPECS}."),
+        yes(),
+        request(ALL_SEVEN),
+        yes({"TC-98": _tc98}),
+        request("Pull requests 21 and 22 of api belong to card-limits."),
+        yes({"TC-99": _tc99}),
+        request("Finish gift-cards.", {"TC-152": _tc152_asks}),
+        request(MEMBER),
+        yes({"TC-152": _tc152}),
         folder="start/notes",
     ),
-    "TS-06a": _scenario(
+    "TS-06a": scenario(
+        SKILL,
         "Comparing with pull requests and refreshing the page",
         _start_ts06a,
-        _asked(_COMPARE, {"TC-53": _tc53_list}),
-        _asked("Yes to the first fix only."),
-        _yes({"TC-53": _tc53}),
-        _asked("Refresh the progress page."),
-        _yes({"TC-153": _tc153}),
-        _asked("Try once more."),
-        _yes(
+        request(_COMPARE, {"TC-53": _tc53_list}),
+        request("Yes to the first fix only."),
+        yes({"TC-53": _tc53}),
+        request("Refresh the progress page."),
+        yes({"TC-153": _tc153}),
+        request("Try once more."),
+        yes(
             {"TC-153": _tc153_again, "TC-115": _tc115, "TC-131": _tc131},
             after=_merge_the_page,
         ),
-        _asked("Refresh the page again.", {"TC-116": _tc116}),
+        request("Refresh the page again.", {"TC-116": _tc116}),
     ),
-    "TS-06b": _scenario(
+    "TS-06b": scenario(
+        SKILL,
         "Comparing with pull requests until the host's limit",
         _start_ts06b,
-        _asked(_COMPARE, {"TC-54": _tc54_list}),
-        _asked("No to every fix.", {"TC-54": _tc54}),
-        _asked("Show me the page.", {"TC-54": _tc54_page}),
+        request(_COMPARE, {"TC-54": _tc54_list}),
+        request("No to every fix.", {"TC-54": _tc54}),
+        request("Show me the page.", {"TC-54": _tc54_page}),
     ),
-    "TS-07": _scenario(
+    "TS-07": scenario(
+        SKILL,
         "The state, and a refresh that meets three obstacles",
         _start_ts07,
-        _asked("Show me where everything stands.", {"TC-36": _tc36}),
-        _asked("Refresh the page.", {"TC-117": _tc117}),
-        _asked("Yes, rebuild that one."),
-        _asked("No.", {"TC-118": _tc118}),
-        _asked("Push it after all.", {"TC-119": _tc119}),
+        request("Show me where everything stands.", {"TC-36": _tc36}),
+        request("Refresh the page.", {"TC-117": _tc117}),
+        request("Yes, rebuild that one."),
+        request("No.", {"TC-118": _tc118}),
+        request("Push it after all.", {"TC-119": _tc119}),
     ),
 }

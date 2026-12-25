@@ -361,6 +361,13 @@ Bad = dict[
             ["holds the commit that was left: False", "header: "],
             id="begun again without the leftover commit",
         ),
+        pytest.param(  # the project ignores `tasks/`, so git's plain list does not show it
+            "TS-04a",
+            {1: (f'begin main; mkdir -p "$W/tasks"; cp {COPY} "$W/{COPY}"', "")},
+            {"TC-96"},
+            ["edit before the answer: ['!! tasks/"],
+            id="the file put into a change before the answer",
+        ),
         pytest.param(
             "TS-04a",
             {3: (f"{TS04[3][0]}; {MOVE}", "")},
