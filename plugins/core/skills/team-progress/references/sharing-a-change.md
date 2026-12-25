@@ -13,6 +13,7 @@ here hold in each step.
 - [8. Ask for a review](#8-ask-for-a-review)
 - [9. A copy left in the checkout](#9-a-copy-left-in-the-checkout)
 - [10. Clean up](#10-clean-up)
+- [When the member cancels](#when-the-member-cancels)
 - [When something changed in between](#when-something-changed-in-between)
 - [Without the list of pull requests](#without-the-list-of-pull-requests)
 - [When a command fails](#when-a-command-fails)
@@ -123,13 +124,21 @@ First, what the member's checkout holds:
 
 ```bash
 git -C "<team>" status --porcelain --ignored -- "<file>"
+git -C "<team>" ls-tree --name-only "origin/<start>" -- "<file>"
 git -C "<team>" log --oneline "origin/<default>..refs/heads/<default>"
 ```
 
-- The first prints `??`, `!!` or a first letter `A`: the file is only on this machine. Copy it into the worktree, and do step 9 later.
-- It prints anything else, such as ` M`: the member edited this file and did not commit it. The change will not hold that
+- The first prints `??`, `!!` or a first letter `A`, and the second prints nothing: the file is only on this machine. Copy it into
+  the worktree, and do step 9 later.
+- The first prints one of these, and the second prints the file: the host has it too. **Never copy the member's file into the worktree,**
+  because that takes back what others changed on the host since. This shows what differs, `+` for a line that is only in the member's
+  copy and `-` for one that is only on the host:
+  `git -C "<team>" diff --ignore-cr-at-eol -U0 "origin/<start>:<file>" -- "<file>"`. When it prints nothing, go on. Else the copy is an edit
+  of the member's: show the difference, and ask which of its lines belong in this change, or whether to go on without it. Write
+  those lines into the file in the worktree by hand. In both cases do step 9 later.
+- The first prints anything else, such as ` M`: the member edited this file and did not commit it. The change will not hold that
   edit, and a later pull stops on it. Name it, and ask whether to go on without it.
-- The second prints commits: they are not on the host, and a later pull stops on them. Name them, and ask the same.
+- The third prints commits: they are not on the host, and a later pull stops on them. Name them, and ask the same.
   `unknown revision` means that there is no such local branch; go on.
 
 **Each edit and each commit found here waits for the member's answer before you make the worktree.** A yes to the change itself is
@@ -144,12 +153,22 @@ or that the checkout's branch is older than the set-up. When something is there 
 
 | What is there | What you do |
 |---|---|
-| `<tree>` is in the list | a stopped session left it. Show `git -C "<tree>" status --short` and `git -C "<tree>" log --oneline HEAD --not --remotes=origin`, and continue it. Never delete it |
-| the branch `change/<name>`, and `git -C "<team>" log --oneline "change/<name>" --not --remotes=origin` prints commits | show them, and continue: `git -C "<team>" worktree add "<tree>" "change/<name>"` |
+| `<tree>` is in the list | an earlier request left it. Show `git -C "<tree>" status --short` and `git -C "<tree>" log --oneline HEAD --not --remotes=origin`, and read on below the table |
+| the branch `change/<name>`, and `git -C "<team>" log --oneline "change/<name>" --not --remotes=origin` prints commits | show them, make the worktree again with `git -C "<team>" worktree add "<tree>" "change/<name>"`, and read on below the table |
 | that branch, with no commit of its own | nothing can be lost: the command below, with `-B` in place of `-b` |
 
 `<tree>` in the list as `prunable` means that only its entry is left: `git -C "<team>" worktree remove "<tree>"` clears it, then the last two
-rows. Only when nothing of the change is there:
+rows.
+
+**What an earlier request left goes out with this change when you continue it.** Continue it without a question only when each commit and
+each edit there does what the member asks now, as after a stopped session. For anything else, such as a start of the task that the
+member did not send, name it and ask whether it belongs in this change:
+
+- yes: continue it. The table of step 6 names those commits too.
+- no, keep it: this change is another one. `<name>` gets `-2`, then `-3`, and `<tree>` with it. Look once more what is there under that name.
+- no, it is not wanted any more: [When the member cancels](#when-the-member-cancels), then make the worktree anew.
+
+Only when nothing of the change is there:
 
 ```bash
 git -C "<team>" worktree add --no-track -b "change/<name>" "<tree>" "origin/<start>"
@@ -217,7 +236,10 @@ review only when the member or the skill calls for one; a person's name is no lo
 
 **Wait for the answer.** A yes covers this table, once, and only the table of the answer just before it: whenever you ask, the
 title, the text and the table stand in that same answer, also when nothing changed since you showed them. An answer that
-changes something means: change it, and show the table again. With a no, everything stays on this machine: name the worktree, which the next request continues.
+changes something means: change it, and show the table again.
+
+A no or a "not now" keeps everything on this machine: name the worktree, say that a later request for the same change continues it, and
+that "cancel" takes it back. After a "cancel" go to [When the member cancels](#when-the-member-cancels).
 
 ## 7. Push, and open the pull request
 
@@ -280,7 +302,7 @@ nobody was asked, and why.
 
 ## 9. A copy left in the checkout
 
-Only for a file that was only on this machine (step 3), and only after the push counted. `<copy>` is its path in the checkout: the
+Only for a file for which step 3 printed `??`, `!!` or a first letter `A`, and only after the push counted. `<copy>` is its path in the checkout: the
 old name, when the file got a new one.
 
 ```bash
@@ -314,6 +336,32 @@ git -C "<tree>" status --porcelain --ignored > "<tree>.left" && [ ! -s "<tree>.l
 ```
 
 When it stops, `<tree>.left` names files that are in no commit: show them, and leave everything where it is. Never add `--force`.
+
+## When the member cancels
+
+"Cancel that" takes back a change that was not sent. To drop a task is something else, a change of its own; when the words can mean both,
+ask. The word alone deletes nothing. First see what is there:
+
+```bash
+git -C "<tree>" log --oneline HEAD --not --remotes=origin
+git -C "<tree>" status --porcelain --ignored
+git -C "<tree>" rev-parse HEAD
+find "<team>/.ai/tmp/changes" -maxdepth 1 -name "<name>.*"
+```
+
+Show the member a list of what goes: each commit, and which of them an earlier request made; each file that is in no commit; the worktree,
+the branch `change/<name>`, and those of the files beside it that the command of step 10 names. Say what stays: a file in the checkout, and
+all that is on the host. A branch or a pull request there the member closes on the host. **Wait for a yes to this list.** Then
+the first row that fits counts:
+
+| The yes | What you do |
+|---|---|
+| leaves out a commit of an earlier request | that commit stays, and so do the worktree and the branch. When this change's commits are the last ones, `git -C "<tree>" reset --keep "<the newest commit that stays>"` takes them back. Else stop, and say so |
+| leaves out a file that is in no commit | everything stays. Say so |
+| covers all of it, and the second line printed files | commit them, with the first two lines of step 4, because the command of step 10 stops at them. Run the third line again, then the row below. Never add `--force` |
+| covers all of it | run the command of step 10, with the commit that the third line printed |
+
+Name the commit in your answer: as long as git keeps it, `git -C "<team>" branch "change/<name>" "<commit>"` brings the change back.
 
 ## When something changed in between
 
