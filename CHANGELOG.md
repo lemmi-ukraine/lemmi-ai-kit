@@ -37,6 +37,27 @@ blocks.
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: The team check says when the shared block is missing or has another text, keeps a team's packs beside a plugin of its own, and offers no second copy of a service
+- **What:** `team-project status` now looks at the team block in the parent layout too. With no block it says so and
+  counts it as left. A block with another text than the installed kit writes is named, in a monorepo too, and does not
+  count as left: another build may have written it, and only the team lead writes it. When the block cannot be composed
+  (a kit file that is no TOML, team rules over the limit, a `CLAUDE.md` that cannot be read or whose kit markers are
+  broken) `status` ends with exit 2. A plugin in `.ai/team-kit.toml`
+  that is no pack of this kit is named beside the packs, in `status` and in the `Team kit:` line, and reaches no install
+  command; when the releases differ, a line says where to look for it. A service whose clone sits in a folder of another
+  name reads `present, other folder` with that name and gets no clone command. The lookup and the workspace scan print
+  one line per folder for repositories one folder too deep, and only count the worktrees of a repository in the team
+  folder.
+- **Why:** each was reproduced: `status: ready` with no block at all, the packs and the release lost from the block over
+  one unknown name, a printed command that made a second clone, and 51 near-equal lines on one workspace. This closes
+  the known gap of the entry of 2026-12-24 about a company's plugin.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `service_index.py` and `cli.py`, their tests,
+  `docs/working-as-a-team.md`, `docs/adoption-guide.md`, `docs/working-on-the-kit.md`, kit-setup's
+  `references/team-project.md` and `references/workspace-mode.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** joining a team project, `team-project status`, `team-map`, workspace mode
+- **Adopter action:** the team lead runs workspace mode once after moving the team to this release, and commits the new
+  block
+
 ### SKILL-MODIFIED: the session report counts a forked session's copies once and marks the host's text
 - **What:** `session-retrospective`'s extractor leaves out of a forked session's counts and digest the records its transcript copied from the session it came from, when that session or another fork of it in the same run counts them; it keeps a copy no other session of the run counts, and prints how many of each. A session that is not in the report, for having no user message or for its dates, leaves no digest of its own or of its helpers. A fork's folder also holds copies of its source's sub-agent transcripts, and those still count in both sessions, in the sub-agent figures and in the kit usage and its tokens; three references say so now. Text the host put into a session (a scheduled prompt, a skill's text) is a `HOST:` line in the digest, not `USER:`, and the search for corrections ends a block there. The digests, the aggregate and the search's result are written for their owner alone. A project whose path holds a space, an underscore or an accented letter is found, by the extractor and by `memory_routing_join.py`. The extractor stops with exit 2 when its output folder holds transcripts, which is what the two folders given the other way round look like. `schemaVersion` is 12.
 - **Why:** over the sessions of nine days the old counts read 522 errors where there were 356 and 31,010 tool calls where there were 23,087; 413 of 2,068 `USER:` lines were the operator's own once copies and host text were out, and the correction candidates went from 102 to 52. The host keeps transcripts in a closed folder, and every file that quotes them was readable by other accounts. The host was measured to put a dash for each of the three characters. A run with the folders swapped cleared `sessions/` inside the session folder.

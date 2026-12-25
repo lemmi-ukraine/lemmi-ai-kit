@@ -13096,6 +13096,41 @@ def test_a_repository_one_level_deeper_is_named_and_a_plain_folder_is_not(
     assert sorted(rows_of(run.out)) == ["orders"]
 
 
+# An empty first commit, which a worktree needs, by no real person.
+FIRST_COMMIT = (
+    *("-c", "user.name=a", "-c", "user.email=a@example.test"),
+    *("-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "first"),
+)
+
+
+def test_worktrees_are_counted_and_a_repository_among_them_is_still_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-repairs task: three worktrees of orders and one of billing in one folder
+    give one line with their counts and no advice. Among them a clone of its own and a worktree
+    of a repository outside the workspace may be a service left out, so both are named, in one
+    line with the fix."""
+    ws = team_folder(tmp_path)
+    parent_layout(ws)
+    outside = tmp_path / "elsewhere"
+    git_init(outside)
+    for clone, copies in ((ws / "orders", 3), (ws / "billing", 1), (outside, 1)):
+        assert git_exit(clone, *FIRST_COMMIT) == 0
+        for number in range(copies):
+            place = ws / "copies" / f"{clone.name}-{number}"
+            branch = f"copy-{number}"
+            added = git_exit(clone, "worktree", "add", "-q", "-b", branch, str(place))
+            assert added == 0
+    git_init(ws / "copies" / "catalog")
+    run = si(capsys, ws, "--tracked-location", str(ws))
+    assert run.code == 0, run.out
+    assert [line for line in run.lines if line.startswith("not indexed: nested")] == [
+        "not indexed: nested (copies): 2 repositories: catalog, elsewhere-0: if one is a "
+        "service, clone it directly into the team folder",
+        "not indexed: nested (copies): worktrees: 1 of billing, 3 of orders",
+    ], run.out
+
+
 @pytest.mark.parametrize(
     ("case", "remotes", "cell"),
     [
@@ -15535,7 +15570,7 @@ def test_status_lists_the_services_whose_rows_hold_a_clone_url_unless_the_lead_l
     assert status.code == 1, status.out
     assert ("orders: missing" in status.lines) is not lead_list, status.out
     assert (f"git clone -- {address} orders" in status.lines) is not lead_list
-    assert ("team block:" in status.out) is lead_list, status.out
+    assert f"team block: not current in {root / 'CLAUDE.md'}" in status.out, status.out
 
 
 @pytest.mark.parametrize("untracked_list", [False, True], ids=["none", "untracked"])

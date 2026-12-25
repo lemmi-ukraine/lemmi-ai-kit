@@ -231,8 +231,8 @@ beside the block, the write left the same bytes as when none did, so that one li
 back; and a `CLAUDE.md` the write created comes back as its title line and its `workspace-import`
 block, whose import still names the `AGENTS.md` that then holds the map.
 The dry run shows that file's change as a diff
-with no line of context, names what this release adds that the team project lacks, and names a
-git repository one folder too deep to be a service. Every run that finds a usable tracked
+with no line of context, names what this release adds that the team project lacks, names the
+git repositories one folder too deep to be services and counts worktrees. Every run that finds a usable tracked
 location prints the release lines `team-project status` prints, a stopped one too, report-only.
 
 **A monorepo.** Where the tracked location is the workspace folder and git tracks the lead's list
@@ -285,6 +285,7 @@ import stat
 import string
 import subprocess
 import tomllib
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -1434,18 +1435,39 @@ def with_clone_url(index: RepositoryIndex, taken: Collection[str]) -> Repository
     return replace(index, found=(*index.found, found))
 
 
-# The line naming a git repository one folder too deep to be a service, with its fix. It may be
-# none: a submodule, a worktree or a dependency's checkout is named too.
+# The line naming the git repositories one folder too deep to be services, with the fix. One may
+# be none: a submodule or a dependency's checkout is named too.
 NESTED = "not indexed: nested"
-NESTED_FIX = "if it is a service, clone it directly into the team folder"
+NESTED_FIX = "a service, clone it directly into the team folder"
+
+
+def _nested_lines(child: str, names: Sequence[str], copies: Counter[str]) -> list[str]:
+    """The lines on what the folder `child` holds: the repositories `names`, each named, since
+    one may be a service, and the count of worktrees of each repository in `copies`."""
+    lines: list[str] = []
+    if len(names) == 1:
+        lines.append(f"{NESTED} ({child}/{names[0]}): if it is {NESTED_FIX}")
+    elif names:
+        lines.append(
+            f"{NESTED} ({child}): {len(names)} repositories: {', '.join(names)}: if one is "
+            f"{NESTED_FIX}"
+        )
+    if copies:
+        counted = ", ".join(f"{copies[name]} of {name}" for name in sorted(copies))
+        lines.append(f"{NESTED} ({child}): worktrees: {counted}")
+    return lines
 
 
 def nested_repositories(workspace_folder: Path) -> list[str]:
-    """A line for each git repository one level below a folder of the workspace that is no
+    """The lines on the git repositories one level below a folder of the workspace that is no
     repository, no link and no dot-folder: `workspace._children` reads one level only, so such
-    a repository is no service and would otherwise go unnamed. It lists folders and opens no
-    file; a folder it may not list is named, never read as holding nothing."""
+    a repository is no service and would otherwise go unnamed. A linked worktree of a repository
+    directly inside the workspace is a copy of it and never a service left out, so it is counted
+    and not named. It lists folders, runs no git, and opens only the files that lead from a
+    worktree to its main folder (`workspace.main_worktree`); a folder it may not list is named,
+    never read as holding nothing."""
     lines: list[str] = []
+    top = Path(os.path.realpath(workspace_folder))
     try:
         children = sorted(os.scandir(workspace_folder), key=lambda entry: entry.name)
     except OSError:
@@ -1463,6 +1485,8 @@ def nested_repositories(workspace_folder: Path) -> list[str]:
         except (OSError, CouldNotMeasure) as error:
             lines.append(f"not looked into: {child.name} ({type(error).__name__})")
             continue
+        names: list[str] = []
+        copies: Counter[str] = Counter()
         for entry in inner:
             nested = Path(entry.path)
             try:
@@ -1478,7 +1502,12 @@ def nested_repositories(workspace_folder: Path) -> list[str]:
                     f"not looked into: {child.name}/{entry.name} ({type(error).__name__})"
                 )
                 continue
-            lines.append(f"{NESTED} ({child.name}/{entry.name}): {NESTED_FIX}")
+            main = workspace.main_worktree(nested)
+            if main is not None and main.parent == top:
+                copies[main.name] += 1
+            else:
+                names.append(entry.name)
+        lines += _nested_lines(child.name, names, copies)
     return lines
 
 
@@ -4073,11 +4102,15 @@ INDENTED_RE = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])?[ \t]")
 
 
 def team_kit_line(kit: team_project.TeamKit) -> str | None:
-    """`Team kit: <release>, packs <list>`, from the team kit file's values once both passed
-    their checks; None otherwise, and no value that failed is ever copied."""
+    """`Team kit: <release>, packs <list>`, then `, other plugins <list>` when the file names
+    some, from the team kit file's values once both passed their checks; None otherwise, and no
+    value that failed is ever copied."""
     if kit.release is None or kit.packs is None:
         return None
-    return f"Team kit: {kit.release}, packs {', '.join(kit.packs) or 'none'}"
+    line = f"Team kit: {kit.release}, packs {', '.join(kit.packs) or 'none'}"
+    if kit.others:
+        line += f", other plugins {', '.join(kit.others)}"
+    return line
 
 
 def measured_team_kit(tracked: Path) -> team_project.TeamKit:
@@ -4659,12 +4692,15 @@ def parent_claude(
                 present, after = False, alone
         rules = team_project.RulesImport(line, present, refusal)
     diff = _file_diff(shown(path, workspace_folder), before, after)
+    document = None if before is None else _claude_document(path, before)
     return team_project.ParentClaude(
         path,
         before == after,
         after,
         tuple(diff),
         absent=before is None,
+        block_there=document is not None
+        and bool(workspace.blocks_in(document, scaffold.TEAM_BLOCK)),
         block_current=before == alone,
         rules_import=rules,
     )

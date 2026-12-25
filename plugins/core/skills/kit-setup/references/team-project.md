@@ -469,7 +469,12 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   the host's commands to move and `release: this applies to all your projects`, or
   `release: unknown: <reason>`, which is never a match. Report it as printed. Moving is the
   member's choice, and it changes the kit in every project of theirs.
-- **One line per service:** `present`, `present, other remote`, `present, no remote`,
+- **The packs:** `packs: <list>`, then `; other plugins, no packs of the installed kit: <list>` when
+  the team's file names some, such as a company's own. The kit gives no command for those. When the
+  releases differ, one may be a pack of the team's newer release: look there first. Else look for
+  their marketplace in the team's rules, else tell the member to ask the lead.
+- **One line per service:** `present`, `present, other folder: <folder>: ...`,
+  `present, other remote`, `present, no remote`,
   `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`.
 - **The clone plan:** `clone plan, to run in <folder>:`, then one `git clone -- <url> <folder>`
   for each missing service whose values passed the checks. When that folder is the one above the folder
@@ -477,6 +482,19 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   nothing more, and ask the member for the specs repository's folder name. Then start again at step 2 in
   another folder the member names, new or empty. Never clone into the folder the wrong clone made: moving
   or deleting that clone is the member's to do.
+- **Parent and monorepo layouts, on the team project's own `CLAUDE.md`,** which is committed, so a
+  member never writes it:
+  - `team block: current`.
+  - `team block: not current ...`: the file, or the block in it, is not there. It counts as left. The
+    lead writes the map again and commits.
+  - `team block: in <path>, with another text than the installed kit writes ...`: the team's rules may
+    have changed since the last write, or the lead's kit may be another build of the same release. It
+    does not count as left. The member pulls; if the line stays, the lead runs `status`, and writes
+    the map again only when it says the same there.
+  - `team block: not compared ...`: the block is there and the installed release is not the team's.
+  - `team block: could not measure: ...`: that `CLAUDE.md`, or a file the block is made from, cannot be
+    read or breaks a rule, such as team rules over their limit, and the line names it. `status` ends with
+    exit 2. The lead repairs the file and commits; a file only this machine cannot open is the member's.
 - **Specs layout, on the workspace folder's `CLAUDE.md`:** `team block: current` or
   `team block: not current ...; parent-claude --write writes it`. Then
   `rules import: present in <path>` or
@@ -520,15 +538,15 @@ the first session started below a team folder whose `CLAUDE.md` imports `AGENTS.
 The question, and the team block loading after a No, were measured in a terminal only. That it is
 asked once per repository, and what Yes adds, come from Claude Code's documentation and were not run.
 
-**A1, monorepo.** Step 2 is the only clone. `status` lists no services and no clone plan, so steps
-4 to 7 are skipped. It also prints the `team block` line. One that is not current is the lead's to
-fix, with the `service-index` write of workspace mode and a commit, since that `CLAUDE.md` comes with
-the clone. Where a repository, such as a submodule or one of the member's own, sits directly inside and
-the team committed no list of service folders, `status` starts with a `not read:` line and lists the
-map's services as if each were a repository of its own, `refused` or `present, not a repository` most
-often. Clone nothing and report the line: the lead commits the `.ai/service-folders.txt` it asks for.
-Where the map also names a service kept in a repository of its own, by a clone URL, `status` lists that
-one only, and steps 4 to 7 are for it.
+**A1, monorepo.** Step 2 is the only clone. `status` lists no services and no clone plan, so steps 4
+to 7 are skipped. It also prints the `team block` line, whose forms, and who acts on each, are in
+the list above (parent and monorepo layouts): the member never writes that `CLAUDE.md`, since it
+comes with the clone. Where a repository, such as a submodule or one of the member's own, sits
+directly inside and the team committed no list of service folders, `status` starts with a
+`not read:` line and lists the map's services as if each were a repository of its own, `refused` or
+`present, not a repository` most often. Clone nothing and report the line: the lead commits the
+`.ai/service-folders.txt` it asks for. Where the map also names a service kept in a repository of
+its own, by a clone URL, `status` lists that one only, and steps 4 to 7 are for it.
 
 **A2, a service folder already there with the same remote.** `status` reads `present`; it is left as
 it is and reported as present.
@@ -553,6 +571,10 @@ never you), run `git pull --ff-only` there on their yes, then go on from step 3 
   touched: report it, and the member decides. Until the member moves or renames a repository like that,
   the kit takes it for the service by its name, and a session there writes its lessons and usage to the
   team project unless it holds an `.ai/` of its own: say so. A fork of the service is meant to.
+- **A folder of another name holds the service** (`present, other folder: <folder>: ...`). It has no
+  clone command, since that would make a second copy. The member renames the folder, or leaves it: until
+  then the lookup, `spec-check` and the map's scan take the service as not cloned here. Never rename it
+  yourself. A clone with worktrees needs `git worktree repair` in it after the rename.
 - **E3, a row has no clone URL** (`no clone URL`). Report it and tell the member to ask the lead.
 - **E4, cloning the team project fails.** When the folder is there already and holds a clone of it, A4
   applies. Else paste the tool's own error line word for word, in a code block, then stop. Nothing was

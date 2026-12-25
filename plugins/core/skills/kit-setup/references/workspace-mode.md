@@ -114,9 +114,11 @@ The proposal also shows what a team project needs; show each line to the team le
   missing. Every value the team wrote is kept.
 - **The release line** that the `status` action of `team-project` prints: the installed kit against the team
   release (step 4). A difference is reported, never blocked.
-- **`not indexed: nested (<path>)`**: a git repository one folder too deep to be a service. If it is
-  one, clone it directly into the team folder; a submodule, a worktree or a dependency's checkout
-  stays where it is. A monorepo gets no such line.
+- **`not indexed: nested (<folder>)`**: the git repositories one folder too deep to be services, one
+  line per folder that names them. If one is a service, clone it directly into the team folder; a
+  submodule, a dependency's checkout, or a worktree of the team project or of a repository elsewhere
+  stays where it is. Worktrees of a repository in the team folder are only counted,
+  `worktrees: 3 of orders`: they are copies. A monorepo gets no such line.
 - Once a map exists, **`not in the team map: <name>`**, **held** services and services **kept
   without a folder**: see [Several writers](#several-writers).
 - **One line per file at the end**, `<file>: no change` or `<file>: changes`.
@@ -529,9 +531,11 @@ writer's. So a write never takes one member's clone state for the team's:
   are kept; clone it to check them`.
 - **New rows.** Once a map exists, a git folder with no row is listed as
   `not in the team map: <name>` and gets a row only when a write names it with `--add "<name>"`;
-  a name that is no such folder is refused with exit 2. Where the name cannot stand in a table cell,
-  or holds a character a shell reads inside double quotes, the run prints the reason in place of the
-  flag, `--accept` too: rename the folder. The first write takes every child, a worktree
+  a name that is no such folder is refused with exit 2. First look whether it is a clone of a
+  service the map has already, under another name (the `status` action of `team-project` says so):
+  rename that folder to the service's name, since `--add` would give one service two rows. Where the
+  name cannot stand in a table cell, or holds a character a shell reads inside double quotes, the run
+  prints the reason in place of the flag, `--accept` too: rename the folder. The first write takes every child, a worktree
   of a listed service and a member's personal clone too: move those out before it, or delete their
   rows after it. A row deleted from the map file stays out until a write names it with `--add`; in
   the old layout it comes back with the next write.
