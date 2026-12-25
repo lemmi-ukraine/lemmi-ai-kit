@@ -2251,6 +2251,8 @@ def _described(block: workspace.MarkedBlock) -> TeamProject:
     services = {name: folder / name for name in map_services(block)}
     if beside:
         layout = Layout.SPECS
+    elif service_list_tracked(tracked):
+        layout = Layout.MONOREPO
     elif _has_repository(folder, frozenset(services)) or not _declares_in_git(tracked):
         # Any other repository in the top folder, such as a worktree, says nothing.
         layout = Layout.PARENT

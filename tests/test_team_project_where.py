@@ -1471,6 +1471,12 @@ def a_repository_of_a_member(team: Team) -> Path:
     return team.project
 
 
+def a_service_with_a_repository_of_its_own(team: Team) -> Path:
+    """The lead's list is in git, so it decides here as it does for `status`."""
+    git(team.project / "web", "init", "-q", "-b", "main")
+    return team.project
+
+
 def a_closed_folder(team: Team) -> Path:
     closed_folder(team.project)
     return team.project
@@ -1482,6 +1488,7 @@ def a_closed_folder(team: Team) -> Path:
         a_worktree_of_it,
         a_submodule,
         a_repository_of_a_member,
+        a_service_with_a_repository_of_its_own,
         pytest.param(a_closed_folder, marks=CLOSES),
     ],
 )
