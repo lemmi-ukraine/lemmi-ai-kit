@@ -86,8 +86,9 @@ git remote get-url --push --all origin | sed -E -e 's/.*[?#].*@.*/not shown: it 
 ```
 
 When it prints `not shown`, ask the lead for the repository's owner and name, never for the address.
-When it prints more than one line, `git push` sends to every one: name each address in the table and
-read the visibility of each.
+When it prints more than one line, stop: `git push` sends to every one, and `preflight` compares only
+with the address `origin` is fetched from. The lead leaves one push address and fills the others
+after the publish.
 
 Then the file check, which writes nothing:
 

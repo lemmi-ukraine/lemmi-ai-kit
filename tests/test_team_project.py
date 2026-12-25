@@ -912,6 +912,7 @@ def test_preflight_takes_no_folder_named_home_for_a_home_path(
         "tilde.md": f"cd ~{home}/notes\n",
     }
     held = {
+        "bold.md": f"see __{home}/someone/repo__\n",
         "colour.txt": f"\\u001b[0m{home}/someone/x\n",
         "data.md": f"rsync /data{home}/someone/x .\n",
         "drive.md": f"/mnt/c{users}/someone/repo\n",
@@ -923,7 +924,7 @@ def test_preflight_takes_no_folder_named_home_for_a_home_path(
         "freebsd.md": f"/usr{home}/someone/repo\n",
         "host-file.md": f"file://localhost{home}/someone/repo\n",
         "import.md": f"@{users}/someone/.claude/rules.md\n",
-        "italics.md": f"see _{home}/someone/repo_ and __{home}/someone/repo__\n",
+        "italics.md": f"see _{home}/someone/repo_\n",
         "later.md": f"see src{home}/index.ts\n\nand {home}/someone/repo\n",
         "linux.md": f"cd {home}/someone/repo\n",
         "mac-var.md": f"/private/var{home}/someone/repo\n",

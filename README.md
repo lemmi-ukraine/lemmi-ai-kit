@@ -43,7 +43,7 @@ run with your agent's permissions.
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
 | [uv](https://docs.astral.sh/uv/) 0.5.26 or newer | Core's hooks and scripts; it fetches Python 3.11 or newer when none is installed |
-| GitHub CLI (`gh`), signed in | Orchestration's pull-request work (reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup), and publishing or sharing a team project on GitHub |
+| GitHub CLI (`gh`), signed in | Orchestration's pull-request work (reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup), and publishing or sharing a team project on GitHub, unless the lead uses the web interface |
 | Node.js with `npx` | only an API request collection kept with Bruno |
 | Network on first use | flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and Bruno's CLI (through npx), each fetched once |
 
@@ -147,8 +147,9 @@ commit, push or deploy.
 
 Once setup is done, the lead publishes the team project as a private repository and shares it. The
 1.4.0 tag has none of these steps, so every machine of the team needs a kit release later than 1.4.0.
-Creating the repository and pushing to it were run on GitHub; sharing it, other git hosts and every
-Codex step were not run (unverified). Start a new session in the same folder and paste:
+Creating the repository, pushing to it and joining from it were run on GitHub; sharing it, other git
+hosts and every Codex step were not run (unverified). Start a new session in the same folder and
+paste:
 
 ```text
 Publish the team project as a private repository, then share it with the

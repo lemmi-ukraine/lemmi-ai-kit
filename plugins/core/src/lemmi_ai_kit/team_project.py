@@ -59,11 +59,11 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   clone URL); a file under a local-only folder, at any depth, other than that folder's own
   `.gitignore`; a file or a commit message holding an http or https URL with user information or
   any URL with a password (an ssh user such as `git@` is allowed, and each slash may be escaped,
-  as JSON can write it); one holding an absolute home path (`_PATH_PATTERNS` and `_path_words`: an
+  as JSON can write it); one holding an absolute home path (`_PATH_PATTERNS` and `_PATH_WORDS`: an
   absolute path that passes through a folder named `home` or `Users`, at any depth, on any host and
   in a URL of any scheme but http and https; a relative path or an http or https address that does
   so is none, though a value in the address's query is read by itself; in binary content a drive
-  letter counts only before `Users`); more than one local branch on a first push, since it sends
+  letter counts only before `Users`, and a relative path counts as an absolute one); more than one local branch on a first push, since it sends
   exactly one; and a detached `HEAD` on a later one. It names each of the team's own files
   (`_TEAM_FILES`) that git ignores in a `left out:` line, which changes no exit code, since a team
   may mean it. Before the refusals it prints the `not read:` line of `status`, where a repository
