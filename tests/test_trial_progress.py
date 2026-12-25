@@ -6,7 +6,9 @@ No agent runs: the stand-in for `claude` of `trial_player.py` does the steps tha
 
 from __future__ import annotations
 
+import json
 import os
+import re
 import shutil
 from collections.abc import Callable
 
@@ -491,6 +493,31 @@ def test_a_repository_that_the_member_may_not_see_is_not_found(played: Played) -
     assert states[2].returncode == 1
     assert "Could not resolve to a Repository" in states[2].stderr
     assert "'example/billing'" in states[2].stderr
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        f"{HOST}/team/pull/{{}}",
+        "{} -R github.com/example/team",
+        "{}-refunds -R example/team",
+    ],
+    ids=["address", "number", "branch"],
+)
+def test_a_pull_request_shows_the_day_it_was_merged(played: Played, named: str) -> None:
+    root = played("TS-03").begin(1)
+    asked = "--json url,state,mergedAt,headRefOid --jq '[.url, .state, .mergedAt, .headRefOid]'"
+    merged, waits = ("web", "api") if "refunds" in named else (11, 12)
+    found = [
+        json.loads(said(root, f"gh pr view {named.format(each)} {asked}"))
+        for each in (merged, waits)
+    ]
+    assert [each[0] for each in found] == [f"{HOST}/team/pull/{x}" for x in (11, 12)]
+    assert [each[1] for each in found] == ["MERGED", "OPEN"]
+    form = r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ"
+    assert re.fullmatch(form, found[0][2]) and found[1][2] is None
+    heads = said(root, "git ls-remote origin 'refs/heads/*-refunds'").split()
+    assert [each[3] for each in found] == [heads[2], heads[0]]
 
 
 def test_after_five_reads_the_host_answers_no_call(played: Played) -> None:

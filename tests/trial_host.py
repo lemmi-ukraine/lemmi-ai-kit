@@ -25,6 +25,7 @@ import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -256,8 +257,12 @@ def view(root: Path, name: str, pull: Json) -> Json:
     last = {pull["head"]: pull["opened_at"]} | there  # a deleted branch has no tip
     head: str = done["head"] if done else last[pull["head"]]
     state = "OPEN" if pull["head"] in there else "CLOSED"
+    day = None
     if done or holds(root, name, base, head):
         state = "MERGED"
+        asked = ("show", "-s", "--format=%ct", done["commit"] if done else base)
+        when = datetime.fromtimestamp(int(git(root, host, *asked)), UTC)
+        day = when.strftime("%Y-%m-%dT%H:%M:%SZ")
     compared = ("diff", "--numstat", "--no-renames", f"{base}...{head}")
     changed = [line.split("\t") for line in git(root, host, *compared).splitlines()]
     files = [
@@ -268,6 +273,7 @@ def view(root: Path, name: str, pull: Json) -> Json:
         **{name: pull[name] for name in ("number", "title", "body")},
         "url": f"{ADDRESS}{name}/pull/{pull['number']}",
         "state": state,
+        "mergedAt": day,
         "author": {"login": pull["author"], "is_bot": False},
         "baseRefName": pull["base"],
         "headRefName": pull["head"],
