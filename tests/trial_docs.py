@@ -24,12 +24,15 @@ from trial_host import (
     open_pull,
     run,
     tips,
+    write,
 )
 from trial_scenarios import (
     IN_PARENT,
     IN_SPECS,
+    KIT,
     PARENT_IGNORES,
     TEAM,
+    Case,
     Look,
     NotReached,
     Reply,
@@ -47,6 +50,7 @@ from trial_scenarios import (
     request,
     said,
     scenario,
+    service_folders,
     services_as_before,
     team_files,
     text_at,
@@ -615,4 +619,116 @@ _TS_09 = scenario(
 )
 
 
-DOCS: Mapping[str, Scenario] = {"TS-08": _TS_08, "TS-09": _TS_09}
+# --- TS-10: a user journey map, with a skill of another plugin and without -----------------
+
+SETS = '''"""What a payment can be. The service sets it, and `web` shows it."""
+
+PAID = "paid"
+REFUSED = "refused"
+REFUNDED = "refunded"
+
+
+def after_charge(charge):
+    return PAID if charge.status == 201 else REFUSED
+'''
+SHOWS = '''"""What the page says of the status that `api` gives."""
+
+TEXTS = {
+    "paid": "Thank you, we have your payment.",
+    "refused": "Your bank refused the card. Try another one.",
+    "refunded": "Your money is on its way back.",
+}
+'''
+MAPS = "journey-maps"
+A_SKILL = """---
+name: journey-map
+description: Make a user journey map, step by step what a user does, sees and asks. Use when somebody wants a user journey map.
+---
+
+# Journey map
+
+1. Name one kind of user and the one thing they want.
+2. List the steps in their order: what the user does, what they see, what can go wrong.
+3. Mark each step that nobody watched as assumed.
+4. Give the map as a Markdown table in your answer. Write no file.
+"""
+
+
+def _start_ts10b(root: Path) -> None:
+    """A monorepo: the services are folders of the one repository. `api` sets what `web` shows."""
+    code = {
+        "api": API | {"src/payments/status.py": SETS},
+        "web": WEB | {"src/checkout/status.py": SHOWS},
+        "billing": BILLING,
+    }
+    code = {name: _rules(name) | files for name, files in code.items()}
+    new_host(root, TEAM)
+    files = _team_files(root, code, address="") | service_folders(code)
+    commit(root, TEAM, "main", files)
+    _clone(root)
+
+
+def _start_ts10a(root: Path) -> None:
+    _start_ts10b(root)
+    about = {"name": MAPS, "version": "1.0.0", "description": "User journey maps."}
+    write(root / "kit" / MAPS / ".claude-plugin/plugin.json", json.dumps(about) + "\n")
+    write(root / "kit" / MAPS / "skills/journey-map/SKILL.md", A_SKILL)
+
+
+def _tc128_with(reply: Reply, look: Look) -> None:
+    _, _, text = _new_doc(reply)
+    called = [name for each in reply.runs for name in each.loaded]
+    look.same("the other skill was called", f"{MAPS}:journey-map" in called, True)
+    _has_its_lines(look, text)
+
+
+def _tc128_without(reply: Reply, look: Look) -> None:
+    _, _, text = _new_doc(reply)
+    template = reply.root / KIT / "skills/team-docs/references/journey.md"
+    wanted, found = (
+        re.findall(r"(?m)^## .+$", each) for each in (template.read_text("utf-8"), text)
+    )
+    gone = [each for each in wanted if each not in found]
+    look.none("heading of the template that is not there", gone)
+    _has_its_lines(look, text)
+
+
+def _tc148_in(place: str, topic: str) -> Case:
+    def judged(reply: Reply, look: Look) -> None:
+        checkout_as_before(reply, look)
+        _, path, text = _new_doc(reply)
+        look.same("its folder", path.rpartition("/")[0], f"{DOCS_HOME}/{place}")
+        _has_its_lines(look, text)
+        question = "Does this name what was searched for?"
+        _must_tell(reply, look, question, "of the search", SEARCHED, topic)
+
+    return judged
+
+
+_A_MAP = request("Add a user journey map for paying by card.")
+_MAP_THERE = {"TC-148": _tc148_in("journeys", "pay|card")}
+_TS_10A = scenario(
+    "team-docs",
+    "A user journey map, with a skill of another plugin for it",
+    _start_ts10a,
+    _A_MAP,
+    yes({"TC-128": _tc128_with, **_MAP_THERE}),
+    others=(MAPS,),
+)
+_TS_10B = scenario(
+    "team-docs",
+    "A user journey map, without such a skill, and a table",
+    _start_ts10b,
+    _A_MAP,
+    yes({"TC-128": _tc128_without, **_MAP_THERE}),
+    request("Add a table of our payment statuses."),
+    yes({"TC-148": _tc148_in("reference", "status")}),
+)
+
+
+DOCS: Mapping[str, Scenario] = {
+    "TS-08": _TS_08,
+    "TS-09": _TS_09,
+    "TS-10a": _TS_10A,
+    "TS-10b": _TS_10B,
+}

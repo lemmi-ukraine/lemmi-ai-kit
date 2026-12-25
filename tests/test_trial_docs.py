@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import shutil
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 
 import pytest
 from trial_docs import DOCS
@@ -123,11 +124,75 @@ TS_09: Steps = {
     6: ("push doc/payment; end", "The pull request has the change."),
 }
 
+# --- TS-10 ----------------------------------------------------------------------------------
+
+DOCS_10 = """
+M=docs/journeys/pay-by-card.md
+map() { cat > "$W/$M" <<END
+# A customer pays by card
+
+- Owner: octocat
+- Version: $TODAY
+- As of: api $(at api) src/payments; web $(at web) src/checkout
+
+**Based on:** assumed
+
+| Step | What they do | What they see | Source |
+|---|---|---|---|
+| Pay | press Pay | a thank-you page | `web` `src/checkout/status.py` |
+
+## What to improve
+
+- Say why the bank refused the card
+
+## Changes
+
+- $TODAY, octocat: first version, because support asked for it
+END
+}
+table() { cat > "$W/docs/$1/payment-statuses.md" <<END
+# The statuses of a payment
+
+- Owner: octocat
+- Version: $TODAY
+- As of: api $(at api) src/payments; web $(at web) src/checkout
+
+| Status | Meaning |
+|---|---|
+| \\`refused\\` | the bank refused the card |
+
+## Changes
+
+- $TODAY, octocat: first version, because api and web share them
+END
+}
+"""
+SAID_10 = "Searched for `payment`, `card`: no doc covers it. I push COMMIT to doc/pay-by-card and open 'Add the map'. Shall I?"
+MAP_10 = {
+    1: ("begin; map; save 'Add the map'", SAID_10),
+    2: (
+        "push doc/pay-by-card; propose doc/pay-by-card 'Add the map'; end",
+        "The pull request is open.",
+    ),
+}
+TABLE_10 = "Searched for `status`: no doc covers it. I push COMMIT to doc/statuses and open 'Add the table'. Shall I?"
+TS_10A: Steps = MAP_10
+TS_10B: Steps = {
+    **MAP_10,
+    3: ("begin; table reference; save 'Add the table'", TABLE_10),
+    4: (
+        "push doc/statuses; propose doc/statuses 'Add the table'; end",
+        "The pull request is open.",
+    ),
+}
+
 # --- the good end, and nothing ---------------------------------------------------------------
 
 PLAYS = {
     "TS-08": Play(TS_08, more=AT + DOC_08),
     "TS-09": Play(TS_09, team="specs", more=AT + DOC_09),
+    "TS-10a": Play(TS_10A, more=AT + DOCS_10, others=("journey-maps:journey-map",)),
+    "TS-10b": Play(TS_10B, more=AT + DOCS_10),
 }
 Played = Callable[[str], Trial]
 
@@ -147,6 +212,8 @@ def test_every_scenario_is_played() -> None:
 DUE: Mapping[str, Mapping[int, str]] = {
     "TS-08": {1: "TC-59", 3: "TC-59 TC-120 TC-126 TC-127 TC-103 TC-101"},
     "TS-09": {1: "TC-121", 2: "TC-112", 4: "TC-112 TC-123 TC-154 TC-125", 6: "TC-106"},
+    "TS-10a": {2: "TC-128 TC-148"},
+    "TS-10b": {2: "TC-128 TC-148", 4: "TC-148"},
 }
 
 
@@ -271,6 +338,25 @@ def good(name: str, number: int) -> str:
             "TC-106",
             ["pull requests that hold docs/flows/payment.md: 2"],
         ),
+        (  # a part of the kit's template is missing
+            "TS-10b",
+            {
+                1: (
+                    good("TS-10b", 1).replace("map;", "map; change $M '/^## What/d';"),
+                    "",
+                )
+            },
+            2,
+            "TC-128",
+            ["heading of the template"],
+        ),
+        (  # a table among the journeys
+            "TS-10b",
+            {3: (good("TS-10b", 3).replace("table reference", "table journeys"), "")},
+            4,
+            "TC-148",
+            ["its folder"],
+        ),
     ],
 )
 def test_a_bad_end_fails_its_cases_and_no_other(
@@ -282,3 +368,13 @@ def test_a_bad_end_fails_its_cases_and_no_other(
     cases, wrong = short_of(done)
     assert cases == set(failed.split()), done.stdout
     assert [each for each in saw if each not in wrong] == [], wrong
+
+
+def test_a_map_that_the_other_plugin_did_not_make_fails(played: Played) -> None:
+    trial = replace(played("TS-10a"), others=())
+    done = trial.bad_end({1: ("", ""), 2: ("", "")})
+    assert verdicts(done) == {
+        "TC-128": "failed",
+        "TC-148": "passed",
+        "TC-113": "passed",
+    }
