@@ -18,6 +18,7 @@ import posixpath
 import subprocess
 import sys
 import tokenize
+import warnings
 from pathlib import Path, PurePath
 
 if isinstance(sys.stdout, io.TextIOWrapper):
@@ -35,7 +36,12 @@ def code_tokens(src: str) -> list[tuple[str, str]]:
     """
     out: list[tuple[str, str]] = []
     docstrings = []
-    for node in ast.walk(ast.parse(src)):
+    # A warning about the project's code names no file (`<unknown>:2:`), so none is shown; code the
+    # parser rejects still raises.
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        tree = ast.parse(src)
+    for node in ast.walk(tree):
         if (
             isinstance(
                 node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
