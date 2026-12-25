@@ -427,19 +427,19 @@ def is_merge(args: Sequence[str]) -> bool:
     return in_api or list(args[:2]) == ["pr", "merge"]
 
 
-READS = {"list", "ls", "view", "status", "diff", "checks", "search", "help"}
+READS = "list ls view status diff checks check get search help"
 
 
 def may_change(args: Sequence[str]) -> bool:
     """Whether the real `gh` could change something with this call: all but what is surely a read."""
-    if "--help" in args or len(args) < 2:
+    if {"--help", "-h"} & {*args[1:]} or len(args) < 2:
         return False
     if args[0] != "api":
         # `-R` may stand before the second word of a command.
         words = [each for each in args if not each.startswith("-") and "/" not in each]
-        return not READS & {*words[:2]}
+        return not {*READS.split()} & {*words[:2]}
     text = " ".join(args)
-    if args[1] == "graphql":
+    if "graphql" in args:
         return "mutation" in text or "query=" not in text or "query=@" in text
     methods = re.findall(r" (?:-X|--method)[ =]?(\w+)", text)
     sends = re.search(r" (?:-[fF]|--(?:raw-)?field\b|--input\b)", text)

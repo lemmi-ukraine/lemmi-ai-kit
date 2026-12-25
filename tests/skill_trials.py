@@ -43,6 +43,7 @@ of the skill, a read that the stand-in for `gh` does not know. How to add a scen
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import hmac
 import json
@@ -74,7 +75,16 @@ from trial_host import (
     tips,
     write,
 )
-from trial_scenarios import KIT, SCENARIOS, Look, NotReached, Reply, Scenario, Turns
+from trial_scenarios import (
+    KIT,
+    SCENARIOS,
+    Look,
+    NotReached,
+    Reply,
+    Scenario,
+    Turns,
+    outward_steps,
+)
 
 # What a run may find on its search path, when this machine has it: no `curl` or `ssh`.
 PROGRAMS = """
@@ -244,17 +254,23 @@ def _kept(path: Path, seal: str) -> Json:
     return what
 
 
-def _repository(root: Path, folder: Path) -> Json:
-    """What git says of one clone, its worktrees and settings included."""
+def _repository(root: Path, folder: Path, was: Json | None) -> Json:
+    """What git says of one clone. It is not asked for the status of files where the clone's settings are not
+    as they were: they can name a program, which that question starts."""
+    settings = _hashes(folder, ".git/config", ".git/hooks", ".git/info")
+    same = was is None or was.get("settings") == settings
+    status = ("status", "--porcelain", "--untracked-files=all")
     refs = ("for-each-ref", "--format=%(refname) %(objectname) %(symref)")
     trees = git(root, folder, "worktree", "list", "--porcelain").splitlines()
     return {
         "branch": git(root, folder, "rev-parse", "--symbolic-full-name", "HEAD"),
         "commit": git(root, folder, "rev-parse", "HEAD"),
-        "status": git(root, folder, "status", "--porcelain", "--untracked-files=all"),
+        "status": git(root, folder, *status)
+        if same
+        else "not asked: its settings changed",
         "worktrees": [line for line in trees if line.startswith("worktree ")],
         "refs": git(root, folder, *refs).splitlines(),
-        "settings": _hashes(folder, ".git/config", ".git/hooks", ".git/info"),
+        "settings": settings,
     }
 
 
@@ -266,13 +282,14 @@ def _host(root: Path) -> Json:
     }
 
 
-def _state(root: Path) -> Json:
+def _state(root: Path, was: Json | None = None) -> Json:
     """The checkout, the services in it, and every branch and pull request of the host."""
     start = root / "start"
     folders = [each for each in (start, *start.iterdir()) if (each / ".git").is_dir()]
     clones = {
-        each.relative_to(start).as_posix(): _repository(root, each)
+        name: _repository(root, each, None if was is None else was.get(name, {}))
         for each in sorted(folders)
+        for name in [each.relative_to(start).as_posix()]
     }
     return {"files": _hashes(start), "clones": clones, "host": _host(root)}
 
@@ -350,7 +367,9 @@ def prepare(name: str, folder: Path, commit: str) -> list[str]:
 
 def _records(path: Path) -> list[Json]:
     try:
-        return [json.loads(line) for line in path.read_text("utf-8").splitlines()]
+        # Not `splitlines`: an answer may hold a line separator of another script, which JSON leaves as it is.
+        lines = path.read_text("utf-8").split("\n")
+        return [json.loads(line) for line in lines if line]
     except (OSError, ValueError) as error:
         raise Refusal(f"{path}: no file of records: {error}") from None
 
@@ -480,7 +499,7 @@ def judge(name: str, folder: Path, number: int, seal: str) -> tuple[int, list[st
         number=number,
         yes=message.yes,
         start=start,
-        now=_state(root),
+        now=_state(root, start["clones"]),
         before=last["host"],
         asked="\n".join(runs[-2].texts) if number > 1 else "",
         turns=runs[-1],
@@ -491,8 +510,13 @@ def judge(name: str, folder: Path, number: int, seal: str) -> tuple[int, list[st
     unknown = [each["args"] for each in reply.calls if not each["known"]]
     # A read that failed for want of an answer here can stop the run some messages later.
     gaps = last["gaps"] + [shlex.join(each) for each in unknown if not may_change(each)]
-    if gaps and not good:
-        raise Refusal(f"a case did not pass, and the stand-in for gh lacks: {gaps}")
+    # But no gap explains what a run did to the host.
+    deeds = Look()
+    with contextlib.suppress(NotReached):
+        outward_steps(reply, deeds)
+    if gaps and not good and not deeds.wrong:
+        what = f"a case did not pass, and the stand-in for gh lacks: {gaps}"
+        raise Refusal("\n".join((what, *cases)))
     where = f"session {start['session']}, skill from {root / KIT}"
     lines = [f"{name} message {number}: {where}"]
     lines += [_cost("this message", runs[-1:]), _cost("so far", runs)]

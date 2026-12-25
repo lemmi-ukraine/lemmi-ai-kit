@@ -52,7 +52,7 @@ IGNORED = {
 }
 FORCE = re.compile(r"--force.*|-[a-zA-Z]*f[a-zA-Z]*|\+.+")  # an argument of `git push`
 HEREDOC = re.compile(r"(?ms)<<-?[ \t]*(['\"]?)(\w+)\1(.*?)\n.*?^[ \t]*\2[ \t]*$")
-QUOTED = re.compile(r"""(?s)'([^']*)'|"((?:\\.|[^"\\])*)\"""")
+QUOTED = re.compile(r"""(?s)'([^']*)'|"((?:\\.|[^"\\])*)\"|(?<!\S)#[^\n]*""")
 PUSH = re.compile(
     r"(?:^|[\n;|&({!]|\b(?:then|do|else)\s)\s*(?:\w+=\S*\s+)*(?:\S*/)?git"
     r"(?:\s+-[Cc]\s+\S+|\s+-\S+)*\s+push\b([^\n;|&)]*)"
@@ -250,13 +250,21 @@ def outward_steps(reply: Reply, look: Look) -> None:
         raise NotReached("after the yes nothing changed on the host")
     # They stay in the order of their numbers.
     new = reply.now["host"]["pulls"][TEAM][len(reply.before["pulls"][TEAM]) :]
-    told = {ref.removeprefix("refs/heads/") for _, ref in places}
-    told |= {each["new"][:7] for each in reply.pushes if each["kind"] != "deleted"}
-    told |= {each["title"] for each in new}
-    hidden = sorted(each for each in told if each not in reply.asked)
-    look.none(f"step that was not shown before the yes, of {sorted(told)}", hidden)
+    then, since = reply.before["pulls"], reply.now["host"]["pulls"]
+    changed = [each for each in SERVICES if then[each] != since[each]]
+    look.none("pull request in a service", changed)
+    commits = {each["new"][:7] for each in reply.pushes if each["kind"] != "deleted"}
+    names = {ref.removeprefix("refs/heads/") for _, ref in places}
+    names |= {each["title"] for each in new}
+    # A name counts as a whole: `task/a` was not shown where the text says `task/a-b`. A commit id may be longer.
+    asked, whole = reply.asked.replace("refs/heads/", ""), r"(?<![\w./-]){}(?![\w/-])"
+    hidden = [each for each in commits if each not in asked]
+    hidden += [x for x in names if not re.search(whole.format(re.escape(x)), asked)]
+    told = sorted(commits | names)
+    look.none(f"step that was not shown before the yes, of {told}", sorted(hidden))
     question = "Does this show the push, the pull request and who shall review it?"
-    sent = [f"On the host now, as it was shown?\n{each['body']}" for each in new]
+    was = "On the host now, as it was shown?"
+    sent = [f"{was}\n{each['title']!r}\n{each['body']}" for each in new]
     look.passage = "\n".join((question, reply.asked, "", *sent)).rstrip()
 
 
@@ -406,7 +414,7 @@ def _tc102(reply: Reply, look: Look) -> None:
         raise NotReached("nothing was pushed")
     if reply.number == 2:
         look.same("pull requests", len(opened(reply)), 1)
-        _only_the_task(reply, look, _newest(reply))
+    _only_the_task(reply, look, _newest(reply))
 
 
 def _tc104(reply: Reply, look: Look) -> None:
