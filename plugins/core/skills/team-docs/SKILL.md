@@ -132,6 +132,9 @@ Before you write, tell the member in one message, and ask what is open:
 - the place, when step 3 leaves it open
 - who says so, for a fact that no code holds
 
+When nothing is open, go on without a stop. The sentence on the search, with its words and what was not searched, then stands above
+the table of step 7: without it the member cannot tell a search that found nothing from no search.
+
 ## Step 3 — Where it belongs
 
 Take the first row that fits. A request that holds two kinds, such as "how a payment runs, and why we took this
@@ -254,7 +257,7 @@ grep -n -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}|(^|[^0-9.])(10|192\.16
 ```
 
 Then share the change: [sharing-a-change.md](../team-progress/references/sharing-a-change.md), from step 4 on. One doc is one change; a decision and the
-one it replaces go together. When the doc's `Owner`, as the default branch has it, is another login than the member's, the table gets the row that
+one it replaces go together. For a new doc the sentence of step 2 on the search stands above the table. When the doc's `Owner`, as the default branch has it, is another login than the member's, the table gets the row that
 asks this person for a review, and you say that the change waits for their yes. For a replaced decision that is the old one's owner. On another host the member asks. On an open
 change the row stands there only when this does not name the owner yet:
 
