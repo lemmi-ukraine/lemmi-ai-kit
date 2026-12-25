@@ -674,7 +674,8 @@ A fork's folder also holds copies of its source's sub-agent transcripts. Their r
 names the session whose folder it is in. Since schema 13 a record of a sub-agent transcript that
 names another session is left out under the same two rules: `kitUsage` always skips it when it is a
 user or an assistant record (the others are read as above), and `subAgents`, its error taxonomy and
-the sub-agents' part of `knowledgeUse` skip it when another session of the run counts it, as above.
+the sub-agents' part of `knowledgeUse` skip it when the run was given the source's transcript or
+another fork kept its copy, as above, also where the source's own folder no longer holds that file.
 There a sub-agent whose transcript holds such copies and no message of the fork's own is not in the
 fork's `count`; one the fork went on with counts in both sessions, in each by the records made there,
 and its `bytes` stay those of the whole file. A record with no `sessionId` counts.

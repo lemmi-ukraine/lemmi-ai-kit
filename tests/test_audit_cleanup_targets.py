@@ -20,6 +20,7 @@ Each assertion but that control fails on the script it replaced. The last tests 
 scan at planted text before its silence on the real skill files is trusted.
 """
 
+import os
 import re
 import shutil
 import stat
@@ -569,6 +570,40 @@ def test_census_claims_files_whose_names_are_not_ascii(consumer: Consumer) -> No
         ".specs/заметка.md": ["0", "1", "0", "NO GIT HISTORY - deletion is permanent"],
         ".specs/журнал.log": ["0", "0", "1"],
     }, out
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows allows none of these names")
+def test_census_claims_files_whose_names_git_quotes(consumer: Consumer) -> None:
+    """git quotes a name that holds a quote, a tab, a backslash or a line break whatever
+    `core.quotePath` says, and only `-z` prints it as it is on the disk."""
+    repo = consumer.repo
+    _write(repo, '.specs/a "quoted" plan.md', "tracked\n")
+    _write(repo, ".specs/tab\tplan.md", "tracked\n")
+    _commit(repo, "specs with names git quotes")
+    _write(repo, ".specs/back\\slash.md", "untracked\n")
+    _write(repo, ".specs/line\nbreak.md", "untracked\n")
+
+    result = _audit(consumer, "census", "--root", ".specs")
+
+    out = _both(result)
+    assert result.returncode == 0, out
+    assert "claimed by NO partition" not in out, out
+    assert out.count("NO GIT HISTORY - deletion is permanent") == 2, out
+
+
+def test_evidence_reads_the_type_of_a_file_whose_name_is_not_ascii(
+    consumer: Consumer,
+) -> None:
+    """In quotes, the name ended in `.py"`, a type on no list, so the verdict was NO VERDICT."""
+    _write(consumer.repo, "src/модуль.py", "NamedBeyondAscii = 1\n")
+    _commit(consumer.repo, "a module with a name beyond ASCII")
+
+    result = _audit(consumer, "evidence", "--symbol", "NamedBeyondAscii")
+
+    out = _both(result)
+    assert result.returncode == 0, out
+    assert "IMPLEMENTED" in result.stdout, out
+    assert "src/модуль.py" in result.stdout, out
 
 
 # --- the skill's own text ----------------------------------------------------------------

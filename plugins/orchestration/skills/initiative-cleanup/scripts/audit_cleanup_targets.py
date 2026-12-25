@@ -261,17 +261,18 @@ def find_program(name: str) -> str:
 
 
 def git(root: Path, *args: str) -> list[str]:
-    """Run a git command and return non-empty stdout lines. Never raises on a non-zero
-    exit -- an empty result and a failed command are distinguished by the caller when it
-    matters, and most callers here treat both as 'no rows'."""
+    """Run a git command that takes `-z` and return the names it prints. Without `-z` git puts a
+    name that holds a quote, a tab or a line break in quotes, and it is no name on the disk. Never
+    raises on a non-zero exit -- an empty result and a failed command are distinguished by the
+    caller when it matters, and most callers here treat both as 'no rows'."""
     proc = subprocess.run(
-        [find_program("git"), "-c", "core.quotePath=false", "-C", str(root), *args],
+        [find_program("git"), "-C", str(root), *args],
         capture_output=True,
         text=True,
         encoding="utf-8",
         errors="replace",
     )
-    return [line for line in proc.stdout.splitlines() if line.strip()]
+    return [name for name in proc.stdout.split("\0") if name]
 
 
 def _resolves_to_commit(root: Path, ref: str) -> bool:
@@ -315,6 +316,7 @@ def _git_grep_files(root: Path, symbol: str, ref: str) -> tuple[list[str], str |
             str(root),
             "grep",
             "-l",
+            "-z",
             "-I",
             "-F",
             "-e",
@@ -330,7 +332,7 @@ def _git_grep_files(root: Path, symbol: str, ref: str) -> tuple[list[str], str |
     if proc.returncode not in (0, 1):
         message = " ".join(proc.stderr.split())[:200] or "no message"
         return [], f"exit {proc.returncode}: {message}"
-    return [row for row in proc.stdout.splitlines() if row.strip()], None
+    return [row for row in proc.stdout.split("\0") if row], None
 
 
 def _read_text_unless_binary(path: Path) -> str | None:
@@ -345,14 +347,15 @@ def _read_text_unless_binary(path: Path) -> str | None:
 
 
 def _partition(root: Path, target: str) -> tuple[set[str], set[str], set[str]]:
-    tracked = set(git(root, "ls-files", "--", target))
+    tracked = set(git(root, "ls-files", "-z", "--", target))
     untracked = set(
-        git(root, "ls-files", "--others", "--exclude-standard", "--", target)
+        git(root, "ls-files", "-z", "--others", "--exclude-standard", "--", target)
     )
     ignored = set(
         git(
             root,
             "ls-files",
+            "-z",
             "--others",
             "--ignored",
             "--exclude-standard",

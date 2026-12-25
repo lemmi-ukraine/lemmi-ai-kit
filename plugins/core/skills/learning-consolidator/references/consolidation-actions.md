@@ -618,8 +618,9 @@ project does.
 **Where people outside the team can read the repository** (it is public, or the operator cannot say
 who reads it), the branch to push never holds this commit: it would publish the lessons the drain is
 about to remove, machine details included. The operator puts it on a local branch, from the project
-root (`<store files>`: the paths above that exist; `<date>`: the day). HEAD and the files stay as they
-are, so the drain goes on in the same checkout:
+root (`<store files>`: the paths above that exist; `<date>`: the day). The block takes in everything
+that is staged, so first unstage whatever `git diff --cached --name-only` lists beside store files.
+HEAD and the files stay as they are, so the drain goes on in the same checkout:
 
 ```bash
 git add -f -- <store files> &&
@@ -627,7 +628,10 @@ git add -f -- <store files> &&
 git reset -q -- <store files>
 ```
 
-A `fatal:` line means that no restore point was made; a second one on a day takes another name, such as
+A `fatal:` line means that no restore point was made. No such line is not proof that it holds the
+lessons, since git passes over a file that this clone marks as unchanged: before the first removal,
+each store file in the snapshot directory holds as many entries (`### `) as the live one. A second
+restore point on a day takes another name, such as
 `local/restore-point-<date>-2`. That branch is never pushed, so push by branch name in this clone:
 `git push --all` and `git push --mirror` send it too. Its name stands wherever a command takes
 the commit id, and the changelog entry gives the entry count and this name, no id. It exists in this
