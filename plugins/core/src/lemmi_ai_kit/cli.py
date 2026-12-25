@@ -7,6 +7,7 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `scaffold` — place the project-owned files (AGENTS.md, CLAUDE.md, .ai/) into a
   project, with the CLAUDE.md skill index rendered from the shipped catalog; with
   `--team-pack`, a team setup's, the team kit file `.ai/team-kit.toml` too; with
+  `--docs-home`, the places of a team's tasks and docs and its CONTRIBUTING.md; with
   `--no-ai-folder`, a monorepo's service folder, AGENTS.md and CLAUDE.md alone. A target that is
   a `.ai` folder or lies inside one, in any letter case, is refused with exit 2 in every mode.
 - `list` — print the skill catalog (name, profile, invocation, summary).
@@ -304,12 +305,22 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     scaffold_p.add_argument(
+        "--docs-home",
+        metavar="NAME",
+        help=(
+            "team setup in workspace mode: also make NAME, the folder of the team's docs, with "
+            "its four folders, tasks/ and CONTRIBUTING.md; a folder or a page that is there is "
+            "kept as it is. NAME is what docs-home in .ai/team-kit.toml says, docs without such "
+            "a line"
+        ),
+    )
+    scaffold_p.add_argument(
         "--no-ai-folder",
         action="store_true",
         help=(
             "place AGENTS.md and CLAUDE.md only, and no .ai/ folder: a monorepo's service "
             "folder, so the repository's top folder stays the kit project (not with "
-            "--team-pack, whose file is under .ai/)"
+            "--team-pack, whose file is under .ai/, nor with --docs-home)"
         ),
     )
     scaffold_p.add_argument(
@@ -2475,12 +2486,19 @@ def _print_block(prefix: str, heading: str, items: Sequence[str]) -> None:
     whose one placeholder is `{count}`, so any other brace in it is doubled; `prefix` is
     `"[dry-run] "` or `""` and goes before the heading only; each item is a finished line of
     ASCII, `<path>` or `<path>: <note>`, in plan order, with the path relative to the project.
+    Only the name of a docs home can hold more than ASCII: such a line goes out as UTF-8 bytes, as
+    `team-project where` prints a path, because the reported paths are used as printed.
     """
     if not items:
         return
     print(f"\n{prefix}{heading.format(count=len(items))}")
     for item in items:
-        print(f"  - {item}")
+        if item.isascii():
+            print(f"  - {item}")
+            continue
+        sys.stdout.flush()
+        sys.stdout.buffer.write(f"  - {item}\n".encode())
+        sys.stdout.buffer.flush()
 
 
 def _print_action_blocks(report: scaffold.Report, prefix: str) -> None:
@@ -2668,6 +2686,12 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             "--team-pack seeds .ai/team-kit.toml, and --no-ai-folder places no .ai/ folder; "
             "use one of them"
         )
+    docs_home = cast("str | None", args.docs_home)
+    if docs_home is not None and not ai_folder:
+        raise _UsageError(
+            "--docs-home makes the places of a team project, and --no-ai-folder is for a service "
+            "folder in it; use one of them"
+        )
     dry_run: bool = args.dry_run
     manifest = load_manifest()
     try:
@@ -2679,9 +2703,11 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
             dry_run=dry_run,
             team_packs=team_packs,
             ai_folder=ai_folder,
+            docs_home=docs_home,
         )
-    except ValueError as exc:  # a team setup whose kit cannot read its own release
-        print(f"error: could not measure: {exc}; nothing written")
+    except ValueError as exc:
+        # A team setup whose kit cannot read its own release, or a place that cannot be made.
+        print(checks.ascii_safe(f"error: could not measure: {exc}; nothing written"))
         return 2
 
     prefix = "[dry-run] " if dry_run else ""

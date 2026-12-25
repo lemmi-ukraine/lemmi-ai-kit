@@ -27,7 +27,9 @@ the plugin cache. This module places only the files a project owns and edits:
   `.ai/learnings/README.md` and the registers a project fills in
   (`_SEED_REGISTER_FILES`), and at a team setup, which names the team's packs, the team
   kit file `.ai/team-kit.toml`: the release part of the installed kit's version and those
-  packs (`team_kit_text`). Never touched on re-scaffold unless `reseed` is passed
+  packs (`team_kit_text`). With a docs home named, also the places of a team project
+  (`team_setup`): a `.gitkeep` in each folder it still needs, and `CONTRIBUTING.md`. Never
+  touched on re-scaffold unless `reseed` is passed
   explicitly. A seed that `reseed` replaces is reported as `overwritten`, as a managed
   file `force` replaces is; `seeded` names a seed that was absent.
 
@@ -70,9 +72,19 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from lemmi_ai_kit import __version__, checks, core_manifest, team_project, workspace
+from lemmi_ai_kit import (
+    __version__,
+    checks,
+    core_manifest,
+    team_project,
+    team_setup,
+    workspace,
+)
 from lemmi_ai_kit.manifest import Manifest, SkillEntry, assets_root
-from lemmi_ai_kit.spec_tables import parse_document
+from lemmi_ai_kit.spec_tables import CouldNotMeasure, parse_document, shown
+from lemmi_ai_kit.team_project import (
+    _checked_docs_home,  # pyright: ignore[reportPrivateUsage]
+)
 from lemmi_ai_kit.whole_file import write_whole
 
 Action = Literal[
@@ -472,6 +484,25 @@ def plan(
     return planned
 
 
+def _team_places(target: Path, docs_home: str) -> list[PlannedFile]:
+    """What the team project `target` still needs for its tasks and docs, and its contribution page,
+    which is kept where the team has one. Raises `ValueError` when a place cannot be used, so the
+    run stops before its first write."""
+    home, refused = _checked_docs_home(target, docs_home)
+    if home is None:
+        raise ValueError(refused)
+    try:
+        folders = team_setup.new_folders(target, home)
+    except CouldNotMeasure as problem:
+        where = shown(problem.path, target)
+        raise ValueError(f"{where}: {problem.what}") from None
+    page = team_setup.contributing_page(target) or team_setup.CONTRIBUTING
+    return [
+        *(PlannedFile(f"{name}/{team_setup.HOLDER}", b"", "seed") for name in folders),
+        PlannedFile(page, team_setup.contributing_text(), "seed"),
+    ]
+
+
 def _same_once_lf(existing: bytes, kit: bytes) -> bool:
     """Equal once CRLF is read as LF: a checkout that converts line endings is no edit."""
     return existing.replace(b"\r\n", b"\n") == kit.replace(b"\r\n", b"\n")
@@ -802,10 +833,12 @@ def scaffold(
     dry_run: bool = False,
     team_packs: Sequence[str] = (),
     ai_folder: bool = True,
+    docs_home: str | None = None,
 ) -> Report:
     """Place the project-owned files into `target`. Returns a per-file report. With
     `team_packs`, a team setup's, the team kit file is placed too; without `ai_folder`, only
-    `AGENTS.md` and `CLAUDE.md` (`plan`).
+    `AGENTS.md` and `CLAUDE.md` (`plan`); with `docs_home`, the places of a team project too
+    (`_team_places`).
 
     A file whose write `_link_reason` refuses becomes `skipped-link`, on a dry run too, and
     nothing is written to it. An `overwritten` file's bytes are read for `--diff` after that
@@ -813,7 +846,10 @@ def scaffold(
     and a linked file has none.
     """
     report = Report()
-    for item in plan(manifest, team_packs, ai_folder):
+    planned = plan(manifest, team_packs, ai_folder)
+    if docs_home is not None:
+        planned += _team_places(target, docs_home)
+    for item in planned:
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)
         relative = item.relative

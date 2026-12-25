@@ -1,0 +1,90 @@
+<!-- lemmi-ai-kit:contributing -->
+# How to change something here
+
+This repository holds what the team shares: tasks, docs, decisions and rules. Every change to them is one pull request, also a
+small one, and somebody reads it before it is merged. You need no tool of the kit for that; the web page of the git host is enough.
+
+With the kit, ask your agent: "start the refund task", "add a doc about how a payment runs".
+
+## A task
+
+One file for each task, `tasks/<PREFIX>-<short-name>.md`. `PREFIX` is `FEATURE`, `BUG` or another word in capital letters; the short
+name has small letters, digits and hyphens. The lines at the top of the file say where the task stands:
+
+```text
+---
+status: in-progress
+services: [api, web]
+owner: octocat
+depends-on: [refund-table, "the client's answer"]
+pull-requests: [https://github.com/example/api/pull/12]
+---
+```
+
+| Status | When | It also needs |
+|---|---|---|
+| `idea` | not decided yet | |
+| `ready` | can begin | |
+| `in-progress` | somebody works on it | `owner` |
+| `blocked` | waits for something | `depends-on`: the short name of a task, or words in double quotes |
+| `done`, `dropped` | over | `closed: 2026-12-31`, and for `done` the `owner` |
+
+Every task names its `services`, as `.ai/team-map.md` spells them. `owner` is one login of the git host.
+
+**Never edit `PROGRESS.md`.** It is built from these lines, and the next build overwrites what somebody wrote there.
+
+## A doc
+
+The docs home is the folder `docs/`, or the one that the line `docs-home` in `.ai/team-kit.toml` names.
+
+First look whether a doc says it already, also under another name. What only one service sets and relies on belongs in that service,
+except what a user goes through.
+
+| What it is | Where |
+|---|---|
+| how something runs through several services | `flows/` in the docs home |
+| what a user goes through | `journeys/` |
+| terms, statuses, tables to look things up | `reference/` |
+| a decision that others follow | `decisions/` |
+| steps to follow, or something else | the docs home itself |
+
+Three lines under the title, and a list of changes at the end:
+
+```text
+# How a payment runs
+
+- Owner: octocat
+- Version: 2026-12-24
+- As of: api 1a2b3c4 src/orders, src/pay; web not checked
+
+What the doc says.
+
+## Changes
+
+- 2026-12-24, octocat: first version, because three services share this flow
+```
+
+- `Version` is the day of the last change, and each change adds a line to the list: the day, who, what and why.
+- `As of` says which commit of which service the doc was compared with, and which folders it is about. Write `not checked` for a
+  service you did not look at. Never write a commit that you did not read. A doc about no code has only a day there.
+- Ask the doc's owner to read your change.
+- A decision has only a day in `As of`, and a fourth line, `- Status: accepted`. It is not rewritten: write a new one that names the
+  old one, and in the old one change only that line, to `- Status: replaced by <file>`.
+
+## A rule for all agents of the team
+
+It is a line in `.ai/team-rules.md`. Change it by a pull request that the team lead reads. The lead's next set-up run copies it into
+the text that every Claude Code session of the team loads. It holds for you after you have pulled; where the services lie beside this
+repository and not in it, your agent then also renews the `CLAUDE.md` of the folder above, after your yes.
+
+## A skill that only one team needs
+
+- About one service: into `.claude/skills/<name>/` of that service.
+- About several services that are all folders of this repository: into `.claude/skills/<name>/` here.
+- About several services with repositories of their own: into a plugin that each member installs, because a session in such a service
+  does not load the skills of this repository.
+
+## What never goes in here
+
+Passwords, keys, customer data. What was pushed once stays readable, also after a later commit deletes it: tell the lead at once, and
+have the password or key replaced.
