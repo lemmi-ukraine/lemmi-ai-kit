@@ -1650,6 +1650,7 @@ SCANNED = {
     "task_files.py": 3,
     "progress_page.py": 0,
     "task_compare.py": 0,
+    "secret_forms.py": 0,
 }
 # The arguments of each call planted in a copy of a module, with the word the scan must find.
 PLANTED = (
