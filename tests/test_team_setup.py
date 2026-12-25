@@ -768,7 +768,11 @@ RULES: list[tuple[str, list[str], set[str]]] = [
     ("docs/reference/\nflows/", ["!/docs/flows/", "!/docs/reference/"], set()),
     ("docs/*", [], {"docs/"}),
     ("tasks/*.md", [], {"tasks/"}),
-    (".gitkeep", [], {"docs/", "tasks/"}),
+    (
+        ".gitkeep",
+        [*(f"!/docs/{folder}/.gitkeep" for folder in FOLDERS), "!/tasks/.gitkeep"],
+        set(),
+    ),
     (
         "*.md\n!/.ai/**",
         ["!/PROGRESS.md", f"!/{PAGE}"],
@@ -795,8 +799,6 @@ def test_each_place_git_hides_is_named_with_a_line_that_shows_it_or_with_the_rul
     write(team.project / ".gitignore", f"{held}{rule}\n")
     if there:
         scaffolded(capsys, team.project, "--docs-home", "docs")
-        if rule == ".gitkeep":
-            kept = set()  # a folder that is there needs none
     run = dry_run(capsys, team)
     assert run.code == 0, run.out
     assert (ignore_lines(run, team), rules_named(run, team)) == (given, kept)
@@ -812,9 +814,50 @@ def test_each_place_git_hides_is_named_with_a_line_that_shows_it_or_with_the_rul
     for name in (name for names in files.values() for name in names):
         write(team.project / name, "# A file\n")
     hidden = {place for place, names in files.items() if ignored(team.project, *names)}
-    assert hidden == (kept if rule != ".gitkeep" else set())
+    assert hidden == kept
     again = dry_run(capsys, team)
     assert (ignore_lines(again, team), rules_named(again, team)) == ([], hidden)
+
+
+DOT_FILES = ".*\n!.gitignore\n!/.ai/\n!/.specs/\n"
+
+
+@pytest.mark.parametrize("home", ["docs", "handbook"])
+@pytest.mark.parametrize(
+    "rules", [".gitkeep\n", DOT_FILES], ids=["gitkeep", "dot files"]
+)
+@pytest.mark.parametrize("layout", LAYOUTS)
+def test_the_empty_folders_reach_every_clone_when_a_rule_hides_what_keeps_them(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str, rules: str, home: str
+) -> None:
+    """The way of the page: the scaffold, the dry run after it, its lines, `git add -A`."""
+    team = made(root, layout, f'docs-home = "{home}"\n')
+    held = PARENT_IGNORE if layout == "parent" else ""
+    write(team.project / ".gitignore", f"{held}{rules}.env\n")
+    asked = ("--team-pack", "core", "--docs-home", home)
+    assert scaffolded(capsys, team.project, *asked).code == 0
+    add_lines(team.project, ignore_lines(dry_run(capsys, team), team))
+    private = [".env", f"{home}/.env", f"{home}/flows/.env", "tasks/.env"]
+    for name in private:
+        write(team.project / name, "x\n")
+    git(team.project, "add", "-A")
+    taken = set(git(team.project, "ls-files", "-z").split("\0"))
+    assert new_places(home) <= taken and not taken & set(private)
+    assert ignore_lines(dry_run(capsys, team), team) == []
+
+
+def test_a_kept_folder_that_git_holds_or_that_got_a_file_needs_no_line(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = ready(root, "monorepo")
+    write(team.project / ".gitignore", ".gitkeep\n")
+    git(team.project, "add", "-f", "--", "docs/flows/.gitkeep")
+    write(team.project / "docs" / "reference" / "api.md", "# The API\n")
+    capsys.readouterr()
+    assert ignore_lines(dry_run(capsys, team), team) == [
+        *(f"!/docs/{folder}/.gitkeep" for folder in ("journeys", "decisions")),
+        "!/tasks/.gitkeep",
+    ]
 
 
 # What a team ignores on purpose, and files that these rules hide wherever they lie.

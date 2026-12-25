@@ -253,7 +253,14 @@ class _Place:
 
     name: str
     folders: tuple[str, ...]  # those in it that git must show too
-    files: tuple[str, ...]  # to ask git about: those the scaffold makes, and new ones
+    keepers: tuple[
+        str, ...
+    ]  # the `.gitkeep` of each folder that holds nothing else, or will
+    new: tuple[str, ...]  # what somebody will add to it
+
+    def files(self) -> tuple[str, ...]:
+        """The files to ask git about."""
+        return (*self.new, *self.keepers)
 
     def around(self) -> list[str]:
         """The folders the place lies in, the outermost first."""
@@ -283,8 +290,8 @@ def _lines_that_help(
 ) -> tuple[list[_Line], tuple[str, str]]:
     """The lines at the end of `.gitignore` with which git shows `place`; or none, and the rule that
     is left. A line is for one folder or one file that git ignores by its name, from the outermost
-    folder in, and never for what lies in a folder: what the team ignores there by a rule of its own
-    stays ignored. Tried in a temporary folder with the repository's own ignore files, so the
+    folder in, and never for all that lies in a folder: what the team ignores there by a rule of its
+    own stays ignored. Tried in a temporary folder with the repository's own ignore files, so the
     project is only read."""
     store = os.fsdecode(_git(project, "rev-parse", "--absolute-git-dir")).rstrip("\n")
     setting = ("config", "--path", "--default", "", "--get", _MY_IGNORE_FILE)
@@ -292,7 +299,9 @@ def _lines_that_help(
     lines: list[_Line] = []
     with tempfile.TemporaryDirectory() as scratch:
         tree = Path(scratch)
-        for folder in {parent for path in place.files for parent in Path(path).parents}:
+        for folder in {
+            parent for path in place.files() for parent in Path(path).parents
+        }:
             (tree / folder).mkdir(parents=True, exist_ok=True)
             source = project / folder / _IGNORE_FILE
             if source.is_file():
@@ -300,13 +309,14 @@ def _lines_that_help(
         options = [f"--git-dir={store}", f"--work-tree={tree}"]
         if mine:  # it may be a path from the project's top
             options += ["-c", f"{_MY_IGNORE_FILE}={project / mine}"]
-        for path in (*place.around(), place.name, *place.folders):
-            found = _ignored_by(tree, [path.rstrip("/")], options, held=False)
+        for path in (*place.around(), place.name, *place.folders, *place.keepers):
+            held = path in place.keepers
+            found = _ignored_by(tree, [path.rstrip("/")], options, held=held)
             if found != ("", ""):
                 lines.append(_Line(path, *found))
                 with (tree / _IGNORE_FILE).open("ab") as ignore:
                     ignore.write(os.fsencode(f"\n{lines[-1].text()}"))
-        left = _ignored_by(tree, place.files, options)
+        left = _ignored_by(tree, place.files(), options)
     return ([] if left != ("", "") else lines), left
 
 
@@ -326,7 +336,7 @@ def _hidden(project: Path, root: Path, place: _Place) -> dict[str, str]:
     it, by the line, or one with the rule, by the place, when no line does."""
     name = _shown_place(project, root, place.name)
     try:
-        found = _ignored_by(project, place.files)
+        found = _ignored_by(project, place.files())
         if found == ("", ""):
             return {}
         lines, left = _lines_that_help(project, place)
@@ -373,17 +383,24 @@ def _places(project: Path, home: str | None, pages: Sequence[str]) -> Iterator[_
             continue
         inside = (project / folder).resolve().relative_to(project.resolve()).as_posix()
         kinds = [f"{inside}/{name}" for name in DOCS_FOLDERS] if folder == home else []
-        keepers = [f"{inside}/{name}" for name in made] or ([inside] if new else [])
+        empty = [f"{inside}/{name}" for name in made] or ([inside] if new else [])
+        empty += [at for at in kinds or [inside] if _only_kept(project / at)]
         yield _Place(
             f"{inside}/",
             tuple(f"{kind}/" for kind in kinds),
-            (
-                *(f"{at}/{_NEW_FILE}" for at in (inside, *kinds)),
-                *(f"{at}/{HOLDER}" for at in keepers),
-            ),
+            tuple(f"{at}/{HOLDER}" for at in empty),
+            tuple(f"{at}/{_NEW_FILE}" for at in (inside, *kinds)),
         )
     for page in (progress_page.PAGE, *pages[:1]):
-        yield _Place(page, (), (page,))
+        yield _Place(page, (), (), (page,))
+
+
+def _only_kept(folder: Path) -> bool:
+    """Whether `folder` holds the file that keeps it in git, and nothing else."""
+    try:
+        return os.listdir(folder) == [HOLDER]
+    except OSError:  # no such folder
+        return False
 
 
 def offers(project: Path, root: Path, kit: TeamKit) -> Offers:
