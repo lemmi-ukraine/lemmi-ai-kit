@@ -234,7 +234,7 @@ def _decode(path: str) -> str:
     """A file as the lint's `read_text` reads it: a byte order mark dropped, bytes that are not
     UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each become a newline.
     Raises `OSError` when it cannot be read, and for anything but a regular file: a named pipe is
-    not waited on."""
+    not waited on, and a link to the null device is no empty file."""
     data = _kp_bytes(path, None)
     if data is None:
         raise OSError(f"not a regular file: {path}")

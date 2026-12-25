@@ -38,7 +38,7 @@ import sys
 import time
 from collections.abc import Callable
 from datetime import date, timedelta
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any, cast
@@ -1650,12 +1650,13 @@ def test_input_the_hook_cannot_read_exits_zero_and_prints_nothing_as_a_script(
     "name",
     [_SWITCH_NAME, "learnings.md", "learnings/alpha-task.md", "ai-changelog.md"],
 )
-def test_a_named_pipe_in_place_of_a_file_it_reads_does_not_hold_the_session_start(
+def test_a_named_pipe_or_a_device_in_place_of_a_file_it_reads_does_not_hold_the_session_start(
     name: str, tmp_path: Path
 ) -> None:
     """A hook that waits for the pipe's writer holds the session start until the host kills it, 10
-    seconds later. The pipe gets the answer a folder in its place gets. The control is the same
-    file as a regular one, read whole whatever its size."""
+    seconds later. The pipe gets the answer a folder in its place gets, and so does a link to the
+    null device, which is no empty file. The control is the same file as a regular one, read
+    whole whatever its size."""
     today = date.today()
     project = _project(tmp_path, ledger=_drained(1, today=today), today=today)
     _store(project, {"alpha-task.md": _store_text(7)})
@@ -1669,11 +1670,11 @@ def test_a_named_pipe_in_place_of_a_file_it_reads_does_not_hold_the_session_star
     folder = _run_as_script(_payload(project), project).stdout
     assert folder and due.encode("ascii") not in folder
     path.rmdir()
-    os.mkfifo(path)
-
-    done = _run_as_script(_payload(project), project, timeout=10)
-
-    assert (done.returncode, done.stderr, done.stdout) == (0, b"", folder)
+    for put in (os.mkfifo, partial(os.symlink, os.devnull)):
+        put(path)
+        done = _run_as_script(_payload(project), project, timeout=10)
+        assert (done.returncode, done.stderr, done.stdout) == (0, b"", folder)
+        path.unlink()
 
 
 def test_a_project_that_has_not_switched_it_on_prints_nothing_as_a_script(

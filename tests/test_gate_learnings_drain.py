@@ -32,7 +32,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
@@ -2461,13 +2461,14 @@ def test_a_crlf_in_a_file_the_gate_reads_is_one_newline(
 
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
 @pytest.mark.parametrize("rel", [_ALPHA, _LEGACY])
-def test_a_named_pipe_in_place_of_a_file_the_gate_reads_does_not_hold_the_call(
+def test_a_named_pipe_or_a_device_in_place_of_a_file_the_gate_reads_does_not_hold_the_call(
     rel: str, tmp_path: Path
 ) -> None:
     """A gate that waits for the pipe's writer is killed by the host 10 seconds later, and a gate
-    that is killed denies nothing. A pipe is a file the gate cannot read, as a folder is: in place
-    of the file, a Write over it is denied, an Edit is judged by its fragment, and in place of
-    today's record there is no record. A regular file is read whole whatever its size."""
+    that is killed denies nothing. A pipe is a file the gate cannot read, as a folder is, and so
+    is a link to the null device, which is no empty file: in place of the file, a Write over it
+    is denied, an Edit is judged by its fragment, and in place of today's record there is no
+    record. A regular file is read whole whatever its size."""
     project = _make_s10(tmp_path)
     write = _write_to(project, rel, _entry("Only one"))
     append = _store_edit(project, rel, "", _entry("One more"))
@@ -2484,11 +2485,12 @@ def test_a_named_pipe_in_place_of_a_file_the_gate_reads_does_not_hold_the_call(
         return done.stdout
 
     assert "cannot be read" not in _reason(answer(write))  # counted: no record is why
-    (project / rel).unlink()
-    os.mkfifo(project / rel)
-    assert f"would rewrite {rel}, which cannot be read" in _reason(answer(write))
-    assert _decision(answer(removal)) == "DENY"
-    assert answer(append) == ""
+    for put in (os.mkfifo, partial(os.symlink, os.devnull)):
+        (project / rel).unlink()
+        put(project / rel)
+        assert f"would rewrite {rel}, which cannot be read" in _reason(answer(write))
+        assert _decision(answer(removal)) == "DENY"
+        assert answer(append) == ""
     record.unlink()
     _approve(project, "x" * 250)
     assert answer(write) == ""

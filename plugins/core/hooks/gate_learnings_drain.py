@@ -334,8 +334,9 @@ def _read_store_file(path):
     are not UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each end a line. A
     leading byte order mark is kept: the count drops one from every text it reads
     (`_as_the_lint_reads`), so the file loses one mark there, as the lint's `utf-8-sig` drops
-    one, and not a second here. Raises `OSError` when it cannot be read, a folder or a named pipe
-    at its path among them: a pipe is not waited on, since a gate the host kills denies nothing."""
+    one, and not a second here. Raises `OSError` when it cannot be read, and for anything but a
+    regular file: a named pipe is not waited on, since a gate the host kills denies nothing, and
+    a link to the null device is no empty file."""
     data = _kp_bytes(path, None)
     if data is None:
         raise OSError(f"not a regular file: {path}")
