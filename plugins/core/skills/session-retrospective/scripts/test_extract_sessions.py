@@ -363,14 +363,15 @@ def test_a_refusal_for_a_path_that_holds_a_dot_names_both_folder_names(short_tmp
     projects = home / ".claude" / "projects"
     kept = ex._encode_repo_path(project)
     assert str(projects / kept) in message
-    assert str(projects / kept.replace(".", "-")) in message
+    assert str(projects / re.sub(r"[^A-Za-z0-9]", "-", kept)) in message
 
 
 def _store_named_as_the_host_names_it(home, directory, started_in=None):
-    """A session folder for `directory` named with each dot replaced too, as Claude Code names it,
+    """A session folder for `directory` named by the whole measured rule, as Claude Code names it,
     holding one transcript whose row records `started_in` as its working directory (no row
     records one when it is None): (the folder, the transcript)."""
-    folder = home / ".claude" / "projects" / ex._encode_repo_path(directory).replace(".", "-")
+    named = re.sub(r"[^A-Za-z0-9]", "-", str(directory))
+    folder = home / ".claude" / "projects" / named
     folder.mkdir(parents=True)
     row = _SESSION_ROW if started_in is None else {**_SESSION_ROW, "cwd": str(started_in)}
     return folder, _write_rows(folder / "s0000002-0000-0000-0000-000000000000.jsonl", [row])
@@ -441,6 +442,24 @@ def test_a_folder_found_with_each_dot_replaced_asks_each_main_session_where_it_s
         [{**_SESSION_ROW, "cwd": str(twin)}],
     )
     assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
+
+
+def test_a_path_with_a_space_an_underscore_and_an_accent_is_found_as_the_host_names_it(
+    short_tmp,
+):
+    """The host names such a path's folder with a "-" for each of them, as for a dot. The folder is
+    found when a session in it started here, and refused when each started elsewhere."""
+    home = short_tmp / "home"
+    project = short_tmp / "w" / "a b_c \u00e9.d"
+    project.mkdir(parents=True)
+    folder, transcript = _store_named_as_the_host_names_it(home, project, started_in=project)
+    assert folder.name.endswith("-w-a-b-c---d")
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
+    elsewhere = short_tmp / "w" / "a-b-c---d"
+    _write_rows(transcript, [{**_SESSION_ROW, "cwd": str(elsewhere)}])
+    with pytest.raises(SystemExit) as refused:
+        ex._derive_session_dir(cwd=project, home=home)
+    assert "started in another one" in str(refused.value)
 
 
 def test_a_recorded_directory_that_cannot_be_a_path_does_not_stop_the_search(short_tmp):
