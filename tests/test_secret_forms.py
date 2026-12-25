@@ -899,6 +899,7 @@ _REFUSED: Mapping[str, tuple[str, ...]] = {
     ".pgpass": (".pgpass",),
     "pgpass.conf": ("pgpass.conf",),
     ".pypirc": (".pypirc",),
+    ".git-credentials": (".git-credentials",),
     "id_rsa": ("id_rsa",),
     "id_dsa": ("id_dsa",),
     "id_ecdsa": ("id_ecdsa",),
@@ -925,7 +926,7 @@ _PASSES = (
 
 def test_the_table_of_this_file_holds_every_refused_name() -> None:
     assert set(_REFUSED) == set(REFUSED_NAMES)
-    assert len(REFUSED_NAMES) == len(set(REFUSED_NAMES)) == 19
+    assert len(REFUSED_NAMES) == len(set(REFUSED_NAMES)) == 20
     assert EXAMPLE_ENDINGS == ("example", "sample", "template", "dist")
     assert all(name.isprintable() and name == name.lower() for name in REFUSED_NAMES)
 
