@@ -822,7 +822,8 @@ no path, and never learns that path.
 2. The blind coordinator holds no path of the reference list, the score's scope file or the old run;
    none appears in a brief or a run file, and `scope.md` says only "score mode: blind; the withheld
    paths are known to the scoring coordinator". A blind run that finds it was given such a path stops
-   and says so: it is no longer blind.
+   and says so: it is no longer blind. Read the target only in the handed-over export: no call to its
+   remote and no checkout of it, whatever phase 1 allows; one such read voids recall.
 3. Phases 2 to 9 as written, at the old source pin. Once phase 6's exit check passes and before
    phase 7, copy `<run>/plan.md` to `<run>/rescan/plan-as-written.md`: the plan as its writer left
    it, before plan-critic's fixes and the owner's answers change its Suggestions table, which the
