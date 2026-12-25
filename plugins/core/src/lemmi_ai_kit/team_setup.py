@@ -18,6 +18,7 @@ cannot import `service-index`.
 from __future__ import annotations
 
 import os
+import re
 import tempfile
 import tomllib
 from collections.abc import Iterator, Sequence
@@ -50,6 +51,12 @@ HOLDER = ".gitkeep"
 # Where a git host reads a contribution page, the project's top folder first.
 _PAGE_FOLDERS = ("", ".github", "docs")
 _IGNORE_FILE = ".gitignore"
+_MY_IGNORE_FILE = "core.excludesFile"
+# In an ignore file these are signs of a pattern, and a backslash before one makes it the sign itself.
+_SIGNS_RE = re.compile(r"[\\*?\[]")
+_ESCAPED = r"\\\g<0>"
+# Stands in a printed line for a name that is not ASCII.
+_NAME = "<name>"
 # A file somebody will add to a folder. Only its name is used, to ask git about it.
 _NEW_FILE = "KIT-a-new-file.md"
 
@@ -138,12 +145,14 @@ def _has_mark(project: Path, page: str) -> bool:
     return any(line.strip() == MARK for line in text.splitlines())
 
 
-def _ignored_by(tree: Path, paths: Sequence[str], *options: str) -> tuple[str, str]:
+def _ignored_by(
+    tree: Path, paths: Sequence[str], options: Sequence[str] = (), *, held: bool = True
+) -> tuple[str, str]:
     """The file and the rule by which git ignores one of `paths`, as `<file>:<line>` and the rule's
-    text; two empty texts when it ignores none. A path git holds already is not ignored. No hook of
-    the repository runs."""
+    text; two empty texts when it ignores none. A path git holds already is not ignored; without
+    `held` that is not looked at, because git takes a folder with one such file for held."""
     feed = b"".join(os.fsencode(path) + b"\0" for path in paths)
-    asked = ("-c", "core.fsmonitor=false", "check-ignore", "-v", "-z", "--stdin")
+    asked = ["check-ignore", "-v", "-z", "--stdin", *([] if held else ["--no-index"])]
     try:
         said = os.fsdecode(_git(tree, *options, *asked, feed=feed)).split("\0")
     except _GitFailed as failed:
@@ -157,69 +166,122 @@ def _ignored_by(tree: Path, paths: Sequence[str], *options: str) -> tuple[str, s
     return "", ""
 
 
-def _lines_that_help(project: Path, place: str, paths: Sequence[str]) -> list[str]:
-    """The fewest lines at the end of `.gitignore` with which git ignores none of `paths`, which are
-    the file `place` or lie in the folder `place`; none when no line there helps, as against a rule
-    of a `.gitignore` further down. Tried in a temporary folder with the repository's own ignore
-    files, so the project is only read."""
-    folder = paths != [place]
-    parts = PurePosixPath(place).parts
-    ways = range(1, len(parts) + folder)
-    lines = [f"!/{'/'.join(parts[:depth])}/" for depth in ways]
-    lines.append(f"!/{place}/**" if folder else f"!/{place}")
+@dataclass(frozen=True)
+class _Place:
+    """A place git must not ignore, as paths from the project's top; a folder ends in `/`."""
+
+    name: str
+    folders: tuple[str, ...]  # those in it that git must show too
+    files: tuple[str, ...]  # to ask git about: those the scaffold makes, and new ones
+
+    def around(self) -> list[str]:
+        """The folders the place lies in, the outermost first."""
+        parts = PurePosixPath(self.name).parts
+        return [f"{'/'.join(parts[:depth])}/" for depth in range(1, len(parts))]
+
+
+@dataclass(frozen=True)
+class _Line:
+    """A line for `.gitignore` that shows `path`, a folder or a file, and what hides it now."""
+
+    path: str
+    where: str
+    rule: str
+
+    def text(self) -> str:
+        return f"!/{_SIGNS_RE.sub(_ESCAPED, self.path)}"
+
+    def printed(self) -> str:
+        """The line as the run prints it, which is in ASCII only: `_NAME` for any other name."""
+        parts = self.text().split("/")
+        return "/".join(part if part.isascii() else _NAME for part in parts)
+
+
+def _lines_that_help(
+    project: Path, place: _Place
+) -> tuple[list[_Line], tuple[str, str]]:
+    """The lines at the end of `.gitignore` with which git shows `place`; or none, and the rule that
+    is left. A line is for one folder or one file that git ignores by its name, from the outermost
+    folder in, and never for what lies in a folder: what the team ignores there by a rule of its own
+    stays ignored. Tried in a temporary folder with the repository's own ignore files, so the
+    project is only read."""
     store = os.fsdecode(_git(project, "rev-parse", "--absolute-git-dir")).rstrip("\n")
-    below = {parent.as_posix() for path in paths for parent in Path(path).parents}
+    setting = ("config", "--path", "--default", "", "--get", _MY_IGNORE_FILE)
+    mine = os.fsdecode(_git(project, *setting)).rstrip("\n")
+    lines: list[_Line] = []
     with tempfile.TemporaryDirectory() as scratch:
         tree = Path(scratch)
-        held: dict[str, bytes] = {}
-        for name in below:
-            source = project / name / _IGNORE_FILE
+        for folder in {parent for path in place.files for parent in Path(path).parents}:
+            (tree / folder).mkdir(parents=True, exist_ok=True)
+            source = project / folder / _IGNORE_FILE
             if source.is_file():
-                held[name] = source.read_bytes()
-                (tree / name).mkdir(parents=True, exist_ok=True)
-                (tree / name / _IGNORE_FILE).write_bytes(held[name])
-        own = held.get(".", b"")
-        for tried in (*([line] for line in lines), lines):
-            added = "".join(f"\n{line}" for line in tried)
-            (tree / _IGNORE_FILE).write_bytes(own + os.fsencode(added))
-            options = (f"--git-dir={store}", f"--work-tree={tree}")
-            if _ignored_by(tree, paths, *options) == ("", ""):
-                return tried
-    return []
+                (tree / folder / _IGNORE_FILE).write_bytes(source.read_bytes())
+        options = [f"--git-dir={store}", f"--work-tree={tree}"]
+        if mine:  # it may be a path from the project's top
+            options += ["-c", f"{_MY_IGNORE_FILE}={project / mine}"]
+        for path in (*place.around(), place.name, *place.folders):
+            found = _ignored_by(tree, [path.rstrip("/")], options, held=False)
+            if found != ("", ""):
+                lines.append(_Line(path, *found))
+                with (tree / _IGNORE_FILE).open("ab") as ignore:
+                    ignore.write(os.fsencode(f"\n{lines[-1].text()}"))
+        left = _ignored_by(tree, place.files, options)
+    return ([] if left != ("", "") else lines), left
 
 
-def _hidden(project: Path, root: Path, place: str, paths: Sequence[str]) -> list[str]:
-    """What the dry run says when git ignores one of `paths`: each line that undoes it, or the rule
-    when no line does."""
-    name = shown(project / place, root) + ("/" if paths != [place] else "")
-    try:
-        where, rule = _ignored_by(project, paths)
-        if not where:
-            return []
-        lines = _lines_that_help(project, place, paths)
-    except (_GitFailed, OSError) as failed:
-        why = failed.line if isinstance(failed, _GitFailed) else type(failed).__name__
-        return [f"{name}: could not ask git whether it ignores this place ({why})"]
+def _shown_place(project: Path, root: Path, path: str) -> str:
+    return shown(project / path, root) + ("/" if path.endswith("/") else "")
+
+
+def _named(where: str) -> str:
+    """The ignore file and line `where`; a file of this machine alone goes by its name."""
     if os.path.isabs(where):
-        where = f"{os.path.basename(where)} on this machine"
-    if not lines:
-        return [
-            f"{name}: git ignores it by {where} ({rule}), and no line in the team project's "
-            f"{_IGNORE_FILE} undoes that; take the rule out"
-        ]
+        return f"{os.path.basename(where)} on this machine"
+    return where
+
+
+def _hidden(project: Path, root: Path, place: _Place) -> dict[str, str]:
+    """What the dry run says when git ignores a file of `place`: a sentence for each line that undoes
+    it, by the line, or one with the rule, by the place, when no line does."""
+    name = _shown_place(project, root, place.name)
+    try:
+        found = _ignored_by(project, place.files)
+        if found == ("", ""):
+            return {}
+        lines, left = _lines_that_help(project, place)
+    except (_GitFailed, OSError) as failed:
+        why = type(failed).__name__
+        if isinstance(failed, _GitFailed):
+            why = failed.line.split(": ", 1)[-1]
+        said = f"{name}: could not ask git whether it ignores this place ({why})"
+        return {name: said}
     ignore = shown(project / _IGNORE_FILE, root)
-    # The dry run prints ASCII only, and this line is meant to be copied.
-    unprinted = "" if place.isascii() else " (each ? is a letter of the folder's name)"
-    return [
-        f"{ignore}: the line {line}, because git ignores {name} by {where} ({rule}){unprinted}"
-        for line in lines
-    ]
+    if not lines:
+        where, rule = left if left != ("", "") else found
+        return {
+            name: f"{name}: git ignores {'files in it' if name.endswith('/') else 'it'} by "
+            f"{_named(where)} ({rule}), and no line for {ignore} undoes that and shows nothing "
+            "else; take the rule out or make it narrower"
+        }
+    said_by_line: dict[str, str] = {}
+    for line in lines:
+        path = _shown_place(project, root, line.path)
+        said = (
+            f"{ignore}: the line {line.printed()}, because git ignores {path} by "
+            f"{_named(line.where)} ({line.rule})"
+        )
+        if line.path in place.around():
+            said += f"; it shows git the rest of {path} too"
+        if line.printed() != line.text():
+            said += f"; {_NAME} is the folder's name, as you type it"
+        said_by_line[line.text()] = said
+    return said_by_line
 
 
-def _places(project: Path, home: str | None) -> Iterator[tuple[str, list[str]]]:
-    """Each place git must not ignore, with the files to ask about: those the scaffold makes and new
-    ones. A folder is taken where its files are, links followed; one that cannot be used is left
-    out, since `offers` names it."""
+def _places(project: Path, home: str | None, pages: Sequence[str]) -> Iterator[_Place]:
+    """Each place git must not ignore, `home` the docs home and `pages` the contribution pages, None
+    or none for what is not to be asked. A folder is taken where its files are, links followed; one
+    that cannot be used is left out, since `offers` names it."""
     for folder in (home, TASKS):
         if folder is None:
             continue
@@ -229,16 +291,16 @@ def _places(project: Path, home: str | None) -> Iterator[tuple[str, list[str]]]:
             continue
         inside = (project / folder).resolve().relative_to(project.resolve()).as_posix()
         kinds = [f"{inside}/{name}" for name in DOCS_FOLDERS] if folder == home else []
-        yield (
-            inside,
-            [
+        yield _Place(
+            f"{inside}/",
+            tuple(f"{kind}/" for kind in kinds),
+            (
                 *(f"{at}/{_NEW_FILE}" for at in (inside, *kinds)),
                 *(f"{at}/{HOLDER}" for at in kinds or [inside] if new),
-            ],
+            ),
         )
-    pages = contributing_pages(project) or [CONTRIBUTING]
-    for page in (progress_page.PAGE, pages[0]):
-        yield page, [page]
+    for page in (progress_page.PAGE, *pages[:1]):
+        yield _Place(page, (), (page,))
 
 
 def offers(project: Path, root: Path, kit: TeamKit) -> Offers:
@@ -250,7 +312,8 @@ def offers(project: Path, root: Path, kit: TeamKit) -> Offers:
     kit_file = shown(project / TEAM_KIT_FILE, root)
     if home is None:
         lines.append(f"{kit_file}: no docs home: {kit.docs_home_problem}")
-    if _asks_for_docs_home(project, home):
+    asks = _asks_for_docs_home(project, home)
+    if asks:
         lines.append(
             f"{shown(project / DOCS_HOME, root)}/: the team's own folder; ask which folder is the "
             f'docs home, and write the answer as a line {DOCS_HOME_KEY} = "<folder>" into '
@@ -280,9 +343,16 @@ def offers(project: Path, root: Path, kit: TeamKit) -> Offers:
             "is below. Add what helps a member without the kit, with its first line, which ends "
             "this note"
         )
-    for place, paths in _places(project, home):
-        lines += _hidden(project, root, place, paths)
+    if asks:
+        # Until the answer is there, no line shows git what the team keeps in `docs/`.
+        home = None
+    hidden: dict[str, str] = {}
+    for place in _places(project, home, pages or [CONTRIBUTING]):
+        if asks and place.name.startswith(f"{DOCS_HOME}/"):
+            continue
+        for line, said in _hidden(project, root, place).items():
+            hidden.setdefault(line, said)
     text = contributing_text().decode("utf-8").splitlines()
     return Offers(
-        tuple(dict.fromkeys(lines)), tuple(text) if pages and not marked else ()
+        (*lines, *hidden.values()), tuple(text) if pages and not marked else ()
     )

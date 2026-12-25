@@ -32,7 +32,7 @@ from test_team_project import (
 )
 from test_team_project_where import KIT, LAYOUTS, Team, made
 
-from lemmi_ai_kit import cli, service_index, team_project, team_setup
+from lemmi_ai_kit import checks, cli, service_index, team_project, team_setup
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import assets_root, skills_root
 from lemmi_ai_kit.spec_tables import parse_document
@@ -478,6 +478,11 @@ def test_an_older_team_project_is_offered_what_is_missing_and_keeps_every_file(
     third = dry_run(capsys, team)
     assert (named(third, team), section(third, KIT_PAGE)) == ([], [])
 
+    write(team.project / PAGE, OWN_PAGE)
+    write(team.project / "docs" / PAGE, f"{OWN_PAGE}\n{KIT_LINES[0]}\n")
+    second_page = dry_run(capsys, team)
+    assert (named(second_page, team), section(second_page, KIT_PAGE)) == ([], [])
+
 
 @pytest.mark.parametrize("layout", LAYOUTS)
 def test_a_project_that_holds_the_places_is_offered_nothing(
@@ -489,33 +494,48 @@ def test_a_project_that_holds_the_places_is_offered_nothing(
     assert section(run, KIT_PAGE) == []
 
 
-# Each rule with the places it hides. The last ones hide files and no folder, so a line for the
-# folder alone would not help.
-RULES = [
-    ("docs/", {"docs"}),
-    ("tasks/", {"tasks"}),
-    ("PROGRESS.md", {"PROGRESS.md"}),
+def rules_named(run: Run, team: Team) -> set[str]:
+    """The places the run names with the rule that hides them, because it has no line for them."""
+    return {
+        place
+        for place, said in offers(run, team)
+        if place != ".gitignore" and ".gitignore:" in said
+    }
+
+
+# Each rule with the lines the run gives, and the places it names with the rule. A line shows one
+# folder or one file, so a rule for the files in a folder has none.
+RULES: list[tuple[str, list[str], set[str]]] = [
+    ("docs/", ["!/docs/"], set()),
+    ("tasks/", ["!/tasks/"], set()),
+    ("PROGRESS.md", ["!/PROGRESS.md"], set()),
     (
         "docs/\ntasks/\nPROGRESS.md\nCONTRIBUTING.md",
-        {"docs", "tasks", "PROGRESS.md", PAGE},
+        ["!/docs/", "!/tasks/", "!/PROGRESS.md", f"!/{PAGE}"],
+        set(),
     ),
-    ("docs/*", {"docs"}),
-    ("flows/", {"docs"}),
-    ("tasks/*.md", {"tasks"}),
-    (".gitkeep", {"docs", "tasks"}),
-    ("*.md\n!/.ai/**", {"docs", "tasks", "PROGRESS.md", PAGE}),
+    ("docs/reference/\nflows/", ["!/docs/flows/", "!/docs/reference/"], set()),
+    ("docs/*", [], {"docs/"}),
+    ("tasks/*.md", [], {"tasks/"}),
+    (".gitkeep", [], {"docs/", "tasks/"}),
+    (
+        "*.md\n!/.ai/**",
+        ["!/PROGRESS.md", f"!/{PAGE}"],
+        {"docs/", "tasks/"},
+    ),
 ]
 
 
 @pytest.mark.parametrize("there", [False, True], ids=["new places", "places there"])
-@pytest.mark.parametrize(("rule", "hidden"), RULES)
+@pytest.mark.parametrize(("rule", "given", "kept"), RULES)
 @pytest.mark.parametrize("layout", LAYOUTS)
-def test_each_place_git_hides_is_named_with_a_line_that_shows_it(
+def test_each_place_git_hides_is_named_with_a_line_that_shows_it_or_with_the_rule(
     root: Path,
     capsys: pytest.CaptureFixture[str],
     layout: str,
     rule: str,
-    hidden: set[str],
+    given: list[str],
+    kept: set[str],
     there: bool,
 ) -> None:
     """TC-81. The lines are added and git is asked."""
@@ -525,42 +545,137 @@ def test_each_place_git_hides_is_named_with_a_line_that_shows_it(
     if there:
         scaffolded(capsys, team.project, "--docs-home", "docs")
         if rule == ".gitkeep":
-            hidden = set()  # a folder that is there needs none
+            kept = set()  # a folder that is there needs none
     run = dry_run(capsys, team)
     assert run.code == 0, run.out
-    lines = ignore_lines(run, team)
-    assert {line.removeprefix("!/").split("/")[0] for line in lines} == hidden
+    assert (ignore_lines(run, team), rules_named(run, team)) == (given, kept)
 
-    add_lines(team.project, lines)
+    add_lines(team.project, given)
     scaffolded(capsys, team.project, "--docs-home", "docs")
-    files = ["PROGRESS.md", "docs/steps.md", "docs/flows/pay.md", "tasks/BUG-pay.md"]
-    for name in files:
+    files = {
+        "docs/": [*(f"docs/{folder}/pay.md" for folder in FOLDERS), "docs/steps.md"],
+        "tasks/": ["tasks/BUG-pay.md"],
+        "PROGRESS.md": ["PROGRESS.md"],
+        PAGE: [PAGE],
+    }
+    for name in (name for names in files.values() for name in names):
         write(team.project / name, "# A file\n")
-    assert ignored(team.project, *files, PAGE) == []
-    assert ignore_lines(dry_run(capsys, team), team) == []
+    hidden = {place for place, names in files.items() if ignored(team.project, *names)}
+    assert hidden == (kept if rule != ".gitkeep" else set())
+    again = dry_run(capsys, team)
+    assert (ignore_lines(again, team), rules_named(again, team)) == ([], hidden)
 
 
-@pytest.mark.parametrize("where", ["global", "exclude"])
+# What a team ignores on purpose, and files that these rules hide wherever they lie.
+ON_PURPOSE = ".env\nnode_modules/\nbuild/\n*.local.txt\n"
+PRIVATE = [
+    *(".env", "docs/.env", "tasks/.env", "docs/flows/draft.local.txt"),
+    *("docs/build/index.html", "docs/node_modules/react/index.js"),
+    *("node_modules/react/index.js", "build/app.js", "tasks/mine.local.txt"),
+]
+IGNORE_FILES = [
+    *("docs/", "/docs/", "docs", "docs/*", "docs/**", "**/docs/**", "doc*/"),
+    *("docs/reference/", "flows/", "/docs/reference/\n/docs/flows/", "[dt]*s/"),
+    *("tasks/", "tasks/*.md", "docs/\r\ntasks/\r", "docs/*\n!docs/flows/"),
+    *("*.md\n!README.md", "*\n!*/\n!*.md", "*\n!*.md", "*", "/*", ".gitkeep"),
+    *("PROGRESS.md", "CONTRIBUTING.md\nPROGRESS.md", "/docs/.env\ndocs/"),
+]
+
+
+def shown_files(project: Path) -> set[str]:
+    """What `git add -A` would take: a repository in the project, such as a service, is one entry."""
+    said = git(project, "ls-files", "-z", "--others", "--exclude-standard")
+    return set(said.split("\0"))
+
+
+@pytest.mark.parametrize("rules", IGNORE_FILES)
+@pytest.mark.parametrize("layout", ["parent", "monorepo"])
+def test_an_offered_line_shows_its_place_and_nothing_else_that_was_hidden(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str, rules: str
+) -> None:
+    team = made(root, layout, 'docs-home = "docs"\n')
+    project = team.project
+    places = {
+        "docs/": [f"docs/{name}/new.md" for name in FOLDERS] + ["docs/new.md"],
+        "tasks/": ["tasks/new.md"],
+        "PROGRESS.md": ["PROGRESS.md"],
+        PAGE: [PAGE],
+    }
+    for name in (*PRIVATE, "docs/index.md", "docs/reference/api.md", "tasks/BUG-a.md"):
+        write(project / name, "x\n")
+    write(project / PAGE, "\n".join(KIT_LINES))
+    services = "/*/\n" if layout == "parent" else ""
+    held = "!/.ai/\n!/.ai/**\n!/.specs/\n!/.specs/**\n"
+    write(project / ".gitignore", f"{services}{rules}\n{ON_PURPOSE}{held}")
+    before = shown_files(project)
+    assert not before & set(PRIVATE), "the case itself hides them"
+
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    add_lines(project, ignore_lines(run, team))
+    now = shown_files(project) - before
+    assert not now & set(PRIVATE)
+    assert {path for path in now if not path.startswith(tuple(places))} == set()
+    for name in (name for names in places.values() for name in names):
+        write(project / name, "x\n")
+    hidden = {place for place, names in places.items() if ignored(project, *names)}
+    assert hidden == rules_named(run, team)
+
+
+def test_a_place_below_an_ignored_folder_gets_two_lines_when_it_needs_two(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The ignore lines of an earlier kit, and a rule of the team's own."""
+    team = made(root, "parent")
+    write(team.project / ".gitignore", "/*/\n!/.specs/\n!/.ai/\nflows/\n")
+    lines = ignore_lines(dry_run(capsys, team), team)
+    assert lines == ["!/docs/", "!/docs/flows/", "!/tasks/"]
+
+
+def test_a_folder_with_a_file_that_git_holds_is_hidden_all_the_same(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = made(root, "monorepo", 'docs-home = "docs"\n')
+    write(team.project / "docs" / "index.md", "# Docs\n")
+    write(team.project / ".gitignore", "docs/\n")
+    git(team.project, "add", "-f", "--", "docs/index.md")
+    assert ignore_lines(dry_run(capsys, team), team) == ["!/docs/"]
+
+
+def names_this_machine(lines: Sequence[str], root: Path) -> bool:
+    """Whether a line holds the part of `root` that is ASCII: the rest is printed as `?`."""
+    return any(root.parent.name in line for line in lines)
+
+
+@pytest.mark.parametrize("where", ["global", "global, relative", "exclude"])
+@pytest.mark.parametrize(("rule", "given"), [("docs/", ["!/docs/"]), ("docs/*", [])])
 def test_a_rule_of_this_machine_alone_is_undone_for_the_team(
     root: Path,
     capsys: pytest.CaptureFixture[str],
     git_config: Path,
     where: str,
+    rule: str,
+    given: list[str],
 ) -> None:
     team = ready(root, "monorepo")
     capsys.readouterr()
-    if where == "global":
-        rules = root / "my-ignore"
+    rules = team.project / ".git" / "info" / "exclude"
+    if where.startswith("global"):
+        rules = team.project / "my-ignore"
+        named_as = rules.name if where.endswith("relative") else rules
         with git_config.open("a", encoding="utf-8") as config:
-            config.write(f'[core]\n\texcludesFile = "{rules}"\n')
-    else:
-        rules = team.project / ".git" / "info" / "exclude"
-    write(rules, "docs/\n")
+            config.write(f'[core]\n\texcludesFile = "{named_as}"\n')
+    write(rules, f"{rule}\n")
     run = dry_run(capsys, team)
-    assert ignore_lines(run, team) == ["!/docs/"]
-    assert str(root) not in "\n".join(section(run, service_index.RELEASE_ADDS))
-    add_lines(team.project, ["!/docs/"])
-    assert ignore_lines(dry_run(capsys, team), team) == []
+    assert ignore_lines(run, team) == given
+    listed = section(run, service_index.RELEASE_ADDS)
+    assert any(f"{rules.name}:1" in line for line in listed), listed
+    assert not names_this_machine(listed, root)
+    planted = checks.ascii_safe(f"docs/: git ignores it by {rules}:1")
+    assert names_this_machine([planted], root)
+    if given:
+        add_lines(team.project, given)
+        assert ignore_lines(dry_run(capsys, team), team) == []
 
 
 def test_a_rule_in_a_folder_of_its_own_is_named_because_no_line_undoes_it(
@@ -602,7 +717,7 @@ def test_a_place_git_cannot_answer_for_is_named_and_stops_nothing(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """`docs/` is a submodule this clone has not fetched: git refuses every path in it."""
-    team = made(root, "specs")
+    team = made(root, "specs", 'docs-home = "docs"\n')
     commit = git(team.project, "rev-parse", "HEAD").strip()
     entry = f"160000,{commit},docs"
     git(team.project, "update-index", "--add", "--cacheinfo", entry)
@@ -638,25 +753,89 @@ def test_a_warning_of_git_is_no_failure(
     assert (named(run, team), ignore_lines(run, team)) == ([], [])
 
 
-def test_a_deep_docs_home_gets_one_line_when_one_is_enough(
+def rest_shown(run: Run, team: Team) -> dict[str, str]:
+    """Each line for `.gitignore` with what the run says it shows beside the place."""
+    said = [said for place, said in offers(run, team) if place == ".gitignore"]
+    lines = ignore_lines(run, team)
+    return {
+        line: text.partition("; ")[2] for line, text in zip(lines, said, strict=True)
+    }
+
+
+def test_a_line_for_the_folder_around_a_place_says_that_it_shows_the_rest_of_it(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     team = made(root, "parent", 'docs-home = "guides/team"\n')
+    write(team.project / "guides" / "salaries.md", "# Salaries\n")
+    write(team.project / ".github" / PAGE, OWN_PAGE)
     run = dry_run(capsys, team)
-    assert named(run, team) == ["guides/team/", "tasks/", PAGE]
-    assert ignore_lines(run, team) == ["!/guides/", "!/tasks/"]
+    assert named(run, team) == ["guides/team/", "tasks/", f".github/{PAGE}"]
+    rest = rest_shown(run, team)
+    assert list(rest) == ["!/guides/", "!/tasks/", "!/.github/"]
+    assert [name in rest[f"!/{name}"] for name in ("guides/", ".github/")] == [True] * 2
+    assert rest["!/tasks/"] == ""
+    assert "guides/salaries.md" not in shown_files(team.project)
+    add_lines(team.project, ["!/guides/"])
+    assert "guides/salaries.md" in shown_files(team.project)
 
 
-def test_a_docs_home_outside_ascii_gets_a_line_with_its_own_name(
+@pytest.mark.parametrize(
+    ("home", "line"),
+    [
+        ("\u0434\u043e\u043a\u0438", "!/<name>/"),
+        ("guides/\u0434\u043e\u043a\u0438", "!/guides/"),
+    ],
+)
+def test_no_line_holds_a_sign_for_a_letter_that_is_not_printed(
+    root: Path, capsys: pytest.CaptureFixture[str], home: str, line: str
+) -> None:
+    """The run prints ASCII only, and `!/????/` shows every folder with a name of four letters."""
+    team = made(root, "parent", f'docs-home = "{home}"\n')
+    write(team.project / "mail" / "index.md", "# Mail\n")
+    run = dry_run(capsys, team)
+    assert run.code == 0 and ignore_lines(run, team) == [line, "!/tasks/"], run.out
+    assert ("<name>" in rest_shown(run, team)[line]) == ("<name>" in line)
+    add_lines(team.project, [line.replace("<name>", home)])
+    assert ignore_lines(dry_run(capsys, team), team) == ["!/tasks/"]
+    assert "mail/index.md" not in shown_files(team.project)
+
+
+@pytest.mark.parametrize(
+    ("home", "beside", "line"),
+    [
+        ("docs*", "docs-private", "!/docs\\*/"),
+        ("docs?", "docsX", "!/docs\\?/"),
+        ("docs [a-z]", "docs b", "!/docs \\[a-z]/"),
+    ],
+)
+def test_a_sign_of_a_pattern_in_a_name_is_read_as_the_sign(
+    root: Path, capsys: pytest.CaptureFixture[str], home: str, beside: str, line: str
+) -> None:
+    team = made(root, "parent", f'docs-home = "{home}"\n')
+    write(team.project / home / "index.md", "# Docs\n")
+    write(team.project / beside / "index.md", "# Private\n")
+    assert ignore_lines(dry_run(capsys, team), team) == [line, "!/tasks/"]
+    add_lines(team.project, [line])
+    seen = shown_files(team.project)
+    assert f"{home}/index.md" in seen and f"{beside}/index.md" not in seen
+
+
+def test_the_questions_to_git_start_no_program_that_the_repository_names(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The dry run prints a question mark for each of its letters, so the line is read before that."""
-    home = "\u0434\u043e\u043a\u0438"
-    team = made(root, "parent", f'docs-home = "{home}"\n')
+    """The control is git's own look at the files, which starts it."""
+    team = made(root, "parent", 'docs-home = "docs"\n')
+    write(team.project / ".gitignore", f"{PARENT_IGNORE}flows/\n")
+    # git hands the setting to a shell, so the path must hold no space.
+    mark, program = root.parent / "started", root.parent / "watch.sh"
+    write(program, f"#!/bin/sh\ntouch '{mark}'\n")
+    program.chmod(0o755)
+    git(team.project, "config", "core.fsmonitor", str(program))
     kit = team_project.read_team_kit(team.project)
     lines = team_setup.offers(team.project, team.services, kit).lines
-    assert any(line.startswith(f".gitignore: the line !/{home}/,") for line in lines)
-    assert dry_run(capsys, team).code == 0
+    assert any("!/docs/flows/" in line for line in lines) and not mark.exists()
+    git(team.project, "status")
+    assert mark.exists()
 
 
 def test_a_docs_home_behind_a_link_is_judged_where_its_files_are(
@@ -682,6 +861,29 @@ def test_a_docs_folder_of_the_teams_own_brings_the_question_until_it_is_answered
     assert named(dry_run(capsys, team), team) == ["tasks/", PAGE]
     write(team.project / KIT, f'{kit}docs-home = "handbook"\n')
     assert named(dry_run(capsys, team), team) == ["handbook/", "tasks/", PAGE]
+
+
+@pytest.mark.parametrize("layout", ["parent", "monorepo"])
+def test_no_line_shows_the_teams_own_docs_while_the_question_is_open(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """A set-up by an earlier kit: nobody said yet whether `docs/`, which git hides, is for all."""
+    team = made(root, layout)
+    held = "/*/\n!/.specs/\n!/.ai/\n" if layout == "parent" else "docs/\ntasks/\n"
+    write(team.project / ".gitignore", held)
+    write(team.project / "docs" / "private.md", "# Private\n")
+    write(team.project / "docs" / PAGE, OWN_PAGE)
+    asked = dry_run(capsys, team)
+    assert named(asked, team) == ["docs/", "tasks/", f"docs/{PAGE}"]
+    assert ignore_lines(asked, team) == ["!/tasks/"]
+    kit = (team.project / KIT).read_text(encoding="utf-8")
+    write(team.project / KIT, f'{kit}docs-home = "docs"\n')
+    assert ignore_lines(dry_run(capsys, team), team) == ["!/docs/", "!/tasks/"]
+    (team.project / "docs" / PAGE).unlink()
+    write(team.project / KIT, f'{kit}docs-home = "handbook"\n')
+    answered = dry_run(capsys, team)
+    home = ["!/handbook/"] if layout == "parent" else []
+    assert ignore_lines(answered, team) == [*home, "!/tasks/"]
 
 
 @pytest.mark.parametrize("home", ["../elsewhere", ".ai/handoffs"])
