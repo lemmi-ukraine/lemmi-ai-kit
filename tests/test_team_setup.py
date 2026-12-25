@@ -599,6 +599,21 @@ def test_a_repository_around_the_team_project_hides_nothing(
     assert (named(run, team), ignore_lines(run, team)) == ([], [])
 
 
+def test_a_place_git_cannot_answer_for_is_named_and_stops_nothing(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`docs/` is a submodule this clone has not fetched: git refuses every path in it."""
+    team = made(root, "specs")
+    commit = git(team.project, "rev-parse", "HEAD").strip()
+    entry = f"160000,{commit},docs"
+    git(team.project, "update-index", "--add", "--cacheinfo", entry)
+    (team.project / "docs").mkdir()
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    refused = [place for place, said in offers(run, team) if "submodule" in said]
+    assert refused == ["docs/"], run.out
+
+
 def test_a_deep_docs_home_gets_one_line_when_one_is_enough(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
