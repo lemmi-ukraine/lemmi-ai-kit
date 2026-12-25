@@ -98,6 +98,9 @@ ACTIONS = ("status", "preflight", "parent-claude")
 PARENT_CLAUDE = "parent-claude"
 
 TEAM_KIT_FILE = ".ai/team-kit.toml"
+# The same path as `service_index.TEAM_RULES_FILE`, in a module that imports this one;
+# tests/test_team_project.py holds them equal.
+TEAM_RULES_FILE = ".ai/team-rules.md"
 CLONE_URL_COLUMN = "Clone URL"
 # The folders under `.ai/` whose files stay on one machine; the scaffold seeds each with a
 # `.gitignore` that ignores everything but itself, and that one file is meant to be committed.
@@ -1344,9 +1347,16 @@ _BINARY_PATTERNS = (
 # How many objects one `git cat-file` is asked for: their contents are held together until each
 # is judged, and a first push reads every version of every file.
 _OBJECTS_AT_ONCE = 64
-# The files a member's session and checks of the team project read, which a setting of the lead's
+# The files a member's session, checks and team-block write in the team project read, which a setting of the lead's
 # own, such as a global excludes file, can keep out of the commit without a word.
-_TEAM_FILES = ("AGENTS.md", "CLAUDE.md", workspace.MAP_FILE, TEAM_KIT_FILE)
+_TEAM_FILES = (
+    "AGENTS.md",
+    "CLAUDE.md",
+    workspace.MAP_FILE,
+    TEAM_KIT_FILE,
+    TEAM_RULES_FILE,
+    workspace.SERVICE_FOLDERS_FILE,
+)
 # The size in bytes from which a content is cut at its next line end (`_texts`).
 _PIECE = 1 << 20
 # The byte order marks after which a content is read in another encoding too.

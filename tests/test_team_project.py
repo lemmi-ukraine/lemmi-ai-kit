@@ -33,7 +33,13 @@ from typing import cast
 import pytest
 
 import lemmi_ai_kit
-from lemmi_ai_kit import scaffold, spec_tables, team_project, workspace
+from lemmi_ai_kit import (
+    scaffold,
+    service_index,
+    spec_tables,
+    team_project,
+    workspace,
+)
 from lemmi_ai_kit.cli import main
 
 TEAM_URL = "https://example.test/team/"
@@ -625,20 +631,31 @@ def test_preflight_right_after_setup_lists_the_team_files_and_passes(
 def test_preflight_names_a_team_file_git_ignores_and_stays_ready(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path
 ) -> None:
-    """team-project-collaboration#TC-94, the lead's own excludes file ignores `CLAUDE.md` and the
-    team kit file: a line for each, with the rule's command and the way out, and still ready, since
-    a team may mean it. The way out followed, no line is left. The control: with no such rule there
-    is none."""
+    """team-project-collaboration#TC-94, the lead's own excludes file ignores every team file: a line
+    for each, with the rule's command and the way out, and still ready, since a team may mean it.
+    The way out followed, no line is left. The control: with no such rule there is none."""
+    assert team_project.TEAM_RULES_FILE == service_index.TEAM_RULES_FILE
+    names = (
+        ".ai/service-folders.txt",
+        ".ai/team-kit.toml",
+        ".ai/team-map.md",
+        ".ai/team-rules.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+    )
+    team_files = team_project._TEAM_FILES  # pyright: ignore[reportPrivateUsage]
+    assert set(names) == set(team_files)
     project = set_up(tmp_path, capsys)
+    write(project / ".ai" / "team-rules.md", "- Always run the contract tests.\n")
+    write(project / ".ai" / "service-folders.txt", "orders\nbilling\n")
     control = cli(capsys, "preflight", project)
     assert "left out" not in control.out, control.out
     excludes = tmp_path / "excludes"
-    write(excludes, "CLAUDE.md\nteam-kit.toml\nnotes.md\n")
+    write(excludes, "".join(f"/{name}\n" for name in (*names, "notes.md")))
     write(project / "notes.md", "a note of the lead's own\n")
     with own_git_config.open("a", encoding="utf-8") as settings:
         settings.write(f'[core]\n\texcludesFile = "{excludes.as_posix()}"\n')
     run = cli(capsys, "preflight", project)
-    names = (".ai/team-kit.toml", "CLAUDE.md")
     assert [line for line in run.lines if line.startswith("left out")] == [
         f"left out: {name}: git ignores it, so no member gets it; git check-ignore -v {name} "
         f"names the rule, git add -f {name} adds it"
