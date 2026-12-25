@@ -506,6 +506,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`. After `present`, a
   service whose sessions use its own `.ai/` folder for lessons and usage, not the team project's, is named
   so, not counted as left: tell the member, and leave the folder.
+- **`team maps: ...`**, which counts as left: sessions in the services stop there, most often at the team
+  map of a second team project beside the first. The member moves that one out, or repairs the file named.
 - **The clone plan:** `clone plan, to run in <folder>:`, then one `git clone -- <url> <folder>`
   for each missing service whose values passed the checks. When that folder is the one above the folder
   the member named, the team project is a specs repository cloned one level too high: stop, clone

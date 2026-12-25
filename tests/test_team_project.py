@@ -446,6 +446,50 @@ def test_status_names_the_services_whose_lessons_stay_in_them(
     assert said == kept == {"empty", "ignored"}, run.out
 
 
+@pytest.mark.parametrize(
+    ("beside", "stops"),
+    [
+        ("lists orders", True),
+        ("lists another service", True),
+        ("holds no block", True),
+        ("holds no block, each service its own .ai/", False),
+        ("is no repository", False),
+    ],
+)
+def test_status_is_not_ready_where_a_session_in_a_service_stops(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], beside: str, stops: bool
+) -> None:
+    """The team-status-blind-spots task: a second team project lies beside the first one. `status`
+    says ready exactly when `team-map` for the workspace folder and `learnings-file` in a service
+    both answer, and else names the second one's map and counts it. The controls: its folder is no
+    repository, which both pass over, and services with an `.ai/` of their own, whose sessions
+    ask no map where to write."""
+    workspace_folder, specs = specs_team(tmp_path)
+    for name in SERVICES:
+        repository(workspace_folder / name, origin=url(name))
+        if "own .ai/" in beside:
+            (workspace_folder / name / ".ai").mkdir()
+    assert parent_claude(capsys, specs, "--write").code == 0
+    ready = cli(capsys, "status", specs)
+    assert ready.lines[-1] == "status: ready", ready.out
+    old = workspace_folder / "team-old"
+    if beside != "is no repository":
+        repository(old)
+    listed = "shipping" if beside == "lists another service" else "orders"
+    text = map_text([(listed, url(listed))], SPECS_LOCATION)
+    write(old / ".ai/team-map.md", "# x\n" if "no block" in beside else text)
+    where = ("--task", "a-made-task", "--project", str(workspace_folder / "orders"))
+    answers = (
+        run_cli(capsys, "team-map", "--workspace", str(workspace_folder)).code,
+        run_cli(capsys, "learnings-file", *where).code,
+    )
+    assert any(answers) == stops, answers  # precondition
+    run = cli(capsys, "status", specs)
+    named = [x for x in run.lines if "team-old/.ai/team-map.md" in x]
+    last = "status: 1 left" if stops else "status: ready"
+    assert (len(named), run.lines[-1], run.code) == (stops, last, stops), run.out
+
+
 def test_status_says_in_the_parent_layout_that_the_team_block_is_not_current(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

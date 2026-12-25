@@ -34,7 +34,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   lists the rows that name none of the project's own folders (`_without_own`). Where a repository
   sits directly inside and git tracks no list of service folders, a first line, `not read:`, names
   each declaration left unread and the list to commit.
-  A present service whose sessions use its own `.ai/` for lessons and usage is named so, not left.
+  A present service whose sessions use its own `.ai/` for lessons and usage is named so, not left. A
+  `team maps:` line, which counts as left, names what stops a session in a service, a second team
+  map beside the services most often (`_maps_line`).
   Exit 0 when nothing is left, 1 when anything is (a release other than a match, a team block
   that is not current and a missing rules import count), 2 when it cannot measure (a team kit
   file, a service or a team block it cannot read included).
@@ -1322,6 +1324,7 @@ def _status_lines(
     services: Sequence[Service],
     team_block: TeamBlockCheck | None,
     services_listed: bool = True,
+    maps_line: str | None = None,
 ) -> Outcome:
     lines = [*release.lines]
     if services_listed:
@@ -1331,12 +1334,15 @@ def _status_lines(
     if commands:
         lines.append(f"clone plan, to run in {folder}:")
         lines += commands
+    if maps_line is not None:
+        lines.append(maps_line)
     if team_block is not None:
         lines.append(team_block.line)
         if team_block.import_line is not None:
             lines.append(team_block.import_line)
     left = sum(service.state is not ServiceState.PRESENT for service in services)
     left += release.state is not Release.MATCH
+    left += maps_line is not None
     left += team_block is not None and team_block.state is TeamBlock.NOT_CURRENT
     left += team_block is not None and team_block.import_missing
     if (
@@ -1348,6 +1354,22 @@ def _status_lines(
     if left:
         return Outcome((*lines, f"status: {left} left"), 1)
     return Outcome((*lines, "status: ready"), 0)
+
+
+def _maps_line(folder: Path, services: Sequence[Service]) -> str | None:
+    """The line on what stops, in the services folder `folder`, the map lookup or the lessons of a
+    session in a service that is there, a second team map most often, by the rules those follow."""
+    try:
+        workspace.search_team_map(folder)
+        for service in services:
+            if service.state is ServiceState.PRESENT:
+                workspace.resolve_kit_project(folder / service.name)
+    except CouldNotMeasure as problem:
+        return (
+            f"team maps: {_where(problem, folder)}; sessions in the services stop at this: keep "
+            f"one team project, in one copy, in {folder}, or repair the file named"
+        )
+    return None
 
 
 def _services_of(rows: Sequence[spec_tables.TeamMapRow]) -> list[str]:
@@ -1388,7 +1410,8 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         team_block = _team_block_check(
             folder, tracked, _services_of(rows), compose, release.state
         )
-    outcome = _status_lines(release, folder, services, team_block)
+    maps_line = _maps_line(folder, services)
+    outcome = _status_lines(release, folder, services, team_block, maps_line=maps_line)
     if unread is None:
         return outcome
     return Outcome((unread, *outcome.lines), outcome.exit_code)
