@@ -166,9 +166,10 @@ Worth knowing, none of it a vulnerability report:
      in the nearest folder above it that holds `.ai/`. That one call switches off
      the two ways we found for a program to start there, git's file monitor and
      the fetch of a missing object. The commands `team-map` and `spec-check` run
-     git in each service that a team map lists too, but only a few commands that
-     read, chosen because they start none of the programs such settings can
-     name, and with git's own fetching of missing objects turned off.
+     git in the team project and in each service that a team map lists too, but
+     only a few commands that read, chosen because they start none of the
+     programs such settings can name, and with git's own fetching of missing
+     objects turned off.
 
      Before you open such a project in a shell, an editor or an agent, clone it
      and work in the clone. Look at `git --version` first: a git older than

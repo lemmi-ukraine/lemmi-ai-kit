@@ -1816,7 +1816,10 @@ def _tracked_files(root: Path) -> frozenset[str]:
     """The paths git tracks under `root`, relative to it: one `git ls-files` in the team
     project only. Could not measure when git cannot say."""
     try:
-        listed = _git(root, "ls-files", "-z")
+        # Each setting may lead git to a program that the repository names: the first before it reads
+        # the index, the second in place of a transport it does not have (`_git_environment`).
+        settings = ("-c", "core.fsmonitor=false", "-c", "help.autocorrect=0")
+        listed = _git(root, *settings, "ls-files", "-z")
     except _Stop as stop:
         raise CouldNotMeasure(
             root, None, f"the files git tracks could not be listed: {stop}"
@@ -3783,6 +3786,27 @@ def _cells_of(row: TeamMapRow) -> dict[str, str]:
     }
 
 
+def origins(row: TeamMapRow, entry: provenance.Entry | None) -> tuple[int, int, int]:
+    """How many values of `row` the provenance block's `entry` records as read from files, how many
+    it does not, so that a person or an agent typed them, and how many cells are empty. Each
+    interface is a value of its own. Clone URL and a column of the team's are left out: the block
+    records no origin of theirs."""
+    read = typed = empty = 0
+    cells = _cells_of(row)
+    for column in TEAM_MAP_COLUMNS[1:]:
+        if _empty(cells[column]):
+            empty += 1
+            continue
+        held = () if entry is None else entry.values.get(column, ())
+        listed = column in (PRODUCES, CONSUMES)
+        for value in split_values(cells[column], EMPTY) if listed else (cells[column],):
+            if any(_same(column, value, one) for one in held):
+                read += 1
+            else:
+                typed += 1
+    return read, typed, empty
+
+
 def merge(
     existing: Sequence[TeamMapRow],
     indexes: Sequence[RepositoryIndex],
@@ -4930,7 +4954,8 @@ def _cell_safe(value: str) -> bool:
 
 
 def _git_environment() -> dict[str, str]:
-    """The environment without the variables that point git at another repository."""
+    """The environment without the variables that point git at another repository, and in which git
+    fetches no missing object: `ls-files` would, for a folder of a sparse index."""
     redirecting = {
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -4939,7 +4964,10 @@ def _git_environment() -> dict[str, str]:
         "GIT_OBJECT_DIRECTORY",
         "GIT_CEILING_DIRECTORIES",
     }
-    return {key: value for key, value in os.environ.items() if key not in redirecting}
+    kept = {key: value for key, value in os.environ.items() if key not in redirecting}
+    # A git older than 2.45 ignores the first. The second then allows only a transport that git does
+    # not have; an empty list would allow one with an empty name, which a setting can define.
+    return kept | {"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"}
 
 
 def _git(folder: Path, *args: str) -> subprocess.CompletedProcess[str]:

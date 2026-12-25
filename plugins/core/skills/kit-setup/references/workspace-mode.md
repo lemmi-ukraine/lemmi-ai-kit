@@ -435,10 +435,17 @@ map, or could not read the one it found, and the line says which files and why:
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>"
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --service <service>
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --view
 ```
 
-On exit 0 the lookup then prints one `freshness <service>:` line for each service it printed,
-once each and in the order of the service's first row, and last one sentence: freshness
+The third form is for a lead who asks which services need them. In place of the map's own table it
+prints counts and one row for each service: its owner, the day and commit that last changed its row,
+how many of its values were read from files, typed or left empty, its freshness in a word or two and
+whether it is cloned here. Show the person all it prints, the lines below the table included, because
+they say what the words leave out.
+
+On exit 0, without `--view`, the lookup then prints one `freshness <service>:` line for each service
+it printed, once each and in the order of the service's first row, and last one sentence: freshness
 compares only the files `service-index` reads to fill a row, and in a `package.json` or a root
 `AGENTS.md` or `README.md` only the parts it reads, so a change anywhere else in the service, its
 code included, reads as unchanged. Exits 1 and 2 print no freshness, and no verdict changes the

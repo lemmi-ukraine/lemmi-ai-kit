@@ -84,7 +84,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   from, found as the multi-service checks find it (`workspace.find_team_map`); then each
   printed service's freshness, one line per service, a `not indexed: nested (<path>)` line for
   the git repositories one folder too deep to be services, and a sentence on what freshness
-  cannot see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
+  cannot see. With `--view` it prints the lead's table instead: counts, then for each service its
+  owner, the day its row last changed, where its values came from, its freshness and whether it is
+  cloned here; see `team_view.py`. Read-only. Exit 0 printed, 1 no such service, 2 could not
+  measure.
 - `team-project` — a team member's checks of a team project: `status` compares the installed
   kit's release with the team's, lists each service of the team map with its state and prints
   `git clone -- <url> <folder>` for each missing one whose values pass the checks, and says
@@ -184,6 +187,7 @@ from lemmi_ai_kit import (
     task_files,
     team_docs,
     team_project,
+    team_view,
     usage_check,
     usage_commands,
     usage_report,
@@ -838,8 +842,12 @@ def _build_parser() -> argparse.ArgumentParser:
             "unchanged; only your clone differs, only the shared branch differs or changed "
             "since read, each with the files; or unknown with the reason. The shared branch is "
             "the default branch of the service's remote origin, as last fetched. Last comes a "
-            "sentence on what freshness cannot see. Read-only: it opens the search's files and "
-            "the printed services' read files, reads the shared branch through git and fetches "
+            "sentence on what freshness cannot see. With --view it prints the lead's table "
+            "instead: counts, then one row per service with its owner, the day and the commit "
+            "that last changed its row, how many of its values were read from files, typed or "
+            "left empty, its freshness in a word or two and whether it is cloned here. "
+            "Read-only: it opens the search's files and the printed services' read files, reads "
+            "the shared branch, and with --view the map's history, through git and fetches "
             "nothing. Exit 0 printed, whatever the "
             "freshness, 1 no such service, 2 could not measure; exit 1 and 2 print one line "
             "and no freshness. Every path is absolute."
@@ -851,12 +859,21 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="DIR",
         help="the workspace folder, absolute: the folder whose child repositories are the services",
     )
-    team_map_p.add_argument(
+    printed = team_map_p.add_mutually_exclusive_group()
+    printed.add_argument(
         "--service",
         metavar="NAME",
         help=(
             "the service whose row and freshness to print, named as its folder is; without "
             "it, the whole table and the freshness of each of its services"
+        ),
+    )
+    printed.add_argument(
+        "--view",
+        action="store_true",
+        help=(
+            "for the team lead: counts, then one row per service with its owner, the day its row "
+            "last changed, where its values came from, its freshness and whether it is cloned here"
         ),
     )
 
@@ -3321,7 +3338,9 @@ def _printable(line: str) -> str:
     return spec_tables.UNPRINTABLE_RE.sub("?", checks.ascii_safe(line))
 
 
-def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
+def _team_map_lookup(
+    given: Path, service: str | None, view: bool = False
+) -> tuple[list[str], int]:
     """The lookup's lines and exit code: 0 for the table's header, delimiter and rows (or the one
     row `service` names) as the file holds them, then the file read, then a tail a reader can
     drop: one `freshness` line per printed service, in the order of its first row and once
@@ -3339,7 +3358,10 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     the search's files, each through the workspace guard, and the read files of the printed
     services that the provenance block holds a digest for, as `verdicts` opens them, and it reads
     the shared branch of a printed service that has one through git (`shared_branch.read`), which
-    fetches nothing."""
+    fetches nothing.
+
+    With `view` the lead's table (`team_view.view`) stands in place of all of that on exit 0; a map
+    that cannot be read, or has no row, gives the same line and exit 2."""
     if not given.is_absolute():
         return [
             f"could not measure: --workspace {given.as_posix()} is a relative path; every "
@@ -3369,6 +3391,8 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
             "the table under the team-map block has no rows",
         )
         return [empty.render(folder)], 2
+    if view:
+        return team_view.view(folder, block, rows), 0
     chosen = list(rows)
     if service is not None:
         chosen = [row for row in rows if row.service == service]
@@ -3415,9 +3439,11 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
 
 
 def _cmd_team_map(args: argparse.Namespace) -> int:
-    """Print the team map's table, or one service's row; read-only."""
+    """Print the team map's table, one service's row, or the lead's view; read-only."""
     lines, code = _team_map_lookup(
-        Path(cast(str, args.workspace)), cast("str | None", args.service)
+        Path(cast(str, args.workspace)),
+        cast("str | None", args.service),
+        cast(bool, args.view),
     )
     for line in lines:
         print(_printable(line))

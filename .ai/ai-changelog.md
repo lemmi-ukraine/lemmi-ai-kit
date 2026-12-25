@@ -12,6 +12,12 @@
 
 ## 2026-12-25
 
+### INFRA-ADDED: `team-map --view`, the lead's table over the team map
+- **What:** `team_view.py` joins facts other modules measure and judges nothing itself: `Last change` from one `git blame` of the map as `HEAD` holds it (spaces, moves and the move out of `AGENTS.md` keep a row's day), `Values` from the provenance block, `Freshness` from `service_index.verdicts` in a word, `Cloned` from the scan. A day that git cannot give, a shallow or damaged history included, reads as its own word with git's reason, never as a day. `git ls-files` in the team project runs with `core.fsmonitor` off and with no fetch
+- **Why:** no command answered which services need the lead; a view that guessed over a damaged history would send them to the wrong commit. Each such case was reproduced by two blind readers and has a test that fails on the code before
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_view.py`, `cli.py`, `service_index.py`, `team_project.py`, `shared_branch.py`, `tests/test_team_view.py`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `plugins/core/skills/kit-setup/references/workspace-mode.md`, `SECURITY.md`, `CHANGELOG.md`, the `plugin.json` stamps
+- **Affected workflows:** `team-map`, the lead's section of the team guide
+
 ### INFRA-MODIFIED: The freshness line says which copy of a service differs from the team map
 - **What:** `team-map` and the workspace scan of `spec-check` compare each service's files with the map in the member's clone and on the shared branch (`origin/HEAD`'s branch as last fetched), read in memory through `git_objects.py` with commands that only read; six printed states in place of two; a difference on one side only is a note in the scan, no finding, and enters no accepted-findings file; a shared branch that cannot be compared is "not known" with a reason, never "unchanged"
 - **Why:** on a measured workspace two of four services read `changed since read` although only a member's clone differed, and a clone on an old commit read `unchanged` after the shared branch had moved; a false alarm teaches readers to skip the line, and a silence lets work start on a row that is no longer true

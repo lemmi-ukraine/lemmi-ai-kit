@@ -1,0 +1,1014 @@
+"""`team-map --view`, the lead's table: counts, then one row for each service of the team map with its
+owner, its last change, where its values came from, its freshness and whether it is cloned here
+(team-services-view).
+
+Every test but two runs the command in process over a made-up team folder of real repositories, whose
+map the kit writes itself, so the record of what it read is the kit's own. Each commit of the team
+project has a fixed day; `Team.commit` gives that day and the commit's id as the view prints them, so
+no expected cell depends on the day the suite runs. The two others are the words, from made-up answers
+of a freshness, and the scan of the module's source.
+
+What a shared branch answers, and when, is tests/test_shared_branch.py's subject, whose made-up hosts
+are used here; how the map is found and read is tests/test_team_map_lookup.py's.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import NamedTuple
+
+import pytest
+from test_shared_branch import (
+    HOOKS,
+    PROGRAM_SETTINGS,
+    Files,
+    Link,
+    cloned,
+    entries,
+    hosted,
+    planted_program,
+    put,
+    ways_to_start,
+    written,
+)
+from test_team_project import (
+    ANOTHER_REPOSITORY,
+    IDENTITY,
+    NO_MAINTENANCE,
+    NO_NETWORK,
+    WORKSPACE_IGNORE,
+    c_locale,
+    git,
+    repository,
+    url,
+)
+
+from lemmi_ai_kit import team_view
+from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.provenance import Judged, Shared, State, Verdict
+
+MAP, RULES = ".ai/team-map.md", "AGENTS.md"
+WRITTEN = "2026-11-03"
+SERVICES = ("billing", "catalog", "orders")
+GO: Files = {
+    "go.mod": "module example.com/service\n",
+    RULES: "# Rules\n\nTest command: `go test ./...`\n",
+}
+MAKE: Files = {RULES: "# Rules\n\nTest command: `make test`\n"}
+AS_READ = "3 read, 0 typed, 3 empty"
+MASKED = "a character outside ASCII or a control character is printed as ?"
+CUT = "a name with ... is whole in the table team-map prints without --view"
+
+
+@pytest.fixture(autouse=True)
+def own_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """git reads a global configuration of the test's own, which allows no web address and starts
+    no maintenance, and no system one: environment variables only, process state the code reads."""
+    config = tmp_path / "gitconfig"
+    config.write_text(NO_NETWORK + NO_MAINTENANCE, encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("LC_ALL", "C")
+    for name in ANOTHER_REPOSITORY:
+        monkeypatch.delenv(name, raising=False)
+
+
+# --- the made-up team and what it prints --------------------------------------------------------
+
+
+class Row(NamedTuple):
+    service: str
+    owner: str
+    change: str
+    values: str
+    freshness: str
+    cloned: str
+
+
+@dataclass(frozen=True)
+class View:
+    """What a run printed: its lines, and the table's rows, cut where the line of dashes says each
+    column stands, so a cell that is out of line reads wrong."""
+
+    lines: list[str]
+
+    @property
+    def rows(self) -> list[Row]:
+        at = next(n for n, line in enumerate(self.lines) if line.startswith("---"))
+        spans = [found.span() for found in re.finditer("-+", self.lines[at])]
+        table = self.lines[at + 1 : self.lines.index("", at)]
+        return [Row(*(line[a:b].strip() for a, b in spans)) for line in table]
+
+    def __getitem__(self, service: str) -> Row:
+        (row,) = [row for row in self.rows if row.service == service]
+        return row
+
+    @property
+    def changes(self) -> dict[str, str]:
+        return {row.service: row.change for row in self.rows}
+
+    @property
+    def counts(self) -> dict[str, int]:
+        parts = (part.rsplit(": ", 1) for part in self.lines[0].split("; "))
+        return {name: int(count) for name, count in parts}
+
+
+@dataclass(frozen=True)
+class Team:
+    """A team folder and the repository that holds its map, the same one unless `project` names
+    another."""
+
+    capsys: pytest.CaptureFixture[str]
+    folder: Path
+    project: Path
+    map_file: str = MAP
+
+    @property
+    def map(self) -> Path:
+        return self.project / self.map_file
+
+    def commit(self, day: str, at: str = "12:00:00 +0000") -> str:
+        """One commit of all that changed in the team project, made on `day`, or at the moment
+        `day` names when `at` is empty: the cell of a row that it changed."""
+        git(self.project, "add", "-A")
+        moment = f"{day}T{at}" if at else day
+        made = {f"GIT_{who}_DATE": moment for who in ("AUTHOR", "COMMITTER")}
+        subprocess.run(
+            # A line of the message that reads like one of the commit's own facts.
+            [
+                "git",
+                *IDENTITY,
+                "commit",
+                "-q",
+                "-m",
+                "change",
+                "-m",
+                f"parent {'1' * 40}",
+            ],
+            cwd=self.project,
+            env=c_locale() | made,
+            check=True,
+        )
+        return f"{day} {git(self.project, 'rev-parse', 'HEAD')[:8]}"
+
+    def rewrite(self, change: Callable[[list[str]], list[str]]) -> None:
+        """The table's rows, the header left out, as `change` gives them back."""
+        lines = self.map.read_text(encoding="utf-8").split("\n")
+        first = next(n for n, line in enumerate(lines) if line.startswith("|--")) + 1
+        end = next(n for n in range(first, len(lines)) if not lines[n].startswith("|"))
+        lines[first:end] = change(lines[first:end])
+        self.map.write_text("\n".join(lines), encoding="utf-8", newline="\n")
+
+    def fill(self, service: str, **values: str) -> None:
+        """Type each of `values` into its column of the service's row, a `_` for a space."""
+        text = self.map.read_text(encoding="utf-8")
+        header = next(line for line in text.split("\n") if line.startswith("| Service"))
+        columns = [cell.strip() for cell in header.split("|")]
+
+        def typed(line: str) -> str:
+            cells = line.split("|")
+            if cells[1].strip() == service:
+                for column, value in values.items():
+                    cells[columns.index(column.replace("_", " "))] = f" {value} "
+            return "|".join(cells)
+
+        self.rewrite(lambda rows: [typed(line) for line in rows])
+
+    def printed(self, *flags: str, code: int = 0) -> list[str]:
+        assert main(["team-map", "--workspace", str(self.folder), *flags]) == code
+        said = self.capsys.readouterr()
+        assert said.err == ""
+        return said.out.splitlines()
+
+    def view(self) -> View:
+        return View(self.printed("--view"))
+
+
+def team(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    *services: str,
+    layout: tuple[str, ...] = (),
+) -> tuple[Team, str]:
+    """A team folder with a repository for each of `services`, the map written by the kit and
+    committed on `WRITTEN`; and the cell of a row that no later commit changed."""
+    folder = root / "ws"
+    for name in services or SERVICES:
+        put(repository(folder / name, url(name)), GO)
+    repository(folder)
+    put(folder, {".gitignore": WORKSPACE_IGNORE, RULES: "# Team rules\n"})
+    written(capsys, folder, *layout)
+    made = Team(capsys, folder, folder, RULES if layout else MAP)
+    return made, made.commit(WRITTEN)
+
+
+def monorepo(root: Path, capsys: pytest.CaptureFixture[str]) -> tuple[Team, str]:
+    """The same for one repository with two service folders."""
+    folder = repository(root / "ws")
+    package = '{"name": "app", "scripts": {"test": "vitest"}}\n'
+    services = ("apps/admin", "apps/web")
+    put(folder, {f"{name}/package.json": package for name in services})
+    put(folder, {".ai/service-folders.txt": "\n".join(services), RULES: "# Rules\n"})
+    git(folder, "add", "-A")
+    written(capsys, folder)
+    made = Team(capsys, folder, folder)
+    return made, made.commit(WRITTEN)
+
+
+# --- the last change of a row -------------------------------------------------------------------
+
+
+def test_only_a_commit_that_changes_a_row_gives_it_a_new_day(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-01: a new owner, committed late in the evening west of Greenwich.
+    Then what moves no row: team-services-view#TC-02, another file; team-services-view#TC-03, a
+    table aligned with spaces, and the CRLF line ends of a Windows checkout;
+    team-services-view#TC-04, the rows in another order."""
+    made, first = team(tmp_path, capsys)
+    made.fill("orders", Owner="Team Red")
+    owner = made.commit("2026-11-10", at="23:30:00 -0800")
+    days = {"billing": first, "catalog": first, "orders": owner}
+    assert made.view().changes == days
+    put(made.project, {"notes.md": "Notes\n"})
+    made.commit("2026-11-11")
+    assert made.view().changes == days
+    made.rewrite(lambda rows: [row.replace(" | ", "    | ") for row in rows])
+    made.commit("2026-11-12")
+    assert made.view().changes == days
+    made.map.write_bytes(made.map.read_bytes().replace(b"\n", b"\r\n"))
+    assert made.view().changes == days
+    git(made.project, "checkout", "-q", "--", MAP)
+    made.rewrite(lambda rows: rows[::-1])
+    made.commit("2026-11-13")
+    turned = made.view()
+    assert [row.service for row in turned.rows] == ["orders", "catalog", "billing"]
+    assert turned.changes == days
+
+
+def test_a_short_row_that_moved_keeps_its_day(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-04, for rows with less text than git by itself takes for a move."""
+    made, _ = monorepo(tmp_path, capsys)
+    made.rewrite(
+        lambda rows: [
+            f"|{row.split('|')[1]}|{' - |' * (row.count('|') - 2)}" for row in rows
+        ]
+    )
+    days = dict.fromkeys(made.view().changes, made.commit("2026-11-10"))
+    made.rewrite(lambda rows: rows[::-1])
+    made.commit("2026-11-13")
+    turned = made.view()
+    assert [row.service for row in turned.rows] == ["apps/web", "apps/admin"]
+    assert turned.changes == days
+
+
+def test_a_renamed_row_and_one_that_came_back_have_that_day(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-06, committed in the early morning east of Greenwich;
+    team-services-view#TC-07"""
+    made, first = team(tmp_path, capsys)
+    made.fill("orders", Service="purchases")
+    renamed = made.commit("2026-11-11", at="02:00:00 +0530")
+    days = {"billing": first, "catalog": first, "purchases": renamed}
+    assert made.view().changes == days
+    whole = made.map.read_text(encoding="utf-8")
+    made.rewrite(lambda rows: rows[:-1])
+    made.commit("2026-11-12")
+    assert "purchases" not in made.view().changes
+    made.map.write_text(whole, encoding="utf-8")
+    assert made.commit("2026-11-20") == made.view()["purchases"].change
+
+
+def test_a_row_that_a_merge_brought_keeps_the_commit_of_its_branch(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-08"""
+    made, first = team(tmp_path, capsys)
+    git(made.project, "switch", "-q", "-c", "other")
+    made.fill("billing", Owner="Team Blue")
+    theirs = made.commit("2026-11-13")
+    git(made.project, "switch", "-q", "main")
+    made.fill("orders", Owner="Team Red")
+    ours = made.commit("2026-11-14")
+    git(made.project, "merge", "-q", "--no-ff", "-m", "both", "other")
+    days = {"billing": theirs, "catalog": first, "orders": ours}
+    assert made.view().changes == days
+
+
+def test_a_map_that_moved_to_its_own_file_keeps_the_days_of_its_rows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-05: the table in `AGENTS.md`, then in the map file.
+    team-services-view#TC-16: in `AGENTS.md` there is no record of what the kit read."""
+    made, first = team(tmp_path, capsys, layout=("--in-agents-md",))
+    made.fill("orders", Owner="Team Red")
+    days = dict.fromkeys(SERVICES, first) | {"orders": made.commit("2026-11-10")}
+    old = made.view()
+    assert old.changes == days
+    assert {row.values for row in old.rows} == {"not known"}
+    written(capsys, made.folder)
+    moved = Team(capsys, made.folder, made.project)
+    assert moved.map.is_file()
+    moved.commit("2026-11-18")
+    now = moved.view()
+    assert (now.changes, now["billing"].values) == (days, AS_READ)
+
+
+# --- a day that cannot be known -------------------------------------------------------------------
+
+
+def test_a_row_in_no_commit_and_a_folder_with_no_history_have_their_own_words(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-09: a row edited, the edit staged, a repository with no commit, and one
+    whose commit does not hold the map.
+    team-services-view#TC-11: no repository."""
+    made, first = team(tmp_path, capsys)
+    made.fill("orders", Owner="Team Red")
+    days = dict.fromkeys(SERVICES, first) | {"orders": "not committed yet"}
+    assert made.view().changes == days
+    git(made.project, "add", "-A")
+    assert made.view().changes == days
+    git(made.project, "rm", "-q", "--cached", MAP)
+    git(made.project, "commit", "-q", "-m", "the map is out")
+    assert made.view().changes == dict.fromkeys(SERVICES, "not committed yet")
+    (made.project / ".git").rename(tmp_path / "gone")
+    assert made.view().changes == dict.fromkeys(SERVICES, "no history")
+    repository(made.project)
+    assert made.view().changes == dict.fromkeys(SERVICES, "not committed yet")
+
+
+def test_a_row_older_than_a_shallow_clone_reads_as_cut(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-10: depth 1, depth 2, and each with the setting that has git leave its
+    mark on the oldest commit out; then the whole history, as the guide's next step fetches it."""
+    made, first = team(tmp_path, capsys)
+    made.fill("orders", Owner="Team Red")
+    owner = made.commit("2026-11-10")
+    made.fill("billing", Owner="Team Blue")
+    last = made.commit("2026-11-17")
+    source, copy = made.project.as_uri(), tmp_path / "copy"
+    git(tmp_path, "clone", "-q", "--depth", "1", source, copy.name)
+    shallow = Team(capsys, copy, copy)
+    cut = dict.fromkeys(SERVICES, "history cut")
+    assert shallow.view().changes == cut
+    git(copy, "config", "blame.showRoot", "true")
+    assert shallow.view().changes == cut
+    git(copy, "fetch", "-q", "--depth", "2")
+    assert shallow.view().changes == cut | {"billing": last}
+    git(copy, "config", "--unset", "blame.showRoot")
+    assert shallow.view().changes == cut | {"billing": last}
+    git(copy, "fetch", "-q", "--unshallow")
+    days = {"billing": last, "catalog": first, "orders": owner}
+    assert shallow.view().changes == days
+
+
+def test_a_partial_clone_gives_no_day_and_fetches_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-12, the partial clone: it holds the map's last content alone. `origin` can
+    be reached, and the control, a plain `git blame`, does fetch from it."""
+    made, _ = team(tmp_path, capsys)
+    made.fill("orders", Owner="Team Red")
+    made.commit("2026-11-10")
+    git(made.project, "config", "uploadpack.allowFilter", "true")
+    git(made.project, "config", "uploadpack.allowAnySHA1InWant", "true")
+    source, copy = made.project.as_uri(), tmp_path / "copy"
+    git(tmp_path, "clone", "-q", "--filter=blob:none", source, copy.name)
+    before = entries(copy / ".git" / "objects")
+    seen = Team(capsys, copy, copy).view()
+    assert seen.changes == dict.fromkeys(SERVICES, "not known")
+    assert any(
+        line.startswith("last change not known: git blame:") for line in seen.lines
+    )
+    values = "3 read, 1 typed, 2 empty"
+    row = Row("orders", "Team Red", "not known", values, "not measured", "no")
+    assert seen["orders"] == row
+    assert entries(copy / ".git" / "objects") == before
+    git(copy, "blame", "HEAD", "--", MAP)
+    assert entries(copy / ".git" / "objects") != before
+
+
+def test_a_day_is_the_one_git_log_prints_and_one_that_is_none_costs_no_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-12, a date git cannot have meant: commits with a zone in a form other
+    programs have written, each near midnight; two dated in milliseconds and in nanoseconds, so in
+    a year no calendar here holds. The settings ask git for another encoding, in which no line would be text."""
+    made, first = team(tmp_path, capsys)
+    git(made.project, "config", "i18n.logOutputEncoding", "UTF-16")
+    made.fill("orders", Owner="Team Red")
+    made.commit("2026-11-10", at="23:30:00 +0000")
+    held = git(made.project, "cat-file", "commit", "HEAD")
+    for zone in ("+1345", "-1200", "+0", "-7", "+051800"):
+        commit = subprocess.run(
+            ["git", "hash-object", "-t", "commit", "-w", "--stdin", "--literally"],
+            cwd=made.project,
+            input=held.replace("+0000", zone).encode(),
+            capture_output=True,
+            check=True,
+        ).stdout.decode()
+        git(made.project, "update-ref", "HEAD", commit.strip())
+        # What git prints in the encoding of the settings starts with two bytes of its own.
+        utf8 = ("-c", "i18n.logOutputEncoding=UTF-8")
+        day = git(made.project, *utf8, "log", "-1", "--format=%cs").strip()
+        assert made.view().changes["orders"] == f"{day} {commit[:8]}", zone
+    made.fill("orders", Owner="Team Blue")
+    far = made.commit("@1764547200000 +0000", at="").rsplit(" ", 1)[1]
+    made.fill("billing", Owner="Team Blue")
+    farther = made.commit("@1764547200000000000 +0000", at="").rsplit(" ", 1)[1]
+    seen = made.view()
+    days = {"billing": "not known", "catalog": first, "orders": "not known"}
+    assert seen.changes == days
+    reason = "last change not known: no day can be read from commit"
+    assert f"{reason} {farther}, {far}" in seen.lines
+
+
+@pytest.mark.parametrize("gone", [f"HEAD:{MAP}", "HEAD^{tree}", "HEAD"])
+def test_a_history_with_a_part_that_is_gone_is_not_taken_for_no_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], gone: str
+) -> None:
+    """team-services-view#TC-12, a damaged store: the map's content, the folder list or the commit
+    itself is not on this machine, as after a fetch in a partial clone. `not committed yet` would
+    tell the member to commit a map that is in a commit."""
+    made, first = team(tmp_path, capsys)
+    assert made.view().changes == dict.fromkeys(SERVICES, first)
+    name = git(made.project, "rev-parse", gone).strip()
+    (made.project / ".git" / "objects" / name[:2] / name[2:]).unlink()
+    seen = made.view()
+    assert seen.changes == dict.fromkeys(SERVICES, "not known")
+    assert any(line.startswith("last change not known: git ") for line in seen.lines)
+
+
+def test_a_history_that_stops_early_gives_no_row_a_later_day(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-12, a damaged history: the commit before the last is not on this
+    machine; then a shallow clone lost the file that says so. `git blame` gives the last commit
+    for every row then, and ends well."""
+    made, _ = team(tmp_path, capsys)
+    made.fill("orders", Owner="Team Red")
+    made.commit("2026-11-10")
+    source, copy = made.project.as_uri(), tmp_path / "copy"
+    git(tmp_path, "clone", "-q", "--depth", "1", source, copy.name)
+    (copy / ".git" / "shallow").unlink()
+    before = git(made.project, "rev-parse", "HEAD^").strip()
+    (made.project / ".git" / "objects" / before[:2] / before[2:]).unlink()
+    reason = f"git cat-file could not read the object {before}: git said missing"
+    for damaged in (made, Team(capsys, copy, copy)):
+        seen = damaged.view()
+        assert seen.changes == dict.fromkeys(SERVICES, "not known")
+        assert f"last change not known: {reason}" in seen.lines
+
+
+@pytest.mark.parametrize("held", ["", "no commit\n"])
+def test_a_branch_git_cannot_read_is_not_taken_for_a_new_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], held: str
+) -> None:
+    """team-services-view#TC-12, a damaged branch: its file is empty, as after a power cut, or holds
+    something else."""
+    made, _ = team(tmp_path, capsys)
+    put(made.project / ".git", {"refs/heads/main": held})
+    seen = made.view()
+    assert seen.changes == dict.fromkeys(SERVICES, "not known")
+    reason = "last change not known: git symbolic-ref: "
+    assert any(line.startswith(reason) for line in seen.lines)
+
+
+def test_a_reason_git_gives_names_no_absolute_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-services-view#TC-12, the reason's own words: a folder that git takes for another
+    owner's, by git's own switch for its tests, and a fault in the machine's git settings, whose
+    file git names with the member's home folder in front."""
+    made, _ = team(tmp_path, capsys)
+    began = "last change not known: git rev-parse: fatal: "
+    with monkeypatch.context() as patched:
+        patched.setenv("GIT_TEST_ASSUME_DIFFERENT_OWNER", "1")
+        assert f"{began}detected dubious ownership in repository at 'ws'" in (
+            made.view().lines
+        )
+    (tmp_path / "gitconfig").write_text("[broken\n", encoding="utf-8")
+    seen = made.view()
+    assert f"{began}bad config line 1 in file gitconfig" in seen.lines
+    assert seen.changes == dict.fromkeys(SERVICES, "not known")
+
+
+@pytest.mark.parametrize(
+    ("layout", "link", "target"),
+    [
+        ((), MAP, "real.md"),
+        ((), ".ai", "real"),
+        (("--in-agents-md",), RULES, "CLAUDE.md"),
+    ],
+)
+def test_a_map_behind_a_link_has_no_day(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    layout: tuple[str, ...],
+    link: str,
+    target: str,
+) -> None:
+    """team-services-view#TC-12, the links: the map file, the folder above it, and `AGENTS.md` in the
+    old layout. The link is committed, so there is nothing a lead could commit."""
+    made, _ = team(tmp_path, capsys, "orders", layout=layout)
+    linked = made.project / link
+    linked.rename(linked.parent / target)
+    put(made.project, {link: Link(target)})
+    made.commit("2026-11-10")
+    seen = made.view()
+    values = "not known" if layout else AS_READ
+    assert seen["orders"] == Row(
+        "orders", "-", "not known", values, "not measured", "yes"
+    )
+    assert "last change not known: the map file is a link" in seen.lines
+
+
+def test_a_list_of_commits_for_blame_to_skip_moves_no_row(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-13"""
+    made, first = team(tmp_path, capsys)
+    made.fill("orders", Owner="Team Red")
+    owner = made.commit("2026-11-10")
+    put(made.project, {"skip": git(made.project, "rev-parse", "HEAD")})
+    git(made.project, "config", "blame.ignoreRevsFile", "skip")
+    days = {"billing": first, "catalog": first, "orders": owner}
+    assert made.view().changes == days
+    (made.project / "skip").unlink()
+    lost = made.view()
+    assert lost.changes == dict.fromkeys(SERVICES, "not known")
+    (reason,) = [
+        line for line in lost.lines if line.startswith("last change not known")
+    ]
+    assert "git blame" in reason and "skip" in reason
+
+
+# --- where the values came from -------------------------------------------------------------------
+
+
+def test_the_values_are_counted_by_where_they_came_from(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-14: the map as the kit wrote it. team-services-view#TC-15: an owner, two
+    interfaces and a test command typed over, beside a clone URL and a column of the team's, which
+    are not counted. A command without its backticks is the same value. A damaged record says
+    nothing about any value."""
+    made, _ = team(tmp_path, capsys)
+    assert {row.values for row in made.view().rows} == {AS_READ}
+    text = made.map.read_text(encoding="utf-8")
+    assert url("orders") in text
+    made.map.write_text(
+        re.sub(
+            r"(?m)^\|(--)?.*", lambda m: m[0] + ("--|" if m[1] else " Slack |"), text
+        ),
+        encoding="utf-8",
+    )
+    made.fill(
+        "orders",
+        Owner="Team Red",
+        Produces="orders-http@v1, order-paid@v1",
+        Test_command="`make test`",
+    )
+    seen = made.view()
+    assert seen["orders"].values == "2 read, 4 typed, 1 empty"
+    assert seen["billing"].values == AS_READ
+    made.fill("billing", Test_command="go test ./...")
+    assert made.view()["billing"].values == AS_READ
+    text = made.map.read_text(encoding="utf-8")
+    made.map.write_text(text.replace("kit Language", "kitLanguage"), encoding="utf-8")
+    assert {row.values for row in made.view().rows} == {"not known"}
+
+
+# --- the table and its counts ---------------------------------------------------------------------
+
+
+GUIDE = Path(__file__).parents[1] / "docs" / "working-as-a-team.md"
+GUIDE_SECTION = "\n### Which services need me? (the lead)\n"
+
+
+def without_ids(lines: list[str]) -> list[str]:
+    """`lines` with a mark for the commit after each day."""
+    return [re.sub(r"(\d{4}-\d\d-\d\d) [0-9a-f]{8}", r"\1 (commit)", x) for x in lines]
+
+
+def test_the_guides_sample_is_what_the_command_prints(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-17: six services. Nothing is wrong with billing; catalog changed on its
+    shared branch; orders is on a branch of the member's own; payments is not cloned; for search no
+    shared branch is known, and it has no owner; the row of shipping is not committed.
+    team-services-view#TC-31: the text of the whole output stands in the team guide, and only there."""
+    names = ("billing", "catalog", "orders", "payments", "search", "shipping")
+    hosts = {name: hosted(tmp_path, GO, name) for name in names}
+    for host in hosts.values():
+        cloned(host)
+    folder = hosts["billing"].ws
+    put(folder, {".gitignore": WORKSPACE_IGNORE, RULES: "# Team rules\n"})
+    written(capsys, folder)
+    made = Team(capsys, folder, folder)
+    made.commit(WRITTEN)
+    made.fill("billing", Owner="Team Blue", Consumes="orders-http@v1")
+    made.commit("2026-11-05")
+    made.fill("catalog", Owner="Team Red")
+    made.commit("2026-11-12")
+    made.fill("orders", Owner="Team Red", Produces="orders-http@v1, order-paid@v1")
+    made.commit("2026-11-19")
+    made.fill("payments", Owner="Team Blue")
+    made.commit("2026-12-02")
+    made.fill("shipping", Owner="Team Green")
+    hosts["catalog"].push(MAKE)
+    hosts["catalog"].fetch()
+    hosts["orders"].feature(MAKE)
+    hosts["payments"].clone.rename(tmp_path / "gone")
+    git(hosts["search"].clone, "remote", "set-head", "origin", "--delete")
+    section = GUIDE.read_text(encoding="utf-8").split(GUIDE_SECTION)[1]
+    sample = section.split("```text\n")[1].split("\n```")[0]
+    assert without_ids(made.view().lines) == without_ids(sample.split("\n"))
+
+
+def test_a_service_with_two_rows_shows_both_and_counts_once(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-18"""
+    made, _ = team(tmp_path, capsys)
+    made.rewrite(lambda rows: [*rows, rows[-1]])
+    seen = made.view()
+    names = [row.service for row in seen.rows]
+    assert names == ["billing", "catalog", "orders", "orders"]
+    assert (seen.counts["services"], seen.counts["without an owner"]) == (3, 3)
+
+
+def test_long_names_are_cut_so_that_a_line_fits(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-19: 60 services with long names; a table of 120 characters, which is
+    printed whole, and one of 121; two names that differ in the part that is cut alone."""
+    made, _ = team(tmp_path, capsys, "orders")
+
+    def of(owner: str, *names: str) -> View:
+        """The view of a map with a row like the one of orders for each name."""
+        made.rewrite(
+            lambda rows: [
+                rows[0]
+                .replace(rows[0].split("|")[1], f" {name} ", 1)
+                .replace(rows[0].split("|")[2], f" {owner} ", 1)
+                for name in names
+            ]
+        )
+        made.commit("2026-11-10")
+        return made.view()
+
+    def widest(seen: View) -> int:
+        return max(len(line) for line in seen.lines)
+
+    long = [f"example-company-customer-platform-{n:02}-service" for n in range(60)]
+    seen = of("Customer Platform and Integrations Team!", *long)
+    assert (len(seen.rows), widest(seen), CUT in seen.lines) == (60, 120, True)
+    for name, row in zip(long, seen.rows, strict=True):
+        head, tail = row.service.split("...")
+        assert name.startswith(head) and name.endswith(tail)
+        assert row.owner == "Customer Plat..."
+    owner = "Customer Integration"
+    room = 120 - widest(of(owner, "n" * 20))
+    whole = of(owner, "n" * (20 + room))
+    assert (widest(whole), CUT in whole.lines) == (120, False)
+    cut = of(owner, "n" * (21 + room))
+    assert (widest(cut), CUT in cut.lines) == (120, True)
+    alike = [f"{'a' * 40}{middle}{'z' * 40}" for middle in ("one", "two")]
+    assert [row.service for row in of(owner, *alike).rows] == alike
+
+
+# --- freshness and clones -------------------------------------------------------------------------
+
+UNCHANGED, CHANGED, UNKNOWN = (
+    Verdict("orders", state)
+    for state in (State.UNCHANGED, State.CHANGED, State.UNKNOWN)
+)
+NOT_READ = Shared(reason="the default branch of origin is not known")
+
+
+@pytest.mark.parametrize(
+    ("clone", "shared", "word"),
+    [
+        (UNCHANGED, Shared(verdict=UNCHANGED), "unchanged"),
+        (CHANGED, Shared(verdict=UNCHANGED), "only yours"),
+        (UNCHANGED, Shared(verdict=CHANGED), "changed"),
+        (CHANGED, Shared(verdict=CHANGED), "changed"),
+        (UNCHANGED, Shared(verdict=UNKNOWN), "not measured"),
+        (CHANGED, Shared(verdict=UNKNOWN), "not measured"),
+        (UNCHANGED, NOT_READ, "not measured"),
+        (CHANGED, NOT_READ, "not measured"),
+        (UNCHANGED, None, "unchanged"),
+        (CHANGED, None, "changed"),
+        (UNKNOWN, None, "not measured"),
+    ],
+)
+def test_each_answer_of_a_freshness_has_its_word(
+    clone: Verdict, shared: Shared | None, word: str
+) -> None:
+    """team-services-view#TC-20: the clone agrees with the map, differs or cannot be judged; the
+    shared branch agrees, differs, cannot be compared, is not known, or there is none to ask."""
+    assert team_view.freshness(Judged(clone, shared)) == word
+
+
+def test_in_a_monorepo_the_files_here_answer_until_its_folders_cannot_be_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-21, the monorepo: one of two services edited with no write of the map.
+    team-services-view#TC-22: its list of service folders holds a refused pattern; the reason is the
+    one the lookup gives."""
+    made, first = monorepo(tmp_path, capsys)
+    put(made.folder, {"apps/web/package.json": '{"scripts": {"test": "jest"}}\n'})
+    seen = made.view()
+    words = {row.service: (row.freshness, row.cloned) for row in seen.rows}
+    assert words == {"apps/admin": ("unchanged", "yes"), "apps/web": ("changed", "yes")}
+    assert (seen.counts["changed"], seen.counts["not measured"]) == (1, 0)
+    put(made.folder, {".ai/service-folders.txt": "../outside\n"})
+    stopped = made.view()
+    assert [(row.change, *row[4:]) for row in stopped.rows] == [
+        (first, "not measured", "not known")
+    ] * 2
+    counts = stopped.counts
+    assert (counts["not measured"], counts["not cloned here"]) == (2, 0)
+    (line,) = [one for one in stopped.lines if one.startswith("not measured: ")]
+    reason = line.removeprefix("not measured: ")
+    assert f"freshness apps/web: unknown: {reason}" in made.printed()
+    put(made.folder, {".ai/service-folders.txt": "apps/admin\napps/web\n"})
+    (made.folder / ".git" / "index").write_bytes(b"no index")
+    reason = "the files git tracks could not be listed"
+    assert any(one.startswith(f"not measured: {reason}") for one in made.view().lines)
+
+
+def test_with_no_remote_named_origin_the_files_here_answer(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-21, services of their own: two have no `origin`, one of them is edited,
+    and the third has one that nobody fetched from."""
+    made, _ = team(tmp_path, capsys)
+    for name in ("billing", "orders"):
+        git(made.folder / name, "remote", "remove", "origin")
+    put(made.folder / "orders", MAKE)
+    seen = made.view()
+    words = {row.service: (row.freshness, row.cloned) for row in seen.rows}
+    assert words == {
+        "billing": ("unchanged", "yes"),
+        "catalog": ("not measured", "yes"),
+        "orders": ("changed", "yes"),
+    }
+    assert (seen.counts["changed"], seen.counts["not measured"]) == (1, 1)
+
+
+def test_a_clone_under_another_name_is_not_a_missing_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-23"""
+    made, _ = team(tmp_path, capsys)
+    (made.folder / "catalog").rename(tmp_path / "gone")
+    (made.folder / "orders").rename(made.folder / "orders-work")
+    seen = made.view()
+    cloned = {row.service: row.cloned for row in seen.rows}
+    assert cloned == {"billing": "yes", "catalog": "no", "orders": "other name"}
+    assert seen.counts["not cloned here"] == 1
+
+
+def test_a_folder_of_a_monorepo_is_no_clone_under_another_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-23, in a monorepo: the row of a service whose folder is gone has a clone
+    URL, and a clone of it lies in the monorepo. A renamed folder would not make it a service."""
+    made, _ = monorepo(tmp_path, capsys)
+    made.fill("apps/web", Service="web", Clone_URL=url("web"))
+    repository(made.folder / "web-old", url("web"))
+    seen = made.view()
+    assert (seen["web"].freshness, seen["web"].cloned) == ("not measured", "no")
+    assert seen.counts["not cloned here"] == 1
+
+
+def test_in_the_specs_layout_the_days_come_from_the_specs_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-24"""
+    folder = tmp_path / "ws"
+    put(repository(folder / "orders", url("orders")), GO)
+    specs = repository(folder / "team-specs")
+    put(specs, {RULES: "# Team rules\n", ".specs/README.md": "Specs\n"})
+    where = ("--workspace", str(folder), "--tracked-location", str(specs))
+    assert main(["service-index", *where, "--write"]) == 0
+    capsys.readouterr()
+    made = Team(capsys, folder, specs)
+    first = made.commit(WRITTEN)
+    seen = made.view()
+    assert seen["orders"] == Row("orders", "-", first, AS_READ, "not measured", "yes")
+    where_read = "read from team-specs/.ai/team-map.md, as your copy of the team project holds it"
+    assert where_read in seen.lines
+
+
+# --- nothing else changes -------------------------------------------------------------------------
+
+
+def test_the_view_of_one_service_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-25"""
+    with pytest.raises(SystemExit) as ended:
+        main(
+            ["team-map", "--workspace", str(tmp_path), "--view", "--service", "orders"]
+        )
+    said = capsys.readouterr()
+    assert (ended.value.code, said.out) == (2, "")
+    assert "argument --service: not allowed with argument --view" in said.err
+
+
+def test_a_map_that_cannot_be_read_gives_the_line_it_gave_before(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-26: conflict marks in the map, then no map."""
+    made, _ = team(tmp_path, capsys, "orders")
+    made.rewrite(
+        lambda rows: ["<<<<<<< HEAD", *rows, "=======", *rows, ">>>>>>> other"]
+    )
+    conflict = made.printed("--view", code=2)
+    assert conflict == made.printed(code=2) and len(conflict) == 1
+    made.map.unlink()
+    none = made.printed("--view", code=2)
+    assert none == made.printed(code=2) and none != conflict
+
+
+def monorepo_with_a_clone(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> tuple[Team, str]:
+    """The monorepo with a member's clone of something else in it, so that the scan asks git
+    whether the list of service folders is tracked."""
+    made, first = monorepo(root, capsys)
+    repository(made.folder / "tool", url("tool"))
+    return made, first
+
+
+@pytest.mark.parametrize("layout", [team, monorepo, monorepo_with_a_clone])
+def test_no_program_that_the_team_projects_settings_name_is_started(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    layout: Callable[..., tuple[Team, str]],
+) -> None:
+    """team-services-view#TC-27: a program in each setting that can name one and in five hooks, the
+    lists of tests/test_shared_branch.py, in the team project, with every file under the planted
+    filter and text converter. In a monorepo the scan lists the files git tracks as well. The
+    control, a plain `git blame`, starts one."""
+    made, first = layout(tmp_path, capsys)
+    days = made.view().changes
+    assert set(days.values()) == {first}
+    marker = tmp_path / "ran"
+    program = planted_program(tmp_path / "planted.sh", marker)
+    put(made.project / ".git", {"info/attributes": "* filter=planted diff=planted\n"})
+    for setting in PROGRAM_SETTINGS:
+        git(made.project, "config", setting, program)
+    for hook in HOOKS:
+        shutil.copy(program, made.project / ".git" / "hooks" / hook)
+    assert made.view().changes == days
+    assert not marker.exists()
+    subprocess.run(
+        ["git", "blame", "HEAD", "--", MAP], cwd=made.project, capture_output=True
+    )
+    assert marker.exists()
+
+
+def clone_of_a_part(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Path:
+    """A clone of a monorepo that holds a part of the folders and of the objects. Its list of tracked
+    files names a folder it does not hold, which git fetches by itself."""
+    made, _ = monorepo(tmp_path, capsys)
+    put(made.folder, {"other/notes.md": "Notes\n"})
+    made.commit("2026-11-10")
+    copy = tmp_path / "copy"
+    git(tmp_path, "clone", "-q", str(made.folder), copy.name)
+    git(copy, "sparse-checkout", "set", "--cone", "--sparse-index", ".ai", "apps")
+    gone = git(copy, "rev-parse", "HEAD:other").strip()
+    (copy / ".git" / "objects" / gone[:2] / gone[2:]).unlink()
+    for setting, value in {
+        "core.repositoryFormatVersion": "1",
+        "extensions.partialClone": "origin",
+        "remote.origin.promisor": "true",
+    }.items():
+        git(copy, "config", setting, value)
+    return copy
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the older git is a script")
+@pytest.mark.parametrize(
+    ("settings", "allowed"),
+    [
+        ({"remote.origin.url": "::x", "alias.remote-": "!'{program}'"}, ""),
+        (
+            {
+                "remote.origin.vcs": "_",
+                "help.autocorrect": "-1",
+                "alias.remote-a": "!'{program}'",
+            },
+            "_",
+        ),
+    ],
+    ids=["an-empty-name", "a-near-name"],
+)
+def test_with_an_older_git_the_list_starts_no_program_named_as_a_transport(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, str],
+    allowed: str,
+) -> None:
+    """team-services-view#TC-27, with a git before 2.45, which does not know GIT_NO_LAZY_FETCH: the
+    two ways of tests/test_git_objects.py in which settings name a program as the transport of the
+    fetch. The control is git itself, with the list of allowed transports alone."""
+    copy, marker = clone_of_a_part(tmp_path, capsys), tmp_path / "ran"
+    program = planted_program(tmp_path / "planted.sh", marker)
+    for setting, value in settings.items():
+        git(copy, "config", setting, value.format(program=program))
+    older = tmp_path / "older" / "git"
+    older.parent.mkdir()
+    older.write_text(
+        f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{shutil.which('git')}' \"$@\"\n",
+        encoding="utf-8",
+    )
+    older.chmod(0o755)
+    # Process state: the kit looks for git on the search path.
+    monkeypatch.setenv("PATH", f"{older.parent}{os.pathsep}{os.environ['PATH']}")
+    seen = Team(capsys, copy, copy).view()
+    assert {row.freshness for row in seen.rows} == {"not measured"}
+    assert not marker.exists()
+    subprocess.run(
+        ["git", "ls-files"],
+        cwd=copy,
+        env={**os.environ, "GIT_ALLOW_PROTOCOL": allowed},
+        capture_output=True,
+    )
+    assert marker.exists()
+
+
+def test_the_list_of_tracked_files_fetches_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-27, the fetch git makes by itself, over a clone that holds a part of the
+    monorepo. The fetch would start the program that a setting names; the control, a plain
+    `git ls-files`, starts it."""
+    copy, marker = clone_of_a_part(tmp_path, capsys), tmp_path / "ran"
+    program = planted_program(tmp_path / "planted.sh", marker)
+    git(copy, "config", "remote.origin.uploadpack", program)
+    seen = Team(capsys, copy, copy).view()
+    assert {(row.freshness, row.cloned) for row in seen.rows} == {
+        ("not measured", "not known")
+    }
+    reason = "not measured: the files git tracks could not be listed"
+    assert any(line.startswith(reason) for line in seen.lines)
+    assert not marker.exists()
+    subprocess.run(["git", "ls-files"], cwd=copy, capture_output=True)
+    assert marker.exists()
+
+
+def test_the_module_starts_git_through_the_one_runner() -> None:
+    """team-services-view#TC-28: with four commands, each of which only reads, and the runner's
+    reader of objects. The scan finds a fetch planted in a copy of the source."""
+    source = Path(team_view.__file__).read_text(encoding="utf-8")
+    ways = ["git rev-parse", "git symbolic-ref", "git ls-tree", "git blame"]
+    assert ways_to_start(source) == ways
+    planted = f'{source}\n_git(Path("team"), "fetch", "origin")\n'
+    assert ways_to_start(planted) == [*ways, "git fetch"]
+
+
+def test_the_view_changes_no_file(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-29: a row is edited and a file has another time than git noted, so git
+    has a reason to write its index anew."""
+    made, _ = team(tmp_path, capsys)
+    made.fill("orders", Owner="Team Red")
+    made.map.touch()
+    before = entries(tmp_path)  # one above the team folder, whose own time counts too
+    made.view()
+    assert entries(tmp_path) == before
+
+
+def test_a_character_the_output_cannot_hold_is_a_question_mark(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-30: letters outside ASCII, a control character, and neither."""
+    made, first = team(tmp_path, capsys)
+    for owner, shown in (("Équipe Été", "?quipe ?t?"), ("Team\x07Red", "Team?Red")):
+        made.fill("orders", Owner=owner)
+        changed = made.commit("2026-11-10")
+        seen = made.view()
+        assert (seen["orders"].owner, seen["orders"].change) == (shown, changed)
+        assert seen["billing"].change == first
+        assert MASKED in seen.lines
+    made.fill("orders", Owner="Team Red")
+    assert MASKED not in made.view().lines

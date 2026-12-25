@@ -37,6 +37,23 @@ blocks.
 
 ## 2026-12-25
 
+### INFRA-ADDED: `team-map --view` prints the lead's table: each service's owner, last change, values, freshness and clone
+- **What:** one new option of `team-map`. It prints five counts (services, without an owner, changed, not measured, not
+  cloned here) and one row per service: its owner, the day and commit of the last change of its row, how many of its
+  values the kit read and how many a person or an agent typed, whether the map still agrees with the service's shared
+  branch, and whether this machine holds a clone. What could not be measured has words of its own and a line with the
+  reason. It writes nothing, contacts no server and gives no score. The team guide has a section for the lead: what to
+  ask the agent, what each word means and what to do next. With it, git in the team project no longer starts a program
+  that `core.fsmonitor` names nor fetches a missing object in `team-map`, `spec-check` and `service-index`, as in
+  `team-project`.
+- **Why:** the question "which of our services need me?" took three commands joined by hand, and no command said when a
+  service's row last changed or how many services have no owner: on two measured workspaces, 6 of 6 rows.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_view.py` (new), `cli.py`, `service_index.py`, `team_project.py` and
+  `shared_branch.py`, `tests/test_team_view.py` (new), `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`,
+  kit-setup's `references/workspace-mode.md`, `SECURITY.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** a lead's look at the team's services; the lookup and the checks without the option print as before
+- **Adopter action:** none
+
 ### INFRA-MODIFIED: The freshness line says which copy of a service differs from the team map, your clone or the team's shared branch
 - **What:** `team-map` and `spec-check` compare a service with the map twice: your clone, as before, and the shared
   branch, the one the remote `origin` calls its default, as your machine last fetched it. The line reads `unchanged,
