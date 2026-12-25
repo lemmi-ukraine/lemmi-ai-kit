@@ -881,7 +881,13 @@ Then, in your agent:
 
 Review the diff it proposes. Approve the blocks you want. `git diff` afterwards
 is the real check — and because you committed first, `git checkout -- AGENTS.md`
-undoes the whole thing.
+restores that file, as long as you have not staged the change. It restores that one file
+only. A `CLAUDE.md` you had before needs the same command, and for a file that setup
+created, `AGENTS.md` included, the command fails (`did not match any file(s) known to
+git`), because your commit does not hold it. `git status --short` marks the created files
+and folders, `.ai/` among them, with `??`: delete the ones you do not want. For a setup you
+have committed already, see
+[How do I remove the kit from a project?](faq.md#how-do-i-remove-the-kit-from-a-project).
 
 #### Where your existing conventions end up
 
@@ -1080,7 +1086,9 @@ lose. The one exception is the
 hand-off template: once your copy differs from the kit's (edited, or an older kit
 version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
 beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge, and only
-`--reseed` overwrites it.
+`--reseed` overwrites it. A file that is a link is never overwritten: where `--force` or
+`--reseed` would write to one, it leaves the file as it is and names it in its report, for
+you to resolve by hand.
 
 Enable, disable and update each installed pack through your host's plugin
 interface. Research and Python remain usable by themselves; if you disable
