@@ -349,30 +349,36 @@ When it stops, `<tree>.left` names files that are in no commit: show them, and l
 "Cancel that" takes back a change that was not sent. To drop a task is something else, a change of its own; when the words can mean both,
 ask. The word alone deletes nothing.
 
-**What was pushed stays on the host.** Give the address of the pull request: the member closes it there, and can delete the branch.
-After a merge only a new request takes the change back. Then look, as the second block of step 3 does, for what is on this machine.
+**What was pushed stays on the host.** Give the address of the pull request, or, without one, the name of the branch: the member closes or deletes
+it there. After a merge only a new request takes the change back. Then look, as the second block of step 3 does, for what is on this machine.
 Neither `<tree>` nor the branch `change/<name>`: nothing was made, or step 10 has cleaned up; say which, and stop. Only the branch:
 make the worktree again, as the table there says. Then see what it holds:
 
 ```bash
 git -C "<tree>" log --oneline HEAD --not --remotes=origin
-git -C "<tree>" status --porcelain --ignored
+git -C "<tree>" status --porcelain --ignored -uall
 git -C "<tree>" rev-parse HEAD
 find "<team>/.ai/tmp/changes" -maxdepth 1 -name "<name>.*"
 ```
 
-Show the member a list of what goes: each commit, and which of them an earlier request made; each file that is in no commit; the worktree,
-the branch `change/<name>`, and those of the files beside it that the command of step 10 names. Say what stays: a file in the checkout, and
-all that is on the host. **Wait for a yes to this list.** Then the first row that fits counts:
+Show the member a list of what goes: each commit, the worktree, the branch `change/<name>`, and those of the files beside it that the
+command of step 10 names. Each file that is in no commit is moved, not deleted: to `<kept>`, here `<team>/.ai/tmp/moved/<today>/<file>`.
+Say what an earlier request made, and that a file in the checkout stays. **Wait for a yes to this list.** Then:
 
-| The yes | What you do |
-|---|---|
-| leaves out a commit of an earlier request | that commit stays, and so do the worktree and the branch. When this change's commits are the last ones, `git -C "<tree>" reset --keep "<the newest commit that stays>"` takes them back. Else stop, and say so |
-| leaves out a file that is in no commit | everything stays. Say so |
-| covers all of it, and the second line printed files | commit them, with the first two lines of step 4, because the command of step 10 stops at them. Run the third line again, then the row below. Never add `--force` |
-| covers all of it | run the command of step 10, with the commit that the third line printed |
+1. Move each file that is in no commit and in the yes. For one that the change deleted, the last command alone:
 
-Name the commit in your answer: as long as git keeps it, `git -C "<team>" branch "change/<name>" "<commit>"` brings the change back.
+   ```bash
+   git -C "<tree>" add -f -- "<file>" && [ ! -e "<kept>" ] && mkdir -p "$(dirname "<kept>")" && \
+     mv -n "<tree>/<file>" "<kept>" && ls -l "<kept>" && \
+     git -C "<tree>" restore --staged --worktree -- "<file>"
+   ```
+
+2. The yes covers all: the command of step 10, with the commit that the third line printed.
+3. The yes leaves something out: the worktree, the branch and the files beside it stay too. When the `<n>` commits in the yes are the last ones,
+   `git -C "<tree>" reset --keep "HEAD~<n>"` takes them back. When they are not, or git refuses, they stay: say so.
+
+Name each new place and the commit in your answer: as long as git keeps it, `git -C "<team>" branch "change/<name>" "<commit>"` brings it
+back, as `change/<name>-2` when the branch stayed.
 
 ## When something changed in between
 
