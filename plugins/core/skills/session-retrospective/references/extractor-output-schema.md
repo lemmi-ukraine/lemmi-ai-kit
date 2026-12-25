@@ -568,7 +568,7 @@ to **Size limit** below describe them.
 |---|---|
 | `registry` | `"read"`, or `"not read"` when `manifest.toml` could not be read; then `registryReason` is a fixed phrase and the id-keyed keys are absent (the by-name counts remain, as `skillsByName` and `commandsByName`) |
 | `ccVersions` | the sorted distinct `version` strings of the session's records that fit the ledger's version shape (1 to 64 letters, digits and `.+_-`, the first a letter or a digit); each other one is left out and counted under `notCounted.unknownShapes` |
-| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, a name is no key (below) and counts under `_other`, or a call is in a record a fork copied (**Forked sessions**, below) |
+| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, a name is no key (below) and counts under `_other`, or, in a run over that one session, a call is in a record a fork copied (**Forked sessions**, below) |
 | `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file; `seconds` run from the load's own timestamp (with none, from the first stamped record after it) to the latest record in the span. A slash command is a load when the registry maps its name, or unless the next user, assistant or system record begins with a built-in's local output: a built-in that printed local output (`/context`, `/model`) is not one and does not end a span, and a command at the end of the file, or followed by an assistant record or an operator prompt, is a load |
 | `exposure` | the sorted `LAK-Snnn` ids the session's `skill_listing` attachments named |
 | `commands` | `{ "LAK-Cnnn": use leaf }`: support-CLI runs by subcommand id. The leaf of `lint` also holds `"targets": { target: use leaf }`, the target being the first word after `lint`'s options and the values of those that take one (`learnings`, `changelog`, `hypotheses`, `handoffs` or any other, as typed); a run with no word left, such as `lint --help`, has no target |
@@ -802,9 +802,9 @@ more, or beside `--sessions-from`, it is task mode instead (§ Task mode, below)
 within `CURRENT_AMBIGUITY_WINDOW_S` (180 s) it exits **4** and lists every candidate with its id,
 last-activity, and first user message — rather than guessing. This is not defensive theatre:
 verified 2026-08-14, **four** transcripts in this checkout had been written within that window and
-newest-mtime pointed at an unrelated session. Callers that know their own id (the name of their
-transcript file in the project folder, the id in a task-output path, or a workflow journal's
-`sessionId`; never the folder that holds the Claude Code scratchpad, which in one harness was not
+newest-mtime pointed at an unrelated session. Callers that know their own id (on Claude Code the
+value of `CLAUDE_CODE_SESSION_ID`; where it is empty, the name of their transcript file in the
+project folder, the id in a task-output path, or a workflow journal's `sessionId`; never the folder that holds the Claude Code scratchpad, which in one harness was not
 the session id) should pass it explicitly and skip the ambiguity entirely.
 
 Every run prints the resolved id plus the session's first user message, so a **wrong pick is
