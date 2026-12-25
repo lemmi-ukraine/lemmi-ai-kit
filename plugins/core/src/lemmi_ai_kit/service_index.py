@@ -5982,10 +5982,11 @@ def _draft_lines(
     if not workspace.present(path):
         raise CouldNotMeasure(path, None, "the draft of the team rules is not there")
     draft = [line.text for line in _rules_in(path, path.parent)]
-    held = any(line.strip() for line in team_rules(root, prepared.tracked))
-    block = composed_team_block(
-        root, prepared.tracked, services, kit, ["", *draft] if held else draft
-    )
+    held = team_rules(root, prepared.tracked)
+    # The empty line before the draft, when the file does not end in one already.
+    if any(line.strip() for line in held) and held[-1].strip():
+        draft = ["", *draft]
+    block = composed_team_block(root, prepared.tracked, services, kit, draft)
     size, fits = _measured(block.lines)
     limit = f"{TEAM_BLOCK_LINES:,} lines and {TEAM_BLOCK_BYTES:,} bytes"
     rules = shown(prepared.tracked / TEAM_RULES_FILE, root)

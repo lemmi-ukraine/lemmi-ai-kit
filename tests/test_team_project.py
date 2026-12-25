@@ -633,7 +633,8 @@ def in_a_mapped_folder(path: str, folder: str, place: str = "") -> str:
     """What `preflight` says when no repository lies there: the folder can be part of this one."""
     return (
         f"refused: {path}: a file under the service folder {folder}{place}; if the folder is part "
-        "of this repository, name it in .ai/service-folders.txt, which git must track; if not,"
+        "of this repository, name each service folder of this repository in "
+        ".ai/service-folders.txt, which git must track; if not,"
         f"{STAYS_HERE.removeprefix(';')}"
     )
 
@@ -4419,6 +4420,7 @@ def test_the_text_of_a_merged_signed_tag_is_judged(
     short = git(member, "rev-parse", "--short", "HEAD").strip()
     (said,) = refused(run)
     head = f"refused: commit {short}: its header mergetag {reason}; "
+    assert "when it is the last commit of the branch you are on)" in said, said
     assert said.startswith(head) and not shows(run, VALUES[reason]), run.out
     assert run.code == 1 and any(x.startswith("way out: ") for x in run.lines), run.out
     write(member / "mine.md", "mine\nan edit that is not saved in git\n")

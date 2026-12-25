@@ -1450,7 +1450,8 @@ _STAYS_HERE = (
 _TAG_HEADER = "mergetag"
 _MERGE_THE_COMMIT = (
     "; merge again without the tag's text: go back before that merge (git reset --keep "
-    "<commit>~1, when it is the last commit), then git merge '<tag>^{commit}'"
+    "<commit>~1, when it is the last commit of the branch you are on), then git merge "
+    "'<tag>^{commit}'"
 )
 _COMMIT_AGAIN = "; make that commit again without this header"
 # A header's name that is shown. Any other can hold a value, such as a URL with a password.
@@ -1466,8 +1467,8 @@ _NOT_READ = (
 _SUBMODULES_NOT_READ = "The commits of a submodule are not read."
 # The three for a folder that can be part of the repository itself. There no commit may be wrong.
 _NOT_NAMED = (
-    f"; if the folder is part of this repository, name it in {workspace.SERVICE_FOLDERS_FILE}, "
-    f"which git must track; if not,{_STAYS_HERE.removeprefix(';')}"
+    "; if the folder is part of this repository, name each service folder of this repository in "
+    f"{workspace.SERVICE_FOLDERS_FILE}, which git must track; if not,{_STAYS_HERE.removeprefix(';')}"
 )
 _NAMED_WITH_A_URL = (
     "; the team map gives that service a clone URL: write - there if the folder is part of this "
