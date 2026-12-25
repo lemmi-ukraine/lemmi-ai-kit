@@ -134,6 +134,9 @@ def _commits(folder: Path, branch: str, typed: Sequence[str]) -> _Commits:
         elif found and found[0] not in not_on_branch:
             ids[digits] = found[0]
             continue
+        elif len(digits) > len(tip):
+            what = f"{code(digits)} is longer than an id of this repository; to fix, write at most "
+            what += f"{len(tip)} digits of a commit of the branch {code(branch)}"
         elif shallow:
             what += f"among those this shallow clone has of the default branch {code(branch)}; "
             what += _run("git fetch --unshallow origin", folder)
@@ -235,7 +238,8 @@ def _compare(
                 changed.append(path)
             elif isinstance(then, str) and then.startswith(_LINK):
                 why.append(
-                    f"{code(path)} is a link; to fix, write the path it leads to"
+                    f"{code(path or '.')} is a link; to fix, write the path it leads to, or take it out "
+                    "when that is outside the service"
                 )
         why += partial
         if gone:
