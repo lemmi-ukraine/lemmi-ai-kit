@@ -4,7 +4,8 @@ Step 5 of the review says to re-run the review over the diff the fixes produced.
 for a round of fixes to a document, plan, rule or report that others will act on, and the third also
 for the checks of any change. The first costs only reading order and the third only running order.
 The second is one more agent run, so it is kept for a round that rewrote claims; how many such readers
-a round gets is in section 2 of effort-weights.md (one, for an agent that built its own change). Notes under it
+a round gets is in section 2 of effort-weights.md (one, for an agent that built its own change; none, for a
+round that only fixes the Minors of a clean return). Notes under it
 say what the reader's brief adds (2a), when a peer's landing calls for the review again (2b), who
 each fresh agent is when the round changed a checker (2c), what a reader cannot show about a test (2d)
 and when rounds over a parser stop and how to close a class of its misses (2e). Section 4 is a fourth
@@ -35,7 +36,10 @@ finding built a late rule backwards. Read a file that another unit is fixing at 
 
 When a fix round rewrote claims others will act on, a fresh reader runs the re-review: a new agent
 that re-derives each claim from the pinned source, not from the artifact's own citations, and is
-given one planted false claim to reject.
+given one planted false claim to reject. A round that only fixes the Minors of a clean return, one that
+leaves open no Blocker or Major the operator has not ruled on, needs no new reader, whoever built the
+change: its author checks each claim it changed again by command and writes that beside the commit
+([effort-weights.md](effort-weights.md), section 1, step 7).
 
 The agent that applied the fixes reads its own new wording as correct, and a second pass in the same
 context inherits that reading. A new agent has the source and the claims to check, not the author's
@@ -205,11 +209,11 @@ dearest, and fix what each one finds before you start the next:
 1. lint and format;
 2. each claim in the change's documents and in its commit message, against the code, by command;
 3. the documentation and count sweeps: stale names, and every number recomputed;
-4. the fresh reader of section 2, for a round that rewrote text others act on, so that its findings
-   are fixed on files the later checks then judge once: mutants and gates prove the code, not the
-   sentences (observed once: a round proven by eight mutants, two full gate runs and a stale-text
-   sweep still held six defects, each of which passed all of those checks, that a fresh reader then
-   found; fixing them took two more commits and a second gate run on each system, about 45 minutes);
+4. the fresh reader of section 2, for a round that rewrote text others act on and that section 2 does
+   not let go without one, so that its findings are fixed on files the later checks then judge once:
+   mutants and gates prove the code, not the sentences (observed once: a round proven by eight
+   mutants, two full gate runs and a stale-text sweep still held six defects, each of which passed all
+   of those checks, that a fresh reader then found; fixing them took two more commits and a second gate run on each system, about 45 minutes);
 5. the acceptance run;
 6. the long validation (the whole suite, the full probe, the whole-tree gate), last and once, on
    frozen files: files that no longer change.

@@ -4,7 +4,9 @@ Open this when a change adds or rewords text that a person or an agent will act 
 checklist line, an exit check, a tool's guide, a printed message. Tests and gates stay green whatever such
 text makes its reader do. So the author carries the cases below through the text before the review, and
 the review's reader gets them in the brief ([effort-weights.md](effort-weights.md), section 2) and
-takes them before it opens the diff, so they need no further agent.
+takes them before it opens the diff, so they need no further agent. An agent that built its own change
+has no such reader: the fresh reader of its fix round takes them, and with no such round its own pass
+stands alone, and the report says so.
 
 ## Cases for the reader
 

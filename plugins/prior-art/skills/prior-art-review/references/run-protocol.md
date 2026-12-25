@@ -330,6 +330,7 @@ Decision: <what this run informs>
 | Network | <the remote reads the engineer allowed, or "source fetch only"> |
 | Host | <"sub-agents", or "sequential: no sub-agent tool"> |
 | Start question | <the answer, with its UTC time; after a yes, the engineer's choice, wait or proceed anyway, with its time> |
+| Fresh reader (phase 7) | <yes or no, with its UTC time; "no answer" or "nobody to ask"; at quick depth "not asked", until a deeper one is proposed> |
 | Run folder | <"<run root>/<slug>/<YYYY-MM-DD>-<mode>/" as created; the run root, ".specs/" or ".prior-art/", with the check-ignore result that chose it> |
 
 ## Earlier runs

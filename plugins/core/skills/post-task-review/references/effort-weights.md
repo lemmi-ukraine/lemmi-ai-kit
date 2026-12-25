@@ -9,7 +9,8 @@ own close always runs every step.
 It applies when builders deliver patches to a coordinator, the session that plans, delegates, reviews and
 closes the work (the Orchestration pack). One agent that built its own change runs Steps 1 to 6 itself
 and starts no patch reviewer; the fresh reader of [fix-rounds.md](fix-rounds.md) section 2 and the reader of its section 4 still apply; the readers of section 2 below, a large patch's fix rounds included, are the
-coordinator's, and its own fix rounds get that one fresh reader whatever the patch's size. Blocker, Major and Minor are the severities of plan-critic's
+coordinator's, and its own fix rounds get that one fresh reader whatever the patch's size, but for a commit
+that section 1, step 7, lets go without one. Blocker, Major and Minor are the severities of plan-critic's
 `references/finding-format.md`.
 
 ## 1. The close sequence of a batch
@@ -36,10 +37,11 @@ A batch is the patches one piece of work delivers together. Check and close it i
    `git log --format=%h <base>..HEAD -- <code paths>`, write each commit's own reader beside it (the
    batch's one cold read is not one), have a commit with none read first, and freeze only on a clean
    return: one that leaves open no Blocker or Major the operator has not ruled on. A commit that only
-   fixes the Minors of such a return needs no further reader: check each claim it changed again by
-   command, and write that beside the commit. Then run the gates once more; this is that long
-   validation. One build froze on the last of five fix rounds with no reader, and a later reader found
-   four Minors; the `close_state.py` line does not show such a commit.
+   fixes the Minors of such a return needs no further reader, in a large patch and for an agent that
+   built its own change too: check each claim it changed again by command, and write that beside the
+   commit. Then run the gates once more; this is that long validation. One build froze on the last of
+   five fix rounds with no reader, though the read of each earlier round had held a Blocker or a Major;
+   a later reader found four Minors. The `close_state.py` line does not show such a commit.
 8. Write the outward texts (a pull-request body, a runbook, a review guide) last, by section 4 of
    [fix-rounds.md](fix-rounds.md).
 9. The operator's yes, then push.
@@ -83,7 +85,8 @@ patch costs a full run each time and finds what the first integrated run finds.
 - The fix rounds of a patch that was itself 300 or more changed lines (counted as above, on the patch,
   not on one round's diff) are read together instead, by two independent blind readers, twice: once after the
   fixes of step 3 of section 1 are made, and again after the fixes of step 6 that touch that patch. Any
-  later fix to that patch, from whichever step, gets one reviewer, as the bullet above says. Each of the
+  later fix to that patch, from whichever step, gets one reviewer, as the bullet above says. Fixes that
+  answer only the Minors of a clean return need none of these readers (section 1, step 7). Each of the
   two readers reads as that bullet says, neither is shown the other's findings, and each is given its own
   planted claim and lens. One round of fixes is usually small, which is why the 300 is counted on the patch it
   belongs to.
@@ -91,7 +94,8 @@ patch costs a full run each time and finds what the first integrated run finds.
   reviewed the patch: resume or relaunch it, and never record the patch as clean.
 
 Other rules ask for a reader too. Each rule's own page says when; this table says which of them start an
-agent, so count those before the work starts. Each costs about 0.37M tokens (a starting value: the
+agent, so count those before the work starts. It covers the Core pack and is not complete: a rule that
+is missing here may still start one. Each costs about 0.37M tokens (a starting value: the
 `orchestrate` skill's `references/fan-out-budget.md`, section 3).
 
 | The rule | An agent of its own? |
@@ -99,11 +103,19 @@ agent, so count those before the work starts. Each costs about 0.37M tokens (a s
 | plan-critic's second run, for the plans its `SKILL.md` names | yes, in place of the author's own re-read |
 | plan-critic's read of all documents of a Large spec before the build | yes, and one more when its findings change the documents |
 | test-planner's reader of a Large task's requirements, before the cases are written | yes |
+| test-planner's builder's-eye reader, before the tasks gate | yes, one for about every seven tasks |
+| requirements-review's scenario probe | yes, unless the person declines it |
 | test-case-review's baseline reader, and the reader who tries to refute its report | yes, each |
+| test-case-review's control, when every row of a built baseline is covered | yes |
+| a docs change, before you ask to push it ([doc-impact-matrix.md](doc-impact-matrix.md)) | yes, one cold read |
+| a spec-driven task, before it is called closed ([review-checklist.md](review-checklist.md), Step 9) | yes, a blind reader |
+| the whole review run in a fresh context ([fresh-context-review.md](fresh-context-review.md)) | yes, when you choose it |
+| learning-consolidator's check of its archive verdicts, before the plan is shown | yes |
+| consolidation-critic's fidelity read (C6) | yes, one for each pack of entries, in the size its `SKILL.md` gives |
 | an outward text ([fix-rounds.md](fix-rounds.md), section 4) | yes, and again where that section asks for a second round |
-| the cases of [rule-text-review.md](rule-text-review.md) | no: the patch's reader, before the diff |
+| the cases of [rule-text-review.md](rule-text-review.md) | no: the patch's reader, before the diff; for an agent that built its own change, the fresh reader of its fix round |
 | the finished pages read whole after a corrected claim ([review-checklist.md](review-checklist.md), Step 0) | no: the fix round's reviewer, who reads the pages before the diff |
-| a commit without a reader (section 1, step 7) | no, when a fix round's reviewer read it; else yes |
+| a commit without a reader (section 1, step 7) | no, when a fix round's reviewer read it or it only fixes the Minors of a clean return; else yes |
 
 ## 3. The weight of a stop
 

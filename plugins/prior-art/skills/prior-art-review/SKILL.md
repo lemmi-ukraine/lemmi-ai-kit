@@ -156,8 +156,9 @@ claim-check rerun on the strong model (phase 5, when the checker did not refute 
 and plan-critic's fresh reader (phase 7: its rules ask for one, because the plan puts rows to the
 owner). Each costs about 0.37M on top of the budget above; ask the engineer first, with that figure,
 for each one that takes the run past 6 agents. The full count of a standard or deep run leaves no
-room for the fresh reader, so ask for it once, in the phase-1 reply. On a no, or with nobody to ask,
-you re-read the plan yourself as run 2, and its saved file says so.
+room for the fresh reader, so ask for it once: in the phase-1 reply, or beside a deeper depth you
+propose later. On a no, with no answer or with nobody to ask, you re-read the plan yourself as run 2,
+and its saved file says so.
 
 - The strong model is Opus on Claude Code and the cheaper one Sonnet (elsewhere the host's strongest
   and a cheaper one); name it on every sub-agent call, because a call that names none inherits yours.
@@ -225,7 +226,8 @@ phase whose exit check fails does not hand on to the next one; a run mode change
 
 Exit check: `scope.md` holds every field run-protocol.md's template lists (an empty field reads
 `none` with its reason); `work-in-flight.md` has a summary on every row, or says `none` with what was
-searched; the start question was answered no, or yes then proceed; `CHECKPOINT.md` has the running line.
+searched; the start question was answered no, or yes then proceed; the `Fresh reader (phase 7)` row
+holds what came of that question; `CHECKPOINT.md` has the running line.
 
 ### Phase 2: acquire the source as untrusted data
 

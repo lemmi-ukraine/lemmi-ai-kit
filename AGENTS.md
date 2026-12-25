@@ -43,8 +43,9 @@ uv run python -B -m lemmi_ai_kit lint learnings
 
 There is nothing to run or serve: the kit is a plugin plus a support CLI.
 
-Before you write code or a test, start a long run or work in a clone, open the table at the top of
-`docs/working-on-the-kit.md`: it names the section to read.
+Before you change shipped text, write code or a test, try a skill, start a long run, work in a clone,
+land patches or release, open the table at the top of `docs/working-on-the-kit.md`: it names the section
+to read.
 
 ## Conventions
 
@@ -502,7 +503,8 @@ paths and nothing else" above is about sessions that write here.
   least 5 of 41 sessions of the 2026-11-08 retrospective the operator did not understand what was
   left or asked how long, and status was asked again in 6 sessions of the 2026-12-03 one. Any direct
   question gets its answer first too, from what is already measured: say what a lookup would add, and
-  run it afterwards.
+  run it afterwards. With nothing measured, say so and look it up before you answer; a question about
+  AI model internals is always looked up first (AI provider knowledge).
 - **Never call a task finished, or a session safe to close, before the close is computed:** run the
   completion checklist, then paste the line post-task-review's `close_state.py` prints. In 8 of 8
   sessions read in full (2026-12-03) the operator had to ask about the commit, the lessons or the

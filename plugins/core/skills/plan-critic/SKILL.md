@@ -69,9 +69,10 @@ had passed the author's own run of this skill. A later one found 9 Majors in a p
 author's full run, 3 of them on the page the approver decides from, and another found 7, all in the
 top ten of a suggestion list whose every verdict had been re-checked: a citation that resolves does
 not test the change a row proposes, so this reader tries the changes. It costs one agent, about
-0.37M tokens, in place of the self re-read. A plan that asks only for one yes to the whole keeps the
-self re-read, and so does one whose reader the person refuses, or a run's agent cap leaves out with
-nobody to ask: the saved review then says that run 2 was a self re-read. The fresh reader's brief
+0.37M tokens, in place of the self re-read. A plan in none of these three cases, such as one that asks
+only for one yes to the whole, keeps the self re-read. So does one of the three whose reader the person
+refuses, or a run's agent cap leaves out with nobody to ask: the saved review then says that run 2 was
+a self re-read. The fresh reader's brief
 also asks the questions of "What run 2's fresh reader is asked" in
 [references/review-dimensions.md](references/review-dimensions.md). Where the plan carries the
 wording of a rule, the reader also takes that wording through the post-task-review skill's
