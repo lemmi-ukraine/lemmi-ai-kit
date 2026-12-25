@@ -348,7 +348,8 @@ Run this checklist before presenting the skill to the user:
 - [ ] References clearly linked
 - [ ] The header loads: `claude plugin validate <folder>` reports no error and no warning that a link was
       not read. Give it the plugin's folder, the folder that holds the skill's own `.claude/` (in a
-      repository of packages that can be a package, not the root), or the real folder of a linked skill;
+      repository of packages that can be a package, not the root), or, for a linked skill, the `skills/`
+      folder it really lies in (its own folder is refused: no manifest);
       `audit-skills` passes some headers that Claude Code drops whole, such as one with a quote that is
       never closed
 

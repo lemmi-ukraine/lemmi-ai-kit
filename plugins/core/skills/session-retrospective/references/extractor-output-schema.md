@@ -659,8 +659,10 @@ also when the window then leaves it out, or another fork of that source, read be
 copy. Such a fork is dated by its own records, so one whose own work lies outside the window is not
 in the run. A copy that no other session of the run counts stays in those keys: a run given the fork
 alone, a source whose transcript was deleted, or a task whose hand-offs do not name the source. The
-run prints how many copies it left out and how many it kept. In a fork of a fork a copy names one
-session only, so when that one is missing from the run and an older one is there, both count it.
+run prints how many copies it left out and how many it kept. A kept copy is as old as the work it
+copies, so in a run over a window it can bring in calls made before the window. In a fork of a fork a
+copy names one session only: when that one is missing from the run, the copy is kept although an
+older session, or a fork of an older session, counts it too.
 
 **Copies that are still counted.** The interaction digest of a task's sessions lists the operator
 turns a fork copied. A fork's folder also holds copies of its source's sub-agent transcripts, and

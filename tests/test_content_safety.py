@@ -498,6 +498,24 @@ def test_the_scan_surface_check_goes_red_on_a_planted_gap(
         test_the_scan_surface_is_every_pack_and_is_counted()
 
 
+def test_the_lister_of_the_repository_names_a_link_to_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The planted gaps above list a tree by walking it; this one asks git, as the real run does. A
+    link whose target is missing is no file, and a listing of files alone would let it ship."""
+    monkeypatch.setattr(sys.modules[__name__], "_REPO_ROOT", tmp_path)
+    pack = tmp_path / "plugins" / PACKS[0]
+    pack.mkdir(parents=True)
+    (pack / "README.md").write_text("An ordinary sentence.\n", encoding="utf-8")
+    try:
+        (pack / "notes.md").symlink_to(pack / "absent.md")
+    except OSError as exc:  # Windows without the right to make one
+        pytest.skip(f"no symbolic link here ({exc})")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    listed = _payload_files()
+    assert listed == [f"plugins/{PACKS[0]}/README.md", f"plugins/{PACKS[0]}/notes.md"]
+
+
 _HEADER_KEY = re.compile(r"['\x22]?([\w-]+)['\x22]?\s*:(.*)")
 _SHELL_GRANT = re.compile(r"\b(?:Bash|PowerShell)\b(?:\(([^)]*)\))?")
 

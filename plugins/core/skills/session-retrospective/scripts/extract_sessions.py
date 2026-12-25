@@ -6558,7 +6558,7 @@ def main():
         )
     for done, why in (
         ("left out", "their own session, or another fork of it, is in this run"),
-        ("kept", "no other session of this run holds them"),
+        ("kept", "the session each names is not in this run"),
     ):
         forked = [entry[done] for sid, entry in copies.items() if sid in kept and entry[done]]
         if forked:

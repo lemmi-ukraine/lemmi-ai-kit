@@ -625,6 +625,7 @@ def _search(
     command = [
         "grep",
         "-n",
+        "-z",  # the name as it is: git would put one that holds `"`, `\` or a tab in quotes
         "--untracked",
         "-I",
         "-F",
@@ -635,9 +636,9 @@ def _search(
         *roots,
     ]
     hits: dict[str, list[int]] = {}
-    for line in _git(root, *command, ok=(0, 1)).decode("utf-8", "replace").splitlines():
-        path, _, rest = line.partition(":")
-        number = rest.partition(":")[0]
+    for line in _git(root, *command, ok=(0, 1)).decode("utf-8", "replace").split("\n"):
+        path, _, rest = line.partition("\0")
+        number = rest.partition("\0")[0]
         if number.isdigit():
             hits.setdefault(path, []).append(int(number))
     return hits
