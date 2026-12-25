@@ -85,7 +85,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   holds it and how many later versions do, or none when only the index or the working tree does, and
   with a way out. No
   line shows a value: where a name holds one, the form stands in its place (`leak_check.masked`).
-  Each run that ends in ready or refused says what it looks for (`leak_check.looked_for`) and what it
+  Each run that ends in ready or refused names or counts the files of the project: a later push with
+  `--branch` counts them only. It says what it looks for (`leak_check.looked_for`) and what it
   does not read (`_NOT_READ`). It names
   each of the team's own files (`_TEAM_FILES`) that git ignores in a `left out:` line, which
   changes no exit code, since a team may mean it. Before the refusals it prints the `not read:`
@@ -1582,13 +1583,15 @@ class _Push:
     when there is none to send; the words that say where they are; why it is refused, each reason
     with the way out; and on a later push the parents of the next commit, `HEAD` and what a merge
     in progress brings in, whose own files `origin` holds or `commits` send. `branch` is the local
-    name of the branch it sends, empty when that is not known."""
+    name of the branch it sends, empty when that is not known. `later` is whether `origin` holds
+    commits already."""
 
     commits: tuple[str, ...]
     where: str
     refusals: tuple[str, ...] = ()
     parents: tuple[str, ...] = ()
     branch: str = ""
+    later: bool = False
 
 
 def _index_entries(project: Path) -> list[_Entry]:
@@ -1935,9 +1938,9 @@ def _next_push(project: Path) -> _Push:
         )
     where = "in the unpushed commits of HEAD"
     if current and f"{heads}{current}" not in _refs(project, f"{heads}{current}"):
-        return _Push((), where, branch=current)
+        return _Push((), where, branch=current, later=True)
     parents = ("HEAD", *merged)
-    return _Push((*parents, *_NOT_HELD), where, refusals, parents, current)
+    return _Push((*parents, *_NOT_HELD), where, refusals, parents, current, later=True)
 
 
 def _mapped_services(project: Path) -> tuple[dict[str, str], str | None]:
@@ -2251,8 +2254,16 @@ def preflight(
     refusals += _branch_refusals(push.branch, branch)
     refusals += beside
     refusals += [_Refusal(why) for why in push.refusals]
-    lines = [f"the first commit would hold {len(sent.files)} files:"]
-    lines += [f"  {relative}" for relative in sent.files]
+    if push.later and branch is not None:
+        # Run before each push of a change: a list of every file would push the verdict out of the
+        # part of a long output that an agent's host shows.
+        lines = [
+            f"the project holds {len(sent.files)} files that git tracks or could add; they are listed "
+            "on a first push, and without --branch"
+        ]
+    else:
+        lines = [f"the first commit would hold {len(sent.files)} files:"]
+        lines += [f"  {relative}" for relative in sent.files]
     lines.append(
         f"read: {sent.staged} index copies, {sent.working} working copies, "
         f"{sent.held} versions of files and folders {push.where}"

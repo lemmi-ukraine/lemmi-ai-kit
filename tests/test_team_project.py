@@ -4729,6 +4729,37 @@ def test_the_name_of_the_branch_on_the_host_is_judged_and_never_shown(
         assert line.startswith(f"refused: the name of the local branch {HOLDS_A_TOKEN}")
 
 
+def test_a_change_of_one_file_is_told_the_verdict_and_not_the_whole_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Agents run the check with `--branch` before each push of a change. A list of all files comes
+    first and is long in a monorepo, so a host that cuts a long output would show no verdict. A
+    first push sends every file and lists them, and so does a run that names no branch, which the
+    publish steps compare with the files of the commit."""
+    many = {f"src/one-{at}.py": "x = 1\n" for at in range(600)}
+    member = pushed_member(tmp_path, many)
+    write(member / "tasks" / "TECH-one-more.md", "one more\n")
+    git(member, "add", "-A")
+    git(member, "commit", "-q", "-m", "one more task")
+    count = len(many) + 3
+    change = check(capsys, member, "--branch", "task/one-more")
+    assert change.code == 0 and change.lines[-1] == "preflight: ready", change.out
+    assert change.lines[0].startswith(f"the project holds {count} files "), change.out
+    assert "src/one-" not in change.out and len(change.out) < 6_000, change.out
+    write(member / "tasks" / "TECH-one-more.md", f"{TOKEN}\n")
+    refusal = check(capsys, member, "--branch", "task/one-more")
+    assert refusal.code == 1 and len(refused(refusal)) == 1, refusal.out
+    assert len(refusal.out) < 6_000, refusal.out
+    write(member / "tasks" / "TECH-one-more.md", "one more\n")
+    unnamed = check(capsys, member)
+    git(member, "remote", "remove", "origin")
+    first = check(capsys, member, "--branch", "main")
+    for whole in (unnamed, first):
+        assert whole.code == 0, whole.out
+        assert whole.lines[0] == f"the first commit would hold {count} files:"
+        assert "  src/one-599.py" in whole.lines and "  HEAD" in whole.lines
+
+
 def test_the_name_on_the_host_is_judged_where_no_local_branch_is_known(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
