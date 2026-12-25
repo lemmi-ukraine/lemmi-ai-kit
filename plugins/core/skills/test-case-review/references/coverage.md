@@ -459,8 +459,10 @@ too. It is tested only for a built baseline: with a `not-blinded` one the contro
 `Control` records what came back.
 
 **The case to withhold** is one that is the sole cover of at least one condition: where every
-condition has two covering cases, the matcher answers "covered" with either one gone, and the
-control cannot fail. Take the sole cover of the highest-banded condition, a touched critical step's
+condition has two cases that each cover all of it, the matcher answers "covered" with either one
+gone, and the control cannot fail. A case that covers a condition only together with another (one
+role, one side of a limit) is not its sole cover: with it gone the right answer is `partial`, which
+the control reads as `missed`. Take the sole cover of the highest-banded condition, a touched critical step's
 condition first. When no case is the sole cover of any condition, write `not-run` and say why in
 its detail: a control that cannot fail shows nothing, so "all covered" stays untrusted.
 

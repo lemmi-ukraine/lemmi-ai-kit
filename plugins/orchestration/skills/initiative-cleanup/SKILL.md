@@ -207,10 +207,11 @@ path** (§4c — corpora have been lost this way twice). Verify exhaustiveness, 
 
 ```bash
 diff <(find <target> -type f | sed 's|^\./||' | sort) \
-     <(git ls-files -- <target>; \
-        git ls-files --others --exclude-standard -- <target>; \
-        git ls-files --others --ignored --exclude-standard -- <target>) 2>/dev/null
+     <({ git -c core.quotePath=false ls-files -- <target>; \
+         git -c core.quotePath=false ls-files --others --exclude-standard -- <target>; \
+         git -c core.quotePath=false ls-files --others --ignored --exclude-standard -- <target>; } | sort) 2>/dev/null
 # any line only in the left column is a file no partition claimed — resolve it before removing anything
+# (a name with a quote, or on macOS one that keeps its accents apart, shows here though git may hold it)
 ```
 
 `tasks/` and `.specs/` are routinely half-untracked — docs are authored across sessions and land with
