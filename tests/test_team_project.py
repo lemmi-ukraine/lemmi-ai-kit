@@ -929,6 +929,7 @@ def test_preflight_takes_no_folder_named_home_for_a_home_path(
         "port.md": f"ssh://git@example.test:2222{home}/someone/repo.git\n",
         "query.md": f"https://example.invalid/open?file={home}/someone/repo\n",
         "real-colour.txt": f"\x1b[32m{home}/someone/x\n",
+        "shell.md": f"curl https://example.invalid/x&&{home}/someone/run\n",
         "srv.md": f"/srv{home}/someone/repo\n",
         "ssh.md": f"git clone ssh://git@example.test{home}/someone/repo.git\n",
         "volume.md": f"/Volumes/Macintosh HD{users}/someone/repo\n",
