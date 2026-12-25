@@ -8,9 +8,11 @@ maintainer of this file.
   the git folder that one names, and the main worktree's switch file. Git is never started: those
   two files name the main worktree, which alone holds what a project keeps out of git, such as
   its notes and records. Outside a linked worktree the switch file is the one in the kit project
-  of `CLAUDE_PROJECT_DIR` (`kit_folder`): where no folder from it up to its git top holds `.ai/`,
-  finding it lists the folder above the git top and reads the team map files there (and that
-  folder's `CLAUDE.md` when an entry there cannot be read).
+  of `CLAUDE_PROJECT_DIR` (`kit_folder`), and a linked worktree whose main worktree holds no `.ai/`
+  reads that one last: where no folder from it up to its git top holds `.ai/`, finding it lists
+  the folder above the git top, for a linked worktree also the one above the main worktree, and
+  reads the team map files there (and that folder's `CLAUDE.md` when an entry there cannot be
+  read).
 - Every file is read through `read_capped`: a regular file within a cap, opened without waiting,
   so a named pipe or a large file cannot hold the hook past the registration's timeout.
 - Every line taken from a note starts with `> ` and passes through `clean`, so a note can neither
@@ -320,7 +322,8 @@ def _note_card(
 ) -> tuple[list[str], list[str], str] | None:
     """The head and quoted lines of the newest note whose `Written:` line names `session` and no
     other id of its `Sessions:` line, else of the newest whose `Sessions:` line lists it, and the
-    slug on its `Task:` line. The project folder's notes come before the main worktree's."""
+    slug on its `Task:` line. The project folder's notes come before the main worktree's, and those
+    before the team project's."""
     listed: tuple[str, list[str]] | None = None
     for folder in folders:
         for path in notes(folder):
@@ -429,11 +432,13 @@ _KP_COLUMNS = (
 )
 _KP_NOT_OPENED = "it resolves outside the workspace or cannot be resolved; not opened"
 _KP_MAP_BYTES = 4 * 1024 * 1024  # workspace.MAP_BYTES
+_KP_POINTER = b"gitdir: "  # workspace.GIT_POINTER
+_KP_POINTER_BYTES = 64 * 1024  # workspace.GIT_POINTER_BYTES
 # The patterns of workspace.MARKER_RE and spec_tables' fence, delimiter-row and cell readers, kept
 # as text and compiled by `re`'s own cache, so no file gains a compiled pattern of its own.
 _KP_MARKER = r"\s*<!--\s*lemmi-ai-kit:(?P<edge>begin|end)\s+(?P<id>[A-Za-z0-9_-]+)(?:\s.*?)?-->\s*"
 _KP_FENCE = r"\s*(?P<run>`{3,}+(?!.*`)|~{3,})(?P<rest>.*)"
-_KP_DELIMITER = r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*"
+_KP_DELIMITER = r"\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?"
 _KP_PIPE = r"(?<!\\)\|"
 
 
@@ -448,7 +453,7 @@ def _kp_bytes(opened: str, limit: int | None) -> bytes | None:
     """The bytes of the file at `opened` when it is a regular file of at most `limit` bytes (any
     size with no limit), else None: opened without waiting and statted open, so a named pipe or
     a device never holds a hook, and read no further than one byte past `limit`
-    (workspace._regular_within). OSError when it cannot be opened or read."""
+    (workspace._bytes_within). OSError when it cannot be opened or read."""
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(opened, flags)
     try:
@@ -931,6 +936,28 @@ def _kp_listing(repository: str) -> str | None:
     return listing[0] if listing else None
 
 
+def _kp_main_worktree(top: str) -> str | None:
+    """The main folder of the repository that `top` is a linked worktree of, read from its `.git`
+    file and the `commondir` file that one leads to; None, never an error, for anything else
+    (workspace.main_worktree)."""
+    try:
+        named = _kp_bytes(os.path.join(top, ".git"), _KP_POINTER_BYTES)
+        if named is None or not named.startswith(_KP_POINTER):
+            return None
+        own = os.path.join(
+            top, os.fsdecode(named.removeprefix(_KP_POINTER).rstrip(b"\r\n"))
+        )
+        shared = _kp_bytes(os.path.join(own, "commondir"), _KP_POINTER_BYTES)
+        if shared is None:
+            return None
+        common = os.path.realpath(
+            os.path.join(own, os.fsdecode(shared.rstrip(b"\r\n")))
+        )
+    except (OSError, ValueError):  # ValueError: bytes that are no path
+        return None
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
 def _kp_find_project_root(chain: list[str]) -> str | None:
     """The nearest folder of `chain` holding `.ai/`, else `.git` (checks.find_project_root)."""
     for entry in (".ai", ".git"):
@@ -944,9 +971,10 @@ def kit_project(folder: str) -> str | None:
     """The folder whose `.ai/` the lessons and usage of a session at `folder` belong in, resolved,
     with `T` the git top, the nearest folder from `folder` up holding `.git`: (1) the nearest folder
     from `folder` up to `T` holding `.ai/`; (2) the tracked location of the one team map at `T`'s
-    parent that counts there and lists `T`'s folder name; (3) else the nearest folder from `folder`
-    up holding `.ai/`, else `.git`. None when no folder up holds either. Raises KitProjectUnknown
-    where the support CLI's could not measure."""
+    parent that counts there and lists `T`'s folder name, or, when none does and `T` is a linked
+    worktree whose main folder holds no `.ai/`, the same of its main folder; (3) else the nearest
+    folder from `folder` up holding `.ai/`, else `.git`. None when no folder up holds either. Raises
+    KitProjectUnknown where the support CLI's could not measure."""
     chain = [os.path.realpath(folder)]
     while os.path.dirname(chain[-1]) != chain[-1]:
         chain.append(os.path.dirname(chain[-1]))
@@ -958,7 +986,12 @@ def kit_project(folder: str) -> str | None:
     )
     if own is not None:
         return own
-    return _kp_listing(top) or _kp_find_project_root(chain)
+    found = _kp_listing(top)
+    if found is None:
+        main = _kp_main_worktree(top)
+        if main is not None and not _kp_marks(main, ".ai"):
+            found = _kp_listing(main)
+    return found or _kp_find_project_root(chain)
 
 
 def kit_folder(folder: str, launched: str | None) -> str:
@@ -996,7 +1029,12 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
         return ""
     main = main_worktree(project)
     launched = environ.get("CLAUDE_PROJECT_DIR")
-    folders = [kit_folder(project, launched)] if main is None else [project, main]
+    if main is None:
+        folders = [kit_folder(project, launched)]
+    elif _kp_marks(main, ".ai"):  # the main worktree is a kit project of its own
+        folders = [project, main]
+    else:  # one of a listed service: its notes and records go to the team project
+        folders = list(dict.fromkeys([project, main, kit_folder(project, launched)]))
     enabled: bool | None = None
     problems: list[str] = []
     for folder in folders:

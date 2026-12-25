@@ -25,7 +25,8 @@ case), the home folder or a folder above it. The project scope: the files the pr
 to `<tmp>/project-files.z` (NUL-separated, so no name is quoted or split; the repository's file
 monitor off; deleted once read, as it holds every name raw), each checked below the root as any
 other, that census rows 03 to 10 match
-in any letter case, less the personal files. The user scope: the user-level paths of
+in any letter case, less the personal files, and each link where those rows name a folder's files
+(`.claude/skills`), skipped as a link. The user scope: the user-level paths of
 `USER_PATHS` below the home folder, of `.codex/rules` only the rules files. The personal scope:
 every `CLAUDE.local.md` and
 `settings.local.json` below the repository root, and every link there, listed and not
@@ -108,7 +109,8 @@ their decisions, never a word; from `.claude.json` the user's servers and those 
 count). Never a value, an argument (a command rule's words aside), a URL, a header or a link's
 target: a name that is not a plain string or looks like a key prints `-`, and so does a command
 rule's word that looks like one without its dashes, without a short flag's letter
-(`-p<password>`) or in a piece between `.`, `_`, `+` and `-`. A file it cannot read or parse, an
+(`-p<password>`) or in a piece between `.`, `_`, `+` and `-`, or that holds a credential word with
+a value (`NAME_CREDENTIAL`). A file it cannot read or parse, an
 entry of a shape it does not know (a `prefix_rule` call with an argument Codex does not document,
 or one given twice), a file it finds nothing in, a rules file over `RULES_CAP` and a statement in
 one that is no `prefix_rule` call get an `unread` row with the reason.
@@ -127,6 +129,7 @@ Exit codes: 0 acquired (each path skipped or left out is listed with its reason)
 a usage error, Python older than 3.11, a folder given as a relative path, a source or
 temporary folder that is missing, cannot be listed or overlaps the other (a source given as a
 link is followed: `/var` is one on macOS), a harness that is a user-level or home folder, a
+home folder that cannot be found where a harness or a Codex rules file needs it, a
 link or a file where the run makes a folder below `<tmp>`, a copy or lists folder that is not
 empty, no git listing for the project scope, or an error the program did not foresee. Nothing
 is printed from a file's contents.
@@ -253,8 +256,9 @@ RULES_CAP = 32 * 1024
 RULE_KEYS = frozenset({"pattern", "decision", "justification", "match", "not_match"})
 # The decisions Codex documents; any other string is whatever the file's author wrote.
 DECISIONS = frozenset({"allow", "prompt", "forbidden"})
-# A command rule's word: a plain program, subcommand or flag name, so no path or URL; a host name
-# or a short password still passes.
+# A command rule's word: a plain program, subcommand or flag name, so no path or URL. A host name
+# still passes, and so can a password that is short, lacks letters or digits, or is broken up by
+# marks such as dots or dashes (`plain_word`).
 WORD = re.compile(r"-{0,2}[A-Za-z0-9][A-Za-z0-9._+-]{0,39}")
 # Never copied, whatever row the path is on: credential, token, history and cache files.
 NEVER_COPY = (
@@ -688,6 +692,18 @@ def inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
+def home_folder() -> str:
+    """The person's home folder, or Stop: without it neither their own command rules nor a harness
+    that is their home folder can be told. The printed line passes on `HOME` alone, empty when the
+    shell has none. `expanduser` reads an empty one as `/`, so it is not asked then, and Python does
+    not read `HOME` on Windows: `expanduser` gives `~` back there, so `HOME` is asked next."""
+    given = os.environ.get("HOME")
+    for path in (os.path.expanduser("~") if given != "" else "", given or ""):
+        if os.path.isabs(path):
+            return path
+    raise Stop("the home folder cannot be found: HOME must hold its absolute path")
+
+
 def same_folder(one: str, other: str) -> bool:
     """Whether two folder names from a settings file and the command line are the same real folder."""
     try:
@@ -975,6 +991,16 @@ def project_listing(tmp: str) -> list[str]:
     )
 
 
+def linked_folder(tree: Tree, shown: str, parts: tuple[str, ...]) -> bool:
+    """Whether a path is a link where a census row names the files of a folder: git lists the link
+    alone, as one path that no such row matches."""
+    if not any(PROJECT_RE.search(shown + name) for name in ("/x.md", "/x.rules")):
+        return False
+    with contextlib.suppress(OSError, Unread):
+        return is_link(tree.lstat(parts))
+    return False
+
+
 def list_project(walk: Walk, tmp: str) -> None:
     for path in project_listing(tmp):
         folder = path.endswith("/")
@@ -982,7 +1008,7 @@ def list_project(walk: Walk, tmp: str) -> None:
         shown = "/".join(escaped(part) for part in parts) + ("/" if folder else "")
         if (
             GIT in parts
-            or not PROJECT_RE.search(shown)
+            or not (PROJECT_RE.search(shown) or linked_folder(walk.tree, shown, parts))
             or parts[-1].casefold() in PERSONAL_FOLDED
         ):
             continue
@@ -1138,7 +1164,7 @@ def named(path: str, key: str, value: object, files: set[str]) -> Iterator[Row]:
 def own_rules() -> set[tuple[int, int]]:
     """The device and inode of all that `~/.codex/rules` holds, links followed, each folder once."""
     found: set[tuple[int, int]] = set()
-    waiting = [os.path.join(os.path.expanduser("~"), ".codex", "rules")]
+    waiting = [os.path.join(home_folder(), ".codex", "rules")]
     while waiting:
         path = waiting.pop()
         with contextlib.suppress(OSError):  # not there, or a link that leads nowhere
@@ -1152,13 +1178,12 @@ def own_rules() -> set[tuple[int, int]]:
 
 def plain_word(node: ast.expr) -> str:
     """One word, or `-`. A word may carry a value, so it is checked for a key without its dashes,
-    without a short flag's letter (`-p<password>`) and piece by piece too."""
+    without a short flag's letter (`-p<password>`) and piece by piece too, and for all that a
+    file's name is refused for (`deploy-token-a1b2c3`)."""
     word = label(node.value, WORD) if isinstance(node, ast.Constant) else "-"
     forms = [word, word.lstrip("-"), re.sub(r"^-[^-]", "", word)]
     forms += re.split(r"[._+-]", word)
-    return (
-        "-" if any(keyish(form) or NAME_SECRET.search(form) for form in forms) else word
-    )
+    return "-" if any(keyish(form) or secret_in_name(form) for form in forms) else word
 
 
 def rule_word(node: ast.expr) -> str:
@@ -2048,7 +2073,7 @@ def prepare(scope: str, folder: str, tmp: str) -> tuple[str, str, str, tuple[str
             scope, ("user", "project")
         )
         return root, scope, "", ("src", *copy)
-    home = os.path.realpath(os.path.expanduser("~"))
+    home = os.path.realpath(home_folder())
     if name.casefold() in HOST_FOLDERS:
         raise Stop(
             f"{name} is a host's user-level folder: acquire it as the user scope, its parent the home folder"
