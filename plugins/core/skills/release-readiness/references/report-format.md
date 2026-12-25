@@ -441,7 +441,7 @@ while the header's Standard row is not read `full`.
 | Cell | Value |
 | --- | --- |
 | `Id` | An `EC-` id, unique |
-| `Kind` | A `criterion_kinds` key. Only `criterion` and `trigger` are read: a Kind a team adds to its copy of the vocabulary counts as an unknown criterion, since the checker cannot tell what it means, and having no Reason it is printed on the line `unknown: state not read` |
+| `Kind` | A `criterion_kinds` key. Only `criterion` and `trigger` are read: a Kind a team adds to its copy of the vocabulary counts as an unknown criterion, since the checker cannot tell what it means, and having no Reason it is printed on the line `unknown: state not read`, whose action then names the Kind column |
 | `Criterion` | The standard's own id for it and a short label in the report's words; not empty. The standard is recorded by reference, so this is a label, never a copy |
 | `Waiver rule` | A `waiver_rules` key; or `by` and every approving role the standard requires for it at this release's risk level ([intake.md](intake.md), The standard, read live), joined by ` + `, optionally followed by `; separate`. The checker judges a waiver's approvers against this cell alone, so a role left out of it is never required |
 | `State` | A `criterion_states` key for a criterion; a `trigger_states` key for a trigger. Only `met` and `not-fired` pass: a state a team adds to its copy of the vocabulary counts as `unknown`, since the checker cannot tell what it means, and having no Reason it is printed on the line `unknown: state not read` |
@@ -496,7 +496,8 @@ release owner alone. A key a team adds to `waiver_rules` names no role, so the c
 The Action column is each reason's `action` in the vocabulary file; the checker prints it with
 every unknown row that has a Reason, so the person reads what to do beside why the row is unknown.
 A row counted as unknown while its State is not `unknown` has no Reason: it is printed on the line
-`unknown: state not read`, with that line's own action.
+`unknown: state not read`, with that line's own action, which names the Kind column when the
+Kind is what is not read.
 
 ## The Evidence cell
 
@@ -708,7 +709,7 @@ The first table in `## Ranges`, its header exactly `Repository`, `Base`, `Head`,
 | `Repository` | The repository's name; unique, without whitespace or `@` |
 | `Base` | The previous release's revision, as the code host gives it; or `unknown` |
 | `Head` | The candidate's revision; or `unknown` |
-| `Cut-off` | The recorded cut-off revision or tag; or `unknown`. Never a date: a value that starts with a date in a common form (`2026-12-03`, `2026/12/03`, `03.12.2026`, `12/3/26`, `20261203`, `Dec-3-2026`, `3 Dec 2026`) is a problem (R7), because a date does not say which changes the cut-off reaches. Laid out as a full date (year first or year last with `-` or `/`, or the short form with slashes) with two digits in each of its month and day fields, a value is a date whatever its numbers (`2026-13-45`, `13/45/26`); any other numeric layout is a date only when its numbers read as a month and a day, so a version such as `2026.12.0` and a tag such as `2026-49-1` are no date; a month's name makes a date whatever its day. A tag that reads as a date is recorded by its revision |
+| `Cut-off` | The recorded cut-off revision or tag; or `unknown`. Never a date: a value that starts with a date in a common form (`2026-12-03`, `2026/12/03`, `03.12.2026`, `12/3/26`, `20261203`, `Dec-3-2026`, `3 Dec 2026`) is a problem (R7), because a date does not say which changes the cut-off reaches. Laid out as a full date (year first or year last with `-` or `/`, or the short form with slashes) with two digits in each of its month and day fields, a value is a date whatever its numbers (`2026-13-45`, `13/45/26`); any other numeric layout is a date only when its numbers read as a month and a day, so a version such as `2026.12.0` and a tag such as `2026-49-1` are no date, and eight digits are one only when they also start with a year from 2000 to 2099, so a build number such as `48210915` is no date; a month's name makes a date whatever its day. A tag that reads as a date is recorded by its revision |
 | `Changes` | How many changes the range command printed for `<Base>..<Head>`, in digits; `unknown` exactly when the Base or the Head is `unknown` |
 
 In Base, Head and Cut-off, the checker reads `unknown` and `none`, whatever their case, as
@@ -1063,7 +1064,7 @@ Rules across entries (R16 and R23 in [checker.md](checker.md)):
 | --- | --- |
 | `before-release` | One entry per subject that stands between the candidate and go: what must happen, or be decided, before release |
 | `after-release` | What is due after the release decision: each waiver's condition and expiry, the post-deploy check, a staged-rollout evaluation, a requirement verified by observability, a flag to widen, a consumer team's confirmation that no deciding row waits on, a membership to correct |
-| `later` | Test-asset debt and automation debt, typed by `Debt` |
+| `later` | Test-asset debt, with what the runs do not record (`record`), and automation debt, typed by `Debt` |
 
 <!-- vocabulary: priorities -->
 | Key | Meaning |

@@ -2164,7 +2164,7 @@ def test_a_kind_a_team_adds_counts_as_an_unknown_criterion(tmp_path, capsys):
         "criteria: 1 rows; criteria 1: met 0, not met 0, unknown 1; triggers 0: fired 0, "
         "not fired 0, unknown 0" in lines
     ), out
-    assert any(line.startswith("unknown: state not read 1 (EC-1): ") for line in lines)
+    assert f"unknown: state not read 1 (EC-1): {_KIND_NOT_READ_ACTION}" in lines, out
     assert "problems: 1" in lines and (
         "Follow-up: EC-1 decides the outcome and is in the Subject of no before-release entry"
         in out
@@ -2260,15 +2260,44 @@ def test_a_cut_off_laid_out_as_a_full_date_is_refused_whatever_its_numbers(
         assert code == 0 and not _problems(out), (cut_off, out)
 
 
+def test_an_eight_digit_number_is_a_date_only_with_a_year_in_front(tmp_path, capsys):
+    """Eight digits that end in a month and a day are read as a date only when they start
+    with a year from 2000 to 2099, so any other such build number is a valid Cut-off."""
+    for cut_off in ("20000101", "20261203", "20991231", "20261203-rc1"):
+        text = _plant(_minimal(), _GO_RANGE, f"| app | r1 | r2 | {cut_off} | 1 |")
+        code, out = _check(capsys, _write(tmp_path, text))
+        problems = _problems(out)
+        assert code == 1 and len(problems) == 1, (cut_off, out)
+        assert f"Ranges: Cut-off '{cut_off}' starts with a date" in problems[0], out
+    refused = []
+    for cut_off in ("10231225", "48210915", "19991231", "21000101", "48210915-rc1"):
+        text = _plant(_minimal(), _GO_RANGE, f"| app | r1 | r2 | {cut_off} | 1 |")
+        code, out = _check(capsys, _write(tmp_path, text))
+        if code != 0 or _problems(out):
+            refused.append((cut_off, _problems(out)))
+    assert not refused, refused
+
+
 _STATE_NOT_READ_ACTION = (
     "write the row met or not-met, fired or not-fired for a trigger, or unknown with its "
     "reason"
 )
+_KIND_NOT_READ_ACTION = "write criterion or trigger in the Kind column"
 _ACCEPTED_ENTRY = """### FU-1 | before-release | blocker | Write EC-1 in a State the checker reads
 - **Subject:** EC-1
 - **Gap:** EC-1 holds the State accepted, which the team added.
 - **Action:** Write EC-1 met, not-met, or unknown with its reason.
 - **Closes when:** EC-1 holds met, not-met or unknown.
+- **Owner:** QA engineer
+- **Destination:** new-item
+- **Decision:** approve
+
+"""
+_KIND_ENTRY = """### FU-2 | before-release | blocker | Write EC-2 as a Kind the checker reads
+- **Subject:** EC-2
+- **Gap:** EC-2 holds the Kind gate, which the team added.
+- **Action:** Write EC-2 a criterion.
+- **Closes when:** EC-2 holds criterion or trigger.
 - **Owner:** QA engineer
 - **Destination:** new-item
 - **Decision:** approve
@@ -2336,6 +2365,21 @@ def test_a_state_a_team_adds_is_listed_among_the_unknowns(tmp_path, capsys):
     assert [entry["reason"] for entry in export["unknowns"]] == [
         "tier-not-run",
         None,
+    ], export["unknowns"]
+    # EC-2 of a Kind the team added instead: one line for both rows, on which each action
+    # names the rows it is for.
+    keys = _team_keys(
+        tmp_path, "both.json", criterion_kinds=["gate"], criterion_states=["accepted"]
+    )
+    gate_row = "| EC-2 | gate | Gate 2: the smoke run passed | not-waivable | met | | | RUN-1 | |"
+    mixed = _plant(_plant(both, tier, gate_row), _TIER_NOT_RUN_ENTRY, _KIND_ENTRY)
+    code, out, export_path = _gate(capsys, tmp_path, mixed, "--vocabulary", keys)
+    action = f"EC-2: {_KIND_NOT_READ_ACTION}; EC-1: {_STATE_NOT_READ_ACTION}"
+    assert code == 0, out
+    assert f"unknown: state not read 2 (EC-1, EC-2): {action}" in out.split("\n"), out
+    export = json.loads(export_path.read_text(encoding="utf-8"))
+    assert export["unknowns"] == [
+        {"reason": None, "action": action, "rows": ["EC-1", "EC-2"]}
     ], export["unknowns"]
 
 
