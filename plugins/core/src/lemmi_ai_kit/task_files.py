@@ -144,9 +144,12 @@ def content_of(path: Path) -> bytes | str | None:
     return "it is no regular file; to fix, put a text file here"
 
 
-def _read_tasks(folder: Path) -> dict[str, TeamTask | Unreadable | None]:
-    """What `read_task` says of each Markdown file directly in the `tasks/` of `folder`. A file whose
-    bytes cannot be read is not readable."""
+def _read_tasks(
+    folder: Path,
+) -> tuple[dict[str, TeamTask | Unreadable | None], list[Finding]]:
+    """What `read_task` says of each Markdown file directly in the `tasks/` of `folder`, and a note for
+    each file without a header that has one further down. A file whose bytes cannot be read is not
+    readable."""
     tasks = folder / TASKS
     try:
         if workspace.is_link(tasks):
@@ -161,16 +164,23 @@ def _read_tasks(folder: Path) -> dict[str, TeamTask | Unreadable | None]:
         what = f"{TASKS}/ could not be read ({type(error).__name__}); to fix, make it readable"
         raise CouldNotMeasure(folder, None, what) from None
     read: dict[str, TeamTask | Unreadable | None] = {}
+    lower_down: list[Finding] = []
     for name in names:
         if not _is_task_file(f"{TASKS}/{name}"):
             continue
         content = content_of(tasks / name)
         if isinstance(content, bytes):
             read[name] = task_header.read_task(name, content)
+            line = None if read[name] else task_header.header_below(content)
+            if line is not None:
+                what = "a header starts here, below the first line of the file, so it is not read "
+                what += "and the file counts as one without a header; to fix, put it "
+                what += "above everything else in the file"
+                lower_down.append(Finding(name, line, what))
         elif content is not None:
             refused = Finding(name, 1, content)
             read[name] = Unreadable(task_header.slug_of(name), (refused,), ())
-    return read
+    return read, lower_down
 
 
 def _circles(tasks: Mapping[str, TeamTask]) -> dict[str, str]:
@@ -296,7 +306,7 @@ def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool] | None) -> F
     """What the files below `folder`, the team project or the copy of a commit, say. The spec of a task
     is read when `with_spec` says so, and none without a `with_spec`."""
     services = services_of(folder)
-    read = _read_tasks(folder)
+    read, lower_down = _read_tasks(folder)
     unreadable: dict[str, Sequence[Finding]] = {
         name: found.problems
         for name, found in read.items()
@@ -317,8 +327,9 @@ def read_folder(folder: Path, with_spec: Callable[[TeamTask], bool] | None) -> F
         tasks=tasks,
         unreadable=dict(sorted(unreadable.items())),
         without_header=sum(found is None for found in read.values()),
-        notes=tuple(
-            note for found in read.values() if found is not None for note in found.notes
+        notes=(
+            *(note for found in read.values() if found for note in found.notes),
+            *lower_down,
         ),
         specs={slug: _read_spec(folder, slug) for slug in slugs},
     )

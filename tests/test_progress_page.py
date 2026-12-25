@@ -550,6 +550,29 @@ def test_files_without_a_header_are_counted_and_no_error(
     assert "gift-cards" not in run.out and "card-" not in run.out
 
 
+@pytest.mark.parametrize("options", [(), ("--check",), ("--ref", "HEAD")])
+def test_a_header_below_the_first_line_is_named_in_a_note(
+    root: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]
+) -> None:
+    """The file stays one without a header, and no other file gets the note."""
+    lower = {LIMITS: "\n" + task("blocked", depends_on='"the bank"')}
+    project = team(
+        root, {**GOOD, **lower, "tasks/brief.md": "# A brief\n\n---\n\nText.\n"}
+    )
+    run = board(capsys, project, *options)
+    assert (run.code, counts(run)) == (0, (3, 2, 0)), run.err
+    (note,) = (line for line in run.err.splitlines() if line.startswith("note: "))
+    assert note.startswith(f"note: `{LIMITS}`, line 2: "), note
+    assert "below the first line" in note and "to fix, " in note, note
+    # The way out works.
+    write_text(project / LIMITS, lower[LIMITS].lstrip("\n"))
+    commit(project)
+    run = board(capsys, project, *options)
+    assert (run.code, counts(run), "note: " in run.err) == (0, (4, 1, 0), False), (
+        run.err
+    )
+
+
 def test_a_header_typed_with_capitals_is_named_with_the_spelling_to_write(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
