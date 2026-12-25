@@ -88,8 +88,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `git clone -- <url> <folder>` for each missing one whose values pass the checks, and says
   whether the CLAUDE.md of the folder the services sit in holds the current team block, and in
   the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the
-  files a first commit would hold and refuses what must not be pushed, the name of the branch (`--branch`) and the text of
-  the pull request (`--text`) included;
+  files a first commit would hold (on a later push with `--branch` it only counts them) and
+  refuses what must not be pushed, the name of the branch (`--branch`) and the text of the pull
+  request (`--text`) included;
   `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
   team block and that import in the specs layout; `where` prints the team project that the folder
   of `--from` belongs to: its path, layout, default branch and docs home, and the folder of its
