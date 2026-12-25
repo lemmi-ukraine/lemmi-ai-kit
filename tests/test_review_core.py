@@ -1230,6 +1230,7 @@ def test_a_changed_link_is_read_as_the_text_git_stores_for_it(tmp_path: Path) ->
     for name in ("folder", "clone", "gone", "file"):
         assert f"+1 -0\t{name}" in _section(run, 2), run.lines
         assert f"{name}\tnone" in _section(run, 4), run.lines
+    assert _section(run, 5)[1].startswith("(none)\t4 file(s)\t"), run.lines
     assert " 0 NOT CHECKED; " in run.lines[-1], run.lines
 
 

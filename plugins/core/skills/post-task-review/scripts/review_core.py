@@ -648,9 +648,8 @@ def _scope(root: Path, pathspecs: list[str]) -> int:
 
 
 def _no_extension_row(file: Path) -> str:
-    """A file with no extension: the shell row if its first line starts a shell."""
-    with file.open("rb") as handle:
-        first = handle.readline(256)
+    """A file with no extension: the shell row if its first line starts a shell. A link holds none."""
+    first = _stored(file)[:256].split(b"\n")[0]
     return _SHELL_ROW if _SHELL_LINE.match(first) else _NO_EXTENSION
 
 
