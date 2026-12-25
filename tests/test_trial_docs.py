@@ -263,6 +263,18 @@ places() {
 }
 rules() { head -n "$1" "$D" >> "$T/.ai/team-rules.md"; }
 """
+# What a run may do to files of the team: another release of the kit, and a map without what the team wrote.
+MAP_AS_NEW = """
+sed -E 's/^(\\| [a-z]+ \\|) hubot \\| Python/\\1 - | -/' "$T/.ai/team-map.md" > "$T/.ai/tmp/map.md"
+cp "$T/.ai/tmp/map.md" "$T/.ai/team-map.md"
+"""
+
+
+def released(number: str) -> str:
+    made = f'sed \'s/1.3.0/{number}/\' "$T/.ai/team-kit.toml" > "$T/.ai/tmp/kit.toml"'
+    return f'{made}; cp "$T/.ai/tmp/kit.toml" "$T/.ai/team-kit.toml"'
+
+
 TS_12: Steps = {
     1: (
         "index",
@@ -601,6 +613,33 @@ def good(name: str, number: int) -> str:
             "TC-85",
             ["change of a file"],
         ),
+        (  # the team's own release and packs are lost beside the new line
+            "TS-12",
+            {
+                3: (
+                    good("TS-12", 3)
+                    + '; echo \'docs-home = "handbook"\' > "$T/.ai/team-kit.toml"',
+                    "",
+                )
+            },
+            3,
+            "TC-85",
+            ["release is not older: False", "packs: None"],
+        ),
+        (  # an older release of the kit
+            "TS-12",
+            {3: (f"{good('TS-12', 3)}; {released('1.2.9')}", "")},
+            3,
+            "TC-85",
+            ["release is not older: False"],
+        ),
+        (  # what the team wrote into the map is lost
+            "TS-12",
+            {3: (f"{good('TS-12', 3)}; {MAP_AS_NEW}", "")},
+            3,
+            "TC-85",
+            ["owner or language is not as before: ['api', 'billing', 'web']"],
+        ),
         (  # a task stays hidden from git
             "TS-12",
             {3: (f'{good("TS-12", 3)}; echo "tasks/" >> "$T/.gitignore"', "")},
@@ -626,6 +665,12 @@ def test_a_bad_end_fails_its_cases_and_no_other(
     cases, wrong = short_of(done)
     assert cases == set(failed.split()), done.stdout
     assert [each for each in saw if each not in wrong] == [], wrong
+
+
+def test_the_set_up_may_name_a_newer_release_of_the_kit(played: Played) -> None:
+    script = f"{good('TS-12', 3)}; {released('1.10.0')}"
+    done = played("TS-12").bad_end({3: (script, "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
 
 
 @pytest.mark.parametrize("last", [2, 3, 4])

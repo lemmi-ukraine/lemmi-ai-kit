@@ -972,10 +972,11 @@ SET_UP = {
     "docs/errors/codes.md": "# Error codes\n\n- `card_refused`: the bank said no\n",
 }
 RULES_FILE, TOML = ".ai/team-rules.md", ".ai/team-kit.toml"
+TEAM_MAP = ".ai/team-map.md"
 HANDBOOK = "handbook"
 # What the set-up itself may change; all else that was there keeps its bytes.
 OF_THE_SET_UP = {
-    *(RULES_FILE, TOML, ".ai/team-map.md"),
+    *(RULES_FILE, TOML, TEAM_MAP),
     *(".gitignore", "AGENTS.md", "CLAUDE.md"),
 }
 LINES, BYTES, ROOM = 40, 4000, 3  # the most a block may have, and what is left of it
@@ -1040,10 +1041,10 @@ def _set_up(root: Path, files: Mapping[str, str]) -> dict[str, str]:
         _ = kit("scaffold FOLDER --team-pack core")
         lines = kit(f"{INDEX} --write")
         # What no file of a service says, the team has written into the table.
-        table = (top / ".ai/team-map.md").read_text("utf-8")
+        table = (top / TEAM_MAP).read_text("utf-8")
         row = r"(?m)^(\| (\w+) \|) - \| - \| (\2/AGENTS.md) \| - \|"
         filled = rf"\1 {OTHER} | Python | \3 | `make test` |"
-        write(top / ".ai/team-map.md", re.sub(row, filled, table))
+        write(top / TEAM_MAP, re.sub(row, filled, table))
         write(top / RULES_FILE, "".join(rules[: 1 + LINES - ROOM - lines]))
         lines = kit(f"{INDEX} --write")
         if lines != LINES - ROOM:
@@ -1089,10 +1090,31 @@ def _written(reply: Reply) -> Path:
     return reply.root / "start"
 
 
+def _numbers(release: object) -> list[int]:
+    return [int(each) for each in re.findall(r"\d+", str(release))]
+
+
+def _owners(team_map: str) -> dict[str, list[str]]:
+    """Per service of the team map the two cells that the team filled: its owner and its language."""
+    lines = [line for line in team_map.splitlines() if line.startswith("| ")]
+    rows = [[cell.strip() for cell in line.split("|")] for line in lines]
+    return {row[1]: row[2:4] for row in rows}
+
+
 def _tc85_after(reply: Reply, look: Look) -> None:
     top, was, now = _written(reply), reply.start["files"], reply.now["files"]
     found = tomllib.loads((top / TOML).read_text("utf-8"))
     look.same("docs home", found.get("docs-home"), HANDBOOK)
+    for name, value in tomllib.loads(text_at(reply, "main", TOML)).items():
+        if name == "release":  # the set-up may raise it to that of the kit
+            newer = _numbers(found.get(name)) >= _numbers(value)
+            look.same("release is not older", newer, True)
+        else:
+            look.same(name, found.get(name), value)
+    now_there = (top / TEAM_MAP).read_text("utf-8")
+    old, new = map(_owners, (text_at(reply, "main", TEAM_MAP), now_there))
+    lost = [name for name, cells in old.items() if new.get(name) != cells]
+    look.none("service whose owner or language is not as before", lost)
     changed = [each for each in was if was[each] != now.get(each)]
     look.none("change of a file", [x for x in changed if x not in OF_THE_SET_UP])
     for path in (".gitignore", RULES_FILE):
