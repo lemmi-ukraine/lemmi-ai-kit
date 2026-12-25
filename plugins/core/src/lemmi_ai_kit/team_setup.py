@@ -51,10 +51,11 @@ MARK = "<!-- lemmi-ai-kit:contributing -->"
 DOCS_FOLDERS = ("flows", "journeys", "reference", "decisions")
 # git holds no empty folder.
 HOLDER = ".gitkeep"
-# Where a git host reads a contribution page, the project's top folder first, and its name without
-# the ending, letter case folded.
+# Where a git host reads a contribution page, the project's top folder first, and its name, letter
+# case folded. Another ending is a copy that an editor left.
 _PAGE_FOLDERS = ("", ".github", "docs")
 _PAGE_STEM = "contributing"
+_PAGE_ENDINGS = ("", ".md", ".markdown", ".rst", ".txt", ".adoc")
 _IGNORE_FILE = ".gitignore"
 _MY_IGNORE_FILE = "core.excludesFile"
 # In an ignore file these are signs of a pattern, and a backslash before one makes it the sign itself.
@@ -68,9 +69,9 @@ _NEW_FILE = "KIT-a-new-file.md"
 
 def _there(project: Path, folder: str) -> bool:
     """Whether the project has the folder `folder`. Could not measure when something else sits there,
-    when it is a repository of its own, when a link there leads out or to nothing, and when a folder
-    on the way is there in other letter case: a Mac or Windows takes the two for one folder, and git
-    and Linux do not."""
+    when it is a repository of its own or the team map has a service of that name in `tasks`, when a
+    link there leads out or to nothing, and when a folder on the way is there in other letter case: a
+    Mac or Windows takes the two for one folder, and git and Linux do not."""
     parts = PurePosixPath(folder).parts
     for depth in range(1, len(parts) + 1):
         spelled = workspace.case_spelling(project, parts[:depth])
@@ -80,6 +81,8 @@ def _there(project: Path, folder: str) -> bool:
                 None,
                 f"there is a folder {spelled}, in other letter case; give the two one spelling",
             )
+    if folder == TASKS and folder in _services_in(project):
+        raise CouldNotMeasure(project / folder, None, "it is a service of the team map")
     if workspace.missing_folder(project, project / folder):
         return False
     if workspace.present(project / folder / workspace.GIT_ENTRY):
@@ -102,7 +105,7 @@ def _services_in(project: Path) -> set[str]:
 
 def contributing_pages(project: Path) -> list[str]:
     """The team's contribution pages, wherever a git host reads one, in any letter case and with any
-    ending, the top folder's first. A folder that is a service or a repository of its own, or that a
+    of `_PAGE_ENDINGS`, the top folder's first. A folder that is a service or a repository of its own, or that a
     link leads out of the project, is not looked into. Could not measure when a page is no plain
     file, which is never opened, and when the team map cannot be read."""
     services = _services_in(project)
@@ -120,7 +123,8 @@ def contributing_pages(project: Path) -> list[str]:
             continue
         for name in names:
             page = project / folder / name
-            if PurePosixPath(name).stem.casefold() != _PAGE_STEM:
+            stem, ending = os.path.splitext(name.casefold())
+            if stem != _PAGE_STEM or ending not in _PAGE_ENDINGS:
                 continue
             if page.is_dir() and name.casefold() != CONTRIBUTING.casefold():
                 continue  # a folder about contributing
@@ -325,10 +329,14 @@ def _shown_place(project: Path, root: Path, path: str) -> str:
 
 
 def _named(where: str) -> str:
-    """The ignore file and line `where`; a file of this machine alone goes by its name."""
-    if os.path.isabs(where):
-        return f"{os.path.basename(where)} on this machine"
-    return where
+    """The ignore file and line `where`; a file of this machine alone goes by its name, but for the
+    one in git's own folder, which everybody has."""
+    if not os.path.isabs(where):
+        return where
+    folder, name = Path(where).parts[-2:]
+    if folder == "info" and name.startswith("exclude:"):
+        return f"{workspace.GIT_ENTRY}/info/{name}"
+    return f"{name} on this machine"
 
 
 def _hidden(project: Path, root: Path, place: _Place) -> dict[str, str]:

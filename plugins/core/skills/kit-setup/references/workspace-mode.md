@@ -174,8 +174,10 @@ Show the lead the files the first command lists, and run the second on their yes
 a new docs home with `flows/`, `journeys/`, `reference/` and `decisions/`, then `tasks/`, and
 `CONTRIBUTING.md`, the page for a member without the kit. A folder or a contribution page of the team's
 own gets nothing, whatever the flags; a docs home with only some of these folders, all empty, gets the
-rest while there is no `tasks/`, which a whole run makes last. It stops with exit 2, nothing written, when a place cannot be made, and says why. A service named `tasks`
-is such a case: then leave `--docs-home` out of both commands, which place the kit's own files only.
+rest while there is no `tasks/`, which a whole run makes last. It stops with exit 2, nothing written,
+when a place cannot be made, and says why. A service named `tasks` is such a case, in a monorepo once
+the team map names it: then leave `--docs-home` out of both commands, which place the kit's own files
+only.
 
 Give one `--team-pack` for each pack the team lead chose in Step 2 (`core`, `python`, `research`,
 `orchestration`, `skill-authoring`, `prior-art`). The scaffold then also seeds the team kit file,

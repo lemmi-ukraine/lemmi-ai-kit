@@ -259,7 +259,25 @@ OWN_PAGES = [
     "docs/contributing.rst",
     "Contributing",
     "CONTRIBUTING.txt",
+    "contributing.markdown",
+    "docs/CONTRIBUTING.adoc",
 ]
+
+
+@pytest.mark.parametrize("name", [f"{PAGE}~", "CONTRIBUTING.bak", f"{PAGE}.orig"])
+def test_a_copy_that_an_editor_left_is_no_contribution_page(
+    root: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    team = made(root, "monorepo")
+    write(team.project / name, OWN_PAGE)
+    write(team.project / ".gitignore", f"{name}\n")
+    run = dry_run(capsys, team)
+    assert (named(run, team), ignore_lines(run, team)) == (
+        ["docs/", "tasks/", PAGE],
+        [],
+    )
+    assert PAGE in placed(scaffolded(capsys, team.project, "--docs-home", "docs"))
+    assert (team.project / name).read_text(encoding="utf-8") == OWN_PAGE
 
 
 @pytest.mark.parametrize("flags", FLAGS, ids=" ".join)
@@ -434,6 +452,22 @@ def _tasks_is_a_service(project: Path) -> None:
     write(repository(project / "tasks") / "src" / "app.py", "print()\n")
 
 
+def _the_map_has_a_service_tasks(project: Path) -> None:
+    """In a monorepo that is a folder like any other, and in a parent layout nobody cloned it yet."""
+    rows = [("api", "-"), ("tasks", "-")]
+    write(project / ".ai" / "team-map.md", map_text(rows, PARENT_LOCATION))
+
+
+def _a_monorepo_has_a_service_tasks(project: Path) -> None:
+    _the_map_has_a_service_tasks(project)
+    write(project / "tasks" / "src" / "app.py", "print()\n")
+
+
+def _a_link_into_tasks(project: Path) -> None:
+    write(project / "tasks" / "docs" / "index.md", "# Docs\n")
+    (project / "handbook").symlink_to(Path("tasks") / "docs")
+
+
 def _the_page_is_a_folder(project: Path) -> None:
     write(project / PAGE / "index.md", "# Contributing\n")
 
@@ -485,6 +519,9 @@ TAKEN = [
         (_tasks_is_a_file, "docs"),
         (_tasks_leads_out, "docs"),
         (_tasks_is_a_service, "docs"),
+        (_the_map_has_a_service_tasks, "docs"),
+        (_a_monorepo_has_a_service_tasks, "docs"),
+        (_a_link_into_tasks, "handbook"),
         (_nothing, "../docs"),
         (_nothing, "/docs"),
         (_nothing, "."),
@@ -626,6 +663,19 @@ def test_a_run_that_was_cut_off_is_completed(
     kept = {path.parent.name for path in (team.project / home).rglob(".gitkeep")}
     assert kept == set(FOLDERS)
     assert named(dry_run(capsys, team), team) == []
+
+
+def test_a_docs_home_with_a_link_among_the_kits_folders_is_not_filled_up(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = made(root, "monorepo", 'docs-home = "docs"\n')
+    write(team.project / "docs" / "flows" / ".gitkeep", "")
+    write(team.project / "guides" / ".gitkeep", "")
+    (team.project / "docs" / "journeys").symlink_to(Path("..") / "guides")
+    listed = section(dry_run(capsys, team), service_index.RELEASE_ADDS)
+    assert listed and not [line for line in listed if "makes the rest" in line]
+    assert scaffolded(capsys, team.project, "--docs-home", "docs").code == 0
+    assert sorted(os.listdir(team.project / "docs")) == ["flows", "journeys"]
 
 
 @pytest.mark.parametrize(
@@ -1049,7 +1099,8 @@ def test_a_rule_of_this_machine_alone_is_undone_for_the_team(
     run = dry_run(capsys, team)
     assert ignore_lines(run, team) == given
     listed = section(run, service_index.RELEASE_ADDS)
-    assert any(f"{rules.name}:1" in line for line in listed), listed
+    shown = ".git/info/exclude" if where == "exclude" else rules.name
+    assert any(f"by {shown}:1" in line for line in listed), listed
     assert not names_this_machine(listed, root)
     planted = checks.ascii_safe(f"docs/: git ignores it by {rules}:1")
     assert names_this_machine([planted], root)
@@ -1326,7 +1377,11 @@ def test_a_recorded_docs_home_that_cannot_be_used_is_named_and_stops_nothing(
 
 
 @pytest.mark.parametrize(
-    "plant", [_tasks_is_a_file, _tasks_leads_out, _tasks_is_a_service]
+    "plant",
+    [
+        *(_tasks_is_a_file, _tasks_leads_out, _tasks_is_a_service),
+        *(_the_map_has_a_service_tasks, _a_monorepo_has_a_service_tasks),
+    ],
 )
 def test_a_place_that_cannot_be_made_is_named_and_stops_nothing(
     root: Path, capsys: pytest.CaptureFixture[str], plant: Callable[[Path], None]
