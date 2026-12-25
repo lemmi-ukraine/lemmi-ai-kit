@@ -103,6 +103,14 @@ invocation = "user"
 summary = "Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides"
 
 [[skills]]
+name = "team-progress"
+id = "LAK-S049"
+aliases = []
+profile = "core"
+invocation = "user"
+summary = "Change where a team's task stands by asking, each change through one pull request after a yes, and show or refresh the progress page"
+
+[[skills]]
 name = "plan-critic"
 id = "LAK-S013"
 aliases = []

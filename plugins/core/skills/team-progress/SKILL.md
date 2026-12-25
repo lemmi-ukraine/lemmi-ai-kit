@@ -45,20 +45,15 @@ When this session was summarised since you read `sharing-a-change.md`, read it a
 
 ## The commands
 
-`kit <…>` below and in the reference stands for this, run from any folder:
-
-```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit <…>
-```
-
-Every path you give is absolute. Where the host does not set `${CLAUDE_PLUGIN_ROOT}`, use the folder two
-levels above this skill's own, the one that holds `src/lemmi_ai_kit/`. Replace each `<word>` in a
-command by its value, inside the quotes that stand there.
+Replace each `<word>` in a command by its value, inside the quotes that stand there. `<team>` is the
+absolute path of the team project, `<tree>` that of a change's worktree. The kit's own commands begin with
+`uv run`, work from any folder, and say what each path is. Where the host does not set
+`${CLAUDE_PLUGIN_ROOT}`, use the folder two levels above this skill's own, which holds `src/lemmi_ai_kit/`.
 
 ## Step 1 — Find the team project
 
 ```bash
-kit team-project where --from "<the folder the session works in>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-project where --from "<absolute folder of this session>"
 ```
 
 | Exit | What you do |
@@ -71,12 +66,15 @@ kit team-project where --from "<the folder the session works in>"
 
 **To show, no yes is needed** and no file changes:
 
-- "What is in progress", "show me the page": fetch as in step 1 of sharing-a-change.md, then
-  `kit board --page --project "<team>" --ref default`. Show what was asked, and the commit and day that
-  the page names. It is built from the default branch, so an edit in the checkout or an open pull
-  request is not in it; say so when there is one. When the fetch failed, say so first: the page is then
-  as old as the last fetch.
+- "What is in progress", "show me the page": fetch as in step 1 of sharing-a-change.md, then run
+  the command below. Show what was asked, and the commit and day that the page names. It is built from
+  the default branch, so an edit in the checkout or an open pull request is not in it; say so when there
+  is one. When the fetch failed, say so first: the page is then as old as the last fetch.
 - "Compare": step 4.
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit board --page --project "<absolute team project>" --ref default
+```
 
 **To change a task,** find its file on the default branch, not in the folder, which another branch or a
 sparse checkout can hide: `git -C "<team>" ls-tree --name-only "origin/<default>" -- tasks/`. Then
@@ -142,7 +140,7 @@ Then check, in the worktree:
 
 ```bash
 git -C "<tree>" diff -U0 -- "tasks/<file>"
-kit board --page --project "<tree>" --check
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit board --page --project "<absolute worktree, as the team project>" --check
 ```
 
 The first shows changed lines between the two `---` only (for a new file, nothing: git does not know it
@@ -159,10 +157,11 @@ It only reads. Fetch first, then let the command name the addresses to read:
 
 ```bash
 mkdir -p "<team>/.ai/tmp/changes" && printf '[]' > "<team>/.ai/tmp/changes/states.json"
-kit board --page --project "<team>" --compare "<team>/.ai/tmp/changes/states.json"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit board --page --project "<absolute team project>" \
+  --compare "<absolute states file>"
 ```
 
-Read those addresses, and no other, with the loop in
+The states file is the one the first line makes. Read those addresses, and no other, with the loop in
 [sharing-a-change.md, Reading pull requests](references/sharing-a-change.md#reading-pull-requests). It
 stops at the host's limit, and so do you: no further call to the host in this request. It writes the
 answers to `states.json`. Run the second command again and show its list as it is, with both figures: what
@@ -180,7 +179,11 @@ The page has a change of its own and is never in the pull request of a task.
 2. Look for an open change of `PROGRESS.md` (sharing-a-change.md, step 2). When there is one, name it and its author,
    and offer to rebuild that one. Never open a second.
 3. In the worktree (name and branch `progress-page`):
-   `kit board --page --project "<tree>" --ref default --write`
+
+   ```bash
+   uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit board --page --project "<absolute worktree, as the team project>" --ref default --write
+   ```
+
 4. When `git -C "<tree>" status --porcelain` prints nothing, the page is up to date: say so, remove the
    worktree and stop. No push and no pull request.
 5. Else share it as any change. Exit 1 of the command means that a task file does not read; the page is

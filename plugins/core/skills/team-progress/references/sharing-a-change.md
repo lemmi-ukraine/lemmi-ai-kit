@@ -22,11 +22,11 @@ and 10.
 
 | Word | What it stands for |
 |---|---|
-| `<team>` | the team project, as `team-project where` printed it |
+| `<team>` | the absolute path of the team project, as `where` prints it |
 | `<default>` | its default branch |
 | `<file>` | the file, from the team project's own folder: `tasks/BUG-late-refund.md` |
 | `<name>` | the change on this machine: the slug of its first task, the name of the doc, or `progress-page` |
-| `<tree>` | `<team>/.ai/tmp/changes/<name>`, the worktree |
+| `<tree>` | the absolute path of the change's worktree, `<team>/.ai/tmp/changes/<name>` |
 | `<branch>` | the change's branch on the host |
 | `<start>` | the branch it starts from: `<default>` for a new change, `<branch>` for an open one |
 
@@ -34,7 +34,7 @@ and 10.
 
 ```bash
 git -C "<team>" fetch origin && git -C "<team>" remote set-head origin --auto
-kit team-project where --from "<team>"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-project where --from "<absolute team project>"
 ```
 
 Go on only when the fetch ended with 0: on 1 some branches arrived and the default branch may be old, on 128 the
@@ -150,7 +150,8 @@ other. One more means that a hook of the project added it: show it to the member
 ## 5. Check for passwords and keys
 
 ```bash
-kit team-project preflight --project "<tree>" --branch "<branch>" --text "<tree>.title.txt" --text "<tree>.text.md"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-project preflight \
+  --project "<absolute worktree, as the team project>" --branch "<branch>" --text "<absolute title file>" --text "<absolute text file>"
 ```
 
 - `ready`: go on.

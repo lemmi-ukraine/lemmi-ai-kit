@@ -110,6 +110,7 @@ def test_the_kit_origin_set_is_the_measured_one() -> None:
         "requirements-review",
         "rescan-compare",
         "scout-review",
+        "team-progress",
         "test-case-review",
         "test-planner",
     }
