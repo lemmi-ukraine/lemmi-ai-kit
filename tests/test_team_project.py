@@ -26,6 +26,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -4322,12 +4323,14 @@ def test_a_message_in_another_encoding_is_read(
 SIGNED = "-----BEGIN PGP SIGNATURE-----\n\nabcd\n-----END PGP SIGNATURE-----\n"
 
 
+@needs_sh
 @pytest.mark.parametrize("reason", [HOLDS_A_TOKEN, *OTHER_REASONS])
 def test_the_text_of_a_merged_signed_tag_is_judged(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], reason: str
 ) -> None:
     """Git copies the whole text of the tag into a header of the merge commit, which no page shows. The
-    refusal names the merge that does not; done so, the project is ready."""
+    refusal says how to go back before that merge and which one leaves the text out. Both lines run as
+    they are printed: the project is ready, and an edit that no commit holds is still there."""
     member = pushed_member(tmp_path)
     git(member, "switch", "-q", "-c", "side")
     committed(member, {"side.md": "side\n"})
@@ -4342,14 +4345,14 @@ def test_the_text_of_a_merged_signed_tag_is_judged(
     head = f"refused: commit {short}: its header mergetag {reason}; "
     assert said.startswith(head) and not shows(run, VALUES[reason]), run.out
     assert run.code == 1 and any(x.startswith("way out: ") for x in run.lines), run.out
-    git(member, "commit", "-q", "--amend", "-m", "again")
-    assert refused(check(capsys, member)), "the control: the way that does not work"
-    (command,) = re.findall(r"\((git merge .*?)\)", said)
-    git(member, "reset", "-q", "--hard", "HEAD~1")
-    words = shlex.split(command.replace("<tag>", "v1"))
-    git(member, *words[1:], "--no-ff", "-m", "take v1")
+    write(member / "mine.md", "mine\nan edit that is not saved in git\n")
+    back, merge = re.findall(r"(git (?:reset|merge) .*?)(?:, when|$)", said)
+    in_a_shell(member, back.replace("<commit>", short))
+    in_a_shell(member, merge.replace("<tag>", "v1"))
     after = check(capsys, member)
     assert (after.code, refused(after)) == (0, []), after.out
+    assert "an edit" in (member / "mine.md").read_text(encoding="utf-8")
+    assert (member / "side.md").exists() and git(member, "log", "--merges", "--oneline")
 
 
 def test_the_text_of_each_of_two_tags_merged_at_once_is_judged(
@@ -4370,44 +4373,65 @@ def test_the_text_of_each_of_two_tags_merged_at_once_is_judged(
     assert f": its header mergetag {HOLDS_A_TOKEN}; " in said, said
 
 
-@pytest.mark.parametrize("where", ["first line", "further line", "name"])
+# Headers of a commit, each with the name that a refusal gives it. A name is shown only when it is one of
+# letters, digits and hyphens: any other can hold a value.
+HEADERS = {
+    "x-note {}\n more\n": "its header x-note",
+    "x-note more\n \n {}\n": "its header x-note",
+    "encoding {}\n": "its header encoding",
+    f"gpgsig {SIGNED.splitlines()[0]}\n Comment: {{}}\n \n abcd\n": "its header gpgsig",
+    "{} more\n": "a header",
+    "x_note {}\n": "a header",
+}
+
+
+@pytest.mark.parametrize("header", list(HEADERS))
 @pytest.mark.parametrize("push", ["later", "first"])
 def test_a_header_of_another_program_is_judged(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str, where: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str, header: str
 ) -> None:
-    """A tool can write a header of its own into a commit. The control: the same header with a harmless
-    word. Then the commit is made again as the refusal says."""
+    """A tool can write a header of its own into a commit, and git writes two. The control: the same
+    header with a harmless word. The commit made again without it, as the refusal says, is ready."""
     member = pushed_member(tmp_path)
     if push == "first":
         git(member, "remote", "remove", "origin")
-    base = git(member, "rev-parse", "HEAD").strip()
     committed(member, {"a.md": "a\n"})
     raw = git(member, "cat-file", "commit", "HEAD")
-    for word in ("payments", TOKEN):
-        header = {
-            "first line": f"x-note {word}\n more\n",
-            "further line": f"x-note more\n \n {word}\n",
-            "name": f"{word} more\n",
-        }[where]
-        write(tmp_path / "commit", raw.replace("\n\n", f"\n{header}\n", 1))
+
+    def tip(more: str) -> str:
+        """The short id of a commit with the lines `more` in its head, now the tip."""
+        write(tmp_path / "commit", raw.replace("\n\n", f"\n{more}\n", 1))
         made = ("hash-object", "-t", "commit", "-w", "--literally")
         commit = git(member, *made, str(tmp_path / "commit")).strip()
         git(member, "update-ref", "HEAD", commit)
-        run = check(capsys, member)
-        if word != TOKEN:
-            assert (run.code, refused(run)) == (0, []), run.out
-    short = git(member, "rev-parse", "--short", "HEAD").strip()
-    name = "[GitHub token]" if where == "name" else "x-note"
-    (said,) = refused(run)
-    head = f"refused: commit {short}: its header {name} {HOLDS_A_TOKEN}; "
-    assert said.startswith(head) and not shows(run, TOKEN), run.out
-    git(member, "commit", "-q", "--amend", "-m", "again")
-    assert refused(check(capsys, member)), "the control: the way that does not work"
-    assert "git reset --soft" in said, said
-    git(member, "reset", "-q", "--soft", base)
-    git(member, "commit", "-q", "-m", "again")
-    after = check(capsys, member)
-    assert (after.code, refused(after)) == (0, []), after.out
+        return git(member, "rev-parse", "--short", "HEAD").strip()
+
+    for value in (TOKEN, "https://u:pw-of-no-use@example.test/x.git"):
+        for word in ("payments", value):
+            short = tip(header.format(word))
+            run = check(capsys, member)
+            if word != value:
+                assert (run.code, refused(run)) == (0, []), run.out
+        reason = HOLDS_A_TOKEN if value == TOKEN else OTHER_REASONS[0]
+        assert refused(run) == [
+            f"refused: commit {short}: {HEADERS[header]} {reason}; make that commit again without "
+            "this header"
+        ], run.out
+        assert not shows(run, value) and "pw-of-no-use" not in run.out
+        tip("")
+        after = check(capsys, member)
+        assert (after.code, refused(after)) == (0, []), after.out
+
+
+def test_a_header_of_many_lines_takes_no_more_than_seconds() -> None:
+    """A tag's text of 6 MB: 0.1 s. Put together line by line it took 17 s."""
+    commit = (
+        b"tree 1\nmergetag object 1\n" + b" a line of it\n" * 430_000 + b"\nmessage\n"
+    )
+    start = time.perf_counter()
+    headers = team_project._headers(commit)  # pyright: ignore[reportPrivateUsage]
+    assert time.perf_counter() - start < 3
+    assert headers["mergetag"].count(b"\na line of it") == 430_000
 
 
 @pytest.mark.parametrize("push", ["later", "first", "before the first commit"])
