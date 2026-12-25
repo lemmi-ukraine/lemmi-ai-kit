@@ -61,9 +61,8 @@ after about 10.2M tokens.
   (it carries `forkedFrom`): take nothing off those figures for such a record, or it is taken off
   twice. A sub-agent transcript copied with the fork carries no such key, but its records name the
   source session in `sessionId`, and since schema 13 those are skipped too. A record an older build
-  wrote still holds the copies. Since schema 12 the counts and digests of a run given several
-  transcripts leave a fork's copied records out too, since schema 13 its sub-agents' as well; a run
-  given one transcript keeps them.
+  wrote still holds the copies. Since schema 12 the counts and digests leave a fork's copied record out too when
+  another session of the run counts it, since schema 13 its sub-agents' as well, and keep it when none does.
 - **Count tool calls from `tool_use` blocks in assistant message records, deduplicated by id,** never
   by searching every record's text: `api-request-blob` records repeat earlier tool calls. Do not
   attribute work to a skill by `attributionSkill`; derive the skill's span from its load to the next

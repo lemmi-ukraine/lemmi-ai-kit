@@ -11844,6 +11844,70 @@ def test_a_run_over_one_fork_keeps_what_it_copied(tmp_path, monkeypatch, capsys)
     assert "kept 8 record(s) that 1 session(s) copied" in capsys.readouterr().err
 
 
+def test_forks_whose_source_is_not_in_the_run_keep_what_they_copied_and_count_it_once(
+    tmp_path, monkeypatch, capsys
+):
+    """Two forks of A, whose own transcript is not in the run (deleted, or a task whose hand-offs
+    do not name it), beside a session of its own. No other session counts the copied records, so
+    the first fork keeps them, and leaving them out would lose 2 calls and 1 failure without a
+    word; the second fork leaves its copies of the same records out."""
+    shared, _ = _fork_source_rows_with_an_error()
+    second, other = "kitf0004-0000-0000-0000-000000000000", "kitf0005-0000-0000-0000-000000000000"
+    store = tmp_path / "store"
+    for sid in (_FORK, second):
+        _write_rows_deep(store / f"{sid}.jsonl", _fork_rows(shared))
+    _write_rows_deep(store / f"{other}.jsonl", [_kit_prompt("12:00:00", "something else")])
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    counted = ("userMsgs", "toolUse", "toolResult")
+    figures = {sid: [_session_of(agg, sid)["counts"][key] for key in counted] for sid in (_FORK, second)}
+    assert figures == {_FORK: [2, 2, 2], second: [1, 0, 0]}
+    assert sum(entry["count"] for entry in agg["errorTaxonomy"]["byCategory"].values()) == 1
+    assert "USER: please do the task" in _digest_of(agg, _FORK)
+    assert "please do the task" not in _digest_of(agg, second)
+    said = capsys.readouterr().err
+    assert "left out 8 record(s) that 1 session(s) copied" in said
+    assert "kept 8 record(s) that 1 session(s) copied" in said
+
+
+def test_a_fork_that_cannot_be_measured_takes_no_copy_from_the_next_one(tmp_path, monkeypatch):
+    """Two forks of an absent A. The first is read first, and half a surrogate pair in its own
+    prompt stops its processing after its copies were read, so it is not in the run. What it copied
+    must still count in the second."""
+    shared, _ = _fork_source_rows_with_an_error()
+    second = "kitf0004-0000-0000-0000-000000000000"
+    broken = [*_fork_rows(shared), {**_kit_prompt("11:10:00", "half \ud83d"), "uuid": "b3"}]
+    store = tmp_path / "store"
+    _write_rows_deep(store / f"{_FORK}.jsonl", broken)
+    _write_rows_deep(store / f"{second}.jsonl", _fork_rows(shared))
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    assert [sess["sessionId"] for sess in agg["sessions"]] == [second]
+    assert [entry["sessionId"] for entry in agg["unmeasured"]] == [_FORK]
+    assert agg["sessions"][0]["counts"]["toolUse"] == 2
+
+
+def test_a_forks_project_root_is_the_folder_the_session_began_in(tmp_path, monkeypatch):
+    """A began in the project, moved into a folder below it and was then forked. B's own records
+    name that folder alone; its root is still the project, the first folder its transcript
+    records, although the copies that say so are left out of its counts."""
+    shared, own = _fork_source_rows()
+    project = tmp_path / "project"
+    rows = _fork_rows([{**row, "cwd": str(project)} for row in shared])
+    for row in rows[len(shared) :]:
+        row["cwd"] = str(project / "sub")
+    store = tmp_path / "store"
+    _write_rows_deep(store / f"{_FORK_SOURCE}.jsonl", [*shared, *own])
+    _write_rows_deep(store / f"{_FORK}.jsonl", rows)
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    root = _session_of(agg, _FORK)["knowledgeUse"]["homeReads"]["main"]["root"]
+    assert Path(root).name == "project"
+
+
 def test_a_fork_stays_when_anything_in_it_is_its_own_and_is_dropped_when_nothing_is(
     tmp_path, monkeypatch
 ):
@@ -12016,6 +12080,27 @@ def test_a_run_over_one_fork_keeps_the_helpers_it_copied(tmp_path, monkeypatch, 
     assert fork["errorsByCategory"] == {"runtime-exit": 3}
     assert _kit_usage_of(agg, _FORK)["tools"]["agent"] == {"Bash": 1}
     assert "kept 15 record(s) that 1 session(s) copied" in capsys.readouterr().err
+
+
+def test_two_forks_of_an_absent_source_count_the_helpers_they_copied_once(tmp_path, monkeypatch):
+    """A's transcript is gone and two forks hold copies of its helpers. The run counts each copied
+    helper in the first fork alone; the second keeps only what it did with `b` itself."""
+    store = _fork_with_helpers(tmp_path)
+    (store / f"{_FORK_SOURCE}.jsonl").unlink()
+    twin = _FORK[:-1] + ("0" if _FORK[-1] != "0" else "1")
+    for path in [store / f"{_FORK}.jsonl", *(store / _FORK / "subagents").glob("*.jsonl")]:
+        copy = store / path.relative_to(store).as_posix().replace(_FORK, twin)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_text(
+            path.read_text(encoding="utf-8").replace(_FORK, twin), encoding="utf-8"
+        )
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    first, second = (_session_of(agg, sid)["subAgents"] for sid in sorted((_FORK, twin)))
+    counted = ("count", "msgs", "agentsWithErrors")
+    assert [first[key] for key in counted] == [2, 10, 2]
+    assert [second[key] for key in counted] == [1, 3, 1]
 
 
 def test_kit_tokens_split_cache_writes_and_thinking_into_buckets_that_never_overlap(
