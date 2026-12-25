@@ -204,6 +204,12 @@ BAD   global 30 days, project 30, where every rule gives the same answer
 Each pair separates the right rule from every listed wrong one, where either datum alone lets one
 wrong rule pass.
 
+### A second implementation
+
+Where another implementation of the same format or rule exists, run both on the same inputs and
+settle each difference by the requirement, never by either program (a silent requirement leaves the
+case `[UNGROUNDED]`); never write a second one only to compare.
+
 ---
 
 ## Exploratory Charter

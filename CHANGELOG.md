@@ -38,7 +38,7 @@ blocks.
 ## 2026-12-25
 
 ### SKILL-MODIFIED: what the kit's own work taught since 15 December, written into its skills
-- **What:** 206 new or changed texts in 62 files. What an adopter meets first:
+- **What:** 207 new or changed texts in 62 files. What an adopter meets first:
   - `post-task-review` has a new reference, `rule-text-review.md`, on how to read rule text before it ships; its pages on planted errors, fix rounds, claims and gate output gain rows;
   - `plan-critic` reads the documents of a Large spec together once before the build starts, and gives the fresh reader of its second run a list of questions; `spec-driven-dev` waits for the reviewer's answer when that read changes the approved scope, or a part of the design the reviewer has not delegated;
   - `test-case-review` gives its report to one fresh reader who tries to refute the findings before a person sees them;
