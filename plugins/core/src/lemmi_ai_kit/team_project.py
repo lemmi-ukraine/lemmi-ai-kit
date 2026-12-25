@@ -1219,7 +1219,7 @@ def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     # A push sends the real objects, never what `git replace` shows in their place.
     environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     environment["GIT_NO_LAZY_FETCH"] = "1"
-    # A git older than 2.44 ignores the line above. Set, even empty, this list allows no
+    # A git older than 2.45 ignores the line above. Set, even empty, this list allows no
     # transport, so such a git refuses the fetch instead of making it.
     environment["GIT_ALLOW_PROTOCOL"] = ""
     try:
