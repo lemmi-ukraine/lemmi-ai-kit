@@ -193,13 +193,14 @@ _NOT_PRINTED = frozenset(("Cc", "Cf", "Cs", "Zl", "Zp"))
 _JOINERS = "\u200c\u200d"
 # The signs that a shell inside quotes, or git in a path, reads as more than themselves (`_plain`): a
 # variable, a command or the end of the text, an earlier command (`!`, in an interactive bash or
-# zsh), a variable of cmd (`%`) and a pattern of git (`*`, `?`, `[`).
-_READ_SIGNS = "$`\\!%*?["
+# zsh), a variable of cmd (`%`), a pattern of git (`*`, `?`, `[`), and a list in braces (`{`), which
+# the bash 3.2 of a Mac expands inside a command that stands in a quoted text.
+_READ_SIGNS = "$`\\!%*?[{"
 # What ends the text: most commands of the skills hold a name between double quotes, and the jq text
 # of one between single quotes. PowerShell takes the typographic quotes for these two.
 _QUOTES = "\"\u201c\u201d\u201e'\u2018\u2019\u201a\u201b"
 _PLAIN = (
-    "none of the signs $ ` \\ ! % * ? [ and no quotation mark or apostrophe, no part that begins "
+    "none of the signs $ ` \\ ! % * ? [ { and no quotation mark or apostrophe, no part that begins "
     "with - and no : at its start"
 )
 # The folders under `.ai/` whose files stay on one machine; the scaffold seeds each with a

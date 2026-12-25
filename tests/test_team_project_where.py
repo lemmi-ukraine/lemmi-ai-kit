@@ -2145,6 +2145,8 @@ def test_a_docs_home_that_is_no_folder_inside_the_project_is_refused(
         # The search for an open change holds the name between single quotes.
         *("doc'; echo X; echo '", "it's", "l\u2019\u00e9quipe", "\u2018docs"),
         *("docs\u201a", "docs\u201b"),
+        # The bash of a Mac expands it inside "$(... "<file>")".
+        "{a,b}",
         *("-rf", "docs/-rf", ":(exclude)docs", "docs*", "docs?", "docs [a-z]"),
     ],
 )
@@ -2172,7 +2174,7 @@ def test_a_docs_home_that_a_shell_reads_as_more_than_a_folder_is_refused(
         "2027/docs",
         # Signs that mean nothing between quotes, in no shell, and nothing to git.
         *("R&D", "Docs (internal)", "docs+adr", "l\u02bc\u00e9quipe", "a, b"),
-        *("docs#1", "docs@team", "docs;id", "docs|id", "docs>id", "~/docs", "{a,b}^=]"),
+        *("docs#1", "docs@team", "docs;id", "docs|id", "docs>id", "~/docs", "a^=]"),
         *("\U0001f4da docs", "\U0001f468\u200d\U0001f4bb docs"),
     ],
 )
