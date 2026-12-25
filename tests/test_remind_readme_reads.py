@@ -541,6 +541,15 @@ def _name_a_helper_with_an_empty_name(project: Path, program: Path) -> None:
     _git(project, "config", "alias.remote-", f"!'{program}'")
 
 
+def _name_a_helper_that_git_corrects_to(project: Path, program: Path) -> None:
+    """The same partial clone, its transport `_`, the one name the hook allows: git has no
+    `remote-_`, and `help.autocorrect` lets it take the near name that an alias defines."""
+    _leave_out_a_folder(project, program)
+    _git(project, "config", "remote.origin.vcs", "_")
+    _git(project, "config", "help.autocorrect", "-1")
+    _git(project, "config", "alias.remote-a", f"!'{program}'")
+
+
 def _path_with_an_older_git(folder: Path) -> str:
     """A PATH whose git does not know GIT_NO_LAZY_FETCH, as a git older than 2.45 may not."""
     folder.mkdir()
@@ -557,7 +566,12 @@ def _path_with_an_older_git(folder: Path) -> str:
 @pytest.mark.parametrize("older_git", [False, True], ids=["this git", "an older git"])
 @pytest.mark.parametrize(
     "plant",
-    [_name_a_file_monitor, _leave_out_a_folder, _name_a_helper_with_an_empty_name],
+    [
+        _name_a_file_monitor,
+        _leave_out_a_folder,
+        _name_a_helper_with_an_empty_name,
+        _name_a_helper_that_git_corrects_to,
+    ],
 )
 def test_the_listing_starts_no_program_that_the_project_names(
     tmp_path: Path, plant: Callable[[Path, Path], None], older_git: bool
@@ -588,7 +602,7 @@ def test_the_listing_starts_no_program_that_the_project_names(
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the stand-in for git is a shell script")
-def test_the_listing_carries_each_of_its_three_protections(tmp_path: Path) -> None:
+def test_the_listing_carries_each_of_its_protections(tmp_path: Path) -> None:
     """The two variables cover each other on a current git, so no planted program shows that one
     of them is gone. A stand-in for git writes down what the call carries, then runs git."""
     project = _project(tmp_path, _FOLDER_README)
@@ -611,7 +625,10 @@ def test_the_listing_carries_each_of_its_three_protections(tmp_path: Path) -> No
     assert _context(done.stdout.decode("ascii")) == _line()
     no_fetch, transports, *argv = seen.read_text(encoding="utf-8").splitlines()
     assert (no_fetch, transports) == ("1", "_")
-    assert argv[argv.index("-c") + 1] == "core.fsmonitor=", argv
+    set_here = [
+        value for flag, value in zip(argv, argv[1:], strict=False) if flag == "-c"
+    ]
+    assert set_here == ["core.fsmonitor=", "help.autocorrect=0"], argv
     assert "ls-files" in argv, argv
 
 

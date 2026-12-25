@@ -1326,13 +1326,20 @@ def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     # A push sends the real objects, never what `git replace` shows in their place.
     environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     environment["GIT_NO_LAZY_FETCH"] = "1"
-    # A git older than 2.45 ignores the line above. This list allows only a transport named `_`,
-    # which no git has and no alias key can spell, so such a git refuses the fetch. Empty, it
-    # would allow one with an empty name, which the project's `alias.remote-` can define.
+    # A git older than 2.45 ignores the line above. This list allows only a transport named `_`:
+    # git has none, and no alias key of a git that old can spell `remote-_`. An empty list would
+    # allow an empty name, which the project's `alias.remote-` can define. `help.autocorrect=0`
+    # below keeps git from taking a near name, `alias.remote-a`, for it.
     environment["GIT_ALLOW_PROTOCOL"] = "_"
     try:
         done = subprocess.run(
-            [find_program("git"), "--no-optional-locks", *args],
+            [
+                find_program("git"),
+                "--no-optional-locks",
+                "-c",
+                "help.autocorrect=0",
+                *args,
+            ],
             cwd=project,
             capture_output=True,
             input=feed,

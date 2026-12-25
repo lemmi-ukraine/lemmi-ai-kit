@@ -26,7 +26,6 @@ import shutil
 import stat
 import subprocess
 import sys
-import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -591,29 +590,6 @@ def test_census_claims_files_whose_names_git_quotes(consumer: Consumer) -> None:
     assert result.returncode == 0, out
     assert "claimed by NO partition" not in out, out
     assert out.count("NO GIT HISTORY - deletion is permanent") == 2, out
-
-
-@pytest.mark.skipif(
-    sys.platform != "darwin", reason="elsewhere the forms are two files"
-)
-def test_census_claims_a_name_macos_keeps_with_its_accents_apart(
-    consumer: Consumer,
-) -> None:
-    """A file a macOS program saves can keep `й` as a letter and a mark, where git lists it in one
-    piece."""
-    apart = unicodedata.normalize("NFD", ".specs/новий план.md")
-    assert apart != ".specs/новий план.md"
-    _write(consumer.repo, apart, "tracked\n")
-    _commit(consumer.repo, "a spec whose accents are kept apart")
-    assert apart in {
-        f".specs/{path.name}" for path in (consumer.repo / ".specs").iterdir()
-    }, "the precondition: the disk keeps the form it was given"
-
-    result = _audit(consumer, "census", "--root", ".specs")
-
-    out = _both(result)
-    assert result.returncode == 0, out
-    assert "claimed by NO partition" not in out, out
 
 
 def test_evidence_reads_the_type_of_a_file_whose_name_is_not_ascii(

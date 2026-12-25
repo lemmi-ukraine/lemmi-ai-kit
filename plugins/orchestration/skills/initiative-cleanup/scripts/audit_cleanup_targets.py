@@ -71,7 +71,6 @@ import os
 import posixpath
 import subprocess
 import sys
-import unicodedata
 from pathlib import Path, PurePosixPath
 
 # Extensions treated as CODE for implementation evidence. A hit in a documentation file --
@@ -270,14 +269,7 @@ def git(root: Path, *args: str) -> list[str]:
         [find_program("git"), "-C", str(root), *args],
         capture_output=True,
     )
-    return [_one_form(os.fsdecode(name)) for name in proc.stdout.split(b"\0") if name]
-
-
-def _one_form(name: str) -> str:
-    """`name` as git lists it on macOS, where a letter with its accent apart and the same letter in
-    one piece name one file: the disk keeps the form it was given, git prints the second. Elsewhere
-    the two are two files, and `name` stays as it is."""
-    return unicodedata.normalize("NFC", name) if sys.platform == "darwin" else name
+    return [os.fsdecode(name) for name in proc.stdout.split(b"\0") if name]
 
 
 def _resolves_to_commit(root: Path, ref: str) -> bool:
@@ -376,7 +368,6 @@ def cmd_census(root: Path, target: str) -> int:
     replaces: `git ls-files --error-unmatch <dir>` exits 0 if ANY file under it is
     indexed, so a mixed directory passes while an untracked file inside it is
     recoverable by nothing."""
-    target = _one_form(target)
     tracked, untracked, ignored = _partition(root, target)
     claimed = tracked | untracked | ignored
 
@@ -386,7 +377,7 @@ def cmd_census(root: Path, target: str) -> int:
         return 1
 
     on_disk = {
-        _one_form(p.relative_to(root).as_posix())
+        p.relative_to(root).as_posix()
         for p in base.rglob("*")
         if p.is_file()
         and not any(m in f"/{p.relative_to(root).as_posix()}" for m in ARCHIVE_MARKERS)

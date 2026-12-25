@@ -211,6 +211,7 @@ diff <(find <target> -type f | sed 's|^\./||' | sort) \
          git -c core.quotePath=false ls-files --others --exclude-standard -- <target>; \
          git -c core.quotePath=false ls-files --others --ignored --exclude-standard -- <target>; } | sort) 2>/dev/null
 # any line only in the left column is a file no partition claimed — resolve it before removing anything
+# (a name with a quote, or on macOS one that keeps its accents apart, shows here though git may hold it)
 ```
 
 `tasks/` and `.specs/` are routinely half-untracked — docs are authored across sessions and land with

@@ -191,6 +191,8 @@ def tracks_folder_readme(project_dir: str) -> bool:
                 "--no-optional-locks",
                 "-c",
                 "core.fsmonitor=",
+                "-c",
+                "help.autocorrect=0",
                 "-C",
                 project_dir,
                 "ls-files",
@@ -200,8 +202,9 @@ def tracks_folder_readme(project_dir: str) -> bool:
                 AI_FOLDER_EXCLUDE,
             ],
             # A git older than 2.45 can ignore the first variable. The second allows only a
-            # transport named `_`, which no git has and no alias key can spell, so such a git
-            # refuses the fetch. Empty, it would allow one with an empty name: `alias.remote-`.
+            # transport named `_`: git has none, and no alias key of a git that old can spell
+            # `remote-_`. An empty list would allow an empty name, which `alias.remote-` defines.
+            # `help.autocorrect=0` keeps git from taking a near name, `alias.remote-a`, for it.
             env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"},
             stdin=subprocess.DEVNULL,
             capture_output=True,
