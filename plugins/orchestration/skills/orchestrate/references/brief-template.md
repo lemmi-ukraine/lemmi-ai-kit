@@ -60,17 +60,18 @@ that names none means the project has none.
   `orchestrate` skill's `references/scratch-cleanup.md`>
 
 ## Service (only in a brief for one stream of a multi-service plan)
-Paths are workspace-relative with the repository first: a worker started inside the repository drops
-that first segment. The team-map row travels whole, because a worker started inside a repository
-reads no file of the parent folder. The lookup line prints the same row where you can run the kit's
-commands; the row is the copy you can always read.
-- Repository: <the service's folder name, as the team map names it>
+Paths are workspace-relative and start with the service as the team map names it (`billing`, or
+`apps/web` in a monorepo): a worker started inside that folder drops that name, and one started at a
+monorepo's top folder keeps the path as written. The team-map row travels whole, because a worker
+started inside a repository reads no file of the parent folder. The lookup line prints the same row
+where you can run the kit's commands; the row is the copy you can always read.
+- Repository: <the service, as the team map names it: its folder name, or its path in a monorepo>
 - Team-map row: | <service> | <owner> | <language> | <rules file> | <test command> | <produces> | <consumes> |
 - Team-map lookup: `uv run --no-project --directory "${KIT_CORE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-map --workspace "<absolute workspace folder>" --service <service>`
 - Rules file: <the repository's AGENTS.md, from the workspace folder>
 - Contracts: produces <id>@<version>; consumes <id>@<version> (changed) <`none` for an empty side; `(changed)` follows a contract this change alters>
 - Contract tests: <id>: <path> (published by <stream>) (written by <services>; run by <service>) <one entry for each changed contract; `(published by ...)` only when that stream creates the test; `<id>: none: <reason>` when no test is possible>
-- Write scope: <path>, <path>, <path> (scratch) <every path starts with the repository folder; one is the scratch folder>
+- Write scope: <path>, <path>, <path> (scratch) <every path starts with the service as `Repository` names it; one is the scratch folder>
 - Predecessor streams: <stream ids, or `none`>
 - Predecessor pull requests: <repository#number (what it adds), or `none`>
 - Spec revision: <repository>@<7 to 40 hex digits> <the tracked location's commit this brief was cut from>

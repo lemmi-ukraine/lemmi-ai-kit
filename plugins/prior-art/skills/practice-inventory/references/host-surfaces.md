@@ -193,8 +193,10 @@ describes, each with the claims it rests on, tagged `observed`, `measured by the
 - **To read plus Unread equals Found** in every row, and the `all` line's Found equals the
   denominator. To read is what the area files will cover: the partition's file sets add up to the
   `all` line's To read (SKILL.md, Step 5). For a local folder, To read is `copy.txt` less
-  `skipped.txt`, and each settings file `bindings.md` prints no `unread` line for; Unread is
-  `left-out.txt`, `skipped.txt` and each file with an `unread` line.
+  `skipped.txt`, and each settings file for which `bindings.md` prints a line of another kind than
+  `unread`; an `unread` line beside it (one statement of a rules file, one hook entry) is named in
+  the Unread cell and not counted. Unread is `left-out.txt`, `skipped.txt` and each settings file
+  whose only lines are `unread`.
 - **Unread** says why for every file left out: binary, vendored, generated, a `skipped:` or
   `excluded:` line of the hidden-text scan, a surface no reader's time covers. An unread file is
   named in the plan's limits; it is never silently dropped.
