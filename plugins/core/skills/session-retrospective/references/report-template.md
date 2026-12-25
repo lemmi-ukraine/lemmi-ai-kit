@@ -185,8 +185,8 @@ digest) as an error, so its shell error counts read higher, and a report that co
 ran them, in the sub-agent figures and in the kit usage and its tokens. A window built by an earlier
 version reads higher there: do not compare the two.}
 
-{Since v12 a run over several sessions counts what a fork's main transcript copied once, in the
-session it came from, and a digest marks text the host put into a session `HOST:`, not `USER:`.
+{Since v12 a run counts what a fork's main transcript copied once, in the session it came from or,
+when that one is not in the run, in one fork, and a digest marks text the host put into a session `HOST:`, not `USER:`.
 A window built by an earlier version reads higher in calls, errors, messages and correction
 candidates: do not compare the two.}
 
