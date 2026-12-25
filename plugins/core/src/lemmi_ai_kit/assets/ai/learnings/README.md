@@ -10,7 +10,7 @@ its permanent home.
 - `.ai/learnings/<slug>--2.md` to `<slug>--9.md`: part files of the same task, which
   `learnings-file` hands out when the main file has a change not yet committed (an untracked
   file counts), when git cannot say whether it has one, or when the main file is not here but
-  another branch or a tag holds it.
+  a branch (this one too), a tag or another ref holds it.
 - `.ai/learnings/<YYYY-MM-DD>-<topic>.md`: the lessons of a session with no task.
 
 **Who writes which file.** A session asks the kit's `learnings-file` subcommand for its path
