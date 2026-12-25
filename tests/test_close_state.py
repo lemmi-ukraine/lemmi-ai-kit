@@ -2287,6 +2287,26 @@ def test_a_task_path_in_another_letter_case_is_measured_as_git_spells_it(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+@pytest.mark.parametrize("held", ["src/a.py", "old/gone.py"], ids=["edited", "deleted"])
+def test_a_file_typed_with_a_slash_at_its_end_is_measured(
+    tmp_path: Path, form: str, held: str
+) -> None:
+    """Git reads the slash as "a folder" and lists nothing, so the changed file was a `yes`.
+    Control: with everything committed, the edited file's same words are `yes`."""
+    root = _spelled_repo(tmp_path)
+    done = _close_of(root, form, f"{held}/")
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert f"1 uncommitted task path(s): {held}; " in done.stdout, done
+
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "done")
+    if (root / held).exists():
+        done = _close_of(root, form, f"{held}/")
+        assert done.stdout.startswith("Safe to close: yes - "), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
 @pytest.mark.parametrize("composed", ["true", "false"])
 def test_a_task_path_with_its_accent_written_another_way_is_measured(
     tmp_path: Path, form: str, composed: str
@@ -2657,6 +2677,79 @@ def test_a_task_path_inside_a_folder_that_cannot_be_listed_cannot_be_measured(
     if "*" not in path:
         done = _close_of(root, form, "src/b.py", path)
         assert f"1 uncommitted task path(s): {path}; " in done.stdout, done
+
+
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("mode", [0, 0o111], ids=["none", "enter"])
+@pytest.mark.parametrize(
+    ("kind", "pattern"),
+    [
+        ("ignored", "*/a.py"),
+        ("ignored", "*"),
+        ("in-ignored", "*/*/a.py"),
+        ("link", "*/a.py"),
+        ("behind-link", "*/*/a.py"),
+    ],
+)
+def test_a_pattern_passes_over_a_locked_folder_git_never_looks_into(
+    tmp_path: Path, form: str, kind: str, pattern: str, mode: int
+) -> None:
+    """No file in a folder that git ignores, or behind a link, can be uncommitted here. One such
+    folder that cannot be listed, a container's data for example, refused every pattern whose
+    wildcard matched it, and no commit cleared that."""
+    root = _spelled_repo(tmp_path)
+    (root / ".git" / "info" / "exclude").write_text("shut/\n", encoding="utf-8")
+    shut = (root if "ignored" in kind else tmp_path) / "shut"
+    if "link" in kind:
+        (root / "link").symlink_to(shut)
+    locked = shut / "in" if pattern.startswith("*/*/") else shut
+    for folder in (locked, root / "src" / "in"):
+        folder.mkdir(parents=True)
+        (folder / "a.py").write_text("2\n", encoding="utf-8", newline="\n")
+    _track(root, "src/in/a.py", "1\n")
+    locked.chmod(mode)
+    try:
+        before = _close_of(root, form, pattern)
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", "done")
+        after = _close_of(root, form, pattern)
+    finally:
+        locked.chmod(0o755)
+    assert before.stdout.startswith("Safe to close: no - "), before
+    assert " uncommitted task path(s): " in before.stdout, before
+    assert after.stdout.startswith("Safe to close: yes - "), after
+
+
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("path", ["shut", "shut/a.py", "shut/*.py", "*/a.py"])
+def test_a_locked_folder_git_ignores_still_refuses_what_may_be_uncommitted_in_it(
+    tmp_path: Path, form: str, path: str
+) -> None:
+    """The controls of the case above. The path itself goes into the folder, so whether it is there
+    is not known; or the pattern matches a folder that git ignores and still holds a file of, whose
+    change git cannot see."""
+    root = _spelled_repo(tmp_path)
+    (root / ".git" / "info" / "exclude").write_text("shut/\n", encoding="utf-8")
+    shut = root / "shut"
+    shut.mkdir()
+    (shut / "a.py").write_text("1\n", encoding="utf-8", newline="\n")
+    if path == "*/a.py":
+        _git(root, "add", "--force", "shut/a.py")
+        _git(root, "add", "-A")
+        _git(root, "commit", "-q", "-m", "held though ignored")
+        (shut / "a.py").write_text("2\n", encoding="utf-8", newline="\n")
+    shut.chmod(0)
+    try:
+        done = _close_of(root, form, path)
+    finally:
+        shut.chmod(0o755)
+    _assert_refused(
+        done, form, "could not measure: shut is a folder that cannot be listed"
+    )
 
 
 @_NOT_ROOT

@@ -136,7 +136,9 @@ that a link stands for. The root's git still counts one it does not ignore as an
 note also counts the folders inside it that cannot be listed, and says when the search stopped, after
 20,000 folders. A task path that is, or lies in, a folder that cannot be listed, given or matched by
 a pattern, is not measured, because git reads that folder as empty: exit 2, or with groups `no` with
-"<name>: could not measure: <why>".
+"<name>: could not measure: <why>". A pattern passes over one that git never looks into, because no
+file there can be uncommitted: a link, a folder behind a link, or an ignored folder that holds
+nothing tracked.
 
 A pattern, or a path through a link, is not measured when it can reach another repository, because
 a pattern matched on disk misses a deleted file: the run is refused (exit 2), or with groups the
@@ -146,9 +148,10 @@ deleted file whose own name holds one of `*?[:` is read as a pattern: name its f
 Not seen: a link inside a given folder to a place within another repository or to a folder of
 repositories; a repository past the first 20,000 folders that a pattern or a link reaches; an
 uncommitted file behind a link that stays in its repository, because git reads the link alone; a
-folder that cannot be listed inside one that a pattern matches; a file in other letters than a
-pattern's that lies deeper than the pattern has parts; and a submodule's new commit that the root has
-not recorded, unless the submodule's folder is the path.
+folder that cannot be listed inside one that a pattern matches; a repository in a folder that a
+pattern passes over; a file in other letters than a pattern's that lies deeper than the pattern has
+parts; and a submodule's new commit that the root has not recorded, unless the submodule's folder is
+the path.
 
 EXIT CODES
     0  the line was printed
@@ -1359,7 +1362,7 @@ def shown_path(real: str, here: str) -> str:
 
 def group_push_note(name: str, folder: str, ceiling: str) -> str:
     """The commits on HEAD no remote-tracking ref holds, read with no fetch, so the note says the
-    refs are cached; `git rev-list` is the only other git that runs in the folder."""
+    refs are cached."""
     counted = git(
         Path.cwd(),
         "-C",
@@ -1459,24 +1462,36 @@ class Spelling:
     def of(self, path: str) -> tuple[str, list[str]]:
         """The task path's name in the line, as its folder lists it, and what git is asked about for
         it: the path as given, and that in each spelling of what it opens. A file git holds letter
-        for letter as given is that one alone. Raises `Unmeasured` for a path that is, or lies in,
-        a folder that cannot be listed, because git reads such a folder as empty and exits 0."""
+        for letter as given is that one alone, a slash typed at its end left out: to git it says
+        "a folder". Raises `Unmeasured` for a path that is, or lies in, a folder that cannot be
+        listed, because git reads such a folder as empty and exits 0."""
         inside = from_root(self.root, path)
         if inside is None:
             return path, [path]
+        passed: set[Path] = set()
         for each in (*reversed(inside.parents), inside):
-            locked = [
-                f"{match.as_posix()} is a folder that cannot be listed"
+            locked = {
+                match
                 for match in self.matches(each)
                 if os.path.isdir(self.root / match)
                 and not os.access(self.root / match, os.R_OK | os.X_OK)
-            ]
-            if locked:
-                raise Unmeasured("; ".join(locked))
+            }
+            passed |= {match for match in locked - {each} if self.never_read(match)}
+            if locked - passed:
+                raise Unmeasured(
+                    "; ".join(
+                        f"{match.as_posix()} is a folder that cannot be listed"
+                        for match in sorted(locked - passed)
+                    )
+                )
         given = inside.as_posix()
         if given in self.held:
-            return path, [path]
-        found = [self.as_listed(match) for match in self.matches(inside)]
+            return given, [given]
+        found = [
+            self.as_listed(match)
+            for match in self.matches(inside)
+            if passed.isdisjoint((match, *match.parents))
+        ]
         name = path
         if os.path.lexists(self.root / inside) and found != [given]:
             name = found[0]
@@ -1489,6 +1504,19 @@ class Spelling:
             return [inside]
         found = glob.glob(str(inside), root_dir=self.root, include_hidden=True)
         return [Path(each) for each in found]
+
+    def never_read(self, folder: Path) -> bool:
+        """Whether git never looks into a folder that a pattern matches, so that no file in it can
+        be uncommitted: it is a link or behind one, or git ignores it and holds nothing in it."""
+        steps = (self.root / each for each in (folder, *folder.parents))
+        if any(_kp_is_link(str(step)) for step in steps):
+            return True
+        named = folder.as_posix()
+        status = group_status(str(self.root), str(self.root.parent), [named])
+        return any(
+            entry.startswith("!! ") and ignored_by(entry[3:], named)
+            for entry in status_entries(status.stdout)
+        )
 
     def opened(self, given: str, found: list[str]) -> list[str]:
         """What git holds under the names `found` on disk, and, gone from the disk or not, what a
@@ -1708,12 +1736,11 @@ def group_state(
     try:
         task_paths, asked = spelled_task_paths(Path(real), paths, held.stdout)
         nested, unread = nested_groups(Path(real), task_paths, measure=not below)
-    except Unmeasured as exc:
-        return [f"{name}: could not measure: {exc}"], []
-    try:
         status = group_status(
             folder, ceiling, [*asked, *LESSONS_EXCLUDED] if task_paths else paths
         )
+    except Unmeasured as exc:
+        return [f"{name}: could not measure: {exc}"], []
     except subprocess.TimeoutExpired:
         return [f"{name}: state unknown: git status passed its limit"], []
     if status.returncode != 0:
