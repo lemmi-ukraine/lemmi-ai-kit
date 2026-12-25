@@ -718,6 +718,17 @@ def test_a_plugin_that_is_no_kit_pack_is_named_and_reaches_no_command(
     assert line in (project / "AGENTS.md").read_text(encoding="utf-8").splitlines()
 
 
+def test_a_pack_written_by_its_plugin_name_is_that_pack(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-blind-spots task: `lemmi-ai-kit-python`, the name the host shows, is the
+    pack `python`, once, also beside that name, and the commands to move install it."""
+    packs = '["core", "lemmi-ai-kit-python", "python"]'
+    run = cli(capsys, "status", ready_team(tmp_path, release="0.0.1", packs=packs))
+    assert "packs: core, python" in run.lines, run.out
+    assert run.out.count("claude plugin install lemmi-ai-kit-python@lemmi") == 1
+
+
 def test_the_lead_moving_the_team_release_turns_a_match_into_a_difference(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

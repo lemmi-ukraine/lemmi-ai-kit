@@ -206,6 +206,8 @@ _PACK_NAME_RE = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _PLUGIN_NAMES: dict[str, str] = {
     pack: plugin for pack, plugin in PACK_PLUGIN_NAMES.items()
 }
+# A team may write a pack by its own name or by its plugin's, the one the host shows.
+_PACK_OF = {plugin: pack for pack, plugin in _PLUGIN_NAMES.items()}
 
 # The three forms a clone URL may take. A host starts and ends with a letter or a digit, a user
 # starts with neither `-` nor `.`, and an scp-like path does not start with `-`, so ssh can read
@@ -667,7 +669,8 @@ def _checked_packs(
     for item in cast("list[object]", value):
         if not isinstance(item, str) or not _PACK_NAME_RE.fullmatch(item):
             return None, (), "a pack value that is no name"
-        (names if item in PACKS else others).append(item)
+        pack = _PACK_OF.get(item, item)
+        (names if pack in PACKS else others).append(pack)
     return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(others)), ""
 
 
