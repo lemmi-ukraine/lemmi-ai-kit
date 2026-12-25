@@ -234,9 +234,9 @@ request is the team's to open, and Share, step 7 waits for its merge.
   only on a yes that names its visibility.
 - **The new branch starts at the commit checked out now,** unless the lead chose another; then the line
   is `git switch -c <branch> <commit>`. With no commit here yet, it starts at the remote's default
-  branch: `git switch --no-track -c <branch> origin/<that branch>`. Its push also sends every commit there that `origin` does not
-  hold: the lead's other work on the default branch or on a branch of their own. The table's
-  `commits already made` row names each one, as of this clone's last fetch.
+  branch: `git switch --no-track -c <branch> origin/<that branch>`. Its push also sends every commit
+  there that `origin` does not hold: the lead's other work on the default branch or on a branch of their
+  own. The table's `commits already made` row names each one, as of this clone's last fetch.
 - **Never commit or push on the default branch:** run the `git switch` line after the yes, before step 5,
   and `git push --no-follow-tags -u origin <branch>` at step 9.
 - **Steps 8 and 10 differ here.** Step 8 is the reading made before the table. When the lead's yes named
@@ -521,8 +521,10 @@ asked once per repository, and what Yes adds, come from Claude Code's documentat
 fix, with the `service-index` write of workspace mode and a commit, since that `CLAUDE.md` comes with
 the clone. Where a repository, such as a submodule or one of the member's own, sits directly inside and
 the team committed no list of service folders, `status` starts with a `not read:` line and lists the
-map's services as if each were a repository of its own, `refused` most often. Clone nothing and report
-the line: the lead commits the `.ai/service-folders.txt` it asks for.
+map's services as if each were a repository of its own, `refused` or `present, not a repository` most
+often. Clone nothing and report the line: the lead commits the `.ai/service-folders.txt` it asks for.
+Where the map also names a service kept in a repository of its own, by a clone URL, `status` lists that
+one only, and steps 4 to 7 are for it.
 
 **A2, a service folder already there with the same remote.** `status` reads `present`; it is left as
 it is and reported as present.

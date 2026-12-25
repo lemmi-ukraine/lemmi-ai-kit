@@ -1389,8 +1389,8 @@ _BINARY_PATTERNS = (
 # How many objects one `git cat-file` is asked for: their contents are held together until each
 # is judged, and a first push reads every version of every file.
 _OBJECTS_AT_ONCE = 64
-# The files a member's session, checks and team-block write in the team project read, which a setting of the lead's
-# own, such as a global excludes file, can keep out of the commit without a word.
+# The files a member's session, checks and team-block write in the team project read, which a setting
+# of the lead's own, such as a global excludes file, can keep out of the commit without a word.
 _TEAM_FILES = (
     "AGENTS.md",
     "CLAUDE.md",
@@ -1797,9 +1797,10 @@ def _mapped_services(project: Path) -> tuple[dict[str, str], str | None]:
     """The folder names of the team map's rows, case folded, when the services are repositories
     that sit in the team project itself (the parent layout), and the `not read:` line of
     `_judged_rows`, which says why a monorepo's own folders count as such; none in the specs
-    layout, where the services sit beside it. In a monorepo (`is_monorepo`), whose service folders are its own, only a row
-    with a clone URL names such a repository: service-index writes none there, and keeps the
-    `-` a person writes. Each name has what a refusal adds: there, why, with the way out."""
+    layout, where the services sit beside it. In a monorepo (`is_monorepo`), whose service folders
+    are its own, only a row with a clone URL names such a repository: service-index writes none
+    there, and keeps the `-` a person writes. Each name has what a refusal adds: there, why, with
+    the way out."""
     block = workspace.find_team_map(project)
     _, rows = spec_tables.read_team_map_table(block.path, block.body, block.begin_line)
     if not workspace.same_path(services_folder(block), project):
