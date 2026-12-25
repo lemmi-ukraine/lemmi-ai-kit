@@ -626,6 +626,19 @@ The rules members follow when they write the map:
 - commit the map on its own and push it promptly;
 - on a conflict, follow the recovery the run prints.
 
+### When the team project is on its host already
+
+A set-up run after the publish changes files that every member's agent loads, so they go in by a pull request. The
+commands write in the checkout itself and not in a worktree, and no block is ever written by hand instead:
+
+1. In the team project's checkout, `git status --porcelain` and `git branch --show-current`: on the default branch with nothing
+   changed, offer `git pull --no-rebase --ff-only` and go on after it. Otherwise say what you found and ask the lead first.
+2. Run the six steps here as always. Their writes stay uncommitted.
+3. Go on with [Publish](team-project.md#publish), A2: its table, then the new branch, which takes the written files along, the commit
+   by path, `preflight` and the push of that branch. The lead opens the pull request.
+4. After the push, `git switch <default branch>` brings the checkout back. The change reaches everybody, the lead too, with the merge
+   and a pull.
+
 ### When a service changes
 
 No write runs by itself, so a change to a service reaches the map only when somebody writes it. The

@@ -214,8 +214,9 @@ unverified: no git host's web interface was used):
   lead gave replaces the read-back. Steps 9 and 10 run as above; the address to report is the lead's.
 
 **A2, a team project whose repository already has a remote that no earlier run of these steps
-created:** a monorepo most often, or a specs repository or a team folder already in use. No repository
-is created: skip step 7, and A1's new repository with it.
+created:** a monorepo most often, or a specs repository or a team folder already in use. A later set-up
+run in a team project that was published comes here too, whoever created its remote. No repository is
+created: skip step 7, and A1's new repository with it.
 
 **First look whether that remote holds a branch,** before you ask the lead for anything. This line
 only reads (on Codex it needs the network approval, unverified):
