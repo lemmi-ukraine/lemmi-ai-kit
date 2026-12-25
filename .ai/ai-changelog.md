@@ -87,7 +87,7 @@
 - **Affected workflows:** `orchestrate` and `agent-delegate` (each brief that lets a worker run tests, each headless launch), `parallel-session-safety` (the verdict of a slow suite)
 
 ### INFRA-MODIFIED: The README reminder hook starts git without the programs a project's git settings name
-- **What:** the hook's one git call passes `-c core.fsmonitor=` and sets `GIT_NO_LAZY_FETCH=1` and, for a git older than 2.45, an empty `GIT_ALLOW_PROTOCOL`; `SECURITY.md` says how to open an unpacked project by cloning it first.
+- **What:** the hook's one git call passes `-c core.fsmonitor=` and sets `GIT_NO_LAZY_FETCH=1` and, for a git older than 2.45, `GIT_ALLOW_PROTOCOL=_`, a name no transport has; `SECURITY.md` says how to open an unpacked project by cloning it first.
 - **Why:** a project's own git settings could name the program that the hook started at each prompt, by two routes. No hypothesis: a test shows it.
 - **Files:** `plugins/core/hooks/remind_readme_reads.py`, `tests/test_remind_readme_reads.py`, `SECURITY.md`, `plugins/core/README.md`, `CHANGELOG.md`, the `plugin.json` stamps of Core
 - **Affected workflows:** the README reminder at each prompt, in Claude Code

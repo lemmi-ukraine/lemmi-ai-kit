@@ -183,12 +183,12 @@ Worth knowing, none of it a vulnerability report:
      The clone has neither the settings nor the git hooks of `project/.git`, and
      the second command keeps a later `git push` from starting those hooks. It
      holds the checked-out branch and the tags. Other branches, stashes, the
-     address of the project's own remote, uncommitted edits and files that git
-     does not track stay behind in `project`. It still carries the project's own
-     agent settings. A folder in it that is itself laid out as a git repository
-     keeps its settings, and a link in it can lead back into `project`: run no
-     git in either. If the clone fails, open neither `project` nor
-     `project-clean`.
+     address of the project's own remote, uncommitted edits, the files of
+     submodules and files that git does not track stay behind in `project`. It
+     still carries the project's own agent settings. A folder in it that is
+     itself laid out as a git repository keeps its settings, and a link in it can
+     lead back into `project`: run no git in either. If the clone fails, open
+     neither `project` nor `project-clean`.
    - **Commands that run the project's code on purpose**: its tests, its build,
      and the app import in the Bruno steps.
 6. **The Prior Art pack reads outside sources as data.** It fetches the named

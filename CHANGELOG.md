@@ -146,7 +146,7 @@ blocks.
 
 ### SECURITY: the README reminder hook no longer starts a program that a project's git settings name
 - **What:** the one `git ls-files` call of Core's README reminder hook runs with `-c core.fsmonitor=`,
-  `GIT_NO_LAZY_FETCH=1` and, for a git older than 2.45, an empty `GIT_ALLOW_PROTOCOL`, so that neither a file monitor nor a fetch program that a project's own git settings name is
+  `GIT_NO_LAZY_FETCH=1` and, for a git older than 2.45, `GIT_ALLOW_PROTOCOL=_`, a name no transport has, so that neither a file monitor nor a fetch program that a project's own git settings name is
   started at a prompt. `SECURITY.md` now says that a plain `git status` starts such programs whoever runs it, and how to
   open an unpacked project: which git is new enough, two commands that clone it first, what the clone leaves behind and
   what it still carries.
