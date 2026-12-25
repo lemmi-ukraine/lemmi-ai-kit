@@ -1550,7 +1550,11 @@ _NOT_READ = (
     "lies here, so it can be refused though the push sends no value.",
 )
 _SUBMODULES_NOT_READ = "The commits of a submodule are not read."
-# The two in a monorepo whose own folder is taken for a repository. There no commit is wrong.
+# The three for a folder that can be part of the repository itself. There no commit may be wrong.
+_NOT_NAMED = (
+    f"; if the folder is part of this repository, name it in {workspace.SERVICE_FOLDERS_FILE}, "
+    f"which git must track; if not,{_STAYS_HERE.removeprefix(';')}"
+)
 _NAMED_WITH_A_URL = (
     "; the team map gives that service a clone URL: write - there if the folder is part of this "
     f"repository; if not,{_STAYS_HERE.removeprefix(';')}"
@@ -2032,11 +2036,13 @@ def _path_refusal(
 ) -> dict[str, str]:
     """Why `copy` must not be sent whatever it holds, with the way out, or nothing: `services` is
     `_mapped_services`' answer, whose names hold a `/` in a monorepo (`apps/web`), and `embedded`
-    is `_embedded`'s."""
+    is `_embedded`'s. A folder of the map in which no repository lies can be part of this one."""
     parts = PurePosixPath(copy.path).parts
     for depth in range(1, len(parts) + 1):
         folder = "/".join(parts[:depth])
         way = services.get(folder.casefold())
+        if way == _STAYS_HERE and folder not in embedded:
+            way = _NOT_NAMED
         if way is not None or folder in embedded:
             return {f"a file under the service folder {folder}": way or _STAYS_HERE}
     local = None if copy.folder else _local_only(parts)
@@ -2103,7 +2109,8 @@ def _refusal(
     return _Refusal(
         f"{path}{f':{line}' if line else ''}: {'' if measured else 'could not measure: '}"
         f"{reason}{place}{way}",
-        bool(sent) and way not in (_NAMED_WITH_A_URL, _TAKEN_FOR_A_REPOSITORY),
+        bool(sent)
+        and way not in (_NOT_NAMED, _NAMED_WITH_A_URL, _TAKEN_FOR_A_REPOSITORY),
         measured,
     )
 
