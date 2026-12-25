@@ -2432,27 +2432,34 @@ def test_a_path_in_another_letter_case_reaches_a_repository_below_the_root(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
-@pytest.mark.parametrize("gone", [False, True], ids=["changed", "deleted"])
+@pytest.mark.parametrize("change", ["edited", "deleted", "deeper"])
 @pytest.mark.parametrize(
     ("pattern", "tracked"), [("Src/*.py", "Src/c.py"), ("s*/A.py", "sub/A.py")]
 )
 def test_a_pattern_in_another_letter_case_is_measured_as_git_spells_it(
-    tmp_path: Path, form: str, pattern: str, tracked: str, gone: bool
+    tmp_path: Path, form: str, pattern: str, tracked: str, change: str
 ) -> None:
     """The disk opens `src/a.py` for such a pattern and git does not, so the change was a `yes`.
     `tracked`, which git does match, is clean: one match alone does not make the pattern a good
-    one. Control: with everything committed, the same words are `yes`."""
+    one. Deeper, because a `*` crosses folders to git. Control: with everything committed, the same
+    words are `yes`."""
     root = _spelled_repo(tmp_path)
     if not _ignores_case(tmp_path):
         pytest.skip("this disk tells letter case apart, so the pattern misses the file")
     (root / tracked).parent.mkdir(exist_ok=True)
     (root / tracked).write_text("1\n", encoding="utf-8", newline="\n")
     _track(root, tracked, "1\n")
-    if gone:
-        (root / "src" / "a.py").unlink()
+    changed = "src/a.py"
+    if change == "deleted":
+        (root / changed).unlink()
+    elif change == "deeper":
+        _git(root, "commit", "-q", "-m", "clean", "--", changed)
+        changed = "src/in/a.py"
+        (root / "src" / "in").mkdir()
+        (root / changed).write_text("2\n", encoding="utf-8", newline="\n")
     done = _close_of(root, form, pattern)
     assert done.stdout.startswith("Safe to close: no - "), done
-    assert "1 uncommitted task path(s): src/a.py; " in done.stdout, done
+    assert f"1 uncommitted task path(s): {changed}; " in done.stdout, done
 
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "done")
