@@ -319,8 +319,8 @@ that sent work the wrong way. One judge and 12 rows: 0 wrong of 12 is consistent
   keeps such a list of the kit or project it judges against: when that is an installed kit or a plain folder and it
   changed since, every row that cites one of its files is judged again. No rescan of a local folder has run for real
   yet.
-- **A run's close in a folder with no git commit.** When the folder a run starts in holds no commit (a blind run's
-  fresh folder, or a folder no repository holds), the closing review's blast-radius step and its close line cannot
+- **A run's close in a folder with no git commit.** When the folder a run starts in holds no commit (a folder no
+  repository holds, or a new repository), the closing review's blast-radius step and its close line cannot
   be computed there.
 
 ## Core prerequisite and the other packs
