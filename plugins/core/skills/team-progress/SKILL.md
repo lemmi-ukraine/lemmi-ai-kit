@@ -171,6 +171,7 @@ The states file is `<team>/.ai/tmp/changes/states.json`. Read the addresses it l
 two in this loop (for "finish": those of the task). An address on another host than `github.com` stays "not checked".
 
 ```bash
+mkdir -p "<team>/.ai/tmp/changes" || exit 1
 : > "<team>/.ai/tmp/changes/states.jsonl"
 for url in \
   "https://github.com/example/api/pull/12" \
