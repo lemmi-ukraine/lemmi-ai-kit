@@ -107,7 +107,7 @@ Each dimension is scored 0 (small), 1 (medium), or 2 (large). Sum all scores for
 ## Override Mechanism
 
 The user can override the classification at any time:
-- "This is small, skip the spec" → proceed directly
+- "This is small, skip the spec" → no spec: take the Small path of SKILL.md, with its go-ahead rule
 - "Make this a full spec" → create the four Large documents (requirements, design, tasks, verification plan) regardless of score
 - "Just do a lightweight spec" → create the three Medium documents (spec, tasks, test plan)
 

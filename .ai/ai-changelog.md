@@ -12,6 +12,31 @@
 
 ## 2026-12-23
 
+### SKILL-MODIFIED: A Small task starts on a go-ahead, and two pull request skills say they work with GitHub only
+- **What:**
+  - `spec-driven-dev`'s Small path says what starts the work. A request to make the change is the go-ahead; a ticket link or
+    a task file alone is not, and neither is the answer to a clarifying question. Without one the agent shows a plan of two or
+    three lines and stops, and a run with nobody to ask ends with that plan. The repository and the branch are named before
+    the first edit, and a branch is created or switched only when the user or a project rule asks for it or the user agreed.
+    With a go-ahead and `main` checked out, the agent names `main` and edits there.
+    A project rule that asks for more, such as the template's plan before a bug fix, still holds.
+    `references/size-detection.md`, the `Small tasks` line of the seeded `AGENTS.md` and the README follow it.
+  - `pr-review-concise` and `pr-comment-resolver` name GitHub in their descriptions and stop on a pull or merge request on
+    another host, where a `gh` login does not help. A GitHub Enterprise host counts as GitHub: there they name the host on
+    every `gh api` and `gh auth` call, because `gh api` goes to github.com when the user is signed in to both. When neither the
+    name nor `gh` shows whether it is GitHub, they ask before they stop or suggest a login.
+- **Why:** the Small path said "Proceed to implementation" with no word on permission, while Medium and Large wait for
+  approval. Three agents given the old line and an answer to their own question said they would create a branch and edit
+  files; three given an earlier, longer draft of the new line said they would show a plan and wait. With a request to make
+  the change, all six would start. That is what six agents of one model said to one short prompt, not a run, and the shipped
+  wording was not tried. `gh` suggests a login for every remote it does not know, whatever the host.
+- **Files:** `plugins/core/skills/spec-driven-dev/SKILL.md`, `plugins/core/skills/spec-driven-dev/references/size-detection.md`,
+  `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `plugins/orchestration/skills/pr-review-concise/SKILL.md`,
+  `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `AGENTS.md`, `README.md`, `docs/upstream-sync.toml`; Core's
+  and Orchestration's `plugin.json` stamps
+- **Affected workflows:** spec-driven development of Small tasks, kit-setup's seeding of `AGENTS.md`, pull request review,
+  comment resolution
+
 ### SKILL-MODIFIED: prior-art-review makes a score run home its close can measure, re-acquires a clone a stop left partly checked out, and says which mode ran an earlier form of a refused command
 - **What:** `references/run-protocol.md`: score mode's step 2 makes the run home with no character but letters,
   digits, `-`, `/`, `\` and `:` in its path, ignores `.ai/usage/` and `.ai/tmp/` beside `.specs/`, and makes one empty
