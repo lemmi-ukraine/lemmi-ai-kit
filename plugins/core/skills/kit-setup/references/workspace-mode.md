@@ -124,15 +124,16 @@ The proposal also shows what a team project needs; show each line to the team le
   files says that it shows git what is in it, and one for a folder around the place that it shows the
   rest of that folder too: look with the lead at what is in the folder first.
   Where no line does it, the run names the rule, for the lead to take out or make narrower by hand.
-  None of these stops the run. On the lead's yes, in this order:
-  1. **The docs home,** when the run asks for it (step 4). While that is open, the run gives no line for
-     `docs/`.
-  2. **Step 4's scaffold with `--docs-home`,** its dry run first: it also writes each of the kit's own
-     files the project does not have, such as the templates, which this run does not name.
-  3. **This dry run again.** Take the lines for `.gitignore` from it, never from the run before the
-     answer, and put them at the end of that file.
-  4. **The team's rules** that the kit proposes (step 4). This run does not name them.
-  5. **This dry run once more:** of the places, it names only what the lead did not want.
+  None of these stops the run. When it asks which folder is the docs home, ask the lead that first (step 4):
+  while it is open, the run gives no line for `docs/`. Then show the lead one list and write nothing of it
+  before their yes: the files that step 4's scaffold with `--docs-home` names in its dry run, among them each
+  of the kit's own files the project does not have, such as the templates, which this run does not name; and
+  this run's lines for `.gitignore`. On the yes, in this order:
+  1. **Step 4's scaffold with `--docs-home`.**
+  2. **This dry run again.** Put the lines for `.gitignore` that it gives now at the end of that file. Show
+     the lead each one that was not in the list first.
+  3. **The team's rules** that the kit proposes (step 4). This run does not name them.
+  4. **This dry run once more:** of the places, it names only what the lead did not want.
 - **The release line** that the `status` action of `team-project` prints: the installed kit against the team
   release (step 4). A difference is reported, never blocked.
 - **`not indexed: nested (<path>)`**: a git repository one folder too deep to be a service. If it is
