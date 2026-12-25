@@ -454,7 +454,7 @@ def test_the_printed_commands_run_in_a_throwaway_repository(tmp_path: Path) -> N
         *_fork_problems(
             tmp_path,
             _the_line(lines, "git log --oneline origin/<trunk>"),
-            _the_line(lines, "git diff --name-status origin/<trunk>"),
+            _the_line(lines, "git diff --name-status --no-renames origin/<trunk>"),
         ),
         *_preview_problems(tmp_path, _the_line(lines, "git merge-tree")),
     ]

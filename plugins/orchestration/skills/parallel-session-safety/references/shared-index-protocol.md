@@ -326,7 +326,7 @@ compares it at its next boundary.
 re-reads the branch before every commit; do the same immediately before every tree stamp, every
 staging and every run on the live tree, and read three values: `git rev-parse --abbrev-ref HEAD`
 (the branch you were given), `git rev-parse HEAD` (the commit your evidence was built on) and
-`git diff --cached --name-only` (the staged list: empty, or your own paths). Compare each with the
+`git diff --cached --name-only --no-renames` (the staged list: empty, or your own paths). Compare each with the
 value your brief or your last stamp recorded. Any difference is a stop: read
 `git reflog --date=iso -n 20` to see who moved HEAD and when, and switch back only on the
 operator's word that names the branch, because switching straight back reverts in the working tree
@@ -363,7 +363,7 @@ same rule for a checking script you write, and its section 6 voids a run whose s
 
 **Stamp a proof of staged work with the tree.** `git write-tree` prints the id of the tree the
 index would commit: export that tree, run on the export, and write the id beside the result. Before
-the commit run it again and `git diff --name-only <tested-tree> <tree-now>`: a path of yours means
+the commit run it again and `git diff --name-only --no-renames <tested-tree> <tree-now>`: a path of yours means
 the result is about older content, so re-stage and re-run; another session's path means it staged
 meanwhile, which a path list tells apart from your change and a count cannot. After a commit made
 from the index with no pathspec (12a) `git rev-parse HEAD^{tree}` equals the tested id; a commit

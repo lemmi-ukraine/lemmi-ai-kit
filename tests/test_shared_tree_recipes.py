@@ -10,7 +10,7 @@ printed commands with their placeholders filled, and carries a control that coul
   and a peer's lock stops it with exit 128;
 * `git archive -o <file> <tree>` holds the staged content and not a later unstaged edit, and an
   export has no repository;
-* `git diff --name-only <tree-a> <tree-b>` names exactly the path I re-staged and the path a peer
+* `git diff --name-only --no-renames <tree-a> <tree-b>` names exactly the path I re-staged and the path a peer
   staged (the control: a tree against itself prints nothing);
 * after a commit with no pathspec `HEAD^{tree}` equals the stamp, after one with a pathspec while
   a peer staged another file it does not, and `git diff <tree> HEAD -- <paths>` still prints
@@ -80,11 +80,11 @@ _SPAN = re.compile(r"`([^`\n]+)`")
 _PRINTED: dict[str, str] = {
     "branch": "git rev-parse --abbrev-ref HEAD",
     "commit": "git rev-parse HEAD",
-    "staged": "git diff --cached --name-only",
+    "staged": "git diff --cached --name-only --no-renames",
     "reflog": "git reflog --date=iso -n 20",
     "archive": "git archive -o <file> <id>",
     "stamp": "git write-tree",
-    "names": "git diff --name-only <tested-tree> <tree-now>",
+    "names": "git diff --name-only --no-renames <tested-tree> <tree-now>",
     "tree": "git rev-parse HEAD^{tree}",
     "paths": "git diff <tested-tree> HEAD -- <paths>",
     "read": "git read-tree HEAD",

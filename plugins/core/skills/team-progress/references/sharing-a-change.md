@@ -66,7 +66,7 @@ gh api --hostname github.com user --jq .login
 gh pr list -R "github.com/<owner>/<repository>" --state open --limit 200 \
   --json url,title,author,headRefName,baseRefName,isCrossRepository,changedFiles,files \
   --jq '{read: length, cut: (length >= 200), found: (map({url, title, by: .author.login, head: .headRefName, base: .baseRefName,
-    fork: .isCrossRepository, files: .changedFiles, files_cut: (.changedFiles != (.files | length)),
+    fork: .isCrossRepository, files: .changedFiles, files_cut: (.changedFiles != (.files | length) or any(.files[]; .changeType == "RENAMED")),
     holds: (.files | map(.path) | map(select(IN("<file>"))))}) | map(select(.files_cut or (.holds | length > 0))))}'
 ```
 
@@ -76,8 +76,8 @@ Several files: `IN("<file>", "<another file>")`. **For a task that is not on the
 The answer is complete only when the command ended with 0 and nothing was cut:
 
 - `cut: true`: run it again with 1000 in both places. Still cut: the list was not read.
-- `files_cut: true` and your file not in `holds`: the host names at most 100 files here. Read them all with
-  `gh api --hostname github.com --paginate "repos/<owner>/<repository>/pulls/<number>/files?per_page=100" --jq '.[].filename'`
+- `files_cut: true` and your file not in `holds`: the host names at most 100 files here, and a renamed file by its new name only. Read them all with
+  `gh api --hostname github.com --paginate "repos/<owner>/<repository>/pulls/<number>/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty'`
 
 First leave out each one with `fork: false` whose `head` is `<default>`: it carries the default branch elsewhere and is no change
 of this file. Then the first row that fits what is left counts:

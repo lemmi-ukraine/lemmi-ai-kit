@@ -164,7 +164,7 @@ itself both rules give the same answer, and the case could not tell them apart
   until the frozen gate; at each later commit, a tests-only change needs no re-check, and code the
   trial read gets the run repeated on the kept inputs with a byte comparison of the output, and a
   re-timing where the trial timed it, written as a section of the trial's record that names the tip
-  (`git diff --name-only <trial commit> <tip>` decides; tests and documents only need none). Delete
+  (`git diff --name-only --no-renames <trial commit> <tip>` decides; tests and documents only need none). Delete
   the kept copies, which hold session ids and transcript text, only after the last re-check.
 - **A bar over real data takes its allowed values from the code's own constants,** never a list typed
   from memory: dry-run it on a synthetic store that holds every fixed label first. Where the bar

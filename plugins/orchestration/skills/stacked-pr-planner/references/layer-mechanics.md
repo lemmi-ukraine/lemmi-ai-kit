@@ -16,7 +16,7 @@ initiative's merge path to that chain: its pull request carries the chain's comm
 lands. Measure each option's side effect:
 
 ```bash
-git diff --name-status origin/<trunk> HEAD
+git diff --name-status --no-renames origin/<trunk> HEAD
 ```
 
 Its `M` and `D` rows list the files that differ from the trunk: a landing that takes HEAD's tree

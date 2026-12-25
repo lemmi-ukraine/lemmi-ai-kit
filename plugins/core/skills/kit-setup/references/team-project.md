@@ -171,7 +171,7 @@ git ls-remote origin                                             # run on GitHub
   and stage by path as A2 does, because `preflight` lists every tracked file and does not mark the
   ones that hold unfinished edits.
 - Run `preflight` again after the `git add` line and before the commit. Step 6 waits for
-  `preflight: ready`, and for `git -c core.quotePath=false diff --cached --name-only` to name exactly
+  `preflight: ready`, and for `git -c core.quotePath=false diff --cached --name-only --no-renames` to name exactly
   the files of the table's `first commit` row (`preflight` prints a character outside ASCII as `?`; A2
   says what to leave out of that comparison). On a difference commit nothing: show the table again and
   wait for a new yes.
@@ -288,7 +288,7 @@ steps open no pull request: the lead opens it on the git host, and Share, step 7
 
 - **One path per line in the table, and each path by name in `git add`:** never a folder such as
   `.ai/`, which hides what is in it.
-- **Then compare** `git diff --cached --name-only` with the paths of that list that
+- **Then compare** `git diff --cached --name-only --no-renames` with the paths of that list that
   `git status --porcelain -- <each path of that list>` shows changed or new: they must match. A
   file git already holds unchanged, such as a `.ai/service-folders.txt` the lead committed
   earlier, stages nothing and is left out of the comparison. Never take the

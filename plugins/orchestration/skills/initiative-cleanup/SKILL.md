@@ -220,7 +220,7 @@ their own commits. `git rm` **refuses** on untracked paths, and a plain delete o
 
 | Partition | Action | Recovery |
 |---|---|---|
-| Tracked | `git rm` | `git log --diff-filter=D --name-only` |
+| Tracked | `git rm` | `git log --diff-filter=D --name-only --no-renames` |
 | **Untracked** | **Preserve FIRST**, then remove | see below — the copy is not enough |
 
 Copy to a dated backup directory (`<backup-root>/<date>-<initiative>/`), then remove, and say so in

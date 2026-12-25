@@ -67,8 +67,10 @@ and derive again how many layers can be built in parallel.
 Open pull requests are the other delta. List their files with
 `gh pr list --limit 1000 --json number,changedFiles,files` and compare the length of `files` with
 `changedFiles`: `gh pr diff` refuses a pull request above 20,000 changed lines, so a loop that hid its
-errors skipped exactly the largest. List a pull request whose `files` is shorter with
-`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[].filename'`, and count the answers
+errors skipped exactly the largest. List a pull request whose `files` is shorter, or holds a
+`changeType` of `RENAMED` (its `path` is the new name only), with
+`gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | .filename, .previous_filename // empty'`,
+and count the answers
 against the pull requests you asked about. On an Enterprise host add `--hostname <host>`, the host in
 the link that `gh pr view <n> --json url` prints: `gh pr` takes its host from the remote, while `gh api`
 without it goes to github.com when the user is signed in to both (gh 2.106.1). `--hostname` takes an ssh

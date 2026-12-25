@@ -622,7 +622,7 @@ project does.
 who reads it), the branch to push never holds this commit: it would publish the lessons the drain is
 about to remove, machine details included. The operator puts it on a local branch, from the project
 root (`<store files>`: the paths above that exist; `<date>`: the day). The block takes in everything
-that is staged, so first unstage whatever `git diff --cached --name-only` lists beside store files.
+that is staged, so first unstage whatever `git diff --cached --name-only --no-renames` lists beside store files.
 HEAD and the files stay as they are, so the drain goes on in the same checkout:
 
 ```bash

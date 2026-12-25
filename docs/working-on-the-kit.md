@@ -744,7 +744,7 @@ names it, whose `exclude` is empty and whose other settings are `pyproject.toml`
 base and at the tip, and compare the two lists. With such a config it found 32 errors in
 three flow-mapping scripts, the same 32 before a linting round and after it.
 
-Before a branch is frozen, compare the changed files (`git diff --name-only <base>`) with
+Before a branch is frozen, compare the changed files (`git diff --name-only --no-renames <base>`) with
 the three lists, check each one that a list names by its path at the base and at the tip,
 as above, and plant one error to show that the comparison can see it. Read the matrix in
 `.github/workflows/ci.yaml` too, for a Python that the local gates do not run (3.15 today,
@@ -1405,7 +1405,7 @@ workspace (another 448 to 456 for the pointer to the team map), before any `TODO
 filled. A room of 7,199 bytes for one project was about 6,750 for a workspace, so write beside the
 figure how it was measured. Write each figure's source file beside it; after merging
 a base that moved, intersect the files the base changed
-(`git diff --name-only <merge-base> <base>`) with those sources, recompute each hit on
+(`git diff --name-only --no-renames <merge-base> <base>`) with those sources, recompute each hit on
 the merged tree with the method that produced the figure, after reproducing the old
 figure from the branch tip to show the method right, and fix it in a commit of its own,
 so the merge commit stays a pure resolution. To size a file as it will stand after two

@@ -102,6 +102,7 @@ is missing here may still start one. Each costs about 0.37M tokens (a starting v
 |---|---|
 | plan-critic's second run, for the plans its `SKILL.md` names | yes, in place of the author's own re-read |
 | plan-critic's read of all documents of a Large spec before the build | yes, and one more when its findings change the documents |
+| spec-driven-dev's scenario probe of the drafted requirements | yes, when you choose it |
 | test-planner's reader of a Large task's requirements, before the cases are written | yes |
 | test-planner's builder's-eye reader, before the tasks gate | yes, one for about every seven tasks |
 | requirements-review's scenario probe | yes, unless the person declines it |
@@ -111,7 +112,9 @@ is missing here may still start one. Each costs about 0.37M tokens (a starting v
 | a spec-driven task, before it is called closed ([review-checklist.md](review-checklist.md), Step 9) | yes, a blind reader |
 | the whole review run in a fresh context ([fresh-context-review.md](fresh-context-review.md)) | yes, when you choose it |
 | learning-consolidator's check of its archive verdicts, before the plan is shown | yes |
+| learning-consolidator's reader of a script that rewrites a file holding work that exists nowhere else, before the operator runs it (its `references/consolidation-actions.md`) | yes, one |
 | consolidation-critic's fidelity read (C6) | yes, one for each pack of entries, in the size its `SKILL.md` gives |
+| a ledger commit rebuilt after a peer's commits landed first ([fix-rounds.md](fix-rounds.md), section 2b) | yes, it is read again on the new base |
 | an outward text ([fix-rounds.md](fix-rounds.md), section 4) | yes, and again where that section asks for a second round |
 | the cases of [rule-text-review.md](rule-text-review.md) | no: the patch's reader, before the diff; for an agent that built its own change, the fresh reader of its fix round |
 | the finished pages read whole after a corrected claim ([review-checklist.md](review-checklist.md), Step 0) | no: the fix round's reviewer, who reads the pages before the diff |

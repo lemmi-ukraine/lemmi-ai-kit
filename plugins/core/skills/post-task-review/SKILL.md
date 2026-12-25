@@ -45,7 +45,7 @@ For every symbol the diff adds, removes, renames or changes the signature of, en
 dependents and **write the list down**:
 
 ```bash
-git diff --name-only HEAD                                   # the changed files
+git diff --name-only --no-renames HEAD                      # the changed files
 git ls-files --others --exclude-standard -- <source-roots>  # new files not yet added
 git grep -n --untracked "<symbol>" -- <source-roots>        # every reader, per changed symbol
 ```
