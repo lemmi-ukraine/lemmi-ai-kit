@@ -7,10 +7,14 @@ A scan is read from a module's syntax tree, never from its words: a recursive wa
 `walk`, or a `glob` that goes below one folder) or a `git ls-files` that starts at a whole
 surface. That is the repository root, `assets_root()`, `skills_root()`, and a folder below them
 that holds many things of one kind; a path that names one skill, or one folder of the root
-other than `plugins/` and `docs/`, is not. A surface is followed through assignments, loops,
-a module's own function arguments and defaults, and `copytree`.
+other than `plugins/` and `docs/`, is not. A surface is followed to a plain name through
+assignments, loops, `copytree`, and the arguments and defaults of a module's own functions. As
+in Python, a function's own name hides the module's. A name that holds a surface once counts as
+one in its whole function: give another folder a name of its own.
 
-This reading does not see a scan made by a kit function, one that takes each skill from the
+A scan with any other start is not seen: one at what a function or a fixture returns, at what a
+method is given, at an attribute or a dictionary's value, or at the root written another way, as
+with `.parent.parent`. Nor is a scan made by a kit function, one that takes each skill from the
 manifest, one in a helper module under `tests/`, or a second scan with no marker in a module
 that already marks a test.
 """
@@ -63,6 +67,17 @@ def _called(call: ast.Call) -> str:
             return ""
 
 
+def _assigned(node: ast.AST) -> tuple[list[ast.expr], ast.expr] | None:
+    """What an assignment writes to, and the value it gives."""
+    match node:
+        case ast.Assign(targets=targets, value=value):
+            return targets, value
+        case ast.AnnAssign(target=target, value=ast.expr() as value):
+            return [target], value
+        case _:
+            return None
+
+
 class _Module:
     """One test module, and its names that hold a whole surface as far as its text tells."""
 
@@ -77,12 +92,20 @@ class _Module:
         self.texts: dict[str, str] = {}
         self.of_this_file = {"__file__"}
         for node in self.tree.body:
-            match node:
-                case ast.Assign(targets=[ast.Name(id=name)], value=value):
+            match _assigned(node):
+                case ([ast.Name(id=name)], value):
                     if isinstance(value, ast.Constant) and isinstance(value.value, str):
                         self.texts[name] = value.value
                     if "__file__" in ast.unparse(value):
                         self.of_this_file.add(name)
+                case _:
+                    pass
+        # The names each function binds itself, its parameters included.
+        self.own: set[tuple[str, str]] = set()
+        for scope, node in self.nodes:
+            match node:
+                case ast.Name(id=name, ctx=ast.Store()) | ast.arg(arg=name):
+                    self.own.add((scope, name))
                 case _:
                     pass
         self.held: set[tuple[str, str]] = set()
@@ -101,7 +124,8 @@ class _Module:
         """Whether `node` is a whole surface, or holds one."""
         match node:
             case ast.Name(id=name):
-                return (scope, name) in self.held or ("", name) in self.held
+                home = scope if (scope, name) in self.own else ""
+                return (home, name) in self.held
             case ast.Call(func=func, args=args):
                 called = _called(node)
                 if called in _ROOT_CALLS:
@@ -131,7 +155,11 @@ class _Module:
                 return any(self._reaches(part, scope) for part in parts)
             case ast.IfExp(body=first, orelse=second):
                 return self._reaches(first, scope) or self._reaches(second, scope)
-            case ast.Starred(value=inner) | ast.GeneratorExp(elt=inner):
+            case (
+                ast.Starred(value=inner)
+                | ast.GeneratorExp(elt=inner)
+                | ast.ListComp(elt=inner)
+            ):
                 return self._reaches(inner, scope)
             case _:
                 return False
@@ -145,10 +173,9 @@ class _Module:
         while known != len(self.held):
             known = len(self.held)
             for scope, node in self.nodes:
+                if (given := _assigned(node)) and self._reaches(given[1], scope):
+                    self._hold(scope, given[0])
                 match node:
-                    case ast.Assign(targets=targets, value=value):
-                        if self._reaches(value, scope):
-                            self._hold(scope, targets)
                     case (
                         ast.For(target=target, iter=source)
                         | ast.comprehension(target=target, iter=source)
@@ -159,9 +186,11 @@ class _Module:
                         named = [*arguments.posonlyargs, *arguments.args]
                         with_default = named[len(named) - len(arguments.defaults) :]
                         for argument, default in zip(
-                            with_default, arguments.defaults, strict=True
+                            [*with_default, *arguments.kwonlyargs],
+                            [*arguments.defaults, *arguments.kw_defaults],
+                            strict=True,
                         ):
-                            if self._reaches(default, ""):
+                            if default and self._reaches(default, ""):
                                 self.held.add((name, argument.arg))
                     case ast.Call():
                         self._follow_call(node, scope)
@@ -174,10 +203,12 @@ class _Module:
             self._hold(scope, call.args[1:2])
         if function := self.functions.get(called):
             names = [a.arg for a in [*function.args.posonlyargs, *function.args.args]]
+            given = [
+                *zip(names, call.args, strict=False),
+                *((k.arg, k.value) for k in call.keywords if k.arg),
+            ]
             self.held.update(
-                (called, name)
-                for name, value in zip(names, call.args, strict=False)
-                if self._reaches(value, scope)
+                (called, name) for name, value in given if self._reaches(value, scope)
             )
 
     def _is_scan(self, call: ast.Call, scope: str) -> bool:
@@ -208,17 +239,12 @@ class _Module:
         ]
 
     def is_marked(self) -> bool:
-        """Whether the module's `pytestmark`, or one test's decorator, is `whole_surface`."""
-        marks: list[ast.expr] = []
-        for node in self.tree.body:
-            match node:
-                case ast.Assign(targets=[ast.Name(id="pytestmark")], value=value):
-                    marks.append(value)
-                case ast.FunctionDef(decorator_list=decorators):
-                    marks.extend(decorators)
-                case _:
-                    pass
-        return any("mark.whole_surface" in ast.unparse(mark) for mark in marks)
+        """Whether the module's code, not its texts, names the marker: on itself, a class, a
+        test or one case."""
+        return any(
+            isinstance(node, ast.Attribute) and node.attr == "whole_surface"
+            for _, node in self.nodes
+        )
 
 
 def _read(folder: Path) -> dict[str, _Module]:
@@ -283,6 +309,10 @@ found = [p for root in roots for p in root.rglob("*")]
 packs = sorted((_ROOT / "plugins").iterdir())
 found = [p for pack in packs for p in pack.rglob("*")]
 """,
+    "test_through_a_list.py": """
+roots = [skills_root(p) for p in PACKS]
+found = [p for root in roots for p in root.rglob("*")]
+""",
     "test_through_a_helper.py": _ROOT
     + """
 def files(folder):
@@ -291,13 +321,32 @@ def files(folder):
 def test_all():
     assert files(_ROOT / "plugins")
 """,
+    "test_by_keyword.py": _ROOT
+    + """
+def files(*, folder):
+    return folder.rglob("*.py")
+
+def test_all():
+    assert files(folder=_ROOT / "plugins")
+""",
+    "test_keyword_default.py": _ROOT
+    + """
+def files(*, folder=_ROOT):
+    return folder.rglob("*.py")
+""",
+    "test_annotated.py": """
+_HERE: Path = Path(__file__)
+_BASE: Path = _HERE.resolve().parents[1]
+found = list(_BASE.rglob("*.py"))
+""",
     "test_os_walk.py": _ROOT + 'walked = list(os.walk(_ROOT / "docs"))\n',
     "test_glob_below.py": _ROOT
     + """
 def files(root=_ROOT):
     return root.glob("plugins/*/skills/*/SKILL.md")
 """,
-    "test_git_lists.py": _ROOT
+    "test_git_lists.py": '"""Not marked `pytest.mark.whole_surface`."""\n'
+    + _ROOT
     + 'listed = subprocess.run(["git", "ls-files", "-z"], cwd=_ROOT)\n',
     "test_of_a_copy.py": _ROOT
     + """
@@ -314,6 +363,7 @@ _NO_SCANS = (
     _ROOT
     + """
 _ONE = "demo"
+names = [folder.name for folder in (_ROOT / "plugins").iterdir()]
 
 def files(folder):
     return folder.rglob("*")
@@ -339,10 +389,18 @@ def test_a_planted_scan_without_the_marker_is_reported(tmp_path: Path) -> None:
 
 def test_a_marked_scan_and_a_narrow_walk_are_not_reported(tmp_path: Path) -> None:
     scan = _UNMARKED_SCANS["test_os_walk.py"]
-    whole = "pytestmark = pytest.mark.whole_surface\n" + scan
-    one = scan + "@pytest.mark.whole_surface\ndef test_one():\n    pass\n"
-    (tmp_path / "test_module_mark.py").write_text(whole, encoding="utf-8")
-    (tmp_path / "test_one_mark.py").write_text(one, encoding="utf-8")
+    marked = {
+        "module": "pytestmark = pytest.mark.whole_surface\n",
+        "one_test": "@pytest.mark.whole_surface\ndef test_one():\n    pass\n",
+        "one_method": """
+class TestAll:
+    @pytest.mark.whole_surface
+    def test_one(self):
+        pass
+""",
+    }
+    for name, mark in marked.items():
+        (tmp_path / f"test_{name}.py").write_text(scan + mark, encoding="utf-8")
     (tmp_path / "test_narrow.py").write_text(_NO_SCANS, encoding="utf-8")
     assert _judge(_read(tmp_path), {}) == ({}, [])
 
