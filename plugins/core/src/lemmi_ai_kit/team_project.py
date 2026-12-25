@@ -20,8 +20,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   commit carries the file, and `service-index --write` elsewhere, where the file is committed:
   there a block with another text than this kit writes is named and does not count as left, since
   another build or another release may have written it. A map in `AGENTS.md`, the old layout, has
-  no such block: the parent layout then prints no line, while the specs layout and a monorepo print
-  that it is not current. A `CLAUDE.md` that is a link never holds it, and is named with its fix. In the specs layout a second line, `rules import:`, says
+  no such block: the parent layout then prints no line, while a monorepo, and the specs layout until
+  `parent-claude --write` writes one, print that it is not current. A `CLAUDE.md` that is a link
+  never holds it, and is named with its fix. In the specs layout a second line, `rules import:`, says
   whether that `CLAUDE.md`
   imports the specs repository's `AGENTS.md`, without which a session at the workspace folder
   loads none of the team's rules, or why no line can import it (that `AGENTS.md` not there
@@ -715,8 +716,9 @@ def _move_lines(
         for plugin in plugins
     ]
     if others:
+        lead = "not in this list" if plugins else "no command here for"
         reinstall.append(
-            f"release:     not in this list: {', '.join(others)}: a pack of the kit's release "
+            f"release:     {lead}: {', '.join(others)}: a pack of the kit's release "
             f"{release}, or a plugin of the team's own; look in that release first, then in the "
             "team's rules"
         )

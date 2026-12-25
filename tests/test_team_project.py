@@ -664,8 +664,12 @@ def test_a_plugin_that_is_no_kit_pack_is_named_and_reaches_no_command(
     assert "claude plugin install" in run.lines[at - 1], run.out
     write(project / ".ai" / "team-kit.toml", kit_text("0.0.1", '["company-base"]'))
     alone = cli(capsys, "status", project)
-    assert run.lines[at] in alone.lines, alone.out
+    instead = run.lines[at].replace("not in this list", "no command here for")
+    assert instead in alone.lines, alone.out
     assert "claude plugin install" not in alone.out, alone.out
+    write(project / ".ai" / "team-kit.toml", kit_text("0.0.1", "[]"))
+    none = cli(capsys, "status", project)
+    assert "claude plugin install <plugin of each pack>@lemmi" in none.out, none.out
     write(project / ".ai" / "team-kit.toml", kit_text("0.0.1", packs))
     written = run_cli(capsys, "service-index", "--workspace", str(project), "--write")
     assert written.code == 0, written.out
@@ -3499,7 +3503,8 @@ def test_status_names_a_claude_md_that_is_a_link_as_left_with_its_fix(
     the release a match, the workspace folder's `CLAUDE.md` is a link to its `AGENTS.md`, a
     symlink and then a hard link. `status` says `team block: not current`, with the reason (a
     link) and the fix, and counts it as the one thing left: exit 1, never 2. That line reports
-    the file, so no `rules import:` line follows it (CH-50)."""
+    the file, so no `rules import:` line follows it (CH-50). In the parent layout, where the file
+    is committed, the line also says that the lead writes it."""
     workspace_folder, specs = specs_team(tmp_path)
     for name in SERVICES:
         repository(workspace_folder / name, origin=url(name))
@@ -3512,6 +3517,13 @@ def test_status_names_a_claude_md_that_is_a_link_as_left_with_its_fix(
     assert import_lines(run) == [], run.out
     assert run.lines[-1] == "status: 1 left", run.out
     assert run.code == 1, run.out
+    parent = ready_team(tmp_path / "parent")
+    (parent / "CLAUDE.md").unlink(missing_ok=True)
+    linked_claude(parent, kind)
+    (line,) = [x for x in cli(capsys, "status", parent).lines if "team block: " in x]
+    assert (
+        "a file of its own, then service-index --write writes it; the team lead" in line
+    )
 
 
 def test_write_is_refused_for_an_action_that_writes_nothing(
@@ -3634,7 +3646,8 @@ def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
 ) -> None:
     """team-project-collaboration#TC-126: a monorepo team project, its map and its root
     `CLAUDE.md` written by service-index. `status` prints the release and the team-block lines
-    only, no service list and no clone plan, and is ready; once the block is taken out of
+    only, no service list and no clone plan, and is ready; once the team moves to another release
+    the block, now of another text, is not compared, and once the block is taken out of
     `CLAUDE.md` it says so with service-index as its fix. The control: a parent-layout team
     project whose root `package.json` declares no workspace, its one service not cloned yet,
     still lists its services and its clone plan, and so it does when that `package.json`
@@ -3648,6 +3661,13 @@ def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
         f"team block: current in {shop / 'CLAUDE.md'}",
         "status: ready",
     ], run.out
+    kit_file = shop / ".ai" / "team-kit.toml"
+    same = kit_file.read_text(encoding="utf-8")
+    write(kit_file, kit_text("99.0.0"))
+    ahead = cli(capsys, "status", shop)
+    assert ahead.lines[-2].startswith("team block: not compared: "), ahead.out
+    assert (ahead.lines[-1], ahead.code) == ("status: 1 left", 1), ahead.out
+    write(kit_file, same)
     write(shop / "CLAUDE.md", "# CLAUDE.md\n")
     stale = cli(capsys, "status", shop)
     assert stale.code == 1, stale.out
@@ -3772,8 +3792,8 @@ def test_status_judges_the_team_block_of_a_monorepo_whose_map_names_another_repo
     """The team-status-repairs task, a monorepo whose map also names a repository of its own,
     `legacy`, by a clone URL. Its `CLAUDE.md` is committed like any monorepo's, so a block with
     another text is named and is not left, on another release it is not compared, and a block that
-    is not there is left, on the lead. The map moved to `AGENTS.md` changes nothing: `status` prints there what it prints in a monorepo
-    with no such row."""
+    is not there is left, on the lead. The map moved to `AGENTS.md` changes nothing: `status`
+    prints there what it prints in a monorepo with no such row."""
     shop = written_shop(tmp_path, capsys)
     team_map = shop / ".ai" / "team-map.md"
     written = team_map.read_text(encoding="utf-8")

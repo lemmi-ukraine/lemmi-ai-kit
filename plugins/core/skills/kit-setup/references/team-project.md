@@ -493,8 +493,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
     the map again only when it says the same there.
   - `team block: not compared ...`: the block is there and the installed release is not the team's.
   - `team block: could not measure: ...`: that `CLAUDE.md`, or a file the block is made from, cannot be
-    read, and the line names it. `status` ends with exit 2. The lead repairs the file and commits; on a
-    file only this machine cannot open, the member does.
+    read or breaks a rule, such as team rules over their limit, and the line names it. `status` ends with
+    exit 2. The lead repairs the file and commits; a file only this machine cannot open is the member's.
 - **Specs layout, on the workspace folder's `CLAUDE.md`:** `team block: current` or
   `team block: not current ...; parent-claude --write writes it`. Then
   `rules import: present in <path>` or
