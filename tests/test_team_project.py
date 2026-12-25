@@ -3912,6 +3912,75 @@ def test_parent_claude_from_a_linked_worktree_writes_the_file_that_status_names(
     assert f"team block: current in {claude}" in cli(capsys, "status", change).lines
 
 
+def test_a_worktree_names_the_declaration_that_is_not_read_at_the_main_checkout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A monorepo with a repository in it, such as a submodule, and no committed list of its folders.
+    The folder of that repository is empty in the worktree, so only the main checkout shows it."""
+    root = tmp_path.resolve()
+    project = team(root, [("orders", "-"), ("web", "-")])
+    write(project / "package.json", '{"name": "team", "workspaces": ["web"]}\n')
+    write(project / "web" / "package.json", '{"name": "web"}\n')
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "team files")
+    repository(project / "orders", commit=True)
+    change = worktree_of(project, root / "change")
+    control = cli(capsys, "status", project)
+    assert control.lines[0].startswith("not read: package.json: orders is"), control.out
+    run = cli(capsys, "status", change)
+    assert (run.code, run.lines) == (control.code, control.lines)
+
+
+def test_a_main_checkout_from_before_the_map_is_named_with_the_way_out(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The worktree has the map, so a line on a missing one must say which folder it means."""
+    folder, specs = published_team(tmp_path.resolve(), capsys, "specs")
+    change = worktree_of(specs, specs / ".claude" / "worktrees" / "change")
+    git(specs, "rm", "-q", "-r", ".ai")
+    told = f"the main checkout, {specs}, has no team map that reads (.ai/team-map.md: no team-map block"
+    run = cli(capsys, "status", change)
+    assert run.code == 2 and "orders: present" in run.lines, run.out
+    line = next(line for line in run.lines if line.startswith("team block:"))
+    assert told in line, run.out
+    assert line.endswith("; bring it to the default branch and ask again"), run.out
+    shown = parent_claude(capsys, change, "--write")
+    assert shown.code == 2 and told in shown.lines[0], shown.out
+    assert "bring it to the default branch" in shown.lines[0], shown.out
+    git(specs, "reset", "-q", "--hard")
+    assert cli(capsys, "status", change).code == 1  # billing is not cloned
+    assert (
+        f"team block: current in {folder / 'CLAUDE.md'}"
+        in cli(capsys, "status", change).lines
+    )
+
+
+@pytest.mark.parametrize("kind", ["a git folder kept apart", "a submodule"])
+def test_a_worktree_without_a_main_checkout_that_git_names_stands_for_itself(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    root = tmp_path.resolve()
+    _, specs = specs_team(root)
+    around = root / "around"
+    if kind == "a submodule":
+        repository(around, commit=True)
+        allowed = ("-c", "protocol.file.allow=always")
+        git(around, *allowed, "submodule", "--quiet", "add", str(specs), "specs")
+    else:
+        around.mkdir()
+        apart = ("--separate-git-dir", str(root / "store"))
+        git(around, "clone", "-q", "--no-local", *apart, str(specs), "specs")
+    change = worktree_of(around / "specs", around / "change")
+    repository(around / "orders", origin=url("orders"))
+    run = cli(capsys, "status", change)
+    assert run.code == 1, run.out
+    assert f"services in {around}:" in run.lines, run.out
+    assert {"orders: present", "billing: missing"} <= set(run.lines), run.out
+    assert parent_claude(capsys, change, "--write").code == 0
+    run = cli(capsys, "status", change)
+    assert f"team block: current in {around / 'CLAUDE.md'}" in run.lines, run.out
+
+
 def test_a_root_that_declares_folders_is_no_monorepo_for_status_from_a_worktree_either(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -16,8 +16,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when
   the map's Spec location line names the workspace folder, and beside it when the line names a
   specs repository; from a linked worktree of the team project, in or beside its main checkout,
-  which the lines on the team block are about too. It also says whether the `CLAUDE.md` of the
-  folder the services sit in holds
+  which the lines on the team block are about too, but in a monorepo, whose worktree has a
+  `CLAUDE.md` of its own; where git names no main checkout, the worktree stands for itself. It also
+  says whether the `CLAUDE.md` of the folder the services sit in holds
   the current team block, which `parent-claude --write` writes in the specs layout, where no
   commit carries the file, and `service-index --write` elsewhere, where the file is committed:
   there a block with another text than this kit writes is named and does not count as left, since
@@ -968,13 +969,22 @@ def services_folder(block: workspace.MarkedBlock) -> Path:
 
 
 def _place_of_services(block: workspace.MarkedBlock) -> tuple[Path, Path]:
-    """The folder the services of the map `block` sit in, and the main checkout of its team project,
-    in or beside which that folder is: a linked worktree has no service in it or beside it. Could
-    not measure as `services_folder` and `_main_checkout` are."""
+    """The folder the services of the map `block` sit in, and the main checkout of its team project
+    (`_checkout_for`), in or beside which that folder is: a linked worktree has no service in it or
+    beside it. Could not measure as `services_folder` is."""
     tracked = block.tracked_location
     beside = not workspace.same_path(services_folder(block), tracked)
-    checkout = _main_checkout(tracked)
+    checkout = _checkout_for(tracked)
     return (checkout.parent if beside else checkout), checkout
+
+
+def _checkout_for(tracked: Path) -> Path:
+    """The main checkout of the team project `tracked`, or `tracked` itself where git names none, as
+    for a worktree whose git folder is kept apart or is that of a submodule."""
+    try:
+        return _main_checkout(tracked)
+    except CouldNotMeasure:
+        return tracked
 
 
 def _entries(folder: Path) -> tuple[str, ...]:
@@ -1206,7 +1216,13 @@ def _team_block_check(
     try:
         # The map of `tracked`: a linked worktree of it, which `status` may have been asked about,
         # can stand on a commit with other services.
-        parent = compose(folder, tracked, _services_of(_map_rows(tracked)[1]))
+        _, rows = _map_of_main(tracked)
+    except CouldNotMeasure as problem:
+        return TeamBlockCheck(
+            TeamBlock.NOT_MEASURED, f"team block: could not measure: {problem.what}"
+        )
+    try:
+        parent = compose(folder, tracked, _services_of(rows))
     except CouldNotMeasure as problem:
         return TeamBlockCheck(
             TeamBlock.NOT_MEASURED,
@@ -1348,16 +1364,16 @@ def _names_repositories_only(tracked: Path, block: workspace.MarkedBlock) -> boo
 
 
 def _judged_rows(
-    tracked: Path, rows: Sequence[spec_tables.TeamMapRow]
+    tracked: Path, checkout: Path, rows: Sequence[spec_tables.TeamMapRow]
 ) -> tuple[Sequence[spec_tables.TeamMapRow], str | None]:
-    """The rows of the map of `tracked`, which holds its services, that may name a repository, and
-    the `not read:` line of `declaration_not_read`. A map with a clone URL and no row for a folder
-    of `tracked` itself gets no such line: its services are repositories, whatever the root
-    declares."""
+    """The rows of the map of `tracked`, whose main checkout `checkout` holds its services, that may
+    name a repository, and the `not read:` line of `declaration_not_read` there. A map with a clone
+    URL and no row for a folder of `tracked` itself gets no such line: its services are
+    repositories, whatever the root declares."""
     cloned = any(_clone_cell(row) is not None for row in rows)
     judged = _without_own(tracked, rows) if cloned else rows
     unread = not cloned or len(judged) < len(rows)
-    return judged, declaration_not_read(tracked) if unread else None
+    return judged, declaration_not_read(checkout) if unread else None
 
 
 def _monorepo_status(
@@ -1416,6 +1432,23 @@ def _map_rows(
     return block, rows
 
 
+def _map_of_main(
+    checkout: Path,
+) -> tuple[workspace.MarkedBlock, tuple[spec_tables.TeamMapRow, ...]]:
+    """`_map_rows` of the main checkout `checkout` of a linked worktree that has a team map. Could not
+    measure, with the way out, when that checkout has none that reads: it can stand on a commit from
+    before the map."""
+    try:
+        return _map_rows(checkout)
+    except CouldNotMeasure as problem:
+        raise CouldNotMeasure(
+            checkout,
+            None,
+            f"the main checkout, {checkout}, has no team map that reads "
+            f"({_where(problem, checkout)}); bring it to the default branch and ask again",
+        ) from None
+
+
 def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     """`team-project status` on the absolute folder `project`: see the module docstring.
     `compose` gives the current team block, read in every layout but the parent layout with its
@@ -1437,7 +1470,7 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
             and (not cloned or service_list_tracked(tracked))
         ):
             return _monorepo_status(release, tracked, compose)
-        judged, unread = _judged_rows(tracked, rows) if same else (rows, None)
+        judged, unread = _judged_rows(tracked, checkout, rows) if same else (rows, None)
         services = _judged(folder, judged)
     except CouldNotMeasure as problem:
         release = release_check(project)
@@ -1464,8 +1497,9 @@ def parent_claude(project: Path, write: bool, compose: ComposeParentClaude) -> O
     try:
         # From a linked worktree it is the file that every session beside the main checkout loads.
         given = workspace.find_team_map(project).tracked_location
-        tracked = _main_checkout(given)
-        block, rows = _map_rows(tracked)
+        tracked = _checkout_for(given)
+        inside = workspace.same_path(given, tracked)
+        block, rows = _map_rows(tracked) if inside else _map_of_main(tracked)
         folder = services_folder(block)
         if workspace.same_path(folder, tracked):
             return Outcome(
@@ -2075,7 +2109,7 @@ def _mapped_services(project: Path) -> tuple[dict[str, str], str | None]:
         rows = [row for row in rows if _clone_cell(row) is not None]
         way = _NAMED_WITH_A_URL
     else:
-        _, unread = _judged_rows(project, rows)
+        _, unread = _judged_rows(project, project, rows)
         if unread is not None:
             way = _TAKEN_FOR_A_REPOSITORY
     return dict.fromkeys((row.service.casefold() for row in rows), way), unread

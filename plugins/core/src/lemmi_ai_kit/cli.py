@@ -881,7 +881,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "content is not on this machine is could not measure. A 'left out:' line names a "
             "team file git ignores and changes no exit code. "
             "From a linked worktree status and parent-claude look at the main checkout for the "
-            "services and that file. "
+            "services and the parent CLAUDE.md; in a monorepo status takes the worktree's own. "
             "status also says whether the CLAUDE.md of the folder the services sit in holds the "
             "current team block, and in the specs layout whether it imports the specs "
             "repository's AGENTS.md. "
