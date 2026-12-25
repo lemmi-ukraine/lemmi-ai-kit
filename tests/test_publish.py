@@ -87,6 +87,7 @@ def _write(path: Path, text: str) -> None:
 # every pack carries. Spelled out here rather than imported, so the tests state the
 # contract instead of echoing the module under test.
 _STAMP = "0.2.0+codex.20260101000000"
+_MID_STAMP = "0.2.0+codex.20260101120000"
 _RESTAMP = "0.2.0+codex.20260102000000"
 _HOST_MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json")
 
@@ -824,6 +825,10 @@ def test_a_change_only_in_a_host_manifest_blocks(
     assert f"BLOCKED {_DRIFT} (1)" in out
     assert f"- plugins/demo/{host}" in out
 
+    _write_manifests(pack, _RESTAMP, host, **{field: before})
+    _commit_all(repo, "take the change back")
+    assert _demo_drift(repo).paths == ()
+
 
 @pytest.mark.parametrize(
     "restamped",
@@ -873,24 +878,43 @@ def test_a_host_manifest_is_held_to_its_own_version_only(tmp_path: Path) -> None
     assert _demo_drift(repo).paths == ()
 
 
-def _drop_manifest(tmp_path: Path, host: str) -> tuple[Path, str]:
-    """A stamped repo whose next commit deletes one host manifest and nothing else."""
+def _drop_manifest(tmp_path: Path, host: str, *, late: bool) -> tuple[Path, str]:
+    """A repo whose newest commit deletes one host manifest and nothing else.
+
+    `late`: the deleted one joined the pack after the other one's version was set, so no
+    commit that set that version holds it. Returns the commit that set it, too.
+    """
     repo, stamped = _stamped_repo(tmp_path)
-    (repo / "plugins" / "demo" / host).unlink()
+    pack = repo / "plugins" / "demo"
+    if late:
+        (left,) = (other for other in _HOST_MANIFESTS if other != host)
+        (pack / host).unlink()
+        _write_manifests(pack, _MID_STAMP, left)
+        stamped = _commit_all(repo, "a pack with one host manifest")
+        _write_manifests(pack, _MID_STAMP, host)
+        _commit_all(repo, "add the second one at the same version")
+        assert _demo_drift(repo).paths == (), "precondition: this state can be pushed"
+    (pack / host).unlink()
     _commit_all(repo, "drop one host manifest, keep the version in the other")
     return repo, stamped
 
 
+_WHEN_ADDED = pytest.mark.parametrize(
+    "late", [False, True], ids=["added-with-the-version", "added-later"]
+)
+
+
+@_WHEN_ADDED
 @pytest.mark.parametrize("host", _HOST_MANIFESTS)
 def test_a_deleted_host_manifest_blocks(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], host: str
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], host: str, late: bool
 ) -> None:
     """It takes a host's hooks, servers and description out of the payload with it.
 
-    It has no version of its own left, so like any other deleted payload file it is held
-    to the version in the manifest that stays.
+    It has no version of its own left, so it is held to the one in the manifest that
+    stays: a copy installed at any commit that carried both must hear of the change.
     """
-    repo, stamped = _drop_manifest(tmp_path, host)
+    repo, stamped = _drop_manifest(tmp_path, host, late=late)
 
     record = _demo_drift(repo)
     assert record.set_at == (stamped,)
@@ -903,17 +927,37 @@ def test_a_deleted_host_manifest_blocks(
     assert "restamp the one that is left" in out
 
 
+def test_deleting_a_manifest_without_a_version_blocks_too(
+    tmp_path: Path,
+) -> None:
+    """Such a manifest cannot be measured, and deleting it is not the way past that."""
+    repo, _ = _stamped_repo(tmp_path)
+    broken = _DEMO_MANIFESTS[1]
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP, _HOST_MANIFESTS[0])
+    _write(repo / broken, '{"name": "demo"}')
+    stamped = _commit_all(repo, "stamp one manifest, the other has no version")
+    with pytest.raises(publish.PublishCheckError, match="no readable `version`"):
+        publish.check(repo)
+    (repo / broken).unlink()
+    _commit_all(repo, "drop it")
+
+    record = _demo_drift(repo)
+    assert record.set_at == (stamped,)
+    assert record.paths == (broken,)
+
+
+@_WHEN_ADDED
 @pytest.mark.parametrize("host", _HOST_MANIFESTS)
 @pytest.mark.parametrize("remedy", ["restore", "restamp-the-one-left"])
 def test_either_remedy_for_a_deleted_host_manifest_clears_it(
-    tmp_path: Path, host: str, remedy: str
+    tmp_path: Path, host: str, remedy: str, late: bool
 ) -> None:
     """The control for the test above: a pack may keep one manifest, once restamped."""
-    repo, _ = _drop_manifest(tmp_path, host)
+    repo, _ = _drop_manifest(tmp_path, host, late=late)
     (left,) = (other for other in _HOST_MANIFESTS if other != host)
     pack = repo / "plugins" / "demo"
     if remedy == "restore":
-        _write_manifests(pack, _STAMP, host)
+        _write_manifests(pack, _MID_STAMP if late else _STAMP, host)
     else:
         _write_manifests(pack, _RESTAMP, left)
     _commit_all(repo, remedy)
@@ -941,6 +985,54 @@ def test_a_reused_version_string_is_measured_from_every_time_it_was_set(
     record = _demo_drift(repo)
     assert set(record.set_at) == {reverted, stamped}
     assert record.paths == (*_DEMO_MANIFESTS, _DEMO_SKILL)
+
+
+@pytest.mark.parametrize("merged_on", ["main", "feature"])
+def test_a_version_set_on_two_branches_is_measured_from_both(
+    tmp_path: Path, merged_on: str
+) -> None:
+    """Two branches each set one version string, and the merge keeps the feature's text.
+
+    A copy installed from main before the merge holds main's description and no skill edit,
+    and is told it is current. By default git's log leaves out the side of a merge that the
+    result does not equal, which is main's here, on whichever branch the merge is made.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    pack = repo / "plugins" / "demo"
+    _git(repo, "checkout", "-q", "-B", "main")
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _write_manifests(pack, _RESTAMP, description="The feature's.")
+    _edit_skill(repo)
+    on_feature = _commit_all(repo, "edit and stamp on the feature branch")
+    _git(repo, "checkout", "-q", "main")
+    _write_manifests(pack, _RESTAMP, description="Main's.")
+    on_main = _commit_all(repo, "the same stamp on main, other text")
+
+    _git(repo, "checkout", "-q", merged_on)
+    other, keep = ("feature", "theirs") if merged_on == "main" else ("main", "ours")
+    _git(repo, "merge", "-q", "-X", keep, "-m", "merge", other)
+
+    record = _demo_drift(repo)
+    assert set(record.set_at) == {on_feature, on_main}
+    assert record.paths == (*_DEMO_MANIFESTS, _DEMO_SKILL)
+
+
+def test_a_merge_that_brings_a_restamp_in_did_not_set_it(tmp_path: Path) -> None:
+    """The control for the test above: one branch set the version, so one commit did."""
+    repo, _ = _stamped_repo(tmp_path)
+    _git(repo, "checkout", "-q", "-B", "main")
+    _git(repo, "checkout", "-q", "-b", "feature")
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP, description="New.")
+    _edit_skill(repo)
+    on_feature = _commit_all(repo, "edit and restamp on the feature branch")
+    _git(repo, "checkout", "-q", "main")
+    _write(repo / "README.md", "main moved on\n")
+    _commit_all(repo, "a change outside the pack")
+    _git(repo, "merge", "-q", "-m", "merge", "feature")
+
+    record = _demo_drift(repo)
+    assert record.set_at == (on_feature,)
+    assert record.paths == ()
 
 
 def test_a_pack_with_no_host_manifest_cannot_measure(

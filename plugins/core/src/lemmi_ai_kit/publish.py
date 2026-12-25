@@ -522,65 +522,68 @@ def _blobs(root: Path, names: tuple[str, ...]) -> tuple[bytes | None, ...]:
     return tuple(found)
 
 
-def _run_starts(
-    log: tuple[str, ...], versions: list[str | None], current: str
-) -> tuple[str, ...]:
-    """The oldest commit of every unbroken run of `current` in `log` (newest first).
-
-    A run starts where the next older commit carries anything else, or nothing.
-    """
-    return tuple(
-        sha
-        for index, (sha, version) in enumerate(zip(log, versions, strict=True))
-        if version == current
-        and (versions[index + 1] if index + 1 < len(versions) else None) != current
-    )
-
-
 def _pack_drift(root: Path, spec: str) -> VersionDrift:
     manifests = tuple(
         host if spec == "." else f"{spec}/{host}" for host in HOST_MANIFESTS
     )
-    measured: list[tuple[str, tuple[str, str]]] = []
+    measured: dict[str, tuple[str, str]] = {}
     for manifest in manifests:
         found = _worktree_manifest(root, manifest)
         if found is not None:
-            measured.append((manifest, found))
+            measured[manifest] = found
     if not measured:
         raise PublishCheckError(
             f"{spec}: no host manifest ({', '.join(HOST_MANIFESTS)}) carries a version, "
             "so whether its payload changed since that version was set cannot be measured"
         )
 
-    # `--topo-order` keeps every child ahead of its parents, so a run of one version is
-    # never split by commit-date order. `--no-show-signature` keeps a `log.showSignature`
-    # config from interleaving GPG output with the hashes.
+    # Every commit that touched a manifest, with its parents. `--full-history` because by
+    # default git leaves out the side of a merge that the result does not equal, and a
+    # version set there with it. `--no-show-signature` keeps a `log.showSignature` config
+    # from interleaving GPG output with the hashes.
     log = _records(
         _git(
             root,
-            ("log", "--format=%H", "-z", "--topo-order", "--no-show-signature")
+            ("log", "--format=%H %P", "-z", "--full-history", "--no-show-signature")
             + ("--", *manifests),
         )
     )
-    blobs = _blobs(root, tuple(f"{sha}:{path}" for sha in log for path, _ in measured))
+    parents_of = {sha: parents for sha, *parents in (line.split() for line in log)}
+    commits = tuple(dict.fromkeys(sha for line in log for sha in line.split()))
+    names = tuple(f"{sha}:{path}" for sha in commits for path in manifests)
+    blobs = dict(zip(names, _blobs(root, names), strict=True))
+    held = {name: _read_manifest(raw) for name, raw in blobs.items()}
+
     set_at: dict[str, None] = {}  # ordered and deduplicated across the hosts
     changed: set[str] = set()
-    for column, (manifest, now) in enumerate(measured):
-        history = [_read_manifest(raw) for raw in blobs[column :: len(measured)]]
-        versions = [then[0] if then else None for then in history]
-        starts = _run_starts(log, versions, now[0])
+    for manifest, now in measured.items():
+        carrying = {
+            sha
+            for sha in commits
+            if (then := held[f"{sha}:{manifest}"]) is not None and then[0] == now[0]
+        }
+        # A commit set the version if it carries it and none of its parents does.
+        starts = tuple(
+            sha
+            for sha, parents in parents_of.items()
+            if sha in carrying and carrying.isdisjoint(parents)
+        )
         set_at.update(dict.fromkeys(starts))
-        # At the commits that set this manifest's own version, so the version is the same
-        # on both sides and any difference is in the fields beside it.
-        at = dict(zip(log, history, strict=True))
-        if any(at[sha] != now for sha in starts):
+        # The version is the same on both sides, so a difference is in another field.
+        if any(held[f"{sha}:{manifest}"] != now for sha in starts):
             changed.add(manifest)
+        # A manifest that is gone has no version of its own left. It counts as deleted
+        # under this one if any commit that carried this one still held it.
+        changed.update(
+            gone
+            for gone in manifests
+            if gone not in measured
+            and any(blobs[f"{sha}:{gone}"] is not None for sha in carrying)
+        )
 
     # Against the WORKING TREE, which is what an install copies: in a fresh clone that is
     # the commit being pushed, in the real checkout it includes uncommitted edits.
-    # A manifest read above is excluded because a restamp changes it. One that is gone was
-    # not read, so it stays in, and git names it if a commit in `set_at` still held it.
-    excludes = tuple(f":(exclude){manifest}" for manifest, _ in measured)
+    excludes = tuple(f":(exclude){manifest}" for manifest in manifests)
     for sha in set_at:
         changed.update(
             _records(
@@ -593,7 +596,7 @@ def _pack_drift(root: Path, spec: str) -> VersionDrift:
         )
     return VersionDrift(
         pack=spec,
-        version=" / ".join(dict.fromkeys(version for _, (version, _) in measured)),
+        version=" / ".join(dict.fromkeys(version for version, _ in measured.values())),
         set_at=tuple(set_at),
         paths=tuple(sorted(changed)),
     )
@@ -603,18 +606,18 @@ def version_drift(root: Path, payload: tuple[str, ...]) -> tuple[VersionDrift, .
     """Per pack: the payload paths changed since its version string was set.
 
     The version string is the promise an installed copy is updated against. "Set" means
-    every commit where a host manifest's version became the one it holds now -- the
-    oldest commit of each unbroken run of it in that manifest's history. Not the newest
-    commit touching the manifest: an edit to its description moves no version. And not
-    only the newest run: a reverted restamp puts back a string that copies were already
-    installed at, with a payload they never received.
+    every commit where a host manifest's version became the one it holds now: the commit
+    carries it and none of its parents does. Not the newest commit touching the manifest:
+    an edit to its description moves no version. And not only the newest such commit: a
+    reverted restamp puts back a string that copies were already installed at, with a
+    payload they never received, and two merged branches can each have set one string.
 
-    Each run start is diffed against the working tree, minus the two host manifests
+    Each of these commits is diffed against the working tree, minus the two host manifests
     themselves, since a restamp is a change to exactly those. A manifest is compared
     field by field instead, all but its version, with the commits that set that version:
     it holds hooks, server entries and a description, which ship like any payload file.
-    A deleted manifest has no version left, so it stays in the diff like any deleted file,
-    held to the version in the other one.
+    A deleted manifest is held to the version in the other one, and blocks if any commit
+    that carried that version still had it.
     A version in no commit yet has nothing to compare against; the working-tree probe
     blocks on it instead.
 
