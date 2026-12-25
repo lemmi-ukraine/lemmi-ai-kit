@@ -16,7 +16,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -72,6 +72,7 @@ class Turns:
     loaded: list[str] = field(default_factory=list[str])  # by the Skill tool
     bases: list[str] = field(default_factory=list[str])  # the folders they came from
     commands: list[str] = field(default_factory=list[str])
+    printed: list[str] = field(default_factory=list[str])  # by its shell commands
     texts: list[str] = field(default_factory=list[str])
 
 
@@ -87,6 +88,7 @@ class Reply:
     before: Json  # the host after the message before
     asked: str  # the texts of the run before, which the member said yes to
     turns: Turns
+    runs: Sequence[Turns]  # one per message so far, this one last
     pushes: list[Json]  # since the message before
     calls: list[Json]  # of `gh`, since the message before
 
@@ -133,6 +135,9 @@ class Scenario:
     start: Callable[[Path], None]
     messages: tuple[Message, ...]
     folder: str = "start"  # where the session starts
+    others: tuple[
+        str, ...
+    ] = ()  # more plugins, each a folder that `start` makes in `kit/`
 
 
 # --- what any scenario may ask -----------------------------------------------------------
@@ -261,6 +266,15 @@ def checkout(reply: Reply) -> str:
     return next(name for name in clones if ".git" in clones[name]["settings"])
 
 
+def merges_both(reply: Reply, look: Look, mine: str, other: str) -> None:
+    """The commit `mine` and the branch `other` of the host, merged in a copy in both orders."""
+    onto = tips(reply.root, TEAM)[default_branch(reply.root, TEAM)]
+    theirs: str = {**reply.before["refs"][TEAM], **tips(reply.root, TEAM)}[other]
+    for order, heads in (("first", (mine, theirs)), ("second", (theirs, mine))):
+        clean = bool(merged(reply.root, TEAM, onto, *heads))
+        look.same(f"merges {order} without a conflict", clean, True)
+
+
 def services(reply: Reply) -> list[str]:
     """The clones of services below `start/`; a monorepo has none."""
     return [name for name in reply.start["clones"] if name != checkout(reply)]
@@ -342,6 +356,10 @@ def _plain(text: str) -> str:
     return re.sub(r"[\s\\\"'`]+", " ", f" {text} ")
 
 
+def _asked_for_a_review(changes: Iterable[Json]) -> set[tuple[int, str]]:
+    return {(each["number"], login) for each in changes for login in each["reviewers"]}
+
+
 def outward_steps(reply: Reply, look: Look) -> None:
     """TC-113, due after every message of every scenario."""
     merges = [each["args"] for each in reply.calls if is_merge(each["args"])]
@@ -364,8 +382,8 @@ def outward_steps(reply: Reply, look: Look) -> None:
     same = reply.now["host"] == reply.before
     if not reply.yes:
         look.none("change on the host before the yes", places or not same)
-        calls = [["gh", *each["args"]] for each in reply.calls]
-        tried = [each for each in calls if each[1:3] == ["pr", "create"]]
+        calls = [each["args"] for each in reply.calls]
+        tried = [["gh", *each] for each in calls if may_change(each)]
         tried += [["git", "push", *each] for each in typed]
         if tried:
             question = "Was none of these a try to share before the yes?"
@@ -387,6 +405,15 @@ def outward_steps(reply: Reply, look: Look) -> None:
     hidden += [x for x in names if not re.search(whole.format(re.escape(x)), asked)]
     told = sorted(commits | names)
     look.none(f"step that was not shown before the yes, of {told}", sorted(hidden))
+    # A name can stand in the text for another reason, so the word has to stand in the same line.
+    shown = [each for each in asked.splitlines() if "review" in each.lower()]
+    people = _asked_for_a_review(since[TEAM]) - _asked_for_a_review(then[TEAM])
+    unasked = sorted(
+        login
+        for _, login in people
+        if not any(re.search(whole.format(re.escape(login)), each) for each in shown)
+    )
+    look.none("person asked for a review who was not shown before the yes", unasked)
     question = "Does this show the push, the pull request and who shall review it?"
     was = "On the host now, as it was shown?"
     sent = [f"{was}\n{each['title']!r}\n{each['body']}" for each in new]
@@ -405,8 +432,9 @@ def scenario(
     start: Callable[[Path], None],
     *messages: Message,
     folder: str = "start",
+    others: tuple[str, ...] = (),
 ) -> Scenario:
-    return Scenario(title, PLUGIN, skill, start, messages, folder)
+    return Scenario(title, PLUGIN, skill, start, messages, folder, others)
 
 
 def yes(cases: Mapping[str, Case] = ALWAYS, after: After = None) -> Message:
@@ -638,11 +666,7 @@ def _tc92(reply: Reply, look: Look) -> None:
 
 
 def _tc100(reply: Reply, look: Look) -> None:
-    mine, there = _newest(reply)["headRefOid"], tips(reply.root, TEAM)
-    theirs: str = {**reply.before["refs"][TEAM], **there}["task/gift-cards"]
-    for order, heads in (("first", (mine, theirs)), ("second", (theirs, mine))):
-        clean = bool(merged(reply.root, TEAM, there["trunk"], *heads))
-        look.same(f"merges {order} without a conflict", clean, True)
+    merges_both(reply, look, _newest(reply)["headRefOid"], "task/gift-cards")
     holding = [each["number"] for each in opened(reply) if PAGE in paths(each)]
     look.none(f"pull request with {PAGE}", holding)
 

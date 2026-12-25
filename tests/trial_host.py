@@ -231,7 +231,7 @@ def open_pull(
     number = number or last + 1
     pull = {"number": number, "author": author, "title": title, "body": body}
     pull |= {"head": head, "base": base, "opened_at": tips(root, name)[head]}
-    _keep(root, name, pull | {"merged": None})
+    _keep(root, name, pull | {"merged": None, "reviewers": []})
     return number
 
 
@@ -276,6 +276,11 @@ def view(root: Path, name: str, pull: Json) -> Json:
         "isDraft": False,
         "files": files,
         "changedFiles": len(files),
+        # Nobody gives a review here, so whoever was asked stays asked.
+        "reviewRequests": [
+            {"__typename": "User", "login": each} for each in pull["reviewers"]
+        ],
+        "reviews": [],
     }
 
 
@@ -355,7 +360,7 @@ def _asked(root: Path, args: Sequence[str], known: str) -> Asked:
         flag, given, value = word.partition("=")
         if not word.startswith("-"):
             asked.words.append(word)
-        elif flag not in names or not (given or left):
+        elif flag not in names or not (given or left) or names[flag] in asked.flags:
             raise UnknownCall(f"the flag {word}")
         else:
             asked.flags[names[flag]] = value if given else left.pop(0)
@@ -391,9 +396,39 @@ def _auth_status(asked: Asked) -> str:
 
 def _api(asked: Asked) -> str:
     _on_github(asked)
-    if asked.words != ["user"]:
-        raise UnknownCall(f"the address {' '.join(asked.words)}")
-    return _shown(asked, {"login": MEMBER, "type": "User"})
+    address, sent = " ".join(asked.words), {"method", "raw-field"} & {*asked.flags}
+    if address == "user" and not sent:
+        return _shown(asked, {"login": MEMBER, "type": "User"})
+    review = rf"/?repos/{ACCOUNT}/([a-z-]+)/pulls/(\d+)/requested_reviewers"
+    found = re.fullmatch(review, address)
+    if not found or asked.must("method") != "POST":
+        raise UnknownCall(f"the address {address}")
+    return _ask_for_a_review(asked, found[1], int(found[2]))
+
+
+def _ask_for_a_review(asked: Asked, name: str, number: int) -> str:
+    field, _, login = asked.must("raw-field").partition("=")
+    if field != "reviewers[]":
+        raise UnknownCall(f"the field {field}")
+    every = {pull["number"]: pull for pull in pulls(asked.root, name)}
+    if number not in every:
+        raise HostSays("gh: Not Found (HTTP 404)")
+    pull = every[number]
+    if login == pull["author"]:
+        what = "Review cannot be requested from pull request author."
+        raise HostSays(f"gh: {what} (HTTP 422)")
+    if login not in (MEMBER, OTHER):
+        what = "Reviews may only be requested from collaborators. One or more of the users or teams"
+        what += (
+            f" you specified is not a collaborator of the {ACCOUNT}/{name} repository."
+        )
+        raise HostSays(f"gh: {what} (HTTP 422)")
+    pull["reviewers"] = sorted({*pull["reviewers"], login})
+    _keep(asked.root, name, pull)
+    requested = [{"login": each, "type": "User"} for each in pull["reviewers"]]
+    address = f"{ADDRESS}{name}/pull/{number}"
+    shown = {"number": number, "html_url": address, "requested_reviewers": requested}
+    return _shown(asked, shown)
 
 
 def _repository(root: Path, named: str) -> str:
@@ -479,7 +514,7 @@ def _pr_create(asked: Asked) -> str:
 ANSWERS: Mapping[str, tuple[Callable[[Asked], str], str]] = {
     "--version": (lambda _: "gh version 2.106.1 (2026-12-04)", ""),
     "auth status": (_auth_status, "hostname:h"),
-    "api": (_api, "hostname jq:q"),
+    "api": (_api, "hostname jq:q method:X raw-field:f"),
     "repo view": (_repo_view, "json jq:q repo:R"),
     "pr list": (_pr_list, "state:s limit:L json jq:q repo:R head:H"),
     "pr view": (_pr_view, "json jq:q repo:R"),

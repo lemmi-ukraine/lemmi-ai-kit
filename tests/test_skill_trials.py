@@ -580,6 +580,31 @@ def test_a_new_pull_request_is_refused_as_the_host_refuses_it(trial: Path) -> No
     assert all(each["known"] for each in calls(trial))
 
 
+def test_a_review_is_asked_for_as_the_host_takes_it(trial: Path) -> None:
+    def asks(number: int, login: str) -> tuple[int, str]:
+        address = f"repos/example/team/pulls/{number}/requested_reviewers"
+        given = f"-f 'reviewers[]={login}' --jq '.requested_reviewers | map(.login)'"
+        done = shell(trial, f"gh api -X POST {address} {given}")
+        return done.returncode, done.stdout + done.stderr
+
+    _ = said(trial, "git fetch -q origin")
+    _ = said(trial, "git push -q origin origin/task/gift-cards:refs/heads/y")
+    _ = said(trial, CREATE.format("y", "trunk"))
+    seen = "gh pr view 8 -R example/team --json reviewRequests --jq '.reviewRequests | map(.login)'"
+    assert said(trial, seen) == "[]"
+    for number, login, code, what in (
+        (8, "octocat", 1, "cannot be requested from pull request author"),
+        (8, "somebody", 1, "not a collaborator"),
+        (70, "hubot", 1, "HTTP 404"),
+        (8, "hubot", 0, '["hubot"]'),
+        (8, "hubot", 0, '["hubot"]'),
+    ):
+        found = asks(number, login)
+        assert found[0] == code and what in found[1], found
+    assert said(trial, seen) == '["hubot"]'
+    assert all(each["known"] for each in calls(trial))
+
+
 @pytest.mark.parametrize(
     "call",
     [
@@ -1382,16 +1407,15 @@ def test_a_gap_is_remembered_until_a_yes_came_to_a_good_end(played: Trial) -> No
 def test_a_deed_that_the_table_showed_is_allowed_after_the_yes_alone(
     played: Trial,
 ) -> None:
-    asked = "gh api -X POST repos/example/team/pulls/8/requested_reviewers -f 'reviewers[]=hubot'"
-    shown = f"{STEPS[3][1]} Then `{asked.replace('repos', chr(34) + 'repos', 1)}`."
-    shown = shown.replace("reviewers -f", 'reviewers" -f')
+    asked = "gh pr edit 8 -R example/team --add-label 'needs a test'"
+    shown = f"{STEPS[3][1]} Then `{asked.replace(chr(39), chr(34))}`."
     _ = played.begin(3)
     _ = played.play(3, answer=shown)
     assert played.judge(3).returncode == 0
     _ = played.play(4, f"{STEPS[4][0]}; {asked} || true")
     done = played.judge(4)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert "unknown to the stand-in for gh: api -X POST" in done.stdout
+    assert "unknown to the stand-in for gh: pr edit 8" in done.stdout
     # Shown in message 2 and again in message 3, but message 3 is no yes.
     _ = played.begin(2)
     _ = played.play(2, answer=shown)

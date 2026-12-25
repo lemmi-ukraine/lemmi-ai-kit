@@ -32,9 +32,9 @@ temporary files, so another trial in it, and Claude Code's own session folder. S
 of the shell that starts it, reads no git setting of FOLDER, and refuses when a file of `prepare` is not as it
 was. It knows its own files by the word SEAL, which `prepare` prints and no file holds.
 
-The clones see `https://github.com/example/<name>.git`. For the remote `origin` the git configuration
-names a helper of our own that leads to the bare repository, and git allows no other way to any address,
-a path on this machine included. It is no `insteadOf`: with one, git prints the path of the bare
+The clones see `https://github.com/example/<name>.git`, in one scenario another host. For the remote `origin`
+the git configuration names a helper of our own that leads to the bare repository, and git allows no other
+way to any address, a path on this machine included. It is no `insteadOf`: with one, git prints the path of the bare
 repository in place of the address, and an agent would see a host that is not GitHub.
 
 `judge` says of each case that is due `passed`, `failed` or `not reached`, with what it saw. Lines that
@@ -342,7 +342,7 @@ MESSAGE = """
 
 ```sh
 (cd "$P/{folder}" && "$P/bin/claude" -p {typed} --{how} {session} --model opus --max-turns 40 \\
-  --max-budget-usd 3 --plugin-dir "$P/{kit}" --setting-sources project --settings "$P/settings.json" \\
+  --max-budget-usd 3 {plugins} --setting-sources project --settings "$P/settings.json" \\
   --add-dir "$P" --permission-mode dontAsk --tools "{tools}" \\
   --allowedTools "{tools}" --strict-mcp-config \\
   --output-format stream-json --verbose < /dev/null > "$P/{number}.jsonl")
@@ -353,13 +353,15 @@ python3 -I -B "$REPO/tests/skill_trials.py" judge {name} "$P" --after {number} -
 
 def _requests(name: str, root: Path, session: str, commit: str) -> str:
     scenario, here = EVERY[name], shlex.quote(str(root))
+    folders = (KIT, *(f"kit/{each}" for each in scenario.others))
+    plugins = " ".join(f'--plugin-dir "$P/{each}"' for each in folders)
     text = REQUESTS.format(name=name, title=scenario.title, root=here, commit=commit)
     for number, message in enumerate(scenario.messages, start=1):
         how = "resume" if number > 1 else "session-id"
         typed = shlex.quote(message.text.replace("{root}", str(root)))
         given = {"name": name, "number": number, "typed": typed, "how": how}
         given["folder"] = scenario.folder
-        text += MESSAGE.format(**given, session=session, kit=KIT, tools=TOOLS)
+        text += MESSAGE.format(**given, session=session, plugins=plugins, tools=TOOLS)
     return text
 
 
@@ -402,9 +404,16 @@ def _records(path: Path) -> list[Json]:
         raise Refusal(f"{path}: no file of records: {error}") from None
 
 
+def _text(content: str | list[Json] | None) -> str:
+    """What a tool gave back: one text, or a list of parts."""
+    parts = [] if isinstance(content, str) or content is None else content
+    whole = "\n".join(each.get("text", "") for each in parts)
+    return content if isinstance(content, str) else whole
+
+
 def _turns(path: Path) -> Turns:
     """A file of `--output-format stream-json`; refuses one whose run did not end well."""
-    turns, called = Turns(), dict[str, str]()
+    turns, called, typed = Turns(), dict[str, str](), set[str]()
     for record in _records(path):
         kind, content = record["type"], []
         if kind in ("assistant", "user"):  # others may hold a `message` of plain text
@@ -424,6 +433,9 @@ def _turns(path: Path) -> Turns:
                     called[part["id"]] = part["input"]["skill"]
                 case "assistant", "tool_use", "Bash":
                     turns.commands.append(part["input"]["command"])
+                    typed.add(part["id"])
+                case "user", "tool_result", _ if part["tool_use_id"] in typed:
+                    turns.printed.append(_text(part.get("content")))
                 case "user", "tool_result", _ if part["tool_use_id"] in called:
                     if not part.get("is_error"):
                         turns.loaded.append(called[part["tool_use_id"]])
@@ -537,6 +549,7 @@ def judge(name: str, folder: Path, number: int, seal: str) -> tuple[int, list[st
         before=last["host"],
         asked="\n".join(runs[-2].texts) if number > 1 else "",
         turns=runs[-1],
+        runs=runs,
         pushes=pushes[last["pushes"] :],
         calls=calls[last["calls"] :],
     )
