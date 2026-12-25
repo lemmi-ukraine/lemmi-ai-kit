@@ -1977,7 +1977,8 @@ def test_preflight_refuses_a_repository_at_any_depth_unless_it_is_a_submodule(
     """team-project-collaboration#TC-95, a repository below the top folder, `group/ledger`, which
     git stages as a gitlink, an empty folder for every other member: refused untracked, staged and
     committed. Once the tracked `.gitmodules` names it, it is a submodule and is not refused, at
-    the top folder as below it."""
+    the top folder as below it. A file git tracked before its folder became a repository is refused
+    for that folder."""
     member = pushed_member(tmp_path)
     for name in ("group/ledger", "proto"):
         repository(member / name, commit=True)
@@ -2008,6 +2009,12 @@ def test_preflight_refuses_a_repository_at_any_depth_unless_it_is_a_submodule(
     git(member, "add", ".gitmodules")
     registered = cli(capsys, "preflight", member)
     assert (registered.code, refused(registered)) == (0, []), registered.out
+    write(member / "tools" / "lib" / "run.py", "print('run')\n")
+    git(member, "add", "tools")
+    repository(member / "tools")
+    assert refused(cli(capsys, "preflight", member)) == [
+        "refused: tools/lib/run.py: a file under the service folder tools"
+    ]
 
 
 @pytest.mark.skipif(

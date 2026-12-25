@@ -15491,6 +15491,26 @@ def test_a_tracked_lead_list_keeps_a_monorepo_one_whatever_repository_sits_insid
     assert "services in" not in status.out and "apps/web:" not in status.out, status.out
 
 
+def test_a_repository_below_a_folder_of_a_monorepo_is_no_service_to_move(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A monorepo with a repository at `third_party/proto`: its services are the folders it names, so
+    the run has no `not indexed: nested` line, which would say to clone that one into the top folder.
+    The control: the same folders with no declaration are a parent layout, and there it has."""
+    root = monorepo(tmp_path / "shop", MONOREPO_FILES)
+    parent = tmp_path / "parent"
+    for folder in (parent, parent / "orders"):
+        git_init(folder)
+    for folder in (root, parent):
+        repository_inside(folder, "third_party/proto")
+    nested = "not indexed: nested (third_party/proto)"
+    run = si(capsys, root, "--tracked-location", str(root))
+    assert run.code == 0 and list(rows_of(run.out)) == ["apps/web", "services/api"]
+    assert nested not in run.out, run.out
+    control = si(capsys, parent, "--tracked-location", str(parent))
+    assert nested in control.out, control.out
+
+
 @pytest.mark.parametrize("lead_list", [False, True], ids=["declaration", "lead-list"])
 def test_status_lists_the_services_whose_rows_hold_a_clone_url_unless_the_lead_list_is_tracked(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], lead_list: bool
