@@ -1121,7 +1121,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="FILE",
         help=(
             "judge this one file, given by its absolute path or from the top of the team project, "
-            "such as docs/flows/payment.md"
+            "such as docs/flows/payment.md; a missing '- Owner:' or '- Version:' line is then named "
+            "too, exit 1, beside the verdict"
         ),
     )
     changes_p = team_docs_sub.add_parser(

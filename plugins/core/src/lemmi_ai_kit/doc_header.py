@@ -330,6 +330,12 @@ class _Header:
             what = f"`{VERSION}` is no day; to fix, write it as `{_FORMS[VERSION]}`"
             self._refuse(VERSION, self.first[VERSION], what)
 
+    def check_missing(self) -> None:
+        for name in (OWNER, VERSION):
+            if name not in self.values and name not in self.faults:
+                what = f"there is no line `{name}`; to fix, write `{_FORMS[name]}` under the title"
+                self._refuse(name, 0, what)
+
     def as_of(self, elsewhere: int | None) -> date | tuple[Covered, ...] | str:
         """What `As of` says. Its faults are in the answer, and no longer among the others. `elsewhere` is
         the number of such a line where header lines do not count."""
@@ -411,7 +417,7 @@ def _changes(
 
 def read_doc(name: str, text: str, asked: bool = False) -> TeamDoc | OtherFile:
     """What the file `name` that holds `text` is. One that was `asked` for by its name is a team doc in any
-    case. Raises `CouldNotMeasure` for a code block or a comment without an end, which would hide what is
+    case, and one with header lines then needs all three: its author checks an edit so. Raises `CouldNotMeasure` for a code block or a comment without an end, which would hide what is
     below it."""
     document = spec_tables.parse_document(Path(name), _without_comments(name, text))
     _refuse_open_fences(document)
@@ -427,6 +433,8 @@ def read_doc(name: str, text: str, asked: bool = False) -> TeamDoc | OtherFile:
             faults.append((elsewhere, _ELSEWHERE))
         notes = tuple(placed(name, line, what) for line, what in sorted(faults))
         return OtherFile(notes, elsewhere is not None)
+    if header.meant and asked:
+        header.check_missing()
     owner = header.owner()
     as_of = header.as_of(elsewhere)
     changes, change_faults = _changes(lines)

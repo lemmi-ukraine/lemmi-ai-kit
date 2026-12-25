@@ -1488,6 +1488,44 @@ def test_a_doc_with_a_comment_that_does_not_end_is_not_readable(
         assert "line 7: " in said and "comment" in said and "to fix" in said, said
 
 
+@pytest.mark.parametrize("missing", [("Owner",), ("Version",), ("Owner", "Version")])
+def test_a_doc_asked_for_by_name_needs_all_three_lines_and_the_list_does_not(
+    root: Path, capsys: pytest.CaptureFixture[str], missing: tuple[str, ...]
+) -> None:
+    """team-progress-and-docs#CH-25: the member's own edit is checked with `--doc`. The verdict on the
+    paths is there all the same."""
+    team, base = one_service(root)
+    land(team, "api", {"src/pay/b.py": "other\n"})
+    for path, told in (("src/pay", OUTDATED), ("src/orders", UNCHANGED)):
+        whole = doc(f"api {base[:7]} {path}")
+        name = put(team, "one.md", whole)
+        assert docs(capsys, "stale", team, "--doc", name).code == 0  # the control
+        kept = [
+            line
+            for line in whole.splitlines(keepends=True)
+            if not line.startswith(tuple(f"- {field}:" for field in missing))
+        ]
+        put(team, "one.md", "".join(kept))
+        run = docs(capsys, "stale", team, "--doc", name)
+        assert (run.code, verdict(run, name)[0], counts(run)) == (1, told, (1, 0, 0))
+        line = listed(run)[UNREAD][name]
+        for field in ("Owner", "Version"):
+            assert (f"`- {field}: " in line) == (field in missing), line
+        run = docs(capsys, "stale", team)
+        assert (run.code, counted(run, told), names(run, UNREAD)) == (0, 1, []), run.out
+
+
+def test_a_file_that_is_no_team_doc_is_not_asked_for_the_other_lines(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root)
+    for text in (OLDER["older.md"], "# A tool\n\n- Version: 3.2\n"):
+        name = put(team, "one.md", text)
+        run = docs(capsys, "stale", team, "--doc", name)
+        assert run.code == 1 and NO_AS_OF in verdict(run, name)[1], run.out
+        assert "- Owner:" not in run.out, run.out
+
+
 def test_a_file_asked_for_by_name_is_never_only_counted(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
