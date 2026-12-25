@@ -1147,11 +1147,19 @@ def two_branches(names: str) -> str:
 
 
 def in_a_shell(folder: Path, command: str) -> None:
-    """Run the printed `command` in `folder` as an agent does: in a shell, with no editor."""
+    """Run the printed `command` in `folder` as an agent does: in a shell, with no editor. The name and
+    the address of `IDENTITY` go along, because a printed `git merge` makes a commit, and a machine
+    that runs the tests may have neither."""
+    name, address = (each.partition("=")[2] for each in IDENTITY[1::2])
+    who = {
+        f"GIT_{role}_{part}": value
+        for role in ("AUTHOR", "COMMITTER")
+        for part, value in (("NAME", name), ("EMAIL", address))
+    }
     done = subprocess.run(
         ["/bin/sh", "-c", command],
         cwd=folder,
-        env={**c_locale(), "GIT_EDITOR": "false"},
+        env={**c_locale(), **who, "GIT_EDITOR": "false"},
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
