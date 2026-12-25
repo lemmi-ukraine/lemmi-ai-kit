@@ -1195,7 +1195,8 @@ def test_the_shell_denial_fits_what_it_blocked(project: Path) -> None:
     assert "unknown number" not in reason, (
         "the old text claimed entries would be removed"
     )
-    for route in ("Grep", "count mode", r"^### \[", "Read", "offset", "limit", "Edit"):
+    counts = ("Grep", "count mode", r"^### \[")
+    for route in (*counts, "Read", "offset", "limit", "Edit", "Write"):
         assert route in reason, f"the text does not name the route {route!r}"
     assert "another route" in reason
     assert "breach" in reason
@@ -1369,18 +1370,49 @@ def test_the_shape_judge_never_raises_and_agrees_with_every_row() -> None:
         )
 
 
-def test_the_shell_denial_lists_exactly_the_three_routes(project: Path) -> None:
+def test_the_shell_denial_lists_exactly_the_four_routes(project: Path) -> None:
     reason = _reason(_run(_shell("Bash", "rm .ai/learnings.md"), project))
     bullets = [ln.strip() for ln in reason.splitlines() if ln.startswith("  - ")]
     assert bullets == [
         "- count entries: Grep in count mode, pattern ^### \\[",
         "- read entries: Read with offset and limit",
         "- add an entry: Edit appending under the entry's own category header",
+        "- change another file whose text mentions the lessons: Edit or Write on that file",
     ]
     assert (
         "Appending to learnings.md is never blocked when it is written as an append: "
         "only a call shaped like a rewrite or a removal is."
     ) in reason
+
+
+@pytest.mark.parametrize("rel", [".ai/learnings.md", ".ai/learnings/alpha-task.md"])
+def test_another_file_that_mentions_the_lessons_is_changed_with_edit_or_write(
+    rel: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The usual harmless refusal is a script that rewrites a note whose text mentions the
+    lessons. The route its denial names is open: an Edit, a MultiEdit and a Write that make the
+    change get no decision, though the note loses two entry headings. The same calls on the
+    lessons file itself are denied, so the line names no way round the gate."""
+    old = f"Moved out of {rel}:\n{_entry('One')}{_entry('Two')}"
+    new = f"See {rel}.\n"
+    note = ".ai/handoffs/note.md"
+    for name in (note, rel):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(old, encoding="utf-8")
+    script = f"python3 - <<'EOF'\nopen('{note}', 'w').write('See {rel} first')\nEOF"
+    refusal = _judge(_shell("Bash", script), tmp_path, monkeypatch)
+    assert "change another file whose text mentions the lessons" in _reason(refusal)
+
+    def decisions(name: str) -> list[str]:
+        calls = [
+            _store_edit(tmp_path, name, old, new),
+            _store_edit(tmp_path, name, old, new, tool="MultiEdit"),
+            _write_to(tmp_path, name, new),
+        ]
+        return [_decision(_judge(call, tmp_path, monkeypatch)) for call in calls]
+
+    assert decisions(note) == ["ALLOW"] * 3
+    assert decisions(rel) == ["DENY"] * 3
 
 
 def test_the_edit_denial_names_the_count_and_is_not_the_shell_text(
