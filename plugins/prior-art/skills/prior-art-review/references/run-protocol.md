@@ -742,8 +742,10 @@ no path, and never learns that path.
 **Before the run, the scoring coordinator:**
 
 1. Writes the score's scope file (the old analysis's slug and the slugs of everything built from it,
-   the old paths, the old pins) and keeps it with the reference list in a `mktemp -d` folder outside
-   every project, as scoring.md says.
+   the old paths, the old pins, every other input the old analysis read) and, where a confirmed item
+   rests only on an input the run will not get, `inputs.md`, which counts only when it is written
+   before the run. Keeps both with the reference list in a `mktemp -d` folder outside every project,
+   as scoring.md, sections 1 and 2, says.
 2. Makes the run home: a new folder outside every project or workspace that holds the old analysis or
    anything built from it, with no instruction file in it or in a folder above it, and no character but
    letters, digits, `-`, `/`, `\` and `:` in its absolute path (`mktemp -d` with no template names its

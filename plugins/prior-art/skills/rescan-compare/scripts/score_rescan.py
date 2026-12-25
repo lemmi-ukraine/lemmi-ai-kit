@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Score a blind rescan against an earlier run's findings: recall, blind precision, a rough bound.
 
-The contract is references/scoring.md of the rescan-compare skill: the five input tables, the
+The contract is references/scoring.md of the rescan-compare skill: the input tables, the
 figures and what each exit code means. The scorer reads markdown files and writes none. It
 computes figures; whether a finding is valid stays with the judge, and whether a number decides
 anything stays with metric-validity-check and the owner.
@@ -23,6 +23,10 @@ ignored, and so is a table in a fenced block at the margin or one with a header 
                                               item, the planted one among them, outside a
                                               fence or comment
     key         | Item | New |                New: a new-finding id, or CONTROL once
+    inputs      | Ref | Input |               optional and no argument: `inputs.md` in the
+                                              reference list's folder, read when it is there;
+                                              Ref: an item marked yes that rests only on what
+                                              the run did not get, which Input names
 
 STRICT READING (a row is never dropped in silence)
     `\\n`, `\\r\\n` and a lone `\\r` each end a line; nothing else does. A table is a header line,
@@ -60,7 +64,10 @@ STRICT READING (a row is never dropped in silence)
 
 OUTPUT
     Standard output: when there are problems, first `figures provisional: <n> problems below`;
-    recall over the items marked yes and over those marked yes or no, with the missed ids; the
+    recall over the items marked yes and over those marked yes or no, with the missed ids, and
+    between the two, only with an `inputs.md`, over the yes items it does not list (`recall over
+    reachable yes: 1 of 2 (left out: E1; found anyway, not counted here: E1)`: a listed item the
+    run found is in neither number, while the headline counts it); the
     matched rejected items; the new findings (matched, new-only, judged, unjudged); precision
     over the judged new-only findings (`not computed (0 new findings)` for an empty list); the
     control's result; the rough two-run bound, computed only when every new-only finding is
@@ -77,7 +84,8 @@ OUTPUT
 EXIT CODES
     0  clean
     1  problems: an id that the file it points into does not hold, a duplicate or empty id, a
-       value outside its vocabulary, a new finding missing from the mapping, and each breach of
+       value outside its vocabulary, a new finding missing from the mapping, an `inputs.md` that
+       lists an item not marked yes, names no input for one or holds no row, and each breach of
        the strict reading above
     2  cannot measure, never a pass, and it takes precedence over 1: a path given relative
        (nothing is read: the printed line runs in the skill's folder, where a relative name
@@ -85,7 +93,8 @@ EXIT CODES
        (missing, a folder, a symlink loop, a name too long, not UTF-8, a fence or an HTML comment
        never closed), or holds no table with its header at the margin (the line names every table
        it saw), or its first line with the header has no separator line; no reference item marked
-       yes (the headline), or none marked yes or no; a new findings list with no row; judgments
+       yes (the headline), or none marked yes or no; every item marked yes listed in `inputs.md`
+       (recall over the reachable ones); a new findings list with no row; judgments
        with no CONTROL row in the key; the
        control judged valid or unsure, or left unjudged, or a judged item with no reason line
        (precision void); judgments given and no new-only finding judged valid or invalid; an error
@@ -120,6 +129,7 @@ ROLE_NEW = "new"
 ROLE_MAPPING = "mapping"
 ROLE_JUDGMENTS = "judgments"
 ROLE_KEY = "key"
+ROLE_INPUTS = "inputs"
 
 COLUMN_REF = "Ref"
 COLUMN_NEW = "New"
@@ -130,7 +140,10 @@ HEADERS: dict[str, tuple[str, ...]] = {
     ROLE_MAPPING: (COLUMN_NEW, COLUMN_REF),
     ROLE_JUDGMENTS: (COLUMN_ITEM, "Verdict"),
     ROLE_KEY: (COLUMN_ITEM, COLUMN_NEW),
+    ROLE_INPUTS: (COLUMN_REF, "Input"),
 }
+# The optional file of the items a run could not reach, looked for beside the reference list.
+INPUTS_FILE = "inputs.md"
 
 CONFIRMED_YES = "yes"
 CONFIRMED_NO = "no"
@@ -146,6 +159,7 @@ LIST_SEPARATOR = ","
 # utf-8-sig reads UTF-8 and drops a byte-order mark an editor may have written.
 ENCODING = "utf-8-sig"
 
+REACHABLE_LABEL = "recall over reachable yes"
 BOUND_LABEL = "two-run bound (rough)"
 
 PIPE = "|"
@@ -387,6 +401,7 @@ class Table:
     rows: tuple[Row, ...]
     # The file's lines after the table, where the judge's reason lines go.
     below: tuple[str, ...] = ()
+    line: int = 0  # the header's line, which names a table that holds no row
 
 
 @dataclass(frozen=True)
@@ -1253,7 +1268,7 @@ def read_table(role: str, path: str, found: Found) -> Table | None:
             )
     note(f"read: {role} {path}: {len(lines)} lines, {len(raw.rows)} rows")
     end = raw.rows[-1].line if raw.rows else raw.line + 1
-    return Table(role, path, tuple(rows), tuple(lines[end:]))
+    return Table(role, path, tuple(rows), tuple(lines[end:]), raw.line)
 
 
 def fenced_at_margin(lines: Sequence[str]) -> set[int]:
@@ -1405,6 +1420,11 @@ def read_reference(table: Table, found: Found) -> Reference:
 class Mapping:
     matched: dict[str, tuple[str, ...]]  # new id -> the reference ids it covers
     new_only: tuple[str, ...]
+
+    @property
+    def covered(self) -> set[str]:
+        """The reference ids that some new finding covers."""
+        return {ref for refs in self.matched.values() for ref in refs}
 
 
 def read_new(table: Table, found: Found) -> dict[str, Row]:
@@ -1771,7 +1791,7 @@ def figures(
     judging: Judging | None,
     found: Found,
 ) -> list[str]:
-    covered = {ref for refs in mapping.matched.values() for ref in refs}
+    covered = mapping.covered
     marked_yes = [i for i, v in reference.confirmed.items() if v == CONFIRMED_YES]
     marked_either = [
         i for i, v in reference.confirmed.items() if v in (CONFIRMED_YES, CONFIRMED_NO)
@@ -1796,6 +1816,86 @@ def figures(
         else "control: not run (no judgments)",
         bound_line(len(marked_either), m, judging, unjudged),
     ]
+
+
+# --- recall over the items a run could reach ----------------------------------------------------
+
+
+def inputs_beside(reference: str) -> str | None:
+    """The path of `inputs.md` in the reference list's folder, or None with no such entry. A
+    folder of that name or a link to nothing counts as there: it is read, and fails closed."""
+    path = Path(reference).parent / INPUTS_FILE
+    return str(path) if path.is_symlink() or path.exists() else None
+
+
+def read_inputs(table: Table, reference: Reference, found: Found) -> set[str]:
+    """The items marked yes that the file lists, each with an input named. A row with a problem
+    leaves out no item: until it is repaired, its item counts as one the run could reach. Of a
+    repeated id the first row counts."""
+    # One cause, one problem: rows lost to another problem of this file are named there.
+    if not table.rows and all(p.path != table.path for p in found.problems):
+        found.problem(
+            table,
+            table.line,
+            f"the {ROLE_INPUTS} table holds no row: take the file out of the folder, or "
+            "restore its rows as scoring.md, section 1, says",
+        )
+    listed: set[str] = set()
+    for ref, row in index_ids(table, COLUMN_REF, found).items():
+        marked = reference.confirmed.get(ref)
+        given = row.cells[1]
+        if ref not in reference.ids:
+            found.problem(
+                table,
+                row.line,
+                f"unknown Ref id {ref}: the reference list does not hold it (one id a row)",
+            )
+        elif marked is None:
+            continue  # the reference list's own problem names its Confirmed value
+        elif marked != CONFIRMED_YES:
+            found.problem(
+                table,
+                row.line,
+                f"Ref id {ref} is marked {marked} in the reference list: only an item marked "
+                f"{CONFIRMED_YES} is listed here",
+            )
+        elif given == NONE_MARK or visible_start(given) == len(given):
+            found.problem(
+                table,
+                row.line,
+                f"no input named for {ref}: take the row out, or name the "
+                "input as scoring.md, section 1, says",
+            )
+        else:
+            listed.add(ref)
+    return listed
+
+
+def reachable_line(
+    table: Table | None, reference: Reference, mapping: Mapping, found: Found
+) -> str:
+    """Recall over the items marked yes that the file does not list, or why there is none. The
+    file is written before the run (scoring.md, section 1), so what the run found moves no item
+    in or out: a listed item it found anyway is named, and counts in the headline only."""
+    if table is None:
+        return f"{REACHABLE_LABEL}: not computed ({INPUTS_FILE} could not be read)"
+    listed = read_inputs(table, reference, found)
+    marked = [i for i, v in reference.confirmed.items() if v == CONFIRMED_YES]
+    left_out = [item for item in marked if item in listed]
+    reachable = [item for item in marked if item not in listed]
+    anyway = [item for item in left_out if item in mapping.covered]
+    tail = f"left out: {', '.join(left_out) or 'none'}"
+    if anyway:
+        tail += f"; found anyway, not counted here: {', '.join(anyway)}"
+    if not reachable:
+        if left_out:
+            found.cannot.append(
+                f"{table.path}: it lists every item marked {CONFIRMED_YES}, so recall over "
+                "the reachable ones cannot be measured"
+            )
+        return f"{REACHABLE_LABEL}: not computable (0 reachable items; {tail})"
+    hits = sum(1 for item in reachable if item in mapping.covered)
+    return f"{REACHABLE_LABEL}: {hits} of {len(reachable)} ({tail})"
 
 
 # --- the command --------------------------------------------------------------------------------
@@ -1876,7 +1976,7 @@ def say(text: str) -> None:
 
 
 def score(args: Arguments) -> int:
-    """Read the five files, print the figures, the cannot-measure reasons and the problems."""
+    """Read the input files, print the figures, the cannot-measure reasons and the problems."""
     found = Found()
     reference_table = read_table(ROLE_REFERENCE, args.reference, found)
     new_table = read_table(ROLE_NEW, args.new, found)
@@ -1909,6 +2009,11 @@ def score(args: Arguments) -> int:
         # Asked for and not read: recall and the counts still stand, precision is void.
         judging = UNREAD_JUDGING
     lines = figures(reference, len(new_rows), mapping, judging, found)
+    inputs_path = inputs_beside(args.reference)
+    if inputs_path is not None:
+        inputs_table = read_table(ROLE_INPUTS, inputs_path, found)
+        # Right below the headline, which it never replaces.
+        lines.insert(1, reachable_line(inputs_table, reference, mapping, found))
     if found.problems:
         say(f"figures provisional: {len(found.problems)} problems below")
     for line in (*lines, *found.report_only):
