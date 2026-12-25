@@ -185,7 +185,13 @@ _JOINERS = "\u200c\u200d"
 # The folders under `.ai/` whose files stay on one machine; the scaffold seeds each with a
 # `.gitignore` that ignores everything but itself, and that one file is meant to be committed.
 # The same names as `scaffold._LOCAL_ONLY_FOLDERS`; tests/test_team_project.py holds them equal.
-LOCAL_ONLY_FOLDERS = ("tmp", "handoffs", "retrospectives", "usage")
+LOCAL_ONLY_FOLDERS = (
+    "tmp",
+    "handoffs",
+    "retrospectives",
+    "usage",
+    "consolidation-gates",
+)
 
 # Where the kit is published, and the marketplace name its packs install from.
 KIT_REPOSITORY = "lemmi-ukraine/lemmi-ai-kit"

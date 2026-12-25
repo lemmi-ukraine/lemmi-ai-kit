@@ -685,9 +685,9 @@ artifacts, the hypotheses ledger says 4 / 2 / 3) with nothing left to re-run and
 audit whose input cannot be rebuilt cannot support a "zero entries deleted without a home" claim: it is
 an assertion, not evidence, and an input rebuilt from the restore point is evidence.
 
-**Confirm with a command, once per byte copy, that each IS ignored, and that the project's ignore
-file lists the copies and the gate-record folder (`.ai/consolidation-gates/`), so neither can be
-staged by mistake:**
+**Confirm with a command, once per byte copy, that each IS ignored, and once for a file name in the
+gate-record folder (`.ai/consolidation-gates/`), whose own `.gitignore` the kit's set-up writes, so neither
+can be staged by mistake:**
 
 ```bash
 git check-ignore -v <byte-copy-path>;  echo "rc=$? (0 = ignored, good; 1 = NOT ignored, list it first)"
@@ -1020,8 +1020,8 @@ writes; a shell call it judges by the shape of the command text, best-effort and
   audit against what the operator actually approved. The drain session has no exemption from the
   guard.
 - **Local.** The record is never committed: it is read here by the learnings guard and by
-  `consolidation-critic`, and the project lists its folder (`.ai/consolidation-gates/`) in its ignore
-  file so it cannot be staged by mistake.
+  `consolidation-critic`. The kit's set-up gives its folder (`.ai/consolidation-gates/`) a `.gitignore`
+  that ignores it; in a project set up before the kit did, run the set-up again.
 - **Which root.** The hook reads the record in the kit project of `CLAUDE_PROJECT_DIR`: for a service a
   team map lists, with no `.ai/` of its own, that is its team project. With no such variable it is the
   session's working folder. Never create `.ai/` in such a service for the record: with one, the service

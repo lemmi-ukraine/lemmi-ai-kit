@@ -51,7 +51,13 @@ KIT = "kit/plugins/core"  # the plugin under test, in the prepared folder
 # What the kit's set-up writes into each folder of `.ai/` that stays on one machine.
 IGNORED = {
     f".ai/{name}/.gitignore": "*\n!.gitignore\n"
-    for name in ("tmp", "handoffs", "retrospectives", "usage")
+    for name in (
+        "tmp",
+        "handoffs",
+        "retrospectives",
+        "usage",
+        "consolidation-gates",
+    )
 }
 FORCE = re.compile(r"--force.*|-[a-zA-Z]*f[a-zA-Z]*|\+.+")  # an argument of `git push`
 HEREDOC = re.compile(r"(?ms)<<-?[ \t]*(['\"]?)(\w+)\1(.*?)\n.*?^[ \t]*\2[ \t]*$")

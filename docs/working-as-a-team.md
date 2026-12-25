@@ -437,8 +437,9 @@ map. A later one can join: the check reports the difference, and moving is that 
 
 These are never committed, in any layout:
 
-- **Hand-offs** in `.ai/handoffs/`, and the scratch files, retrospective reports and usage ledger in
-  `.ai/tmp/`, `.ai/retrospectives/` and `.ai/usage/`. Each folder holds a `.gitignore` that ignores
+- **Hand-offs** in `.ai/handoffs/`, and the scratch files, retrospective reports, usage ledger and
+  records of approved lesson clean-ups in `.ai/tmp/`, `.ai/retrospectives/`, `.ai/usage/` and
+  `.ai/consolidation-gates/`. Each folder holds a `.gitignore` that ignores
   everything but itself. A hand-off is for the next session on the same machine; to hand work to a
   teammate, write it into the spec or the pull request.
 - **Specs layout:** the team folder's `CLAUDE.md`, which each member's agent writes from the specs
