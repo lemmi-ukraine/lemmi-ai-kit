@@ -938,8 +938,8 @@ def test_a_root_with_no_agents_md_is_not_found_as_the_other_single_file_targets_
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """G-10: with no AGENTS.md at the root, `lint instructions` is the missing-file usage error and
-    `lint all` says not found and passes over it, as for the changelog; with one planted, both
-    measure it."""
+    `lint all` says not found and, with nothing else to read, that it checked nothing; with one
+    planted, both measure it."""
     root = _project(tmp_path)
 
     code, out = _lint(capsys, root)
@@ -947,7 +947,10 @@ def test_a_root_with_no_agents_md_is_not_found_as_the_other_single_file_targets_
     assert out == ["error: no such file: AGENTS.md (run `scaffold` to create it)"]
 
     code, out = _lint(capsys, root, "all")
-    assert code == 0, out
+    assert code == 2, out
+    assert out[-1].startswith(
+        "LINT NOT CHECKED (0 finding(s)): no file to check in "
+    ), out
     assert "AGENTS.md: not found, skipped" in out
     assert _bytes_line(out, "AGENTS.md") is None
 

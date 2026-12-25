@@ -35,6 +35,15 @@ blocks.
 
 ---
 
+## 2026-12-25
+
+### SKILL-MODIFIED: a check that was given nothing to read says so and exits 2
+- **What:** three commands no longer report success over input they never read. `post-task-review`'s `review_core.py` prints NOT CHECKED, and exits 2, for each folder of `--roots` under which git lists no file on disk (missing, moved away, empty, git-ignored, or a link) and for each `--tests` entry that matches no such file and no changed path; a blank entry is refused. Every support command refuses a blank `--project` or target folder, which is what a shell passes for a variable that is not set. `lint all` in a folder that holds no file it can check, and lies in no kit project, ends with `LINT NOT CHECKED` and exits 2. `references/reading-gate-output.md` replaces its row on `echo "$(cmd) rc=$?"`, which prints the true status, with the forms that hide one.
+- **Why:** a review once reported 0 users of a changed name over 367 files while 28 files held it, because the folders of `--roots` that hold them were git-ignored. `lint all --project ""` checked the kit's own folder and printed `LINT PASSED`, and so did `lint all` in an empty folder. How often an adopter meets each is not known.
+- **Files:** `plugins/core/skills/post-task-review/scripts/review_core.py`, `plugins/core/skills/post-task-review/references/reading-gate-output.md`, `plugins/core/skills/consolidation-critic/SKILL.md`, `plugins/core/src/lemmi_ai_kit/cli.py`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `tests/test_review_core.py`, `tests/test_cli.py`, `tests/test_checks.py`, `tests/test_lint_instructions.py`, `tests/test_lint_learnings_store.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `post-task-review` (Step 0 and the test changes), every support command that takes `--project` or a target folder, and a project's own automation that runs `lint all`
+- **Adopter action:** if a script runs `lint all` in a folder before `scaffold` has seeded it, run `scaffold` first: the lint now exits 2 there. If one passes `review_core.py` a fixed list of `--roots` or `--tests` folders, take out those that are gone
+
 ## 2026-12-24
 
 ### INFRA-MODIFIED: The docs say what belongs to the whole company, to one team and to one service, and how to set the three up
