@@ -1827,6 +1827,12 @@ _IN_UNDERSCORES = (
     ("_docs/a.md:3_\u2014_docs/b.md:4_", ["docs/a.md:3", "docs/b.md:4"]),
     ("_see docs/a.md:3_", ["docs/a.md:3"]),
     ("_docs/a.md:3 and docs/b.md:4_", ["_docs/a.md:3", "docs/b.md:4"]),
+    ("__Decided: see _docs/a.md:3___", ["docs/a.md:3"]),
+    ("_see __docs/a.md:3___", ["docs/a.md:3"]),
+    ("___docs/a.md:3_ holds it__", ["docs/a.md:3"]),
+    ("___docs/a.md:3__ holds it_", ["docs/a.md:3"]),
+    ("__see _4be65a6:docs/a.md:3___", ["4be65a6:docs/a.md:3"]),
+    ("___wt:docs/a.md:3_ holds it__", ["wt:docs/a.md:3"]),
     ("_4be65a6:docs/a.md:3_", ["4be65a6:docs/a.md:3"]),
     ("_wt:docs/a.md:3_", ["wt:docs/a.md:3"]),
     ("_main:docs/a.md:3_", ["main:docs/a.md:3"]),
@@ -1842,18 +1848,17 @@ _IN_UNDERSCORES = (
     ),
     ("_see deploy@box:docs/a.md:99_", ["deploy@box:docs/a.md:99"]),
 )
-# A name that begins with underscores keeps them: only as many as close the emphasis open it, and
-# the two of `__init__` belong to the name.
+# A name that begins with underscores keeps them where none closes emphasis right after it, and the
+# two of `__init__` belong to the name wherever it stands.
 _UNDERSCORES_OF_A_NAME = (
     ("_config.yml:3", "_config.yml:3"),
     ("`_config.yml:3`", "_config.yml:3"),
     ("_`_config.yml:3`_", "_config.yml:3"),
-    ("__config.yml:3_", "_config.yml:3"),
     ("__init__.py:3", "__init__.py:3"),
     ("_see __init__.py:3_", "__init__.py:3"),
     ("__see __init__.py:3__", "__init__.py:3"),
     ("___init__.py:3_", "__init__.py:3"),
-    ("__see _config.yml:3__", "_config.yml:3"),
+    ("__see ___init__.py:3___", "__init__.py:3"),
 )
 
 
@@ -1894,18 +1899,21 @@ def test_the_underscores_a_name_begins_with_stay_in_it(
         ("_docs/a.md:3_", "docs/a.md:3", 1),
         ("__docs/a.md:3__", "docs/a.md:3", 2),
         ("_see _config.yml:3_", "config.yml:3", 1),
-        ("_see __mocks/a.js:3_", "_mocks/a.js:3", 1),
+        ("_see __mocks/a.js:3_", "mocks/a.js:3", 2),
+        ("__config.yml:3_", "config.yml:3", 2),
+        ("__see _config.yml:3__", "config.yml:3", 1),
+        ("___init__.py:3_", "__init__.py:3", 1),
         ("_config.yml:3", "_config.yml:3", 0),
-        ("__see _config.yml:3__", "_config.yml:3", 0),
         ("_see docs/a.md:3_", "docs/a.md:3", 0),
+        ("_@docs/a.md:3_", "docs/a.md:3", 0),
     ],
 )
 def test_a_citation_says_how_many_underscores_before_it_were_read_as_emphasis(
     written: str, text: str, marks: int
 ) -> None:
     """In `_see _config.yml:3_` the mark is the name's, and no text tells it from `_docs/a.md:3_`:
-    whoever looks for the file needs to know that a mark was taken off. The rows with none are the
-    controls."""
+    whoever looks for the file needs to know how many were taken off. A mention's `@` ends the
+    marks, so none before it is the name's. The rows with none are the controls."""
     (citation,) = checks.scan_citations(_HOLDING.format(written))
 
     assert (citation.text, citation.emphasis) == (text, marks)

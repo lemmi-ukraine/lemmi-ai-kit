@@ -1226,6 +1226,9 @@ def _lines_text(count: int) -> str:
     return f"{count} line" if count == 1 else f"{count} lines"
 
 
+# At most this many underscores before an emphasised citation are tried as the start of its name:
+# each is one more file to look for, and no one names a file with more.
+_MAX_NAME_MARKS = 16
 _NO_COMMIT = "that names no commit"
 _DRIVE_PREFIX_RE = re.compile(r"[A-Za-z]:")
 # Where a revision's own text begins: `^{/text}` is a search of the commit messages and `@{...}` a
@@ -1346,25 +1349,31 @@ class _Run:
 
     def _read_emphasised(self, citation: checks.Citation) -> Resolution:
         """A plain citation read without the underscores before it, which may be the name's own:
-        `_see _config.yml:3_` is written as `_docs/a.md:3_` is. It is read under both names, and the
-        file that is there decides. With a file at each, either would be a guess that could pass on
-        the wrong one, so it is `ambiguous`."""
-        marks = "_" * citation.emphasis
-        named = replace(
-            citation,
-            text=f"{marks}{citation.text}",
-            start=citation.start - len(marks),
-            path=f"{marks}{citation.path}",
-            emphasis=0,
-        )
-        without, with_marks = self._read_citation(citation), self._read_citation(named)
-        if _is_absent(with_marks) or without.not_checked is not None:
-            return without
-        if _is_absent(without) or with_marks.not_checked is not None:
-            return with_marks
+        `_see _config.yml:3_` is written as `_docs/a.md:3_` is, and with more than one some may be.
+        It is read under each name they leave, and the file that is there decides. With a file at
+        two, either would be a guess that could pass on the wrong one, so it is `ambiguous`."""
+        there: list[Resolution] = []
+        for count in range(min(citation.emphasis, _MAX_NAME_MARKS) + 1):
+            marks = "_" * count
+            named = replace(
+                citation,
+                text=f"{marks}{citation.text}",
+                start=citation.start - count,
+                path=f"{marks}{citation.path}",
+            )
+            found = self._read_citation(named)
+            if found.not_checked is not None:
+                return found
+            if not _is_absent(found):
+                there.append(found)
+        if not there:
+            return self._read_citation(citation)
+        if len(there) == 1:
+            return there[0]
+        names = " and ".join(str(found.citation.path) for found in there)
         reason = (
-            f"{citation.path} and {named.path} are both there, and the {marks} may be emphasis or "
-            "part of the name: put the citation in backticks"
+            f"{names} are there, and an underscore before a name may be emphasis or part of it: "
+            "put the citation in backticks"
         )
         return Resolution(citation, problems=(Problem("ambiguous", reason),))
 

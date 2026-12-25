@@ -1819,7 +1819,7 @@ _URL_PATH_RE = re.compile(rf"(?:{_SEGMENT}/)*[\w.@+-]*{_EXTENSION}")
 # (a mention, a diff mark) is kept. The second look-behind is two characters wide, so a mark at
 # the very start of the text has nothing before it to look at.
 # A `_` is a word character, and it is Markdown's emphasis too: underscores after the lines end the
-# token unless the word goes on after them, and `_opening_emphasis` tells which ones before it are
+# token unless the word goes on after them, and `_marks_before` tells which ones before it may be
 # no part of it. A line with no file is read after underscores only when some follow it.
 _CITATION_RE = re.compile(
     rf"""
@@ -1839,7 +1839,6 @@ _CITATION_RE = re.compile(
     """,
     re.VERBOSE,
 )
-_UNDERSCORES_RE = re.compile(r"_+")
 # A name that both begins and ends with two underscores, as `__init__` does.
 _DUNDER_RE = re.compile(r"__[^\W_]\w*__(?!\w)")
 # Every character `_CITATION_RE` can match, and no other. The scan looks for a citation only
@@ -1957,28 +1956,29 @@ def _remote_citation(remote: str, start: int) -> Citation | None:
     )
 
 
-def _opening_emphasis(text: str, match: re.Match[str]) -> int:
-    """How many of the underscores `match` begins with open the emphasis that the ones right after
-    it close: as many as close it, or none when the name has fewer to give, because the emphasis
-    then opened before the token (`_see __init__.py:3_`)."""
-    closing = _UNDERSCORES_RE.match(text, match.end())
-    if closing is None:
+def _marks_before(text: str, match: re.Match[str]) -> int:
+    """How many of the underscores `match` begins with may be emphasis: every one when emphasis
+    closes right after it, else none. How many close there says no more, because emphasis nests:
+    more close than open at the token in `__see _docs/a.md:3___`, and fewer in
+    `___docs/a.md:3_ holds it__`. The two of `__init__` are the name's."""
+    if not text.startswith("_", match.end()):
         return 0
     token = match.group()
     leading = len(token) - len(token.lstrip("_"))
     if leading >= 2 and _DUNDER_RE.match(token, leading - 2):
         leading -= 2
-    marks = len(closing.group())
-    return marks if marks <= leading else 0
+    return leading
 
 
 def _read_token(text: str, match: re.Match[str]) -> Citation:
     """The citation a match of `_CITATION_RE` in `text` is, without the marks of emphasis."""
-    marks = _opening_emphasis(text, match)
+    marks = _marks_before(text, match)
     inner = _CITATION_RE.search(match.group()[marks:]) if marks else None
     if inner is None:
         return _token_citation(match, 0)
-    return replace(_token_citation(inner, match.start() + marks), emphasis=marks)
+    citation = _token_citation(inner, match.start() + marks)
+    # The `@` of a mention stands between the marks and the name, so none of them is the name's.
+    return citation if inner.start() else replace(citation, emphasis=marks)
 
 
 def _token_citation(match: re.Match[str], offset: int) -> Citation:
@@ -2047,7 +2047,7 @@ def scan_citations(text: str) -> list[Citation]:
     token (`_docs/a.md:3_`) are no part of it; those of a name are (`_config.yml:3`), so a token
     that only begins the emphasis keeps its `_` (`_docs/a.md:3 holds it_`). A name that begins with
     `_` and ends an emphasised phrase (`_see _config.yml:3_`) is written as a name in emphasis is, so
-    it is read without the `_` too, and `Citation.emphasis` says that one was taken off: only the
+    it is read without the `_` too, and `Citation.emphasis` says how many were taken off: only the
     files that are there tell the two apart. URLs are read first and
     the text one covers is not scanned again, so a path or a port inside a URL is never a citation of
     its own; an SSH remote (`git@github.com:owner/repo.git`) is matched next and treated as a URL is, and is
@@ -2361,8 +2361,13 @@ class AnchorResolver:
             return
         code = self._ask("rev-parse", "--git-dir").code
         if code != 0:
+            # A work tree whose git folder only the variable names cannot be told from a hook that
+            # names another repository.
+            unused = (
+                "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
+            )
             raise _GitUnavailable(
-                f"this is not a git checkout (git rev-parse --git-dir exited {code})"
+                f"this is not a git checkout (git rev-parse --git-dir exited {code}){unused}"
             )
         self._checkout = True
 

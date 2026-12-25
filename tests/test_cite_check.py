@@ -1635,6 +1635,31 @@ def test_a_hook_in_a_linked_worktree_judges_a_project_below_the_top(
     assert _read(report) == [(_FORM.COMMIT_PINNED, ("one",))]
 
 
+def test_a_project_only_git_dir_leads_to_is_not_checked_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A work tree with no `.git` in it, whose git folder only `GIT_DIR` names, looks like a hook that
+    names another repository: its commits are not checked, never passed, and the reason names the
+    variable. The control is the same tree with a `.git` file that names the folder."""
+    repo = _Fixture(tmp_path / "repo")
+    git_dir = tmp_path / "apart.git"
+    (repo.root / ".git").rename(git_dir)
+    sentence = f"See {repo.a}:docs/a.md:3."
+
+    unset = _check(tmp_path, repo.root, sentence)
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repo.root))
+    apart = _check(tmp_path, repo.root, sentence)
+    _write(repo.root / ".git", f"gitdir: {git_dir}\n")
+    named = _check(tmp_path, repo.root, sentence)
+
+    assert (unset.findings, apart.findings) == ((), ())
+    assert ["GIT_DIR" in unread.reason for unread in unset.not_checked] == [False]
+    assert ["GIT_DIR is set" in unread.reason for unread in apart.not_checked] == [True]
+    assert (named.findings, named.not_checked) == ((), ())
+    assert _read(named) == [(_FORM.COMMIT_PINNED, ("l3",))]
+
+
 def test_the_variables_that_rewrite_the_history_change_no_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2208,6 +2233,70 @@ def test_the_file_decides_whose_an_underscore_before_an_emphasised_citation_is(
     for claim in report.claims:
         for each in (resolution.citation for resolution in claim.resolutions):
             assert claim.unit.text[each.start : each.end] == each.text
+
+
+_NESTED_EMPHASIS = (
+    "__Decided: see _{}_ __",
+    "__Decided: see _{}___",
+    "_see __{}___",
+    "___{}_ holds it__",
+    "___{}__ holds it_",
+    "_see __{}__ and more_",
+    "___{}___",
+)
+
+
+@pytest.mark.parametrize("nested", _NESTED_EMPHASIS)
+def test_a_citation_in_nested_emphasis_is_read_by_the_file_that_is_there(
+    tmp_path: Path, nested: str
+) -> None:
+    """Emphasis inside emphasis closes more marks than open at the citation, or fewer, so the count
+    that closes does not say which are the name's: a correct citation was `missing-file`, and a
+    dead one could pass on a file whose name begins with the marks. Each is read as it is alone, a
+    name that begins with a mark of its own too, and two files that fit are `ambiguous`."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "_only.md", "o1\n")
+    _write(repo.root / "both.md", "b1\n")
+    _write(repo.root / "_both.md", "b1\nb2\n")
+
+    report = _check(
+        tmp_path,
+        repo.root,
+        nested.format("docs/a.md:3"),
+        nested.format("_only.md:1"),
+        nested.format("docs/a.md:99"),
+        nested.format("both.md:2"),
+        nested.format(f"{repo.a}:docs/a.md:4"),
+    )
+
+    assert report.not_checked == ()
+    assert _read(report) == [
+        (_FORM.PLAIN, ("l3",)),
+        (_FORM.PLAIN, ("o1",)),
+        (_FORM.COMMIT_PINNED, ("l4",)),
+    ]
+    assert [(f.kind, f.citation) for f in report.findings] == [
+        ("out-of-range", "docs/a.md:99"),
+        ("ambiguous", "both.md:2"),
+    ]
+    assert "both.md and _both.md are" in report.findings[1].reason
+
+
+def test_a_long_run_of_underscores_before_a_citation_costs_few_reads(
+    tmp_path: Path,
+) -> None:
+    """Each underscore may be the name's, so each one more is another file to look for: no more than
+    a name can be expected to have are tried, whatever the run's length."""
+    repo = _Fixture(tmp_path / "repo")
+    marks = "_" * 50000
+
+    started = time.perf_counter()
+    report = _check(tmp_path, repo.root, f"{marks}docs/a.md:3{marks}")
+    elapsed = time.perf_counter() - started
+
+    assert (report.findings, report.not_checked) == ((), ())
+    assert _read(report) == [(_FORM.PLAIN, ("l3",))]
+    assert elapsed < 5.0, f"{elapsed:.1f} seconds"
 
 
 def test_an_emphasised_citation_is_not_checked_when_one_of_its_files_cannot_be(
