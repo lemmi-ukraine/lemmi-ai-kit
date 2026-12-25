@@ -347,7 +347,8 @@ Fifteen days later the identical defect blocked the pipeline again.
 
 ### Step 5: Write Entries to the Learnings Store
 
-1. **Dedup check first** — scan the whole store in its order (titles + findings): the legacy buffer
+1. **Dedup check first** — scan the whole store in its order (titles + findings), under the kit project the
+   extractor or item 2's command names on stderr (`kit project: <path>`), else the project root: the legacy buffer
    `.ai/learnings.md`, then each `*.md` at the top of `.ai/learnings/` but `README.md`, by path. Skip a
    finding already promoted to its home (grep the Step 6 targets for the key terms). Extend only an
    entry this session wrote: no session edits another task's file, so a finding another entry records
@@ -404,7 +405,7 @@ Fifteen days later the identical defect blocked the pipeline again.
    it could not read; an `error:` line, `error: no such file: .ai/learnings.md, and no .ai/learnings/ folder`, says
    there is no store at all) leaves the count unknown, never 0 nor the number printed: surface the line below with
    `unknown` for `{N}`. If the store holds **> 25 entries** OR the last drain is **≥ 7 days old** (the newest `CONSOLIDATION`
-   entry in `.ai/ai-changelog.md` whose `- **Drained:** N entries` line has N above 0; one without the line counts
+   entry in that kit project's `.ai/ai-changelog.md` whose `- **Drained:** N entries` line has N above 0; one without the line counts
    as drained), you MUST surface one line in your user-facing output: `intake at {N} entries, last drain {D} days ago →
    run /lemmi-ai-kit-core:learning-consolidator`. Never refuse or defer the append itself (a lost learning is worse
    than a fat store) — the surfaced line is the enforcement. This is the capture-side twin of the consolidator's

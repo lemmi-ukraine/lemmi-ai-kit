@@ -64,8 +64,9 @@ git -C "<clone>" diff --name-status -M "<old pin>" "<new pin>"
 run's `harness-files.sha256`, each file with its SHA-256 digest, against the old run folder's, if it
 holds one whose own digest (`shasum -a 256`) starts with the old pin's 12 characters: added, removed
 and changed files follow from the two lists. A file the new copy skipped (a link, a file in a git
-folder: `<tmp>/lists/<scope>/skipped.txt`) is unread, not removed. If the old list was not kept, or
-is not the old pin's, which files changed cannot be told: every file an old row cites is read again,
+folder: `<tmp>/lists/<scope>/skipped.txt`) is unread, not removed. If either list is missing (a resume
+deletes the new run's when the folder changed), or the old one is not the old pin's, which files
+changed cannot be told: every file an old row cites is read again,
 and `delta.md` says the delta was taken per row, not per file.
 
 **A text source.** Fetch it again and compare the digest. Equal: nothing changed. Different: the old
@@ -115,6 +116,12 @@ Derive the counts per area from this table by command when `delta.md` is written
 ```bash
 git -C <target> diff --name-status -M <old target pin> <new target pin>
 ```
+
+When either target pin is a snapshot (an installed kit, a plain folder), this command cannot compare
+the two, and no run keeps a target's file list. Equal pins: no file changed. Otherwise which files
+changed cannot be told: write every target path that an old row's Kit evidence cites into
+`rescan/target-changes.md` as `changed`, so that rules 2 and 4 of section 4 select those rows, and say
+in `delta.md`, under Not compared, that the target was not compared file by file.
 
 Then the work in flight: build the new list as `practice-fit`'s
 [target-index.md](../../practice-fit/references/target-index.md) says, and set it beside the old
@@ -385,7 +392,8 @@ case for each shape below.
 6. **The changes.** Section 2's repository commands between the old and the new pin, into
    `rescan/source-changes.md`, with the pilot's new `map.md` giving the areas. Sections 3 and 4 do
    not apply: there are no old rows. The area readers write rows only for mechanisms the window added
-   or changed; a mechanism it removed is a lesson with its `commit:` citation.
+   or changed, each citing the window commit that did it (step 7 credits the row by it); a mechanism
+   it removed is a lesson with its `commit:` citation.
 7. **`delta.md`, release-window form.** The section 6 format with `Old run` `none: release window`,
    `Target pins` one pin, `Old rows`, `Re-judged` and `Kept` 0, Change `new`, `changed` or
    `removed` (a removed mechanism's Id `lesson <n>`), and one more section:
@@ -412,13 +420,15 @@ case for each shape below.
    A commit that a tag of the old pin's release holds came before the window and credits nothing.
    Any other tag that names no window release (not a version, a pre-release not named, a tag step 2
    set aside, a release outside the window) is ignored, and a commit no window release holds
-   credits nothing. Any other commit is credited to the oldest window release, in step 2's order,
-   that one of its tags holds. So a maintenance release cut from an older one keeps its own commits,
-   and the newest release is never credited with a commit an older one of the window holds. (A
-   release outside the window, such as one cut from a branch never merged, may have shipped it
-   before.) A row is credited once to each release that is the oldest to hold one of its commits. A
-   row none of whose commits is credited (none cited, none in the window, or none that resolves) goes
-   on one line under the table, `Not credited: <ids>` (or `Not credited: none`), and in the plan a
-   block that holds such a row says `release not credited: <ids>` beside the releases it names, so
-   the block is not read as adding nothing elsewhere. Release is the release's name, Date its commit
-   date. Every count is derived by command, never typed.
+   credits nothing. Any other commit is credited to the oldest window release that one of its tags
+   holds: the one whose line stands lowest in `tagged.txt`, whatever the dates say, because
+   `--date-order` prints no commit above one that descends from it, while a commit can be dated
+   before its parent. So a maintenance release cut from an older one keeps its own commits, and the
+   newest release is never credited with a commit an older one of the window holds. (A release
+   outside the window, such as one cut from a branch never merged, may have shipped it before.) A row
+   is credited once to each release that is the oldest to hold one of its commits. A row none of
+   whose commits is credited (none cited, none in the window, or none that resolves) goes on one line
+   under the table, `Not credited: <ids>` (or `Not credited: none`), and in the plan a block that
+   holds such a row says `release not credited: <ids>` beside the releases it names, so the block is
+   not read as adding nothing elsewhere. Release is the release's name, Date its commit date. Every
+   count is derived by command, never typed.

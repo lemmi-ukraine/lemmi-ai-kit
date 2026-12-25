@@ -965,9 +965,9 @@ them, and **Edit appending under the entry's own category header** to add one.
 Phase 3 ends in a STOP, and a prose stop was skipped once: a drain removed 263 entries without ever
 presenting its plan. The learnings guard, a PreToolUse hook the core pack ships, now denies a call
 it sees removing entries from the legacy buffer or a store file, or deleting one, unless a **gate
-record** exists: `.ai/consolidation-gates/<YYYY-MM-DD>-plan-approved.md` under the project root. It
-sees an Edit or Write exactly, by counting the entries of the one file it writes; a shell call it
-judges by the shape of the command text, best-effort and with known gaps.
+record** exists: `.ai/consolidation-gates/<YYYY-MM-DD>-plan-approved.md` under the kit project, at the
+path the denial names. It sees an Edit or Write exactly, by counting the entries of the one file it
+writes; a shell call it judges by the shape of the command text, best-effort and with known gaps.
 
 - **Day rule.** `<YYYY-MM-DD>` is today's LOCAL calendar day, as the machine running the hook reads
   it. A record dated an earlier day does not count: approval and drain must happen on the same
@@ -986,11 +986,13 @@ judges by the shape of the command text, best-effort and with known gaps.
 - **Local.** The record is never committed: it is read here by the learnings guard and by
   `consolidation-critic`, and the project lists its folder (`.ai/consolidation-gates/`) in its ignore
   file so it cannot be staged by mistake.
-- **Which root.** "The project root" is the hook's: `CLAUDE_PROJECT_DIR`, else the session's working
-  folder. Run from a workspace folder that holds several repositories, the drain gate reads its
-  record from the workspace, not from the repository being drained: write the day's record where the
-  hook's denial names it as well as in the repository, and never route around a denial with another
-  spelling of the path. A feature keyed on the session's root states which project it means when
+- **Which root.** The hook reads the record in the kit project of `CLAUDE_PROJECT_DIR`: for a service a
+  team map lists, with no `.ai/` of its own, that is its team project. With no such variable it is the
+  session's working folder. Never create `.ai/` in such a service for the record: with one, the service
+  keeps its later lessons to itself. Run from a workspace folder that holds several repositories, the
+  drain gate reads its record from the workspace, not from the repository being drained: write the day's
+  record where the hook's denial names it as well as in the repository, and never route around a denial
+  with another spelling of the path. A feature keyed on the session's root states which project it means when
   that root holds several repositories, and tests a session recorded at the parent folder.
 
 ## Sizing a Large Drain
