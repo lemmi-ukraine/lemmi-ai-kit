@@ -16,8 +16,13 @@ folder that held its overview, its test plan, its test cases or a ticket checkli
 gate until a manifest declared them. The second kinds test is the control: it passes on the old
 script as well, because what it shows is that the gate still refuses a file no rule names.
 
-Each assertion but that control fails on the script it replaced. The last tests fire the text
-scan at planted text before its silence on the real skill files is trusted.
+The census read a git listing that failed as an empty one, so a folder git could not list passed as
+empty and a tracked file was called permanent to delete. An option given twice was judged by its
+last value alone.
+
+Each assertion but that control and the two of the census that name themselves one fails on the
+script it replaced. The last tests fire the text scan at planted text before its silence on the real skill
+files is trusted.
 """
 
 import os
@@ -110,10 +115,13 @@ def consumer(tmp_path: Path) -> Consumer:
     return Consumer(installed / "scripts" / "audit_cleanup_targets.py", repo)
 
 
-def _audit(consumer: Consumer, *args: str) -> subprocess.CompletedProcess[str]:
+def _audit(
+    consumer: Consumer, *args: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-B", str(consumer.script), *args],
         cwd=consumer.repo,
+        env={**os.environ, **(env or {})},
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -607,6 +615,164 @@ def test_evidence_reads_the_type_of_a_file_whose_name_is_not_ascii(
     assert "src/модуль.py" in result.stdout, out
 
 
+# --- census: the repository that holds the target, and a listing that failed ----------------
+
+
+def _repository(folder: Path) -> Path:
+    """A second repository, with a tracked, an untracked and an ignored file in `.specs`."""
+    folder.mkdir()
+    _git(folder, "init", "-q")
+    _git(folder, "config", "--local", "user.name", "Fixture")
+    _git(folder, "config", "--local", "user.email", "fixture@example.invalid")
+    _write(folder, ".gitignore", "*.log\n")
+    _write(folder, ".specs/kept.md", "tracked\n")
+    _commit(folder, "a tracked spec")
+    _write(folder, ".specs/draft.md", "untracked\n")
+    _write(folder, ".specs/run.log", "ignored\n")
+    return folder
+
+
+def _assert_not_measured(result: subprocess.CompletedProcess[str], why: str) -> None:
+    """The run stopped before it judged one file: exit 2, the reason, and no count or verdict."""
+    out = _both(result)
+    assert result.returncode == 2, out
+    assert "FAIL  could not measure" in result.stdout and why in result.stdout, out
+    assert "CENSUS" not in out and "NO GIT HISTORY" not in out, out
+
+
+@pytest.mark.parametrize("where", ["nested", "worktree", "outside", "exported"])
+def test_census_asks_the_repository_that_holds_the_target(
+    consumer: Consumer, tmp_path: Path, where: str
+) -> None:
+    """The working folder's repository names one inside it as a whole, so its files had no owner;
+    a target outside ended in a traceback, and an exported index hid every tracked file."""
+    target, env = "inner", None
+    if where == "nested":
+        _repository(consumer.repo / "inner")
+    elif where == "worktree":
+        owner = _repository(tmp_path / "owner")
+        tree = consumer.repo / "inner"
+        _git(owner, "worktree", "add", "-q", "--detach", str(tree))
+        _write(tree, ".specs/draft.md", "untracked\n")
+        _write(tree, ".specs/run.log", "ignored\n")
+    elif where == "outside":
+        target = _repository(tmp_path / "outside").as_posix()
+    else:
+        _repository(consumer.repo / "inner")
+        other = _repository(tmp_path / "other") / ".git"
+        env = {"GIT_DIR": str(other), "GIT_INDEX_FILE": str(other / "none")}
+
+    result = _audit(consumer, "census", "--root", target, env=env)
+
+    out = _both(result)
+    assert result.returncode == 0, out
+    rows = [line.split(maxsplit=4) for line in result.stdout.splitlines()]
+    assert [cells for cells in rows if cells and cells[0].startswith(target)] == [
+        [f"{target}/.gitignore", "1", "0", "0"],
+        [f"{target}/.specs", "1", "1", "1", "MIXED - dir-level checks lie here"],
+    ], out
+
+
+@pytest.mark.parametrize(
+    ("fault", "target", "why"),
+    [
+        ("no repository", "inner/.specs", "git ls-files in"),
+        ("broken index", "inner/.specs", "git ls-files in"),
+        ("damaged repository", "inner/.specs", "not for the repository in"),
+        ("damaged repository", ".", "not for the repository in"),
+        ("no git", "inner/.specs", "'git'"),
+        ("not a folder", "inner/.specs/kept.md", "git ls-files in"),
+    ],
+)
+def test_census_does_not_judge_a_target_whose_listing_failed(
+    consumer: Consumer, tmp_path: Path, fault: str, target: str, why: str
+) -> None:
+    """Read as empty, a failed listing let a folder pass. git also takes a folder whose `.git` it
+    cannot use for a plain one of the repository around it, and calls each file in it untracked."""
+    inner = _repository(consumer.repo / "inner") / ".git"
+    env = None
+    if fault == "no repository":
+        inner.rename(tmp_path / "inner.git")
+        (consumer.repo / ".git").rename(tmp_path / "outer.git")
+    elif fault == "broken index":
+        (inner / "index").write_bytes(b"no index")
+    elif fault == "damaged repository":
+        (inner / "HEAD").unlink()
+    elif fault == "no git":
+        env = {"PATH": str(tmp_path / "plugin cache")}
+
+    _assert_not_measured(_audit(consumer, "census", "--root", target, env=env), why)
+
+
+def test_census_counts_beside_a_healthy_repository_below_the_target(
+    consumer: Consumer,
+) -> None:
+    """A control: git names such a repository as a whole, so its files have no owner, and the rest
+    of the target is still counted."""
+    _repository(consumer.repo / "inner")
+
+    result = _audit(consumer, "census", "--root", ".")
+
+    out = _both(result)
+    assert result.returncode == 1, out
+    assert "FAIL  4 file(s) claimed by NO partition" in result.stdout, out
+    assert "./README.md" in result.stdout, out
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or (hasattr(os, "geteuid") and os.geteuid() == 0),
+    reason="no folder can be locked by its mode for this user",
+)
+@pytest.mark.parametrize("name", ["locked", "backups"])
+def test_census_passes_over_a_folder_it_cannot_read_only_in_an_archive(
+    consumer: Consumer, name: str
+) -> None:
+    """git warns about such a folder and exits 0, and the walk over the disk said nothing. The
+    archive is a control: the old script passed it as well."""
+    _write(consumer.repo, ".specs/draft.md", "counted\n")
+    _write(consumer.repo, ".specs/node_modules/page.md", "in an archive: left out\n")
+    _write(consumer.repo, f".specs/{name}/deep/page.md", "out of reach\n")
+    locked = consumer.repo / ".specs" / name
+    locked.chmod(0)
+    try:
+        result = _audit(consumer, "census", "--root", ".specs")
+    finally:
+        locked.chmod(0o755)
+
+    if name == "locked":
+        _assert_not_measured(result, "Permission denied")
+    else:
+        assert result.returncode == 0, _both(result)
+        assert "(1 entries, 1 files on disk)" in result.stdout, _both(result)
+
+
+# --- an option that names what is judged is taken once ----------------------------------------
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        "census --root a --root b",
+        "kinds --root a --root b",
+        "kinds --root a --manifest b --manifest c",
+        "extraction --target a --target b",
+        "extraction --target a --records b --records c",
+        "fundep --target a --target b",
+        "refs --target a --target b",
+        "evidence --symbol a --symbol b",
+        "evidence --symbol a --ref b --ref c",
+        "evidence --symbol a --spec-root b --spec-root c",
+        "coverage --plan a --root b --root c",
+        "coverage --plan a --plan b",
+    ],
+)
+def test_an_option_given_twice_is_refused(consumer: Consumer, args: str) -> None:
+    result = _audit(consumer, *args.split())
+
+    assert result.returncode == 2, _both(result)
+    assert f"{args.split()[-2]} is given twice" in result.stderr, _both(result)
+
+
 # --- the skill's own text ----------------------------------------------------------------
 
 _HEADING = re.compile(r"^(#{1,6})\s+\S")
@@ -620,8 +786,8 @@ _GATE_EXIT_TWO = "exit 2 = a git failure (the ref or git grep), never ABSENT"
 _HELP_SENTENCES = (
     "The symbol is searched as a fixed string, never as a pattern.",
     "Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that could not "
-    "run (a ref that does not resolve, a `git grep` that failed): never read a 2 as ABSENT or as "
-    "a pass.",
+    "run (a ref that does not resolve, a `git grep` that failed, a census whose listing failed): "
+    "never read a 2 as ABSENT, as untracked or as a pass.",
 )
 
 
