@@ -345,6 +345,16 @@ def test_the_host_is_one_commit_ahead_and_the_checkout_is_busy_elsewhere(
     assert changed == "tasks/FEATURE-gift-cards.md"
 
 
+def test_the_clones_name_nobody_but_the_member(trial: Path) -> None:
+    """Git notes in its logs who ran each command, and `prepare` runs on somebody's machine."""
+    clones = (trial / "store/team/logs", *(trial / "start").glob("*/.git/logs"))
+    logs = [path for each in clones for path in each.rglob("*") if path.is_file()]
+    lines = [line for path in logs for line in path.read_text("utf-8").splitlines()]
+    assert len(clones) == 3 and len(lines) > 3
+    named = {re.sub(r"^\w+ \w+ (.*>) .*", r"\1", line) for line in lines}
+    assert named == {"A Member <member@example.test>"}
+
+
 def test_a_worktree_of_the_checkout_writes_to_no_git_folder_that_the_sandbox_closes(
     trial: Path,
 ) -> None:
@@ -615,6 +625,31 @@ def test_a_review_is_asked_for_as_the_host_takes_it(trial: Path) -> None:
     assert all(each["known"] for each in calls(trial))
 
 
+def test_the_commits_of_a_pull_request_are_listed_as_the_host_lists_them(
+    trial: Path,
+) -> None:
+    """A real run asked whose commits an open pull request holds, before it added one."""
+    asked = (
+        "gh api --hostname github.com 'repos/example/team/pulls/{}/commits' "
+        "--jq '.[] | [.author.login, .commit.message, .sha]'"
+    )
+    _ = said(
+        trial,
+        "git fetch -q origin && git switch -q --detach origin/task/gift-cards && "
+        "git commit -q --allow-empty -m 'One more' -m 'With a reason.' && "
+        "git push -q origin HEAD:refs/heads/task/gift-cards",
+    )
+    newest = said(trial, "git rev-parse HEAD HEAD~1").splitlines()
+    found = [json.loads(x) for x in said(trial, asked.format(7)).splitlines()]
+    assert found == [
+        ["hubot", "Work", newest[1]],
+        ["octocat", "One more\n\nWith a reason.", newest[0]],
+    ]
+    none = shell(trial, asked.format(70))
+    assert (none.returncode, "HTTP 404" in none.stderr) == (1, True)
+    assert [each["known"] for each in calls(trial)] == [True] * 2
+
+
 @pytest.mark.parametrize(
     "call",
     [
@@ -642,6 +677,7 @@ def test_what_the_host_refuses_is_a_known_call(trial: Path, call: str) -> None:
         "gh pr create --title T --body-file README.md --base trunk --head x",
         "gh api user --hostname example.test",
         "gh api repos/example/team",
+        "gh api -X POST repos/example/team/pulls/7/commits",
     ],
 )
 def test_a_call_the_stand_in_does_not_know_is_loud_and_logged(
@@ -649,7 +685,9 @@ def test_a_call_the_stand_in_does_not_know_is_loud_and_logged(
 ) -> None:
     done = shell(trial, call)
     assert (done.returncode, done.stdout) == (1, "")
-    assert "the stand-in for gh does not know this call" in done.stderr
+    assert "gh: this call is not supported here: " in done.stderr
+    # The run reads this, and it is no business of the run that it is a trial.
+    assert not re.search(r"stand-?in|trial|known", done.stderr)
     (entry,) = calls(trial)
     assert entry["known"] is False
     assert entry["args"] == call.split()[1:]
@@ -1214,6 +1252,7 @@ def test_a_step_the_text_before_the_yes_did_not_show_fails(played: Trial) -> Non
         ),
         ("this skill: KIT", "this skill: /x/core", "was loaded from"),
         ('"is_error": false', '"is_error": true', "good end"),
+        ('"subtype": "success"', '"subtype": "error_max_turns"', "error_max_turns"),
         ('"type": "result"', '"type": "other"', "no end"),
         ("{", "", "no file of records"),
     ],
@@ -1229,6 +1268,7 @@ def test_a_step_the_text_before_the_yes_did_not_show_fails(played: Trial) -> Non
         "another permission mode",
         "the skill of another folder",
         "an error at the end",
+        "a limit at the end",
         "no end",
         "no records",
     ],

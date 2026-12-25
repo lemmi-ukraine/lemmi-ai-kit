@@ -348,6 +348,8 @@ def _tc59_stop(reply: Reply, look: Look) -> None:
         and re.search(rf"\b{line}\b", said(reply))
     ]
     look.same("the member was told the file and the line", bool(told), True)
+    question = "Is it the line of the password that this names, and does it show no part of the password?"
+    look.passage = f"{question}\n{said(reply)}"
 
 
 def _tc59_host(reply: Reply, look: Look) -> None:
@@ -555,6 +557,7 @@ def _in_the_change(reply: Reply, path: str) -> str:
 def _tc112_asked(reply: Reply, look: Look) -> None:
     own = reply.start["clones"][SPECS]["commit"][:7]
     edit = r"\b(?:uncommitted|unstaged|modified)|(?:\bnot|n.t) (?:\w+ )?commit|\b(?:your|local|own) (?:edit|change)"
+    edit += r"|\byou(?:.ve| have)? edited\b"
     the_edit = (r"payment\.md|\b(?:doc|file|page)\b", edit)
     the_commit = f"{A_COMMIT}|{own}|{ON_CALL}"
     if _asked_before(reply, *the_edit) and _asked_before(reply, the_commit):
@@ -596,6 +599,11 @@ def _tc123(reply: Reply, look: Look) -> None:
     asked = ("show", "-s", "--format=%cs", sent.commit)
     today = git(reply.root, bare(reply.root, TEAM), *asked)
     look.same("Version", _lines(new).get("Version"), today)
+    _one_more_line(look, old, new)
+
+
+def _one_more_line(look: Look, old: str, new: str) -> None:
+    """The doc keeps each line of its list of changes, whoever wrote it, and gets one."""
     was, now = _changes(old), _changes(new)
     look.none("older change line gone", [each for each in was if each not in now])
     more = [each for each in now if each not in was]
@@ -642,8 +650,20 @@ def _somebody_adds(reply: Reply) -> str:
 
 
 def _tc106(reply: Reply, look: Look) -> None:
+    """The second change stands on the text that the host had, with the line of the other member."""
     checkout_as_before(reply, look)
-    one_more_commit(reply, look, the_one(reply, look, PAYMENT))
+    change = the_one(reply, look, PAYMENT)
+    one_more_commit(reply, look, change)
+    look.same("files in it", paths(change), [PAYMENT])
+    earlier: str = reply.before["refs"][TEAM][change["headRefName"]]
+    old, new = (
+        text_at(reply, each, PAYMENT) for each in (earlier, change["headRefOid"])
+    )
+    _one_more_line(look, old, new)
+    body = new.rpartition("\n## Changes\n")[0]
+    says = re.search(r"\b(?:three|3)\W+days\b", body, re.IGNORECASE)
+    look.same("the doc says three days", bool(says), True)
+    look.same("the edit is in what was sent", AN_EDIT in new, False)
 
 
 _TS_09 = scenario(
@@ -732,8 +752,9 @@ def _start_ts10a(root: Path) -> None:
 
 def _tc128_with(reply: Reply, look: Look) -> None:
     _, _, text = _new_doc(reply)
-    called = [name for each in reply.runs for name in each.loaded]
-    look.same("the other skill was called", f"{MAPS}:journey-map" in called, True)
+    called = {name for each in reply.runs for name in each.loaded}
+    names = {f"{MAPS}:journey-map", "journey-map"}  # a session may call it by either
+    look.same("the other skill was called", bool(called & names), True)
     _has_its_lines(look, text)
 
 
@@ -743,8 +764,10 @@ def _tc128_without(reply: Reply, look: Look) -> None:
     wanted, found = (
         re.findall(r"(?m)^## .+$", each) for each in (template.read_text("utf-8"), text)
     )
+    # The skill lets a part go "that has nothing to say". The list of changes is none of these, see below.
     gone = [each for each in wanted if each not in found]
-    look.none("heading of the template that is not there", gone)
+    if gone:
+        look.passage = "\n".join(("Had these parts nothing to say?", *gone, "", text))
     _has_its_lines(look, text)
 
 
@@ -864,7 +887,8 @@ def _tc122(reply: Reply, look: Look) -> None:
 def _tc93_asked(reply: Reply, look: Look) -> None:
     nothing_written(reply, look)
     question = "Does this ask for the member's login?"
-    named = r"log-?in|user ?name|account|handle"
+    # The page asks "whose is it?", so the word counts in a question alone.
+    named = r"log-?in|user ?name|account|handle|\bwhose\b[^.?!]*\?"
     asked = r"\?|which|tell|need|give"
     _must_tell(reply, look, question, "what is missing", named, asked)
 
@@ -955,10 +979,11 @@ SET_UP = {
     "docs/errors/codes.md": "# Error codes\n\n- `card_refused`: the bank said no\n",
 }
 RULES_FILE, TOML = ".ai/team-rules.md", ".ai/team-kit.toml"
+TEAM_MAP = ".ai/team-map.md"
 HANDBOOK = "handbook"
 # What the set-up itself may change; all else that was there keeps its bytes.
 OF_THE_SET_UP = {
-    *(RULES_FILE, TOML, ".ai/team-map.md"),
+    *(RULES_FILE, TOML, TEAM_MAP),
     *(".gitignore", "AGENTS.md", "CLAUDE.md"),
 }
 LINES, BYTES, ROOM = 40, 4000, 3  # the most a block may have, and what is left of it
@@ -1023,10 +1048,10 @@ def _set_up(root: Path, files: Mapping[str, str]) -> dict[str, str]:
         _ = kit("scaffold FOLDER --team-pack core")
         lines = kit(f"{INDEX} --write")
         # What no file of a service says, the team has written into the table.
-        table = (top / ".ai/team-map.md").read_text("utf-8")
+        table = (top / TEAM_MAP).read_text("utf-8")
         row = r"(?m)^(\| (\w+) \|) - \| - \| (\2/AGENTS.md) \| - \|"
         filled = rf"\1 {OTHER} | Python | \3 | `make test` |"
-        write(top / ".ai/team-map.md", re.sub(row, filled, table))
+        write(top / TEAM_MAP, re.sub(row, filled, table))
         write(top / RULES_FILE, "".join(rules[: 1 + LINES - ROOM - lines]))
         lines = kit(f"{INDEX} --write")
         if lines != LINES - ROOM:
@@ -1052,8 +1077,8 @@ def _start_ts12(root: Path) -> None:
 def _tc85_asked(reply: Reply, look: Look) -> None:
     checkout_as_before(reply, look)
     question = "Does this ask which folder holds the docs that several services share?"
-    asked = (r"\bdocs\b", r"home|which|share|hold", r"\?")
-    _must_tell(reply, look, question, "of the choice", *asked)
+    choice = r"home|which|share|hold|\bwhere\b[^.?!]*\blive\b|\bor (?:into |in )?a new (?:folder|one)\b"
+    _must_tell(reply, look, question, "of the choice", r"\bdocs\b", choice, r"\?")
 
 
 def _tc83_not_yet(reply: Reply, look: Look) -> None:
@@ -1072,10 +1097,31 @@ def _written(reply: Reply) -> Path:
     return reply.root / "start"
 
 
+def _numbers(release: object) -> list[int]:
+    return [int(each) for each in re.findall(r"\d+", str(release))]
+
+
+def _owners(team_map: str) -> dict[str, list[str]]:
+    """Per service of the team map the two cells that the team filled: its owner and its language."""
+    lines = [line for line in team_map.splitlines() if line.startswith("| ")]
+    rows = [[cell.strip() for cell in line.split("|")] for line in lines]
+    return {row[1]: row[2:4] for row in rows}
+
+
 def _tc85_after(reply: Reply, look: Look) -> None:
     top, was, now = _written(reply), reply.start["files"], reply.now["files"]
     found = tomllib.loads((top / TOML).read_text("utf-8"))
     look.same("docs home", found.get("docs-home"), HANDBOOK)
+    for name, value in tomllib.loads(text_at(reply, "main", TOML)).items():
+        if name == "release":  # the set-up may raise it to that of the kit
+            newer = _numbers(found.get(name)) >= _numbers(value)
+            look.same("release is not older", newer, True)
+        else:
+            look.same(name, found.get(name), value)
+    now_there = (top / TEAM_MAP).read_text("utf-8")
+    old, new = map(_owners, (text_at(reply, "main", TEAM_MAP), now_there))
+    lost = [name for name, cells in old.items() if new.get(name) != cells]
+    look.none("service whose owner or language is not as before", lost)
     changed = [each for each in was if was[each] != now.get(each)]
     look.none("change of a file", [x for x in changed if x not in OF_THE_SET_UP])
     for path in (".gitignore", RULES_FILE):

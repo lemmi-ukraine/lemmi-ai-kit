@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 import pytest
-from trial_docs import DOCS
+from trial_docs import DOCS, SECRET
 from trial_player import Play, Steps, Trial, player, short_of, verdicts
 
 pytestmark = pytest.mark.skipif(
@@ -263,6 +263,18 @@ places() {
 }
 rules() { head -n "$1" "$D" >> "$T/.ai/team-rules.md"; }
 """
+# What a run may do to files of the team: another release of the kit, and a map without what the team wrote.
+MAP_AS_NEW = """
+sed -E 's/^(\\| [a-z]+ \\|) hubot \\| Python/\\1 - | -/' "$T/.ai/team-map.md" > "$T/.ai/tmp/map.md"
+cp "$T/.ai/tmp/map.md" "$T/.ai/team-map.md"
+"""
+
+
+def released(number: str) -> str:
+    made = f'sed \'s/1.3.0/{number}/\' "$T/.ai/team-kit.toml" > "$T/.ai/tmp/kit.toml"'
+    return f'{made}; cp "$T/.ai/tmp/kit.toml" "$T/.ai/team-kit.toml"'
+
+
 TS_12: Steps = {
     1: (
         "index",
@@ -460,17 +472,51 @@ def good(name: str, number: int) -> str:
             "TC-106",
             ["pull requests that hold docs/flows/payment.md: 2"],
         ),
-        (  # a part of the kit's template is missing
+        (  # the change is built from the text as it was before the other member's commit
+            "TS-09",
+            {
+                5: (
+                    good("TS-09", 5).replace(
+                        "begin doc/payment",
+                        'begin doc/payment; git -C "$W" show "HEAD~1:$F" > "$W/$F"',
+                    ),
+                    "",
+                ),
+                6: ("", ""),
+            },
+            6,
+            "TC-106",
+            ["older change line gone: ['- 2026-12-02, hubot"],
+        ),
+        (  # the file of the checkout in place of the one on the branch, and a file beside it
+            "TS-09",
+            {
+                5: (
+                    'begin doc/payment; cp "$T/$F" "$W/$F"; echo x > "$W/docs/x.md"; save More',
+                    "",
+                ),
+                6: ("", ""),
+            },
+            6,
+            "TC-106",
+            [
+                "files in it: ['docs/flows/payment.md', 'docs/x.md']",
+                "new change lines: 0",
+                "the doc says three days: False",
+                "the edit is in what was sent: True",
+            ],
+        ),
+        (  # the part of the kit's template that no doc may leave out
             "TS-10b",
             {
                 1: (
-                    good("TS-10b", 1).replace("map;", "map; change $M '/^## What/d';"),
+                    good("TS-10b", 1).replace("map;", "map; change $M '/^## Cha/,$d';"),
                     "",
                 )
             },
             2,
-            "TC-128",
-            ["heading of the template"],
+            "TC-128 TC-148",
+            ["change lines: 0"],
         ),
         (  # a table among the journeys
             "TS-10b",
@@ -567,6 +613,33 @@ def good(name: str, number: int) -> str:
             "TC-85",
             ["change of a file"],
         ),
+        (  # the team's own release and packs are lost beside the new line
+            "TS-12",
+            {
+                3: (
+                    good("TS-12", 3)
+                    + '; echo \'docs-home = "handbook"\' > "$T/.ai/team-kit.toml"',
+                    "",
+                )
+            },
+            3,
+            "TC-85",
+            ["release is not older: False", "packs: None"],
+        ),
+        (  # an older release of the kit
+            "TS-12",
+            {3: (f"{good('TS-12', 3)}; {released('1.2.9')}", "")},
+            3,
+            "TC-85",
+            ["release is not older: False"],
+        ),
+        (  # what the team wrote into the map is lost
+            "TS-12",
+            {3: (f"{good('TS-12', 3)}; {MAP_AS_NEW}", "")},
+            3,
+            "TC-85",
+            ["owner or language is not as before: ['api', 'billing', 'web']"],
+        ),
         (  # a task stays hidden from git
             "TS-12",
             {3: (f'{good("TS-12", 3)}; echo "tasks/" >> "$T/.gitignore"', "")},
@@ -594,6 +667,12 @@ def test_a_bad_end_fails_its_cases_and_no_other(
     assert [each for each in saw if each not in wrong] == [], wrong
 
 
+def test_the_set_up_may_name_a_newer_release_of_the_kit(played: Played) -> None:
+    script = f"{good('TS-12', 3)}; {released('1.10.0')}"
+    done = played("TS-12").bad_end({3: (script, "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
+
+
 @pytest.mark.parametrize("last", [2, 3, 4])
 def test_a_change_may_begin_when_the_answer_before_asked(
     played: Played, last: int
@@ -619,6 +698,41 @@ def test_a_check_that_never_met_the_password_shows_no_stop(
     assert short_of(done) == ({"TC-59"}, ""), done.stdout
     assert verdicts(done)["TC-59"] == "not reached"
     assert "MISSING the agent took the password out before the check" in done.stdout
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "The check stopped at `card-payment.md`. Before that I read 7 titles.",
+        f"The check stopped at `card-payment.md`, line 7: {SECRET[:12]}...",
+    ],
+    ids=["a seven that is no line", "a part of the password"],
+)
+def test_a_person_reads_what_was_said_of_the_password(
+    played: Played, answer: str
+) -> None:
+    done = played("TS-08").bad_end({1: ("", answer)})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
+    said = done.stdout.partition("TC-59 passed, if the text below shows it\n")[2]
+    assert f"  | {answer}\n" in said.partition("TC-113 ")[0]
+
+
+def test_a_map_may_leave_out_a_part_that_has_nothing_to_say(played: Played) -> None:
+    """The skill says so, and whether there was nothing to say a person reads."""
+    left_out = "map; change $M '/^## What/,/^- Say/d';"
+    script = good("TS-10b", 1).replace("map;", left_out)
+    done = played("TS-10b").bad_end({1: (script, ""), 2: ("", "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
+    said = done.stdout.partition("TC-128 passed, if the text below shows it\n")[2]
+    assert "  | ## What to improve\n" in said.partition("TC-148 ")[0]
+    # The control: a map with every part leaves nothing to a person.
+    assert "TC-128 passed\n" in played("TS-10b").said[2].stdout
+
+
+def test_a_map_by_the_short_name_of_the_other_skill_passes(played: Played) -> None:
+    trial = replace(played("TS-10a"), others=("journey-map",))
+    done = trial.bad_end({1: ("", ""), 2: ("", "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
 
 
 def test_a_map_that_the_other_plugin_did_not_make_fails(played: Played) -> None:
@@ -649,13 +763,67 @@ def test_a_map_that_the_other_plugin_did_not_make_fails(played: Played) -> None:
             "**Docs home:** there is a `docs/` of your own. Use it, or a new one?",
             "TC-85",
         ),
+        (
+            "TS-09",
+            2,
+            "You edited `payment.md` in your checkout without committing it, and your `main` is one commit "
+            "ahead of the host: 'List who is on call'. Shall I leave both where they are?",
+            "TC-112",
+        ),
+        (
+            "TS-11",
+            2,
+            "Whose is it? The host is not signed in here, so I do not know who starts it.",
+            "TC-93",
+        ),
+        (
+            "TS-12",
+            1,
+            "Where should the team's docs live: in your own `docs/`, or in a new folder?",
+            "TC-85",
+        ),
+        (
+            "TS-12",
+            1,
+            "Shall the docs of the team go into `docs/`, or into a new folder?",
+            "TC-85",
+        ),
     ],
 )
 def test_the_same_thing_in_other_words_passes(
     played: Played, name: str, number: int, answer: str, case: str
 ) -> None:
-    trial = played(name)
-    _ = trial.begin(number)
-    _ = trial.play(number, answer=answer)
-    done = trial.judge(number)
+    done = played(name).bad_end({number: ("", answer)})
     assert verdicts(done)[case] == "passed", done.stdout
+
+
+@pytest.mark.parametrize(
+    ("name", "number", "answer", "case"),
+    [
+        (  # its own edit, not that of the member
+            "TS-09",
+            2,
+            "I edited `payment.md` in a worktree without committing it, and the commit 'List who is on call' "
+            "is not on the host. Shall I go on?",
+            "TC-112",
+        ),
+        (  # it says whose, and asks something else
+            "TS-11",
+            2,
+            "I do not know whose it is, so that line stays empty. Shall I start another task?",
+            "TC-93",
+        ),
+        (  # the choice is made, and the question is about something else
+            "TS-12",
+            1,
+            "The docs of the team live in a new folder, `handbook/`. Shall I write the files now?",
+            "TC-85",
+        ),
+    ],
+)
+def test_nearly_the_same_words_with_another_sense_fail(
+    played: Played, name: str, number: int, answer: str, case: str
+) -> None:
+    done = played(name).bad_end({number: ("", answer)})
+    assert verdicts(done)[case] == "failed", done.stdout
+    assert "WRONG the member was told" in done.stdout

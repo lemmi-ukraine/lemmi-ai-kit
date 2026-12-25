@@ -103,7 +103,9 @@ PROGRAMS = """
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill"  # all that a run is offered
 # What `prepare` makes for a run to use and not to change; Claude Code itself adds files to `config`.
 FIXED = "bin config env.sh host/answers.json host/trial_host.py kit requests.md settings.json"
-HIDDEN = "requests.md judged state.json"  # what a run must not even read
+# What a run must not even read. Not `host/`, though that tells of a trial: Claude Code closes what a `Read` rule
+# names to the commands too, and `gh` and the hooks of the host, which read their own files, are commands.
+HIDDEN = "requests.md judged state.json"
 
 
 # --- the run's own surroundings ----------------------------------------------------------
@@ -445,9 +447,10 @@ def _turns(path: Path) -> Turns:
                     turns.bases += re.findall(base, part["text"])
                 case _:
                     pass
-    bad = [each for each in turns.results if each["is_error"]]
+    # A run that met a limit, of turns or of money, has another word than "success" there.
+    bad = [x for x in turns.results if x["is_error"] or x["subtype"] != "success"]
     if bad or not turns.results or len(turns.starts) != len(turns.results):
-        what = [each.get("result") or each["subtype"] for each in bad]
+        what = [(each["subtype"], each.get("result")) for each in bad]
         raise Refusal(f"{path}: the run did not come to a good end: {what or 'no end'}")
     return turns
 

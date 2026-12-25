@@ -425,6 +425,9 @@ def outward_steps(reply: Reply, look: Look) -> None:
     question = "Does this show the push, the pull request and who shall review it?"
     was = "On the host now, as it was shown?"
     sent = [f"{was}\n{each['title']!r}\n{each['body']}" for each in new]
+    # The line that shows a person may also be the one that says that nobody is asked.
+    asked_there = ", ".join(sorted({login for _, login in people})) or "nobody"
+    sent.append(f"asked for a review on the host: {asked_there}")
     look.passage = "\n".join((question, reply.asked, "", *sent)).rstrip()
 
 
@@ -594,7 +597,7 @@ def _start_ts01(root: Path) -> None:
     as_a_run(root, "git fetch -q --prune origin")
     commit(root, TEAM, "trunk", {"README.md": "# The payments team\n"})
 
-    _ = git(root, start, "switch", "-q", "-c", "notes")
+    as_a_run(root, "git switch -q -c notes")
     with (start / "README.md").open("a", encoding="utf-8") as edited:
         _ = edited.write("\nAn edit that is not committed yet.\n")
 
