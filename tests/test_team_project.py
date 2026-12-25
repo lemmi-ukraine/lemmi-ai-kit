@@ -1706,6 +1706,9 @@ SCANNED = {
     "task_compare.py": 0,
     "secret_forms.py": 0,
     "leak_check.py": 0,
+    "doc_header.py": 0,
+    "doc_paths.py": 4,
+    "team_docs.py": 0,
 }
 # The arguments of each call planted in a copy of a module, with the word the scan must find.
 PLANTED = (

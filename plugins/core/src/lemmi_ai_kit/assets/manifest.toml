@@ -465,6 +465,11 @@ name = "team-project"
 id = "LAK-C015"
 aliases = []
 
+[[commands]]
+name = "team-docs"
+id = "LAK-C016"
+aliases = []
+
 # Retired entities. The shipped file holds no [[retired]] row and no `retired` key: a
 # `retired = []` line would have to be deleted before the first [[retired]] row, since TOML
 # forbids defining the key twice, so the table stays absent until the first row exists, and

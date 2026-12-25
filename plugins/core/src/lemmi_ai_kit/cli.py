@@ -115,6 +115,12 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   branch against the states of their pull requests, from a file an agent wrote: it writes
   nothing and asks no git host. Exit 0 also when tasks differ, 1 a file that is not readable,
   2 nothing compared; see `task_compare.py`.
+- `team-docs` — the docs of a team project, on disk or in one commit (`--ref`): `stale` says which
+  may be out of date, because the code they cover is another one on the default branch of a
+  service, as last fetched, and `changes` lists the change lines of all docs since a day.
+  Read-only, and it fetches nothing. The report is alone on stdout; notes go to stderr. Exit 0
+  each doc reads, also when a service could not be checked, 1 lines of a doc or a file do not
+  read, 2 nothing done; see `team_docs.py`.
 - `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
   `usage append` takes the counts of an extractor aggregate, `usage lessons` the entries of the
   learnings store. Appends to `.ai/usage/ledger.jsonl` and creates its lock file
@@ -171,6 +177,7 @@ from lemmi_ai_kit import (
     spec_check,
     spec_tables,
     task_files,
+    team_docs,
     team_project,
     usage_check,
     usage_commands,
@@ -1079,6 +1086,69 @@ def _build_parser() -> argparse.ArgumentParser:
             "with the empty list [] the output names the addresses to read"
         ),
     )
+
+    team_docs_p = sub.add_parser(
+        "team-docs",
+        help="which docs of a team may be out of date, and what changed in them",
+        description=(
+            "Reads the team docs of a team project: the Markdown files in its docs home with the "
+            "header lines '- Owner:', '- Version:' and '- As of:' under the title. Writes nothing "
+            "and fetches nothing. The report goes to stdout, notes go to stderr. Exit 0 each doc "
+            "reads, also when a service could not be checked, 1 lines of a doc or a file do not "
+            "read, 2 nothing could be done."
+        ),
+    )
+    team_docs_sub = team_docs_p.add_subparsers(dest="team_docs_command", required=True)
+    stale_p = team_docs_sub.add_parser(
+        "stale",
+        allow_abbrev=False,
+        help="which docs may be out of date, the oldest first",
+        description=(
+            "Compares the paths that a doc's 'As of' line names, per service, between the commit "
+            "there and the default branch of the service, as its clone last fetched it. Each doc "
+            "has one verdict: may be out of date, not checked, describes no code, or unchanged. "
+            "The report names each service's branch and the day of its last fetch."
+        ),
+    )
+    stale_p.add_argument(
+        "--doc",
+        metavar="FILE",
+        help=(
+            "judge this one file, given by its absolute path or from the top of the team project, "
+            "such as docs/flows/payment.md"
+        ),
+    )
+    changes_p = team_docs_sub.add_parser(
+        "changes",
+        allow_abbrev=False,
+        help="what changed in all docs since a day, the newest first",
+        description=(
+            "Prints the lines of the '## Changes' list of each doc from a day on, the newest "
+            "first, and names the docs without a line that reads."
+        ),
+    )
+    changes_p.add_argument(
+        "--since",
+        metavar="YYYY-MM-DD",
+        type=_usage_day,
+        required=True,
+        help="the first day to list, included",
+    )
+    for team_docs_action_p in (stale_p, changes_p):
+        team_docs_action_p.add_argument(
+            "--project",
+            metavar="DIR",
+            required=True,
+            help="the absolute path of the team project",
+        )
+        team_docs_action_p.add_argument(
+            "--ref",
+            metavar="REF",
+            help=(
+                "read the docs and the team map of this commit or branch, not the files on disk; "
+                f"'{task_files.DEFAULT}' means the default branch of origin, as last fetched"
+            ),
+        )
 
     usage_p = sub.add_parser(
         "usage",
@@ -3349,9 +3419,7 @@ def _cmd_board(args: argparse.Namespace) -> int:
 
 
 def _board_page(args: argparse.Namespace) -> int:
-    """Print or write the page of a team's tasks, or print their comparison with the pull requests.
-    What is printed is alone on stdout, so it can be saved; all else a run says goes to stderr. Both
-    are UTF-8 whatever the locale: a page in another script would be unreadable otherwise."""
+    """Print or write the page of a team's tasks, or print their comparison with the pull requests."""
     if cast("list[str]", args.plans):
         raise _UsageError(
             "board --page reads the tasks/ of the team project and takes no PLAN: leave out the "
@@ -3391,12 +3459,30 @@ def _board_page(args: argparse.Namespace) -> int:
             write=write,
             check=check,
         )
+    return _print_outcome(outcome)
+
+
+def _print_outcome(outcome: progress_page.Outcome) -> int:
+    """Print the page or the report alone on stdout, so it can be saved, and all else a run says on
+    stderr. Both are UTF-8 whatever the locale: a text in another script would be unreadable
+    otherwise."""
     said = "".join(f"{line}\n" for line in outcome.lines)
     for stream, text in ((sys.stdout, outcome.page), (sys.stderr, said)):
         stream.flush()
         stream.buffer.write(text.encode("utf-8"))
         stream.buffer.flush()
     return outcome.exit_code
+
+
+def _cmd_team_docs(args: argparse.Namespace) -> int:
+    """Print a report on the docs of a team project; read-only."""
+    project = Path(cast(str, args.project))
+    ref = cast("str | None", args.ref)
+    if args.team_docs_command == "stale":
+        outcome = team_docs.stale(project, ref, cast("str | None", args.doc))
+    else:
+        outcome = team_docs.changes(project, ref, cast(date, args.since))
+    return _print_outcome(outcome)
 
 
 def _print_usage(lines: list[str]) -> int:
@@ -3508,6 +3594,8 @@ def main(argv: list[str] | None = None) -> int:
             return _cmd_cite_check(args)
         if args.command == "board":
             return _cmd_board(args)
+        if args.command == "team-docs":
+            return _cmd_team_docs(args)
         if args.command == "usage":
             return _cmd_usage(args)
     except (ManifestError, OSError, _UsageError, publish.PublishCheckError) as exc:
