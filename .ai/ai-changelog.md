@@ -12,6 +12,12 @@
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: `team-project status` names what it passed over; the record of an approved clean-up is ignored
+- **What:** `status` asks the readers that sessions use, `workspace.search_team_map` and `resolve_kit_project`, and prints what stops them as `team maps: ...`, counted as left; an emptied team block counts as none; named and not counted: a committed `CLAUDE.md` with no import of the `AGENTS.md` beside it (the specs layout's own reading of an import), a present service whose place for lessons and usage is its own `.ai/`, a folder name in other letters than ASCII. A pack may be written by its plugin's name, and one value that is no name is left out alone. `consolidation-gates` joins the two lists of local folders
+- **Why:** each case ended in `status: ready`. A service with an `.ai/` of its own is the common one, and `git add .ai` took in the record of a clean-up, which is on record twice
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `service_index.py`, `scaffold.py`, `cli.py`, `tests/test_team_project.py`, `tests/test_scaffold_local_only_folders.py`, `tests/trial_scenarios.py`, `plugins/core/skills/kit-setup/SKILL.md`, `plugins/core/skills/kit-setup/references/team-project.md`, `plugins/core/skills/learning-consolidator/references/consolidation-actions.md`, `README.md`, `docs/faq.md`, `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `CHANGELOG.md`, the `plugin.json` stamps
+- **Affected workflows:** a member who joins a team project or checks it, the check before a push, kit-setup, learning-consolidator
+
 ### INFRA-MODIFIED: the map lookup and the spec check given the specs repository name the folder above; a lookup with no row says when this copy of the map is behind
 - **What:** `service_index.services_are_here` stops the reading of services when the map's Spec location line says that they lie beside the folder given and none of them is in it: `team-map` prints its rows with that reason in place of "no service repository ... is named", `spec-check` exits 2 in place of one `row-without-folder` for each service. At exit 1 the lookup prints `team_view.map_is_behind` as a second line. A folder that holds a service of the map, a map with no such line, the parent layout and a monorepo print the same bytes as before
 - **Why:** three commands called every service missing although all were cloned; a member read "no row" as "the team has none", while the team's newer map had it
