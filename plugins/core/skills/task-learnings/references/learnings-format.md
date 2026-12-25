@@ -17,18 +17,22 @@ drains empty it; no session writes to it any more.
   task-learnings' dedup scan reads the whole store in this order.
 - **The file a session writes.** The `learnings-file` command picks it, and the session runs it
   once, at its first entry, then writes only to the path it prints:
-  - `--task <slug>` gives `.ai/learnings/<slug>.md` when that file is absent (it is then created
-    empty and exclusively) or holds no change a commit does not hold; otherwise the first free part
-    file `<slug>--2.md` to `<slug>--9.md`, created empty and exclusively, so two sessions never get
-    one new file. An untracked or ignored file holds such a change, and a file git cannot answer for
-    is taken as held. A committed file with no change goes to every session that asks until one of
-    them writes there, so a session asks at its first entry and writes straight after. Asked again,
-    the command hands out a part file once the session's file holds anything uncommitted, and a file
-    it has just created is untracked, so that holds from the start: the session keeps the path for
-    its run, since a second ask leaves its first file behind.
+  - `--task <slug>` gives `.ai/learnings/<slug>.md` when that file is absent and the tip of no ref
+    holds it (it is then created empty and exclusively), or when it is here and holds no change a
+    commit does not hold; otherwise the first free part file `<slug>--2.md` to `<slug>--9.md`,
+    created empty and exclusively, so two sessions never get one new file. An untracked or ignored
+    file holds such a change, and a file git cannot answer for is taken as held. A ref is a branch, a
+    remote-tracking branch as last fetched, a tag or a backup. A new file under a name that another
+    branch holds would stop the merge of that branch, so a session can get `<slug>--2.md` where no
+    `<slug>.md` stands; when git cannot say what the refs hold, the working tree alone decides and a
+    `note:` line on stderr says so. A committed file with no change goes to every session that asks
+    until one of them writes there, so a session asks at its first entry and writes straight after.
+    Asked again, the command hands out a part file once the session's file holds anything
+    uncommitted, and a file it has just created is untracked, so that holds from the start: the
+    session keeps the path for its run, since a second ask leaves its first file behind.
   - `--topic <topic>`, for a session with no task, names the file `<YYYY-MM-DD>-<topic>.md` with
     today's date, and its part files the same way.
-  - Exit 0 printed; 1 the part files 2 to 9 all taken, nothing written; 2 a usage error (both flags
+  - Exit 0 printed; 1 the part files 2 to 9 all taken, no file written; 2 a usage error (both flags
     or neither, a value the store's name rule refuses, a task slug that holds a date) or a folder it
     cannot read or create. After a 1 or a 2 the session has no file: it reports each lesson in its
     hand-off (the `Lessons:` line `not run - <reason>`, the drafted entry in the note's Status,

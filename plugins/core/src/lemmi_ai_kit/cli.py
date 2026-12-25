@@ -40,9 +40,10 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   (one that is no date is that `error:` line) and `--resolve-anchors` (see `block_check.py`).
 - `learnings-file` — print the learnings store file a session writes its lessons to:
   `.ai/learnings/<slug>.md` for `--task <slug>` (`<YYYY-MM-DD>-<topic>.md` for `--topic`), or,
-  when that file holds a change no commit holds, the first free part file `<slug>--2.md` to
-  `<slug>--9.md`. Its only write is the one file it prints, created empty and exclusively when
-  it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent. The store is the
+  when that file holds a change no commit holds, or is absent here while the tip of a branch or
+  another ref holds it, the first free part file `<slug>--2.md` to `<slug>--9.md`. Its only write
+  is the one file it prints, created empty and exclusively when it is new, with the folders `.ai/`
+  and `.ai/learnings/` when they are absent. The store is the
   kit project's (`workspace.kit_project`), for a service the team map lists its team project's;
   when that is not `--project`, the path is printed absolute, with a `kit project:` note on
   stderr. Exit 0 printed, 1 the part files 2 to 9 all taken, 2 a usage error, a folder it cannot
