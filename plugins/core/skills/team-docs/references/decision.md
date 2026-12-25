@@ -5,7 +5,7 @@
 - As of: <today>
 - Status: accepted
 
-**Replaces:** [<old file>](<old file>) <or leave this line out>
+**Replaces:** <a link to the file of the old decision, or leave this line out>
 
 ## Why now
 
