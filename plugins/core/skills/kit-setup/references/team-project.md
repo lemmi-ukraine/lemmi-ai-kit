@@ -103,7 +103,8 @@ would send, the files and the message. Where `origin` already holds commits, as 
 that is unchanged since the last commit but does not read it. A `refused:` line gives the file, the
 line and the oldest commit that holds the problem, and never the value: `[GitHub token]` stands in the
 place of one. Exit 2 is also the answer for a git-lfs file whose content is not on this machine; the
-lines name each such file and the command that brings its content here. A
+lines name each such file and the command that brings its content here (unverified: not run with
+git-lfs). A
 `left out: <path>: git ignores it, so no member gets it; ...` line names a team file the commit will
 not hold, and changes no exit code: tell the lead each one before you show the table.
 
