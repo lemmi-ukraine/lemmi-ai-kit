@@ -41,7 +41,13 @@ from typing import Literal
 
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 from lemmi_ai_kit.programs import find_program
-from lemmi_ai_kit.spec_tables import SourceLine, parse_document, readable_lines
+from lemmi_ai_kit.spec_tables import (
+    Document,
+    SourceLine,
+    fences,
+    parse_document,
+    readable_lines,
+)
 
 # --- shared -------------------------------------------------------------------------------
 
@@ -4619,6 +4625,42 @@ def ends_section(line: SourceLine) -> bool:
     return not line.fenced and line.text.startswith(("# ", "## "))
 
 
+def _unjudged_lines(document: Document) -> tuple[frozenset[int], list[str]]:
+    """The numbers of the lines whose skill names are not judged, and one note for each code
+    block they come from.
+
+    A block that never closes hides every line below it. A block that shows the opening fence
+    of another one closes where Markdown closes it, and what stands below it is judged. The
+    block itself is not, because a block whose own closing fence is missing reads the same: it
+    runs on to the next block's. When it holds a `## ` line, that may be the heading of the
+    lines below it, so they are not judged either, up to the next heading.
+    """
+    total = len(document.lines)
+    unjudged: set[int] = set()
+    notes: list[str] = []
+    for fence in fences(document):
+        first, last = fence.open_line, fence.close_line or total
+        block = "\n".join(line.text for line in document.lines[first - 1 : last])
+        # Read on its own, so `spec_tables` stays the one place that knows a doubtful block.
+        if readable_lines(parse_document(document.path, block)):
+            continue
+        where = f"the code block at line {first}"
+        if fence.close_line is None:
+            why = f"{where} is not closed, so no skill named from there on is judged"
+        else:
+            if any(line.text.startswith("## ") for line in fence.body):
+                below = (n.number for n in document.lines[last:] if ends_section(n))
+                last = next(below, total + 1) - 1
+            why = (
+                f"{where} holds another block's opening fence: its own closing fence is "
+                "missing, or it needs a longer fence around it; no skill named in lines "
+                f"{first} to {last} is judged"
+            )
+        notes.append(why)
+        unjudged.update(range(first, last + 1))
+    return frozenset(unjudged), notes
+
+
 def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
     """Skills listed in CLAUDE.md's `## Skills` section, each as the plugin its line names
     (empty for a bare name) and its name, or `None` if there is no CLAUDE.md.
@@ -4633,7 +4675,10 @@ def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
     names: set[tuple[str, str]] = set()
     in_section = False
     document = parse_document(path, read_text(path))
-    for line in document.lines[: readable_lines(document)]:
+    unjudged, _ = _unjudged_lines(document)
+    for line in document.lines:
+        if line.number in unjudged:
+            continue
         if ends_section(line):
             in_section = line.text.strip().lower() == "## skills"
             continue
@@ -4871,11 +4916,9 @@ def _registration_findings(
         ]
     findings: list[AuditFinding] = []
     document = parse_document(claude_md, read_text(claude_md))
-    unread = document.lines[readable_lines(document) :]
-    if unread:
-        why = f"the code block at line {unread[0].number} is not closed, so no skill named "
-        why += "from there on is judged"
-        findings.append(AuditFinding("NOTE", claude_md.name, why))
+    unjudged, notes = _unjudged_lines(document)
+    findings += [AuditFinding("NOTE", claude_md.name, note) for note in notes]
+    unread = [line for line in document.lines if line.number in unjudged]
     for name in sorted(on_disk - {name for _, name in listed}):
         if any(name in line.text for line in unread):
             continue

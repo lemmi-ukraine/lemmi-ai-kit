@@ -3676,6 +3676,18 @@ _OPEN = "```sh\nmake\n"
             id="above-and-run-on-to-the-next-block",
         ),
         pytest.param(
+            f"{_OPEN}\n## Skills\n\n- long-gone\n\n{_OPEN}```\n\n- own-skill\n",
+            3,
+            [],
+            id="hides-the-heading-of-the-list-below-the-next-block",
+        ),
+        pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_OPEN}\n## Setup\n\n{_OPEN}```\n\n- run it\n",
+            7,
+            [],
+            id="hides-the-heading-that-ends-the-section",
+        ),
+        pytest.param(
             f"## Skills\n\n- long-gone\n\n{_OPEN}\n- own-skill\n\n## Notes\n\n- a-note\n",
             7,
             ["long-gone"],
@@ -3694,7 +3706,8 @@ def test_nothing_below_a_code_block_that_never_closes_is_judged(
 ) -> None:
     """One NOTE names the block's line. What stands above it is still judged, and so is a
     skill on disk that the file names nowhere; a name below the block is neither a ghost nor
-    "NOT listed"."""
+    "NOT listed". A missing closing fence lets the block run on to the next block's: a list
+    below that one is not judged either while the heading above it is inside the block."""
     skills = tmp_path / ".claude" / "skills"
     _skill(skills, "own-skill")
     claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
@@ -3704,6 +3717,52 @@ def test_nothing_below_a_code_block_that_never_closes_is_judged(
     (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
     assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
     assert f"line {line} " in note.message
+
+
+@pytest.mark.parametrize(
+    ("body", "lines"),
+    [
+        pytest.param(
+            "```text\n```sh\n```\n\n## Skills\n\n- own-skill\n- long-gone\n",
+            "3 to 5",
+            id="above",
+        ),
+        pytest.param(
+            "~~~text\n~~~sh\n~~~\n\n## Skills\n\n- own-skill\n- long-gone\n",
+            "3 to 5",
+            id="tildes",
+        ),
+        pytest.param(
+            "## Skills\n\n- own-skill\n\n```text\n```sh\n```\n\n- long-gone\n",
+            "7 to 9",
+            id="inside",
+        ),
+        pytest.param(
+            "```md\n## Skills\n\n- shown\n```sh\n```\n\n## Skills\n\n- own-skill\n- long-gone\n",
+            "3 to 9",
+            id="shows-a-skills-section",
+        ),
+    ],
+)
+def test_what_stands_below_a_closed_block_that_shows_an_opening_fence_is_judged(
+    tmp_path: Path, body: str, lines: str
+) -> None:
+    """The block closes where Markdown closes it, on the first bare fence, so below it a
+    listed skill that exists nowhere is a ghost and a skill on disk with no item is "NOT
+    listed". One NOTE names the lines whose names are not judged."""
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "own-skill")
+    _skill(skills, "unlisted")
+    claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    assert [f.skill for f in findings if f.severity == "MAJOR"] == [
+        "unlisted",
+        "long-gone",
+    ]
+    (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
+    assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
+    assert f"no skill named in lines {lines} is judged" in note.message
 
 
 def test_an_unreadable_catalog_suppresses_the_ghost_check_instead_of_guessing(
