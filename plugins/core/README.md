@@ -442,9 +442,11 @@ worktree, the kit project of `CLAUDE_PROJECT_DIR`, which for a service a team ma
 `.ai/` of its own, is its team project) and then, when that folder is a linked worktree, the main
 worktree: a file git does not track is in its own worktree
 alone, and the kit's skills expect `.ai/handoffs/` and `.ai/tmp/` to be ignored, so notes and
-records written in the main worktree are not in a linked one. Of two notes the session wrote, or
-of two that only list it, the project folder's wins over a newer one in the main worktree; a note
-the session wrote, in either folder, wins over one that only lists it. It finds the main worktree
+records written in the main worktree are not in a linked one. When that main worktree holds no
+`.ai/`, it reads the linked worktree's kit project last, for a listed service its team project, where
+the session's notes and records then go. Of two notes the session wrote, or
+of two that only list it, the one in the folder read first wins over a newer one; a note
+the session wrote, in any of them, wins over one that only lists it. It finds the main worktree
 without starting git: the linked worktree's `.git` file names its git folder, whose `commondir`
 file names the repository's, each path resolved past its symbolic links as git resolves it. A note
 it cannot use (not UTF-8, larger than 256 KiB, not a regular file) is passed over for the next one;
@@ -453,11 +455,12 @@ nothing.
 
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/compaction-card.json` with
-`{"enabled": true}`, in the project folder or, for a linked worktree, in the main worktree. Switched
+`{"enabled": true}`; the first folder it reads that holds the file decides. Switched
 off it starts no process and reads that file alone, and in a linked worktree also its `.git` file,
 the `commondir` file and the main worktree's switch file; outside one, where no folder up to the git
-top holds `.ai/`, finding the kit project also lists the folder above the git top and reads the team
-map files there. The file is read at every compaction, so a
+top holds `.ai/`, and in one where the main worktree holds none either, finding the kit project also
+lists the folder above the git top, in a linked worktree the one above the main worktree too, and
+reads the team map files there. The file is read at every compaction, so a
 change takes effect at the next one and deleting the file switches the hook off. A file the hook
 cannot use (not a regular file of at most 4 KiB, not UTF-8 JSON, not an object, a key other than
 `enabled`, a value that is not a boolean) never blocks and never passes in silence: no card is

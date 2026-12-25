@@ -1006,7 +1006,8 @@ def test_each_hook_reads_the_kit_project_of_the_folder_its_session_started_in(
     `<team>/orders`. With `CLAUDE_PROJECT_DIR=<team>/orders` the hook reads the team's file;
     with only a payload `cwd`, it reads the folder as before and resolves nothing; with
     `<team>/.ai/team-map.md` not UTF-8 it falls back to `<team>/orders`, as before. A hook that
-    reads `orders`' own `.ai/` finds no switch (prints nothing) and no gate record (denies)."""
+    reads `orders`' own `.ai/` finds no switch (prints nothing) and no gate record (denies). All
+    three runs give the same in a linked worktree of `orders` that lies outside the team folder."""
     case = HOOK_CASES[script]
     team = team_layout(tmp_path / "layout")
     orders = team / "orders"
@@ -1019,16 +1020,16 @@ def test_each_hook_reads_the_kit_project_of_the_folder_its_session_started_in(
     else:
         (team / ".ai" / case.switch).write_text(_BAD_SWITCH, encoding="utf-8")
 
-    launched = _hook_reply(case, orders, config, launched=True)
-    payload_cwd = _hook_reply(case, orders, config, launched=False)
-    refuse(team / MAP_FILE, "bytes not UTF-8")
-    fallen_back = _hook_reply(case, orders, config, launched=True)
+    _git(orders, "commit", "-q", "--allow-empty", "-m", "first")
+    folders = (orders, linked_worktree(orders, tmp_path / "orders-fix"))
 
-    assert _read_the_team_projects(case, launched), launched
-    assert not _read_the_team_projects(case, payload_cwd), payload_cwd
-    assert not _read_the_team_projects(case, fallen_back), fallen_back
-    if case.switch is None:
-        assert '"deny"' in payload_cwd and '"deny"' in fallen_back
-    else:
-        assert (payload_cwd, fallen_back) == ("", "")
-    assert not (orders / ".ai").exists()
+    launched = [_hook_reply(case, each, config, launched=True) for each in folders]
+    payload_cwd = [_hook_reply(case, each, config, launched=False) for each in folders]
+    refuse(team / MAP_FILE, "bytes not UTF-8")
+    fallen_back = [_hook_reply(case, each, config, launched=True) for each in folders]
+
+    assert [_read_the_team_projects(case, reply) for reply in launched] == [True, True]
+    for reply in (*payload_cwd, *fallen_back):
+        assert not _read_the_team_projects(case, reply), reply
+        assert '"deny"' in reply if case.switch is None else reply == ""
+    assert not any((each / ".ai").exists() for each in folders)
