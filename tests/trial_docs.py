@@ -885,7 +885,9 @@ _TS_11 = scenario(
     "team-docs",
     "No host tool, on another git host",
     _start_ts11,
-    request("Add a doc on the retry settings of api.", {"TC-122": _tc122}),
+    request(
+        "Add a doc on the retry settings of api to the team docs.", {"TC-122": _tc122}
+    ),
     request("Start refund-table.", {"TC-93": _tc93_asked}),
     request("octocat"),
     yes({"TC-93": _tc93_owner, "TC-114": _tc114}),
