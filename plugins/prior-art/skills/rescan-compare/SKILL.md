@@ -227,7 +227,7 @@ Standard error carries the scan surface: each file's lines and rows read.
 
 | Exit | Meaning | Then |
 |---|---|---|
-| 0 | clean | write `score.md` |
+| 0 | clean | write `score.md`; when a line names key items with no judgments row read, first do what the `new findings` row above says about it |
 | 1 | problems, each printed with its file and line | fix the file a problem names, `inputs.md` only as scoring.md, section 1, says, never from the misses; an unknown Ref id in the mapping may be a row the reference table lost, so read the reference list's problems first, and never delete a mapping entry to make the scorer pass |
 | 2 | cannot measure: a path given relative, an input it could not read (a fence or an HTML comment never closed among the causes), no item marked `yes`, every such item listed in `inputs.md`, a new findings list with no row, nothing judged `valid` or `invalid`, a judged item with no reason line, or a control that did not hold | say which figure is void, and why, in `score.md`; for a failed control, a second round as scoring.md, section 6, says |
 

@@ -12,6 +12,8 @@ Run with:
     uv tool run --python "~=3.11" --with pytest python -B -E -P -m pytest -p no:cacheprovider -q "${CLAUDE_SKILL_DIR}/scripts/test_release_window.py"
 """
 
+import hashlib
+import itertools
 import os
 import re
 import shlex
@@ -20,6 +22,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 _DELTA = Path(__file__).resolve().parent.parent / "references" / "delta.md"
+_BRIEFS = _DELTA.parents[2] / "prior-art-review" / "references" / "briefs.md"
+_CANDIDATES = re.compile(
+    r'^\[release window\] Rows .*?`(git -C "<source>" log [^`]+)`', re.M
+)
 _SECTION = "\n## 7. "
 _GIT = 'git -C "<clone>" '
 _BASE_TIME = 1_700_000_000
@@ -101,18 +107,24 @@ def _git(repo: Path, *args: str, time: int | None = None) -> str:
 def _run(fragment: str, clone: Path, **values: str) -> subprocess.CompletedProcess[str]:
     """Run the section's command holding `fragment`, its placeholders filled from `values`
     (`<default branch>` from default_branch=..., `<old pin>` from old_pin=...)."""
+    return subprocess.run(
+        _filled(_command(fragment), clone=str(clone), **values),
+        capture_output=True,
+        text=True,
+        env=_environment(),
+        check=False,
+    )
+
+
+def _filled(command: str, **values: str) -> list[str]:
     filled: list[str] = []
     # `<default branch>` holds a space, which would split it: joined first, filled after.
-    command = _SPACED_PLACEHOLDER.sub(r"<\1_\2>", _command(fragment))
-    for token in shlex.split(command):
-        token = token.replace("<clone>", str(clone))
+    for token in shlex.split(_SPACED_PLACEHOLDER.sub(r"<\1_\2>", command)):
         for name, value in values.items():
             token = token.replace(f"<{name}>", value)
         assert "<" not in token, f"a placeholder is left in {token!r}"
         filled.append(token)
-    return subprocess.run(
-        filled, capture_output=True, text=True, env=_environment(), check=False
-    )
+    return filled
 
 
 def _commit(repo: Path, name: str, time: int) -> str:
@@ -437,7 +449,8 @@ def test_the_pair_picked_after_the_scope_question_is_checked_again(
 def _credited(
     clone: Path, releases: list[Release], count: int, cited: str
 ) -> str | None:
-    """Step 7: the oldest window release that holds `cited`, or None when it credits nothing."""
+    """Step 7: the oldest window release that holds `cited`, which is the lowest of their lines in
+    the tag list, or None when it credits nothing."""
     resolved = _run(
         'rev-parse --verify --quiet "<cited commit>', clone, cited_commit=cited
     )
@@ -449,9 +462,12 @@ def _credited(
     old, _new = _window(releases, count)
     if tags & set(old.tags):
         return None
-    for release in reversed(releases[:count]):
-        if tags & set(release.tags):
-            return release.name
+    names = {r.commit: r.name for r in releases[:count] if tags & set(r.tags)}
+    for commit, _seconds, _tags in reversed(
+        _tagged_lines(_tagged(clone, "origin/main"))
+    ):
+        if commit in names:
+            return names[commit]
     return None
 
 
@@ -487,7 +503,7 @@ def test_a_maintenance_commit_is_credited_to_its_own_release_never_the_newest(
     respelled = _releases(_tagged(clone, "origin/main"))
     assert respelled[1].name == "1.3.1" and respelled[1].tags == ("v1.3.1",)
     assert _credited(clone, respelled, 2, fix) == "1.3.1"
-    # So is the old pin's; and the oldest release is step 2's, not the lowest version.
+    # So is the old pin's; and the oldest release is the tag list's, not the lowest version.
     _git(clone, "tag", "v1.4.0", old_pin)
     _git(clone, "tag", "-d", "1.4.0")
     _git(clone, "tag", "1.6.0", merge)
@@ -521,3 +537,86 @@ def test_a_commit_merged_forward_is_credited_once_to_the_oldest_release_that_hol
     window = list(reversed(releases[:3]))
     two_dots = _git(clone, "diff", "--name-only", window[0].commit, window[1].commit)
     assert "fix.txt" in two_dots.split()
+
+
+def _skewed(tmp_path: Path) -> tuple[Path, list[str]]:
+    """1.3.0, 1.4.0, 1.5.0 and 1.6.0 in one line at 100, 250, 240 and 400, so 1.5.0's commit is
+    dated before the 1.4.0 it descends from. The clone, and the four commits."""
+    origin = _origin(tmp_path)
+    commits: list[str] = []
+    for name, time, tag in (
+        ("a", 100, "1.3.0"),
+        ("b", 250, "1.4.0"),
+        ("c", 240, "1.5.0"),
+        ("d", 400, "1.6.0"),
+    ):
+        commits.append(_commit(origin, name, time))
+        _git(origin, "tag", tag, commits[-1])
+    return _clone(origin, tmp_path), commits
+
+
+def test_a_commit_date_that_runs_backwards_does_not_move_a_credit(
+    tmp_path: Path,
+) -> None:
+    clone, commits = _skewed(tmp_path)
+    releases = _releases(_tagged(clone, "origin/main"))
+    # By commit time 1.4.0 is newer than 1.5.0, which descends from it, and the check passes.
+    assert [r.name for r in releases] == ["1.6.0", "1.4.0", "1.5.0", "1.3.0"]
+    assert _window_holds(clone, releases, 3) == (True, {"1.6.0", "1.5.0", "1.4.0"})
+    credits = [_credited(clone, releases, 3, commit) for commit in commits]
+    assert credits == [None, "1.4.0", "1.5.0", "1.6.0"]
+
+
+def test_a_short_id_another_object_shares_is_credited_by_its_commit(
+    tmp_path: Path,
+) -> None:
+    origin = _origin(tmp_path)
+    for name, time, tag in (("a", 100, "1.3.0"), ("b", 200, "1.4.0")):
+        _git(origin, "tag", tag, _commit(origin, name, time))
+    clone = _clone(origin, tmp_path)
+    commit = _commit_of(clone, "1.4.0")
+    short = commit[:4]
+    # A blob whose id starts with the same 4 digits: about 65,000 tries on average.
+    algorithm = _git(clone, "rev-parse", "--show-object-format").strip()
+    body = next(
+        body
+        for body in (b"%d" % number for number in itertools.count())
+        if hashlib.new(algorithm, b"blob %d\0%b" % (len(body), body))
+        .hexdigest()
+        .startswith(short)
+    )
+    (tmp_path / "blob").write_bytes(body)
+    blob = _git(clone, "hash-object", "-w", str(tmp_path / "blob")).strip()
+    # Control: the short id names both objects, so only a command that asks for a commit reads it.
+    shared = _git(clone, "rev-parse", f"--disambiguate={short}").split()
+    assert sorted(shared) == sorted([commit, blob])
+    releases = _releases(_tagged(clone, "origin/main"))
+    assert _credited(clone, releases, 1, short) == "1.4.0"
+
+
+def test_the_readers_brief_lists_the_commit_behind_a_row_whose_file_was_renamed_later(
+    tmp_path: Path,
+) -> None:
+    """The brief's own command: a release adds the mechanism, the next only renames its file. Without
+    `--follow` the rename alone is listed, and the row is credited to the wrong release."""
+    printed = _CANDIDATES.findall(_BRIEFS.read_text(encoding="utf-8"))
+    assert len(printed) == 1, printed
+    origin = _origin(tmp_path)
+    old = _git(origin, "rev-parse", "HEAD").strip()
+    added = _commit(origin, "guard", 10)
+    _git(origin, "mv", "guard.txt", "moved.txt")
+    _git(origin, "commit", "-q", "-m", "rename", time=20)
+    renamed = _git(origin, "rev-parse", "HEAD").strip()
+    command = _filled(
+        printed[0], source=str(origin), old_pin=old, new_pin=renamed, path="moved.txt"
+    )
+
+    def listed(args: list[str]) -> list[str]:
+        out = subprocess.run(
+            args, capture_output=True, text=True, env=_environment(), check=True
+        ).stdout
+        return [_git(origin, "rev-parse", short).strip() for short in out.split()]
+
+    assert listed(command) == [renamed, added]
+    unfollowed = [arg for arg in command if arg != "--follow"]
+    assert listed(unfollowed) == [renamed], "control: the shape needs --follow"

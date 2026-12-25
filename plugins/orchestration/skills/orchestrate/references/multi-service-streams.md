@@ -9,7 +9,9 @@ and `stacked-pr-planner` read the same tables for the concurrency cap and for th
   folder the team map describes. This skill uses the word for two other things, an external agent's
   working directory and Codex's write sandbox ([external-agents.md](external-agents.md)), and
   neither is meant here. A worker's sandbox stays its own repository: every path in a brief starts
-  with the repository's folder, and a worker started inside the repository drops that first segment.
+  with the service as the team map names it (`billing`, or `apps/web` in a monorepo). A worker
+  started inside that folder drops that name, and one started at a monorepo's top folder keeps the
+  path as written.
 - **The spec side needs no Orchestration skill.** The sections of `design.md`, the task fields, the
   two tables and `spec-check` are written and checked with the Core pack alone. Spec-driven-dev's
   multi-service reference describes them; this page names that reference and never links it,
