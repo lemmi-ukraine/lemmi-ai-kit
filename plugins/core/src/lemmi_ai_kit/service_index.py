@@ -231,7 +231,8 @@ beside the block, the write left the same bytes as when none did, so that one li
 back; and a `CLAUDE.md` the write created comes back as its title line and its `workspace-import`
 block, whose import still names the `AGENTS.md` that then holds the map.
 The dry run shows that file's change as a diff
-with no line of context, names what this release adds that the team project lacks, and names a
+with no line of context, names what this release adds that the team project lacks, the places for
+its tasks and docs once it has a map among them (`team_setup.offers`), and names a
 git repository one folder too deep to be a service. Every run that finds a usable tracked
 location prints the release lines `team-project status` prints, a stopped one too, report-only.
 
@@ -291,7 +292,14 @@ from pathlib import Path, PurePosixPath
 from typing import cast
 from xml.parsers import expat
 
-from lemmi_ai_kit import checks, provenance, scaffold, team_project, workspace
+from lemmi_ai_kit import (
+    checks,
+    provenance,
+    scaffold,
+    team_project,
+    team_setup,
+    workspace,
+)
 from lemmi_ai_kit.programs import find_program
 from lemmi_ai_kit.spec_tables import (
     BYTE_ORDER_MARK,
@@ -5703,8 +5711,13 @@ def run(
     if nested:
         lines += _section("nested repositories", nested)
     added = _release_adds(prepared, composed, kit_line)
-    if added:
-        lines += _section(RELEASE_ADDS, added)
+    offered = team_setup.Offers()
+    if not write and kit is not None and prepared.found.block is not None:
+        offered = team_setup.offers(prepared.tracked, root, kit)
+    if added or offered.lines:
+        lines += _section(RELEASE_ADDS, [*added, *offered.lines])
+    if offered.page:
+        lines += _section(KIT_PAGE, offered.page)
     lines += _warnings(prepared, composed)
     lines += release
     lines += _surface(indexes, not in_agents_md)
@@ -5731,8 +5744,11 @@ def run(
 
 
 # The dry run's section naming what this release adds to a team project: the Clone URL column,
-# the team block, the `Team kit:` line and the team kit file.
+# the team block, the `Team kit:` line and the team kit file, and what `team_setup.offers` says of
+# the places for its tasks and docs.
 RELEASE_ADDS = "this release adds"
+# The section with the kit's contribution page, shown to a team that has one of its own.
+KIT_PAGE = "the kit's CONTRIBUTING.md"
 
 
 def _indexed(

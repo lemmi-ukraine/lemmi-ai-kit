@@ -1709,6 +1709,7 @@ SCANNED = {
     "doc_header.py": 0,
     "doc_paths.py": 4,
     "team_docs.py": 0,
+    "team_setup.py": 2,
 }
 # The arguments of each call planted in a copy of a module, with the word the scan must find.
 PLANTED = (

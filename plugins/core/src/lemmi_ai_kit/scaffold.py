@@ -496,7 +496,7 @@ def _team_places(target: Path, docs_home: str) -> list[PlannedFile]:
     except CouldNotMeasure as problem:
         where = shown(problem.path, target)
         raise ValueError(f"{where}: {problem.what}") from None
-    page = team_setup.contributing_page(target) or team_setup.CONTRIBUTING
+    page, *_ = team_setup.contributing_pages(target) or [team_setup.CONTRIBUTING]
     return [
         *(PlannedFile(f"{name}/{team_setup.HOLDER}", b"", "seed") for name in folders),
         PlannedFile(page, team_setup.contributing_text(), "seed"),
