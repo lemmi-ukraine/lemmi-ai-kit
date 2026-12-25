@@ -501,7 +501,7 @@ def test_a_commit_whose_team_map_may_be_in_a_submodule_does_not_take_the_old_one
     staged_entry(project, "160000", held, folder)
     git(project, "commit", "-q", "-m", "a submodule")
     run = board(capsys, project, "--ref", "HEAD")
-    assert_not_built(run, f"`{folder}` is a submodule", MAP)
+    assert_not_built(run, f"`{folder}` is a submodule", "make `.ai` a folder", MAP)
 
 
 def test_a_link_with_a_path_from_the_root_leads_to_nothing_a_commit_holds(

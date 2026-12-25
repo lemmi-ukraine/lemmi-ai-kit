@@ -522,6 +522,11 @@ def no_end_marker(path: Path) -> None:
     write(path, text.replace("<!-- lemmi-ai-kit:end team-map -->\n", ""))
 
 
+def no_begin_marker(path: Path) -> None:
+    text = path.read_text(encoding="utf-8")
+    write(path, re.sub("<!-- lemmi-ai-kit:begin team-map [^\n]*\n", "", text))
+
+
 def no_markers(path: Path) -> None:
     lines = path.read_text(encoding="utf-8").splitlines()
     write(path, "\n".join(line for line in lines if "lemmi-ai-kit:" not in line))
@@ -1058,7 +1063,10 @@ def open_at_the_end(path: Path) -> None:
 @pytest.mark.parametrize(
     ("damage", "names"),
     [
-        *[(harm, True) for harm in (no_end_marker, two_maps, no_location)],
+        *[
+            (harm, True)
+            for harm in (no_begin_marker, no_end_marker, two_maps, no_location)
+        ],
         (open_at_the_end, True),
         # A limit: where no service name can be read, it is no more than any rules file.
         *[(harm, False) for harm in (no_service_column, no_text)],
@@ -1100,7 +1108,9 @@ def test_a_worktree_without_a_map_whose_rules_do_not_read_is_could_not_measure(
     assert_told(where(capsys, old), Unread(old / "AGENTS.md"))
 
 
-@pytest.mark.parametrize("damage", [no_end_marker, two_maps, no_location])
+@pytest.mark.parametrize(
+    "damage", [no_begin_marker, no_end_marker, two_maps, no_location]
+)
 def test_of_two_maps_in_rules_files_the_one_that_reads_is_not_picked(
     root: Path, capsys: pytest.CaptureFixture[str], damage: Callable[[Path], None]
 ) -> None:
@@ -1352,7 +1362,8 @@ def test_a_service_with_a_copied_pointer_and_a_table_of_its_own_keeps_its_answer
     rules = (api / "AGENTS.md").read_text(encoding="utf-8")
     table = "\n| Service | Port |\n| --- | --- |\n| postgres | 5432 |\n"
     told: dict[str, Told] = {start: answer(team) for start in (".", "api", "web")}
-    for text in (f"{rules}\n{table}", f"{table}\n{rules}"):
+    twice = f"{rules}\n{table}\n{rules}"
+    for text in (f"{rules}\n{table}", f"{table}\n{rules}", twice):
         write(api / "AGENTS.md", text)
         assert_each_told(team.services, capsys, told)
     write(
@@ -1360,6 +1371,37 @@ def test_a_service_with_a_copied_pointer_and_a_table_of_its_own_keeps_its_answer
         rules.replace("\n<!-- lemmi-ai-kit:end", f"{table}\n<!-- lemmi-ai-kit:end"),
     )
     assert_told(where(capsys, api), Unread(api / "AGENTS.md"))
+
+
+def test_a_service_whose_rules_are_the_teams_own_file_keeps_its_answer(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team's rules file still has the older map beside the map file, a move that stopped half
+    way. The link leads out of the service, so nothing in that file is the service's own."""
+    team = made(root, "specs")
+    older = (team.project / MAP).read_text(encoding="utf-8")
+    write(team.project / "AGENTS.md", older)
+    told: dict[str, Told] = {s: answer(team) for s in (".", "specs", "api", "web")}
+    assert_each_told(team.services, capsys, told)  # the control
+    rules = team.services / "api" / "AGENTS.md"
+    rules.symlink_to(Path("..", "specs", "AGENTS.md"))
+    assert_each_told(team.services, capsys, told)
+
+
+def test_a_neighbour_whose_map_lies_in_its_submodule_takes_no_answer_from_a_team_folder(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = made(root, "specs")
+    repository(team.services)
+    told: dict[str, Told] = {s: answer(team) for s in (".", "specs", "api", "web")}
+    assert_each_told(team.services, capsys, told)  # the control
+    other = repository(root / "other", commit=True)
+    files = {"team-map.md": map_text([("billing", url("billing"))], SPECS_LOCATION)}
+    add_submodule(other, bare(root / "hosts", "kit", files), "kit")
+    (other / ".ai").mkdir()
+    (other / MAP).symlink_to(Path("..", "kit", "team-map.md"))
+    assert_each_told(team.services, capsys, told)
+    assert_told(where(capsys, other), Unread(other / MAP))
 
 
 def test_the_command_that_an_answer_prints_works_in_the_folder_that_it_names(

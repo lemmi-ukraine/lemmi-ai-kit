@@ -2130,25 +2130,29 @@ def _repositories_in(folder: Path, unread: list[CouldNotMeasure]) -> list[Path]:
     return found
 
 
-def _marked_part(document: spec_tables.Document) -> tuple[spec_tables.SourceLine, ...]:
-    """The lines of an `AGENTS.md` that may be its team map: from the first marker of one to the last,
-    and to that end of the file where a marker is missing."""
-    found = [
-        (index, match[1])
-        for index, line in enumerate(document.lines)
-        if (match := _MAP_MARKER_RE.search(line.text.encode()))
-    ]
-    begin = found[0][0] if found and found[0][1] == b"begin" else 0
-    end = found[-1][0] if found and found[-1][1] == b"end" else len(document.lines)
-    return document.lines[begin:end]
+def _marked_part(document: spec_tables.Document) -> list[spec_tables.SourceLine]:
+    """The lines of an `AGENTS.md` that may be its team map: those from a begin marker to the next end
+    marker. Where one of the two is missing, they go from the top of the file, or to its end."""
+    kept: list[spec_tables.SourceLine] = []
+    since: list[spec_tables.SourceLine] = []
+    begun = False
+    for line in document.lines:
+        marker = _MAP_MARKER_RE.search(line.text.encode())
+        if marker is None:
+            since.append(line)
+        elif marker[1] == b"end":
+            kept, since, begun = kept + since, [], False
+        elif not begun:
+            since, begun = [], True
+    return kept + since if begun else kept
 
 
 def _names_in(
     holder: Path, path: Path, holders: Sequence[Path]
 ) -> frozenset[str] | None:
     """The service names that can be read in the file at `path`, which gave no team map of the
-    repository `holder`: in an `AGENTS.md` those from the kit's marker on, since any table may have a
-    `Service` column. None when it is none of its own: a link leads to the file of another of
+    repository `holder`: in an `AGENTS.md` those between the kit's markers, since any table may have
+    a `Service` column. None when it is none of its own: a link leads to the file of another of
     `holders`, which is asked itself, or it is an `AGENTS.md` without that marker, in whatever
     encoding, or a link to none. Only a file is opened, since a named pipe would hold the run."""
     if _linked_inside(holder, path):
@@ -2167,6 +2171,10 @@ def _names_in(
             return _names_read_leniently(holder, path)
         if not _MAP_MARKER_RE.search(path.read_bytes().replace(b"\0", b"")):
             return None
+        if workspace.guard(holder, path).path is None:
+            return (
+                frozenset()
+            )  # A link out of the repository, to rules that others share.
         return _names_listed(
             _marked_part(spec_tables.read_document(path, real, markdown=False))
         )
@@ -2192,7 +2200,8 @@ def _map_for(
 
     A map that does not read goes to `broken`, but when it names a service in question it stops the
     search: another map may be the older one of the two. Where its names can be read and `repository`
-    is none of them it goes to `unread`: it says nothing of `repository`."""
+    is none of them it goes to `unread`: it says nothing of `repository`. So does one that a link leads
+    to in a repository inside the holder: another map that lists `repository` counts beside it."""
     holders = _repositories_in(folder, unread)
     name, what = "", "keep their services there"
     if repository is not None:
@@ -2217,7 +2226,8 @@ def _map_for(
                 continue
             if in_question(read):
                 raise
-            (unread if repository is not None and read else broken).append(problem)
+            told = read or _linked_inside(holder, problem.path)
+            (unread if repository is not None and told else broken).append(problem)
             continue
         if in_question(names):
             listing.append(block)

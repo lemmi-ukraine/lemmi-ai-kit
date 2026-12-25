@@ -20,6 +20,7 @@ hold:
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import cast
@@ -36,6 +37,9 @@ _OPEN = "OPEN"
 _MERGED = "MERGED"
 _KNOWN = frozenset((_OPEN, _MERGED, "CLOSED"))  # closed: not merged, and not open
 _ENTRY = ("url", "state")
+# A state is shown only as one word: another text may hold an address with a password.
+_WORD_RE = re.compile(r"[A-Za-z_]{1,40}")
+_GH_FORM = code("https://github.com/<owner>/<repository>/pull/<number>")
 
 # An open pull request is at odds with these: the work is over, or it has not begun.
 _NONE_OPEN: tuple[Status, ...] = ("done", "idea", "ready")
@@ -128,7 +132,7 @@ def not_used(files: Files, states: States) -> list[str]:
         return []
     shown = [code(address) for address in given if may_go_to_gh(address)]
     if hidden := len(given) - len(shown):
-        shown.append(f"{hidden} that is not shown, being no plain pull request address")
+        shown.append(f"{hidden} not shown here, being none of the form {_GH_FORM}")
     return [
         f"no task that could be read names {', '.join(shown)}, for which the states file holds a state. "
         "A host answers with the new address of a repository that was renamed: to fix, write that "
@@ -147,10 +151,10 @@ def _not_known(unknown: Iterable[PullRequest], states: States) -> list[str]:
     others: list[str] = []
     for (for_gh, key), address in once.items():
         if not for_gh:
-            form = code("https://github.com/<owner>/<repository>/pull/<number>")
-            others.append(f"- {code(address)}: only the form {form} is read")
+            others.append(f"- {code(address)}: only the form {_GH_FORM} is read")
         elif key in states:
-            given = codes(sorted(states[key]))
+            words = [each for each in sorted(states[key]) if _WORD_RE.fullmatch(each)]
+            given = codes(words) if len(words) == len(states[key]) else "another text"
             one = codes(sorted(_KNOWN))
             others.append(f"- {code(address)}: given as {given}, not as one of {one}")
         else:

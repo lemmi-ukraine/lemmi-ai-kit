@@ -10,8 +10,8 @@ There is one reader. The files of a commit that it may read, and no others, are 
 folder and read there, the team map of that commit included, so nothing in the project changes and a
 commit gives what the same files on disk give. No link is followed, neither `tasks/` and the files in
 it nor the way to a spec: a commit holds only where a link leads, so the two could not agree. A team
-map that is reached through a link is read on disk, where `team-project` reads it too, and refused in
-a commit.
+map that is reached through a link, or lies in a submodule, is read on disk where `team-project` reads it
+too, and refused in a commit.
 
 Every text of a file is shown through `code`. Each function that cannot answer raises `CouldNotMeasure`,
 whose text `reason` gives.
@@ -450,9 +450,8 @@ def _map_of(project: Path, entries: Collection[_Entry], folder: Path) -> str:
     for around in PurePosixPath(end).parents:
         if held.get(str(around)) == _GITLINK:
             what = f"{code(str(around))} is a submodule, and no commit of the project holds what is "
-            what += (
-                "in there, a team map or none; to fix, commit the team map itself as "
-            )
+            what += f"in there, a team map or none; to fix, make {code(workspace.MAP_FOLDER)} a "
+            what += "folder of the project's own, then commit the team map in it as "
             raise CouldNotMeasure(folder, None, f"{what}{workspace.MAP_FILE}")
     if link in links:
         what = f"{code(link)} is a link, and a commit holds only where it leads; to fix, commit "
