@@ -37,6 +37,7 @@ from pathlib import Path, PurePosixPath
 from typing import TypeVar, cast
 
 import pytest
+from test_shared_branch import not_reading, starts_recorded
 from test_spec_check import (
     FOUR_LANGUAGE,
     MAP_FILE,
@@ -11961,14 +11962,14 @@ def judged(
     services: Sequence[str] = W2_SERVICES,
     scan: workspace.WorkspaceScan | None = None,
     block: workspace.MarkedBlock | None = None,
-) -> dict[str, provenance.Verdict]:
+) -> dict[str, provenance.Judged]:
     """`verdicts` of `services` over the team map's block as the lookup finds it, or over
     `block`, found before a recorder starts, so the search's own opens are not recorded."""
     found = workspace.find_team_map(ws) if block is None else block
     return service_index.verdicts(ws, found, services, scan)
 
 
-def texts(found: Mapping[str, provenance.Verdict]) -> dict[str, str]:
+def texts(found: Mapping[str, provenance.Judged]) -> dict[str, str]:
     """Each verdict's text after `freshness <service>: `, by service, in the order given."""
     return {service: verdict.text for service, verdict in found.items()}
 
@@ -12828,29 +12829,16 @@ def test_the_verdicts_open_only_the_stamped_read_files_of_the_services_judged(
     assert snapshot(ws) == before
 
 
-def popens_recorded(monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    """The arguments of every process started through `subprocess.Popen` from now on."""
-    calls: list[object] = []
-    real = cast("Callable[..., object]", subprocess.Popen)
-
-    def recording(*args: object, **kwargs: object) -> object:
-        calls.append(args[0] if args else kwargs.get("args"))
-        return real(*args, **kwargs)
-
-    # Replaces code, to prove a guard bites: that judging a service runs nothing. The recorder
-    # passes every call through, so a run that starts a process is the real one.
-    monkeypatch.setattr(subprocess, "Popen", recording)
-    return calls
-
-
 def test_the_verdicts_run_nothing_a_service_holds(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """team-map-provenance#TC-140 at the function level (team-map-provenance#NFR-03): W2's build
-    with a root `orders/Makefile` whose `test` target would leave a marker file if run, written
-    once. Positive precondition: the Makefile is a stamped read file, and judging opens it.
-    Judging both services starts no process and leaves no marker; the control, a write, starts
-    at least one (it asks git about the tracked location), so the recorder is not blind."""
+    """team-map-provenance#TC-140 at the function level (team-map-provenance#NFR-03, as
+    freshness-shared-branch#NFR-02 changed it): W2's build with a root `orders/Makefile` whose
+    `test` target would leave a marker file if run, written once. Positive precondition: the
+    Makefile is a stamped read file, and judging opens it. Judging both services starts git alone,
+    only with the commands that read a repository (`not_reading`), and leaves no marker; the
+    control, a write, starts git with others (it asks about the tracked location), so the check is
+    not blind."""
     ws = w2_before_its_write(tmp_path)
     marker = tmp_path / "EXECUTED"
     write(ws / "orders" / "Makefile", f"test:\n\ttouch {marker.as_posix()}\n")
@@ -12859,13 +12847,14 @@ def test_the_verdicts_run_nothing_a_service_holds(
         line.startswith("file Makefile sha256:") for line in entry_of(ws, "orders")
     )
     block = workspace.find_team_map(ws)
-    calls = popens_recorded(monkeypatch)
+    starts = starts_recorded(monkeypatch)
     seen = opens_recorded(monkeypatch)
     assert texts(judged(ws, block=block)) == dict.fromkeys(W2_SERVICES, "unchanged")
     assert "Makefile" in opened_under(seen, ws / "orders")
-    assert calls == [] and not marker.exists()
+    assert starts and not_reading(starts) == []
+    assert not marker.exists()
     assert si(capsys, ws, "--write").code == 0
-    assert calls
+    assert not_reading(starts)
 
 
 def modules_under(folder: Path) -> set[str]:
@@ -13009,7 +12998,7 @@ def test_a_source_file_named_outside_ascii_or_with_a_line_break_is_compared_by_i
     ]
     write(ws / "orders" / "api" / accented, f"{proto}// edited\n")
     (ws / "orders" / "api" / "line\nbreak.proto").unlink()
-    found = judged(ws)["orders"]
+    found = judged(ws)["orders"].clone
     assert (found.state, found.changes) == (
         provenance.State.CHANGED,
         (

@@ -402,11 +402,16 @@ looks up and checks a map file that holds one as if it held none, and its write 
 it is, but its way back stops with exit 2 at the block's first line, as at text the team wrote.
 
 The workspace scan (`spec-check` with `--workspace` and no `--spec`) judges each service's freshness
-as the lookup does (below). A service that reads `changed since read` is a Major
-`changed-since-read` finding at its first row of the table; the services that read `unknown` are
-named on one line above the findings (the first, or the second when the run could not measure for
-another reason), which says it could not measure their freshness, and with no finding
-left that run exits 2. The scan line counts the verdicts, and the same sentence on what freshness
+as the lookup does (below). Only `changed since read` is a finding there: a Major
+`changed-since-read` at the service's first row of the table. A service that reads
+`only your clone differs` or `only the shared branch differs` gets a line of its own below the
+findings, `<map file>:<line>: note: <service>:` and then its freshness, which is no finding and
+changes no exit code. The services that read `unknown` are named on one line above the findings (the
+first, or the second when the run could not measure for another reason), which says it could not
+measure their freshness, and with no finding left that run exits 2. The scan line counts each state,
+`only your clone differs` and `only the shared branch differs` only when a service reads so, and
+then names each service whose shared branch is not known, which changes no exit code either. The
+same sentence on what freshness
 cannot see follows it. So until this kit's first `--write` records the provenance block, a scan with
 no finding left exits 2. While a service the scan judges reads `unknown`, `--write-baseline` writes
 nothing and exits 2, and the scan does not exit 0 under `--baseline`. A reason that lasts keeps it
@@ -419,8 +424,8 @@ read), and reported once as `row-without-folder`; a team that accepts
 that finding can reach exit 0. An
 accepted `changed-since-read` finding is keyed by its service alone, so it also accepts the
 service's next one, whatever files it names, until `--write-baseline` writes the file again; while
-the service reads `unchanged` or `unknown`, the scan prints the entry as `stale:` with that note.
-A run that names a spec judges no freshness.
+the service reads anything but `changed since read`, the scan prints the entry as `stale:` with that
+note. A run that names a spec judges no freshness.
 
 **Reading the map on demand.** The lookup prints the table's header and rows, or with `--service`
 that service's row, and the file it read, and writes nothing. Exit 0 means it printed; exit 1 means
@@ -437,34 +442,49 @@ once each and in the order of the service's first row, and last one sentence: fr
 compares only the files `service-index` reads to fill a row, and in a `package.json` or a root
 `AGENTS.md` or `README.md` only the parts it reads, so a change anywhere else in the service, its
 code included, reads as unchanged. Exits 1 and 2 print no freshness, and no verdict changes the
-exit code. The lookup compares the service's source files, opening each file whose content can
-change a value, with the stamp the last `service-index` with `--write` recorded in the provenance
-block; it compares a `package.json` and the root `AGENTS.md` and `README.md` only by the parts
-`service-index` reads from them, and a `tsconfig.json` only where a `package.json` sits beside it.
-A verdict is one of three:
+exit code. The lookup compares two copies of the service with the stamp the last `service-index`
+with `--write` recorded in the provenance block:
 
-- `unchanged`: the source files are the ones the stamp lists, and each file whose content can change
-  a value still has the digest the stamp records, which for those three files is a digest of the
-  parts read.
-- `changed since read`: a file the kit read to fill the row has changed, which does not mean that a
-  value has. It names each such file with `(edited)`, `(appeared)` or `(gone)`, then, after
-  `could not read:`, each file or folder that the last write could not read or that cannot be
-  listed or read now. Any edit of an OpenAPI document, a `.proto` file or the root `Makefile` that
-  changes more than its line endings (a CRLF reads as LF) reads `changed since read` until a
-  `service-index` run with `--write --accept "<service>"`; in a root rules file or `README.md` only
-  an edit of the command on the first `Test command:` line that gives one, or of a Routes section,
-  does, and in a `package.json` only one that changes whether the file parses as a JSON object or
-  declares `typescript` in `dependencies` or `devDependencies`, or the root one's `scripts.test`; so
-  does a root `README.md` left with a code block that never closes or with bytes that are not UTF-8
-  text, while a root rules file left so gives no verdict: the lookup, the workspace scan and
-  `service-index` stop with exit 2 at its line. A Routes section runs to the next heading of its
-  level or above, so a line added at its end, even the blank line above a new heading placed
-  directly below it, counts. A prose-only edit of a root rules file or `README.md`, outside the
-  first `Test command:` line that gives one and its Routes sections, reads `unchanged`. An edit
-  inside a Routes section or to the root `scripts.test` string still reads `changed since read`,
-  though its dry run says `no value differs` for that service under `held`, unless a cell already
-  differs from its source; the write with `--accept "<service>"` records the new
-  digests, and the lookup reads `unchanged` again.
+- **Your clone:** the service's source files on your disk, with the branch and the edits they hold
+  now. The lookup opens each file whose content can change a value.
+- **The shared branch:** the branch that the remote named `origin` calls its default, such as
+  `origin/main`, as this machine last fetched it. The lookup reads it through git, fetches nothing
+  and changes nothing.
+
+In both it compares a `package.json` and the root `AGENTS.md` and `README.md` only by the parts
+`service-index` reads from them, and a `tsconfig.json` only where a `package.json` sits beside it.
+The line says which of the two differs from the map, which here means that stamp:
+
+```text
+freshness billing: unchanged, also on origin/main (last fetched: 2026-12-25)
+freshness billing: unchanged in your clone; shared branch not known: <reason>
+freshness billing: only your clone differs: billing/openapi.yaml (edited); you are on feature/x; origin/main (last fetched: 2026-12-25) matches the map
+freshness billing: only the shared branch differs: billing/openapi.yaml (edited) on origin/main; last fetched: 2026-12-25; your clone, on main, matches the map; in billing run git fetch origin, then git remote set-head origin --auto, and look again: if this stays and your team works on origin/main, the row may be out of date; update it from a clone that stands on origin/main
+freshness billing: changed since read: billing/openapi.yaml (edited) on origin/main; last fetched: 2026-12-25; your clone, on feature/x, differs too; in billing run git fetch origin, then git remote set-head origin --auto, and look again: if this stays and your team works on origin/main, the row may be out of date; update it from a clone that stands on origin/main
+freshness billing: changed since read: billing/openapi.yaml (edited); this can mean your billing clone is at another commit than the last writer's, or holds uncommitted edits or a file git ignores there, such as a generated one; you are on feature/x; shared branch not known: <reason>
+```
+
+The day is the day of the last fetch of the shared branch, or `day not known`, as in a new clone
+where nobody has run `git fetch` yet. A clone on no branch reads `on no branch`. Each file that
+differs comes with `(edited)`, `(appeared)` or `(gone)`; after `could not read:` comes each file or
+folder that the last write could not read or that cannot be listed or read now. What to do at each
+line:
+
+- `unchanged, also on` the shared branch: both copies match the map. Rely on the row as of the
+  printed day.
+- `unchanged in your clone`: your clone matches the map, and the reason says why the shared branch
+  could not be compared. Rely on the row only as far as your clone is up to date.
+- `only your clone differs`: the shared branch matches the map; your clone holds an edit, another
+  branch or an older commit. Rely on the row as of the printed day, and write nothing. The dry run
+  of `service-index` lists the service under `held` all the same, because it judges your clone
+  alone: accept nothing there.
+- `only the shared branch differs`: the files on the shared branch differ from the map, and your
+  clone's do not. Before you rely on the row, fetch and look again (below).
+- `changed since read` with the shared branch named after the files: both copies differ from the
+  map, and the files are the shared branch's. Before you rely on the row, fetch and look again
+  (below).
+- `changed since read` with `shared branch not known`: your clone differs, and the kit cannot say
+  whether the shared branch does. Read the named files in your clone before you rely on the row.
 - `unknown`, with its reason: the table is in `AGENTS.md`, the old layout, which keeps no digests;
   the map file holds no provenance block yet, which the next approved `--write` records; the block
   cannot be read, at the line it names, and deleting the whole block lets the next write start over
@@ -479,6 +499,68 @@ A verdict is one of three:
   for a value cannot be read now; neither the block nor the folder lists a source file of the
   service, which lasts as long as the service has none; or the services themselves cannot be listed
   now, as when a monorepo's declaration cannot be read, and then the line names the file and why.
+
+**A line that names no shared branch speaks of your clone alone.** It reads `unchanged`, or
+`changed since read` with the files and what that can mean. A service folder of a monorepo and a
+service with no remote named `origin` get it. Read the named files in your clone before you rely on
+the row.
+
+**An old day.** When the printed day is old or `day not known`, and your plan rests on the row, ask
+the person to fetch first. When the reason after `shared branch not known` names git commands, they
+make the shared branch known: ask before you run them too.
+
+**What counts as a difference.** A copy matches the map when its source files are the ones the stamp
+lists, and each file whose content can change a value still has the digest the stamp records, which
+for those three files is a digest of the parts read. A difference means that a file the kit read to
+fill the row has changed, not that a value has. Any edit of an OpenAPI document, a `.proto` file or
+the root `Makefile` that changes more than its line endings (a CRLF reads as LF) is a difference; in
+a root rules file or `README.md` only an edit of the command on the first `Test command:` line that
+gives one, or of a Routes section, is one, and in a `package.json` only an edit that changes whether
+the file parses as a JSON object or declares `typescript` in `dependencies` or `devDependencies`, or
+the root one's `scripts.test`. A root `README.md` left with a code block that never closes or with
+bytes that are not UTF-8 text is a difference too, while a root rules file left so in your clone
+gives no verdict: the lookup, the workspace scan and `service-index` stop with exit 2 at its line. A
+Routes section runs to the next heading of its level or above, so a line added at its end, even the
+blank line above a new heading placed directly below it, counts. A prose-only edit of a root rules
+file or `README.md`, outside the first `Test command:` line that gives one and its Routes sections,
+is no difference. An edit inside a Routes section or to the root `scripts.test` string is one though
+the dry run says `no value differs` for that service under `held`, unless a cell already differs
+from its source; the write with `--accept "<service>"` then records the new digests.
+
+**From an edit to the map.** An edit in your own clone reads `only your clone differs` and needs no
+write. Once it is on the shared branch and fetched, a clone without it reads
+`only the shared branch differs`, and a clone with it reads `changed since read`, until the map is
+written from a clone that stands on that branch. Where the line names no shared branch, or says it
+is not known, the edit reads `changed since read` at once; there too, write the map only when your
+clone is at the commit the map should describe.
+
+**Fetch and look again.** At `only the shared branch differs`, and at `changed since read` with a
+branch named, the line prints two commands for the service's folder: `git fetch origin`, then
+`git remote set-head origin --auto`. Name both and ask the person; run them only on a yes, because
+they use the network and write in the service's `.git` folder. Then run the lookup again. When it
+now says that the shared branch matches the map, the row holds: a colleague may have updated the map
+before you fetched. When the line stays, read the named files on that branch, not on the disk: in
+the service's folder, `git show 'origin/main:<file>'`, with the branch the line names and the file
+without the service's name in front (`openapi.yaml` for `billing/openapi.yaml`). Then offer the
+update of the map ([When a service changes](#when-a-service-changes)), and write it only from a
+clone that stands on the named branch: the service's `git status --ignored` shows that branch, up to
+date, with no edit and no ignored source file.
+
+- At `only the shared branch differs`, a write from this clone changes nothing: its files are the old
+  ones. When it stands on the named branch (`your clone, on main`), pull there first, on the
+  person's yes; the line then reads `changed since read`, and your clone stands on the branch. When
+  it stands on another branch, pull nothing, since that would merge the named branch into the
+  person's own: ask whether to switch to the named branch first, or leave the write to a clone that
+  stands on it.
+- At `changed since read`, write with `--accept "<service>"` when your clone stands on the branch.
+  In a clone on another branch, or with commits or edits of its own, never write with `--accept`,
+  because that records your own files as the team's map: leave the write to a clone that stands on
+  the branch.
+
+**When the team works on another branch.** The line names the branch that the host calls the
+default. In a fork, or in a team that works on another branch than that one, a difference can stay
+after the fetch though the row is right, and `matches the map` says nothing about the team's branch.
+Read the files on the team's own branch then, and write nothing because of the line.
 
 ### 6. Services stay as they are
 
@@ -619,7 +701,8 @@ The rules members follow when they write the map:
 - pull the team project first;
 - a service you have not cloned is fine: its row is kept;
 - accept a service only when your clone of it is at the commit the map should describe, which you
-  check in that service with `git status --ignored` and `git log` (the kit runs no git in a service);
+  check in that service by hand, with `git status --ignored` and `git log` (the write runs no git in
+  a service; of the map's commands only `team-map` and `spec-check` do, and they only read);
 - a file git ignores in your clone, such as a generated document, counts as a source file too: never
   accept a service for one, because every other member's clone would then differ;
 - whoever merges a change to a service's declared files writes the map and accepts it;
@@ -641,9 +724,9 @@ service the map lists:
    map travels on the same branch.
 3. On a yes, write with `--accept "<service>"`, put the approved Owner, Consumes and event values into
    their cells, and write once more so the overview follows them. Change by hand, in the same way, a
-   cell the dry run calls `kept as`: the team wrote it, so `--accept` leaves it, and the lookup would
-   then read `unchanged` over the old value. The map is in the team project: its commit and push are
-   asked for there.
+   cell the dry run calls `kept as`: the team wrote it, so `--accept` leaves it, and after the merge
+   the lookup would read `unchanged` over the old value. The map is in the team project: its commit
+   and push are asked for there.
 4. Left for later: name the service and the values in your report and in the pull request's text, so
    whoever merges updates the map.
 

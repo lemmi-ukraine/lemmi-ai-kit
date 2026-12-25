@@ -37,6 +37,24 @@ blocks.
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: The freshness line says which copy of a service differs from the team map, your clone or the team's shared branch
+- **What:** `team-map` and `spec-check` compare a service with the map twice: your clone, as before, and the shared
+  branch, the one the remote `origin` calls its default, as your machine last fetched it. The line reads `unchanged,
+  also on origin/main`, `only your clone differs`, `only the shared branch differs`, or `changed since read` when both
+  do, with the day of the last fetch. When that branch cannot be compared, the line says `shared branch not known` and
+  why. In `spec-check` a difference on one side is a note and changes no exit code; on both sides it stays a finding.
+  The kit reads that branch from git's own store: it fetches nothing, changes nothing and starts none of the programs a
+  service's git settings can name. A monorepo's services and a service with no remote `origin` print as before.
+- **Why:** on a measured workspace of four services two read `changed since read` only because a member stood on a
+  feature branch, while the shared branch still matched the map; and a clone left on an old commit read `unchanged`
+  after the shared branch had moved on.
+- **Files:** `plugins/core/src/lemmi_ai_kit/shared_branch.py` (new), `service_index.py`, `provenance.py`, `spec_check.py` and
+  `cli.py`, their tests, kit-setup's `references/workspace-mode.md`, spec-driven-dev's `references/multi-service.md`,
+  `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `SECURITY.md`, Core's two
+  `plugin.json` stamps
+- **Affected workflows:** the lookup before work on a service, the workspace scan, workspace mode when a service changes
+- **Adopter action:** none; the map's format stays, and an earlier release reads it as before
+
 ### INFRA-MODIFIED: a write of the team's files that stops part way leaves the old text
 - **What:** `service-index --write`, `team-project parent-claude --write` and `spec-check --write-baseline` write a temporary file beside the target and rename it. A file with a second name (a hard link) is still written in place, so both names keep one text.
 - **Why:** the kit emptied the file first. A write that stopped left part of the text or none, and the run said "nothing written".

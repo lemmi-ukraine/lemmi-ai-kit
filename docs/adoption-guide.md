@@ -509,23 +509,48 @@ Only the pointer loads in every session; in a session started inside a service, 
 carries it. The table sits in a file that no instruction file loads, so a session reads it when
 it needs it: the pointer says where it is, and the kit's `team-map` command prints the whole
 table or one service's row and writes nothing. Below the table it gives each printed service's
-freshness: `unchanged`, `changed since read` with the files
-that changed, or `unknown` with the reason it could not compare, then one sentence on what
-freshness cannot see, such as a change to the service's code. `changed since read` means that a
-file the kit read to fill the row has changed since the last write, not that a value has. In a
+freshness: whether the files the kit read to fill the row still match the map. It looks at two
+copies of the service: your clone, and the *shared branch*, the one that the remote named `origin`
+calls its default, such as `origin/main`, as your machine last fetched it. It reads that branch
+through git and fetches nothing. The line starts with one of these:
+
+- `unchanged`: your clone matches the map, and so does the shared branch when the line says
+  `also on` it. When the shared branch could not be compared, the line says
+  `shared branch not known` and why.
+- `only your clone differs`: the shared branch matches the map. The row still holds, and you write
+  nothing.
+- `only the shared branch differs`: your clone matches the map and the shared branch does not.
+- `changed since read`: both differ, or your clone does and there is no shared branch, or none that
+  could be compared.
+- `unknown`, with the reason it could not compare.
+
+The line names the files that differ and, when it compared the shared branch, the day of its last
+fetch, or `day not known`. One sentence follows on what freshness cannot see, such as a change to
+the service's code. At `only the shared branch differs`, and at `changed since read` with a branch
+named, the line prints two git commands: run them in the service, or let your agent run them on your
+yes, and look again. If the line stays, the row may be out of date. Read the named files on that
+branch (`git show 'origin/main:<file>'` in the service, without the service's name in front of the
+file), not on your disk, and update the map from a clone that stands on that branch:
+`git status --ignored` there shows the branch, up to date, with no edits and no ignored file that the
+kit would read, such as a generated `openapi.yaml`.
+
+A file that differs is one the kit read to fill the row; a value need not have changed. In a
 service's root `AGENTS.md` or `README.md` only the command on the first `Test command:` line that
-gives one and the sections whose heading holds `Routes` count, and in a `package.json` only
-whether it parses as a JSON object, whether it declares `typescript` in `dependencies` or
-`devDependencies` and the root one's `scripts.test`: an edit of any of these, such as a row added
-to a Routes table, reads `changed since read` until a `service-index` run with
-`--write --accept "<service>"`, and so does every edit of an OpenAPI document, a `.proto` file or
-the root `Makefile` that changes more than its line endings (a CRLF reads as LF), and a root
-`README.md` left with a code block that never closes or with bytes that are not UTF-8 text; a root
-`AGENTS.md` left so gives no verdict: the lookup, the workspace scan and `service-index` stop with
-exit 2 at its line. A Routes section runs to the next heading of its level or above, so a line added
-at its end, even the blank line above a new heading placed directly below it, counts. A prose-only
-edit of a service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that
-gives one and its Routes sections, reads `unchanged`. The cost of keeping the table out of every
+gives one and the sections whose heading holds `Routes` count, and in a `package.json` only whether
+it parses as a JSON object, whether it declares `typescript` in `dependencies` or `devDependencies`
+and the root one's `scripts.test`: an edit of any of these, such as a row added to a Routes table,
+is a difference, and so is every edit of an OpenAPI document, a `.proto` file or the root `Makefile`
+that changes more than its line endings (a CRLF reads as LF), and a root `README.md` left with a
+code block that never closes or with bytes that are not UTF-8 text; a root `AGENTS.md` left so in
+your clone gives no verdict: the lookup, the workspace scan and `service-index` stop with exit 2 at
+its line. A Routes section runs to the next heading of its level or above, so a line added at its
+end, even the blank line above a new heading placed directly below it, counts. A prose-only edit of
+a service's root `AGENTS.md` or `README.md`, outside the first `Test command:` line that gives one
+and its Routes sections, is no difference. An edit in your own clone reads `only your clone differs`
+and needs no write. Once it is on the shared branch, a clone without it reads
+`only the shared branch differs`, until the map is written from a clone that stands on that branch.
+
+The cost of keeping the table out of every
 session is that a session which does not look may plan without facts the table holds, which is why
 spec-driven-dev's multi-service reference tells a session to print the whole table before it
 classifies a task under the workspace. If the tracked location has no `.ai/` folder yet, the write
@@ -553,7 +578,8 @@ what it cannot see and changes nothing silently:
   it read it from, and says why: your clone may be at another commit than the last writer's, or
   hold uncommitted edits, or a file git ignores, such as a generated document. Check your clone with
   `git status --ignored`; when it is at the commit the map should describe, write again with
-  `--accept <service>`, never for an ignored file. The kit runs no git in a service.
+  `--accept <service>`, never for an ignored file. The write runs no git in a service, so this check
+  is yours.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing
   clones are fine.
 - **A repository the map has no row for** is listed as `not in the team map`, and gets a row

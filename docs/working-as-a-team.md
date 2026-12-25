@@ -360,9 +360,10 @@ These are never committed, in any layout:
 - Its code opens no pull request. Your agent opens one in the team project only, when you ask it to change a
   task, the progress page or a shared doc, and only after your yes to the table that shows the push, the
   pull request and any request for a review. It never opens one in a service.
-- It never grants access to a service repository, and it never runs a git command that writes in a
-  service. In a service it reads only the files it declares and the code a shared doc speaks of, runs git
-  read-only for the close line and the check of shared docs, and clones a missing service on your yes.
+- It never grants access to a service repository, and without your yes it never runs a git command that
+  writes in a service. In a service it reads only the files it declares and the code a shared doc speaks
+  of, and runs git read-only: for the close line, for the check of shared docs, and to compare the
+  service's shared branch with the team map. On your yes it clones a missing service, or fetches in one.
 - It never writes into a service repository, unless you say yes to setting that service up.
 - Its code never runs `git push`, `gh` or a clone. Your agent runs them: whatever changes something, only after
   your yes; `gh` also to read, such as the list of open pull requests.
@@ -409,7 +410,7 @@ back.
 
 ## Terms
 
-As of: 2026-12-22
+As of: 2026-12-25
 
 | Term | Meaning here | Not to be confused with | Decided by |
 |---|---|---|---|
@@ -419,6 +420,7 @@ As of: 2026-12-22
 | team rules | the rules in `.ai/team-rules.md` that the team block carries to every session | the `### Project rules` section of a repository's own `AGENTS.md` ([adoption guide](adoption-guide.md#5-the-seam--where-your-conventions-attach)) | `service_index.team_block` |
 | clone URL | the team map's last column: a service's `origin` remote, or its only remote, with any password removed, and for an http or https URL its user name too (an ssh user such as `git@` is kept); `-` when there is none | a service's remote as git holds it, which may carry a credential | `service_index.with_clone_url`; `team_project.check_clone_value` |
 | held service | a service whose clone reads differently from the last write's record; its row stays as it was until `--accept` names it | a row without a folder, which is kept and listed but not held | `service_index._held` |
+| shared branch | the branch that a service's remote named `origin` calls its default, such as `origin/main`, as this machine last fetched it; the freshness lines compare it with the team map | your clone, which is your own copy of the service with the branch and the edits it holds now; a branch the team works on that is not the default | `git_objects.default_branch`; `shared_branch.read` |
 | parent layout | the team folder is the team project and ignores every service folder | a team folder that is no repository (specs layout) | `team_project.services_folder` |
 | specs layout | the team folder is no repository; a specs repository inside it is the team project | the parent layout | `team_project.services_folder` |
 | monorepo layout | one repository whose service folders are the team map's rows | a monorepo set up before this release, which had no team map | `team_project.is_monorepo`; `workspace.declares_service_folders` |

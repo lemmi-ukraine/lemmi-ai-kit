@@ -12,6 +12,12 @@
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: The freshness line says which copy of a service differs from the team map
+- **What:** `team-map` and the workspace scan of `spec-check` compare each service's files with the map in the member's clone and on the shared branch (`origin/HEAD`'s branch as last fetched), read in memory through `git_objects.py` with commands that only read; six printed states in place of two; a difference on one side only is a note in the scan, no finding, and enters no accepted-findings file; a shared branch that cannot be compared is "not known" with a reason, never "unchanged"
+- **Why:** on a measured workspace two of four services read `changed since read` although only a member's clone differed, and a clone on an old commit read `unchanged` after the shared branch had moved; a false alarm teaches readers to skip the line, and a silence lets work start on a row that is no longer true
+- **Files:** `plugins/core/src/lemmi_ai_kit/shared_branch.py`, `service_index.py`, `provenance.py`, `spec_check.py`, `cli.py`, their tests, `plugins/core/skills/kit-setup/references/workspace-mode.md`, `plugins/core/skills/spec-driven-dev/references/multi-service.md`, `docs/adoption-guide.md`, `docs/working-as-a-team.md`, `docs/working-on-the-kit.md`, `SECURITY.md`, the `plugin.json` stamps
+- **Affected workflows:** the lookup before work on a service, `spec-check` over a workspace, workspace mode when a service changes
+
 ### INFRA-MODIFIED: a write of the team's files that stops part way leaves the old text
 - **What:** `service-index --write`, `team-project parent-claude --write` and `spec-check --write-baseline` write a temporary file beside the target and rename it. A file with a second name (a hard link) is still written in place, so both names keep one text.
 - **Why:** the kit emptied the file first. A write that stopped left part of the text or none, and the run said "nothing written".
