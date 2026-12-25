@@ -23,7 +23,8 @@ relevant, not code your project depends on.
 - Cited parallel research
 - What to take from an outside repository, agent harness or article, with a plan and what not to copy
 - A learning loop that turns session lessons into `AGENTS.md` rules
-- A team map for products split across several service repositories
+- A shared [team project](#a-team-with-several-repositories) and team map, for several service
+  repositories or one monorepo
 - Local counts of kit use and tokens, which a team can share
 
 **Who it is for:** developers and teams using Claude Code or Codex. The skills stay in the
@@ -42,7 +43,7 @@ run with your agent's permissions.
 | Claude Code or Codex, signed in, with plugin support | everything |
 | Git | everything |
 | [uv](https://docs.astral.sh/uv/) 0.5.26 or newer | Core's hooks and scripts; it fetches Python 3.11 or newer when none is installed |
-| GitHub CLI (`gh`), signed in | only Orchestration's pull-request work: reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup |
+| GitHub CLI (`gh`), signed in | Orchestration's pull-request work (reviewing or resolving a pull request, planning a stack, checking pull requests at an initiative's cleanup), and publishing or sharing a team project on GitHub |
 | Node.js with `npx` | only an API request collection kept with Bruno |
 | Network on first use | flow-mapping's C#, Go and TypeScript parsers (about 9 MB, through uv) and Bruno's CLI (through npx), each fetched once |
 
@@ -112,11 +113,13 @@ new tools. Do not commit, push or deploy.
 Open the parent folder that holds the service repositories and paste the **team prompt**. Setup
 first asks where the team map and specs live (the parent folder made a git repository, or a specs
 repository inside it), then proposes one [team map](#a-team-with-several-service-repositories) of
-the services. For one monorepo, open its root folder instead: each service folder becomes a row. It writes nothing into a service repository unless you approve setting that service up.
+the services. For one monorepo, open its root folder instead: each service folder becomes a row. It
+writes nothing into a service unless you approve setting that service up.
 
 ```text
-Install and set up Lemmi AI Kit for the team whose service repositories sit in
-the folder open in this session. Source: the public repository at
+Install and set up Lemmi AI Kit for the team whose services sit in the folder
+open in this session, as repositories or as the folders of one monorepo.
+Source: the public repository at
 https://github.com/lemmi-ukraine/lemmi-ai-kit. Use its default branch unless I
 provide a ref. Read its README and the installed kit-setup instructions,
 including its workspace mode, before changing any files.
@@ -127,10 +130,10 @@ optional packs only if I request them. Reuse an existing matching marketplace;
 do not replace a different source or remove other plugins. Keep the kit source
 outside these folders and do not copy its skills into any repository.
 
-Run kit-setup in workspace mode from the installed Core plugin, in this parent
-folder. Propose the team map from what each service repository declares; leave
+Run kit-setup in workspace mode from the installed Core plugin, in this
+folder. Propose the team map from what each service declares; leave
 unknowns empty and list them instead of guessing. Ask before you write, and
-write nothing into a service repository unless I approve setting that service
+write nothing into a service unless I approve setting that service
 up. Preserve all existing rules, settings, source files and .ai history. Never
 use --reseed or copy kit skills into .claude/skills or .agents/skills. Use uv
 for Python. If newly installed skills are not available in this session yet,
@@ -144,7 +147,8 @@ commit, push or deploy.
 
 Once setup is done, the lead publishes the team project as a private repository and shares it. The
 1.4.0 tag has none of these steps, so every machine of the team needs a kit release later than 1.4.0.
-Start a new session in the same folder and paste:
+Creating the repository and pushing to it were run on GitHub; sharing it, other git hosts and every
+Codex step were not run (unverified). Start a new session in the same folder and paste:
 
 ```text
 Publish the team project as a private repository, then share it with the
@@ -155,7 +159,8 @@ service repositories each member also needs, and the one sentence a member
 gives their agent to join.
 ```
 
-Each member then gives their agent the sentence the lead sends, with their own folder in it:
+Each member installs the same packs as the lead ([Install details](#install)) and starts a new
+session. Then they give their agent the sentence the lead sends, with their own folder in it:
 **"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`, in the folder `<folder>`."**
 For a specs repository the sentence also names that repository's folder. The
 [Working as a team](docs/working-as-a-team.md) guide covers the three layouts (a parent folder, a
@@ -408,7 +413,7 @@ ran on a synthetic service and is untried on a real one.
 
 - **When:** Your product is split across several service repositories under one parent folder, or across the service folders of one monorepo
 - **Skill:** Core · [kit-setup](plugins/core/skills/kit-setup/SKILL.md), workspace mode
-- **You type:** `/lemmi-ai-kit-core:kit-setup workspace`, in the parent folder
+- **You type:** `/lemmi-ai-kit-core:kit-setup workspace`, in the parent folder (a monorepo: its root)
 - **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](#a-team-with-several-service-repositories), and [how a team publishes, shares and joins it](docs/working-as-a-team.md)
 
 #### Plan an initiative of several slices
@@ -696,7 +701,7 @@ Start with Core for the development lifecycle, then add the packs your work need
 
 | Pack | Use it for | Requires |
 |---|---|---|
-| [Core](plugins/core/README.md) | Project setup, product briefs, specs, verification, diagnosis and learnings | — |
+| [Core](plugins/core/README.md) | Project and team setup, product briefs, specs, verification, diagnosis and learnings | — |
 | [Orchestration](plugins/orchestration/README.md) | Delegation, initiatives, stacked PRs and deeper code reviews | Core ≥ 1.4.0 |
 | [Research](plugins/research/README.md) | Parallel research with explicit source ownership | — |
 | [Skill Authoring](plugins/skill-authoring/README.md) | Creating, researching and auditing reusable skills | Core ≥ 0.2.0 |
@@ -847,8 +852,8 @@ repository's root):
 /lemmi-ai-kit-core:kit-setup workspace
 ```
 
-It sets up one **team project**, the repository that holds the team's kit files and its team map,
-in one of three layouts:
+It sets up one **team project**, the repository that holds the team's kit files, team map, specs and
+lessons, in one of three layouts:
 
 | Layout | The team project is | A team-map row is |
 |---|---|---|

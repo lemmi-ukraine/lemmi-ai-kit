@@ -2065,21 +2065,23 @@ def test_tc199_a_task_folder_that_cannot_be_listed_is_never_a_yes(
 
 @_NOT_ROOT
 @pytest.mark.usefixtures("isolated_git")
-@pytest.mark.parametrize("folder", ["out", ".out"])
+@pytest.mark.parametrize(
+    ("folder", "pattern"), [("out", "ou*"), (".out", ".ou*"), (".out", "*")]
+)
 def test_tc199_a_pattern_that_matches_a_folder_that_cannot_be_listed_is_never_a_yes(
-    tmp_path: Path, folder: str
+    tmp_path: Path, folder: str, pattern: str
 ) -> None:
     """team-project-collaboration#TC-199, the case above with the folder given by a pattern that
     also matches a file git holds, in a repository with no other inside: git reads the folder as
-    empty, so the line was `yes`. Control: with the mode restored, both forms name the file."""
+    empty, so the line was `yes`. A `*` matches a hidden folder too, as it does for git. Control: with the mode restored, both forms name the file."""
     root = _team_repo(tmp_path / "r")
     (root / f"{folder}line.md").write_text("o\n", encoding="utf-8", newline="\n")
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "a file the pattern matches")
     (root / folder).mkdir()
     (root / folder / "new.md").write_text("n\n", encoding="utf-8", newline="\n")
-    alone = ["--paths", f"{folder[:-1]}*", "--no-fetch"]
-    group = ["--repo", ".", "--paths", f"{folder[:-1]}*"]
+    alone = ["--paths", pattern, "--no-fetch"]
+    group = ["--repo", ".", "--paths", pattern]
     (root / folder).chmod(0)
     try:
         refused, unknown = _team_close(root, *alone), _team_close(root, *group)
