@@ -44,7 +44,7 @@ You verify each entry against the current codebase before deciding its fate.
 
 0. **Cadence guard** — the last drain is the newest `CONSOLIDATION` entry in `.ai/ai-changelog.md` whose
    `**Drained:**` count is above 0 (one without the line counts as drained). Count intake entries, every store file together (run
-   `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`).
+   `uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint learnings --list-entries --project "<absolute project root>"`). Every `.ai/` path of this skill lies under the kit project that run names on stderr (`kit project: <path>`, for a service a team map lists), else under the project root.
    Its exit 2 is a count you do not know, never 0 (a NOT CHECKED line names the store file or folder it could not read; an `error:` line, a store it could not find): report the line it printed, never "store empty", and stop. Proceed when intake > 0 AND the last drain is ≥7 days old — or whenever the user explicitly asked.
    Otherwise report why not ("store empty" / "last drain {D} days ago — fresh") and stop. This is the
    pair of `session-retrospective` Phase 0; that skill's ending also nudges THIS one when it is overdue.

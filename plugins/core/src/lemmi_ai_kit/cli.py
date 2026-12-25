@@ -70,8 +70,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   files each service was read from (a dry run prints the would-be block, a write prints no
   digest); with `--write`, put the three blocks into the tracked location's `.ai/team-map.md`,
   a pointer to it into its AGENTS.md and the team block into the CLAUDE.md of the folder that
-  holds the services (one it creates beside a specs repository also imports that repository's
-  AGENTS.md), and write nothing else; with `--in-agents-md`, keep or return to the old layout,
+  holds the services (one it creates also imports the team project's AGENTS.md), and write
+  nothing else; with `--in-agents-md`, keep or return to the old layout,
   the team map and the overview in that AGENTS.md, no provenance block and no team block.
   A service whose clone differs from the last write's is held until `--accept <service>`, and
   once a team map exists a git folder with no row gets one only with `--add <name>`. In a
@@ -124,6 +124,7 @@ creates exclusively, so two sessions that run it at once never get the same new 
 
 Every option that takes one value is refused, exit 2, when it is given twice, before any command
 runs (`_GivenOnce`): argparse alone would keep the last value and drop the first without a word.
+A blank project or target folder is refused there too.
 """
 
 from __future__ import annotations
@@ -180,6 +181,11 @@ _KIT_FOLDER = ".ai"
 # The namespace attribute where `_GivenOnce` keeps, for one parse, the options it has stored.
 _GIVEN = "_options_given"
 
+# The options and the positional that name the folder a command reads. A blank value is what a shell
+# passes for a variable that is not set, and `Path("")` is the working directory: under `uv
+# --directory` that is the kit's own folder, which would be checked in the project's place.
+_FOLDERS = ("project", "target")
+
 
 class _GivenOnce(argparse.Action):
     """argparse's store action, except that an option given a second time is refused, exit 2,
@@ -203,6 +209,11 @@ class _GivenOnce(argparse.Action):
                     self, "given twice, but it takes one value: give it once"
                 )
             given.add(self.dest)
+        if self.dest in _FOLDERS and isinstance(values, str) and not values.strip():
+            raise argparse.ArgumentError(
+                self,
+                "is blank, as a variable that is not set gives it: name the folder",
+            )
         setattr(namespace, self.dest, values)
 
 
@@ -366,7 +377,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "'all', checks the kit's marked blocks in AGENTS.md and CLAUDE.md before a "
             "refresh. The 'instructions' target, part of 'all', "
             f"reads the instruction files Codex loads ({instruction_files}) and "
-            "measures the root's file against the byte budget."
+            "measures the root's file against the byte budget; in a folder of a repository, such "
+            "as a monorepo's service folder, together with those of the folders above it."
         ),
     )
     lint_p.add_argument(
@@ -533,7 +545,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "skills/ whole, so the plugin manifest (.claude-plugin/plugin.json or "
             ".codex-plugin/plugin.json) and the files a SKILL.md links outside its own "
             "folder, such as the pack README.md, come with it; otherwise the copy's "
-            "location shows up as ghost listings and missing links"
+            "location shows up as ghost listings, missing links and shared names"
         ),
     )
     audit_p.add_argument(
@@ -702,9 +714,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "writes the three blocks into the tracked location's .ai/team-map.md, the pointer "
             "to it into its AGENTS.md and the team block into the CLAUDE.md of the folder that "
             "holds the services, never through a link, and nothing else, and prints no digest. "
-            "A CLAUDE.md it creates beside a specs repository also imports that repository's "
-            "AGENTS.md. With --in-agents-md it keeps or returns to the old layout: the team map "
-            "and the overview in AGENTS.md, no provenance block and no team block, and with "
+            "A CLAUDE.md it creates also imports the team project's AGENTS.md. With "
+            "--in-agents-md it keeps or returns to the old layout: the team map and the overview "
+            "in AGENTS.md, no provenance block and no team block, and with "
             "--write the map file removed and an earlier write's team block taken out. Exit 0 "
             "every declared source read, 2 could not measure or refused, a provenance block it "
             "cannot read included. Every path is absolute."
@@ -808,12 +820,15 @@ def _build_parser() -> argparse.ArgumentParser:
             "present but not a repository, missing, refused or with no clone URL, and prints "
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
             "preflight lists the files a first commit of the team project would hold and "
-            "refuses a file under a service folder or a local-only folder, a URL with user "
-            "information or a password, an absolute home path, more than one branch where "
-            "nothing was pushed to origin yet, and a detached HEAD where something was. There it "
+            "refuses a file under a service folder (one the map names, or a repository at any "
+            "depth that the .gitmodules git tracks does not name) or a local-only folder, a URL "
+            "with user information or a password and an absolute home path, each in a file or in "
+            "the message of a commit the push would send, more than one branch where nothing was "
+            "pushed to origin yet, and a detached HEAD where something was. There it "
             "reads what HEAD's unpushed commits, those of a merge in progress and the uncommitted "
             "changes hold, and no more. It reads a git-lfs file's content where this clone has it, "
-            "and UTF-16 or UTF-32 text only after a byte order mark. "
+            "and UTF-16 or UTF-32 text only after a byte order mark. A 'left out:' line names a "
+            "team file git ignores and changes no exit code. "
             "In the specs layout status also says whether the workspace folder's CLAUDE.md holds "
             "the current team block and imports the specs repository's AGENTS.md. "
             "parent-claude shows that CLAUDE.md with the current team block, and with the import "
@@ -1173,7 +1188,7 @@ def _project_root(raw: str | None) -> Path:
     """The project these checks run against: an explicit --project, or discovery from cwd.
 
     Discovery that finds no marker stops the run instead of guessing: measuring the
-    working directory would check the wrong folder, and `lint all` would pass over nothing.
+    working directory would check the wrong folder.
     """
     if raw is None:
         start = Path.cwd().resolve()
@@ -1259,6 +1274,8 @@ class _LintRun:
 
     failing: int
     not_checked: tuple[str, ...] = ()
+    # False when the target found no file at all, so that `lint all` can say it read nothing.
+    read: bool = True
 
 
 _ANCHORS_NOT_CHECKED = "anchor resolution did not run"
@@ -1281,8 +1298,8 @@ def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _Lin
         scanned = 1
     failing = _report_lint("handoffs", findings, note=f"{scanned} file(s)")
     if resolver is not None and _report_anchor_run(resolver):
-        return _LintRun(failing, (_ANCHORS_NOT_CHECKED,))
-    return _LintRun(failing)
+        return _LintRun(failing, (_ANCHORS_NOT_CHECKED,), read=scanned > 0)
+    return _LintRun(failing, read=scanned > 0)
 
 
 def _lint_learnings(
@@ -1307,7 +1324,7 @@ def _lint_learnings(
                 "the store)"
             )
         print(checks.ascii_safe(f"{legacy} and {folder}: not found, skipped"))
-        return _LintRun(0)
+        return _LintRun(0, read=False)
     failing = 0
     if inventory_only:
         for where, text in store.texts:
@@ -1323,7 +1340,7 @@ def _lint_learnings(
         listed = sum(len(checks.learning_entries(text)) for _, text in store.texts)
         print(f"--- learnings: {listed} entries in {len(store.texts)} file(s) ---")
     if not store.unreadable:
-        return _LintRun(failing)
+        return _LintRun(failing, read=bool(store.texts))
     parts = ", ".join(where for where, _ in store.unreadable)
     return _LintRun(failing, (f"the learnings store was not read in full ({parts})",))
 
@@ -1610,6 +1627,7 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             print(checks.ascii_safe(note), file=sys.stderr)
     total = 0
     not_checked: tuple[str, ...] = ()
+    read_any = False
     for name in targets:
         if name == "handoffs":
             if inventory_only:
@@ -1627,6 +1645,10 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             run = _lint_data_file(root, name, target != "all", since, inventory_only)
         total += run.failing
         not_checked += run.not_checked
+        read_any = read_any or run.read
+    # An inventory leaves two targets out, so it cannot say that the project holds nothing.
+    if target == "all" and not read_any and not inventory_only:
+        not_checked += (f"no file to check in {root}",)
     return _lint_exit(total, not_checked, inventory_only)
 
 
@@ -1714,7 +1736,8 @@ def _lint_body(root: Path, args: argparse.Namespace) -> int:
 
 def _lint_instructions(root: Path, named: bool) -> _LintRun:
     """The `instructions` target: the instruction file Codex loads at the project root, measured
-    against its byte budget, and the global file's bytes beside it, outside that budget.
+    against its byte budget, with those of the folders above it in its repository, which spend the
+    same budget first, and the global file's bytes beside it, outside that budget.
     Report-only: a file over the budget is a NOTE.
 
     With nothing at the root's `AGENTS.override.md` or `AGENTS.md` it is not found, as a
@@ -1733,11 +1756,11 @@ def _lint_instructions(root: Path, named: bool) -> _LintRun:
         if named:
             raise _UsageError(f"no such file: {where} (run `scaffold` to create it)")
         print(checks.ascii_safe(f"{where}: not found, skipped"))
-        return _LintRun(0)
+        return _LintRun(0, read=False)
     budget = checks.codex_budget(root, service_index.SIZE_LIMIT)
     unreadable = list(files.unreadable)
     if budget.unreadable is not None:
-        unreadable.append((checks.CODEX_CONFIG, budget.unreadable))
+        unreadable.append((budget.where, budget.unreadable))
     if unreadable:
         for where, why in unreadable:
             print(checks.ascii_safe(f"NOT CHECKED: {where} cannot be read ({why})"))
@@ -1761,7 +1784,7 @@ def _lint_data_file(
         if named:
             raise _UsageError(f"no such file: {where} (run `scaffold` to create it)")
         print(checks.ascii_safe(f"{where}: not found, skipped"))
-        return _LintRun(0)
+        return _LintRun(0, read=False)
     text = checks.read_text(path)
     if inventory_only:
         for line in checks.heading_inventory(text, where):
@@ -2448,8 +2471,12 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     # The path as typed is read beside the resolved one: a `.ai` that is a link to a folder of
     # another name shows only in the first, a link that leads into a `.ai` only in the second.
     # Any part, in any letter case: macOS and Windows file systems ignore case by default, so
-    # `.AI` is the same folder there.
-    typed = Path(os.path.abspath(args.target))
+    # `.AI` is the same folder there. A relative target starts at the shell's PWD while that
+    # names the working directory: on Linux and macOS getcwd() has lost the link's name.
+    start = os.environ.get("PWD", "")
+    if not (os.path.isdir(start) and os.path.samefile(start, os.curdir)):
+        start = ""
+    typed = Path(os.path.abspath(os.path.join(start, args.target)))
     typed_inside, leads_inside = (
         any(part.casefold() == _KIT_FOLDER for part in path.parts)
         for path in (typed, target)
@@ -3057,11 +3084,14 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     however many rows name it (`service_index.verdicts`, a monorepo's service folders taken as
     `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for each git
     repository one folder too deep to be a service (`service_index.nested_repositories`, which
-    lists folders and opens no file), and the sentence on what freshness cannot see
-    (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names
+    lists folders and opens no file; none in a monorepo, whose services are folders of the one
+    repository), and the sentence on what freshness cannot see (`provenance.BLIND_SPOT`),
+    whatever the verdicts; 1, one line, when no row names
     `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
-    `service`. Exits 1 and 2 print no freshness. A failure inside the verdicts that gives no
-    reason for `unknown` is raised to `main`, which exits 2 on it. It writes nothing; it opens
+    `service`. Exits 1 and 2 print no freshness. Where the services or a verdict cannot
+    be measured, such as a monorepo's declaration no reader can read, the rows still print and
+    each verdict is `unknown` with what could not be measured; any other failure is raised to
+    `main`, which exits 2 on it. It writes nothing; it opens
     the search's files, each through the workspace guard, and the read files of the printed
     services that the provenance block holds a digest for, as `verdicts` opens them."""
     if not given.is_absolute():
@@ -3120,13 +3150,21 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
             f"{where}: a character outside ASCII or a control character is printed as ?"
         )
     # The tail a reader can drop: one verdict per printed service, in the order of its first
-    # row, a repeated Service once, then the sentence once. Only the failures that give a reason
-    # for `unknown` are caught inside `verdicts`; any other leaves the lookup for `main`.
+    # row, a repeated Service once, then the sentence once. The map is committed and was read, so
+    # a scan that cannot be made takes only the verdicts away, never the rows.
     printed = list(dict.fromkeys(row.service for row in chosen))
-    judged = service_index.verdicts(folder, block, printed)
-    tail = [judged[name].line for name in printed]
-    # A git repository one folder too deep to be a service, named as the dry run names it.
-    tail += service_index.nested_repositories(folder)
+    try:
+        scan = service_index.service_scan(folder, block.tracked_location)
+        judged = service_index.verdicts(folder, block, printed, scan)
+        tail = [judged[name].line for name in printed]
+    except spec_tables.CouldNotMeasure as problem:
+        whole = problem.path == folder
+        reason = problem.what if whole else problem.render(folder)
+        tail = [f"freshness {name}: unknown: {reason}" for name in printed]
+    else:
+        # A git repository one folder too deep to be a service, named as the dry run names it.
+        if scan.service_folders is None:
+            tail += service_index.nested_repositories(folder)
     return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0
 
 
