@@ -1148,6 +1148,8 @@ def _build_parser() -> argparse.ArgumentParser:
             "Compares the paths that a doc's 'As of' line names, per service, between the commit "
             "there and the default branch of the service, as its clone last fetched it. Each doc "
             "has one verdict: may be out of date, not checked, describes no code, or unchanged. "
+            "Without a change found, a clone whose origin is not the Clone URL in the team map leaves "
+            "it not checked. "
             "The report names each service's branch and the day of its last fetch. That day may be "
             "older than the true one after a fetch in another linked worktree, and too new after a "
             "copy of the folder that did not keep the times of its files, after 'git fetch "

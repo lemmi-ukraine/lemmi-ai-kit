@@ -27,6 +27,7 @@ from test_git_objects import NO_MAINTENANCE
 from test_team_project import (
     NO_NETWORK,
     SPECS_LOCATION,
+    TEAM_URL,
     WORKSPACE_IGNORE,
     Run,
     bare,
@@ -79,10 +80,18 @@ class Team:
     host: Path  # the bare repository the project was cloned from
 
 
+def with_the_address_of_the_map(clone: Path, host: Path) -> Path:
+    """`clone` with the Clone URL that a map here has for `host` as the address of its `origin`, which
+    git turns back into the place of `host` on this machine."""
+    git(clone, "remote", "set-url", "origin", url(host.stem))
+    git(clone, "config", f"url.{host.parent.as_posix()}/.insteadOf", TEAM_URL)
+    return clone
+
+
 def clone(host: Path, folder: Path) -> Path:
     folder.parent.mkdir(parents=True, exist_ok=True)
     git(folder.parent, "clone", "-q", "--no-local", str(host), folder.name)
-    return folder
+    return with_the_address_of_the_map(folder, host)
 
 
 def add_submodule(repository: Path, host: Path, folder: str) -> None:
@@ -1713,7 +1722,9 @@ def test_a_service_that_is_a_submodule_is_found(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     team = made(root, "parent", cloned=False)
-    add_submodule(team.project, bare(root / "hosts", "api", {"a.md": "a\n"}), "api")
+    host = bare(root / "hosts", "api", {"a.md": "a\n"})
+    add_submodule(team.project, host, "api")
+    with_the_address_of_the_map(team.services / "api", host)
     assert (team.services / "api" / ".git").is_file()  # positive precondition
     assert_found(where(capsys, team.services / "api"), answer(team))
 

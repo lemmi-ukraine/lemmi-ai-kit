@@ -607,7 +607,10 @@ def repository_remotes(repository: Path) -> dict[str, str]:
     """Each remote's address by name, read from `<repository>/.git/config` in process with no
     git run. Could not measure when that file is not a file, cannot be read, is not UTF-8 text
     or holds a line that does not parse."""
-    config = repository / ".git" / "config"
+    return _remotes_in(repository / ".git" / "config")
+
+
+def _remotes_in(config: Path) -> dict[str, str]:
     if not workspace.is_file(config):
         raise CouldNotMeasure(config, None, "it is not a file")
     try:
@@ -921,6 +924,31 @@ def _clone_cell(row: spec_tables.TeamMapRow) -> str | None:
     return None if value in ("", "-") else value
 
 
+def _compared_remote(remotes: dict[str, str], url: str) -> ServiceState:
+    """`PRESENT` when the remote that counts (`_chosen`) names the repository that `url`, the Clone
+    URL of the map, names (`_address`); else `OTHER_REMOTE`, or `NO_REMOTE` for none at all."""
+    if not remotes:
+        return ServiceState.NO_REMOTE
+    found = _chosen(remotes)
+    cleaned = None if found is None else clean_clone_url(found)
+    if cleaned is None or _address(cleaned) != _address(url):
+        return ServiceState.OTHER_REMOTE
+    return ServiceState.PRESENT
+
+
+def compared_remote(checkout: Path, url: str) -> ServiceState:
+    """`_compared_remote` of a checkout whose `.git` may be a file too, as a worktree's or a
+    submodule's is: git, run only then, says where its configuration lies. Could not measure when
+    that cannot be read."""
+    store = checkout / ".git"
+    if not workspace.is_folder(store):
+        try:
+            store = _git_folder(checkout, "--git-common-dir")
+        except _GitFailed as failed:
+            raise CouldNotMeasure(checkout, None, failed.line) from None
+    return _compared_remote(_remotes_in(store / "config"), url)
+
+
 def _present(path: Path, url: str | None) -> ServiceState:
     """The state of a folder that is there; it reads the folder's `.git/config` and nothing
     else, and runs no git in it."""
@@ -938,14 +966,7 @@ def _present(path: Path, url: str | None) -> ServiceState:
         )
     if url is None:
         return ServiceState.PRESENT
-    remotes = repository_remotes(path)
-    if not remotes:
-        return ServiceState.NO_REMOTE
-    found = _chosen(remotes)
-    cleaned = None if found is None else clean_clone_url(found)
-    if cleaned is None or _address(cleaned) != _address(url):
-        return ServiceState.OTHER_REMOTE
-    return ServiceState.PRESENT
+    return _compared_remote(repository_remotes(path), url)
 
 
 def _where(problem: CouldNotMeasure, root: Path) -> str:
@@ -2319,13 +2340,15 @@ class TeamProject:
     worktree that holds the map, and `docs_home` a path inside it, written with `/`. `services`
     gives each service of the map the folder its clone is in, or would be in: `services_folder`
     and the name in the map, where a member may have put a link that leads elsewhere. In a
-    monorepo that is the service's own folder, and git runs in `path`."""
+    monorepo that is the service's own folder, and git runs in `path`. `clone_urls` gives each its
+    Clone URL (`clone_urls`)."""
 
     path: Path
     layout: Layout
     docs_home: str
     services_folder: Path
     services: Mapping[str, Path]
+    clone_urls: Mapping[str, str | None]
 
 
 def _is_checkout(folder: Path) -> bool:
@@ -2600,6 +2623,14 @@ def map_services(block: workspace.MarkedBlock) -> tuple[str, ...]:
     return tuple(dict.fromkeys(row.service for row in rows))
 
 
+def clone_urls(block: workspace.MarkedBlock) -> dict[str, str | None]:
+    """The Clone URL that the map `block` has for each of its services (`map_services`), as it is
+    written, None for a service without one. It can hold a token, so no message shows it."""
+    rows = spec_tables.read_team_map(block.path, block.body, block.begin_line)
+    urls = {row.service: _clone_cell(row) for row in rows if _clone_cell(row)}
+    return {name: urls.get(name) for name in map_services(block)}
+
+
 def _described(block: workspace.MarkedBlock) -> TeamProject:
     """The team project of the map `block`. Its services are looked for at its main checkout: a
     worktree has none of them. Could not measure when the map names a service outside the services
@@ -2608,7 +2639,8 @@ def _described(block: workspace.MarkedBlock) -> TeamProject:
     checkout = _main_checkout(tracked)
     beside = not workspace.same_path(services_folder(block), tracked)
     folder = checkout.parent if beside else checkout
-    services = {name: folder / name for name in map_services(block)}
+    urls = clone_urls(block)
+    services = {name: folder / name for name in urls}
     if beside:
         layout = Layout.SPECS
     elif service_list_tracked(tracked):
@@ -2633,7 +2665,7 @@ def _described(block: workspace.MarkedBlock) -> TeamProject:
             home, problem = None, _DOCS_ELSEWHERE
     if home is None:
         raise CouldNotMeasure(tracked / TEAM_KIT_FILE, None, problem)
-    return TeamProject(tracked, layout, home, folder, services)
+    return TeamProject(tracked, layout, home, folder, services, urls)
 
 
 def find_team_project(start: Path) -> TeamProject | None:
