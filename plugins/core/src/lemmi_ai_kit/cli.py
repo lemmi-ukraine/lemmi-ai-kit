@@ -534,7 +534,7 @@ def _build_parser() -> argparse.ArgumentParser:
             "skills/ whole, so the plugin manifest (.claude-plugin/plugin.json or "
             ".codex-plugin/plugin.json) and the files a SKILL.md links outside its own "
             "folder, such as the pack README.md, come with it; otherwise the copy's "
-            "location shows up as ghost listings and missing links"
+            "location shows up as ghost listings, missing links and shared names"
         ),
     )
     audit_p.add_argument(
@@ -2453,8 +2453,12 @@ def _cmd_scaffold(args: argparse.Namespace) -> int:
     # The path as typed is read beside the resolved one: a `.ai` that is a link to a folder of
     # another name shows only in the first, a link that leads into a `.ai` only in the second.
     # Any part, in any letter case: macOS and Windows file systems ignore case by default, so
-    # `.AI` is the same folder there.
-    typed = Path(os.path.abspath(args.target))
+    # `.AI` is the same folder there. A relative target starts at the shell's PWD while that
+    # names the working directory: on Linux and macOS getcwd() has lost the link's name.
+    start = os.environ.get("PWD", "")
+    if not (os.path.isdir(start) and os.path.samefile(start, os.curdir)):
+        start = ""
+    typed = Path(os.path.abspath(os.path.join(start, args.target)))
     typed_inside, leads_inside = (
         any(part.casefold() == _KIT_FOLDER for part in path.parts)
         for path in (typed, target)
