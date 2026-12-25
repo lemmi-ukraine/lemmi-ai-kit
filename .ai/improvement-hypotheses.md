@@ -19,6 +19,14 @@
 
 ## 2026-12-23
 
+### [SKILL-MODIFIED] prior-art-review asks for the command beside a count in an onboarding run's scope file
+- **Category:** Quality
+- **Hypothesis:** By asking an onboarding run to write beside each count of skills or files under `## Copied and left out` the command that counts those items, we expect no wrong count in that section, where the one evaluated run had one (13 skills for 11), because a number printed for something else has no such command to put beside it.
+- **Signal:** In the first 2 `prior-art-review --onboard` runs whose coordinator loads a Prior Art build that carries this change, or by 2027-02-22, whichever comes first, a reader who did not write the scope file counts, while the run's copy still exists, the items behind each count of skills or files in that section of `scope.md` (for skills, the `SKILL.md` files of that surface), without using the command written beside it. Confirm if every such count in each run equals that re-count; refute if one differs, even when its own command prints it again. A run in another repository counts only when a person supplies its scope file and that re-count; fewer than 2 such runs by the date, or a run whose copy is gone, is inconclusive.
+- **Risk:** The rule is prose that a run's coordinator must choose to follow, and no script reads the scope file: report how many counts had no command beside them, even when they were right. A skill folder inside another skill's folder is counted by the command and has no row of its own in the run's map, so the two may differ with neither wrong.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-23 — prior-art-review asks for the command beside a count in an onboarding run's scope file
+
 ### [SKILL-MODIFIED] rescan-compare's release window credits a row by the commit it cites, and records its window check and ties in one line
 - **Category:** Quality
 - **Hypothesis:** By crediting a release window's rows by the commits they cite, never by the files a release changed, we expect no row of a Releases table to stand under a release when an older release already held the commit it cites, and at least half of a run's rows to get a release, because `git tag --contains` answers exactly which releases hold a commit, and the area readers are told to cite, as `commit:<hex>`, the window commit that added or changed each row's mechanism.

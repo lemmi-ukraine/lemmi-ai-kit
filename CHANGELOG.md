@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-23
 
+### SKILL-MODIFIED: prior-art-review asks for the command beside a count in an onboarding run's scope file
+- **What:** `references/run-protocol.md`: the `## Copied and left out` section of an onboarding run's `scope.md` writes each count of skills or files with the command that printed it, one that counts those items in that surface (for skills, their `SKILL.md` files).
+- **Why:** in the plugin's one onboarding evaluation run, that section gave a skills folder 13 skills where the snapshot held 11; the 13 had been printed for something else, so the rule against counts typed from memory did not catch it, and no checker reads the scope file.
+- **Files:** `plugins/prior-art/skills/prior-art-review/references/run-protocol.md`
+- **Affected workflows:** `prior-art-review --onboard`: phase 1's scope file
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: The Prior Art pack's tests fail when a printed line that runs one of its scripts drops a part of its wrapper
 - **What:** one test in practice-inventory's `test_source_kinds_commands.py` reads every Markdown and Python file of the Prior Art pack and holds each line that runs one of the pack's scripts with the kit's launcher, however the script's path is spelled, to the wrapper the pack's README promises ("The scripts run guarded and isolated"): `cd` into `"${CLAUDE_SKILL_DIR}/"` (its slash kept) or a sibling skill's folder, `grep -q '^name: <skill>$' SKILL.md` with that folder's skill, `env -i PATH="$PATH" HOME="$HOME"` right before the launcher, and `-I -S` right after its `-B -E` (one `-X` option may follow). A script's usage text is read as well; a program given with `-c` or `-m` (written apart, with no option value before it), or a sentence that names only the launcher, in backticks, is not judged. It reads line by line, so a run split before its script's path can go unjudged. The test file's docstring says so. No script, reference or `SKILL.md` changed.
 - **Why:** the kit's printed-commands test holds these lines to the launcher, its first flags and a quoted path, and only the four acquisition lines of `source-kinds.md` were held to the rest (by `test_acquire_local.py`), so an edit that took the `cd`, the name check, `env -i` or `-I -S` out of any other line, or rewrote it in the absolute form Core's lines use, passed the kit's tests. Each such edit now fails the new test, which passes on every line the pack prints.
