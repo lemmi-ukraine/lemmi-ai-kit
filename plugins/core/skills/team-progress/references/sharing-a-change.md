@@ -137,9 +137,12 @@ git -C "<team>" log --oneline "origin/<default>..refs/heads/<default>"
 - The first prints one of these, and the second prints the file: the host has it too. **Never copy the member's file into the worktree,**
   because that takes back what others changed on the host since. This shows what differs, `+` for a line that is only in the member's
   copy and `-` for one that is only on the host:
-  `git -C "<team>" diff --ignore-cr-at-eol -U0 "origin/<start>:<file>" -- "<file>"`. When it prints nothing, go on. Else the copy is an edit
-  of the member's: show the difference, and ask which of its lines belong in this change, or whether to go on without it. Write
-  those lines into the file in the worktree by hand. In both cases do step 9 later.
+  `git -C "<team>" diff --ignore-cr-at-eol -U0 "origin/<start>:<file>" -- "<file>"`. When it prints nothing, go on. Else see whether the copy
+  is only an older version of the file:
+  `git -C "<team>" log --oneline -1 --find-object="$(git -C "<team>" hash-object -- "<file>")" "origin/<start>" -- "<file>"`. When this prints
+  a commit, the host's file stands: go on, and ask nothing. Else the copy is an edit of the member's: show the difference, and ask which of
+  its lines belong in this change, or whether to go on without it. Write those lines into the file in the worktree by hand. In each case
+  do step 9 later.
 - The first prints anything else, such as ` M`: the member edited this file and did not commit it. The change will not hold that
   edit, and a later pull stops on it. Name it, and ask whether to go on without it.
 - The third prints commits: they are not on the host, and a later pull stops on them. Name them, and ask the same.
