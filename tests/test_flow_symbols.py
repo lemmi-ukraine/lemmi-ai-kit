@@ -19,8 +19,8 @@ The cases, in the order of their conditions:
 - `verify_no_code_change.py` names a non-Python file NOT CHECKED and exits 2;
 - a byte-order mark at the start of a Python file is no code: neither that script nor the index
   rejects the file;
-- a warning of Python's parser about the project's code is neither shown nor a rejection, and a
-  file the parser rejects is still reported;
+- a warning of Python's parser or tokenizer about the project's code is neither shown nor a
+  rejection, and a file the parser rejects is still reported;
 - a toy parser handed to `validate()` is used by the unchanged checks, each of the interface's two
   exceptions enters `not_checked`, and a finding is flagged only where the index answered no;
 - a rejected Python file is named NOT CHECKED, or in a note when no finding needed it;
@@ -648,16 +648,15 @@ def test_a_byte_order_mark_is_no_code_to_the_change_check_and_to_the_index(
     assert index.locate("ledger.Ledger.post") == [("src/ledger.py", 3, "method")]
 
 
-# Valid Python that the parser warns about: `\d` in a plain string, a SyntaxWarning that prints by
-# default from Python 3.12 on and a DeprecationWarning before.
+# Valid Python with two invalid escapes, a SyntaxWarning that prints by default from Python 3.12 on
+# and a DeprecationWarning before: the parser warns about both, and from 3.12 on the tokenizer warns
+# too, about the one before a brace of an f-string.
 WARNED = "src/ledger/warned.py"
-WARNED_SOURCE = (
-    'DIGITS = "\\d+"\n\n\nclass Warned:\n    def run(self):\n        return DIGITS\n'
-)
+WARNED_SOURCE = 'DIGITS = "\\d+"\n\n\nclass Warned:\n    def run(self):\n        return f"\\{DIGITS}"\n'
 
 
 @pytest.mark.parametrize("filters", ["always", "error"])
-def test_the_parsers_warnings_on_the_projects_code_are_neither_shown_nor_a_rejection(
+def test_pythons_warnings_on_the_projects_code_are_neither_shown_nor_a_rejection(
     installation: tuple[Path, Path],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,

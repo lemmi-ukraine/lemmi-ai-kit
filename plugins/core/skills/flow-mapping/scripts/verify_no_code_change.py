@@ -36,12 +36,7 @@ def code_tokens(src: str) -> list[tuple[str, str]]:
     """
     out: list[tuple[str, str]] = []
     docstrings = []
-    # A warning about the project's code names no file (`<unknown>:2:`), so none is shown; code the
-    # parser rejects still raises.
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore")
-        tree = ast.parse(src)
-    for node in ast.walk(tree):
+    for node in ast.walk(ast.parse(src)):
         if (
             isinstance(
                 node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
@@ -139,8 +134,12 @@ def main(argv: list[str]) -> int:
             missing += 1
             continue
         try:
-            a = code_tokens(r.stdout)
-            b = code_tokens(Path(f).read_text(encoding="utf-8-sig"))
+            # A warning of the parser or the tokenizer about the project's code names no file
+            # (`<unknown>:2:`), so none is shown; code that either rejects still raises.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                a = code_tokens(r.stdout)
+                b = code_tokens(Path(f).read_text(encoding="utf-8-sig"))
         except (OSError, SyntaxError, tokenize.TokenError, UnicodeDecodeError) as e:
             print(f"PARSE-ERROR    {f}: {e}")
             bad += 1
