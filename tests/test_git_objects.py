@@ -1,6 +1,7 @@
 """`git_objects.default_branch`: which branch of `origin` a repository knows as the default one
-(team-progress-and-docs, design 1). The readers beside it are tested through `team-project
-preflight` in tests/test_team_project.py, which also scans the module for network commands.
+(team-progress-and-docs, design 1), and `last_fetch`: on which day `origin` last gave it a branch
+(design 5). The readers beside them are tested through `team-project preflight` in
+tests/test_team_project.py, which also scans the module for network commands.
 
 Every state is one git itself leaves behind, made with real repositories: the host is a bare
 repository in the test's own folder. An autouse fixture points git at a global configuration of
@@ -12,15 +13,24 @@ from __future__ import annotations
 
 import os
 import re
+import shlex
 import subprocess
-from collections.abc import Callable
+import sys
+import time
+from collections.abc import Callable, Iterator
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
 from test_team_project import NO_NETWORK, git, repository, snapshot
 
 from lemmi_ai_kit import git_objects
-from lemmi_ai_kit.git_objects import BranchState, DefaultBranch, default_branch
+from lemmi_ai_kit.git_objects import (
+    BranchState,
+    DefaultBranch,
+    default_branch,
+    last_fetch,
+)
 
 NO_MAINTENANCE = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
 
@@ -390,3 +400,235 @@ def test_a_git_folder_in_the_environment_does_not_answer_for_another_repository(
     monkeypatch.setenv("GIT_DIR", str(clone / ".git"))
     assert git(other, "remote") == "origin\n"
     assert default_branch(other) == DefaultBranch(BranchState.NO_ORIGIN)
+
+
+# --- the day of the last fetch --------------------------------------------------------------
+
+DAY = date(2026, 11, 3)
+
+
+def fetch_file(folder: Path) -> Path:
+    return folder / git(folder, "rev-parse", "--git-path", "FETCH_HEAD").strip()
+
+
+def fetched(folder: Path, *args: str, day: date = DAY) -> Path:
+    """`git fetch <args>` in `folder`, which may fail, and the time of its file set to noon of `day`."""
+    subprocess.run(
+        ["git", "fetch", "-q", *args], cwd=folder, capture_output=True, check=False
+    )
+    noon = datetime(day.year, day.month, day.day, 12).timestamp()
+    os.utime(fetch_file(folder), (noon, noon))
+    return folder
+
+
+def by_a_plain_fetch(root: Path) -> Path:
+    return fetched(cloned(root))
+
+
+def on_another_branch(root: Path) -> Path:
+    """Git marks the line of a branch that a pull would not merge."""
+    clone = cloned(root)
+    git(root / "host.git", "branch", "other")
+    git(clone, "fetch", "-q")
+    git(clone, "switch", "-q", "other")
+    fetched(clone)
+    marks = [line.split("\t")[1] for line in fetch_file(clone).read_text().splitlines()]
+    assert sorted(marks) == ["", "not-for-merge"]
+    return clone
+
+
+def by_a_fetch_of_every_remote(root: Path) -> Path:
+    clone = cloned(root)
+    git(root, "clone", "-q", "--bare", "--no-local", str(root / "seed"), "other.git")
+    git(clone, "remote", "add", "other", str(root / "other.git"))
+    return fetched(clone, "--all")
+
+
+def from_an_address_with_a_slash_at_its_end(root: Path) -> Path:
+    clone = cloned(root)
+    git(clone, "remote", "set-url", "origin", f"{root / 'host.git'}//")
+    return fetched(clone)
+
+
+def through_a_rewritten_address(root: Path) -> Path:
+    clone = cloned(root)
+    git(clone, "remote", "set-url", "origin", "team:host.git")
+    git(clone, "config", f"url.{root}/.insteadOf", "team:")
+    return fetched(clone)
+
+
+def in_a_submodule(root: Path) -> Path:
+    outer = repository(root / "outer", commit=True)
+    allowed = ("-c", "protocol.file.allow=always")
+    git(outer, *allowed, "submodule", "--quiet", "add", str(host(root)), "clone")
+    assert (outer / "clone" / ".git").is_file()
+    return fetched(outer / "clone")
+
+
+def in_a_worktree_that_fetched_itself(root: Path) -> Path:
+    change = in_a_worktree(root)
+    fetched(root / "clone", day=date(2026, 11, 9))
+    return fetched(change)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        by_a_plain_fetch,
+        on_another_branch,
+        by_a_fetch_of_every_remote,
+        from_an_address_with_a_slash_at_its_end,
+        through_a_rewritten_address,
+        in_a_submodule,
+        in_a_worktree_that_fetched_itself,
+    ],
+)
+def test_the_day_origin_last_gave_a_branch_is_the_day_of_gits_file(
+    tmp_path: Path, state: Callable[[Path], Path]
+) -> None:
+    """team-progress-and-docs, design 5. Asking writes nothing."""
+    folder = state(tmp_path)
+    before = snapshot(tmp_path)
+    assert last_fetch(folder, "main") == DAY
+    assert snapshot(tmp_path) == before
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in for ssh is a script")
+@pytest.mark.parametrize(
+    ("address", "written"),
+    [
+        ("git@example.test:team/api.git", "example.test:team/api"),
+        ("example.test:team/api", "example.test:team/api"),
+        ("ssh://git@example.test:22/team/api.git/", "ssh://example.test:22/team/api"),
+        ("ssh://octocat:pw@example.test/api", "ssh://example.test/api"),
+        # Git cuts at the first `@`, so a part of a password that holds one stays in its file.
+        ("ssh://octocat:p@w@example.test/api", "ssh://w@example.test/api"),
+        ("ssh://example.test/team/a@b.git", "ssh://example.test/team/a@b"),
+        ("example.test:team/a@b.git", "example.test:team/a@b"),
+    ],
+)
+def test_an_address_counts_in_the_form_git_writes_it_down(
+    tmp_path: Path, address: str, written: str
+) -> None:
+    """Git leaves the user, the password and the ending out. Its ssh is a script here, which answers
+    from the bare repository in the test's own folder."""
+    clone = cloned(tmp_path)
+    script = tmp_path / "ssh.sh"
+    script.write_text(
+        f"exec git upload-pack {shlex.quote(str(tmp_path / 'host.git'))}\n"
+    )
+    git(clone, "config", "core.sshCommand", f"sh {shlex.quote(str(script))}")
+    git(clone, "remote", "set-url", "origin", address)
+    fetched(clone)
+    line = fetch_file(clone).read_text(encoding="utf-8")
+    assert line.endswith(f"\tbranch 'main' of {written}\n"), line  # what git wrote
+    assert last_fetch(clone, "main") == DAY
+
+
+def never_fetched(root: Path) -> Path:
+    clone = cloned(root)
+    assert not fetch_file(clone).exists()
+    return clone
+
+
+def after_a_fetch_that_failed(root: Path) -> Path:
+    clone = by_a_plain_fetch(root)
+    (root / "host.git").rename(root / "away.git")
+    return fetched(clone)
+
+
+def after_a_fetch_of_another_branch(root: Path) -> Path:
+    clone = cloned(root)
+    git(root / "host.git", "branch", "main-old")
+    return fetched(clone, "origin", "main-old")
+
+
+def after_a_fetch_from_another_remote(root: Path) -> Path:
+    clone = by_a_plain_fetch(root)
+    git(root, "clone", "-q", "--bare", "--no-local", str(root / "seed"), "other.git")
+    git(clone, "remote", "add", "other", str(root / "other.git"))
+    return fetched(clone, "other")
+
+
+def after_a_fetch_from_a_remote_whose_address_goes_on(root: Path) -> Path:
+    clone = by_a_plain_fetch(root)
+    git(root, "clone", "-q", "--bare", "--no-local", str(root / "seed"), "host-old.git")
+    git(clone, "remote", "add", "old", str(root / "host-old.git"))
+    return fetched(clone, "old")
+
+
+def before_the_address_changed(root: Path) -> Path:
+    clone = by_a_plain_fetch(root)
+    git(clone, "remote", "set-url", "origin", str(root / "moved.git"))
+    return clone
+
+
+def without_the_branch_on_the_host(root: Path) -> Path:
+    clone = by_a_plain_fetch(root)
+    git(root / "host.git", "branch", "-m", "main", "trunk")
+    return fetched(clone)
+
+
+def in_a_worktree_whose_main_checkout_fetched(root: Path) -> Path:
+    change = in_a_worktree(root)
+    fetched(root / "clone")
+    return change
+
+
+def with_a_folder_in_the_place_of_the_file(root: Path) -> Path:
+    clone = cloned(root)
+    fetch_file(clone).mkdir()
+    return clone
+
+
+def in_a_plain_folder_of_a_clone(root: Path) -> Path:
+    plain = by_a_plain_fetch(root) / "plain"
+    plain.mkdir()
+    return plain
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        never_fetched,
+        after_a_fetch_that_failed,
+        after_a_fetch_of_another_branch,
+        after_a_fetch_from_another_remote,
+        after_a_fetch_from_a_remote_whose_address_goes_on,
+        before_the_address_changed,
+        without_the_branch_on_the_host,
+        in_a_worktree_whose_main_checkout_fetched,
+        with_a_folder_in_the_place_of_the_file,
+        in_a_plain_folder_of_a_clone,
+        never_published,
+    ],
+)
+def test_nothing_is_said_when_gits_file_does_not_say_that_origin_gave_the_branch(
+    tmp_path: Path, state: Callable[[Path], Path]
+) -> None:
+    """team-progress-and-docs, design 5: an old clone never looks fresh. The control for each is the
+    test above."""
+    folder = state(tmp_path)
+    before = snapshot(tmp_path)
+    assert last_fetch(folder, "main") is None
+    assert snapshot(tmp_path) == before
+
+
+@pytest.fixture
+def far_east(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """A machine 14 hours ahead of UTC. Process state: the C library reads the zone from here."""
+    if sys.platform == "win32":
+        pytest.skip("this system has no time.tzset")
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", "<+14>-14")
+        time.tzset()
+        yield
+    time.tzset()
+
+
+@pytest.mark.usefixtures("far_east")
+def test_the_day_is_the_one_on_the_calendar_of_this_machine(tmp_path: Path) -> None:
+    clone = by_a_plain_fetch(tmp_path)
+    late = datetime(2026, 11, 3, 23, 30, tzinfo=UTC).timestamp()
+    os.utime(fetch_file(clone), (late, late))
+    assert last_fetch(clone, "main") == date(2026, 11, 4)

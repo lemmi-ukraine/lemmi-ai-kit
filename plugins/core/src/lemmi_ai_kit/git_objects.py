@@ -1,5 +1,5 @@
-"""Read a repository through git: one runner, the readers of a commit's files and the default
-branch of `origin`, which several commands share.
+"""Read a repository through git: one runner, the readers of a commit's files, the default branch of
+`origin` and the day it was last fetched, which several commands share.
 
 Every call is read-only and stays on this machine: the runner takes no optional lock, looks for no
 repository above the folder it is given, and never fetches, so in a partial clone an object that is
@@ -13,6 +13,7 @@ import os
 import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from datetime import date
 from enum import Enum
 from pathlib import Path
 
@@ -220,3 +221,43 @@ def way_to_the_branch(repository: Path) -> str:
         'git remote set-branches --add origin "*" (only if the clone is bare or follows one branch), '
         "then git fetch origin, then git remote set-head origin --auto"
     )
+
+
+def _as_git_notes(address: str) -> str:
+    """`address` as git writes it into `FETCH_HEAD`: without the user and the password before the first
+    `@`, unless a path holds that `@`, and without each `/` and one `.git` at its end."""
+    scheme, mark, rest = address.rpartition("://")
+    user, at, host = rest.partition("@")
+    if at and "/" not in user and (mark or ":" in host.partition("/")[0]):
+        address = f"{scheme}{mark}{host}"
+    return address.rstrip("/").removesuffix(".git")
+
+
+def last_fetch(repository: Path, branch: str) -> date | None:
+    """The day, on the calendar of this machine, on which `origin` last gave its `branch` to the
+    repository whose top folder is `repository`; None when nothing here says so.
+
+    It is the time of git's file `FETCH_HEAD`, and only when a line of it names that branch and the
+    address of `origin`. Every fetch writes the file anew: after one that failed, and after one of another
+    branch or from another remote, the line is missing, so an old copy of the branch never looks fresh.
+
+    The limits. A new clone has no such file. A linked worktree has a file of its own, so its day may
+    be older than the true one. The day is too new after a copy of the folder that did not keep the
+    times of its files, after a fetch with `--append`, which keeps the lines of the one before, and
+    after a fetch from the address of `origin` typed out, which leaves the copy of the branch as it was."""
+    folder = Path(os.path.realpath(repository))
+    try:
+        named = _git(folder, "rev-parse", "--git-path", "FETCH_HEAD")
+        address = _git(folder, "remote", "get-url", "origin")
+        path = folder / os.fsdecode(named.removesuffix(b"\n"))
+        lines = os.fsdecode(path.read_bytes()).split("\n")
+        changed = path.stat().st_mtime
+    except (_GitFailed, OSError):
+        return None
+    wanted = _as_git_notes(os.fsdecode(address.removesuffix(b"\n")))
+    # The id of the commit, a mark or nothing, and what was fetched, with a tab between them.
+    if f"branch '{branch}' of {wanted}" not in (
+        line.split("\t", 2)[-1] for line in lines
+    ):
+        return None
+    return date.fromtimestamp(changed)

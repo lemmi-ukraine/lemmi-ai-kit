@@ -1698,7 +1698,7 @@ RUNNERS = frozenset({"run", "Popen", "call", "check_call", "check_output", "_git
 # many as the module held when its number was written, so a scan that goes blind turns red.
 SCANNED = {
     "team_project.py": 8,
-    "git_objects.py": 5,
+    "git_objects.py": 8,
     "whole_file.py": 0,
     "task_header.py": 0,
     "task_files.py": 3,
