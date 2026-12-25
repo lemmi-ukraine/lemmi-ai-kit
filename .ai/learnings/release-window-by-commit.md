@@ -10,6 +10,7 @@
 - **Enforce-via**: test
 - **Verify-at**: plugins/prior-art/skills/rescan-compare/scripts/test_release_window.py
 - **Scope**: durable
+- **Update 2026-12-25**: the maintainer decided not to wait for a real run. The area readers are now told to cite, in each row, the window commit that added or changed its mechanism (`briefs.md` of prior-art-review, `area-protocol.md` of practice-inventory). Keep that line as long as the credit rule stands, because nothing else puts a commit into a row.
 
 ## Common Pitfalls
 

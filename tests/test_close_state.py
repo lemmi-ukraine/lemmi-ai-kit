@@ -15,10 +15,17 @@ import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
-from test_kit_project import team_layout
+from test_kit_project import (
+    linked_worktree,
+    load_copy,
+    specs_team_layout,
+    team_layout,
+)
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = (
@@ -114,6 +121,27 @@ def test_declared_running_work_is_not_safe(tmp_path: Path) -> None:
     assert done.stdout.startswith(
         "Safe to close: no - still running: the final gate run"
     ), done.stdout
+
+
+@pytest.mark.parametrize("form", ["alone", "group"])
+def test_exported_git_settings_never_point_the_check_at_another_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    """A shell that exports GIT_DIR and GIT_WORK_TREE, as one for a dotfiles repository does, makes
+    every git of the session read that repository: here a clean one with the same `task.py`. The
+    task's own change, in the working folder's repository, still makes the line `no`."""
+    root = _repo(tmp_path)
+    other = _repo(tmp_path / "other")
+    (root / "task.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(other))
+    flags = ["--paths", "task.py", *(["--no-fetch"] if form == "alone" else [])]
+
+    done = _run(root, *(["--repo", "."] if form == "group" else []), *flags)
+
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.startswith("Safe to close: no - "), done.stdout
+    assert "1 uncommitted task path(s): task.py; " in done.stdout, done.stdout
 
 
 def test_unpushed_commits_are_a_note_and_not_a_no(tmp_path: Path) -> None:
@@ -1132,7 +1160,8 @@ def test_a_listed_services_close_counts_the_team_projects_lessons(
     lesson is written, the line is `yes` and counts 0 lessons for `demo-task`. With one entry in
     `<team>/.ai/learnings/demo-task.md`, it counts 1 and names the team folder. With
     `<team>/.ai/team-map.md` not UTF-8, which project the lessons belong in is unknown: the line
-    answers `no` and names the map. The service gains no `.ai/`."""
+    answers `no` and names the map, and so does the line over a `--repo` group. The service gains
+    no `.ai/`."""
     team = team_layout(tmp_path)
     orders = team / "orders"
     _git(orders, "config", "user.name", "fixture")
@@ -1161,6 +1190,7 @@ def test_a_listed_services_close_counts_the_team_projects_lessons(
         data.replace(b"| orders | team-orders |", b"| orders | team-\xff-orders |")
     )
     refused = close()
+    grouped = _run(orders, "--repo", ".", "--paths", "AGENTS.md", slug="demo-task")
 
     assert control.startswith("Safe to close: yes - "), control
     assert "0 lesson(s) for demo-task" in control, control
@@ -1169,7 +1199,51 @@ def test_a_listed_services_close_counts_the_team_projects_lessons(
     assert refused.startswith("Safe to close: no - "), refused
     assert str(team_map) in refused, refused
     assert re.search(r"\d+ lesson", refused) is None, refused
+    assert grouped.stdout.startswith("Safe to close: no - kit project unknown: "), (
+        grouped
+    )
+    assert str(team_map) in grouped.stdout, grouped
+    assert re.search(r"\d+ lesson", grouped.stdout) is None, grouped
     assert not (orders / ".ai").exists()
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_close_in_a_worktree_of_a_listed_service_looks_in_the_team_project(
+    tmp_path: Path,
+) -> None:
+    """The specs layout, the session in a linked worktree inside `orders`: its lessons and its
+    team usage files go to the specs repository, which stands neither above the worktree nor
+    beside it. The line counts the lessons there, and an uncommitted team file there makes it
+    `no`, as it does for a session in `orders`. Control: with that file committed it is `yes`."""
+    ws = specs_team_layout(tmp_path)
+    orders, specs = ws / "orders", ws / "specs"
+    for repository in (orders, specs):
+        _git(repository, "config", "user.name", "fixture")
+        _git(repository, "config", "user.email", "fixture@example.invalid")
+        _git(repository, "add", "-A")
+        _git(repository, "commit", "-q", "-m", "base")
+    worktree = linked_worktree(orders, orders / ".claude" / "worktrees" / "fix")
+    store = specs / ".ai" / "learnings"
+    store.mkdir()
+    (store / f"{_SLUG}.md").write_text(
+        _entry("A team lesson", f"{_SLUG}: a finding", "pitfall"),
+        encoding="utf-8",
+        newline="\n",
+    )
+    _plant(specs, _FIRST)
+
+    named: list[str] = []
+    for folder, label in ((worktree, "../../../../specs"), (orders, "../specs")):
+        done = _run(folder, "--paths", "AGENTS.md", "--no-fetch")
+        assert done.stdout.startswith(
+            f"Safe to close: no - 1 uncommitted team usage file(s) in {label}: {_FIRST}; "
+        ), done
+        named.append(done.stdout)
+    assert all(f"1 lesson(s) for {_SLUG} in " in line for line in named), named
+
+    _commit_team_files(specs, _FIRST)
+    done = _run(worktree, "--paths", "AGENTS.md", "--no-fetch")
+    assert done.stdout.startswith("Safe to close: yes - "), done
 
 
 # --- Several repositories: one `--repo <dir> --paths ...` group each ------------------------------
@@ -1285,6 +1359,49 @@ def test_tc56_with_the_team_project_committed_the_line_is_yes(tmp_path: Path) ->
         _team_close(team, *mistyped),
         f"Safe to close: no - billing: task path matches nothing: no/such/y.py; {notes}",
     )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc56_running_work_and_uncommitted_team_usage_say_no_beside_clean_groups(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-56, the reasons that belong to no one group: with every
+    repository clean (the twin above: `yes`), declared running work makes the line `no`, and so
+    does an uncommitted team usage file of the kit project. Together, the running work is first."""
+    team = _three_repositories(tmp_path)
+    _git(team, "commit", "-q", "-m", "a", "--", "a.md")
+    billing = ["--repo", str(team / "billing"), "--paths", "y.py"]
+    notes = f"billing: pushed (cached, not fetched); {_lessons_of(team)}\n"
+    running = ["--running", "the final gate run"]
+    still = "still running: the final gate run"
+    usage = f"1 uncommitted team usage file(s) in .: {_FIRST}"
+
+    _assert_line(_team_close(team, *billing), f"Safe to close: yes - {notes}")
+    _assert_line(
+        _team_close(team, *billing, *running), f"Safe to close: no - {still}; {notes}"
+    )
+    _plant(team, _FIRST)
+    _assert_line(_team_close(team, *billing), f"Safe to close: no - {usage}; {notes}")
+    _assert_line(
+        _team_close(team, *billing, *running),
+        f"Safe to close: no - {still}; {usage}; {notes}",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc171_with_groups_a_store_that_cannot_be_read_makes_the_count_unknown(
+    tmp_path: Path,
+) -> None:
+    """TC-171 (a) in the group form: a folder at the task's file in the kit project's store. The
+    note names it and gives no number."""
+    team = _three_repositories(tmp_path)
+    (team / ".ai" / "learnings" / f"{_TEAM_SLUG}.md").mkdir(parents=True)
+
+    done = _team_close(team, *_groups(team))
+
+    assert f"lesson count for {_TEAM_SLUG} unknown: " in done.stdout, done
+    assert f".ai/learnings/{_TEAM_SLUG}.md" in done.stdout, done
+    assert re.search(r"\d+ lesson", done.stdout) is None, done
 
 
 @pytest.mark.usefixtures("isolated_git")
@@ -1519,6 +1636,67 @@ def test_tc59_a_repository_git_cannot_read_is_state_unknown_and_never_yes(
     _assert_line(
         _team_close(team, *billing, "--repo", str(broken), "--paths", "z"),
         f"Safe to close: no - broken: state unknown: {first}; {notes}",
+    )
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc59_a_folder_that_is_gone_is_state_unknown_beside_the_others_reasons(
+    tmp_path: Path,
+) -> None:
+    """team-project-collaboration#TC-59, a repository that is no longer there: a group names a
+    worktree that was already removed, with a code path. That is one repository's `state unknown`,
+    and the line still names the uncommitted work of the other."""
+    team = _three_repositories(tmp_path)
+    gone = ["--repo", str(tmp_path / "gone"), "--paths", "y.py"]
+    done = _team_close(team, "--repo", ".", "--paths", "a.md", *gone)
+
+    assert (done.returncode, done.stderr) == (0, ""), done
+    assert done.stdout.startswith(
+        "Safe to close: no - team: 1 uncommitted task path(s): a.md; gone: state unknown: "
+    ), done.stdout
+
+
+def _in_process(
+    module: ModuleType, capsys: pytest.CaptureFixture[str], *flags: str
+) -> str:
+    """The line of a run in this process, which a limit lowered in `module` reaches."""
+    main: Callable[[list[str]], int] = module.main
+    assert main(["--slug", _TEAM_SLUG, *flags]) == 0
+    return capsys.readouterr().out
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the slow git is a shell script")
+@pytest.mark.usefixtures("isolated_git")
+def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-59, a repository too slow to answer: the `git` found first on
+    PATH sleeps past the limit on `status` and is the real one for the rest. Control: with the real
+    `git` first, the same group says `yes`."""
+    team = _three_repositories(tmp_path)
+    billing = ["--repo", str(team / "billing"), "--paths", "y.py"]
+    module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
+    monkeypatch.chdir(team)  # process state the script reads: the session's folder
+    assert _in_process(module, capsys, *billing).startswith("Safe to close: yes - ")
+
+    real = shutil.which("git")
+    assert real is not None
+    slow = tmp_path / "slow"
+    slow.mkdir()
+    (slow / "git").write_text(
+        '#!/bin/sh\ncase " $* " in *" status "*) exec sleep 60 ;; esac\n'
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (slow / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{slow}{os.pathsep}{os.environ['PATH']}")
+    # Lowered to prove the guard bites: the shipped limit is 60 s, and no fixture git is slower.
+    monkeypatch.setitem(module.git.__kwdefaults__, "timeout", 1)
+
+    assert _in_process(module, capsys, *billing) == (
+        "Safe to close: no - billing: state unknown: git status passed its limit; "
+        f"{_lessons_of(team)}\n"
     )
 
 
@@ -1830,6 +2008,93 @@ def test_tc199_a_folder_that_cannot_be_listed_is_counted_in_a_note(
             assert "notes: 1 folder(s) in it cannot be listed; " in done.stdout, done
     finally:
         locked.chmod(0o755)
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_tc199_a_search_that_stops_at_its_limit_says_so_in_a_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-199: a repository past the limit would not be found, so the
+    note says how many folders were searched, in both forms. Control: at the shipped limit, no
+    such note."""
+    team = _services_inside(tmp_path)
+    (team / "notes" / "deep").mkdir()
+    module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
+    monkeypatch.chdir(team)  # process state the script reads: the session's folder
+    forms = (["--paths", "notes", "--no-fetch"], ["--repo", ".", "--paths", "notes"])
+    for flags in forms:
+        assert "folders searched" not in _in_process(module, capsys, *flags), flags
+
+    # Lowered to prove the guard bites: the shipped limit is 20,000 folders.
+    monkeypatch.setattr(module, "SEARCHED_FOLDERS", 1)
+    note = "notes: only its first 1 folders searched for repositories; "
+    for flags in forms:
+        assert note in _in_process(module, capsys, *flags), flags
+
+
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("mode", [0, 0o111, 0o444], ids=["none", "enter", "list"])
+def test_tc199_a_task_folder_that_cannot_be_listed_is_never_a_yes(
+    tmp_path: Path, mode: int
+) -> None:
+    """team-project-collaboration#TC-199, the task folder itself: git lists nothing of a folder it
+    may not read and still exits 0, so a new file in it read as clean and the line was `yes`. It is
+    a task path that cannot be measured: exit 2 alone, `no` in a group. Control: with the mode
+    restored, both forms name the file."""
+    team = _services_inside(tmp_path)
+    (team / "out").mkdir()
+    (team / "out" / "new.md").write_text("n\n", encoding="utf-8", newline="\n")
+    alone = ["--paths", "a.md", "out", "--no-fetch"]
+    group = ["--repo", ".", "--paths", "a.md", "out"]
+    (team / "out").chmod(mode)
+    try:
+        refused, unknown = _team_close(team, *alone), _team_close(team, *group)
+    finally:
+        (team / "out").chmod(0o755)
+
+    assert (refused.returncode, refused.stdout) == (2, ""), refused
+    assert "could not measure: out is a folder that cannot be listed" in refused.stderr
+    assert unknown.stdout.startswith(
+        "Safe to close: no - team: could not measure: out is a folder that cannot be listed"
+    ), unknown
+    for flags in (alone, group):
+        done = _team_close(team, *flags)
+        assert "1 uncommitted task path(s): out/new.md; " in done.stdout, done
+
+
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize(
+    ("folder", "pattern"), [("out", "ou*"), (".out", ".ou*"), (".out", "*")]
+)
+def test_tc199_a_pattern_that_matches_a_folder_that_cannot_be_listed_is_never_a_yes(
+    tmp_path: Path, folder: str, pattern: str
+) -> None:
+    """team-project-collaboration#TC-199, the case above with the folder given by a pattern that
+    also matches a file git holds, in a repository with no other inside: git reads the folder as
+    empty, so the line was `yes`. A `*` matches a hidden folder too, as it does for git. Control: with the mode restored, both forms name the file."""
+    root = _team_repo(tmp_path / "r")
+    (root / f"{folder}line.md").write_text("o\n", encoding="utf-8", newline="\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "a file the pattern matches")
+    (root / folder).mkdir()
+    (root / folder / "new.md").write_text("n\n", encoding="utf-8", newline="\n")
+    alone = ["--paths", pattern, "--no-fetch"]
+    group = ["--repo", ".", "--paths", pattern]
+    (root / folder).chmod(0)
+    try:
+        refused, unknown = _team_close(root, *alone), _team_close(root, *group)
+    finally:
+        (root / folder).chmod(0o755)
+
+    why = f"could not measure: {folder} is a folder that cannot be listed"
+    assert (refused.returncode, refused.stdout) == (2, ""), refused
+    assert why in refused.stderr, refused
+    assert unknown.stdout.startswith(f"Safe to close: no - r: {why}"), unknown
+    for flags in (alone, group):
+        done = _team_close(root, *flags)
+        assert f"1 uncommitted task path(s): {folder}/new.md; " in done.stdout, done
 
 
 @pytest.mark.usefixtures("isolated_git")
