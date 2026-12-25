@@ -1904,6 +1904,40 @@ def test_each_task_gets_the_verdict_of_its_status_and_its_pull_requests(
     assert git(project, "rev-parse", "origin/main").strip() in run.out
 
 
+def test_a_done_task_of_which_nothing_was_merged_differs(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With one that is merged it agrees, and so does a dropped task. One that is not known is no verdict."""
+    planted = {
+        "one": ("done", ["CLOSED"]),
+        "two": ("done", ["CLOSED", "CLOSED"]),
+        "three": ("done", ["CLOSED", "MERGED"]),
+        "four": ("dropped", ["CLOSED"]),
+        "five": ("in-progress", ["CLOSED"]),
+        "six": ("done", ["CLOSED", None]),
+    }
+    held = {
+        slug: {f"{PULL}{at}{place}": state for place, state in enumerate(each, 1)}
+        for at, (slug, (_, each)) in enumerate(planted.items(), 1)
+    }
+    files = {
+        file(slug): with_pulls(status, *held[slug])
+        for slug, (status, _) in planted.items()
+    }
+    pairs = (pair for each in held.values() for pair in each.items())
+    given = states(root, *((address, state) for address, state in pairs if state))
+    run = compare(capsys, shared(root, files), given)
+    found = verdicts(run)
+    assert (run.code, list(found.differs)) == (0, names("one", "two")), run.out
+    assert found.agrees == names("five", "four", "three")
+    assert found.not_checked == names("six")
+    assert (found.not_done, found.merged) == (0, 0)
+    for name, line in found.differs.items():
+        slug = name.removeprefix("FEATURE-").removesuffix(".md")
+        assert re.findall("`([^`]+)`", line) == [name, "done", *held[slug]]
+        assert "none of its pull requests is merged" in line
+
+
 def test_the_two_figures_count_what_was_checked_and_what_has_no_pull_request(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
