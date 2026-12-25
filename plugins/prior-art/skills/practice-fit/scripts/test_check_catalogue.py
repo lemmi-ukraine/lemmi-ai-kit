@@ -2850,6 +2850,125 @@ def test_every_whole_plan_citation_resolves_and_no_other_text_reads_as_one(
     assert check_pc(capsys, in_tmp, dashed, *roots).code == 0
 
 
+# Both trees hold AGENTS.md (40 lines in the source, 520 in the target), so PC_PROSE's
+# AGENTS.md:323-329 resolves in the target alone and is counted: which tree a citation of a path
+# both trees hold means is counted, never judged, and the count changes no exit code.
+PC_SHARED = "plan citations of a path both trees hold: "
+
+
+@pytest.mark.parametrize(
+    ("extra", "replace_with", "shared", "code"),
+    [
+        ((), None, 1, 0),
+        ((), ("AGENTS.md:323-329", "src/kitcli/checks.py:323-329"), 0, 0),
+        (("- **Also:** AGENTS.md:3, a line both trees have.",), None, 2, 0),
+        (("- **Also:** AGENTS.md:600, a line neither has.",), None, 1, 1),
+    ],
+)
+def test_a_resolved_citation_of_a_path_both_trees_hold_is_counted(
+    in_tmp: Path,
+    capsys: pytest.CaptureFixture[str],
+    extra: tuple[str, ...],
+    replace_with: tuple[str, str] | None,
+    shared: int,
+    code: int,
+) -> None:
+    source, target = pc_trees(in_tmp)
+    plan_text = pc_plan(*extra, replace_with=replace_with)
+    roots = ("--source-root", source, "--target-root", target)
+    result = check_pc(capsys, in_tmp, plan_text, *roots)
+    assert result.code == code, result.out
+    line = f"{PC_SHARED}{shared}; which tree each means is not checked"
+    assert line in result.out.splitlines(), result.out
+
+
+# A path only the plan's own folder resolves means neither tree, though both hold a shorter file of
+# its name; and a tree that holds a folder at the path, or the name in another case, does not hold it.
+@pytest.mark.parametrize(
+    ("source_file", "target_file", "run_file"),
+    [
+        ("notes.md", "notes.md", "notes.md"),
+        ("notes.md/inner.txt", "notes.md", None),
+        ("Notes.md", "notes.md", None),
+        ("Guides/a.md", "guides/a.md", None),
+    ],
+)
+def test_a_citation_only_one_tree_or_the_plans_folder_can_mean_is_not_counted(
+    in_tmp: Path,
+    capsys: pytest.CaptureFixture[str],
+    source_file: str,
+    target_file: str,
+    run_file: str | None,
+) -> None:
+    source, target = pc_trees(in_tmp)
+    cited = 5 if run_file is None else 50
+    write(in_tmp / source, source_file, "line\n" * 5)
+    write(in_tmp / target, target_file, "line\n" * 5)
+    if run_file is not None:
+        write(in_tmp, run_file, "line\n" * 100)
+    plan_text = pc_plan(
+        f"- **Also:** {target_file}:{cited}, one tree's line or the run's."
+    )
+    roots = ("--source-root", source, "--target-root", target)
+    result = check_pc(capsys, in_tmp, plan_text, *roots)
+    assert result.code == 0, result.out
+    line = f"{PC_SHARED}1; which tree each means is not checked"
+    assert line in result.out.splitlines(), result.out
+
+
+@pytest.mark.skipif(
+    not hasattr(os, "geteuid") or os.geteuid() == 0,
+    reason="needs a folder this user can enter but not list",
+)
+def test_a_tree_folder_that_cannot_be_listed_is_not_counted_and_stops_nothing(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source, target = pc_trees(in_tmp)
+    for tree in (source, target):
+        write(in_tmp / tree, "locked/notes.md", "line\n" * 5)
+    plan_text = pc_plan("- **Also:** locked/notes.md:3, a line both trees have.")
+    roots = ("--source-root", source, "--target-root", target)
+    folder = in_tmp / source / "locked"
+    folder.chmod(0o111)
+    try:
+        result = check_pc(capsys, in_tmp, plan_text, *roots)
+    finally:
+        folder.chmod(0o755)
+    assert result.code == 0, result.out
+    line = f"{PC_SHARED}1; which tree each means is not checked"
+    assert line in result.out.splitlines(), result.out
+
+
+# With a repository source the source root is missing; with a text source no root is, so a count
+# gated on nothing missing would print here.
+@pytest.mark.parametrize("source", [REPOSITORY, "text: an article"])
+def test_with_one_root_no_citation_of_a_shared_path_is_counted(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str], source: str
+) -> None:
+    _, target = pc_trees(in_tmp)
+    plan_text = pc_plan()
+    cat = f_cat(source=source)
+    result = check_pc(capsys, in_tmp, plan_text, "--target-root", target, cat=cat)
+    assert "plan path citations: " in result.out, result.out
+    assert PC_SHARED not in result.out, result.out
+
+
+# One folder given as both roots, spelled the same or not, is one tree: no citation can mean another.
+@pytest.mark.parametrize("target", ["pc-one", "pc-one/../pc-one", "PC-ONE"])
+def test_with_one_folder_as_both_roots_no_citation_of_a_shared_path_is_counted(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str], target: str
+) -> None:
+    for name, lines in {**PC_SOURCE_TREE, **PC_TARGET_TREE}.items():
+        write(in_tmp / "pc-one", name, "line\n" * lines)
+    if target == "PC-ONE" and not (in_tmp / target).is_dir():
+        pytest.skip("this disk tells letter cases apart: PC-ONE names no folder here")
+    roots = ("--source-root", "pc-one", "--target-root", target)
+    result = check_pc(capsys, in_tmp, pc_plan(), *roots)
+    assert result.code == 0, result.out
+    assert "plan path citations: " in result.out, result.out
+    assert PC_SHARED not in result.out, result.out
+
+
 @pytest.mark.parametrize(
     "text",
     [
