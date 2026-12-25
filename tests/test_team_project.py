@@ -21,12 +21,13 @@ import ast
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
 import sys
 import tomllib
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
@@ -763,6 +764,23 @@ def refused(run: Run) -> list[str]:
     return [line for line in run.lines if line.startswith("refused: ")]
 
 
+# How a refusal of a file for the folder it lies in ends.
+STAYS_HERE = (
+    "; take it out of the index and of the commits that were not pushed, and name the folder in "
+    ".gitignore"
+)
+
+
+def in_a_service(path: str, folder: str, place: str = "") -> str:
+    return (
+        f"refused: {path}: a file under the service folder {folder}{place}{STAYS_HERE}"
+    )
+
+
+def in_local_only(path: str, folder: str, place: str = "") -> str:
+    return f"refused: {path}: a file under the local-only folder {folder}{place}{STAYS_HERE}"
+
+
 def test_preflight_right_after_setup_lists_the_team_files_and_passes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -839,9 +857,7 @@ def test_preflight_refuses_a_service_folder_added_to_the_commit(
     git(project, "add", "-f", folder)
     assert git(project, "ls-files", "--stage", folder).startswith("160000 ")
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [
-        f"refused: {folder}: a file under the service folder {folder}"
-    ], run.out
+    assert refused(run) == [in_a_service(folder, folder)], run.out
     assert run.code == 1, run.out
 
 
@@ -859,9 +875,7 @@ def test_preflight_refuses_a_hand_off_forced_into_the_commit(
     git(project, "add", "-f", f"{folder}/note.md")
     assert git(project, "ls-files").split() == [f"{folder}/note.md"]  # precondition
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [
-        f"refused: {folder}/note.md: a file under the local-only folder {folder}"
-    ], run.out
+    assert refused(run) == [in_local_only(f"{folder}/note.md", folder)], run.out
     assert run.code == 1, run.out
 
 
@@ -875,9 +889,7 @@ def test_preflight_refuses_a_service_folder_in_another_letter_case(
     write(project / "Orders" / "main.py", "print('orders')\n")
     git(project, "add", "-f", "Orders/main.py")
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [
-        "refused: Orders/main.py: a file under the service folder Orders"
-    ], run.out
+    assert refused(run) == [in_a_service("Orders/main.py", "Orders")], run.out
 
 
 @pytest.mark.skipif(
@@ -955,9 +967,8 @@ def test_preflight_reads_the_team_project_whatever_repository_git_is_pointed_at(
         name, str(earlier / "index" if name == "GIT_INDEX_FILE" else earlier)
     )
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [
-        "refused: .ai/handoffs/note.md: a file under the local-only folder .ai/handoffs"
-    ], run.out
+    held = in_local_only(".ai/handoffs/note.md", ".ai/handoffs")
+    assert refused(run) == [held], run.out
 
 
 def test_preflight_refuses_a_url_with_a_credential_and_allows_an_ssh_user(
@@ -1110,19 +1121,37 @@ def test_preflight_takes_no_folder_named_home_for_a_home_path(
     ], run.out
 
 
+def two_branches(names: str) -> str:
+    """What `preflight` says of the local branches `names` before a first push."""
+    return (
+        f"more than one branch to push ({names}); the first push sends exactly one: keep each other "
+        "branch as a tag (git tag <tag> <branch>) and delete it (git branch -D <branch>), which "
+        "loses no commit"
+    )
+
+
 def test_preflight_refuses_more_than_one_branch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-99"""
+    """team-project-collaboration#TC-99, and the way out that the refusal prints: the other branch
+    stands behind a tag, its commit is still there, and the project is ready."""
     project = set_up(tmp_path, capsys)
     git(project, "add", "-A")
     git(project, "commit", "-q", "-m", "team files")
     git(project, "branch", "other")
+    write(project / "mine.md", "a note\n")
+    git(project, "switch", "-q", "other")
+    mine = committed(project, {"mine.md": "a note\n"})
+    git(project, "switch", "-q", "main")
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [
-        "refused: more than one branch to push (main, other); the first push sends exactly one"
-    ], run.out
+    assert refused(run) == [f"refused: {two_branches('main, other')}"], run.out
     assert run.code == 1, run.out
+    for command in re.findall(r"\((git .*?)\)", refused(run)[0]):
+        words = command.replace("<tag>", "kept/other").replace("<branch>", "other")
+        git(project, *words.split()[1:])
+    after = cli(capsys, "preflight", project)
+    assert (after.code, refused(after)) == (0, []), after.out
+    assert git(project, "rev-parse", "kept/other").strip() == mine
 
 
 def test_preflight_does_not_count_a_branch_a_remote_already_holds(
@@ -1231,9 +1260,8 @@ def test_preflight_reads_the_message_of_each_commit_the_push_sends(
     committed(member, {"three.md": "three\n"})
     run = cli(capsys, "preflight", member)
     assert refused(run) == [
-        f"refused: commit {held}: its message holds an http or https URL with user "
-        "information, or a URL with a password",
-        f"refused: commit {held}: its message holds an absolute home path",
+        f"refused: commit {held}: its message {reason}{hint(reason)}"
+        for reason in OTHER_REASONS
     ], run.out
     assert run.code == 1, run.out
     assert "u:p@" not in run.out and "someone" not in run.out, run.out
@@ -1304,8 +1332,7 @@ def test_preflight_reads_what_only_another_remote_holds(
     first = cli(capsys, "preflight", member)
     assert refused(first) == [
         home,
-        "refused: more than one branch to push (main, team-files); the first push sends "
-        "exactly one",
+        f"refused: {two_branches('main, team-files')}",
     ], first.out
     assert first.code == 1, first.out
 
@@ -1398,12 +1425,16 @@ SECRET_LINE = "clone https://u:p@example.test/x.git\n"
 def holds_a_url(path: str, line: int = 1, place: str = "") -> str:
     return (
         f"refused: {path}:{line}: holds an http or https URL with user information, or a URL "
-        f"with a password{place}"
+        f"with a password{place}; write the URL without them, or <your token> in their place, "
+        "which passes"
     )
 
 
 def holds_a_home(path: str, line: int = 1, place: str = "") -> str:
-    return f"refused: {path}:{line}: holds an absolute home path{place}"
+    return (
+        f"refused: {path}:{line}: holds an absolute home path{place}; write it relative to the "
+        "project, or with ~ in the place of the home folder"
+    )
 
 
 # What follows a reason that only the copy in the index gives.
@@ -2078,7 +2109,7 @@ def plant_history(project: Path, variant: str) -> str:
         git(project, "commit", "-q", "-m", "orders by mistake")
         git(project, "rm", "-q", "--cached", "orders")
         assert git(project, "ls-tree", "HEAD", "orders").startswith("160000 commit ")
-        return "refused: orders: a file under the service folder orders"
+        return in_a_service("orders", "orders", sent_by(project, "HEAD"))
     if variant == "a hand-off renamed":
         write(project / ".ai" / "handoffs" / "note.md", "a note that stays here\n")
         git(project, "add", "-f", ".ai/handoffs/note.md")
@@ -2086,10 +2117,8 @@ def plant_history(project: Path, variant: str) -> str:
         git(project, "mv", ".ai/handoffs/note.md", "note.md")
         git(project, "commit", "-q", "-m", "moved")
         assert "a note" in git(project, "show", "HEAD~1:.ai/handoffs/note.md")
-        return (
-            "refused: .ai/handoffs/note.md: a file under the local-only folder "
-            ".ai/handoffs"
-        )
+        place = sent_by(project, "HEAD~1")
+        return in_local_only(".ai/handoffs/note.md", ".ai/handoffs", place)
     # Built from parts: the repository's hygiene scan refuses a home path in a tracked file.
     home = "/" + "Users" + "/someone/repo"
     write(project / "paths.md", f"the repo sits at {home}\n")
@@ -2177,9 +2206,7 @@ def test_preflight_refuses_a_file_under_a_mapped_folder_that_is_no_repository(
     write(project / "orders" / "main.py", "print('orders')\n")
     git(project, "add", "-f", "orders/main.py")
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [
-        "refused: orders/main.py: a file under the service folder orders"
-    ], run.out
+    assert refused(run) == [in_a_service("orders/main.py", "orders")], run.out
     assert run.code == 1, run.out
 
 
@@ -2197,9 +2224,7 @@ def test_preflight_judges_a_monorepos_service_folder_below_the_top_as_one_at_it(
     assert (clean.code, refused(clean)) == (0, []), clean.out
     note = "apps/web/.ai/handoffs/note.md"
     write(shop / note, "a note that stays here\n")
-    said = [
-        f"refused: {note}: a file under the local-only folder apps/web/.ai/handoffs"
-    ]
+    said = [in_local_only(note, "apps/web/.ai/handoffs")]
     assert refused(cli(capsys, "preflight", shop)) == said
     git(shop, "add", note)
     assert refused(cli(capsys, "preflight", shop)) == said
@@ -2228,30 +2253,28 @@ def test_preflight_refuses_a_repository_at_any_depth_unless_it_is_a_submodule(
     member = pushed_member(tmp_path)
     for name in ("group/ledger", "proto"):
         repository(member / name, commit=True)
-    ledger, proto = (
-        f"refused: {name}: a file under the service folder {name.rstrip('/')}"
-        for name in ("group/ledger/", "proto/")
-    )
-    assert refused(cli(capsys, "preflight", member)) == [ledger, proto]
+    names = ("group/ledger", "proto")
+    assert refused(cli(capsys, "preflight", member)) == [
+        in_a_service(f"{name}/", name) for name in names
+    ]
     git(member, "add", "group/ledger", "proto")
     assert git(member, "ls-files", "--stage", "group").startswith("160000 ")
-    staged = [line.replace("/: ", ": ") for line in (ledger, proto)]
+    staged = [in_a_service(name, name) for name in names]
     assert refused(cli(capsys, "preflight", member)) == staged
     git(member, "commit", "-q", "-m", "two repositories")
-    assert refused(cli(capsys, "preflight", member)) == staged
-    names = {"ledger": "group/ledger", "proto": "proto"}
+    place = sent_by(member, "HEAD")
+    held = [in_a_service(name, name, place) for name in names]
+    assert refused(cli(capsys, "preflight", member)) == held
     modules = "".join(
-        f'[submodule "{name}"]\n\tpath = {path}\n\turl = {url(name)}\n'
-        for name, path in names.items()
+        f'[submodule "{name}"]\n\tpath = {name}\n\turl = {url(name)}\n'
+        for name in names
     )
     write(member / ".gitmodules", modules)
-    assert refused(cli(capsys, "preflight", member)) == staged  # not tracked yet
+    assert refused(cli(capsys, "preflight", member)) == held  # not tracked yet
     write(member / ".gitmodules", "")
     git(member, "add", ".gitmodules")
     write(member / ".gitmodules", modules)
-    assert (
-        refused(cli(capsys, "preflight", member)) == staged
-    )  # git tracks an empty one
+    assert refused(cli(capsys, "preflight", member)) == held  # git tracks an empty one
     git(member, "add", ".gitmodules")
     registered = cli(capsys, "preflight", member)
     assert (registered.code, refused(registered)) == (0, []), registered.out
@@ -2259,7 +2282,7 @@ def test_preflight_refuses_a_repository_at_any_depth_unless_it_is_a_submodule(
     git(member, "add", "tools")
     repository(member / "tools")
     assert refused(cli(capsys, "preflight", member)) == [
-        "refused: tools/lib/run.py: a file under the service folder tools"
+        in_a_service("tools/lib/run.py", "tools")
     ]
 
 
@@ -3662,9 +3685,7 @@ def test_preflight_counts_a_monorepos_service_folders_as_its_own(
     assert (run.code, refused(run)) == (0, []), run.out
     repository(shop / "tools", commit=True)
     nested = cli(capsys, "preflight", shop)
-    assert "refused: tools/: a file under the service folder tools" in nested.lines, (
-        nested.out
-    )
+    assert in_a_service("tools/", "tools") in nested.lines, nested.out
     assert nested.code == 1, nested.out
 
 
@@ -3688,7 +3709,7 @@ def test_a_row_with_a_clone_url_names_a_repository_where_the_root_reads_as_a_mon
         else [
             "refused: orders/main.py: a file under the service folder orders; the team map "
             "gives that service a clone URL: write - there if the folder is part of this "
-            "repository"
+            f"repository; if not,{STAYS_HERE.removeprefix(';')}"
         ]
     ), run.out
 
@@ -3805,6 +3826,8 @@ def test_a_repository_inside_a_monorepo_is_named_by_status_and_before_preflights
     assert status.lines[0] == unread[0], status.out
     held = {
         f"refused: {name}/package.json: a file under the service folder {name}"
+        f"{sent_by(shop, 'HEAD')}; if the folder is part of this repository, do what the line not "
+        f"read: above says; if not,{STAYS_HERE.removeprefix(';')}"
         for name in names
     }
     assert held <= set(refused(preflight)), preflight.out
@@ -3892,7 +3915,11 @@ OTHER_REASONS = [reason for reason in VALUES if not reason.endswith(tuple(_ONE_E
 
 
 def hint(reason: str) -> str:
-    return "" if reason in OTHER_REASONS else HINT
+    """What a refusal for `reason` ends with."""
+    for said in (holds_a_url("a"), holds_a_home("a")):
+        if said.startswith(f"refused: a:1: {reason}; "):
+            return said.removeprefix(f"refused: a:1: {reason}")
+    return HINT
 
 
 def holds_a_token(path: str, line: int = 1, place: str = "") -> str:
@@ -3939,6 +3966,90 @@ def test_preflight_names_file_and_line_of_each_kind_of_value_and_never_shows_it(
     held += sent_by(member, commit) + hint(reason)
     assert (run.code, refused(run)) == (1, [held]), run.out
     assert not shows(run, value)
+
+
+@pytest.mark.parametrize("reason", list(VALUES))
+def test_what_a_refusal_says_to_write_in_the_place_of_a_value_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], reason: str
+) -> None:
+    """The words are taken from the refusal itself and put in the place of the secret: between the
+    quotes of the field, before the `@` of the URL, whole and for the password alone, and for the home
+    folder of the path."""
+    member = pushed_member(tmp_path)
+    value = VALUES[reason]
+    write(member / "a.md", f"it is {value}\n")
+    (said,) = refused(check(capsys, member))
+    secrets, told = [value], re.findall(r"<[^<>]*>", said)
+    if "private_key" in reason:
+        secrets = [value.split('"')[3]]
+    elif "URL" in reason:
+        secrets = ["u:pw-of-no-use", "pw-of-no-use"]
+    elif "home path" in reason:
+        secrets, told = [value.removesuffix("/repo")], re.findall(r" (~) ", said)
+    assert len(told) == 1, said
+    for secret in secrets:
+        assert value.count(secret) == 1
+        write(member / "a.md", f"it is {value.replace(secret, told[0])}\n")
+        run = check(capsys, member)
+        assert (run.code, refused(run)) == (0, []), run.out
+
+
+@pytest.mark.parametrize("push", ["later", "first"])
+@pytest.mark.parametrize(
+    ("folder", "path", "said"),
+    [
+        ("orders", "orders/note.md", in_a_service),
+        ("group/ledger", "group/ledger", in_a_service),
+        (".ai/handoffs", ".ai/handoffs/note.md", in_local_only),
+    ],
+    ids=["a service of the map", "a repository", "a hand-off"],
+)
+def test_a_file_that_must_stay_here_names_its_commit_and_the_way_out_works(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    push: str,
+    folder: str,
+    path: str,
+    said: Callable[[str, str, str], str],
+) -> None:
+    """Added in one commit and taken back in the next, so nothing in the index shows it: the refusal
+    names the commit and how to make it again. Done as it says, the project is ready."""
+    member = pushed_member(tmp_path)
+    base = git(member, "rev-parse", "HEAD").strip()
+    if push == "first":
+        git(member, "remote", "remove", "origin")
+    if folder == path:
+        repository(member / folder, commit=True)
+    else:
+        write(member / path, "a note that stays here\n")
+    git(member, "add", "-f", path)
+    git(member, "commit", "-q", "-m", "added")
+    git(member, "rm", "-q", "-r", "--cached", path)
+    git(member, "commit", "-q", "-m", "taken back")
+    before = check(capsys, member)
+    assert said(path, folder, sent_by(member, "HEAD~1")) in refused(before), before.out
+    assert any(line.startswith("way out: ") for line in before.lines), before.out
+    git(member, "reset", "-q", "--soft", base)
+    committed(member, {".gitignore": f"/{folder}/\n"})
+    after = check(capsys, member)
+    assert (after.code, refused(after)) == (0, []), after.out
+
+
+@pytest.mark.parametrize("push", ["later", "first"])
+def test_a_file_that_must_stay_here_and_is_only_staged_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str
+) -> None:
+    """The working copy is gone, so a person who looks for the file finds none. The control: with the
+    file there, the refusal does not say so."""
+    member = pushed_member(tmp_path)
+    if push == "first":
+        git(member, "remote", "remove", "origin")
+    path, folder = ".ai/handoffs/note.md", ".ai/handoffs"
+    write(member / path, "a note that stays here\n")
+    git(member, "add", "-f", path)
+    assert refused(check(capsys, member)) == [in_local_only(path, folder)]
+    (member / path).unlink()
+    assert refused(check(capsys, member)) == [in_local_only(path, folder, STAGED)]
 
 
 def test_the_values_of_this_file_hold_every_form() -> None:

@@ -169,10 +169,14 @@ def _holds(form: str) -> str:
 
 
 def way_out(reason: str) -> str:
-    """What the refusal of a content for `reason` ends with. Nothing skips a finding, so for a
-    form it says how a text can show the place of a value."""
-    if reason in (HOLDS_A_URL, HOLDS_A_PATH):
-        return ""
+    """What the refusal of a content for `reason` ends with. Nothing skips a finding, so it says
+    how a text can show the place of a value."""
+    if reason == HOLDS_A_URL:
+        return (
+            "; write the URL without them, or <your token> in their place, which passes"
+        )
+    if reason == HOLDS_A_PATH:
+        return "; write it relative to the project, or with ~ in the place of the home folder"
     return "; a placeholder is written <your token>, which passes"
 
 

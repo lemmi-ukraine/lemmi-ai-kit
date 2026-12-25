@@ -1512,6 +1512,20 @@ _LFS_WHOLE_RE = re.compile(
 )
 # The one reason that makes a run could not measure: what git-lfs would upload was not read.
 _NOT_HERE = "the content git-lfs keeps for it is not on this machine"
+# How the refusal of a file ends whose folder is never sent.
+_STAYS_HERE = (
+    "; take it out of the index and of the commits that were not pushed, and name the folder in "
+    ".gitignore"
+)
+# The two in a monorepo whose own folder is taken for a repository. There no commit is wrong.
+_NAMED_WITH_A_URL = (
+    "; the team map gives that service a clone URL: write - there if the folder is part of this "
+    f"repository; if not,{_STAYS_HERE.removeprefix(';')}"
+)
+_TAKEN_FOR_A_REPOSITORY = (
+    "; if the folder is part of this repository, do what the line not read: above says; if not,"
+    f"{_STAYS_HERE.removeprefix(';')}"
+)
 
 
 @dataclass(frozen=True)
@@ -1717,9 +1731,9 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
 
     On a later push an index entry that one of `_Push.parents` holds is left out: `origin` holds
     it, or a commit read here sends it. So is a working copy in which git, asked with `ls-files
-    -m`, finds no change from its index entry, line endings and filters read as git reads them,
-    and one that is gone. One git does not compare (`_Entry.compared`) is read, and so is one
-    whose index entry is a git-lfs pointer sent here: git-lfs uploads its content.
+    -m`, finds no change from its index entry, line endings and filters read as git reads them.
+    One git does not compare (`_Entry.compared`) is read, and so is one whose index entry is a
+    git-lfs pointer sent here: git-lfs uploads its content.
 
     Each is judged as it is read. A working copy is read as `_working_copy` reads it, at a
     gitlink's path too, where a file or a link may now stand.
@@ -1747,19 +1761,18 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
             judged[name] = _content_reasons(project, store, blob, paths[name])
             if blob.startswith(_LFS_POINTER):
                 pointers.add(name)
-    tracked = [entry.path for entry in every]
     changed = set(_listed(project, "-m"))
-    if push.parents:
-        tracked = [
-            entry.path
-            for entry in every
-            if (
-                entry.path in changed
-                or not entry.compared
-                or entry.object_id in pointers
-            )
-            and workspace.present(project / entry.path)
-        ]
+    tracked = [
+        entry.path
+        for entry in every
+        if (
+            not push.parents
+            or entry.path in changed
+            or not entry.compared
+            or entry.object_id in pointers
+        )
+        and workspace.present(project / entry.path)
+    ]
     staged = [
         SentCopy(
             entry.path,
@@ -1823,7 +1836,8 @@ def _next_push(project: Path) -> _Push:
             (_FIRST_PUSH, *merged),
             "paths the local branches hold",
             f"more than one branch to push ({', '.join(branches)}); the first push sends "
-            "exactly one"
+            "exactly one: keep each other branch as a tag (git tag <tag> <branch>) and delete it "
+            "(git branch -D <branch>), which loses no commit"
             if len(branches) > 1
             else "",
             # Before the first commit no branch is there yet, and `HEAD` names the one to come.
@@ -1861,16 +1875,15 @@ def _mapped_services(project: Path) -> tuple[dict[str, str], str | None]:
     _, rows = spec_tables.read_team_map_table(block.path, block.body, block.begin_line)
     if not workspace.same_path(services_folder(block), project):
         return {}, None
-    why, unread = "", None
+    way, unread = _STAYS_HERE, None
     if is_monorepo(project):
         rows = [row for row in rows if _clone_cell(row) is not None]
-        why = (
-            "; the team map gives that service a clone URL: write - there if the folder is "
-            "part of this repository"
-        )
+        way = _NAMED_WITH_A_URL
     else:
         _, unread = _judged_rows(project, rows)
-    return dict.fromkeys((row.service.casefold() for row in rows), why), unread
+        if unread is not None:
+            way = _TAKEN_FOR_A_REPOSITORY
+    return dict.fromkeys((row.service.casefold() for row in rows), way), unread
 
 
 def _submodules(project: Path) -> frozenset[str]:
@@ -1955,23 +1968,26 @@ def _working_copy(project: Path, relative: str) -> bytes | None:
 
 def _path_refusal(
     copy: SentCopy, services: Mapping[str, str], embedded: Collection[str]
-) -> str | None:
-    """Why `copy` must not be sent whatever it holds: `services` is `_mapped_services`' answer,
-    whose names hold a `/` in a monorepo (`apps/web`), and `embedded` is `_embedded`'s."""
+) -> dict[str, str]:
+    """Why `copy` must not be sent whatever it holds, with the way out, or nothing: `services` is
+    `_mapped_services`' answer, whose names hold a `/` in a monorepo (`apps/web`), and `embedded`
+    is `_embedded`'s."""
     parts = PurePosixPath(copy.path).parts
     for depth in range(1, len(parts) + 1):
         folder = "/".join(parts[:depth])
-        why = services.get(folder.casefold())
-        if why is not None or folder in embedded:
-            return f"a file under the service folder {folder}{why or ''}"
+        way = services.get(folder.casefold())
+        if way is not None or folder in embedded:
+            return {f"a file under the service folder {folder}": way or _STAYS_HERE}
     local = None if copy.folder else _local_only(parts)
-    return None if local is None else f"a file under the local-only folder {local}"
+    if local is None:
+        return {}
+    return {f"a file under the local-only folder {local}": _STAYS_HERE}
 
 
 def _own_refusals(copy: SentCopy) -> dict[str, str]:
-    """What `copy` is refused for by its content and its name, each reason with the way out where
-    its words do not say it. A gitlink or a folder has no content, and the name of a folder stands
-    in the path of each file in it."""
+    """What `copy` is refused for by its content and its name, each reason with the way out. A
+    gitlink or a folder has no content, and the name of a folder stands in the path of each file in
+    it."""
     if copy.reasons is None:
         return {}
     found = {
@@ -1994,8 +2010,8 @@ def _own_refusals(copy: SentCopy) -> dict[str, str]:
 
 @dataclass(frozen=True)
 class _Refusal:
-    """One line of what must not be sent. `in_commit` is whether a commit holds it, and `measured`
-    is False for a content that could not be read."""
+    """One line of what must not be sent. `in_commit` is whether a commit that holds it is to be
+    made again, and `measured` is False for a content that could not be read."""
 
     said: str
     in_commit: bool = False
@@ -2026,7 +2042,7 @@ def _refusal(
     return _Refusal(
         f"{path}{f':{line}' if line else ''}: {'' if measured else 'could not measure: '}"
         f"{reason}{place}{way}",
-        bool(sent),
+        bool(sent) and way not in (_NAMED_WITH_A_URL, _TAKEN_FOR_A_REPOSITORY),
         measured,
     )
 
@@ -2038,19 +2054,15 @@ def _file_refusals(
     embedded: Collection[str],
 ) -> list[_Refusal]:
     """The refusals of all `copies`, one for each file and reason however many copies give it, in
-    the order in which a copy first gives it."""
+    the order in which a copy first gives it. A file refused for its folder is refused for nothing
+    else."""
     found: dict[tuple[str, str, str], list[SentCopy]] = {}
     for copy in copies:
-        why = _path_refusal(copy, services, embedded)
-        if why is not None:
-            found[copy.path, why, ""] = []
-            continue
-        for reason, way in _own_refusals(copy).items():
+        why = _path_refusal(copy, services, embedded) or _own_refusals(copy)
+        for reason, way in why.items():
             found.setdefault((copy.path, reason, way), []).append(copy)
     return [
         _refusal(path, reason, way, held, short)
-        if held
-        else _Refusal(f"{path}: {reason}")
         for (path, reason, way), held in found.items()
     ]
 
