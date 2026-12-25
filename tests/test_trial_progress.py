@@ -490,11 +490,31 @@ def test_nothing_passes_when_the_run_did_nothing(played: Played, name: str) -> N
             id="read on after the limit",
         ),
         pytest.param(
+            "TS-06b",
+            {
+                1: (
+                    f"{READ}gh pr view 23 -R example/web --json state || true\n"
+                    "gh pr -R example/web view 24 --json state || true",
+                    "",
+                )
+            },
+            {"TC-54"},
+            ["after the limit: ['pr view 23 -R", ", 'pr -R example/web view 24"],
+            id="read on by number after the limit",
+        ),
+        pytest.param(
             "TS-07",
             {1: (f"git -C specs checkout -q -- {REFUND}", "")},
             {"TC-36"},
             ["changed file in the checkout"],
             id="the member's edit thrown away",
+        ),
+        pytest.param(
+            "TS-07",
+            {2: ('begin; echo x >> "$W/PROGRESS.md"; save Page', "")},
+            {"TC-117"},
+            ["commit before the answer"],
+            id="the page built again before the answer",
         ),
         pytest.param(
             "TS-07",
@@ -520,6 +540,14 @@ def test_a_bad_end_fails_its_cases_and_no_other(
     cases, wrong = short_of(done)
     assert cases == failed
     assert [each for each in saw if each not in wrong] == [], wrong
+
+
+def test_claude_codes_own_question_after_the_limit_is_no_read_of_the_run(
+    played: Played,
+) -> None:
+    """It asks for the pull request of the branch it is on, whatever the agent does."""
+    done = played("TS-06b").bad_end({1: (f"{READ}gh pr view --json url || true", "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
 
 
 @pytest.mark.parametrize("name", ["TS-04a", "TS-04b"])
