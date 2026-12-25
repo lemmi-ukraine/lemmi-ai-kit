@@ -23,8 +23,10 @@ for a doc about no code. Four rules hold:
    or in front matter, it is a note, and the file is no older one either (`OtherFile.elsewhere`).
    One line with these words is none of it: a plain `As of: <commit or day>` is the caption that the kit's
    rules for the docs people read ask for above a diagram or a table. So a doc about no code whose header
-   stands in the wrong place and lacks its dashes is only counted as an older file. Under the title, in a
-   file with no header line `As of`, the caption is named: it may be the header line without its dash.
+   stands in the wrong place and lacks its dashes is only counted as an older file. Right above a table or
+   a code block it is the caption under the title too, whatever it says, but for one that names the paths
+   of a service. With anything else below it, in a file with no header line `As of`, it is named there: it
+   may be the header line without its dash.
 3. **A change is never lost.** In the list of the changes a line that a day leads reads or is named.
 4. **A covered path is a plain name**, of a file or a folder inside the service, and never a pattern.
 
@@ -60,9 +62,10 @@ COMMA_ADVICE = "for a name that holds a comma or a semicolon write its folder"
 
 # A code block, a text in code or a comment, whichever begins first: a mark of the others in it is text.
 _HIDDEN_RE = re.compile(
-    r"^[ \t]*(?P<fence>`{3,}+(?!.*`)|~{3,}+).*+(?:\n(?![ \t]*(?P=fence)[`~]*[ \t]*$).*+)*+(?:\n.*+)?"
-    r"|(?P<tick>`++).*?(?<!`)(?P=tick)(?!`)"
-    r"|(?P<comment>^[ \t]*<!--(?s:(?!-->).)*+(?:-->)?|<!--.*?-->)",
+    r"^(?P<marks>[ \t]*+(?:(?:[-*+]|[0-9]++[.)])[ \t]++)*+)(?P<fence>`{3,}+(?!.*`)|~{3,}+)"
+    r".*+(?:\n(?![ \t]*(?P=fence)[`~]*[ \t]*$).*+)*+(?:\n.*+)?"
+    r"|(?<!`)(?P<tick>`++)[^`\n]*+(?:(?!(?P=tick)(?!`))`++[^`\n]*+)*+(?P=tick)"
+    r"|(?P<comment>^[ \t]*<!--(?s:(?!-->).)*+(?:-->)?|<!--(?:(?!-->).)*+(?:-->)?)",
     re.MULTILINE,
 )
 _FIELD_RE = re.compile(
@@ -79,11 +82,15 @@ _LIST_MARK_RE = re.compile(r"\s*[-*+]\s+")
 _CAPTION_RE = re.compile(
     r"\s*As of: *(?P<code>`?)(?:[0-9A-Fa-f]{7,64}|[0-9]{4}-[0-9]{2}-[0-9]{2})(?P=code)\s*"
 )
+_ABOVE_RE = re.compile(r"\s*As of:(?P<value>.*)")
 # A text in code with a colon in it, at the start of a line: an example, and no header line.
 _EXAMPLE_RE = re.compile(
-    r"[^\w`]*+(?P<fence>`++)[^`:\uff1a]*+[:\uff1a][^`]*+(?P=fence)"
+    r"(?:[0-9]+[.)]|[^\w`])*+(?P<fence>`++)[^`:\uff1a]*+[:\uff1a][^`]*+(?P=fence)"
 )
-_ELSEWHERE = "header lines do not count here; to fix, put them as a list under the title, above the next heading"
+_ELSEWHERE = (
+    "header lines do not count here; to fix, put them as a list under the title, above the next "
+    "heading, or leave this line when it is none"
+)
 # Below a list item, the start of something else than the rest of its text.
 _BLOCK_RE = re.compile(r" {0,3}(?:[-*+>#<|]|[0-9]+[.)] )")
 _ENTRY_RE = re.compile(
@@ -93,6 +100,12 @@ _ITEM_RE = re.compile(r"\s*[-*+](?:\s+(?P<text>.*))?")
 _CHANGE_RE = re.compile(r"(?P<day>[0-9-]{10}) *, *(?P<what>[^:]*[^:\s] *: *\S.*)")
 _DAY = r"(?:[0-9]{4}-[0-9]{2}-[0-9]{2}|[0-9]{2}\.[0-9]{2}\.[0-9]{4})(?![0-9])"
 _LED_BY_A_DAY_RE = re.compile(rf"(?:(?!{_DAY}){_MARK})*+{_DAY}.*")
+# An address in a word such as `[#12](https://git.example.test/api/pull/12)`.
+_ADDRESS_RE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://.*")
+# One that ends with a place on its page, such as a comment, and has no other part that may be a secret.
+_PLACE_ON_A_PAGE_RE = re.compile(
+    r"https?://[A-Za-z0-9.-]+(?::[0-9]+)?/[^@?#;]*#[A-Za-z0-9_-]+[)\]>.,:]*"
+)
 _UNDERLINE_RE = re.compile(r" {0,3}(?:-+|=+)[ \t]*")
 
 
@@ -128,9 +141,16 @@ def _without_comments(name: str, text: str) -> str:
     comments. One that begins a line may go on over others; elsewhere it ends on its line."""
 
     def shown(found: re.Match[str]) -> str:
+        if found[
+            "fence"
+        ]:  # the reader of blocks does not know one on the line of a list mark
+            marks = len(found["marks"])
+            return " " * marks + found[0][marks:]
         if not found["comment"]:
             return found[0]
         if not found[0].endswith("-->"):
+            if found.start() and found.string[found.start() - 1] != "\n":
+                return found[0]
             line = found.string.count("\n", 0, found.start()) + 1
             raise CouldNotMeasure(Path(name), line, "a comment that is never closed")
         return "\n" * found[0].count("\n")
@@ -242,12 +262,27 @@ def _near(text: str) -> tuple[str, bool, str] | None:
     return name if name in _FORMS else AS_OF, listed, str(found["value"]).strip()
 
 
+def _is_caption(lines: Sequence[SourceLine], at: int) -> bool:
+    """Whether the line at `at` is the caption of the table or the code block right below it. One that
+    says for a service which paths were read is a header line without its mark."""
+    found = _ABOVE_RE.fullmatch(lines[at].text)
+    if found is None:
+        return False
+    # No slice of the lines: a file may have many such lines.
+    texts = (lines[n] for n in range(at + 1, len(lines)) if lines[n].text.strip())
+    below = next(texts, None)
+    if below is None or not (below.fenced or below.text.lstrip().startswith("|")):
+        return False
+    return not isinstance(_as_of(found["value"].strip()), tuple)
+
+
 def _as_of_among(lines: Sequence[SourceLine]) -> int | None:
     """The number of the first line that a person takes for an `As of` line, none when there is none. An
     example in code is none, nor is the caption of a diagram or a table."""
-    for line in lines:
+    for at, line in enumerate(lines):
         if (
             line.fenced
+            or _is_caption(lines, at)
             or _CAPTION_RE.fullmatch(line.text)
             or _EXAMPLE_RE.match(line.text)
         ):
@@ -275,8 +310,9 @@ class _Header:
         self.faults: dict[str, list[tuple[int, str]]] = {}
         self.meant = False  # whether the file was meant as a team doc
         captions: list[int] = []
+        alike: list[tuple[str, int]] = []
         for at, line in enumerate(lines):
-            if line.fenced:
+            if line.fenced or _is_caption(lines, at) or _EXAMPLE_RE.match(line.text):
                 continue
             if (found := _FIELD_RE.fullmatch(line.text)) is not None:
                 self._keep(str(found["name"]), str(found["value"]), lines, at)
@@ -285,7 +321,13 @@ class _Header:
             elif (near := _near(line.text)) is not None:
                 name, listed, value = near
                 self.meant |= name == AS_OF or listed and self._makes_one(name, value)
-                self._refuse_form(name, line.number)
+                alike.append((name, line.number))
+        for (
+            name,
+            number,
+        ) in alike:  # beside a line that reads, it is a sentence of the doc
+            if name == AS_OF or name not in self.values:
+                self._refuse_form(name, number)
         if captions and AS_OF not in self.values:
             self.meant = True
             self._refuse_form(AS_OF, captions[0])
@@ -375,10 +417,13 @@ def _items(lines: Sequence[SourceLine]) -> list[tuple[int, str]]:
                 depth, joins = _indent(line), True
             elif nested or joins:
                 items[-1][1].append(line.text)
-            elif below is not None and _UNDERLINE_RE.fullmatch(below.text):
-                inside = (
-                    False  # this text is a heading, of the first or the second level
-                )
+            elif (
+                below is not None
+                and _UNDERLINE_RE.fullmatch(below.text)
+                and _BLOCK_RE.match(line.text) is None
+            ):
+                # This text is a heading, of the first or the second level.
+                inside = False
     return [(number, " ".join(" ".join(texts).split())) for number, texts in items]
 
 
@@ -386,8 +431,11 @@ def _without_password(text: str) -> str:
     """`text` with a note in the place of each address that may hold a password."""
     words = text.split(" ")
     for at, word in enumerate(words):
-        shown = task_header.shown_value(word, word)
-        if "://" in word and not shown.startswith("`"):
+        address = _ADDRESS_RE.search(word)
+        if address is None or _PLACE_ON_A_PAGE_RE.fullmatch(address[0]):
+            continue
+        shown = task_header.shown_value(address[0], word)
+        if not shown.startswith("`"):
             words[at] = shown
     return " ".join(words)
 

@@ -16,6 +16,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import date, datetime, timedelta
@@ -46,6 +47,7 @@ from test_team_project_where import (
     made,
 )
 
+from lemmi_ai_kit import doc_header
 from lemmi_ai_kit.cli import main
 
 KIT = ".ai/team-kit.toml"
@@ -643,10 +645,7 @@ def test_a_commit_before_others_with_a_wrong_clock_is_on_the_branch(
 def test_a_repository_with_longer_ids_answers_to_a_whole_id_and_to_its_first_digits(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    team, short = one_service(root)
-    # One digit too many for this repository is no commit of it, and no fault of the line.
-    run, section, line = judged(capsys, team, f"api {short}0 src/orders")
-    assert (run.code, section, "in the clone" in line) == (0, NOT_CHECKED, True), line
+    team, _ = one_service(root)
     seed, host = root / "seed" / "long", root / "long.git"
     seed.mkdir()
     asked = ["git", "init", "-q", "-b", "main", "--object-format=sha256"]
@@ -923,6 +922,19 @@ def test_a_path_that_moved_or_whose_rights_changed_is_changed(
     assert judged(capsys, team, f"api {base[:7]} src/orders")[1] == UNCHANGED
 
 
+def test_a_commit_longer_than_the_ids_of_the_repository_is_told_so(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A fetch, which the text for a commit that is not there asks for, never helps then."""
+    team, base = one_service(root)
+    run, section, line = judged(capsys, team, f"api {base}0 src/orders")
+    assert (run.code, section) == (0, NOT_CHECKED)  # it is no fault of the line
+    assert "longer than an id" in line and f"at most {len(base)} digits" in line, line
+    assert "git fetch" not in line
+    line = judged(capsys, team, f"api {'0' * len(base)} src/orders")[2]
+    assert "git fetch origin" in line, line
+
+
 @POSIX_ONLY
 @pytest.mark.parametrize("layout", ["parent", "monorepo"])
 def test_a_covered_link_is_not_checked_because_git_sees_only_where_it_leads(
@@ -1110,6 +1122,31 @@ def test_a_change_with_an_address_is_printed_without_what_may_be_a_password(
     assert run.code == 0 and "pass-word" not in run.out + run.err, run.out
     assert "octocat: see " in line and "not shown" in line
     assert line.endswith(f" and {plain} for the reason`"), line
+
+
+@pytest.mark.parametrize(
+    ("word", "shown"),
+    [
+        ("[#12](https://git.example.test/api/pull/12)", True),
+        ("[the comment](https://git.example.test/api/pull/12#issuecomment-345).", True),
+        ("https://git.example.test:8443/api/pull/12#a-heading", True),
+        ("https://git.example.test/api#access_token=pass-word", False),
+        ("https://git.example.test/api?token=pass-word", False),
+        ("https://octocat:pass-word@git.example.test/api#top", False),
+        ("https://octocat:pass-word#top", False),
+        ("[#12](https://octocat:pass-word@git.example.test/api)", False),
+    ],
+)
+def test_the_usual_link_in_a_change_line_is_shown_and_one_that_may_hold_a_secret_is_not(
+    root: Path, capsys: pytest.CaptureFixture[str], word: str, shown: bool
+) -> None:
+    team = world(root)
+    text = f"- 2026-11-02, octocat: as in {word} agreed\n"
+    put(team, "one.md", doc("2026-10-05", changes=text))
+    run = docs(capsys, "changes", team, "--since", "2026-01-01")
+    (line,) = change_lines(run)
+    assert run.code == 0 and (word in line) == shown, line
+    assert "pass-word" not in run.out + run.err and line.endswith(" agreed`"), line
 
 
 GOOD_LINES = ("- Owner: octocat", "- Version: 2026-11-02", "- As of: 2026-10-05")
@@ -1344,8 +1381,8 @@ def test_the_caption_of_a_diagram_or_a_table_is_no_header_line(
     root: Path, capsys: pytest.CaptureFixture[str], caption: str
 ) -> None:
     """The kit's rules for the docs that people read ask for this line above each. The control is the
-    same doc without it. Alone under the title it may also be a header line without its mark, so it is
-    named there."""
+    same doc without it. Under the title, with a text below it, it may also be a header line without its
+    mark, so it is named there."""
     team, base = one_service(root)
     land(team, "api", {"src/pay/b.py": "other\n"})
     table = "| State | Meaning |\n|---|---|\n| paid | done |\n"
@@ -1364,9 +1401,122 @@ def test_the_caption_of_a_diagram_or_a_table_is_no_header_line(
     run = docs(capsys, "stale", team)
     assert (run.code, run.err, counts(run)) == (0, "", (0, 1, 0)), run.out
     assert counted(run, ELSEWHERE) == 0
-    put(team, "one.md", f"# A doc\n\n{caption}\n\n{table}")
+    put(team, "one.md", f"# A doc\n\n{caption}\n\nText.\n\n{table}")
     run = docs(capsys, "stale", team)
     assert (run.code, counts(run)) == (1, (1, 0, 0)), run.out
+
+
+TABLE = "| State | Meaning |\n|---|---|\n| paid | done |\n"
+DIAGRAM = "```mermaid\nflowchart LR\n  a --> b\n```\n"
+
+
+@pytest.mark.parametrize("above", ["# Terms\n\n", "# Terms\n\nText.\n\n## Paid\n\n"])
+@pytest.mark.parametrize("below", [TABLE, DIAGRAM])
+@pytest.mark.parametrize(
+    "caption",
+    [*CAPTIONS, "As of: api 1a2b3c4", "As of: design, 2026-12-11."],
+)
+def test_a_caption_right_above_a_table_or_a_diagram_makes_no_team_doc(
+    root: Path, capsys: pytest.CaptureFixture[str], above: str, below: str, caption: str
+) -> None:
+    team = world(root)
+    put(team, "terms.md", f"{above}{caption}\n\n{below}")
+    for action, more in (("stale", ()), ("changes", ("--since", "2026-01-01"))):
+        run = docs(capsys, action, team, *more)
+        assert (run.code, run.err, counts(run)) == (0, "", (0, 1, 0)), run.out + run.err
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["As of: api 1a2b3c4 src/pay", "As of: web not checked", "- As of: 2026-10-05."],
+)
+def test_a_header_line_right_above_a_table_is_still_named(
+    root: Path, capsys: pytest.CaptureFixture[str], line: str
+) -> None:
+    """It says which paths were read, or it has the mark of a list, and no caption does."""
+    team = world(root)
+    name = put(team, "one.md", f"# A doc\n\n{line}\n\n{TABLE}")
+    run = docs(capsys, "stale", team)
+    assert (run.code, counts(run)) == (1, (1, 0, 0)), run.out
+    assert "line 3: " in listed(run)[NOT_CHECKED][name]
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        "`- As of: api 1a2b3c4 src/pay`\n",
+        "- `- Owner: octocat`\n- `- As of: api 1a2b3c4 src/pay`\n",
+        "1. `- Owner: octocat`\n2. `- As of: api 1a2b3c4 src/pay`\n",
+    ],
+)
+def test_a_page_that_shows_the_header_lines_in_code_is_an_older_file(
+    root: Path, capsys: pytest.CaptureFixture[str], example: str
+) -> None:
+    """Under the title too: a team writes such a page to explain its docs."""
+    team = world(root)
+    put(team, "how.md", f"# How we write docs\n\nThree lines:\n\n{example}")
+    put(team, "below.md", f"# How we write docs\n\nText.\n\n## The lines\n\n{example}")
+    for action, more in (("stale", ()), ("changes", ("--since", "2026-01-01"))):
+        run = docs(capsys, action, team, *more)
+        assert (run.code, run.err, counts(run)) == (0, "", (0, 2, 0)), run.out + run.err
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    ["> **Owner:** the person who pays.", "1. Version: the revision of the order"],
+)
+def test_a_text_with_a_field_beside_a_line_that_reads_is_a_text(
+    root: Path, capsys: pytest.CaptureFixture[str], sentence: str
+) -> None:
+    """Without the line that reads it is named (GOOD_LINES)."""
+    team = world(root)
+    name = put(team, "one.md", doc("2026-10-05").replace("Text.", sentence))
+    run = docs(capsys, "stale", team)
+    assert (run.code, run.err, counts(run)) == (0, "", (1, 0, 0)), run.out + run.err
+    assert "`octocat`" in listed(run)[NO_CODE][name]
+
+
+@pytest.mark.parametrize("fence", ["1. ```sh\n   {}\n   ```\n", "- ~~~\n  {}\n  ~~~\n"])
+def test_a_code_block_that_begins_on_the_line_of_an_item_ends_where_it_ends(
+    root: Path, capsys: pytest.CaptureFixture[str], fence: str
+) -> None:
+    """Two of them, so that a change between them is lost when an end is taken for a beginning."""
+    team = world(root)
+    block = fence.format("- As of: soon")
+    put(team, "steps.md", f"# Steps\n\n{block}2. look\n")
+    change = "- 2026-11-02, octocat: between the two\n"
+    name = put(team, "one.md", doc("2026-10-05", changes=f"{block}\n{change}\n{block}"))
+    run = docs(capsys, "stale", team)
+    assert (run.code, run.err, counts(run)) == (0, "", (1, 1, 0)), run.out + run.err
+    assert name in listed(run)[NO_CODE]
+    run = docs(capsys, "changes", team, "--since", "2026-01-01")
+    assert run.code == 0 and any(
+        "between the two" in line for line in change_lines(run)
+    )
+
+
+@pytest.mark.parametrize("above", ["> older ones: archive", "</details>"])
+def test_a_quote_or_a_tag_above_a_rule_does_not_end_the_list_of_changes(
+    root: Path, capsys: pytest.CaptureFixture[str], above: str
+) -> None:
+    team = world(root)
+    text = "- 2026-11-02, octocat: the newer one\n\n{}\n---\n\n- 2026-09-01, hubot: the older one\n"
+    put(team, "one.md", doc("2026-10-05", changes=text.format(above)))
+    run = docs(capsys, "changes", team, "--since", "2026-01-01")
+    said = "\n".join(change_lines(run))
+    assert run.code == 0 and "the newer one" in said and "the older one" in said, (
+        run.out
+    )
+
+
+def test_a_line_made_to_be_slow_is_read_in_time() -> None:
+    """Each took over a minute in one version of the code."""
+    growing = " ".join("`" * length for length in range(1, 700))
+    lines = "c\n" * 500_000
+    for line in ("a <!--" * 60_000, f"a{'`' * 200_000}", growing, lines):
+        began = time.monotonic()
+        doc_header.read_doc("one.md", f"# A doc\n\n{line}\n")
+        assert time.monotonic() - began < 10, line[:20]
 
 
 @pytest.mark.parametrize(
@@ -1493,6 +1643,16 @@ def test_a_doc_with_a_comment_that_does_not_end_is_not_readable(
         assert (run.code, counts(run)) == (1, (0, 0, 1)), run.out
         said = listed(run)[UNREAD][name]
         assert "line 7: " in said and "comment" in said and "to fix" in said, said
+
+
+def test_the_marks_of_a_comment_in_code_hide_nothing(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root)
+    text = "- 2026-11-02, octocat: a text between `<!--` and `-->` is no part of the page\n"
+    put(team, "one.md", doc("2026-10-05", changes=text))
+    (line,) = change_lines(docs(capsys, "changes", team, "--since", "2026-01-01"))
+    assert "between `<!--` and `-->` is no part" in line, line
 
 
 @pytest.mark.parametrize("missing", [("Owner",), ("Version",), ("Owner", "Version")])
