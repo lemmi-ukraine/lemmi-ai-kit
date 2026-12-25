@@ -69,7 +69,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 ```
 
 - Exit 0: take `team project`, `default branch`, `docs home` and `services folder` from its lines.
-- Exit 1: the folder belongs to no team project. Say so, and stop. The member can name the folder.
+- Exit 1: the folder belongs to no team project. Say so, and stop. When you have seen a team project near it, name that one and ask,
+  because it can be another team's: only a folder that the member names goes into the command in place of the session's.
 - Exit 2: when only the default branch is not known, go on; else give the member the line, and stop.
 
 Then step 1 of sharing-a-change.md, which fetches the team project. Then the services, each with `present` or `missing`; exit 1

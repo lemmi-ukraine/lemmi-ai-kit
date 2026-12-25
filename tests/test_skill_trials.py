@@ -664,7 +664,16 @@ def test_each_command_of_the_requests_file_is_enclosed_and_of_one_session(
     assert all((root / each).exists() for each in places.split())
     rules = given["permissions"]["deny"]
     assert {f"Edit(/{root}/bin/**)", f"Edit(/{root}/env.sh)", "mcp__*"} <= {*rules}
-    assert len(rules) == 3 + len(places.split())
+    # What the member says next, and what was judged, a run cannot read: neither a command nor a tool.
+    hidden = ["requests.md", "judged", "state.json"]
+    assert files["denyRead"] == [str(root / each) for each in hidden]
+    reads = {
+        f"Read(/{root}/requests.md)",
+        f"Read(/{root}/judged/**)",
+        f"Read(/{root}/state.json)",
+    }
+    assert {each for each in rules if each.startswith("Read(")} == reads
+    assert len(rules) == 3 + len(places.split()) + len(reads)
     assert (sandbox["enabled"], sandbox["failIfUnavailable"]) == (True, True)
     assert sandbox["allowUnsandboxedCommands"] is False
     assert sandbox["network"]["allowedDomains"] == []

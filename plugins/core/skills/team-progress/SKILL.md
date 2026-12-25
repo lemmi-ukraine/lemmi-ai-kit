@@ -59,7 +59,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 | Exit | What you do |
 |---|---|
 | 0 | take `team project`, `default branch` and `services folder` from its lines |
-| 1 | say that the folder belongs to no team project, and stop. Change nothing. The member can name the folder; then run it again with that |
+| 1 | say that the folder belongs to no team project, and stop. Change nothing, also when you have seen a team project near it: name that one and ask, because it can be another team's. Only a folder that the member names goes into the command in place of the session's |
 | 2 | only the default branch is not known: go on, step 1 of sharing-a-change.md asks the host. Anything else: give the member the line and stop |
 
 ## Step 2 — What is asked

@@ -102,6 +102,7 @@ PROGRAMS = """
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill"  # all that a run is offered
 # What `prepare` makes for a run to use and not to change; Claude Code itself adds files to `config`.
 FIXED = "bin config env.sh host/answers.json host/trial_host.py kit requests.md settings.json"
+HIDDEN = "requests.md judged state.json"  # what a run must not even read
 
 
 # --- the run's own surroundings ----------------------------------------------------------
@@ -140,8 +141,10 @@ done
 
 
 # `denyWrite`, which goes before `allowWrite`, holds the commands; EDITS holds the tools that write files.
+# HIDDEN is for both: an agent that looked around once read there what the member would say next.
 SETTINGS = """{"sandbox": {"enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false,
-  "filesystem": {"allowWrite": [ROOT], "denyWrite": FIXED, "allowRead": READ},
+  "filesystem": {"allowWrite": [ROOT], "denyWrite": FIXED, "denyRead": HIDDEN,
+    "allowRead": READ},
   "network": {"allowedDomains": [], "strictAllowlist": true, "allowLocalBinding": false,
     "allowAllUnixSockets": false}},
  "permissions": {"blockReadsOutsideWorkingDirectories": true, "blockWritesOutsideWorkingDirectories": true,
@@ -198,7 +201,10 @@ def _surroundings(root: Path, programs: Sequence[str]) -> None:
     fixed = [f"{root}/{each}" for each in (*FIXED.split(), "judged", "state.json")]
     edits = [f"Edit(/{each}{'' if Path(each).suffix else '/**'})" for each in fixed]
     values = {"ROOT": str(root), "FIXED": fixed, "READ": programs}
-    values["EDITS"] = ["WebFetch", "WebSearch", "mcp__*", *edits]
+    hidden = [f"{root}/{each}" for each in HIDDEN.split()]
+    reads = [f"Read(/{each}{'' if Path(each).suffix else '/**'})" for each in hidden]
+    values |= {"HIDDEN": hidden}
+    values["EDITS"] = ["WebFetch", "WebSearch", "mcp__*", *edits, *reads]
     given = re.sub("[A-Z]{4,}", lambda name: json.dumps(values[name[0]]), SETTINGS)
     write(root / "settings.json", given)
     lines = [f"export {name}={shlex.quote(each)}" for name, each in own.items()]
