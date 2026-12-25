@@ -101,8 +101,8 @@ SCHEMA_VERSION = 13
 # the assistant records whose usage could not be read. SCHEMA_KEYS gains no key (see the comment
 # above KIT_API_QUANTITIES).
 # v12 renames, adds and removes no key. It MOVES counts: the records a fork's main transcript copied
-# are left out of its counts and digest when another session of the run counts them
-# (counted_elsewhere), as its kitUsage left them out before in every run.
+# are left out of its counts and digest when the run was given the source's transcript or another
+# fork kept its copy (counted_elsewhere), as its kitUsage left them out before in every run.
 # v13 renames, adds and removes no key. It MOVES counts: the records a fork's folder holds as copies
 # in the source's helper transcripts are left out as v12 leaves out the main transcript's, and out
 # of kitUsage in every run (copied_helper_record).

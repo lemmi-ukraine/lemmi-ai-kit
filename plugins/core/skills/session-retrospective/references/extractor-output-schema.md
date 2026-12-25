@@ -13,8 +13,8 @@ longer count in both sessions (**Forked sessions**, below).
 
 v12 renames, adds and removes no key. It changes what is counted, so its
 figures are not comparable with those of an aggregate of version 11 or lower: the records a fork's
-main transcript copied from its source are left out of the session's counts and digest when another
-session of the run counts them (before, only the `kitUsage` pass and its tokens left them out).
+main transcript copied from its source are left out of the session's counts and digest when the run
+was given the source's transcript or another fork kept its copy (before, only the `kitUsage` pass and its tokens left them out).
 v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its
 counts without a new version, so from the Core build that carries both, a window's counts are not
 comparable with an aggregate made before: a forked session's response, token and other `kitUsage`

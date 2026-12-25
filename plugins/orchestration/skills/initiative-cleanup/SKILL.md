@@ -207,9 +207,9 @@ path** (§4c — corpora have been lost this way twice). Verify exhaustiveness, 
 
 ```bash
 diff <(find <target> -type f | sed 's|^\./||' | sort) \
-     <(git ls-files -- <target>; \
-        git ls-files --others --exclude-standard -- <target>; \
-        git ls-files --others --ignored --exclude-standard -- <target>) 2>/dev/null
+     <({ git -c core.quotePath=false ls-files -- <target>; \
+         git -c core.quotePath=false ls-files --others --exclude-standard -- <target>; \
+         git -c core.quotePath=false ls-files --others --ignored --exclude-standard -- <target>; } | sort) 2>/dev/null
 # any line only in the left column is a file no partition claimed — resolve it before removing anything
 ```
 
