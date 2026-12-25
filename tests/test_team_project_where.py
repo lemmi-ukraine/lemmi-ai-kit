@@ -1901,6 +1901,26 @@ def test_the_default_branch_is_the_hosts_and_not_the_one_named_main(
     assert_found(where(capsys, team.project), answer(team, branch="trunk"))
 
 
+@pytest.mark.parametrize("name", ["x$(touch${IFS}pwned)", "a;b", "it's", "a/-b"])
+def test_a_default_branch_that_a_shell_reads_as_more_is_not_shown_and_its_way_out_works(
+    root: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """The two skills put the printed name into their commands. The control, after the way out, has
+    letters outside ASCII and every sign that a name may hold."""
+    team = made(root, "parent")
+    git(team.host, "branch", "-m", "main", name)
+    fetch_and_set_head(team.project)
+    for folder in (team.project, team.services / "api"):
+        run = where(capsys, folder)
+        assert_branch_not_known(run, team)
+        assert name not in run.out and "rename that branch" in run.lines[2], run.out
+        assert SET_HEAD in run.lines[2], run.out
+    good = "\u0433\u0456\u043b\u043a\u0430/v1.2_x-y"
+    git(team.host, "branch", "-m", name, good)
+    fetch_and_set_head(team.project)
+    assert_found(where(capsys, team.project), answer(team, branch=good))
+
+
 def first_push(root: Path) -> Team:
     team = made(root, "parent")
     empty = root / "hosts" / "empty.git"
@@ -2079,6 +2099,46 @@ def test_a_docs_home_that_is_no_folder_inside_the_project_is_refused(
     team = made(root, "parent", f"docs-home = {value}\n")
     for folder in (team.project, team.services / "api"):
         assert_not_measured(where(capsys, folder), "team-kit.toml", "docs-home")
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("$(touch pwned)", "`touch pwned`", "${HOME}", "docs;id", 'the "docs"'),
+        *("it's", "docs & more", "docs|id", "docs>id", "docs!", "\u201cdocs\u201d"),
+        *("-rf", "docs/-rf", ":(exclude)docs", "docs*", "docs [a-z]", "%PATH%"),
+        *("~/docs", "docs#1"),
+    ],
+)
+def test_a_docs_home_that_a_shell_reads_as_more_than_a_folder_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """The two skills put the printed name into their commands. The refusal has a way out and does not
+    show the name, also where such a folder is there already."""
+    team = made(root, "parent", f"docs-home = {json.dumps(name)}\n")
+    for folder in (team.project, team.services / "api"):
+        run = where(capsys, folder)
+        assert_not_measured(run, "team-kit.toml", "docs-home", "rename the folder")
+        assert name not in run.out, run.out
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "docs_v1.2-final/a b",
+        # Letters apart from their accents, and scripts whose words hold marks and joiners.
+        "e\u0301quipe",
+        "\u0926\u0938\u094d\u0924\u093e\u0935\u0947\u091c\u093c",
+        "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+        "\u30c1\u30fc\u30e0\u3000\u8cc7\u6599",
+        "2027/docs",
+    ],
+)
+def test_a_docs_home_with_letters_of_any_language_and_spaces_is_taken(
+    root: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    team = made(root, "parent", f'docs-home = "{name}"\n')
+    assert_found(where(capsys, team.project), answer(team, docs=name))
 
 
 @pytest.mark.parametrize("cloned", [True, False])

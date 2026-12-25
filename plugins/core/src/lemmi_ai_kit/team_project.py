@@ -169,9 +169,12 @@ TEAM_RULES_FILE = ".ai/team-rules.md"
 DOCS_HOME_KEY = "docs-home"
 DOCS_HOME = "docs"
 CLONE_URL_COLUMN = "Clone URL"
-# The team project has a use for these names at its top: `task_files.TASKS`, `progress_page.PAGE` and
-# `team_setup.CONTRIBUTING`, letter case folded. Those modules import this one.
-NO_DOCS_HOME = frozenset(("tasks", "progress.md", "contributing.md"))
+# The team project has a use for these names at its top: `task_files.TASKS`, `progress_page.PAGE`,
+# `team_setup.CONTRIBUTING`, `workspace.RULES_FILE` and `workspace.CLAUDE_FILE`, letter case folded.
+# The first three modules import this one.
+NO_DOCS_HOME = frozenset(
+    ("tasks", "progress.md", "contributing.md", "agents.md", "claude.md")
+)
 
 _DOCS = f"{DOCS_HOME_KEY}, which is {DOCS_HOME} without a line of its own,"
 _DOCS_OUTSIDE = (
@@ -186,6 +189,11 @@ _DOCS_ELSEWHERE = (
 # them that belong to the spelling of a name.
 _NOT_PRINTED = frozenset(("Cc", "Cf", "Cs", "Zl", "Zp"))
 _JOINERS = "\u200c\u200d"
+# What a folder or a branch in a printed command holds beside letters, digits and blanks (`_plain`).
+_PLAIN_SIGNS = "._-/"
+_PLAIN = (
+    "only letters, digits, spaces and the signs . _ - / with no part that begins with -"
+)
 # The folders under `.ai/` whose files stay on one machine; the scaffold seeds each with a
 # `.gitignore` that ignores everything but itself, and that one file is meant to be committed.
 # The same names as `scaffold._LOCAL_ONLY_FOLDERS`; tests/test_team_project.py holds them equal.
@@ -684,6 +692,18 @@ def printed(text: str, instead: str = "?") -> str:
     )
 
 
+def _plain(name: str) -> bool:
+    """Whether a shell and git read `name`, a path or a branch that stands in a command between double
+    quotes, as that name and nothing more (`_PLAIN`): letters of any script, with their marks."""
+    return not any(part.startswith("-") for part in name.split("/")) and all(
+        char in _PLAIN_SIGNS
+        or char in _JOINERS
+        or unicodedata.category(char)[0] in "LMN"
+        or unicodedata.category(char) == "Zs"
+        for char in name
+    )
+
+
 def _outside(path: str) -> bool:
     """Whether a path a team wrote names no folder inside the one it is read from: it is absolute,
     holds `..` or is that folder itself. Read with `/` and `\\` alike, since the same file is read
@@ -710,6 +730,11 @@ def _checked_docs_home(team_project: Path, value: object) -> tuple[str | None, s
     if _outside(value):
         return None, _DOCS_OUTSIDE
     home = PureWindowsPath(value).as_posix()
+    if not _plain(home):
+        return None, (
+            f"{_DOCS} is a name that a shell or git can read as more than a folder; rename the "
+            f"folder so that its path holds {_PLAIN}, and write that path"
+        )
     inside = workspace.guard(team_project, home).path
     if inside is None:
         return None, (
@@ -722,8 +747,8 @@ def _checked_docs_home(team_project: Path, value: object) -> tuple[str | None, s
         return None, _DOCS_OUTSIDE
     if {parts[0].casefold(), PurePosixPath(home).parts[0].casefold()} & NO_DOCS_HOME:
         return None, (
-            f"{_DOCS} is a name that the team project uses for its tasks or for a page; name "
-            "another folder"
+            f"{_DOCS} is a name that the team project uses for its tasks or for a file of its "
+            "own; name another folder"
         )
     if workspace.GIT_ENTRY in (part.casefold() for part in parts):
         return None, f"{_DOCS} lies in git's own folder; name another folder"
@@ -2852,6 +2877,14 @@ def where(start: Path) -> Outcome:
     verdict, code = "where: found", 0
     try:
         branch = project_branch(project.path)
+        if not _plain(branch):
+            raise CouldNotMeasure(
+                project.path,
+                None,
+                "the name of the default branch of origin is one that a shell or git can read as "
+                "more than a branch, so it is not shown; rename that branch on the host so that its "
+                f"name holds {_PLAIN}, then {way_to_the_branch(project.path)}",
+            )
     except CouldNotMeasure as problem:
         branch = f"could not measure: {problem.what}"
         verdict, code = "where: could not measure", 2
