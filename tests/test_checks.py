@@ -3722,6 +3722,19 @@ _OPEN = "```sh\nmake\n"
             id="hides-the-heading-that-ends-the-section",
         ),
         pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_OPEN}\n# Setup\n\n{_OPEN}```\n\n- run it\n",
+            7,
+            [],
+            id="hides-the-title-that-ends-the-section",
+        ),
+        pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_OPEN}\n## Setup\n\n{_OPEN}```\n\n- run it\n\n"
+            "```sh\n# a comment\n```\n\n- try it\n",
+            7,
+            [],
+            id="a-comment-in-a-later-block-ends-nothing",
+        ),
+        pytest.param(
             f"## Skills\n\n- long-gone\n\n{_OPEN}\n- own-skill\n\n## Notes\n\n- a-note\n",
             7,
             ["long-gone"],
@@ -3741,7 +3754,8 @@ def test_nothing_below_a_code_block_that_never_closes_is_judged(
     """One NOTE names the block's line. What stands above it is still judged, and so is a
     skill on disk that the file names nowhere; a name below the block is neither a ghost nor
     "NOT listed". A missing closing fence lets the block run on to the next block's: a list
-    below that one is not judged either while the heading above it is inside the block."""
+    below that one is not judged either while the heading above it, of level 1 or 2, is
+    inside the block. Only a heading outside every block ends that range."""
     skills = tmp_path / ".claude" / "skills"
     _skill(skills, "own-skill")
     claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
@@ -3770,6 +3784,11 @@ def test_nothing_below_a_code_block_that_never_closes_is_judged(
             "## Skills\n\n- own-skill\n\n```text\n```sh\n```\n\n- long-gone\n",
             "7 to 9",
             id="inside",
+        ),
+        pytest.param(
+            "## Skills\n\n- own-skill\n\n```text\n```sh\n# a\n## b\n```\n\n- long-gone\n",
+            "7 to 11",
+            id="comments-in-the-shown-block",
         ),
         pytest.param(
             "```md\n## Skills\n\n- shown\n```sh\n```\n\n## Skills\n\n- own-skill\n- long-gone\n",

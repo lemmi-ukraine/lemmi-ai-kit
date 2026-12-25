@@ -4628,10 +4628,30 @@ def _link_findings(skill_dir: Path, name: str, text: str) -> list[AuditFinding]:
     return findings
 
 
+_SECTION_ENDS = ("# ", "## ")
+
+
 def ends_section(line: SourceLine) -> bool:
     """Whether `line` ends a `## Skills` section above it: a level-1 or level-2 heading
     outside a code block. `scaffold.skills_section` cuts by the same rule."""
-    return not line.fenced and line.text.startswith(("# ", "## "))
+    return not line.fenced and line.text.startswith(_SECTION_ENDS)
+
+
+def _may_hold_a_heading(document: Document, first: int, last: int) -> bool:
+    """Whether the closed code block at lines `first` to `last` holds a line that may be a
+    heading which a missing closing fence pulled into it.
+
+    Such a line stands above the last opening fence in the block. A `# ` line below that
+    fence is a comment in the block that is shown.
+    """
+    opening, *body, closing = (n.text for n in document.lines[first - 1 : last])
+    above_a_fence = False
+    for text in reversed(body):
+        if above_a_fence and text.startswith(_SECTION_ENDS):
+            return True
+        alone = parse_document(document.path, f"{opening}\n{text}\n{closing}")
+        above_a_fence = above_a_fence or not readable_lines(alone)
+    return False
 
 
 def _unjudged_lines(document: Document) -> tuple[frozenset[int], list[str]]:
@@ -4641,8 +4661,9 @@ def _unjudged_lines(document: Document) -> tuple[frozenset[int], list[str]]:
     A block that never closes hides every line below it. A block that shows the opening fence
     of another one closes where Markdown closes it, and what stands below it is judged. The
     block itself is not, because a block whose own closing fence is missing reads the same: it
-    runs on to the next block's. When it holds a `## ` line, that may be the heading of the
-    lines below it, so they are not judged either, up to the next heading.
+    runs on to the next block's. When it holds a line that may be the heading of the lines
+    below it, they are not judged either, up to the next heading. A closed block that shows
+    such a line reads the same; a longer fence around it settles which of the two it is.
     """
     total = len(document.lines)
     unjudged: set[int] = set()
@@ -4657,7 +4678,7 @@ def _unjudged_lines(document: Document) -> tuple[frozenset[int], list[str]]:
         if fence.close_line is None:
             why = f"{where} is not closed, so no skill named from there on is judged"
         else:
-            if any(line.text.startswith("## ") for line in fence.body):
+            if _may_hold_a_heading(document, first, last):
                 below = (n.number for n in document.lines[last:] if ends_section(n))
                 last = next(below, total + 1) - 1
             why = (
