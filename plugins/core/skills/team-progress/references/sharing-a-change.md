@@ -30,7 +30,7 @@ Copy the ten steps into your notes and tick each: it is easy to skip 2, the firs
 | `<start>` | the branch it starts from: `<default>` for a new change, `<branch>` for an open one |
 
 Write each value itself into a command, no shell variable. Run each block as it stands, and read what it printed before
-the next one. Where the host does not set `${CLAUDE_PLUGIN_ROOT}`, it is the folder two levels above the skill's own.
+the next one.
 
 ## 1. Where the change goes
 
@@ -63,8 +63,8 @@ gh api --hostname github.com user --jq .login
 
 ```bash
 gh pr list -R "github.com/<owner>/<repository>" --state open --limit 200 \
-  --json url,author,headRefName,baseRefName,isCrossRepository,changedFiles,files \
-  --jq '{read: length, cut: (length >= 200), found: [.[] | {url, by: .author.login, head: .headRefName, base: .baseRefName,
+  --json url,title,author,headRefName,baseRefName,isCrossRepository,changedFiles,files \
+  --jq '{read: length, cut: (length >= 200), found: [.[] | {url, title, by: .author.login, head: .headRefName, base: .baseRefName,
     fork: .isCrossRepository, files: .changedFiles, files_cut: (.changedFiles != (.files | length)),
     holds: [.files[].path | select(IN("<file>"))]} | select(.files_cut or (.holds | length > 0))]}'
 ```
@@ -109,12 +109,12 @@ Exit 2 of the first means that the host has no such branch, 128 that it did not 
 | The branch | The list | What you do |
 |---|---|---|
 | not there | `[]` | the name is free |
-| there | `[]`, and `<tree>` has the branch's commit as its `HEAD` | this change was pushed and has no pull request yet: [Only the pull request is missing](#7-push-and-open-the-pull-request) in step 7 |
-| there | `[]`, and no such `<tree>` | somebody else's: try `<branch>-2`, then `-3` |
+| there | `[]`, and `git -C "<tree>" merge-base --is-ancestor "<the branch's commit>" HEAD` ends with 0 | this change was pushed and has no pull request yet: [Only the pull request is missing](#7-push-and-open-the-pull-request) in step 7. When `HEAD` is a later commit, the table has the push too |
+| there | `[]`, and any other end, or no `<tree>` | somebody else's: try `<branch>-2`, then `-3` |
 | either | a pull request | the name is used up, also when the host deleted the branch after the merge: try `<branch>-2`, then `-3` |
 
-With a number, `<name>` gets it too. A `<tree>` that a used-up name left behind: when its `HEAD` is the `headRefOid` in the list, all of it was
-sent, so clean it up with step 10. Else show the member what it holds, and leave it.
+With a number, `<name>` gets it too. A `<tree>` that a used-up name left behind: when the list says `MERGED` and its `headRefOid` is the `HEAD` there,
+all of it was sent, so run the command of step 10 with that commit. Else show the member what it holds, and ask.
 
 ## 3. Make the worktree
 
@@ -158,7 +158,7 @@ worktree, git is set to show a part of the files only: `git -C "<tree>" sparse-c
 
 Write the file in `<tree>`, as the skill says. Then write two files **beside** the worktree, so that they are in no
 commit: `<tree>.title.txt`, one line that says what changes, and `<tree>.text.md`, two to five lines for the reader of
-the pull request: which task, from which status to which, and why. Put titles, logins and addresses in backticks:
+the pull request: which task, from which status to which, and why; for a doc, which question it answers and what was not checked. Put titles, logins and addresses in backticks:
 a bare `@login` sends that person a message.
 
 ```bash
@@ -199,8 +199,8 @@ Show the title, the text and this table, with every value and every command in f
 | Ask `hubot` for a review: **this person gets a message** | the same | the line of step 8, filled in |
 
 Name every commit and every file that step 4 printed. Leave out a row that does not apply: a commit added to an open change
-has the first row only, with the address of the pull request and its author as the target. Ask for a review only when the
-member or the skill calls for one; a person's name is no login, so ask for it.
+has the first row, with the address of the pull request and its author as the target, and the last one when the skill calls for it. Ask for a
+review only when the member or the skill calls for one; a person's name is no login, so ask for it.
 
 **Wait for the answer.** A yes covers this table, once. An answer that changes something means: change it, and show the
 table again. With a no, everything stays on this machine: name the worktree, which the next request continues.
@@ -223,6 +223,10 @@ git -C "<tree>" merge-base --is-ancestor "origin/<start>" HEAD
 
 Then run the list of step 2 again, and for a new branch its `ls-remote` too, which must still end with 2. When anything is new,
 push nothing: go to [When something changed in between](#when-something-changed-in-between).
+
+**An open change has to stand in that list still.** When it does not, or the fetch said `couldn't find remote ref`, its pull request was merged
+or closed, and a push would land on a branch that nobody merges any more. Say so. `<start>` is now `<default>`, `<branch>` the next free name of
+step 2, the change is a new one, and you go to the same place.
 
 ```bash
 git -C "<tree>" push --porcelain --no-follow-tags origin "HEAD:refs/heads/<branch>"
@@ -295,8 +299,8 @@ When it stops, `<tree>.left` names files that are in no commit: show them, and l
 
 ## When something changed in between
 
-Somebody pushed to the branch, changed the file on the default branch, or opened a pull request for it, before this change arrived. For
-that pull request the table of step 2 counts again; when the member wants the change in it, its `head` is now `<branch>` and `<start>`.
+Somebody pushed to the branch, merged it, changed the file on the default branch, or opened a pull request for it, before this change arrived. For
+a new pull request the table of step 2 counts again; when the member wants the change in it, its `head` is now `<branch>` and `<start>`.
 Then put this change's own commits on top of what is there:
 
 ```bash
@@ -305,15 +309,16 @@ git -C "<tree>" log --oneline HEAD --not --remotes=origin
 git -C "<tree>" rebase --no-autostash --onto "origin/<start>" "HEAD~<n>"
 ```
 
-`<n>` is the number of commits that the second line printed. With none there is nothing to move: stop, and show what is there. A plain
+`<n>` is the number of this change's own commits in what the second line printed. They stand on top; after the host deleted a branch, somebody
+else's can stand below them, and those stay out. With none there is nothing to move: stop, and show what is there. A plain
 `rebase "origin/<start>"` can take commits of the default branch along into somebody's pull request.
 
 - **Exit 0:** read the file again, since the request may no longer fit it, and run the skill's own check of it: two clean changes can
   still give a header two `owner` lines. Then steps 4 (its last two lines), 5 and 6: a new check and a new table.
-- **`CONFLICT` in the output:** both changed the same lines. `git -C "<tree>" rebase --abort` brings everything back. Then keep this
-  change's text beside the worktree: `git -C "<tree>" show "HEAD:<file>" > "<tree>.mine"`. Show the member both, and ask; only
-  `PROGRESS.md` needs no question, because it is built again. To write the change once more on what is there now,
-  `git -C "<tree>" reset --keep "origin/<start>"` drops this change's commits, and `<tree>.mine` still holds the text. Then step 4.
+- **`CONFLICT` in the output:** both changed the same lines. `git -C "<tree>" rebase --abort` brings everything back. Then keep all
+  files of this change beside the worktree: `git -C "<tree>" diff --no-ext-diff --no-color "HEAD~<n>" HEAD > "<tree>.mine"`. Show the member both,
+  and ask; only `PROGRESS.md` needs no question, because it is built again. To write the change once more on what is there now,
+  `git -C "<tree>" reset --keep "origin/<start>"` drops this change's commits, and `<tree>.mine` still holds their lines, each with a `+` in front. Then step 4.
 - **Anything else** (an edit in the worktree, a hook, a signature that failed): give the line and stop. When a rebase had begun, `--abort` it.
 - Never `reset --soft "origin/<start>"`, and never push with force: both take the other member's lines away without a word.
 
@@ -330,8 +335,8 @@ done
 
 A branch in this list can be merged already or have no pull request. For the name of a new change only the `ls-remote` of
 step 2 answers: a branch that is there is used up, and when `<tree>` is there already, ask the member whether its pull request
-was merged. The change, the check, the table and the push stay the same; after a limit too, because it holds for `gh` and not
-for `git`. In place of `gh pr create`, show title and text, and the member opens the pull request in the browser. Without a
+was merged; ask it again before the push of a commit to an open change. The change, the check, the table and the push stay the same; after a limit too, because it holds for `gh` and not
+for `git`. In place of `gh pr create`, show title and text, and the member opens the pull request in the browser, and asks there for a review. Without a
 sign-in the login is not known: ask for it where the header needs one.
 
 ## When a command fails

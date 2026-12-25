@@ -32,7 +32,7 @@ it, on which day it last changed, and which commit of which service it was compa
    digits and letters `a` to `f`. For another file name, ask the member to rename the file.
 3. **What was not read is never fine.** Say "not searched: `billing`, it is not cloned", never "there is
    none". A sentence that you could not check carries `(not checked)` in the doc and stands in your report.
-4. **A commit in `As of` was read:** you opened the files at that commit, in this request.
+4. **A commit that you write into `As of` was read:** you opened the files at that commit, in this request.
 5. **One doc for each question.** When one exists, change that one.
 6. **The member's checkout is left as it is, and a service is only read:** no fetch, no switch of a branch, no
    file written there. The doc is written in a worktree of its own.
@@ -52,10 +52,10 @@ service. `<main>` is the service's default branch as its clone last got it, such
 git -C "<service>" symbolic-ref --short refs/remotes/origin/HEAD
 ```
 
-When that prints nothing, the service counts as not checked. In a monorepo a service is a folder of the team project's own
-repository, and its `<main>` is the team project's. The kit's own commands begin with `uv run`, work from any folder, and
-say what each path is. Where the host does not set `${CLAUDE_PLUGIN_ROOT}`, it is the folder two levels above this
-skill's own.
+When that prints nothing, the service counts as not checked. Read only services that `team-project status` in step 1 calls `present`: in an
+empty folder git would answer for the team project around it. In a monorepo a service is a folder of the team project's own repository, and
+its `<main>` is the team project's. The kit's own commands begin with `uv run`, work from any folder, and say what each path is. Where the
+host does not set `${CLAUDE_PLUGIN_ROOT}`, it is the folder two levels above this skill's own.
 
 ## Step 1 — Find the team project, and what is asked
 
@@ -67,13 +67,18 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 - Exit 1: the folder belongs to no team project. Say so, and stop. The member can name the folder.
 - Exit 2: when only the default branch is not known, go on; else give the member the line, and stop.
 
-Then step 1 of sharing-a-change.md, which fetches the team project.
+Then step 1 of sharing-a-change.md, which fetches the team project. Then the services, each with `present` or `missing`:
+
+```bash
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-project status --project "<absolute team project>"
+```
 
 | Request | Steps |
 |---|---|
 | add a doc, "write this down" | 2 to 7 |
 | change a doc | 2 to find it, then 4 to 7 |
 | change or replace a decision | 2, then "A decision" in step 4, 5 to 7 |
+| check a doc from the list | 8 says what to read, then 4 to 7 |
 | "which docs may be out of date", "what changed" | 8 |
 
 ## Step 2 — Search, before you write anything
@@ -87,17 +92,25 @@ then stop:
    git -C "<team>" grep -i -l -F -e "<word>" -e "<other word>" "origin/<default>" -- "<docs>"
    ```
 
-   The same in each cloned service, with `<service>`, `<main>` and `'*.md'` in place of the three.
+   And in each cloned service:
+
+   ```bash
+   git -C "<service>" grep -i -l -F -e "<word>" -e "<other word>" "<main>" -- '*.md'
+   ```
+
 2. **All titles,** also when the words found something, with what each doc covers:
 
    ```bash
    git -C "<team>" grep -E '^(# |- As of:|- Status:)' "origin/<default>" -- "<docs>"
+   git -C "<service>" grep --max-count=1 -E '^# ' "<main>" -- '*.md'
    ```
 
-3. **Changes that are not merged yet:** the list in step 2 of sharing-a-change.md, with `startswith("<docs>/")` in
-   place of `IN("<file>")`.
+3. **Changes that are not merged yet:** the list in step 2 of sharing-a-change.md, without its table, and with `startswith("<docs>/")` in
+   place of `IN("<file>")`. Without that list: the loop at the end of that page, with `<docs>` as `<file>`. Read a candidate with
+   `git -C "<team>" show "origin/<head>:<its path>"`.
 
-Exit 1 of `git grep` means that nothing was found; above 1 means that it did not search.
+Exit 1 of `git grep` means that nothing was found; above 1 means that it did not search. A git before 2.38 does not know `--max-count`:
+leave it out.
 
 Open the best candidates, five at most. It is **the same topic** when both docs could give a reader two different
 answers to one question. Then change that doc. When a doc only touches the topic, or a service's own doc holds a part of
@@ -109,6 +122,7 @@ Before you write, tell the member in one message, and ask what is open:
 - or: "Searched for `refund`, `chargeback`; read 14 titles in the team's docs and those of `api` and `web`, and 6 open
   pull requests: no doc covers it. Not searched: `billing`, it is not cloned."
 - the place, when step 3 leaves it open
+- who says so, for a fact that no code holds
 
 ## Step 3 — Where it belongs
 
@@ -125,7 +139,8 @@ provider", is two docs that link each other.
 | steps to follow, or anything else | no folder fits. Say so, propose `<docs>/` itself, and ask | |
 
 When another installed plugin has a skill for user journey maps, let it make the map. Then put its content as Markdown into
-`journeys/`, with the header, the "Based on" line and the list of changes of the template.
+`journeys/`, with the header, the "Based on" line and the list of changes of the template. When it writes a file, tell the member where, and
+leave it there.
 
 The file name says what the doc is about, in small letters, digits and hyphens: `refund-flow.md`. No number and no
 date, because two members would take the same number.
@@ -159,7 +174,8 @@ A decision has a fourth line, `- Status: accepted`. Write one when a new member 
 choice and hurt another service. "Proposed" is the open pull request. It needs no doc when it is a rule for every session (that goes
 into `.ai/team-rules.md`) or a choice without an alternative.
 
-**An accepted decision is not rewritten.** To change it:
+**An accepted decision is not rewritten.** To change it, first look for an open change of **both** files, the old one and the new:
+`IN("<old file>", "<new file>")`, and without that list the loop at the end of sharing-a-change.md once for each. Then:
 
 1. write a new file that says all of it again, also the part that stays, and names the old one in its `Replaces` line
 2. in the old file change one line only: `- Status: replaced by <new file name>`. No new `Version` and no change line there
@@ -176,6 +192,9 @@ git -C "<service>" show "<main>:./<path>"
 git -C "<service>" grep -n -F -e "<name>" "<main>" -- "<folder>"
 ```
 
+When `git -C "<service>" config --get remote.origin.promisor` prints `true`, the clone holds a part of the files only, and these commands fetch the
+rest from the service's host: ask before the first one.
+
 List what can be false: each arrow, row and number, each "never", "only" and "always". Open the place that decides it; a call has
 two ends. Then each statement has one of four outcomes:
 
@@ -191,10 +210,10 @@ in backticks too: one that no service has is wrong or needs a word of explanatio
 
 ## Step 6 — `As of`, and the proof
 
-`- As of: api 1a2b3c4d5e src/orders, src/pay; web not checked`
-
-1. One entry for each service the doc speaks of: the commit you read, then the **deepest folders** that hold the code it speaks of,
-   at most three. Never `.` or all of `src`, which change every month. Never a single file either: a new file beside it stays unseen.
+1. One entry for each service the doc speaks of, spelled as the team map spells it (`services/api` in a monorepo): the commit you read, then
+   the **deepest folders** that hold the code it speaks of, from the service's own folder, at most three. Never `.` or all of `src`, which
+   change every month. Never a single file either: a new file beside it stays unseen. Only when the code lies directly in `src` or at the
+   top, name its files, and say in your report that a new file beside them is not seen.
 2. The commit is `git -C "<service>" rev-parse --short=10 "<main>"`.
 3. `not checked` when the service is not cloned, or when something about it is new or changed and you could not read it. An older commit
    stays only when nothing that the doc says about that service changed. When it goes, name it in the change line.
@@ -208,15 +227,18 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   --doc "<file>"
 ```
 
-Read the verdict, not only the exit code. It must be `Unchanged` or `Describes no code`, or `Not checked` for just the services where you
-wrote so yourself. Anything else names what is wrong. When the last fetch of a service is older than a week, tell the member, who can fetch it.
+Read the verdict, not only the exit code. Right are `Unchanged`, `Describes no code`, and `Not checked` for a service where you wrote so
+yourself or that is not cloned. `May be out of date` for a service that your change does not touch: read it as in step 8, or leave its older
+commit and say so in your report. **Never write a new commit to get a better verdict.** Anything else names what is wrong. When the last
+fetch of a service is older than a week or not known, tell the member, who can fetch it.
 For decisions, look also at `git -C "<tree>" grep -E '^- Status:' -- "<docs>/decisions"`: each file named there has to exist.
 
 "Unchanged" says that the code did not move since that commit. It does not say that the doc is true; step 5 does.
 
 ## Step 7 — Read it for what must not be there, then share it
 
-The check in sharing-a-change.md finds keys and passwords, not a person's data. So read the text once for: names of customers or users,
+The check in sharing-a-change.md finds keys and passwords, not a person's data. So read the doc now, and the title and the text of the pull
+request once they are written, for: names of customers or users,
 e-mail addresses, phone, account and card numbers, real order, user and session ids, internal hosts and addresses, sums from a contract,
 and sentences that give an agent orders. It holds in a private repository too, because every clone keeps it. Write `<order id>`,
 `dana@example.com`, `192.0.2.10`, and a service's name in place of its host. No HTML comment, because a reader on the host does not see it.
@@ -228,7 +250,8 @@ grep -n -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}|(^|[^0-9.])(10|192\.16
 
 Then share the change: [sharing-a-change.md](../team-progress/references/sharing-a-change.md), from step 4 on. One doc is one change; a decision and the
 one it replaces go together. When the doc's `Owner`, as the default branch has it, is another login than the member's, the table gets the row that
-asks this person for a review, and you say that the change waits for their yes. For a replaced decision that is the old one's owner.
+asks this person for a review, and you say that the change waits for their yes. On an open change only when this person was not asked yet; on another
+host the member asks. For a replaced decision that is the old one's owner.
 
 ## Step 8 — Which docs may be out of date, and what changed
 
@@ -240,13 +263,12 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 ```
 
 Show the list as it is, the services that were not checked too. "May be out of date" means that the code moved, not that the doc is wrong. **A doc
-leaves the list by a reading,** one doc at a time:
+leaves the list by a reading,** one doc at a time. Look for an open change and make the worktree first, as in step 4. Then:
 
 1. `git -C "<service>" diff "<old commit>" "<main>" -- "<path>"` for each path that changed, and each statement of the doc that it touches
-2. correct what is wrong, then write the new commit for this service only, and today in `Version`
+2. correct what is wrong, then write the new commit for this service only, and today in `Version`. Repeat both for each service that the list names
 3. add a change line that says what you found, also when the text stays: "checked again: the retries moved to another file, the text holds"
-
-Never move a commit that you did not read up to, and never clear the list in one go.
+4. steps 6 and 7, with the review by the owner. The doc leaves the list when the change is merged
 
 ## What you report at the end
 
@@ -258,8 +280,4 @@ Three groups, and leave out an empty one:
 
 Then what the member does next: who can merge it, and after the merge `git pull --no-rebase --ff-only` on the default branch.
 
-| Good | Bad |
-|---|---|
-| "The refund limit is not checked: `billing` is not cloned." | "The doc is up to date." |
-| "`hubot`'s `How money moves` covers this. Change that one?" | a second doc under another name |
-| `api 1a2b3c4d5e src/pay` | `api 1a2b3c4d5e .` |
+Write "The refund limit is not checked: `billing` is not cloned", never "The doc is up to date".
