@@ -34,8 +34,8 @@ HOW TO USE (delete this comment and every instruction line before you hand over)
   note. A note that names no such document deletes the example `Digest:` line and the first precondition.
   Digest only what stays frozen after the hand-off (a review, a dated record): a checkpoint the receiver appends to
   breaks its digest at the first append, so cite its section heading instead.
-- Preconditions run `git rev-parse` on every branch the note names as a base, and `gh pr list --state open`, each with the
-  value it expects: a base that moved is a re-plan of the build and the push order before any patch work.
+- Preconditions run `git rev-parse` on every branch the note names as a base, and `gh pr list --state open --limit 1000`, each
+  with the value it expects: a base that moved is a re-plan of the build and the push order before any patch work.
 - A session that has already started its successor writes Continue as `Running: <session name> (<id>); open it with
   claude attach <id>; do not paste this note into a new session`, so the same prompt never starts two sessions.
 - A hand-off that a new session is to take up names its successor stub in Continue: the file that this new session creates first, so

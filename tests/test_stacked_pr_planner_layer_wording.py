@@ -276,12 +276,26 @@ def _delta_problems(tmp: Path, rows_command: str, rules_command: str) -> list[st
             "src/a.py": "one\n",
             "src/b.py": "one\n",
             "src/c.py": "one\n",
+            "src/two words.py": "one\n",
+            "src/café.py": "one\n",
+            "src/old.py": "one\n",
             "AGENTS.md": "rule one\n",
             "other.txt": "one\n",
         },
     )
     _git(repo, "checkout", "-q", "-b", "layer")
-    _commit(repo, "a layer", {"src/a.py": "layer\n", "src/b.py": "layer\n"})
+    _commit(
+        repo,
+        "a layer",
+        {
+            "src/a.py": "layer\n",
+            "src/b.py": "layer\n",
+            "src/two words.py": "layer\n",
+            "src/café.py": "layer\n",
+            "src/old.py": None,
+            "src/new.py": "one\n",
+        },
+    )
     _git(repo, "branch", "layer-empty", "main")
     _git(repo, "checkout", "-q", "-b", "target-work", "main")
     moved = _commit(
@@ -290,6 +304,9 @@ def _delta_problems(tmp: Path, rows_command: str, rules_command: str) -> list[st
         {
             "src/a.py": "target\n",
             "src/b.py": None,
+            "src/two words.py": "target\n",
+            "src/café.py": "target\n",
+            "src/old.py": "target\n",
             "AGENTS.md": "rule two\n",
             "other.txt": "t\n",
         },
@@ -304,7 +321,13 @@ def _delta_problems(tmp: Path, rows_command: str, rules_command: str) -> list[st
     }
     problems: list[str] = []
     _, rows = _run(repo, _fill(rows_command, values))
-    if rows.splitlines() != ["M\tsrc/a.py", "D\tsrc/b.py"]:
+    if rows.splitlines() != [
+        "M\tsrc/a.py",
+        "D\tsrc/b.py",
+        'M\t"src/caf\\303\\251.py"',
+        "M\tsrc/old.py",
+        "M\tsrc/two words.py",
+    ]:
         problems.append(
             f"the layer's rows are {rows.splitlines()}, expected its M and D rows only"
         )
@@ -313,10 +336,10 @@ def _delta_problems(tmp: Path, rows_command: str, rules_command: str) -> list[st
         problems.append(
             f"the rules-file diff is {rules!r}, expected that file's change alone"
         )
-    _, whole = _run(repo, _fill(rows_command, {**values, "layer": "layer-empty"}))
-    if len(whole.splitlines()) != 4 or "other.txt" not in whole:
+    _, none = _run(repo, _fill(rows_command, {**values, "layer": "layer-empty"}))
+    if none:
         problems.append(
-            f"a layer with no path prints {whole.splitlines()}, expected the whole delta"
+            f"a layer with no path prints {none.splitlines()}, expected no row"
         )
     return problems
 
@@ -419,7 +442,7 @@ def test_the_printed_commands_run_in_a_throwaway_repository(tmp_path: Path) -> N
         *_conditional_problems(tmp_path, _the_line(lines, "git ls-tree")),
         *_delta_problems(
             tmp_path,
-            _the_line(lines, "git diff --name-status <pin>"),
+            _the_line(lines, "git diff --name-only -z --no-renames <base>...<layer> |"),
             _the_line(lines, "git diff <pin>"),
         ),
         *_fork_problems(
