@@ -21,6 +21,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import pytest
+
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SKILLS = _REPO_ROOT / "plugins" / "core" / "skills"
 _CONSOLIDATOR = _SKILLS / "learning-consolidator"
@@ -416,11 +418,16 @@ _PLANTED_CREDENTIALS: tuple[bytes, ...] = (
 )
 
 
-def test_the_printed_credential_search_prints_each_planted_line(tmp_path: Path) -> None:
+def test_the_printed_credential_search_prints_each_planted_line(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Red before the fix: C2's search passed over an assignment with spaces, a variable whose
     name ends in the word, and, in a UTF-8 locale, a line that is not UTF-8.
 
-    The block is run as it is printed, over a changed file and a new one."""
+    The block is run as it is printed, over a changed file and a new one. git gets none of the
+    contributor's own settings, which can change the lines it prints. Two are planted first, so
+    the isolation is seen to work: a global config that changes the `+++` lines, and a `GIT_DIR`
+    that names no repository."""
     c2 = _section(_text(_CRITIC / "SKILL.md"), "### C2")
     blocks = ["\n".join(b) for info, b in _fenced_blocks(c2) if info == "bash"]
     assert len(blocks) == 1, (
@@ -429,11 +436,26 @@ def test_the_printed_credential_search_prints_each_planted_line(tmp_path: Path) 
     shell = shutil.which("bash") or shutil.which("sh")
     assert shell is not None, "the search runs in a POSIX shell, and none was found"
 
+    home, repo = tmp_path / "home", tmp_path / "repo"
+    home.mkdir()
+    repo.mkdir()
+    (home / ".gitconfig").write_text(
+        "[diff]\n\tmnemonicPrefix = true\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("GIT_DIR", str(tmp_path / "not-a-repository"))
+    empty = tmp_path / "empty-gitconfig"
+    empty.write_text("", encoding="utf-8")
+    env = {
+        name: value for name, value in os.environ.items() if not name.startswith("GIT_")
+    }
+    env.update(GIT_CONFIG_GLOBAL=str(empty), GIT_CONFIG_NOSYSTEM="1", LC_ALL="C.UTF-8")
+
     def run(*command: str) -> bytes:
         done = subprocess.run(
             command,
-            cwd=tmp_path,
-            env={**os.environ, "LC_ALL": "C.UTF-8"},
+            cwd=repo,
+            env=env,
             capture_output=True,
             check=False,
             timeout=60,
@@ -441,7 +463,7 @@ def test_the_printed_credential_search_prints_each_planted_line(tmp_path: Path) 
         assert done.returncode == 0, (command, done.stdout, done.stderr)
         return done.stdout
 
-    changed, added = tmp_path / "changed.md", tmp_path / "added.md"
+    changed, added = repo / "changed.md", repo / "added.md"
     changed.write_bytes(b"old line\n")
     run("git", "init", "-q")
     run("git", "add", "changed.md")
