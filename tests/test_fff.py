@@ -6,6 +6,7 @@ import os
 import platform
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any, cast
 
@@ -69,7 +70,8 @@ def test_missing_and_corrupt_payloads_fail_before_execution(tmp_path: Path) -> N
 def test_copied_launcher_runs_without_fff_on_path(tmp_path: Path) -> None:
     """The server starts with the command and arguments of the file both Core manifests name,
     which is the one the hosts load, from a copied plugin folder whose path holds spaces, offline
-    and with nothing on PATH, so no system FFF can answer: the bundled one does."""
+    and with nothing on PATH but one link to a Python (on Windows, where a link needs a
+    privilege, with nothing on PATH), so no system FFF can answer: the bundled one does."""
     try:
         name = binary_name(platform.system(), platform.machine())
     except ValueError:
@@ -83,7 +85,25 @@ def test_copied_launcher_runs_without_fff_on_path(tmp_path: Path) -> None:
     shutil.copy2(_VENDOR / name, vendor / name)
     shutil.copy2(_VENDOR / "SHA256SUMS", vendor / "SHA256SUMS")
     environment = os.environ.copy()
-    environment["PATH"] = ""
+    if sys.platform == "win32":
+        environment["PATH"] = ""
+    else:
+        # `uv tool run` skips virtual environments, so uv needs a Python it can find: one that
+        # it manages, or one on PATH. A machine may have neither, so PATH holds one link and
+        # the managed folder is empty, and every machine finds Python the same way.
+        links = tmp_path / "python on path"
+        links.mkdir()
+        (links / "python3").symlink_to(Path(sys.executable).resolve())
+        unmanaged = tmp_path / "no managed python"
+        unmanaged.mkdir()
+        environment["PATH"] = str(links)
+        environment["UV_PYTHON_INSTALL_DIR"] = str(unmanaged)
+        # A machine can tell uv, by either variable or in a uv.toml, to take only a Python it
+        # manages, and there is none here. The preference set here overrides a uv.toml's, and
+        # uv refuses it beside UV_MANAGED_PYTHON or UV_NO_MANAGED_PYTHON, so both are removed.
+        environment.pop("UV_MANAGED_PYTHON", None)
+        environment.pop("UV_NO_MANAGED_PYTHON", None)
+        environment["UV_PYTHON_PREFERENCE"] = "only-system"
     environment["UV_OFFLINE"] = "1"
     declared = cast(
         dict[str, Any],
@@ -97,14 +117,16 @@ def test_copied_launcher_runs_without_fff_on_path(tmp_path: Path) -> None:
         str(word).replace("${CLAUDE_PLUGIN_ROOT}", str(copied))
         for word in cast(list[Any], declared["args"])
     ]
-    assert str(launcher) in arguments, arguments
+    # Compared as paths: on Windows the substituted argument joins the folder to forward slashes.
+    assert launcher in [Path(word) for word in arguments], arguments
     result = subprocess.run(
         [uv, *arguments, "--version"],
         cwd=tmp_path,
         env=environment,
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
         timeout=60,
     )
+    assert result.returncode == 0, result.stderr
     assert result.stdout.startswith("fff-mcp 0.10.6"), result.stdout

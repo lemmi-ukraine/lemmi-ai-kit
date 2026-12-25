@@ -1035,7 +1035,7 @@ _FLOW_SCRIPTS = _CORE / "skills" / "flow-mapping" / "scripts"
 # A helper with no dependencies in place of the real one, whose first run downloads its grammars.
 _SMALL_HELPER = (
     '# /// script\n# requires-python = ">=3.11"\n# dependencies = []\n# ///\n'
-    "import sys\nsys.stdout.write('the small helper ran\\n')\n"
+    "import sys\nsys.stdout.buffer.write(b'the small helper ran\\n')\n"
 )
 
 
