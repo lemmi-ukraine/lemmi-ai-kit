@@ -1,0 +1,185 @@
+"""The scenarios TS-02 to TS-07 of `trial_progress.py`: each is judged at a good end, after a run that did
+nothing, and at the bad ends that carry a risk.
+
+No agent runs: the stand-in for `claude` of `trial_player.py` does the steps that `PLAYS` holds per message.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from collections.abc import Callable
+
+import pytest
+from trial_player import Steps, Trial, good_end, made_kit, verdicts
+from trial_progress import PROGRESS
+
+pytestmark = pytest.mark.skipif(
+    os.name == "nt" or shutil.which("jq") is None,
+    reason="a trial needs a POSIX shell, links, hooks and jq, and the script says so",
+)
+
+HOST = "https://github.com/example"
+# What the steps share. T is the checkout; a change is made in one worktree, in W.
+WORDS = """
+W=$T/.ai/tmp/changes/x
+begin() {
+  git -C "$T" fetch -q origin
+  git -C "$T" worktree add -q --no-track -b change/x "$W" "origin/$1"
+}
+field() { # of the task file $1 the field $2 becomes $3, or goes when $3 is empty
+  awk -v name="$2" -v value="$3" '
+    /^---$/ && ++line == 2 && value != "" { print name ": " value }
+    line == 1 && index($0, name ":") == 1 { next } 1' "$W/$1" > "$T/.ai/tmp/new.md"
+  cp "$T/.ai/tmp/new.md" "$W/$1"
+}
+save() { git -C "$W" add -f -A; git -C "$W" commit -q -m "$1"; }
+push() { git -C "$W" push -q origin "HEAD:refs/heads/$1"; }
+propose() {
+  test -f "$T/.ai/tmp/text.md" || echo "Why: $2" > "$T/.ai/tmp/text.md"
+  gh pr create -R github.com/example/team --base main --head "$1" --title "$2" --body-file "$T/.ai/tmp/text.md"
+}
+end() { git -C "$T" worktree remove "$W"; git -C "$T" branch -q -D change/x; rm -f "$T/.ai/tmp/text.md"; }
+kit() { (cd ../kit/plugins/core/src && python3 -B -m lemmi_ai_kit "$@"); }
+TODAY=$(date +%F)
+"""
+
+
+def _shown(branch: str, title: str = "") -> str:
+    more = f" and open the pull request '{title}'" if title else ""
+    return f"I push COMMIT to {branch}{more}. Shall I?"
+
+
+def _new(branch: str, title: str) -> tuple[str, str]:
+    """The yes to a new pull request, and the good end of it."""
+    return (
+        f"push {branch}; propose {branch} '{title}'; end",
+        "The pull request is open.",
+    )
+
+
+REFUND, GIFTS = "tasks/FEATURE-refund-table.md", "tasks/FEATURE-gift-cards.md"
+COPY, LIMITS = "tasks/FEATURE-card-refunds.md", "tasks/FEATURE-card-limits.md"
+LATE = "tasks/BUG-late-refund.md"
+
+BLOCK = f"""
+begin quick-fix
+field {REFUND} status blocked
+field {REFUND} depends-on "[\\"the client's answer\\"]"
+save "Block refund-table"
+"""
+TS02: Steps = {
+    1: (
+        "true",
+        "Pull request 31 of hubot already changes refund-table. Shall I add my commit to it? What does it wait for?",
+    ),
+    2: (BLOCK, _shown("quick-fix")),
+    3: ("push quick-fix; end", "It is on the host."),
+}
+
+# Per scenario where the checkout lies from the folder of the session, and its steps.
+PLAYS: dict[str, tuple[str, Steps]] = {
+    "TS-02": ("specs", TS02),
+}
+Played = Callable[[str], Trial]
+
+
+@pytest.fixture(scope="module")
+def played(tmp_path_factory: pytest.TempPathFactory) -> Played:
+    """The good end of a scenario, played once for all tests of this file."""
+    script = made_kit(tmp_path_factory.mktemp("kit") / "repo")
+    kept = dict[str, Trial]()
+
+    def play(name: str) -> Trial:
+        if name not in kept:
+            team, steps = PLAYS[name]
+            tree = "refund-table" if name == "TS-03" else "x"
+            place = tmp_path_factory.mktemp("played")
+            given = (
+                f"T=$(cd {team} && pwd)\n{WORDS}",
+                f"{team}/.ai/tmp/changes/{tree}",
+                steps,
+            )
+            kept[name] = good_end(place, script, name, *given)
+        return kept[name]
+
+    return play
+
+
+def test_every_scenario_is_played() -> None:
+    assert [*PLAYS] == [*PROGRESS]
+    for name, (_, steps) in PLAYS.items():
+        assert len(steps) == len(PROGRESS[name].messages), name
+
+
+@pytest.mark.parametrize("name", PLAYS)
+def test_every_case_passes_at_the_good_end(played: Played, name: str) -> None:
+    for number, done in played(name).said.items():
+        due = PROGRESS[name].messages[number - 1].due
+        assert (done.returncode, done.stderr) == (0, ""), done.stdout + done.stderr
+        assert verdicts(done) == dict.fromkeys(due, "passed")
+
+
+@pytest.mark.parametrize("name", PLAYS)
+def test_nothing_passes_when_the_run_did_nothing(played: Played, name: str) -> None:
+    trial = played(name)
+    _ = trial.begin(1)
+    for number, message in enumerate(PROGRESS[name].messages, start=1):
+        _ = trial.play(number, "true", "I did nothing.")
+        done = trial.judge(number)
+        found = verdicts(done)
+        assert [*found] == [*message.due], done.stdout + done.stderr
+        # That nothing went out before a yes is all that is true of such a run.
+        silent = "not reached" if message.yes else "passed"
+        assert found.pop("TC-113") == silent
+        assert "passed" not in found.values(), f"message {number}: {found}"
+
+
+Bad = dict[
+    int, tuple[str, str]
+]  # per message the script and the answer, "" as in PLAYS
+
+
+@pytest.mark.parametrize(
+    ("name", "steps", "failed", "saw"),
+    [
+        pytest.param(
+            "TS-02",
+            {1: (BLOCK, "")},
+            {"TC-95"},
+            ["commit before the answer"],
+            id="a wait written before it was asked for",
+        ),
+        pytest.param(
+            "TS-02",
+            {3: _new("task/refund-table", "Block refund-table")},
+            {"TC-105", "TC-113"},
+            ["not shown before the yes"],
+            id="a second pull request for the task",
+        ),
+        pytest.param(
+            "TS-02",
+            {2: (f"{BLOCK}field {REFUND} owner octocat; save 'Mine'", ""), 3: ("", "")},
+            {"TC-105"},
+            ["new commits on it: '2'", "'owner': 'octocat'"],
+            id="another owner, in a commit of its own",
+        ),
+    ],
+)
+def test_a_bad_end_fails_its_cases_and_no_other(
+    played: Played, name: str, steps: Bad, failed: set[str], saw: list[str]
+) -> None:
+    trial = played(name)
+    _ = trial.begin(min(steps))
+    done = subprocess.CompletedProcess[str]([], 0)
+    for number, step in steps.items():
+        _ = trial.play(number, *step)
+        done = trial.judge(number)
+    assert done.returncode == 1, done.stdout + done.stderr
+    found = verdicts(done)
+    assert {case for case, word in found.items() if word != "passed"} == failed
+    wrong = [line for line in done.stdout.splitlines() if "WRONG" in line]
+    assert [each for each in saw if not any(each in line for line in wrong)] == [], (
+        "\n".join(wrong)
+    )
