@@ -753,20 +753,26 @@ _RUNS_A_SCRIPT = re.compile(
     r'uv tool run --python "~=3\.11"\s+python[\d.]*(?:\s+-(?![cm]\b)[^\s`]+)*\s+[^\s`-]'
 )
 # The README's "The scripts run guarded and isolated", part by part: the skill's own folder (the
-# `/` keeps an unset variable from leaving the line in the session's folder), a check that the
-# folder holds that skill and gates the rest (only a git listing may stand between), only PATH and
-# HOME passed on, and Python's isolated mode (one `-X` option may follow it).
+# `/` keeps an unset variable from leaving the line in the session's folder) or a sibling skill's,
+# a check that the folder holds that skill and gates the rest (only a git listing may stand
+# between), only PATH and HOME passed on, and Python's isolated mode (one `-X` option may follow
+# it). The two groups are the sibling's folder, if one is named, and the name checked.
 _WRAPPED = re.compile(
-    r'\(cd "\$\{CLAUDE_SKILL_DIR\}/[^"]*" && grep -q \'\^name: [a-z0-9-]+\$\' SKILL\.md && '
+    r'\(cd "\$\{CLAUDE_SKILL_DIR\}/(?:\.\./([a-z0-9-]+)/)?" && '
+    r"grep -q '\^name: ([a-z0-9-]+)\$' SKILL\.md && "
     r'(?:git [^;|()]*? && )?env -i PATH="\$PATH" HOME="\$HOME" '
     + _LAUNCHER
     + r' -I -S(?: -X ?\S+)? "scripts/'
 )
 
 
-def _bare(text: str) -> bool:
-    """Whether a run on this line lacks a part of the wrapper."""
-    return len(_WRAPPED.findall(text)) != len(_RUNS_A_SCRIPT.findall(text))
+def _bare(text: str, skill: str) -> bool:
+    """Whether a run on this line, printed by `skill`, lacks a part of the wrapper or checks for
+    another skill than its folder's."""
+    whole = [
+        name for folder, name in _WRAPPED.findall(text) if name == (folder or skill)
+    ]
+    return len(whole) != len(_RUNS_A_SCRIPT.findall(text))
 
 
 def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None:
@@ -779,11 +785,12 @@ def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None
     }
     assert len(files) > 20 and len(runs) > 20, f"{len(files)} files, {len(runs)} lines"
     assert {path.suffix for path, _ in runs} == {".md", ".py"}  # usage text is read too
-    bare = [f"{p}:{n}" for (p, n), text in runs.items() if _bare(text)]
+    assert {path.parts[0] for path, _ in runs} == {"skills"}  # skills/<skill>/...
+    bare = [f"{p}:{n}" for (p, n), text in runs.items() if _bare(text, p.parts[1])]
     assert bare == [], bare
-    line = next(  # a plain run: the plants below are cut from it
-        text
-        for text in runs.values()
+    line, skill = next(  # a plain run: the plants below are cut from it
+        (text, path.parts[1])
+        for (path, _), text in runs.items()
         if '(cd "${CLAUDE_SKILL_DIR}/" ' in text
         and ' -I -S "' in text
         and text.count("uv tool run") == 1
@@ -804,6 +811,8 @@ def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None
         line.replace('HOME="$HOME" ', 'HOME="$HOME" A="$A" '),
         re.sub(r"grep -q '[^']*'", "grep -q ''", line),
         line.replace('"${CLAUDE_SKILL_DIR}/"', '"$PWD/"'),
+        line.replace("'^name: ", "'^name: other-"),  # another skill's name
+        line.replace('_DIR}/"', '_DIR}/../other/"'),  # another skill's folder
         core,
         # Core's form with the quote closed early, and with the path in a variable
         re.sub(r'"([^"/]*)/(scripts/[^"]*)"', r'"\1"/\2', core),
@@ -816,14 +825,14 @@ def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None
     )
     for plant in planted:  # each is judged, and fails
         assert plant != line and _RUNS_A_SCRIPT.search(plant), plant
-        assert _bare(plant), plant
+        assert _bare(plant, skill), plant
     for whole in (  # and these carry every part
         f"{line} && {line}",
         f"{line}, in place of `uv tool run`",
         line.replace(' -I -S "', ' -I -S -X utf8 "'),
         line.replace(' -I -S "', ' -I -S -Xutf8 "'),
     ):
-        assert whole != line and not _bare(whole), whole
+        assert whole != line and not _bare(whole, skill), whole
     for text in (  # a sentence that names the launcher, and a run of no script file
         'in place of `uv tool run --python "~=3.11" python -B -E -I -S`, keeping',
         'uv tool run --python "~=3.11" python -B -E -P -c "print(1)"',

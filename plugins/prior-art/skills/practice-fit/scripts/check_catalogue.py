@@ -2673,6 +2673,18 @@ def plan_root(root: Path, option: str, *, pinned: bool) -> PlanRoot | None:
         return None
 
 
+def tree_identity(tree: PlanRoot) -> tuple[int, int] | Path:
+    """Which folder a tree is, however its root was typed: a disk that ignores letter case opens
+    one folder under several spellings, and the resolved path may keep the one typed. The
+    resolved path where the system gives no identity."""
+    folder = tree.resolver.root_real
+    try:
+        status = folder.stat()
+    except OSError:
+        return folder
+    return (status.st_dev, status.st_ino) if status.st_ino else folder
+
+
 def plan_roots(
     plan_name: str, kind: str | None, options: Options, report: Report
 ) -> tuple[list[PlanRoot], list[str]]:
@@ -2807,7 +2819,7 @@ def check_plan_citations(
     report.counts.append(
         f"plan path citations: {counted}, resolved: {resolved} (under {places})"
     )
-    if len(trees) > 1:
+    if len({tree_identity(tree) for tree in trees}) > 1:
         report.counts.append(
             f"plan citations of a path both trees hold: {shared}; which tree each means "
             "is not checked"
