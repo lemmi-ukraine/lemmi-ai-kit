@@ -63,8 +63,10 @@ EXIT CODES
     2  something could not be measured (a NOT CHECKED line says what): not a git work tree, an
        unresolvable base, an unreadable plan or matrix, a plan that covers none of the changed
        paths, a plan whose git-ignored files could not be listed, no Commands section to read, a
-       changed test file that git printed no hunk for, more names or rows than a cap allows, or a
-       repository inside this one that no section read (above).
+       changed test file that git printed no hunk for, more names or rows than a cap allows, a
+       --roots entry under which git lists no file on disk, a --tests entry that matches no such
+       file and no changed path, or a repository inside this one that no section read (above). A
+       blank --roots or --tests entry is refused, exit 2 too.
        Cannot-measure is never a pass, so gate on `!= 0`.
 """
 
@@ -434,6 +436,16 @@ def _in_plan(entries: list[str], path: str) -> bool:
     return any(_covers(entry, path) for entry in entries)
 
 
+def _other_repository(root: Path, given: str) -> str | None:
+    """The repository inside this one that holds a path, relative or absolute, as it was given."""
+    path = _from_root(root, Path(given)).as_posix()
+    return _repository_of(root, path) if _in_work_tree(path) else None
+
+
+def _in_any(entry: str, paths: list[str]) -> bool:
+    return any(_covers(entry, path) for path in paths)
+
+
 def _definition(text: str, path: str) -> str | None:
     if Path(path).suffix.lower() not in _CODE_EXTENSIONS:
         return None
@@ -640,11 +652,19 @@ def _code_pathspecs(roots: list[str]) -> list[str]:
     ]
 
 
-def _scope(root: Path, pathspecs: list[str]) -> int:
+def _files(root: Path, pathspecs: list[str]) -> list[str]:
+    """The files git lists there that are on disk, a link to a file included: the index still lists
+    a folder that was moved away. `os.path`, because `Path.is_file` raises for a file in a folder
+    this account may not enter, and one such folder would end the whole run."""
     listed = _git(
         root, "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", *pathspecs
     )
-    return len(_split_nul(listed))
+    return [path for path in _split_nul(listed) if os.path.isfile(root / path)]
+
+
+def _scope(root: Path, pathspecs: list[str]) -> int:
+    """How many files a search opens there: `git grep` follows no symbolic link."""
+    return sum(not os.path.islink(root / path) for path in _files(root, pathspecs))
 
 
 def _no_extension_row(file: Path) -> str:
@@ -883,10 +903,7 @@ def _lost_lines(count: tuple[str, str] | None) -> bool:
 
 
 def _held_tests(root: Path, rule: list[str] | None) -> int:
-    listed = _split_nul(_git(root, "ls-files", "-z", "-c", "-o", "--exclude-standard"))
-    return sum(
-        1 for path in listed if _is_test_path(path, rule) and (root / path).is_file()
-    )
+    return sum(_is_test_path(path, rule) for path in _files(root, []))
 
 
 def _test_changes(
@@ -915,6 +932,16 @@ def _test_changes(
     )
     letters = {path: letter for letter, path in tracked}
     every = sorted(set(letters) | set(untracked))
+    if rule:
+        given: list[str] = args.tests or []
+        known = [*_files(root, []), *every, *(outside or [])]
+        for raw, entry in zip(given, rule, strict=True):
+            if not _other_repository(root, raw) and not _in_any(entry, known):
+                report.fail(
+                    f"test scope: no file git lists and no changed path matches --tests {raw} "
+                    "(missing, empty, git-ignored, a link to a folder, or not written as in "
+                    "--plan), so nothing there was counted"
+                )
     changed = [path for path in every if _is_test_path(path, rule)]
     added = sum(1 for path in changed if letters.get(path, "?") in ("A", "?"))
     deleted = sum(1 for path in changed if letters.get(path) == "D")
@@ -1078,6 +1105,14 @@ def _token(value: str) -> str:
     return value
 
 
+def _entry(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError(
+            "a path cannot be blank, as a variable that is not set gives it"
+        )
+    return value
+
+
 def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Print the post-task review's mechanical checks."
@@ -1085,11 +1120,11 @@ def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--base", default="HEAD")
     parser.add_argument("--plan")
     parser.add_argument("--symbol", action="append", default=[])
-    parser.add_argument("--roots", nargs="+", default=["."])
+    parser.add_argument("--roots", nargs="+", default=["."], type=_entry)
     parser.add_argument("--matrix")
     parser.add_argument("--max-symbols", type=int, default=30)
     parser.add_argument("--max-files", type=int, default=15)
-    parser.add_argument("--tests", nargs="+")
+    parser.add_argument("--tests", nargs="+", type=_entry)
     parser.add_argument("--assertion", action="append", default=[], type=_token)
     parser.add_argument("--max-rows", type=int, default=40)
     return parser.parse_args(argv)
@@ -1210,11 +1245,9 @@ def main(argv: list[str] | None = None) -> int:
         )
     for entry in beyond:
         print(f"NOTE: plan entry outside the work tree, not looked up in it: {entry}")
-    given: list[str] = [*beyond, *args.roots, *(args.tests or [])]
-    paths = [_from_root(root, Path(p)) for p in given]
-    asked = [*local, *filter(_in_work_tree, (path.as_posix() for path in paths))]
+    asked: list[str] = [*local, *beyond, *args.roots, *(args.tests or [])]
     homes = {f"{path.rstrip('/')}/" for path in whole}
-    homes |= {home for path in asked if (home := _repository_of(root, path))}
+    homes |= {home for path in asked if (home := _other_repository(root, path))}
     if homes:
         report.fail(
             "changed files: a changed or a given path is in a repository of its own, which no "
@@ -1343,6 +1376,14 @@ def main(argv: list[str] | None = None) -> int:
     code_specs = _code_pathspecs(args.roots)
     scope_all = _scope(root, args.roots)
     scope_code = _scope(root, code_specs)
+    for folder in args.roots:
+        if folder == "." or _other_repository(root, folder):
+            continue
+        if _scope(root, [folder]) == 0:
+            report.fail(
+                f"dependents: git lists no file on disk under --roots {folder} (missing, empty, "
+                "git-ignored or a link), so nothing there was searched"
+            )
     print(
         f"scan: git grep -n --untracked -I -F; derived names over {scope_code} code files, "
         f"given names over {scope_all} files (roots: {' '.join(args.roots)})"

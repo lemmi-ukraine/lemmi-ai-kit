@@ -844,7 +844,9 @@ class CodeIndex:
         for path in files:
             try:
                 declarations = parser.declarations(
-                    path.read_text(encoding="utf-8"), path
+                    # utf-8-sig: some Windows editors start a file with a byte-order mark
+                    path.read_text(encoding="utf-8-sig"),
+                    path,
                 )
             except (OSError, UnicodeDecodeError, Unparseable):
                 shown = self._display_path(path)

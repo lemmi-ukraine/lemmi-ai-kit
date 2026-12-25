@@ -64,11 +64,13 @@ A retry of the same approval keeps the same run id, which is what lets § 4 reco
 ## 4. Pin the head and look for the mark, just before the create call
 
 ```bash
-gh pr view <n> --json headRefOid
+gh pr view <n> --json headRefOid,baseRefName,state
 gh api --paginate --slurp repos/{owner}/{repo}/pulls/{n}/reviews
 ```
 
-If the head moved, stop: line numbers may have shifted. Freeze the input again, repeat § 1, show
+If `state` is not `OPEN`, stop and tell the operator: a submitted comment review cannot be deleted
+(§ 6). If `baseRefName` is not the branch in `meta.json`, the pull request now shows another
+change: stop as for a moved head. If the head moved, stop: line numbers may have shifted. Freeze the input again, repeat § 1, show
 the operator the new table and ask again, because the approval covered the old head. The recorded
 head is the review's `commit_id`; left out, it defaults to the newest commit, and the host's
 documentation warns that a review on an older commit "may render your review comment outdated if a

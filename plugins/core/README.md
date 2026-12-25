@@ -379,7 +379,8 @@ nested one, does not count either: the kit seeds `.ai/learnings/README.md` in ev
 counting it would add the line where no code folder has a README. A README on disk that git does not
 track does not count, and the name is matched as written. When git is not installed, fails, takes
 longer than 5 seconds, or the project is no git work tree, the hook adds nothing; so it does when no
-README is tracked below the root outside `.ai/`.
+README is tracked below the root outside `.ai/`. The call switches off git's file monitor and its
+fetch of missing objects: the project's own git settings can name any program for either.
 
 It is off by default. Except for the missing-script message (see [Registration](#registration)),
 it prints nothing until the project holds `.ai/readme-reminder-hook.json` with

@@ -66,12 +66,14 @@ The snapshot is a directory, `<snapshot-dir>`: the legacy buffer and the files o
 exported from the restore-point commit with `git archive`, laid out under it as in the project. The
 operator makes it in their own terminal, from the project root, with the block in the module
 docstring of `drain_audit.py`, its `<snapshot-dir>` filled in shell-quoted and its
-`<restore-commit>` with the bare commit id, which the block already quotes: the block names the
+`<restore-commit>` with the bare commit id, or the name of the restore point's own local branch,
+which the block already quotes: the block names the
 buffer, and a session never names the buffer on a shell line. The block stops
 with a non-zero exit at the first step that fails, a file the export left out among them. In a
 project with only the legacy buffer the snapshot may stay one file, the buffer at that commit
 written to a scratch file (`<pre-drain-snapshot>.md`), passed in place of `<snapshot-dir>`; in a
-project with a store, a snapshot of one file exits 2:
+project with a store, pass the directory: a snapshot of one file exits 2 only when the base ref
+holds a store file, so a store that is only on the restore point's own branch passes unread:
 
 ```bash
 # Promotions still UNCOMMITTED: HEAD is the pre-promotion state.
@@ -215,11 +217,12 @@ directory, the file under it that holds the entry, named in the brief, since two
 hold one title) and list every place it changes the claim: a narrative inverted, two techniques
 fused into one, a sentence addressed to the promoter left in committed text, a dropped qualifier
 such as "not run" or "only".
-A reader's brief carries at most four real claims, plus the planted one, so spawn one fresh reader
-per four promoted paragraphs. A promotion passes only when the read lists none. The read does not
-replace C1 to C8. A paragraph read beside its source entry when its batch was accepted (the
-consolidator's delegated promotion) and unchanged since counts as read here, and the Fidelity read
-line counts it.
+Spawn one fresh reader per about 70 promoted entries (a starting value, uncalibrated), who checks
+every clause of each entry's Finding and Impact, with one planted claim in each brief. The fix
+round's cap of four claims a brief does not hold here: one drain of 296 promotions would have needed
+74 readers. A promotion passes only when the read lists none. The read does not replace C1 to C8. A
+paragraph read beside its source entry when its batch was accepted (the consolidator's delegated
+promotion) and unchanged since counts as read here, and the Fidelity read line counts its entry.
 
 A reader that may not open the snapshot, because the project bars sub-agents from it, gets the
 source entry of each of its paragraphs in its brief in place of the snapshot's path, the
@@ -246,7 +249,7 @@ sessions to run a check and no session ran it, hardening the check beats re-word
 ### C8 — Re-run every gate
 
 This review **edits** — so its own output is unverified until the gates run again. Re-run all of
-them, unfiltered, and read the exit codes (`--project` takes the absolute project root: a relative path such as `.` resolves inside the plugin, so the lint and the audit would measure nothing and still pass):
+them, unfiltered, and read the exit codes (`--project` takes the absolute project root: a relative path such as `.` resolves inside the plugin, so in an installed plugin the lint would find no file to check and the audit would measure nothing and still pass):
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint --project "<absolute project root>"
@@ -301,8 +304,8 @@ found it* — not a different one. A fix asserted without re-running its own che
 **Landing audit:** N entries scanned · M candidate losses · K adjudicated as real → recovered
 **Claim verification:** N claims checked · M false → corrected
 **Always-loaded delta:** one `<file> +N chars` per measured file · total +N chars (~T tokens), was +N₀ before this review
-**Fidelity read:** N paragraphs · M changed claims → corrected · planted claim rejected: yes/no,
-or `partial: N of M paragraphs read beside their source text`, or `not run: <reason>` (planted claim: not run)
+**Fidelity read:** N promoted entries · M changed claims → corrected · planted claim rejected: yes/no,
+or `partial: N of M promoted entries read beside their source text`, or `not run: <reason>` (planted claim: not run)
 
 ### Blockers (N)
 | # | Finding | Where | Resolution |

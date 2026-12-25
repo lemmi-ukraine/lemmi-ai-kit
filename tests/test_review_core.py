@@ -435,6 +435,135 @@ def test_roots_limit_both_the_search_and_the_scan_surface_it_prints(
     )
 
 
+def _unread_folders(tmp_path: Path) -> Path:
+    """One folder of each shape that holds the name `alpha` where git shows it to no search, beside
+    `docs/` and `src/`, which are read. `gone` was moved away and is still in the index."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / ".git" / "info" / "exclude", "ignored/\n")
+    _write(repo / "ignored" / "reader.py", "alpha(1)\n")
+    _write(repo / "gone" / "reader.py", "alpha(1)\n")
+    if sys.platform != "win32":
+        (repo / "linked").symlink_to("src")
+        (repo / "holds_a_link").mkdir()
+        (repo / "holds_a_link" / "reader.py").symlink_to("../src/user.py")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "folders")
+    (repo / "gone").rename(tmp_path / "moved")
+    (repo / "empty").mkdir()
+    return repo
+
+
+def _not_checked(run: _Run) -> list[str]:
+    return [line for line in run.lines if line.startswith("NOT CHECKED: ")]
+
+
+_needs_links = pytest.mark.skipif(
+    sys.platform == "win32", reason="making a link needs a right on Windows"
+)
+_UNREAD = ["absent", "ignored", "empty", pytest.param("linked", marks=_needs_links)]
+_HOLDS_A_LINK = pytest.param("holds_a_link", marks=_needs_links)
+
+
+@pytest.mark.parametrize("folder", [*_UNREAD, _HOLDS_A_LINK, "gone"])
+def test_a_root_with_no_file_to_search_is_not_checked_and_named(
+    tmp_path: Path, folder: str
+) -> None:
+    """Alone or beside a folder that is read: `0 hits` there says nothing about who reads a name."""
+    repo = _unread_folders(tmp_path)
+    for roots in ([folder], ["docs", folder]):
+        run = _run(repo, "--roots", *roots, "--symbol", "alpha")
+        assert run.result.returncode == 2, (roots, run.lines, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0] in _section(run, 3), (roots, told)
+        assert f" --roots {folder} " in told[0], (roots, told)
+
+
+@pytest.mark.parametrize(
+    "roots", [[], ["."], ["docs"], ["docs/", "src"], ["src/app.py"]]
+)
+def test_a_root_that_holds_a_file_is_searched_and_fails_nothing(
+    tmp_path: Path, roots: list[str]
+) -> None:
+    run = _run(_unread_folders(tmp_path), *(["--roots", *roots] if roots else []))
+    assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
+
+
+@pytest.mark.parametrize("folder", [*_UNREAD, "."])
+def test_a_tests_entry_that_matches_no_file_is_not_checked_and_named(
+    tmp_path: Path, folder: str
+) -> None:
+    repo = _unread_folders(tmp_path)
+    for entries in ([f"{folder}/"], ["docs/", f"{folder}/"]):
+        run = _run(repo, "--tests", *entries)
+        assert run.result.returncode == 2, (entries, run.lines, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0] in _section(run, 7), (entries, told)
+        assert f" --tests {folder}/ " in told[0], (entries, told)
+
+
+@pytest.mark.parametrize(
+    ("entry", "deleted"),
+    [
+        ("docs/", 0),
+        ("docs/*.md", 0),
+        ("gone/", 1),
+        pytest.param("holds_a_link/", 0, marks=_needs_links),
+    ],
+)
+def test_a_tests_entry_that_matches_a_file_or_a_deleted_one_fails_nothing(
+    tmp_path: Path, entry: str, deleted: int
+) -> None:
+    """The deleted file is part of the change, so the section did read what the entry names, also
+    when a plan leaves the deletion out. A link to a file counts as a test path, as it does in the
+    census line."""
+    repo = _unread_folders(tmp_path)
+    run = _run(repo, "--tests", entry)
+    assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
+    census = next(x for x in _section(run, 7) if x.startswith("census: "))
+    assert f" {deleted} deleted; " in census, census
+    _write(repo / "docs" / "more.md", "more\n")
+    run = _run(repo, "--tests", entry, "--plan", str(_plan_file(tmp_path, "docs/")))
+    assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="needs a folder this account may not enter",
+)
+def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
+    """One tracked file in a closed folder, as a container leaves behind: the run goes on, and says
+    so when it was sent there to search. Git reports the file as deleted, so `--tests` matches it."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "closed" / "test_it.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "closed")
+    (repo / "closed").chmod(0)
+    try:
+        plain = _run(repo)
+        searched = _run(repo, "--roots", "closed")
+        counted = _run(repo, "--tests", "closed")
+    finally:
+        (repo / "closed").chmod(0o755)
+    for run in (plain, counted):
+        assert run.result.returncode == 0, (run.lines, run.result.stderr)
+        assert "7 of 7 sections ran" in run.lines[-1], run.lines[-1]
+    assert searched.result.returncode == 2, (searched.lines, searched.result.stderr)
+    assert len(_not_checked(searched)) == 1, searched.lines
+
+
+@pytest.mark.parametrize("option", ["--roots", "--tests"])
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_path_is_refused_before_anything_is_read(
+    tasked: _Run, option: str, blank: str
+) -> None:
+    for given in ([blank], ["docs", blank]):
+        run = _run(tasked.repo, option, *given)
+        assert run.result.returncode == 2, (given, run.lines, run.result.stderr)
+        assert run.lines == [], (given, run.lines)
+        assert f"error: argument {option}: " in run.result.stderr, run.result.stderr
+        assert "blank" in run.result.stderr, run.result.stderr
+
+
 def test_an_added_name_prints_counts_only_and_a_given_one_lists_its_readers(
     tasked: _Run,
 ) -> None:
@@ -1146,6 +1275,7 @@ def test_a_given_path_inside_another_repository_is_not_checked(
     assert run.result.returncode == 2, run.lines
     assert _told(run)[0] == "NOT CHECKED svc-a/", run.lines
     assert "svc-a/" not in "".join(_told(run)[1:]), "named once"
+    assert len(_not_checked(run)) == 1, run.lines
     own = _run(root, "--plan", str(_plan_file(tmp_path, "src/app.py", "docs/")))
     assert (own.result.returncode, _told(own)) == (0, []), "control: its own paths"
 

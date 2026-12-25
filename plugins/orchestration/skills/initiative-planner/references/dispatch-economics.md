@@ -25,17 +25,24 @@ an approval mid-flight cannot run unattended, because there is nobody to approve
 ## 2. Enforce constraints by tool grant, not by instruction
 
 A withheld tool cannot be used; an instruction can be forgotten. The measured base rate in this repo
-is **5 of 6 audited sub-agents violating a stated rule** in one window. So encode the constraint in
-`--allowedTools`:
+is **5 of 6 audited sub-agents violating a stated rule** in one window. `--disallowedTools`
+takes a tool away. `--tools` names the whole set of built-in tools and leaves those of MCP servers,
+which `--disallowedTools "mcp__*"` takes away. `--allowedTools` approves in advance and removes
+nothing: a kept run started with an allow list still had the web tools and `Workflow`, which nobody
+had allowed, while the three tools it disallowed were gone. `launch_session.py` passes these options
+on inside `--cli "claude ..."`. So:
 
-- **Withhold `Agent`** from every session that should not fan out.
-- **Withhold `Bash(git commit *)`, `Bash(git push *)`, `Bash(git checkout *)`, `Bash(git stash *)`**
-  from every unattended session. They produce artifacts; branch state stays with the operator.
-- Grant the narrowest form that works — `Bash(python *)`, not `Bash`.
+- **Disallow `Agent` and `Workflow`** in every session that should not fan out.
+- **Disallow `Bash(git commit *)`, `Bash(git push *)`, `Bash(git checkout *)`, `Bash(git stash *)`**
+  in every unattended session. They produce artifacts; branch state stays with the operator. Write
+  each rule out, because `*` is the only wildcard. A rule matches the command as it is written, so
+  `Bash(git push *)` does not stop `git -C . push`: it stops a habit, not every push.
+- Approve the narrowest form that works with `--allowedTools`: `Bash(python *)`, not `Bash`.
 
-> **`--allowedTools` is not validated for you.** A malformed rule silently matches nothing rather
-> than erroring. Validate a launch table before dispatch with the sentinel-flag trick in
-> `orchestrate` §2a — and note its limit: it proves flag names and syntax, not `--model` values.
+> **The command in a rule's brackets is not validated for you.** Claude Code warns at startup about a
+> deny rule whose tool it does not know, not about a misspelt command, which silently matches nothing.
+> Validate a launch table before dispatch with the sentinel-flag trick in `orchestrate` §2a — and note
+> its limit: it proves flag names and syntax, not `--model` values.
 
 ## 3. Nesting is allowed only where fan-out earns it
 

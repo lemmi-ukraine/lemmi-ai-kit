@@ -91,7 +91,7 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 |---|---|
 | `scaffold` | place the project-owned files — `AGENTS.md`, `CLAUDE.md`, `.ai/` — into a project; with `--team-pack PACK` (repeatable), a team setup's, also the team kit file `.ai/team-kit.toml`, holding the release part of the installed kit's version and each pack named; with `--no-ai-folder`, a monorepo's service folder, `AGENTS.md` and `CLAUDE.md` only and no `.ai/`, so the repository's top folder stays the kit project (not with `--team-pack`) |
 | `list` | print the skill catalog from the manifest |
-| `lint` | validate a project's `.ai/` pipeline data files; its `learnings` target reads the learnings store of the kit project, as `learnings-file` resolves it (for a service a team map lists that holds no `.ai/` of its own, its team project's, with a `kit project:` line on stderr; exit 2 when the kit project cannot be resolved); its `instructions` target measures the instruction file Codex loads for a session at the project root, its `AGENTS.override.md` (else `AGENTS.md`), against the byte budget, `project_doc_max_bytes` from the nearest `.codex/config.toml` that sets it, else 32,768 (in a folder of a repository, such as a monorepo's service folder, the files of the folders above it count first, out of the same budget), and prints the bytes, the budget and its source, the line where the budget ends and every `#` heading from that line on; the global file in `$CODEX_HOME` (else `~/.codex`), which Codex loads whole outside that budget, gets a bytes line of its own: report-only, a NOTE when over, exit 2 for an instruction file of the project or a config it cannot read (a global file it cannot read is a note; a budget of 0 is reported as 0); its `body` target, `lint body FILE`, reads a pull request's text before it is posted (never part of `lint all`): a literal backslash-n outside code (a fence, an indented block or an inline code span), a line of the clone's body deny list `info/pr-body-deny-list` in its git folder, a role or relationship word beside a feedback verb and, with `--no-attribution`, an attribution line; it names the line and the class and never quotes the text, is report-only (exit 0), exits 1 on a finding with `--strict`, and exits 2 when the file cannot be read, when the list or git cannot be read unless `--strict` and a finding make it 1 (`names: NOT CHECKED` either way), or, with `--strict` and no finding, when there is no list (`names: NOT CHECKED`); its `blocks` target, never part of `lint all`, checks that the kit's marked blocks in `AGENTS.md` and `CLAUDE.md` are whole before `kit-setup refresh` replaces one: each begin marker with its end, each id once, no block inside another, each marker alone on its line; it names the file and the line and never quotes the text, writes nothing, is report-only (exit 0 with findings), exits 2 for a file that is there and cannot be read, and its last line is `BLOCKS OK`, `BLOCKS BROKEN` or `BLOCKS NOT CHECKED` with the counts, or an `error:` line with exit 2 when neither file exists or a FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`, `--strict` or `--no-attribution` is given; it ignores a `--since` date (one that is no `YYYY-MM-DD` date is that `error:` line) and `--resolve-anchors` |
+| `lint` | validate a project's `.ai/` pipeline data files; `lint all` exits 2 (`LINT NOT CHECKED`) when it finds no file to check at all; its `learnings` target reads the learnings store of the kit project, as `learnings-file` resolves it (for a service a team map lists that holds no `.ai/` of its own, its team project's, with a `kit project:` line on stderr; exit 2 when the kit project cannot be resolved); its `instructions` target measures the instruction file Codex loads for a session at the project root, its `AGENTS.override.md` (else `AGENTS.md`), against the byte budget, `project_doc_max_bytes` from the nearest `.codex/config.toml` that sets it, else 32,768 (in a folder of a repository, such as a monorepo's service folder, the files of the folders above it count first, out of the same budget), and prints the bytes, the budget and its source, the line where the budget ends and every `#` heading from that line on; the global file in `$CODEX_HOME` (else `~/.codex`), which Codex loads whole outside that budget, gets a bytes line of its own: report-only, a NOTE when over, exit 2 for an instruction file of the project or a config it cannot read (a global file it cannot read is a note; a budget of 0 is reported as 0); its `body` target, `lint body FILE`, reads a pull request's text before it is posted (never part of `lint all`): a literal backslash-n outside code (a fence, an indented block or an inline code span), a line of the clone's body deny list `info/pr-body-deny-list` in its git folder, a role or relationship word beside a feedback verb and, with `--no-attribution`, an attribution line; it names the line and the class and never quotes the text, is report-only (exit 0), exits 1 on a finding with `--strict`, and exits 2 when the file cannot be read, when the list or git cannot be read unless `--strict` and a finding make it 1 (`names: NOT CHECKED` either way), or, with `--strict` and no finding, when there is no list (`names: NOT CHECKED`); its `blocks` target, never part of `lint all`, checks that the kit's marked blocks in `AGENTS.md` and `CLAUDE.md` are whole before `kit-setup refresh` replaces one: each begin marker with its end, each id once, no block inside another, each marker alone on its line; it names the file and the line and never quotes the text, writes nothing, is report-only (exit 0 with findings), exits 2 for a file that is there and cannot be read, and its last line is `BLOCKS OK`, `BLOCKS BROKEN` or `BLOCKS NOT CHECKED` with the counts, or an `error:` line with exit 2 when neither file exists or a FILE, `--list-entries`, `--list-commands`, `--stand-in`, `--check-digests`, `--print-digest`, `--strict` or `--no-attribution` is given; it ignores a `--since` date (one that is no `YYYY-MM-DD` date is that `error:` line) and `--resolve-anchors` |
 | `learnings-file` | print the learnings store file a session writes its lessons to: with `--task SLUG`, `.ai/learnings/<slug>.md` when it is absent or holds no change a commit does not hold, else the first free part file `<slug>--2.md` to `<slug>--9.md`; with `--topic TOPIC`, for a session with no task, the same for `<YYYY-MM-DD>-<topic>`. Takes `--project DIR`, found from the working directory when left out. The store is the kit project's: for a service a team map lists that holds no `.ai/` of its own, its team project's; then the path it prints is absolute, after a `kit project: <path>` line on stderr. Its only write is the one file it prints, created empty and exclusively when it is new, with the folders `.ai/` and `.ai/learnings/` when they are absent; exit 0 printed, 1 when the part files 2 to 9 are all taken (nothing written), 2 a usage error, a folder it cannot read or create, or a kit project it cannot resolve (a team project beside the service that cannot be read, or two team maps that list it), with nothing written |
 | `audit-skills` | audit a project's `.claude/skills/` (in a checkout of this kit, its bundled skills when that folder is absent) against the review checklist; under `--fail-on`, exit 2 when no skill folder was found, unless a finding at the threshold has already made it exit 1 |
 | `publish-check` | refuse to publish while the payload carries untracked or ignored files |
@@ -299,6 +299,10 @@ Traps met in this repository's own suite; each cost a red run or a false green.
 - Set `GIT_OPTIONAL_LOCKS=0` only around commands that must not write a shared checkout, never for a
   test run: a control in `tests/test_close_state.py` needs git to rewrite the index. Run pytest with
   `env -u GIT_OPTIONAL_LOCKS`.
+- `tests/conftest.py` starts every test under `tests/` with git's setting `maintenance.auto` off,
+  because git runs its own maintenance in the background after a commit and the lock file of that run
+  appears between two snapshots of a test; the setting does not reach a test that drops the `GIT_*`
+  variables, nor the repository that receives a push.
 
 ## Mutants and planted controls
 
@@ -362,8 +366,11 @@ These are the ways a mutation run or a planted control here read as proof while 
   that case alone, and owe a clean rerun of the gate.
 - Before calling a long background run hung, compare its elapsed time with its CPU time and look at
   the machine's top CPU consumers; take the run's own printed duration as its cost, never the
-  difference of two `date` readings across a wait. Estimate gate time from a run under the current
-  load: the full suite took 59 minutes with four other sessions busy.
+  difference of two `date` readings across a wait. A machine that slept leaves the same picture, so
+  rule that out first
+  ([sleep, reboots and power loss](../plugins/orchestration/skills/orchestrate/references/limit-recovery.md#sleep-reboots-and-power-loss)).
+  Estimate gate time from a run under the current load: the full suite took 59 minutes with four
+  other sessions busy.
 - Start any run that may outlast the Bash tool's foreground limit with `run_in_background` from the
   start: a run the tool moved there after the limit ran about 25 times slower.
 - On the Mac the suite split by file into 8 parts, each with its own `--basetemp`, ran in about a
@@ -525,8 +532,8 @@ trap test`, with a 10-minute limit. That test starts the hooks, the search serve
 print for their scripts and the flow check's helper in front of files a project could plant to choose
 the Python that runs the kit's own code, and the last two also with a `PYTHONPATH` set that names a
 module. Inside the suite its result would be easy to miss, since the Windows suite has known failures
-and runs close to its time limit, so it gets its own step; the suite step still runs after it,
-whatever it shows. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
+and a long log, so it gets its own step; the suite step still runs after it, whatever it shows, with
+a limit of 120 minutes. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
 the suite and blocks. Before merging a change to how the kit starts Python (the hook commands, the
 server's declaration in `plugins/core/.mcp.json`, `helper_command` and `_bounded_run` in flow-mapping's
 `scripts/code_index.py`, the probe starts of `validate_flow_map.py` and `validate_register.py` there, or
@@ -636,11 +643,15 @@ docstring also states what an assertion cannot show.
 
 Measure an export, never this checkout: make a `git archive` export of the commit, write the suite
 below its plugin, and give the runner that plugin folder. The suite holds files git does not track,
-so in your checkout `publish-check` would refuse them, and an install would ship them.
+so in your checkout `publish-check` would refuse them, and an install would ship them. Convert
+every suite you need first, because the converter reads that skill's own `evals` folder. Then delete
+those folders from the export, as the second line below does: they hold the expected answers inside
+the plugin under test, and the runner hides only the suite's folder from a run.
 
 ```sh
 python -I -B tests/eval_suite.py <export>/plugins/core/skills/flow-mapping <export>/plugins/core/evals
-claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --max-cost-usd <usd> --output-dir <results> --report <results>/report.html <export>/plugins/core
+rm -rf <export>/plugins/core/skills/*/evals
+claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --keep-temp --max-cost-usd <usd> --output-dir <results> --report <results>/report.html <export>/plugins/core
 ```
 
 - **Cost.** Every run and every judge vote is a model call on your account. One case is six agent
@@ -653,11 +664,25 @@ claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model c
   your machine.
 - **Reading a run.** The suite exits 1 when any case scores below 1.0, and a usage limit ends a run
   with score 0 and no grading, so read each run's `error` field in the JSON, never the exit code. A
-  run has a verdict only when its `llm` grader holds `judgeVotes`, because a judge call can fail (a
-  usage limit) while the run's `error` stays null. A failed run's sandbox is kept in your temporary
+  run has a verdict only when each of its `llm` graders holds `judgeVotes`, because a judge call can
+  fail (a usage limit) while the run's `error` stays null. A failed run's sandbox is kept in your temporary
   folder, and the log prints the command that removes it. Read each grader's `scored` field too: with
   `--ablation none` the routing checks are scored, while a run with and without the plugin keeps them
   out of the score as indicators (the 2026-12-02 and 2026-12-07 runs).
+- **Did the plugin load?** A run with the plugin counts only when it did. A pack that depends on
+  Core, run without Core, never loaded, and its run still scored 0.5 with a null `error` and passed
+  the check that the skill fired (2026-12-23). `--keep-temp` keeps each run's trace, at the
+  `tracePath` of the JSON: `jq -c 'select(.subtype == "init") | [.plugins[].name], .plugin_errors' <tracePath>`
+  prints the plugins that loaded, and the one under test must be among them; no output means that the
+  run was not checked. A missing error proves nothing: traces without the pack print `null` too. Put
+  the answer into the record, then remove the kept folders: the log names each one and the `chmod`
+  that opens it.
+- **A trial you start by hand.** The runner gives each run a temporary home and configuration of its
+  own; a `claude` command you start yourself gets neither. Clear the inherited `CLAUDE_*` variables,
+  then give it its own `HOME`, `CLAUDE_CONFIG_DIR`, `XDG_CONFIG_HOME` and `GIT_CONFIG_GLOBAL`, and
+  plan a login, because it does not find yours there: with `CLAUDE_CONFIG_DIR` alone, one install
+  wrote the real `~/.config/git/ignore` (2026-12-16). Write "isolated" or "not isolated" into the
+  record; a native sub-agent starts with your instructions, so its trial is "not isolated".
 - **Naming cases.** `--case` is a glob on case names, but in 2.1.334 a `[...]` class matched no
   case, so name each case whole.
 - **Usage window.** Each run is a `claude -p` child on your own credential and draws on the
