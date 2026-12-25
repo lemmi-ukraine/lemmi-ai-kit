@@ -98,9 +98,12 @@ def test_copied_launcher_runs_without_fff_on_path(tmp_path: Path) -> None:
         unmanaged.mkdir()
         environment["PATH"] = str(links)
         environment["UV_PYTHON_INSTALL_DIR"] = str(unmanaged)
-        # Either one can tell uv to take only a Python it manages, and there is none here.
+        # A machine can tell uv, by either variable or in a uv.toml, to take only a Python it
+        # manages, and there is none here. The preference set here overrides a uv.toml's, and
+        # uv refuses it beside UV_MANAGED_PYTHON or UV_NO_MANAGED_PYTHON, so both are removed.
         environment.pop("UV_MANAGED_PYTHON", None)
-        environment.pop("UV_PYTHON_PREFERENCE", None)
+        environment.pop("UV_NO_MANAGED_PYTHON", None)
+        environment["UV_PYTHON_PREFERENCE"] = "only-system"
     environment["UV_OFFLINE"] = "1"
     declared = cast(
         dict[str, Any],

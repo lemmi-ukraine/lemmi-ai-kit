@@ -289,7 +289,7 @@ not its sub-agents. Five rules, enforced at this step because dispatch is where 
   diligence.**
 - **A writing sub-agent may commit in its own worktree; you check it by bounded commands.** Where the project's isolation rule
   chooses worktrees (`parallel-session-safety` §11), it may commit in one no other writer uses and run the gates with their output
-  in log files; else it delivers a patch. Check its tip, `git status`, the changed files against the declared set, the gates' exit
+  in log files (in a wave, the full suite and the type check run after it, one at a time, and each worker runs only the tests that read what it changed: [limit-recovery](references/limit-recovery.md)); else it delivers a patch. Check its tip, `git status`, the changed files against the declared set, its runs' exit
   codes and a scan of each log, never the whole patch or log; a fresh reviewer reads the diff. Pushes, pull requests and merges stay where the project's rules put them; the scratch copies, test-run trees and worktrees you and your workers make are yours to remove, with a disk check before each wave; your close record or hand-off lists what you leave and who removes it, and on taking over you remove what your predecessors listed for you ([scratch-cleanup](references/scratch-cleanup.md)).
 - **No unbounded gate, test or diff output in your thread.** One you run writes to a log file and prints its own exit code and at
   most its last 20 lines; read a failure by a bounded grep or through a sub-agent (in the heavy coordinators measured, calls that

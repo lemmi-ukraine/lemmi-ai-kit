@@ -351,3 +351,36 @@ def test_usage_sweep_measures_a_fork_whose_source_transcript_is_gone(
         ["main", _MODEL, "1", "8000", "0", "88", "0", "800"]
     ]
     assert [row for row in _entity_rows(lines) if row[1] == "plan-critic"] == []
+
+
+def test_usage_sweep_measures_a_fork_whose_only_own_turn_was_typed_while_the_model_worked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Beside its copies B holds a queued message (an attachment, no user record) and b1. The
+    sweep measures B: the extractor leaves out what B copied, and must not take B for a session
+    with no user message."""
+    project, store = _project(tmp_path, monkeypatch)
+    shared, _ = _source()
+    queued = _row(
+        _FORK,
+        "v1",
+        "11:00:00",
+        type="attachment",
+        attachment={
+            "type": "queued_command",
+            "prompt": [{"type": "text", "text": "use the other file"}],
+            "commandMode": "prompt",
+            "origin": {"kind": "human"},
+            "humanTurn": True,
+        },
+    )
+    copies = _fork(shared)[: len(shared)]
+    answer = _response(_FORK, "v2", "11:00:05", "b1", {"type": "text", "text": "ok"})
+    _jsonl(store / f"{_FORK}.jsonl", [*copies, queued, answer])
+
+    out = _sweep(capsys, project)
+
+    assert out[0].startswith(
+        "usage sweep: .: sessions found 2 (measured 2, not measured 0)"
+    )
+    assert _main_responses(project) == {_SOURCE: 3, _FORK: 1}
