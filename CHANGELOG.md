@@ -37,6 +37,13 @@ blocks.
 
 ## 2026-12-25
 
+### INFRA-MODIFIED: a write of the team's files that stops part way leaves the old text
+- **What:** `service-index --write`, `team-project parent-claude --write` and `spec-check --write-baseline` write a temporary file beside the target and rename it. A file with a second name (a hard link) is still written in place, so both names keep one text.
+- **Why:** the kit emptied the file first. A write that stopped left part of the text or none, and the run said "nothing written".
+- **Files:** `plugins/core/src/lemmi_ai_kit/workspace.py`, `tests/test_stopped_writes.py`, `tests/test_service_index.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** kit-setup's workspace mode, joining a team project, `spec-check`
+- **Adopter action:** none. A run now needs room for a second copy of the file and a folder that takes new files. A killed run can leave `.<name>.<number>.lemmi-tmp`: delete it.
+
 ### INFRA-MODIFIED: `service-index` no longer writes interfaces of test data into the team map
 - **What:** an OpenAPI or `.proto` file below a folder of the service named `test`, `tests`, `__tests__`, `testdata` or `fixtures`, in any capitals, is listed with its name, its version and `not written: it lies below a test folder`, and never written into Produces.
 - **Why:** such documents describe test data. They went into the map as interfaces of the service and came back at the next write after a team had taken them out.
