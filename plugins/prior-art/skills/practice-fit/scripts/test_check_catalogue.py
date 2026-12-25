@@ -4001,3 +4001,24 @@ def test_a_real_older_interpreter_stops_with_exit_2() -> None:
             capture_output=True, text=True, check=False,
         )  # fmt: skip
         assert (done.returncode, done.stdout, done.stderr) == (2, "", _TOO_OLD), python
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ["--stage", "inventory"],
+        ["--plan", "other.md", "--plan", "plan.md"],
+        ["--source-root", "one", "--source-root", "two"],
+        ["--target-root", "one", "--target-root", "two"],
+        ["--target-index", "one.md", "--target-index", "two.md"],
+    ],
+    ids=["stage", "plan", "source-root", "target-root", "target-index"],
+)
+def test_an_option_given_twice_is_refused(
+    in_tmp: Path, capsys: pytest.CaptureFixture[str], extra: list[str]
+) -> None:
+    """argparse would keep the last value silently, so a second --stage or --plan would
+    decide, unseen, what is judged. `check` gives --stage once itself."""
+    result = check(capsys, in_tmp, f_cat(), *extra)
+    assert (result.code, result.out) == (2, ""), result.out + result.err
+    assert f"{extra[0]} is given twice" in result.err

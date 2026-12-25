@@ -24,8 +24,9 @@ ONLY failing check of its run, so the gate would exit 0 if that check were missi
 that the commands the gate refused would have landed another tree or been refused by git; 4
 patches it cannot read or apply (missing,
 empty, not a patch, a patch for other content), each exit 2; 2 inputs that name no repository
-and 2 values that are not full ids, each exit 2; 4 pathspec-mode variables in the environment
-that leave the green run green; a name outside the console's code page, run under a cp1252
+and 2 values that are not full ids, each exit 2; 5 options that take one value, each refused
+when given twice, exit 2, and --allow given twice accepted; 4 pathspec-mode variables in the
+environment that leave the green run green; a name outside the console's code page, run under a cp1252
 console, that still gets its verdict (the green run and a failing run); and the all-green
 run, after which HEAD, the refs, the real index bytes, the status, the working tree and the
 gate's temporary folder are as they were, and whose printed commands, run in a throw-away clone,
@@ -834,3 +835,29 @@ def test_a_ref_name_or_a_short_id_is_refused(shared: _Shared, flag: str) -> None
     assert {states[letter] for letter in letters} == {"NOT MEASURED"}, run.out
     assert "is not a full object id" in run.out
     assert _printed_commands(run.out) == [], run.out
+
+
+@pytest.mark.parametrize(
+    "option", ["--repo", "--parent", "--patch", "--tree", "--paths"]
+)
+def test_an_option_given_twice_is_refused_before_any_check(
+    shared: _Shared, option: str
+) -> None:
+    """argparse would keep the last value silently: the run below is green on its second
+    value, and would say nothing about the first."""
+    template = shared.template
+    listed = _paths_file(shared.folder, _CHANGED)
+    args = ["--repo", str(shared.real), "--parent", template.parent]
+    args += ["--patch", str(template.patch), "--tree", template.tree]
+    args += ["--paths", str(listed)]
+    _green(_run(*args))
+    run = _run(option, "another", *args)
+    assert (run.code, run.out) == (2, ""), run.out + run.err
+    assert f"{option} is given twice" in run.err
+
+
+def test_allow_is_given_once_for_each_line(shared: _Shared) -> None:
+    _write(shared.real / "one.txt", "a peer's file\n")
+    _write(shared.real / "two.txt", "another\n")
+    listed = _paths_file(shared.folder, _CHANGED)
+    _green(_gate(shared, allow=("?? one.txt", "?? two.txt"), paths=listed))

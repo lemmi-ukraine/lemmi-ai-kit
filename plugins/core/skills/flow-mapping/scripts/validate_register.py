@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from flow_support import find_program, probe_project
+from flow_support import Once, find_program, probe_project
 
 REPO_ROOT = Path.cwd().resolve()
 DEFAULT_CODE_ROOT = REPO_ROOT
@@ -581,10 +581,10 @@ def run_probes() -> int:
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("document", nargs="?", type=Path)
-    parser.add_argument("--flows-root", type=Path, default=Path("docs/flows"))
-    parser.add_argument("--project-root", type=Path, default=REPO_ROOT)
-    parser.add_argument("--code-root", type=Path)
-    parser.add_argument("--check", choices=ALL_CHECKS)
+    parser.add_argument("--flows-root", type=Path, action=Once)
+    parser.add_argument("--project-root", type=Path, action=Once)
+    parser.add_argument("--code-root", type=Path, action=Once)
+    parser.add_argument("--check", action=Once, choices=ALL_CHECKS)
     parser.add_argument(
         "--probe-stamps",
         action="store_true",
@@ -592,6 +592,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--join",
+        action=Once,
         nargs=2,
         type=Path,
         metavar=("FLOWS_ROOT", "REGISTERS_ROOT"),
@@ -600,11 +601,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--languages",
+        action=Once,
         type=vfm.parsers_named,
         metavar="LANGUAGE[,LANGUAGE...]",
         help=vfm.LANGUAGES_HELP,
     )
     args = parser.parse_args(argv)
+    # Set here: a default in add_argument would read to Once as a first value.
+    if args.flows_root is None:
+        args.flows_root = Path("docs/flows")
+    if args.project_root is None:
+        args.project_root = REPO_ROOT
 
     modes = sum((args.probe_stamps, args.join is not None, args.document is not None))
     if modes == 0:

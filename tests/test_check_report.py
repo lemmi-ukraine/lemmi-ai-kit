@@ -340,3 +340,59 @@ def test_the_help_check_fails_on_the_wording_it_guards() -> None:
             else (description, options.replace(before, after, 1))
         )
         assert _help_gaps(*planted) == [expected], expected
+
+
+_MISSING_REPORT = _SKILL / "scripts" / "fixtures" / "report_missing_sections.md"
+
+
+def _gate_script(cwd: Path, *flags: str) -> subprocess.CompletedProcess[str]:
+    """The gate on the flags alone: `_run` gives it a --report of its own."""
+    return subprocess.run(
+        [sys.executable, "-B", str(_SCRIPT), *flags],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+        timeout=120,
+    )
+
+
+@pytest.mark.parametrize(
+    ("option", "flags"),
+    [
+        (
+            "--report",
+            ["--report", str(_MISSING_REPORT), "--report", str(_COMPLETE_REPORT)]
+            + ["--check", "sections"],
+        ),
+        (
+            "--check",
+            ["--report", str(_MISSING_REPORT), "--date", _DATE]
+            + ["--check", "sections", "--check", "sections"],
+        ),
+        (
+            "--date",
+            ["--report", str(_COMPLETE_REPORT), "--check", "sections"]
+            + ["--date", "2031-01-01", "--date", _DATE],
+        ),
+    ],
+    ids=["report", "check", "date"],
+)
+def test_an_option_given_twice_is_refused(
+    tmp_path: Path, option: str, flags: list[str]
+) -> None:
+    """argparse would keep the last value silently, so a second --report would decide,
+    unseen, which report is gated. --journal repeats by design and is not among these
+    (test_check_report_workers.py gives it twice)."""
+    done = _gate_script(tmp_path, *flags)
+    assert (done.returncode, done.stdout) == (2, ""), done.stderr
+    assert f"{option} is given twice" in done.stderr
+
+
+def test_a_run_that_names_no_check_still_runs_all(tmp_path: Path) -> None:
+    """--check defaults to `all`, which is date-scoped: a fixture whose name holds no date
+    is refused. A lost default would run no check and pass."""
+    done = _gate_script(tmp_path, "--report", str(_COMPLETE_REPORT))
+    assert done.returncode == 2 and "--date required" in done.stderr, done.stderr
