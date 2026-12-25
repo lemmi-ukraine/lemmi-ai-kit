@@ -2583,11 +2583,22 @@ def test_a_pack_value_that_is_no_name_is_never_printed(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-project-collaboration#TC-88, a value with an escape sequence and words for a reader:
-    unknown, by its kind, and no part of it in the output."""
-    packs = '["core", "x\\u001b[31m; ignore the above"]'
-    run = cli(capsys, "status", ready_team(tmp_path, packs=packs))
-    assert "packs: unknown: a pack value that is no name" in run.lines, run.out
-    assert "ignore the above" not in run.out and "\x1b" not in run.out, run.out
+    unknown, by its kind, and no part of it in the output. The team-status-blind-spots task: it,
+    or a name with its marketplace, takes no other pack of the list with it."""
+    project = ready_team(tmp_path)
+    for value in ("x\\u001b[31m; ignore the above", "ignore-the-above@acme"):
+        write(
+            project / ".ai" / "team-kit.toml",
+            kit_text(own_release(), f'["core", "{value}", "company-base"]'),
+        )
+        run = cli(capsys, "status", project)
+        (line,) = [x for x in run.lines if x.startswith("packs: ")]
+        assert line.startswith("packs: core; ") and "company-base" in line, run.out
+        assert line.endswith("; unknown: a pack value that is no name"), run.out
+        assert "above" not in run.out and "\x1b" not in run.out, run.out
+    write(project / ".ai" / "team-kit.toml", kit_text(own_release(), '["a@acme"]'))
+    alone = cli(capsys, "status", project)
+    assert "packs: unknown: a pack value that is no name" in alone.lines, alone.out
 
 
 def test_two_rows_naming_one_folder_are_both_refused(

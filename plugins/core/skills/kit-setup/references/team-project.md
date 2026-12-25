@@ -497,7 +497,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   `release: unknown: <reason>`, which is never a match. Report it as printed. Moving is the
   member's choice, and it changes the kit in every project of theirs.
 - **The packs:** `packs: <list>`, then `; other plugins, no packs of the installed kit: <list>` when
-  the team's file names some, such as a company's own. The kit gives no command for those. When the
+  the team's file names some, such as a company's own, and `; unknown: <reason>` when it holds a value
+  that is no name, such as one with `@<marketplace>` after it. The kit gives no command for those. When the
   releases differ, one may be a pack of the team's newer release: look there first. Else look for
   their marketplace in the team's rules, else tell the member to ask the lead.
 - **One line per service:** `present`, `present, other folder: <folder>: ...`,

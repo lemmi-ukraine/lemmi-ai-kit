@@ -280,7 +280,8 @@ class Release(Enum):
 class TeamKit:
     """The team kit file as read. `problem` says why the file itself gave no values: missing or
     malformed (`measured` True), or there and unreadable (`measured` False). Each value is None,
-    with its own problem, when it fails its check, and is never used then. `others` holds the
+    with its own problem, when it fails its check, and is never used then; `packs_problem` beside
+    packs says that the list holds a value left out of them. `others` holds the
     names in `packs` that have a pack name's form and are no pack of this kit, such as a plugin
     of the team's own: they are printed, and never go into a command."""
 
@@ -658,20 +659,24 @@ def _checked_release(value: object) -> tuple[str | None, str]:
 def _checked_packs(
     value: object,
 ) -> tuple[tuple[str, ...] | None, tuple[str, ...], str]:
-    """The kit's packs in the list `value`, the other names in it, and why there are none. One
-    value that is no name refuses the whole list: what it was meant to be is not known."""
+    """The kit's packs in the list `value`, the other names in it, and why there are none, or why
+    the list may lack one: a value that is no name, as `name@marketplace` is none, is left out."""
     if value is None:
         return None, (), f"no packs in {TEAM_KIT_FILE}"
     if not isinstance(value, list):
         return None, (), "packs not a list"
     names: list[str] = []
     others: list[str] = []
+    problem = ""
     for item in cast("list[object]", value):
         if not isinstance(item, str) or not _PACK_NAME_RE.fullmatch(item):
-            return None, (), "a pack value that is no name"
+            problem = "a pack value that is no name"
+            continue
         pack = _PACK_OF.get(item, item)
         (names if pack in PACKS else others).append(pack)
-    return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(others)), ""
+    if problem and not names and not others:
+        return None, (), problem
+    return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(others)), problem
 
 
 def printed(text: str, instead: str = "?") -> str:
@@ -860,6 +865,8 @@ def _packs_line(kit: TeamKit) -> str:
         line += (
             f"; other plugins, no packs of the installed kit: {', '.join(kit.others)}"
         )
+    if kit.packs_problem:
+        line += f"; unknown: {kit.packs_problem}"
     return line
 
 
