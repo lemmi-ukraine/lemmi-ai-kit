@@ -10,6 +10,12 @@ printed line that no git command runs in a copy, in a local source, or on a loca
 history. Each command is taken from the reference as printed (a fenced block found by its
 first-line comment), only its placeholders are filled, and it is fired at planted cases.
 
+One test reads every Markdown and Python file of the pack: each line that runs one of its
+scripts with the kit's launcher must carry the wrapper the pack's README promises, the `cd`
+into the skill's folder, the check that the folder holds that skill, `env -i` and `-I -S`. It
+reads line by line, so a run split before its script's path can go unjudged: keep the wrapper,
+the launcher and the path on one line.
+
 The shell commands need a POSIX shell; those tests are skipped on Windows, where the reference
 names Git Bash. The template filter runs under this interpreter everywhere.
 
@@ -734,3 +740,101 @@ def test_the_partition_lines_take_each_areas_patterns_from_a_file(
     assert not (tmp_path / "GFSHELL").exists()
     assert (tmp / "area-A.txt").read_text(encoding="utf-8") == f"{shell_name}\n"
     assert done.stdout.split() == ["2", "2"]
+
+
+# --- every line that runs one of the pack's scripts carries its wrapper -------------------------
+
+_PACK = _SKILL.parent.parent
+# The kit's launcher, any options but `-c` and `-m` (they run no script file), then anything but an
+# option or a code span's closing backtick: a printed run of a script, however its path is spelled
+# (absolute as in Core's lines, in a variable).
+_LAUNCHER = re.escape('uv tool run --python "~=3.11" python -B -E')
+_RUNS_A_SCRIPT = re.compile(
+    r'uv tool run --python "~=3\.11"\s+python[\d.]*(?:\s+-(?![cm]\b)[^\s`]+)*\s+[^\s`-]'
+)
+# The README's "The scripts run guarded and isolated", part by part: the skill's own folder (the
+# `/` keeps an unset variable from leaving the line in the session's folder) or a sibling skill's,
+# a check that the folder holds that skill and gates the rest (only a git listing may stand
+# between), only PATH and HOME passed on, and Python's isolated mode (one `-X` option may follow
+# it). The two groups are the sibling's folder, if one is named, and the name checked.
+_WRAPPED = re.compile(
+    r'\(cd "\$\{CLAUDE_SKILL_DIR\}/(?:\.\./([a-z0-9-]+)/)?" && '
+    r"grep -q '\^name: ([a-z0-9-]+)\$' SKILL\.md && "
+    r'(?:git [^;|()]*? && )?env -i PATH="\$PATH" HOME="\$HOME" '
+    + _LAUNCHER
+    + r' -I -S(?: -X ?\S+)? "scripts/'
+)
+
+
+def _bare(text: str, skill: str) -> bool:
+    """Whether a run on this line, printed by `skill`, lacks a part of the wrapper or checks for
+    another skill than its folder's."""
+    whole = [
+        name for folder, name in _WRAPPED.findall(text) if name == (folder or skill)
+    ]
+    return len(whole) != len(_RUNS_A_SCRIPT.findall(text))
+
+
+def test_every_line_that_runs_a_script_of_the_pack_carries_its_wrapper() -> None:
+    files = [p for p in sorted(_PACK.rglob("*")) if p.suffix in (".md", ".py")]
+    runs = {
+        (path.relative_to(_PACK), number): line
+        for path in files
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if _RUNS_A_SCRIPT.search(line)
+    }
+    assert len(files) > 20 and len(runs) > 20, f"{len(files)} files, {len(runs)} lines"
+    assert {path.suffix for path, _ in runs} == {".md", ".py"}  # usage text is read too
+    assert {path.parts[0] for path, _ in runs} == {"skills"}  # skills/<skill>/...
+    bare = [f"{p}:{n}" for (p, n), text in runs.items() if _bare(text, p.parts[1])]
+    assert bare == [], bare
+    line, skill = next(  # a plain run: the plants below are cut from it
+        (text, path.parts[1])
+        for (path, _), text in runs.items()
+        if '(cd "${CLAUDE_SKILL_DIR}/" ' in text
+        and ' -I -S "' in text
+        and text.count("uv tool run") == 1
+    )
+    core = re.sub(r"\(cd .*(?=uv tool run)", "", line)
+    core = core.replace('"scripts/', '"${CLAUDE_SKILL_DIR}/scripts/')  # Core's form
+    planted = (
+        line.replace('${CLAUDE_SKILL_DIR}/"', '${CLAUDE_SKILL_DIR}"'),  # the `/`
+        re.sub(r'\(cd "[^"]*" && ', "(", line),  # the cd
+        re.sub(r"grep -q '[^']*' SKILL\.md && ", "", line),  # the name check
+        line.replace("SKILL.md && ", "SKILL.md && true; "),  # gates nothing
+        line.replace('env -i PATH="$PATH" HOME="$HOME" ', ""),  # env -i
+        line.replace("env -i ", "env "),  # its -i alone
+        line.replace(' -I -S "', ' "'),  # Python's isolated mode
+        line.replace(' -I -S "', ' -I "'),  # half of it
+        line.replace(' -I -S "', ' -S "'),  # the other half
+        # one more variable passed on, a name check that any file passes, another folder
+        line.replace('HOME="$HOME" ', 'HOME="$HOME" A="$A" '),
+        re.sub(r"grep -q '[^']*'", "grep -q ''", line),
+        line.replace('"${CLAUDE_SKILL_DIR}/"', '"$PWD/"'),
+        line.replace("'^name: ", "'^name: other-"),  # another skill's name
+        line.replace('_DIR}/"', '_DIR}/../other/"'),  # another skill's folder
+        core,
+        # Core's form with the quote closed early, and with the path in a variable
+        re.sub(r'"([^"/]*)/(scripts/[^"]*)"', r'"\1"/\2', core),
+        re.sub(r'"[^"]*/scripts/[^"]*"', '"$CHECK"', core),
+        core.replace(" -B -E", " -B -E -X utf8"),  # Core's form with an option added
+        core.replace(" -B -E", " -B -E -Xfrozen_modules=off"),  # its value attached
+        core.replace(" -B -E", " -B -E --check-hash-based-pycs never"),  # a long one
+        core.replace(" python ", " python3 "),  # and with python3
+        f"{line} && {core}",  # a second run on the line
+    )
+    for plant in planted:  # each is judged, and fails
+        assert plant != line and _RUNS_A_SCRIPT.search(plant), plant
+        assert _bare(plant, skill), plant
+    for whole in (  # and these carry every part
+        f"{line} && {line}",
+        f"{line}, in place of `uv tool run`",
+        line.replace(' -I -S "', ' -I -S -X utf8 "'),
+        line.replace(' -I -S "', ' -I -S -Xutf8 "'),
+    ):
+        assert whole != line and not _bare(whole, skill), whole
+    for text in (  # a sentence that names the launcher, and a run of no script file
+        'in place of `uv tool run --python "~=3.11" python -B -E -I -S`, keeping',
+        'uv tool run --python "~=3.11" python -B -E -P -c "print(1)"',
+    ):
+        assert not _RUNS_A_SCRIPT.search(text), text
