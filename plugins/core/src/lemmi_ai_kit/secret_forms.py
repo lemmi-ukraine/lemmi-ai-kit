@@ -261,6 +261,7 @@ _NAMES: tuple[tuple[str, str], ...] = (
     (".pgpass", _LOGIN),
     ("pgpass.conf", _LOGIN),
     (".pypirc", _LOGIN),
+    (".git-credentials", _LOGIN),
     ("id_rsa", _SSH),
     ("id_dsa", _SSH),
     ("id_ecdsa", _SSH),
