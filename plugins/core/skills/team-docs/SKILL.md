@@ -52,9 +52,14 @@ service. `<main>` is the service's default branch as its clone last got it, such
 git -C "<service>" symbolic-ref --short refs/remotes/origin/HEAD
 ```
 
-When that prints nothing, the service counts as not checked. Read only services that `team-project status` in step 1 calls `present`: in an
-empty folder git would answer for the team project around it. In a monorepo a service is a folder of the team project's own repository, and
-its `<main>` is the team project's. The kit's own commands begin with `uv run`, work from any folder, and say what each path is. Where the
+When that prints nothing, the service counts as not checked. Read only services that `team-project status` in step 1 calls `present`, or
+`present` with another remote or none: in an empty folder git would answer for the team project around it. **In a monorepo** `status` lists no
+service: each service folder that the team map names counts, and its `<main>` is the team project's.
+
+When `git -C "<service>" config --get remote.origin.promisor` prints `true`, the clone holds a part of the files only, and reading fetches the
+rest from the service's host: ask before the first read.
+
+The kit's own commands begin with `uv run`, work from any folder, and say what each path is. Where the
 host does not set `${CLAUDE_PLUGIN_ROOT}`, it is the folder two levels above this skill's own.
 
 ## Step 1 — Find the team project, and what is asked
@@ -67,7 +72,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 - Exit 1: the folder belongs to no team project. Say so, and stop. The member can name the folder.
 - Exit 2: when only the default branch is not known, go on; else give the member the line, and stop.
 
-Then step 1 of sharing-a-change.md, which fetches the team project. Then the services, each with `present` or `missing`:
+Then step 1 of sharing-a-change.md, which fetches the team project. Then the services, each with `present` or `missing`; exit 1
+is no failure here, and you clone nothing:
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-project status --project "<absolute team project>"
@@ -106,7 +112,8 @@ then stop:
    ```
 
 3. **Changes that are not merged yet:** the list in step 2 of sharing-a-change.md, without its table, and with `startswith("<docs>/")` in
-   place of `IN("<file>")`. Without that list: the loop at the end of that page, with `<docs>` as `<file>`. Read a candidate with
+   place of `IN("<file>")`. Without that list: the loop at the end of that page, with `<docs>` as `<file>`, and for each branch it names
+   `git -C "<team>" diff --name-only "origin/<default>...origin/<head>" -- "<docs>"`. Read a candidate with
    `git -C "<team>" show "origin/<head>:<its path>"`.
 
 Exit 1 of `git grep` means that nothing was found; above 1 means that it did not search. A git before 2.38 does not know `--max-count`:
@@ -192,9 +199,6 @@ git -C "<service>" show "<main>:./<path>"
 git -C "<service>" grep -n -F -e "<name>" "<main>" -- "<folder>"
 ```
 
-When `git -C "<service>" config --get remote.origin.promisor` prints `true`, the clone holds a part of the files only, and these commands fetch the
-rest from the service's host: ask before the first one.
-
 List what can be false: each arrow, row and number, each "never", "only" and "always". Open the place that decides it; a call has
 two ends. Then each statement has one of four outcomes:
 
@@ -250,8 +254,8 @@ grep -n -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]{2,}|(^|[^0-9.])(10|192\.16
 
 Then share the change: [sharing-a-change.md](../team-progress/references/sharing-a-change.md), from step 4 on. One doc is one change; a decision and the
 one it replaces go together. When the doc's `Owner`, as the default branch has it, is another login than the member's, the table gets the row that
-asks this person for a review, and you say that the change waits for their yes. On an open change only when this person was not asked yet; on another
-host the member asks. For a replaced decision that is the old one's owner.
+asks this person for a review, and you say that the change waits for their yes. On an open change only when
+`gh pr view "<number>" -R "github.com/<owner>/<repository>" --json reviewRequests,reviews` does not name this person yet; on another host the member asks. For a replaced decision that is the old one's owner.
 
 ## Step 8 — Which docs may be out of date, and what changed
 

@@ -225,8 +225,9 @@ Then run the list of step 2 again, and for a new branch its `ls-remote` too, whi
 push nothing: go to [When something changed in between](#when-something-changed-in-between).
 
 **An open change has to stand in that list still.** When it does not, or the fetch said `couldn't find remote ref`, its pull request was merged
-or closed, and a push would land on a branch that nobody merges any more. Say so. `<start>` is now `<default>`, `<branch>` the next free name of
-step 2, the change is a new one, and you go to the same place.
+or closed, and a push would land on a branch that nobody merges any more. Say so. When it was closed without a merge, it may have been
+declined: ask first. Then `<start>` is `<default>` and `<branch>` the next free name of step 2, while `<name>` and `<tree>` stay as they are. The
+change is a new one, and you go to the same place.
 
 ```bash
 git -C "<tree>" push --porcelain --no-follow-tags origin "HEAD:refs/heads/<branch>"
@@ -309,8 +310,8 @@ git -C "<tree>" log --oneline HEAD --not --remotes=origin
 git -C "<tree>" rebase --no-autostash --onto "origin/<start>" "HEAD~<n>"
 ```
 
-`<n>` is the number of this change's own commits in what the second line printed. They stand on top; after the host deleted a branch, somebody
-else's can stand below them, and those stay out. With none there is nothing to move: stop, and show what is there. A plain
+`<n>` is the number of commits on top in what the second line printed that the table of step 6 named. After the host deleted a branch, commits that
+are merged already can stand below them, also the member's own, and those stay out. With none there is nothing to move: stop, and show what is there. A plain
 `rebase "origin/<start>"` can take commits of the default branch along into somebody's pull request.
 
 - **Exit 0:** read the file again, since the request may no longer fit it, and run the skill's own check of it: two clean changes can
@@ -325,7 +326,9 @@ else's can stand below them, and those stay out. With none there is nothing to m
 ## Without the list of pull requests
 
 On another host, with no `gh`, without a sign-in, or when the list was not read, say which it is. Do not call that "no
-open change". Name the fetched branches that change the file, and let the member decide:
+open change". Name the fetched branches that change the file, and let the member decide. When `git -C "<team>" config --get-all
+remote.origin.fetch` prints no line with a `*`, the clone knows one branch only: `git -C "<team>" remote set-branches origin "*"`, on the member's
+yes, and a fetch come first. A pull request from a fork is in no branch here; the member can look on the host.
 
 ```bash
 git -C "<team>" for-each-ref --format='%(refname)' refs/remotes/origin/ | while read -r ref; do

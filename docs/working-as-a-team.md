@@ -296,7 +296,8 @@ make each change in a folder of its own, so your checkout stays as it is:
 - **A shared doc names what it was compared with:** the commit of each service and the folders it is about. "May be
   out of date" means that this code has changed since, not that the doc is wrong. A service you have not cloned is
   listed as not checked.
-- **Once a month the lead asks which docs may be out of date** and has each one read again by its owner.
+- **Once a month the lead asks which docs may be out of date** and has each one checked against the code again; its owner
+  reviews the change.
 - **Without the kit** a member edits the same files on the host's web page. When the team project holds a
   `CONTRIBUTING.md` from the set-up, the forms are there.
 
