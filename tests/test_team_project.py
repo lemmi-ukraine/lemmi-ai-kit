@@ -132,7 +132,7 @@ def git(folder: Path, *args: str) -> str:
         ["git", *IDENTITY, *args],
         cwd=folder,
         capture_output=True,
-        text=True,
+        encoding="utf-8",  # what git writes on every system, Windows included
         env=c_locale(),
         check=False,
     )

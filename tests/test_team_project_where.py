@@ -1761,17 +1761,18 @@ def test_git_runs_in_no_service_but_a_worktree(
     # Process state: an input git reads; it adds the repository of each call to that file.
     monkeypatch.setenv("GIT_TRACE2_EVENT", str(trace))
 
-    def read_in(start: str) -> set[str]:
+    def read_in(start: str) -> set[Path]:
         trace.write_text("", encoding="utf-8")
         assert_found(where(capsys, team.services / start), answer(team))
         lines = trace.read_text(encoding="utf-8").splitlines()
         events: list[dict[str, object]] = [json.loads(line) for line in lines]
-        return {str(event["worktree"]) for event in events if "worktree" in event}
+        # As paths, because git writes them with `/` on Windows too.
+        return {Path(str(event["worktree"])) for event in events if "worktree" in event}
 
     for start in (".", "specs", "api", "api/src", "web"):
-        assert read_in(start) == {str(team.project)}, start
+        assert read_in(start) == {team.project}, start
     # The trace does show a call in a service.
-    assert read_in("api-fix") == {str(team.project), str(fix)}
+    assert read_in("api-fix") == {team.project, fix}
 
 
 # --- the default branch ---------------------------------------------------------------------
