@@ -7,9 +7,9 @@ update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-chec
 constant and the SKILL.md.
 
 `schemaVersion`: **12**. v12 renames, adds and removes no key. It changes what is counted, so its
-figures are not comparable with those of an aggregate of version 11 or lower: in a run over more
-than one session, the records a fork's main transcript copied from its source are left out of the
-session's counts and digest (before, only the `kitUsage` pass and its tokens left them out).
+figures are not comparable with those of an aggregate of version 11 or lower: the records a fork's
+main transcript copied from its source are left out of the session's counts and digest when another
+session of the run counts them (before, only the `kitUsage` pass and its tokens left them out).
 v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its
 counts without a new version, so from the Core build that carries both, a window's counts are not
 comparable with an aggregate made before: a forked session's response, token and other `kitUsage`
@@ -104,7 +104,9 @@ as a `USER: ` line (each clipped at `PER_MESSAGE_TEXT_CAP`, redacted, outside th
 heading line that starts with `---` and says how many there are. A turn before the cut stays where it
 happened, so each operator turn is in the digest exactly once. Text the host put into the session
 as a user record (a scheduled prompt, a skill's text) is a `HOST: ` line, so a search for `USER: `
-finds the operator's words alone; a digest of schema 11 or lower marks both `USER: `. The sweep reads
+finds the operator's words alone; a digest of schema 11 or lower marks both `USER: `. A text that
+cannot be shown to be the operator's is `HOST: ` too: one with no `origin` stamp that starts like
+text the host injects, and one typed beside a tool result in the same record. The sweep reads
 a digest line by line, so a line of the operator's own message that starts with `HOST: ` ends their
 block there, as one that starts with `ASSISTANT` or `---` does. The rule line also ends the `USER:`
 block before it for `sweep_user_corrections.py`. A sub-agent digest has no such section, because no
@@ -651,12 +653,16 @@ session's record. An attachment is still read, so a copied skill listing still g
 `exposure`, and each record's `version` still counts in `ccVersions`. A copy that lacks the marker is counted again. The
 rule came on 2026-12-16 within schema 11, so an aggregate written earlier counts a fork's copies
 in the fork as well. Since schema 12 the session's other keys (`counts`, `toolsUsed`,
-`errorsByCategory`, `skillInvocations` and the rest) and its digest follow the same rule in a run
-over more than one session, which is a run given more than one transcript, also when the window
-then leaves one. There a fork is dated by its own records, so one whose own work lies outside the
-window is not in the run. A run given one transcript (one `--session`, a folder that holds a single
-one, or a task of which one was found) keeps the copies in those keys, because no other transcript
-of that run counts them. Both print how many there are.
+`errorsByCategory`, `skillInvocations` and the rest) and its digest leave a copy out when another
+session of the run counts that record: the source's transcript is among those the run was given,
+also when the window then leaves it out, or another fork of that source, read before, kept its own
+copy. Such a fork is dated by its own records, so one whose own work lies outside the window is not
+in the run. A copy that no other session of the run counts stays in those keys: a run given the fork
+alone, a source whose transcript was deleted, or a task whose hand-offs do not name the source. The
+run prints how many copies it left out and how many it kept. A kept copy is as old as the work it
+copies, so in a run over a window it can bring in calls made before the window. In a fork of a fork a
+copy names one session only: when that one is missing from the run, the copy is kept although an
+older session, or a fork of an older session, counts it too.
 
 **Copies that are still counted.** The interaction digest of a task's sessions lists the operator
 turns a fork copied. A fork's folder also holds copies of its source's sub-agent transcripts, and
