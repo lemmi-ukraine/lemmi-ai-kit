@@ -126,10 +126,12 @@ The proposal also shows what a team project needs; show each line to the team le
   Where no line does it, the run names the rule, for the lead to take out or make narrower by hand.
   None of these stops the run. When it asks which folder is the docs home, ask the lead that first (step 4):
   while it is open, the run gives no line for `docs/`. Then show the lead one list and write nothing of it
-  before their yes: the files that step 4's scaffold with `--docs-home` names in its dry run, among them each
-  of the kit's own files the project does not have, such as the templates, which this run does not name; and
-  this run's lines for `.gitignore`. On the yes, in this order:
-  1. **Step 4's scaffold with `--docs-home`.**
+  before their yes: the answer's line `docs-home = "<folder>"` when `.ai/team-kit.toml` is there and has
+  none; the files that step 4's scaffold with `--docs-home` names in its dry run, among them each of the
+  kit's own files the project does not have, such as the templates, which this run does not name; and this
+  run's lines for `.gitignore`, to which the run after the scaffold can add some for the docs home. On the
+  yes, in this order:
+  1. **That line, then step 4's scaffold with `--docs-home`.**
   2. **This dry run again.** Put the lines for `.gitignore` that it gives now at the end of that file. Show
      the lead each one that was not in the list first.
   3. **The team's rules** that the kit proposes (step 4). This run does not name them.
@@ -162,9 +164,9 @@ folder of that name. Where it has one of the team's own, ask the lead which fold
 several services share: that one or a new one, `handbook` say. What is in a folder that exists stays
 as it is, and none of it counts as a team doc until someone gives it the header lines that
 `CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
-`docs-home = "<folder>"`. When that file is there already, write this line into it before the run,
-which stops when the file names another folder. A last line `not recorded:` in its report says that no
-team kit file names the docs home, and what to do.
+`docs-home = "<folder>"`. When that file is there already, write this line into it on the lead's yes to
+the list, before the second command, which stops when the file names another folder. A last line
+`not recorded:` in its report says that no team kit file names the docs home, and what to do.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --docs-home "<docs home>" --dry-run
@@ -175,8 +177,8 @@ Show the lead the files the first command lists, and run the second on their yes
 a new docs home with `flows/`, `journeys/`, `reference/` and `decisions/`, then `tasks/`, and
 `CONTRIBUTING.md`, the page for a member without the kit. A folder or a contribution page of the team's
 own gets nothing, whatever the flags; a docs home with only some of these folders, all empty, gets the
-rest while there is no `tasks/`, which a whole run makes last. It stops with exit 2, nothing written,
-when a place cannot be made, and says why. A service named `tasks` is such a case, in a monorepo once
+rest while there is no `tasks/`, which a whole run makes after them. It stops with exit 2, nothing
+written, when a place cannot be made, and says why. A service named `tasks` is such a case, in a monorepo once
 the team map names it: then leave `--docs-home` out of both commands, which place the kit's own files
 only.
 

@@ -118,10 +118,10 @@ When `origin`'s address was changed with `git remote set-url`, `preflight` and t
 
 When a branch was deleted on the git host, its commits still count as sent, also after a plain
 `git fetch origin`, so `preflight` does not read them though the push sends them again. Have the lead
-run `git fetch --prune --no-prune-tags origin` first: it removes this clone's record of such branches,
-and no branch, tag or file of the lead's. When the lead still wants a commit that only such a branch
-held, make a branch at it before. The last option is there for a person's `fetch.pruneTags` setting,
-which would delete the tags that `origin` does not have.
+run `git fetch --prune --no-prune-tags origin "+refs/heads/*:refs/remotes/origin/*"` first: it removes
+this clone's record of such branches, and no branch, tag or file of the lead's. When the lead still
+wants a commit that only such a branch held, make a branch at it before. The option and the last part are
+there for a person's own settings, which would delete the tags that `origin` does not have.
 
 The approval table of step 3, one row per item:
 
