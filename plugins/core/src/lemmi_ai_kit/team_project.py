@@ -1536,13 +1536,12 @@ _STAYS_HERE = (
 # How the refusal of a commit's header ends. That of a merged signed tag holds the tag's text.
 _TAG_HEADER = "mergetag"
 _MERGE_THE_COMMIT = (
-    "; git commit --amend keeps it, so merge the tag's commit in place of the tag "
-    "(git merge '<tag>^{commit}')"
+    "; merge again without the tag's text: go back before that merge (git reset --keep "
+    "<commit>~1, when it is the last commit), then git merge '<tag>^{commit}'"
 )
-_COMMIT_AGAIN = (
-    "; git commit --amend keeps it, so go back below that commit (git reset --soft <commit>~1) "
-    "and commit again"
-)
+_COMMIT_AGAIN = "; make that commit again without this header"
+# A header's name that is shown. Any other can hold a value, such as a URL with a password.
+_HEADER_NAME_RE = re.compile(r"[A-Za-z0-9-]+")
 # What a push can send and no run reads, and what a run judges though no push sends it. The last is
 # said only of a project that has a submodule.
 _NOT_READ = (
@@ -1671,15 +1670,15 @@ def _headers(commit: bytes) -> dict[str, bytes]:
     """The headers of the raw `commit` by name, each with its name and its further lines, those
     without the space that marks them. Several of one name, as after a merge of several tags, are
     one text."""
-    found: dict[str, bytes] = {}
+    found: dict[str, list[bytes]] = {}
     name = ""
     for line in commit.partition(b"\n\n")[0].split(b"\n"):
         if line.startswith(b" "):
             line = line[1:]
         else:
             name = line.partition(b" ")[0].decode("utf-8", "replace")
-        found[name] = found.get(name, b"") + line + b"\n"
-    return found
+        found.setdefault(name, []).append(line)
+    return {name: b"\n".join(lines) for name, lines in found.items()}
 
 
 def _unsent_texts(project: Path, commits: Sequence[str]) -> dict[str, _CommitTexts]:
@@ -2137,10 +2136,13 @@ def _commit_refusals(commits: Collection[_CommitTexts]) -> list[_Refusal]:
             said = f"its message {reason}{leak_check.way_out(reason)}"
             refusals.append(_Refusal(f"commit {commit.short}: {said}", in_commit=True))
         for name, text in commit.headers.items():
+            which = (
+                f"its header {name}" if _HEADER_NAME_RE.fullmatch(name) else "a header"
+            )
             way = _MERGE_THE_COMMIT if name == _TAG_HEADER else _COMMIT_AGAIN
             refusals += [
                 _Refusal(
-                    f"commit {commit.short}: its header {name} {reason}{way}",
+                    f"commit {commit.short}: {which} {reason}{way}",
                     in_commit=True,
                 )
                 for reason in leak_check.reasons(text)
