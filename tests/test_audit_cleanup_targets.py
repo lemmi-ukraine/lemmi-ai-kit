@@ -18,7 +18,8 @@ script as well, because what it shows is that the gate still refuses a file no r
 
 The census read a git listing that failed as an empty one, so a folder git could not list passed as
 empty and a tracked file was called permanent to delete. An option given twice was judged by its
-last value alone.
+last value alone. A folder that holds its own repository is asked itself, and still fails: its history
+is deleted with it.
 
 Each assertion fails on the script it replaced, but that control and those of the census that name
 themselves one. The last tests fire the text scan at planted text before its silence on the real
@@ -632,6 +633,9 @@ def _repository(folder: Path) -> Path:
     return folder
 
 
+_HELD = "FAIL  the history of {target} lies inside it and is deleted with it"
+
+
 def _assert_not_measured(result: subprocess.CompletedProcess[str], why: str) -> None:
     """The run stopped before it judged one file: exit 2, the reason, and no count or verdict."""
     out = _both(result)
@@ -680,12 +684,77 @@ def test_census_asks_the_repository_that_holds_the_target(
     result = _audit(consumer, "census", "--root", target, env=env)
 
     out = _both(result)
-    assert result.returncode == 0, out
+    # Counted right is not safe to delete: only the worktree keeps its history elsewhere.
+    assert result.returncode == (0 if where == "worktree" else 1), out
+    assert (_HELD.format(target=target) in result.stdout) == (where != "worktree"), out
+    assert "claimed by NO partition" not in result.stdout, out
     rows = [line.split(maxsplit=4) for line in result.stdout.splitlines()]
     assert [cells for cells in rows if cells and cells[0].startswith(target)] == [
         [f"{target}/.gitignore", "1", "0", "0"],
         [f"{target}/.specs", "1", "1", "1", "MIXED - dir-level checks lie here"],
     ], out
+
+
+@pytest.mark.parametrize(
+    ("case", "target", "held"),
+    [
+        ("committed", "own", True),
+        ("uncommitted", "own", True),
+        ("without a commit", "own", True),
+        ("git folder kept beside the files", "own", True),
+        ("worktree", "own", False),
+        ("submodule", "own", False),
+        ("a folder below the top", "own/.specs", False),
+        ("the working root", ".", False),
+        ("the working root, by its full path", "", False),
+    ],
+)
+def test_census_fails_a_folder_whose_history_goes_with_it(
+    consumer: Consumer, tmp_path: Path, case: str, target: str, held: bool
+) -> None:
+    """Such a folder counted as tracked in its own repository and passed, though nothing is left to
+    recover it from. The last five are controls: their history lies elsewhere, or the target is the
+    root the run works from."""
+    own = consumer.repo / "own"
+    if case == "worktree":
+        owner = _repository(tmp_path / "owner")
+        _git(owner, "worktree", "add", "-q", "--detach", str(own))
+    elif case == "submodule":
+        source = _repository(tmp_path / "source")
+        allowed = ("-c", "protocol.file.allow=always")
+        _git(consumer.repo, *allowed, "submodule", "--quiet", "add", str(source), "own")
+    elif case == "without a commit":
+        _write(own, "page.md", "no commit yet\n")
+        _git(own, "init", "-q")
+    elif not case.startswith("the working root"):
+        _repository(own)
+        if case != "uncommitted":
+            _commit(own, "the rest")
+        if case.startswith("git folder"):
+            (own / ".git").rename(own / "store")
+            _write(own, ".git", "gitdir: store\n")
+            _write(own, "store/info/exclude", "/store/\n")
+
+    target = target or consumer.repo.as_posix()
+    result = _audit(consumer, "census", "--root", target)
+
+    out = _both(result)
+    assert result.returncode == (1 if held else 0), out
+    assert (_HELD.format(target=target) in result.stdout) == held, out
+    assert ("PASS  every file on disk" in result.stdout) == (not held), out
+    assert "claimed by NO partition" not in result.stdout, out
+
+
+def test_census_fails_a_folder_above_one_that_holds_its_history(
+    consumer: Consumer,
+) -> None:
+    """A control: the repository around both claims none of the inner files."""
+    _repository(consumer.repo / "up" / "own")
+
+    result = _audit(consumer, "census", "--root", "up")
+
+    assert result.returncode == 1, _both(result)
+    assert "FAIL  4 file(s) claimed by NO partition" in result.stdout, _both(result)
 
 
 @pytest.mark.parametrize(

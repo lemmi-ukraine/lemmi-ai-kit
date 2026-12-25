@@ -41,7 +41,8 @@ Subcommands
 -----------
   census    Per-file tracked/untracked/ignored inventory of a root, plus an exhaustiveness
             assertion: every file on disk must be claimed by exactly one partition. The
-            repository that holds the root is the one asked.
+            repository that holds the root is the one asked. A root other than the working one
+            fails when that repository's history lies inside it: deleting it deletes the history.
   kinds     Per-file ARTIFACT-KIND classification + completeness assertion. Exits non-zero
             on any file no kind claims. This is the gate the 135 files walked past.
   extraction  Is a scaffolding file SPENT? Only if its reasoning already lives in a decision
@@ -375,6 +376,14 @@ def _holds_repository(folder: Path) -> bool:
     return True
 
 
+def _holds_its_history(base: Path) -> bool:
+    """Does the history of the files in `base` lie inside it? Then nothing recovers them once it is
+    deleted. A linked worktree and a submodule keep theirs elsewhere."""
+    folder = base.resolve()
+    common = git(folder, "rev-parse", "--git-common-dir")[0].removesuffix("\n")
+    return any(above.samefile(folder) for above in (folder / common).resolve().parents)
+
+
 def _files_on_disk(root: Path, base: Path) -> set[str]:
     """The files under `base` outside the archives, named from it. Raises OSError for a folder that
     cannot be read, which git and `rglob` pass over, and for a damaged repository around `base` or
@@ -422,6 +431,7 @@ def cmd_census(root: Path, target: str) -> int:
             return 1
         tracked, untracked, ignored = _partition(base)
         on_disk = _files_on_disk(root, base)
+        held = not base.samefile(root) and _holds_its_history(base)
     except OSError as error:
         print(f"FAIL  could not measure {target}: {error}")
         return 2
@@ -471,6 +481,10 @@ def cmd_census(root: Path, target: str) -> int:
         )
         for path in sorted(unclaimed)[:20]:
             print(f"        {target}/{path}")
+    if held:
+        print()
+        print(f"FAIL  the history of {target} lies inside it and is deleted with it")
+    if unclaimed or held:
         return 1
 
     print()
