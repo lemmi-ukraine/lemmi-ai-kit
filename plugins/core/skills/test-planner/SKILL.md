@@ -459,7 +459,8 @@ A test-planning document is READY when all of the following hold:
 7. Non-coverage is stated with bands and rationale, not left implicit.
 8. Reconciliation against `tasks.md` is complete, or explicitly marked pending.
 9. No Given/When/Then text is copied from the requirements document.
-10. On a Large task, the `Blind reader:` line stands under Coverage Summary.
+10. On a Large task, the `Blind reader:` line stands under Coverage Summary, unless the cases were
+    approved before this step existed.
 
 On the ticket entry, items 5, 7 and 9 hold at every level, and items 1 and 4 hold as "every check
 and every expected result cites its source"; artifact-levels.md says when the others apply.

@@ -649,12 +649,14 @@ below its plugin, and give the runner that plugin folder. The suite holds files 
 so in your checkout `publish-check` would refuse them, and an install would ship them. Convert
 every suite you need first, because the converter reads that skill's own `evals` folder. Then delete
 those folders from the export, as the second line below does: they hold the expected answers inside
-the plugin under test, and the runner hides only the suite's folder from a run.
+the plugin under test, and the runner hides only the suite's folder from a run. The third line must
+print nothing before you start the run.
 
 ```sh
-python -I -B tests/eval_suite.py <export>/plugins/core/skills/flow-mapping <export>/plugins/core/evals
-rm -rf <export>/plugins/core/skills/*/evals
-claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --keep-temp --max-cost-usd <usd> --output-dir <results> --report <results>/report.html <export>/plugins/core
+python -I -B tests/eval_suite.py "<export>/plugins/core/skills/flow-mapping" "<export>/plugins/core/evals"
+rm -rf "<export>"/plugins/core/skills/*/evals
+find "<export>/plugins/core/skills" -name evals
+claude plugin eval --case <case> --runs 3 --ablation with-without -j 4 --model claude-sonnet-5-5 --judge-model claude-sonnet-5-5 --no-publish --trust-plugin --keep-temp --max-cost-usd <usd> --output-dir "<results>" --report "<results>/report.html" "<export>/plugins/core"
 ```
 
 - **Cost.** Every run and every judge vote is a model call on your account. One case is six agent

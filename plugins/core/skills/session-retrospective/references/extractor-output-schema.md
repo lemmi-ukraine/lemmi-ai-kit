@@ -13,8 +13,8 @@ longer count in both sessions (**Forked sessions**, below).
 
 v12 renames, adds and removes no key. It changes what is counted, so its
 figures are not comparable with those of an aggregate of version 11 or lower: the records a fork's
-main transcript copied from its source are left out of the session's counts and digest when another
-session of the run counts them (before, only the `kitUsage` pass and its tokens left them out).
+main transcript copied from its source are left out of the session's counts and digest when the run
+was given the source's transcript or another fork kept its copy (before, only the `kitUsage` pass and its tokens left them out).
 v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its
 counts without a new version, so from the Core build that carries both, a window's counts are not
 comparable with an aggregate made before: a forked session's response, token and other `kitUsage`
@@ -674,7 +674,8 @@ A fork's folder also holds copies of its source's sub-agent transcripts. Their r
 names the session whose folder it is in. Since schema 13 a record of a sub-agent transcript that
 names another session is left out under the same two rules: `kitUsage` always skips it when it is a
 user or an assistant record (the others are read as above), and `subAgents`, its error taxonomy and
-the sub-agents' part of `knowledgeUse` skip it when another session of the run counts it, as above.
+the sub-agents' part of `knowledgeUse` skip it when the run was given the source's transcript or
+another fork kept its copy, as above, also where the source's own folder no longer holds that file.
 There a sub-agent whose transcript holds such copies and no message of the fork's own is not in the
 fork's `count`; one the fork went on with counts in both sessions, in each by the records made there,
 and its `bytes` stay those of the whole file. A record with no `sessionId` counts.

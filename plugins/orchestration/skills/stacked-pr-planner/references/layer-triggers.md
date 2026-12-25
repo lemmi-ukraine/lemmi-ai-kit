@@ -44,7 +44,7 @@ that holds the project's branch and testing rules (a replaced rule can invalidat
 never touches):
 
 ```bash
-git diff --name-only -z --no-renames <base>...<layer> | xargs -0 -r git diff --name-status <pin> origin/<target> --
+git diff --name-only -z --no-renames <base>...<layer> | xargs -0 -r git --literal-pathspecs diff --name-status <pin> origin/<target> --
 git diff <pin> origin/<target> -- <rules file>
 ```
 
