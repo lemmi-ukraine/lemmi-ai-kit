@@ -258,7 +258,7 @@ asks this person for a review, and you say that the change waits for their yes. 
 change the row stands there only when this does not name the owner yet:
 
 ```bash
-gh pr view "<number>" -R "github.com/<owner>/<repository>" --json reviewRequests,reviews --jq '[.reviewRequests[].login, .reviews[].author.login] | unique'
+gh pr view "<number>" -R "github.com/<owner>/<repository>" --json reviewRequests,reviews --jq '(.reviewRequests | map(.login)) + (.reviews | map(.author.login)) | unique'
 ```
 
 ## Step 8 — Which docs may be out of date, and what changed

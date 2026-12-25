@@ -64,9 +64,9 @@ gh api --hostname github.com user --jq .login
 ```bash
 gh pr list -R "github.com/<owner>/<repository>" --state open --limit 200 \
   --json url,title,author,headRefName,baseRefName,isCrossRepository,changedFiles,files \
-  --jq '{read: length, cut: (length >= 200), found: [.[] | {url, title, by: .author.login, head: .headRefName, base: .baseRefName,
+  --jq '{read: length, cut: (length >= 200), found: (map({url, title, by: .author.login, head: .headRefName, base: .baseRefName,
     fork: .isCrossRepository, files: .changedFiles, files_cut: (.changedFiles != (.files | length)),
-    holds: [.files[].path | select(IN("<file>"))]} | select(.files_cut or (.holds | length > 0))]}'
+    holds: (.files | map(.path) | map(select(IN("<file>"))))}) | map(select(.files_cut or (.holds | length > 0))))}'
 ```
 
 Several files: `IN("<file>", "<another file>")`. **For a task that is not on the default branch, and for a new one,** use
@@ -153,6 +153,12 @@ git -C "<team>" worktree add --no-track -b "change/<name>" "<tree>" "origin/<sta
 
 `--no-track` stays, else a plain `git push` could go to the default branch. When `<file>` is on the host and not in the new
 worktree, git is set to show a part of the files only: `git -C "<tree>" sparse-checkout disable` changes that for this worktree alone.
+
+**When a sandbox holds git back.** `Operation not permitted` or `Read-only file system` for a path below `.git/worktrees` means that this session's
+sandbox is on. It keeps that folder closed, so this command fails, and so does each later one that writes through `<tree>`: `add`, `commit`, `rebase`,
+`worktree remove`. Ask to run that one command outside the sandbox, in the way this host has for it. Where that is not allowed, say so, give the
+command for the member's own terminal, and go on when it is done. Never make a clone or another folder in place of the worktree. The refused
+command can leave the branch `change/<name>` behind: see the table above.
 
 ## 4. Commit
 
