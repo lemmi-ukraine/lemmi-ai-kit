@@ -324,6 +324,11 @@ CREDENTIAL_CONTENT = (
         rb"(?<![A-Za-z0-9])((sk|rk)_(live|test)_[A-Za-z0-9]{16,}|hf_[A-Za-z0-9]{30,}|GOCSPX-[A-Za-z0-9_-]{10,})",
         "holds a token of a known shape",
     ),
+    # DigitalOcean, Shopify (32 characters after the prefix), SendGrid (two parts, 69 characters).
+    (
+        rb"(?<![A-Za-z0-9])((do[opr]_v1_|shp(at|ca|pa|rt|ss)_)[A-Za-z0-9]{32,}|SG\.(?=[A-Za-z0-9_.-]{66})[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{32,})",
+        "holds a token of a known shape",
+    ),
     (
         rb"(?<![A-Za-z0-9])eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
         "holds a JSON web token",

@@ -3321,6 +3321,64 @@ def test_more_credential_shapes_are_found_by_content(tmp_path: Path) -> None:
     assert _files(run.copy) == {"skills/notes/plain.md", "bindings.md"}
 
 
+def test_a_digitalocean_shopify_or_sendgrid_token_is_found_by_its_documented_prefix(
+    tmp_path: Path,
+) -> None:
+    """The prefixes and lengths each vendor states, read on 2026-12-25.
+
+    - DigitalOcean: https://docs.digitalocean.com/notes/2022/api-token-format/ gives the three
+      prefixes; the examples of https://docs.digitalocean.com/reference/api/oauth/ have 64
+      characters after one.
+    - Shopify: https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens
+      gives `at` and `pa`, and `authenticate-standalone-apps` beside it `rt`. Two changelog entries
+      of 2020 give `ca` and `ss`, and 38 characters with the prefix; their pages are gone, so read
+      web.archive.org/web/2025/https://shopify.dev/changelog/ with
+      `length-of-the-shopify-access-token-is-increasing` or `app-secret-key-length-has-increased`.
+    - SendGrid: https://www.twilio.com/docs/sendgrid/api-reference/api-keys/create-api-keys shows
+      the prefix and two parts; article 44146758703387 of support.sendgrid.com: "always 69
+      characters long".
+    """
+    harness = tmp_path / "h"
+    notes = harness / "skills/notes"
+    run_of = "a1B2c3D4" * 8
+    tokens = {
+        **{kind: f"{kind}_v1_{run_of}" for kind in ("dop", "doo", "dor")},
+        **{
+            f"shop-{kind}": f"shp{kind}_{run_of[:32]}"
+            for kind in ("at", "ca", "pa", "rt", "ss")
+        },
+        "sendgrid": "S" + f"G.{run_of[:20]}-_.{run_of[:41]}_-",
+    }
+    assert {len(token) for token in tokens.values()} == {38, 69, 71}
+    for name, token in tokens.items():
+        _put(notes / f"{name}.md", f"# Deploy\n\nDeploy with {token} now.\n")
+        _put(notes / f"{name}-{token}.md", "A step.\n")
+    # A control: the prefixes in prose, the vendors' short examples and names of the same shape.
+    words = """The prefixes: dop_v1_, doo_v1_ and dor_v1_; shpat_, shpca_, shppa_, shprt_, shpss_; SG.
+An example: shppa_12345678910, SG.xxxxxxxx.yyyyyyyy, dop_v1_example.
+A job: shpat_refresh_every_hour_in_the_background, dop_v1_to_dop_v2_migration_of_every_client.
+A class: SG.CustomerMessaging.NotificationDeliveryReceiptHandler, or a longer one,
+SG.CustomerMessaging.Notifications.Delivery.Receipts.Handlers.DefaultHandlerFactory.
+"""
+    _put(notes / "plain.md", words)
+
+    run = _acquire("harness", harness, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    skipped = run.skipped()
+    for name, token in tokens.items():
+        assert (
+            skipped.get(f"h/skills/notes/{name}.md")
+            == "holds a token of a known shape (line 3)"
+        ), name
+        assert not [text for text in _written(run) if token in text], name
+    in_names = [why for why in skipped.values() if "known shape in its name" in why]
+    assert len(in_names) == len(tokens), skipped
+    assert _files(run.copy) == {"skills/notes/plain.md", "bindings.md"}
+    assert (run.copy / "skills/notes/plain.md").read_text(encoding="utf-8") == words
+
+
 def test_a_hidden_token_is_found_and_a_copied_credential_line_is_warned_by_line(
     tmp_path: Path,
 ) -> None:
