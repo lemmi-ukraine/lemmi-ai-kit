@@ -41,7 +41,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   every file git does not ignore, and checks every copy that could be sent to `origin`: both copies
   of each index entry (the index copy and the working copy `git add` would stage), the working copy
   of an untracked file, and every path the push would send with each file's content and each
-  commit's message.
+  commit's message and headers, but `author` and `committer`. A merged signed tag stands whole in the
+  header `mergetag`.
   With no remote-tracking ref of `origin` this is its first push, which sends what the commits on
   the local branches add or change, whatever another remote holds. With one it is a later push:
   what the commits that `HEAD` holds and no such ref holds add or change, no other local branch
@@ -59,8 +60,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   own, at any depth, unless the `.gitmodules` that git tracks names it, and one the map names, in a
   monorepo, whose service folders are part of it, only with a clone URL); a file under a local-only
   folder, at any depth, other than that folder's own `.gitignore`; a file that is refused for its
-  name (`secret_forms.refused_name`); a file, a commit message or a name of a file holding a key or
-  a token of a known form (`secret_forms.FORMS`); a file or a commit message holding an http or
+  name (`secret_forms.refused_name`); a file, a commit's message or header, or the name of a file or
+  a submodule holding a key or a token of a known form (`secret_forms.FORMS`); a file, or a commit's
+  message or header, holding an http or
   https URL with user information or any URL with a password (an ssh user such as `git@` is
   allowed, and each slash may be escaped, as JSON can write it); one holding an absolute home path
   (`leak_check._PATH_PATTERNS` and `_PATH_WORDS`: an absolute path that passes through a folder
@@ -71,11 +73,13 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   whose name holds a form, on the host (`--branch`) or without that the local one; a text that goes
   out beside the push, such as that of a pull request (`--text`), for what a file's content is
   refused for; more than one local branch on a first push, since it sends exactly one; and a
-  detached `HEAD` on a later one.
-  One file is refused once for one reason: with the line, and with the oldest unpushed commit that
-  holds it and how many later versions do, or none when only the index or the working tree does. No
+  detached `HEAD`, whose commits are read on either push.
+  One file is refused once for one reason: with the line, with the oldest unpushed commit that
+  holds it and how many later versions do, or none when only the index or the working tree does, and
+  with a way out. No
   line shows a value: where a name holds one, the form stands in its place (`leak_check.masked`).
-  Each run that ends in ready or refused says what it looks for (`leak_check.looked_for`). It names
+  Each run that ends in ready or refused says what it looks for (`leak_check.looked_for`) and what it
+  does not read (`_NOT_READ`). It names
   each of the team's own files (`_TEAM_FILES`) that git ignores in a `left out:` line, which
   changes no exit code, since a team may mean it. Before the refusals it prints the `not read:`
   line of `status`, where a repository inside a monorepo makes each service folder of its map count

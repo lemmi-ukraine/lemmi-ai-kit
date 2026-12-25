@@ -1218,6 +1218,25 @@ def test_preflight_reads_what_only_another_remote_holds(
     assert first.code == 1, first.out
 
 
+def test_a_branch_the_host_deleted_counts_as_held_until_a_fetch_that_prunes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-191, as kit-setup's page on the publish says: the host holds the
+    commit no more, and this clone's record of the branch says that it does."""
+    member = pushed_member(tmp_path)
+    git(member, "switch", "-q", "-c", "feature")
+    commit = committed(member, {"mine.md": HOME_LINE})
+    git(member, "push", "-q", "origin", "feature")
+    git(tmp_path / "remotes" / "team.git", "branch", "-D", "feature")
+    git(member, "fetch", "-q", "origin")
+    held = cli(capsys, "preflight", member)
+    assert (held.code, refused(held)) == (0, []), held.out
+    git(member, "fetch", "-q", "--prune", "origin")
+    run = cli(capsys, "preflight", member)
+    home = holds_a_home("mine.md", place=sent_by(member, commit))
+    assert (run.code, refused(run)) == (1, [home]), run.out
+
+
 # What a member did to `old.md`, a file with a home path that `origin/main` holds, and whether
 # the next push, or the commit before it, could send a copy of that path again.
 OLD_FILE_STATES = {
