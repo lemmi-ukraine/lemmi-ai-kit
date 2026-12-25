@@ -264,7 +264,9 @@ each folder it:
    `command`, never which program: a command's words are whatever its author wrote. A Codex
    command rule's words are printed (each a plain word, else `-`): they name the command the rule
    governs, as a matcher names a tool, where a hook's command is the program it runs. A word holds
-   no path or URL, but a host name or a short password still passes. The person's own rules (the
+   no path or URL, but a host name still passes, and so can a password that is short, lacks letters
+   or digits, or is broken up by marks such as dots or dashes (the exact rule is at the end of this
+   item). The person's own rules (the
    user scope's, and in any scope a file that is the same file as one below `~/.codex/rules`, links
    followed) are only counted; a dotfiles repository the home folder does not link to, one it
    holds copies of among them, prints the words of the rules it keeps, because the engineer named
@@ -292,13 +294,16 @@ each folder it:
    characters with a digit and no dot. A command rule's word is checked further: without its
    dashes, without a short flag's letter (`-p<password>`), in each piece between `.`, `_`, `+` and
    `-`, and for a token of a known shape, so such a run prints `-` wherever it stands in the word (a
-   token straight behind another letter or digit can still print, a short flag's letter aside). In
+   token straight behind another letter or digit can still print, a short flag's letter aside). A
+   word that holds a credential word with a value, as item 2 refuses a file's name
+   (`deploy-token-a1b2c3`), prints `-` too, and so does a flag of that shape (`--key-sha256`). In
    any other name a run behind a dot or a dash can still print. A file it cannot open or parse (YAML
    included), an entry of a shape it does
    not know (a `prefix_rule()` call with an argument the rules page does not name, or with one given
    twice), a file it finds nothing in, a rules file over 32 KiB and a statement in one that is no
-   `prefix_rule()` call are printed `unread` with the reason, listed unread in `scope.md` and counted
-   Unread in the census.
+   `prefix_rule()` call are printed `unread` with the reason and listed unread in `scope.md`. The
+   census counts such a file Unread only when every line of it is `unread`: the rules or hooks printed
+   beside one are read (`host-surfaces.md`, section 5).
 
 | Writes | What |
 |---|---|
@@ -315,7 +320,8 @@ skipped listed with its reason, which `scope.md` lists unread, with the row it f
 engineer may name a left-out or skipped file to copy after reading it, and `scope.md` says so.
 Exit 2: stopped, with `stopped: <why>` on standard error (Python older than 3.11, a folder given
 as a relative path, a source or temporary folder that is missing, cannot be listed or overlaps
-the other, a refused harness, a link or a file where a folder goes below `<tmp>`, a copy or
+the other, a refused harness, a harness or a rules file read while `HOME` holds no absolute path (it
+cannot tell the person's own), a link or a file where a folder goes below `<tmp>`, a copy or
 lists folder that already holds files, no git listing beside it);
 nothing was acquired for the scope, so fix the cause and run it again into a fresh `<tmp>` (for
 the interpreter, install Python 3.11 or later; if the same stop prints again, put
@@ -380,7 +386,14 @@ the host's session history, transcripts, caches, credential stores or installed 
   outside a clone (section 5); the program reads that list, deletes it (it holds every name raw)
   and starts no program, so a line whose check fails writes nothing. In a folder that is not a git
   repository git fails and the program does not run: acquire such a folder as a harness. A folder
-  git lists whole (an untracked nested repository) is skipped with that reason:
+  git lists whole (an untracked nested repository) is skipped with that reason. A link where those
+  rows name a folder's files (`.claude/skills`, `.codex/rules`) is listed and skipped, `symlink, not
+  followed`. On no list are a link at a folder above such a one (a host's own folder, `.agents`,
+  `.claude`, `.codex`, `.cursor`, `.gemini`, `.github` or `.kiro`, or one higher up), a submodule in
+  place of either, and a link in place of either that git wrote as a small text file (a checkout with
+  `core.symlinks=false`, as some on Windows are), so check for each before you report a zero. In such
+  a checkout a linked Markdown file is listed and copied, and its text is only the path it leads to; a
+  linked settings, hook, MCP or rules file is listed, never copied, and gives an `unread` row:
 
 ```sh
 # acquire the project scope

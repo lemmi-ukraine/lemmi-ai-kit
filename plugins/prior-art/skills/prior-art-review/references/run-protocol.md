@@ -580,9 +580,9 @@ The window's method, its commands and the `delta.md` form are rescan-compare's
 7. Phase 1 step 8: the start question and at most one scope question, the window shown in that reply,
    before any agent starts.
 8. The pilot maps the window (its census over the changed files, the releases as its timeline); the
-   readers write rows only for mechanisms the window added or changed and put a removed one into the
-   area's lessons with its `commit:` citation; the header values carry `Source window` (briefs.md marks
-   each line).
+   readers write rows only for mechanisms the window added or changed, each citing the window commit
+   that did it, and put a removed one into the area's lessons with its `commit:` citation; the header
+   values carry `Source window` (briefs.md marks each line).
 9. Phases 5 to 9 as written; the writer also writes `<run>/delta.md` in its release-window form.
 
 ### Onboarding: `--onboard [user|project|both]`
@@ -619,7 +619,8 @@ The window's method, its commands and the `delta.md` form are rescan-compare's
 4. The pilot lists the local items in `map.md`, a hook binding, MCP server or command rule as
    `<folder>/bindings.md#<name>` (`project`, `user` or `user/project`, as
    [area-protocol.md](../../practice-inventory/references/area-protocol.md), section 11, says), and
-   one whose name was redacted (Name `-`, its Detail not `in <path>`) as `<folder>/bindings.md:<line>`,
+   one whose name was redacted (Name `-`, its Detail not `in <path>`), or whose name another row of the
+   same `bindings.md` also has, as `<folder>/bindings.md:<line> (<name>)`, the name as printed,
    so a row resting on that line has an item to come from (briefs.md, the pilot and the writer). A
    `frontmatter` row of `bindings.md` is no item: it lists by name only the frontmatter keys the copy
    dropped from a file, which belongs to that file's own item. The

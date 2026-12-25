@@ -116,7 +116,8 @@ shipped spec.
 
 A multi-service spec, and any spec of a team project, follows [multi-service.md](multi-service.md):
 with no line it lives in the tracked location and is committed there once all its documents are
-approved, or with the implementing code in the monorepo layout. With a line, its
+approved, or with the implementing code in the monorepo layout, except one that streams will build,
+which is committed before their briefs are cut. With a line, its
 [Where the spec lives](multi-service.md#where-the-spec-lives-and-when-it-is-committed) says what
 each label changes there: under `keep untracked`, or `delete` where `.specs/` is ignored, the spec
 is a single uncommitted copy; under `commit with the code` and `delete` a multi-service spec is

@@ -146,9 +146,11 @@ Worth knowing, none of it a vulnerability report:
    - **Git settings inside the project.** A `.git` folder that came in an
      archive, not through `git clone`, can name programs that git starts. The
      kit's scripts run git, and so does the README-reminder hook, at each
-     prompt, in a project whose `.ai/readme-reminder-hook.json` switches it on,
-     and in a service with no `.ai/` of its own that a team map lists, when its
-     team project's file does.
+     prompt, in a project whose `.ai/readme-reminder-hook.json` switches it on.
+     A repository with no `.ai/` of its own follows another project's file, and
+     git then starts in that repository: a service that a team map lists, or a
+     linked worktree of one, follows its team project's, and any other the one
+     in the nearest folder above it that holds `.ai/`.
    - **Commands that run the project's code on purpose**: its tests, its build,
      and the app import in the Bruno steps.
 6. **The Prior Art pack reads outside sources as data.** It fetches the named

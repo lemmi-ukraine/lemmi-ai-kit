@@ -52,6 +52,11 @@ and enable/disable controls instead of copying skills into a project.
 A team project records the release its members work on, and the packs, in `.ai/team-kit.toml`
 (`release = "<release>"`, `packs = [...]`). Workspace mode's scaffold seeds it at team setup
 ([workspace-mode.md](workspace-mode.md), step 4); the lead edits `release` to move the team.
+
+**Never move the team to 1.4.0 or an earlier release.** The 1.4.0 tag has none of the team project's
+steps, so every machine of the team needs a kit release later than 1.4.0, and tags up to 1.3.0 also
+carry the interpreter issue that the kit's SECURITY.md describes.
+
 The `status` action of `team-project` compares a member's installed kit with it and, when they
 differ, prints the commands below with the team's release and packs filled in. Committed project settings cannot hold
 a team to one release on either host, so each member moves their own install, and the move applies
@@ -62,7 +67,8 @@ there with a local repository standing in for GitHub; not run again for this pag
 
 1. Save what `claude plugin list --json` prints in each of your projects: each pack's scope and
    project, and whether it is on. Step 2 erases that record.
-2. Outside your projects: `claude plugin marketplace remove lemmi`. It uninstalls every pack.
+2. Outside your projects: `claude plugin marketplace remove lemmi`. It uninstalls every pack and
+   forgets whether auto-update was on.
 3. `claude plugin marketplace add lemmi-ukraine/lemmi-ai-kit@<release>`
 4. Install each pack again with its own scope, from that project's folder for a project or local
    scope, and turn off again what was off:
