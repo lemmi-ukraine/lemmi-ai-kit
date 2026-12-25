@@ -629,6 +629,15 @@ STAYS_HERE = (
 )
 
 
+def in_a_mapped_folder(path: str, folder: str, place: str = "") -> str:
+    """What `preflight` says when no repository lies there: the folder can be part of this one."""
+    return (
+        f"refused: {path}: a file under the service folder {folder}{place}; if the folder is part "
+        "of this repository, name it in .ai/service-folders.txt, which git must track; if not,"
+        f"{STAYS_HERE.removeprefix(';')}"
+    )
+
+
 def in_a_service(path: str, folder: str, place: str = "") -> str:
     return (
         f"refused: {path}: a file under the service folder {folder}{place}{STAYS_HERE}"
@@ -747,7 +756,7 @@ def test_preflight_refuses_a_service_folder_in_another_letter_case(
     write(project / "Orders" / "main.py", "print('orders')\n")
     git(project, "add", "-f", "Orders/main.py")
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [in_a_service("Orders/main.py", "Orders")], run.out
+    assert refused(run) == [in_a_mapped_folder("Orders/main.py", "Orders")], run.out
 
 
 @pytest.mark.skipif(
@@ -2177,7 +2186,7 @@ def test_preflight_refuses_a_file_under_a_mapped_folder_that_is_no_repository(
     write(project / "orders" / "main.py", "print('orders')\n")
     git(project, "add", "-f", "orders/main.py")
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [in_a_service("orders/main.py", "orders")], run.out
+    assert refused(run) == [in_a_mapped_folder("orders/main.py", "orders")], run.out
     assert run.code == 1, run.out
 
 
@@ -3705,6 +3714,36 @@ def test_the_way_out_of_a_clone_url_in_a_monorepos_map_works(
     assert (run.code, refused(run)) == (0, []), run.out
 
 
+@pytest.mark.parametrize("clone", ["-", url("web")], ids=["without", "with"])
+def test_a_folder_of_this_repository_that_no_tracked_list_names_is_not_told_to_leave_git(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], clone: str
+) -> None:
+    """team-project-collaboration#TC-179, a repository whose list of service folders lies there and git
+    does not track it, or that has none: its own code is refused as a service's. The way out is taken as
+    it is printed, with a clone URL in the map in two steps, and no commit is made again."""
+    project = team(tmp_path, [("web", clone)])
+    write(project / "web" / "main.py", "print('web')\n")
+    git(project, "add", "-f", "web/main.py")
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "the code")
+    held = in_a_mapped_folder("web/main.py", "web", sent_by(project, "HEAD"))
+    for listed_here in (False, True):
+        if listed_here:
+            write(project / ".ai" / "service-folders.txt", "web\n")
+        run = cli(capsys, "preflight", project)
+        assert held in refused(run), run.out
+        assert not any(x.startswith("way out: ") for x in run.lines), run.out
+    git(project, "add", ".ai/service-folders.txt")
+    run = cli(capsys, "preflight", project)
+    if clone != "-":
+        assert run.code == 1 and all("write - there" in x for x in refused(run)), (
+            run.out
+        )
+        write(project / ".ai" / "team-map.md", map_text([("web", "-")]))
+        run = cli(capsys, "preflight", project)
+    assert (run.code, refused(run)) == (0, []), run.out
+
+
 def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3952,7 +3991,7 @@ def test_what_a_refusal_says_to_write_in_the_place_of_a_value_passes(
 @pytest.mark.parametrize(
     ("folder", "path", "said"),
     [
-        ("orders", "orders/note.md", in_a_service),
+        ("orders", "orders/note.md", in_a_mapped_folder),
         ("group/ledger", "group/ledger", in_a_service),
         (".ai/handoffs", ".ai/handoffs/note.md", in_local_only),
     ],
@@ -3982,7 +4021,8 @@ def test_a_file_that_must_stay_here_names_its_commit_and_the_way_out_works(
     git(member, "commit", "-q", "-m", "taken back")
     before = check(capsys, member)
     assert said(path, folder, sent_by(member, "HEAD~1")) in refused(before), before.out
-    assert any(line.startswith("way out: ") for line in before.lines), before.out
+    again = any(line.startswith("way out: ") for line in before.lines)
+    assert again == (said != in_a_mapped_folder), "that commit may be right as it is"
     git(member, "reset", "-q", "--soft", base)
     committed(member, {".gitignore": f"/{folder}/\n"})
     after = check(capsys, member)
