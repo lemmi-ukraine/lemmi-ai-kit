@@ -3844,23 +3844,27 @@ def test_the_oldest_commit_is_the_one_below_the_others_whatever_its_date(
     assert refused(run) == [held], run.out
 
 
-@pytest.mark.parametrize("copy", ["staged", "working", "both", "one content"])
+@pytest.mark.parametrize(
+    "copy", ["staged", "not compared", "working", "both", "one content"]
+)
 def test_a_value_no_commit_holds_names_no_commit(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], copy: str
 ) -> None:
     """In the index and not in the working copy, the file a person opens shows nothing, so the refusal
     says which copy it is. Where both hold it, the line is that of the working copy. An untouched
-    working copy, whose content is the staged one, is not read, and is no reason to say so."""
+    working copy, whose content is the staged one, is not read, and is no reason to say so. One that
+    git was told not to compare is read."""
     member = pushed_member(tmp_path)
     write(member / "a.md", f"one\n{TOKEN}\n" if copy != "working" else "clean\n")
     git(member, "add", "a.md")
+    if copy == "not compared":
+        git(member, "update-index", "--assume-unchanged", "a.md")
     if copy != "one content":
-        write(
-            member / "a.md", "clean\n" if copy == "staged" else f"one\ntwo\n{TOKEN}\n"
-        )
+        kept = copy in ("working", "both")
+        write(member / "a.md", f"one\ntwo\n{TOKEN}\n" if kept else "clean\n")
     run = check(capsys, member)
     line = 3 if copy in ("working", "both") else 2
-    place = STAGED if copy == "staged" else ""
+    place = STAGED if copy in ("staged", "not compared") else ""
     assert refused(run) == [holds_a_token("a.md", line, place)], run.out
 
 
@@ -3904,6 +3908,23 @@ def test_the_line_is_the_one_an_editor_shows(
         holds_a_url("a.txt", line + 1),
         holds_a_home("a.txt", line + 2),
         holds_a_token("a.txt", line),
+    ]
+
+
+def test_the_first_line_of_a_reason_is_named_whatever_pattern_finds_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two patterns find a URL here, and two a machine path. All of it stands there again behind the
+    place where a long file is cut."""
+    member = pushed_member(tmp_path)
+    drive = "D:" + "\\work\\repo\n"
+    held = f"a note\nftp://u:p@example.test/x\n{SECRET_LINE}{drive}{HOME_LINE}{TOKEN}\n{TOKEN}\n"
+    long = "a line\n" * (leak_check._PIECE // 4)  # pyright: ignore[reportPrivateUsage]
+    write(member / "a.txt", held + long + held)
+    assert refused(check(capsys, member)) == [
+        holds_a_url("a.txt", 2),
+        holds_a_home("a.txt", 4),
+        holds_a_token("a.txt", 6),
     ]
 
 
@@ -3975,10 +3996,27 @@ def test_only_a_path_with_a_content_is_refused_for_its_name(
     write(member / ".gitmodules", '[submodule "x"]\n\tpath = x.p12\n\turl = ../x\n')
     git(member, "add", "-A")
     git(member, "commit", "-q", "-m", "a submodule")
-    clean = check(capsys, member)
-    assert (clean.code, refused(clean)) == (0, []), clean.out
+    for _ in ("a later push", "a first push, which reads every working copy"):
+        clean = check(capsys, member)
+        assert (clean.code, refused(clean)) == (0, []), clean.out
+        if git(member, "remote"):
+            git(member, "remote", "remove", "origin")
     (member / ".env").symlink_to("settings.txt")
     assert refused_names(check(capsys, member)) == [".env"]
+    git(member, "add", ".env")
+    (member / ".env").unlink()
+    (gone,) = refused(check(capsys, member))
+    assert f"{STAGED}; " in gone, "a file that is gone has no content"
+
+
+def test_a_file_refused_for_its_folder_is_refused_for_nothing_else(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It must not be sent whatever it holds and is called."""
+    member = pushed_member(tmp_path)
+    committed(member, {"online/.ai/tmp/.env": f"{TOKEN}\n"})
+    (line,) = refused(check(capsys, member))
+    assert "local-only folder" in line
 
 
 # --- the messages, the branch and the text of the pull request ---
@@ -4063,6 +4101,7 @@ def test_the_name_of_the_branch_on_the_host_is_judged_and_never_shown(
     for harmless in ("feature/online-payment", "sk-learn-2-migration-plan"):
         run = check(capsys, member, "--branch", harmless)
         assert (run.code, refused(run)) == (0, []), run.out
+        assert ", the name of the branch on the host, " in run.out
     host = check(capsys, member, "--branch", named)
     (line,) = refused(host)
     assert line.startswith(
@@ -4076,6 +4115,11 @@ def test_the_name_of_the_branch_on_the_host_is_judged_and_never_shown(
     assert local.code == 1 and not shows(local, TOKEN)
     run = check(capsys, member, "--branch", "feature/online-payment")
     assert (run.code, refused(run)) == (0, []), run.out
+    if push == "later":
+        # A new branch without a commit, in a project whose other branches were pushed.
+        git(member, "checkout", "-q", "--orphan", f"other/{TOKEN}")
+        (line,) = refused(check(capsys, member))
+        assert line.startswith(f"refused: the name of the local branch {HOLDS_A_TOKEN}")
 
 
 @pytest.mark.parametrize("name", ["", " \n"])
@@ -4310,6 +4354,19 @@ def test_every_git_lfs_file_without_its_content_is_named_and_nothing_is_ready(
             holds_a_token("a.bin", 2, sent_by(member, old)),
         ],
     ), after.out
+
+
+def test_a_git_lfs_pointer_is_judged_with_the_content_it_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The push sends both: here a value in a line below the pointer, and one in the content."""
+    member = pushed_member(tmp_path)
+    store_content(member / ".git" / "lfs", SECRET_LINE.encode())
+    write(member / "a.bin", f"{pointer_to(SECRET_LINE.encode())}{TOKEN}\n")
+    assert refused(check(capsys, member)) == [
+        holds_a_url("a.bin"),
+        holds_a_token("a.bin", 4),
+    ]
 
 
 def test_a_git_lfs_file_the_host_already_has_stops_nothing(
