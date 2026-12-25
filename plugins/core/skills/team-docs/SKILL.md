@@ -43,7 +43,8 @@ When this session was summarised since you read `sharing-a-change.md`, read it a
 
 ## The commands
 
-Replace each `<word>` in a command by its value, inside the quotes that stand there, never by `$PWD` or a variable. `<team>` is the absolute
+Replace each `<word>` in a command by its value, inside the quotes that stand there, never by `$PWD` or a variable: the member reads the
+command before the yes, and zsh takes `$name:r` for a sign of its own. `<team>` is the absolute
 path of the team project, `<tree>` that of the change's worktree, `<docs>` the docs folder's name (`docs`),
 `<file>` the doc from the team project's own folder (`docs/flows/refund.md`), `<service>` the absolute path of a
 service. `<main>` is the service's default branch as its clone last got it, such as `origin/main`:
@@ -52,7 +53,8 @@ service. `<main>` is the service's default branch as its clone last got it, such
 git -C "<service>" symbolic-ref --short refs/remotes/origin/HEAD
 ```
 
-When that prints nothing, the service counts as not checked. Read only services that the status in step 1 calls `present`, or `present`
+When that prints nothing, or a branch that `git -C "<service>" rev-parse --verify --quiet "<main>"` does not find, the service counts as
+not checked: say which of the two, and give the member `git -C "<service>" fetch origin` and `git -C "<service>" remote set-head origin --auto`. Read only services that the status in step 1 calls `present`, or `present`
 with another remote or none: in an empty folder git would answer for the team project around it. One that the status finds in a
 folder of another name counts as not checked until the member renames that folder. **In a monorepo** the status lists no
 service: each service folder that the team map names counts, and its `<main>` is the team project's.
@@ -275,7 +277,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit team-docs changes --project "<absolute team project>" --ref default --since "<YYYY-MM-DD>"
 ```
 
-Show the list as it is, the services that were not checked too. "May be out of date" means that the code moved, not that the doc is wrong. **A doc
+Show the list as it is, in its order (the changes: newest day first), the services that were not checked too. "May be out of date" means that the code moved, not that the doc is wrong. **A doc
 leaves the list by a reading,** one doc at a time. Look for an open change and make the worktree first, as in step 4. Then:
 
 1. `git -C "<service>" diff "<old commit>" "<main>" -- "<path>"` for each path that changed, and each statement of the doc that it touches

@@ -47,7 +47,7 @@ When this session was summarised since you read `sharing-a-change.md`, read it a
 ## The commands
 
 Replace each `<word>` in a command by its value, inside the quotes that stand there, never by
-`$PWD` or a variable. `<team>` is the absolute path of the team project, `<tree>` that of a change's worktree. The kit's own commands begin with
+`$PWD` or a variable: the member reads the command before the yes, and zsh takes `$name:r` for a sign of its own. `<team>` is the absolute path of the team project, `<tree>` that of a change's worktree. The kit's own commands begin with
 `uv run`, work from any folder, and say what each path is. Where the host does not set
 `${CLAUDE_PLUGIN_ROOT}`, it is the folder two levels above this skill's own.
 

@@ -632,7 +632,8 @@ A set-up run after the publish changes files that every member's agent loads, so
 commands write in the checkout itself and not in a worktree, and no block is ever written by hand instead:
 
 1. In the team project's checkout, `git status --porcelain` and `git branch --show-current`: on the default branch with nothing
-   changed, offer `git pull --no-rebase --ff-only` and go on after it. Otherwise say what you found and ask the lead first.
+   changed, offer `git pull --no-rebase --ff-only` and go on after it. Otherwise say what you found and ask the lead first: an edit of
+   their own in a file that this run writes too would go into the commit with it, so they commit it or set it aside before.
 2. Run the six steps here as always. Their writes stay uncommitted.
 3. Go on with [Publish](team-project.md#publish), A2: its table, then the new branch, which takes the written files along, the commit
    by path, `preflight` and the push of that branch. The lead opens the pull request.
