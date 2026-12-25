@@ -401,7 +401,8 @@ REDACTIONS = [
     ),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{12,}"), "Bearer [REDACTED]"),
     (re.compile(r"AIza[A-Za-z0-9_\-]{20,}"), "[REDACTED_GOOGLE_KEY]"),
-    (re.compile(_KEY_START + r"AKIA[A-Z0-9]{12,}"), "[REDACTED_AWS_KEY]"),
+    # Without `_KEY_START`, unlike the leak list: a key after a letter is masked too, and that harms nobody.
+    (re.compile(r"AKIA[A-Z0-9]{12,}"), "[REDACTED_AWS_KEY]"),
     (GITHUB_PREFIXED_TOKEN_RE, "[REDACTED_GITHUB_TOKEN]"),
     (GITHUB_FINE_GRAINED_PAT_RE, "[REDACTED_GITHUB_TOKEN]"),
     *PROVIDER_TOKEN_REDACTIONS,

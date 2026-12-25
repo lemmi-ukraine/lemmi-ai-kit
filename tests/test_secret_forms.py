@@ -25,9 +25,10 @@ import time
 import uuid
 import zipfile
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -37,6 +38,8 @@ from lemmi_ai_kit.secret_forms import (
     LIMITS,
     REFUSED_NAMES,
     Finding,
+    SecretForm,
+    _tried,  # pyright: ignore[reportPrivateUsage]
     refused_name,
     secrets_in,
     secrets_in_name,
@@ -295,6 +298,8 @@ _AFTER_SK = (
 _HARMLESS: Mapping[str, str] = {
     "slug": _SLUG,
     **{f"name sk + {name}": "sk" + "-" + name for name in _AFTER_SK},
+    "key type of SSH": "sk" + "-ssh-ed25519-cert-v01",
+    "key type of SSH with its domain": "sk" + "-ssh-ed25519-cert-v01@openssh.com",
     "words after glpat-": "glpat" + "-your-gitlab-access-token",
     "words after GOCSPX-": "GOCSPX" + "-your-google-client-secret",
     "placeholder of GitHub": "ghp" + "_" + "x" * 36,
@@ -411,6 +416,14 @@ def test_a_word_after_sk_has_at_most_20_letters_and_3_digits() -> None:
     assert _is_key(sk + letters)
     assert _is_key(sk + letters[:16] + "1234")
     assert _is_key(sk + letters[:10] + "7" + letters[:10])
+
+
+def test_one_key_type_of_ssh_passes_and_nothing_that_only_begins_like_it() -> None:
+    key_type = "sk" + "-ssh-ed25519-cert-v01"
+    assert not _is_key(key_type)
+    for longer in ("x", "1", "-", "-" + _run(24)):
+        assert _is_key(key_type + longer), longer
+    assert _is_key(key_type[:-1] + "2")
 
 
 def test_made_up_keys_of_each_usual_shape_are_found() -> None:
@@ -542,6 +555,13 @@ def test_a_line_added_in_single_bytes_to_a_utf_16_file_is_read_too() -> None:
     assert {found.form for found in secrets_in(content)} == {"npm token", "PyPI token"}
 
 
+def test_the_findings_of_two_encodings_are_in_the_order_of_the_lines() -> None:
+    """The single bytes are searched first, and here their value stands below the other one."""
+    above, below = _ONE_EACH["PyPI token"], _ONE_EACH["npm token"]
+    content = f"{above}\n\n\n".encode("utf-16-le") + below.encode()
+    assert secrets_in(content) == (Finding("PyPI token", 1), Finding("npm token", 4))
+
+
 def test_a_content_of_any_bytes_is_judged_without_an_error() -> None:
     drawn = random.Random(6)
     for size in (0, 1, 2, 3, 5, 4096):
@@ -609,7 +629,7 @@ def test_the_two_patterns_tried_once_in_a_run_find_what_finditer_finds() -> None
         ),
     }
     drawn = random.Random(20261225)
-    once = {form.name: form.pattern for form in FORMS if form.starts is not None}
+    once = {form.name: form.pattern for form in FORMS if form.run is not None}
     assert set(once) == set(pieces)
     for name, pattern in once.items():
         lines = ["".join(drawn.choices(pieces[name], k=9)) for _ in range(20_000)]
@@ -621,6 +641,108 @@ def test_the_two_patterns_tried_once_in_a_run_find_what_finditer_finds() -> None
         print(f"{name}: {len(expected)} of {len(lines)} lines hold one")
         assert 100 < len(expected) < 19_000
         assert secrets_in("\n".join(lines).encode()) == tuple(expected)
+
+
+# --- the letters that are searched first -------------------------------------------------------------
+
+
+def _other_beginning(form: SecretForm) -> str | None:
+    """How a text can begin that the pattern of `form` matches, but with none of its letters; None when
+    there is no such text.
+
+    The parsed pattern is walked, one character at a time, until each way through it has begun with some
+    of the letters. What only looks around is passed over: it leaves texts out and adds none. A part
+    that is not known here counts as another beginning, so the answer None is always a proof."""
+    parse = cast("Callable[[str], Any]", importlib.import_module("re._parser").parse)
+    assert form.pattern.flags == re.UNICODE, "letter case and the like are not walked"
+    ways: list[tuple[str, list[Any]]] = [("", list(parse(form.pattern.pattern)))]
+    while ways:
+        begun, parts = ways.pop()
+        if begun.startswith(form.letters):
+            continue
+        if not parts or not any(each.startswith(begun) for each in form.letters):
+            return begun
+        (kind, what), *rest = parts
+        match repr(kind):
+            case "LITERAL":
+                ways.append((begun + chr(what), rest))
+            case "IN" if {repr(each) for each, _ in what} <= {"LITERAL", "RANGE"}:
+                for each, sign in what:
+                    first, last = sign if repr(each) == "RANGE" else (sign, sign)
+                    ways += [(begun + chr(c), rest) for c in range(first, last + 1)]
+            case "BRANCH":
+                ways += [(begun, [*each, *rest]) for each in what[1]]
+            case "SUBPATTERN":
+                ways.append((begun, [*what[3], *rest]))
+            case "MAX_REPEAT":
+                least, most, each = what
+                if least == 0:
+                    ways.append((begun, rest))
+                if most > 0:
+                    again = (kind, (max(least - 1, 0), most - 1, each))
+                    ways.append((begun, [*each, again, *rest]))
+            case "AT" | "ASSERT" | "ASSERT_NOT":
+                ways.append((begun, rest))
+            case _:
+                return begun + "?"
+    return None
+
+
+@pytest.mark.parametrize("form", FORMS, ids=lambda form: form.name)
+def test_every_text_that_a_pattern_matches_begins_with_the_letters_of_its_form(
+    form: SecretForm,
+) -> None:
+    """Only where the letters stand is the pattern tried, so a pattern that grew past them would miss
+    keys without a word. The controls are such patterns: one more kind, and one more character that can
+    stand before."""
+    assert form.letters and all(len(each) >= 2 for each in form.letters)
+    assert _other_beginning(form) is None
+    text = form.pattern.pattern
+    for grown, beginning in ((f"(?:{text})|#key", "#"), (f"#?(?:{text})", "#")):
+        assert _other_beginning(replace(form, pattern=re.compile(grown))) == beginning
+
+
+def test_a_form_with_the_wrong_letters_is_blind_and_the_proof_says_so() -> None:
+    """The control in full: a kind is added to the pattern of Slack and forgotten in its letters."""
+    slack = next(form for form in FORMS if form.name == "Slack token")
+    text = slack.pattern.pattern
+    assert text.count("|xwfp)") == 1
+    planted = replace(slack, pattern=re.compile(text.replace("|xwfp)", "|xwfp|xnew)")))
+    value = "xnew" + "-1" + _run(16)
+    assert planted.pattern.search(value) and not list(_tried(planted, value))
+    assert _other_beginning(planted) == "xn"
+    whole = replace(planted, letters=(*slack.letters, "xnew-"))
+    assert list(_tried(whole, value)) and _other_beginning(whole) is None
+
+
+@pytest.mark.parametrize("form", FORMS, ids=lambda form: form.name)
+def test_the_letters_first_find_what_the_pattern_finds_alone(form: SecretForm) -> None:
+    """The same places as `finditer`, in texts drawn from values of the form, its letters and what can
+    stand around them. Many values hold a second beginning: the search goes on after the whole value."""
+    values = list(_KINDS[form.name].values())
+    pieces = (*values * 2, *(value[:-1] for value in values), *form.letters * 3)
+    pieces += (
+        " ",
+        "\n",
+        "-",
+        "_",
+        ".",
+        "x",
+        "7",
+        '"',
+        ":",
+        "\\n",
+        "\xe9",
+        "." + _run(6),
+    )
+    drawn = random.Random(form.name)
+    several = 0
+    for _ in range(3000):
+        text = "".join(drawn.choices(pieces, k=drawn.randrange(1, 9)))
+        expected = [match.span() for match in form.pattern.finditer(text)]
+        assert [match.span() for match in _tried(form, text)] == expected
+        several += len(expected) > 1
+    assert several > 20
 
 
 # --- the names of files -----------------------------------------------------------------------------
@@ -756,3 +878,15 @@ def test_the_session_report_masks_what_its_leak_list_finds(
     masked = redact(text)
     assert not any(pattern.search(masked) for pattern in leaks)
     assert not _shows(masked, value)
+
+
+def test_the_session_report_masks_an_aws_key_after_a_letter_too() -> None:
+    """There masking too much harms nobody. Its leak list keeps the guard, as the control shows."""
+    script = _load(_EXTRACTOR, "extract_sessions_aws")
+    leaks = cast("list[re.Pattern[str]]", script.LEAK_PATTERNS)
+    redact = cast("Callable[[str], str]", script.redact)
+    for value in _KINDS["AWS access key"].values():
+        for before in "xZ7":
+            text = f"see {before}{value} here"
+            assert not any(pattern.search(text) for pattern in leaks)
+            assert redact(text) == f"see {before}[REDACTED_AWS_KEY] here"

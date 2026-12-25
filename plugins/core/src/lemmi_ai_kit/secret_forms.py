@@ -13,7 +13,7 @@ opens nothing and runs nothing: it judges the bytes and names it is given. Four 
    a `=` or `:`. Such a value can be a key, but its form is not known. Nor are home folders and long
    hexadecimal texts, which are masked too.
 3. **The time grows with the length of the content, whatever it holds.** Two patterns would not keep
-   to that by themselves: see `SecretForm.starts`.
+   to that by themselves: see `SecretForm.run`.
 4. **A content is searched whatever its encoding, and also when it is no text.** See `secrets_in`.
 
 What is not found stands in `LIMITS`, and only there. So a caller prints the names of `FORMS`,
@@ -34,16 +34,22 @@ from fnmatch import fnmatchcase
 class SecretForm:
     """One kind of key or token: the name to print, and the pattern of its text.
 
+    `letters` are what every text that the pattern matches begins with, one of them. They are searched
+    first and the pattern is tried only there, which takes about a thirtieth of the time.
+    tests/test_secret_forms.py proves for each form that no match can begin otherwise.
+
     `harmless` is what fits the pattern and is no key; for every form a placeholder is none either, see
-    `_PLACEHOLDER`. `starts` and `run` are for a pattern that reads
-    a whole run of characters before it can fail: where a match can start, and the run after it. When
-    such a pattern fails, it fails from each later start in the same run too, so it is tried once in a
-    run. Tried from every start, one line of a million characters would take minutes."""
+    `_PLACEHOLDER`.
+
+    `run` is for a pattern that reads a whole run of characters before it can fail: that run, from the
+    place where the pattern is tried. When such a pattern fails, it fails from each later place in the
+    same run too, so it is tried once in a run. Tried at every place, one line of a million characters
+    would take minutes."""
 
     name: str
     pattern: re.Pattern[str]
+    letters: tuple[str, ...]
     harmless: re.Pattern[str] | None = None
-    starts: re.Pattern[str] | None = None
     run: re.Pattern[str] | None = None
 
 
@@ -84,12 +90,16 @@ _WORD = (
 # scans for (docs.github.com, "Supported secret scanning patterns") names each of those seven kinds
 # too, but gives no prefix and no length.
 FORMS: tuple[SecretForm, ...] = (
-    SecretForm("GitHub token", re.compile(_START + r"gh[pousr]_[A-Za-z0-9]{36,}")),
+    SecretForm(
+        "GitHub token",
+        re.compile(_START + r"gh[pousr]_[A-Za-z0-9]{36,}"),
+        letters=("ghp_", "gho_", "ghu_", "ghs_", "ghr_"),
+    ),
     SecretForm(
         "GitHub fine-grained token",
         re.compile(_START + r"github_pat_(?=[A-Za-z0-9_]*[A-Z])[A-Za-z0-9_]{36,}"),
-        starts=re.compile(_START + r"github_pat_"),
-        run=re.compile(r"[A-Za-z0-9_]*"),
+        letters=("github_pat_",),
+        run=re.compile(_START + r"github_pat_[A-Za-z0-9_]*"),
     ),
     # Read on docs.gitlab.com/security/tokens, "Token prefixes": every prefix it lists but
     # `_gitlab_session=`, the cookie of a signed-in browser. The least length is that of GitLab's own
@@ -103,6 +113,7 @@ FORMS: tuple[SecretForm, ...] = (
             _START + r"gl(?:(?:pat|oas|dt|rtr?|cbt|jsrt|ptt|ft|agent|wt|soat|ffct|hcat)"
             r"-[A-Za-z0-9_\-]{20,}|imt-[a-z0-9]{20,})"
         ),
+        letters=("gl",),
         harmless=re.compile(r"gl(?!imt)[a-z]++(?:-[a-z]++)++"),
     ),
     # Read on docs.slack.dev, "Tokens" and "Using token rotation": xoxb, xoxp, xoxe, xapp and xwfp;
@@ -112,27 +123,39 @@ FORMS: tuple[SecretForm, ...] = (
     SecretForm(
         "Slack token",
         re.compile(_START + r"(?:xox[abceprs]|xapp|xwfp)-[0-9][A-Za-z0-9\-]{16,}"),
+        letters=("xox", "xapp-", "xwfp-"),
     ),
     # Read on github.blog, "Announcing npm's new access token format": `npm`, an underscore, and then
     # as in a GitHub token letters and digits, the last six a checksum.
-    SecretForm("npm token", re.compile(_START + r"npm_[A-Za-z0-9]{36,}")),
+    SecretForm(
+        "npm token",
+        re.compile(_START + r"npm_[A-Za-z0-9]{36,}"),
+        letters=("npm_",),
+    ),
     # Read on huggingface.co/docs/hub/security-tokens: `hf_` and `hf_oauth_`. No page gives a length;
     # 34 characters are usual, and a snake_case name has no run of 30.
     SecretForm(
         "Hugging Face token",
         re.compile(_START + r"hf_(?:oauth_)?[A-Za-z0-9]{30,}"),
+        letters=("hf_",),
     ),
     # Read on docs.pypi.org/api/secrets: `pypi-` and at least 85 characters, a macaroon in base64.
     # PyPI's source (pypi/warehouse, macaroons/services.py) writes version 2 of that format, which
     # begins with `AgE`; a long name that begins with `pypi-` does not.
-    SecretForm("PyPI token", re.compile(_START + r"pypi-AgE[A-Za-z0-9_\-]{82,}")),
+    SecretForm(
+        "PyPI token",
+        re.compile(_START + r"pypi-AgE[A-Za-z0-9_\-]{82,}"),
+        letters=("pypi-AgE",),
+    ),
     SecretForm(
         "Stripe key",
         re.compile(_START + r"(?:[sr]k_(?:test|live)|whsec)_[A-Za-z0-9]{16,}"),
+        letters=("sk_", "rk_", "whsec_"),
     ),
     SecretForm(
         "AWS access key",
         re.compile(_START + r"AKIA[A-Z0-9]{12,}"),
+        letters=("AKIA",),
         harmless=_AWS_EXAMPLE,
     ),
     # Read in the IAM user guide (docs.aws.amazon.com), "Understanding unique ID prefixes": `ASIA`. The
@@ -140,6 +163,7 @@ FORMS: tuple[SecretForm, ...] = (
     SecretForm(
         "temporary AWS access key",
         re.compile(_START + r"ASIA[A-Z0-9]{16}(?![A-Za-z0-9])"),
+        letters=("ASIA",),
         harmless=_AWS_EXAMPLE,
     ),
     # Read on docs.cloud.google.com/docs/authentication/api-keys: the example has 35 characters after
@@ -149,6 +173,7 @@ FORMS: tuple[SecretForm, ...] = (
     SecretForm(
         "Google API key",
         re.compile(r"AIza[A-Za-z0-9_\-]{35}(?![A-Za-z0-9_\-])"),
+        letters=("AIza",),
     ),
     # Read on codelabs.developers.google.com/generate_creatives_google_ads: `GOCSPX-` and a made-up
     # value of 26 characters. No page of Google gives a length; 28 are usual. Small words with single
@@ -156,26 +181,36 @@ FORMS: tuple[SecretForm, ...] = (
     SecretForm(
         "Google client secret",
         re.compile(_START + r"GOCSPX-[A-Za-z0-9_\-]{24,}"),
+        letters=("GOCSPX-",),
         harmless=re.compile(r"GOCSPX(?:-[a-z]++)++"),
     ),
-    SecretForm("private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
+    SecretForm(
+        "private key block",
+        re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+        letters=("-----BEGIN ",),
+    ),
     SecretForm(
         "JSON web token",
         re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}"),
-        starts=re.compile(r"eyJ"),
-        run=re.compile(r"[A-Za-z0-9_\-]*"),
+        letters=("eyJ",),
+        run=re.compile(r"eyJ[A-Za-z0-9_\-]*"),
     ),
     # Words and whole numbers with hyphens or underscores between them are a name, such as that of a
-    # task about `sk-learn`.
+    # task about `sk-learn`. So is one key type of SSH, that of a certificate for a security key, whose
+    # five digits no word has.
     SecretForm(
         "key that begins with sk-",
         re.compile(_START + r"sk-[A-Za-z0-9_\-]{16,}"),
-        harmless=re.compile(rf"sk-{_WORD}(?:[-_]++{_WORD})*+[-_]*+"),
+        letters=("sk-",),
+        harmless=re.compile(
+            rf"sk-(?:ssh-ed25519-cert-v01|{_WORD}(?:[-_]++{_WORD})*+[-_]*+)"
+        ),
     ),
     # Last, because it knows a value only by the name of its field.
     SecretForm(
         "private_key field in JSON",
         re.compile(r'"private_key"\s*:\s*"[^"\]]{8,}"'),
+        letters=('"private_key"',),
         # The placeholder of the other forms, inside the quotes.
         harmless=re.compile(r'"private_key"\s*:\s*"[^"]{0,14}?([^"])\1{11,}+"'),
     ),
@@ -314,15 +349,15 @@ def _matches(form: SecretForm, text: str) -> Iterator[re.Match[str]]:
 
 
 def _tried(form: SecretForm, text: str) -> Iterator[re.Match[str]]:
-    if form.starts is None or form.run is None:
-        yield from form.pattern.finditer(text)
-        return
+    """The matches of the pattern of `form` in `text`, the same as those of `finditer`."""
+    letters = re.compile("|".join(map(re.escape, form.letters)))
     at = 0
-    while (start := form.starts.search(text, at)) is not None:
-        match = form.pattern.match(text, start.start())
-        run = form.run.match(text, start.end())
+    while (begun := letters.search(text, at)) is not None:
+        start = begun.start()
+        match = form.pattern.match(text, start)
         if match is not None:
             yield match
             at = match.end()
-        else:
-            at = start.end() if run is None else run.end()
+            continue
+        run = None if form.run is None else form.run.match(text, start)
+        at = start + 1 if run is None else run.end()
