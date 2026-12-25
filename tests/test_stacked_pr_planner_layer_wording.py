@@ -279,6 +279,8 @@ def _delta_problems(tmp: Path, rows_command: str, rules_command: str) -> list[st
             "src/two words.py": "one\n",
             "src/café.py": "one\n",
             "src/old.py": "one\n",
+            "app/[id].ts": "one\n",
+            "app/i.ts": "one\n",
             "AGENTS.md": "rule one\n",
             "other.txt": "one\n",
         },
@@ -294,6 +296,7 @@ def _delta_problems(tmp: Path, rows_command: str, rules_command: str) -> list[st
             "src/café.py": "layer\n",
             "src/old.py": None,
             "src/new.py": "one\n",
+            "app/[id].ts": "layer\n",
         },
     )
     _git(repo, "branch", "layer-empty", "main")
@@ -307,6 +310,8 @@ def _delta_problems(tmp: Path, rows_command: str, rules_command: str) -> list[st
             "src/two words.py": "target\n",
             "src/café.py": "target\n",
             "src/old.py": "target\n",
+            # Read as a pattern, the layer's `app/[id].ts` would name this file too.
+            "app/i.ts": "target\n",
             "AGENTS.md": "rule two\n",
             "other.txt": "t\n",
         },

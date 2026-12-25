@@ -2085,7 +2085,7 @@ def test_preflight_in_a_partial_clone_fetches_nothing_and_cannot_measure(
     for ref in tracking.split():
         git(clone, "update-ref", "-d", "--no-deref", ref)
     assert git(clone, "for-each-ref", "refs/remotes") == ""
-    no_fetch = {**c_locale(), "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+    no_fetch = {**c_locale(), "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"}
     held = subprocess.run(
         ["git", "cat-file", "-e", blob],
         cwd=clone,

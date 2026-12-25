@@ -182,12 +182,13 @@ earlier build counted a shell result that only quoted "exit code N" (a search of
 digest) as an error, so its shell error counts read higher, and a report that compares says so.}
 
 {Since v13 the sub-agent transcripts a fork's folder holds as copies count once: in the sub-agent
-figures in the session that ran them or, when that one is not in the run, in one fork, and in the kit
-usage and its tokens in the session that ran them alone. A window built by an earlier version reads
+figures in the session that ran them or, when the run was not given that one's transcript, in one fork,
+and in the kit usage and its tokens in the session that ran them alone; the copies of a session that the
+window leaves out count nowhere. A window built by an earlier version reads
 higher there: do not compare the two.}
 
 {Since v12 a run counts what a fork's main transcript copied once, in the session it came from or,
-when that one is not in the run, in one fork, and a digest marks text the host put into a session `HOST:`, not `USER:`.
+when the run was not given that one's transcript, in one fork, and a digest marks text the host put into a session `HOST:`, not `USER:`.
 A window built by an earlier version reads higher in calls, errors, messages and correction
 candidates: do not compare the two.}
 

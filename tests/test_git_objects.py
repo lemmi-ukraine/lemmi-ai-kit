@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -390,3 +392,66 @@ def test_a_git_folder_in_the_environment_does_not_answer_for_another_repository(
     monkeypatch.setenv("GIT_DIR", str(clone / ".git"))
     assert git(other, "remote") == "origin\n"
     assert default_branch(other) == DefaultBranch(BranchState.NO_ORIGIN)
+
+
+# --- a transport that the repository names -------------------------------------------------
+
+
+def as_an_empty_name(clone: Path, program: Path) -> str:
+    """The address `::x` makes git run `git remote-`, which an alias defines. Returned is the list of
+    allowed transports under which it does."""
+    git(clone, "config", "remote.origin.url", "::x")
+    git(clone, "config", "alias.remote-", f"!'{program}'")
+    return ""
+
+
+def as_a_near_name(clone: Path, program: Path) -> str:
+    """Git has no `remote-_`, and with this setting it takes the near name that an alias defines."""
+    git(clone, "config", "remote.origin.vcs", "_")
+    git(clone, "config", "help.autocorrect", "-1")
+    git(clone, "config", "alias.remote-a", f"!'{program}'")
+    return "_"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the planted program is a script")
+@pytest.mark.parametrize("named", [as_an_empty_name, as_a_near_name])
+def test_an_older_git_starts_no_program_that_a_repository_names_as_a_transport(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    named: Callable[[Path, Path], str],
+) -> None:
+    """A git before 2.45 does not know GIT_NO_LAZY_FETCH and asks the remote of a partial clone for an
+    object that is missing. A repository may bring the settings that name a program for this. The
+    control is git itself, with the list of allowed transports alone."""
+    source = host(tmp_path)
+    git(source, "config", "uploadpack.allowFilter", "true")
+    options = ("--no-local", "--no-checkout", "--filter=blob:none")
+    git(tmp_path, "clone", "-q", *options, str(source), "clone")
+    clone = tmp_path / "clone"
+    missing = git(clone, "rev-parse", "HEAD:README.md").strip()
+    mark, program = tmp_path / "mark", tmp_path / "program.sh"
+    program.write_text(f"#!/bin/sh\n: > '{mark}'\n", encoding="utf-8")
+    program.chmod(0o755)
+    allowed = named(clone, program)
+    older = tmp_path / "older" / "git"
+    older.parent.mkdir()
+    real = shutil.which("git")
+    older.write_text(
+        f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{real}' \"$@\"\n", encoding="utf-8"
+    )
+    older.chmod(0o755)
+    asks = [str(older), "cat-file", "blob", missing]
+    subprocess.run(
+        asks,
+        cwd=clone,
+        env={**os.environ, "GIT_ALLOW_PROTOCOL": allowed},
+        capture_output=True,
+        check=False,
+    )
+    assert mark.exists()
+    mark.unlink()
+    # Process state: the kit looks for git on the search path.
+    monkeypatch.setenv("PATH", f"{older.parent}{os.pathsep}{os.environ['PATH']}")
+    with pytest.raises(git_objects._GitFailed):
+        git_objects._git(clone, *asks[1:])
+    assert not mark.exists()

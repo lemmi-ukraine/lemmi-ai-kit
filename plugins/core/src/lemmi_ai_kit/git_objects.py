@@ -30,6 +30,8 @@ _SETTINGS = (
     "core.fsmonitor=false",  # it may name a program, which git starts to list the files
     "-c",
     "advice.graftFileDeprecated=false",  # it would come before git's reason for a refusal
+    "-c",
+    "help.autocorrect=0",  # git would take `alias.remote-a` for a transport it does not have
 )
 # Variables that point git at another repository or another reading of a path: the checks read
 # the team project at `--project` as it is.
@@ -75,9 +77,10 @@ def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     # A push sends the real objects, never what `git replace` shows in their place.
     environment["GIT_NO_REPLACE_OBJECTS"] = "1"
     environment["GIT_NO_LAZY_FETCH"] = "1"
-    # A git older than 2.45 ignores the line above. Set, even empty, this list allows no
-    # transport, so such a git refuses the fetch instead of making it.
-    environment["GIT_ALLOW_PROTOCOL"] = ""
+    # A git older than 2.45 ignores the line above. This list allows only a transport named `_`:
+    # git has none, and no alias key of a git that old can spell `remote-_`. An empty list would
+    # allow an empty name, which the project's `alias.remote-` can define.
+    environment["GIT_ALLOW_PROTOCOL"] = "_"
     try:
         done = subprocess.run(
             [find_program("git"), "--no-optional-locks", *_SETTINGS, *args],

@@ -101,8 +101,8 @@ SCHEMA_VERSION = 13
 # the assistant records whose usage could not be read. SCHEMA_KEYS gains no key (see the comment
 # above KIT_API_QUANTITIES).
 # v12 renames, adds and removes no key. It MOVES counts: the records a fork's main transcript copied
-# are left out of its counts and digest when another session of the run counts them
-# (counted_elsewhere), as its kitUsage left them out before in every run.
+# are left out of its counts and digest when the run was given the source's transcript or another
+# fork kept its copy (counted_elsewhere), as its kitUsage left them out before in every run.
 # v13 renames, adds and removes no key. It MOVES counts: the records a fork's folder holds as copies
 # in the source's helper transcripts are left out as v12 leaves out the main transcript's, and out
 # of kitUsage in every run (copied_helper_record).
@@ -4017,9 +4017,9 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     subagents/workflows/, told apart as walk_subagents tells them). `main` equals toolsUsed but
 #     when a tool_use id is written more than once (twice in one record, or in two records that
 #     iter_jsonl both keeps: two uuids, or none), a block has no non-empty string name or a name
-#     is no key (below), or a call is in a record a fork copied (below): toolsUsed counts every
-#     block by its name, a nameless one under "?", where a nameless block is an unknown shape here
-#     and a name that is no key counts under `_other`.
+#     is no key (below), or a call is in a record a fork copied and the run kept (below): toolsUsed
+#     counts every block by its name, a nameless one under "?", where a nameless block is an
+#     unknown shape here and a name that is no key counts under `_other`.
 #   * skills: each load by source. `operator` and `harness` are slash commands, read and told apart
 #     as slashCommands[].by is but every one counted (slashCommands keeps 40); `model` is the Skill
 #     tool on the main thread; `agent` and `workflow` are the Skill tool in a helper, its name
@@ -6604,8 +6604,8 @@ def main():
             file=sys.stderr,
         )
     for done, why in (
-        ("left out", "their own session, or another fork of it, is in this run"),
-        ("kept", "the session each names is not in this run"),
+        ("left out", "their own session, or another fork of it, was given to this run"),
+        ("kept", "the session each names was not given to this run"),
     ):
         forked = [entry[done] for sid, entry in copies.items() if sid in kept and entry[done]]
         if forked:
