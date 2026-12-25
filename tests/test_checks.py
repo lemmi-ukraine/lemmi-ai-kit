@@ -650,10 +650,9 @@ def test_the_meta_synthesis_threshold_matches_the_tracker_skill() -> None:
 
 def test_handoff_contract_sections_match_the_shipped_skill() -> None:
     """`parallel-session-safety` defines the contract this lint enforces."""
-    skill = _shipped_skill("parallel-session-safety", "SKILL.md")
-    if not skill.is_file():  # pragma: no cover - the skill is being ported concurrently
-        pytest.skip("parallel-session-safety is not shipped yet")
-    text = skill.read_text(encoding="utf-8")
+    text = _shipped_skill("parallel-session-safety", "SKILL.md").read_text(
+        encoding="utf-8"
+    )
 
     for section in checks.HANDOFF_REQUIRED_SECTIONS:
         assert f"`## {section}`" in text, _pin_message(
