@@ -45,6 +45,7 @@ from test_team_project_where import (
     Team,
     add_submodule,
     made,
+    unreadable_settings,
     with_the_address_of_the_map,
 )
 
@@ -960,6 +961,26 @@ def test_the_origin_of_a_clone_is_compared_with_the_map_as_status_does(
     main(["team-project", "status", "--project", str(team.project)])
     status = capsys.readouterr().out.splitlines()
     assert ("api: present, other remote" in status) == (told == NOT_CHECKED), status
+
+
+def test_a_clone_whose_origin_could_not_be_read_tells_the_changes_it_has(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git reads these settings and compares; only whose repository it is stays unknown."""
+    team, base = one_service(root)
+    land(team, "api", {"src/pay/b.py": "other\n"})
+    unreadable_settings(team.services / "api")
+    settings = team.services / "api" / ".git" / "config"
+    _, section, line = judged(capsys, team, f"api {base[:7]} src/pay")
+    assert section == OUTDATED and "`api` changed in `src/pay`" in line, line
+    run, section, line = judged(capsys, team, f"api {base[:7]} src/orders")
+    assert (run.code, section) == (0, NOT_CHECKED), run.out
+    told = (
+        "`origin` of its clone could not be read (it is not UTF-8 text), so a change that the team "
+        f"has may be missing here; to fix, correct `{settings}`"
+    )
+    assert told in line and "fork" not in line, line
+    assert "; its `origin` could not be read" in listed(run)[SERVICES]["api"], run.out
 
 
 def test_the_clone_url_is_that_of_the_map_that_was_read(

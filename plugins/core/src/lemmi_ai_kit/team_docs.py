@@ -10,7 +10,7 @@ rules hold:
    change one entry that could not be checked makes the doc "not checked", and never "unchanged".
 2. **The reader sees how old the answer is.** For each service that a doc names, the report says which
    branch was compared and on which day the clone last fetched it, or that the day is not known, and when
-   the clone's `origin` is not the Clone URL in the team map.
+   the clone's `origin` is not the Clone URL in the team map or could not be read.
 3. **No file is passed over without a word.** A file that cannot be read is named, and so is one with a code
    block or a comment that does not end. One without header lines is an older one and is counted. One with
    header lines in another place has no verdict; it is counted by itself, and a note names it. A link is
@@ -319,7 +319,7 @@ def _compared(service: str, clone: Clone) -> str:
         day = f"last fetched on {clone.fetched}"
     line = f"{code(service)}: compared with {code(clone.branch)}, {day}"
     if clone.elsewhere:
-        line += f"; its {code('origin')} is not the Clone URL in the team map"
+        line += f"; {clone.elsewhere}"
     return line
 
 

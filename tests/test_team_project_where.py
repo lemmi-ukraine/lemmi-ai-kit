@@ -247,6 +247,10 @@ def test_every_folder_of_a_team_gives_its_team_project(
 
 
 NOTE = "note: the remote of api is not the Clone URL that the team map has for it: "
+UNREAD_NOTE = (
+    "note: the remote of api could not be read, and the team map has a Clone URL for it; make sure "
+    "that it belongs to this team before you change the team project"
+)
 
 
 def assert_noted(run: Run, team: Team) -> None:
@@ -306,6 +310,29 @@ def test_a_service_without_an_address_to_compare_gets_no_note(
         git(api, "remote", "set-url", "origin", "https://example.test/octocat/api.git")
         write(team.project / MAP, map_text([("api", "-"), ("web", url("web"))]))
     assert_found(where(capsys, api), answer(team))
+
+
+def unreadable_settings(repository: Path) -> None:
+    """A name in another encoding, which git takes, in the settings of `repository`."""
+    settings = repository / ".git" / "config"
+    settings.write_bytes(settings.read_bytes() + b"[user]\n\tname = Andr\xe9\n")
+
+
+@pytest.mark.parametrize("mapped", [True, False])
+def test_a_service_whose_remote_could_not_be_read_gets_a_note(
+    root: Path, capsys: pytest.CaptureFixture[str], mapped: bool
+) -> None:
+    """Nobody can say whose repository it is. The controls: the other service, the team project, and a
+    map without an address to compare."""
+    team = made(root, "parent")
+    unreadable_settings(team.services / "api")
+    if not mapped:
+        write(team.project / MAP, map_text([("api", "-"), ("web", url("web"))]))
+    lines = answer(team)
+    noted = [*lines[:-1], *([UNREAD_NOTE] if mapped else []), lines[-1]]
+    assert_found(where(capsys, team.services / "api"), noted)
+    for folder in (team.project, team.services / "web"):
+        assert_found(where(capsys, folder), lines)
 
 
 def test_a_folder_of_no_team_is_told_so_and_nothing_changes(
@@ -1835,12 +1862,15 @@ def test_a_worktree_that_lost_its_repository_is_could_not_measure(
 def test_a_service_that_lost_its_repository_still_counts_by_its_own_name(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """A worktree under the service's own name, whose repository was moved away."""
+    """A worktree under the service's own name, whose repository was moved away, its remote with it."""
     team = made(root, "parent", cloned=False)
     source = clone(bare(root / "hosts", "api", {"a.md": "a\n"}), root / "src" / "main")
     git(source, "worktree", "add", "-q", "-b", "work", str(team.services / "api"))
     source.rename(root / "src" / "moved")
-    assert_found(where(capsys, team.services / "api"), answer(team))
+    lines = answer(team)
+    assert_found(
+        where(capsys, team.services / "api"), [*lines[:-1], UNREAD_NOTE, lines[-1]]
+    )
 
 
 def test_git_runs_in_no_service_but_a_worktree(

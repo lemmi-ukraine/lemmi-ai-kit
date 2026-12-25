@@ -103,9 +103,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   when what it needs does not read, or when something else does not and no team project was found.
   When only the default branch is not known it prints the other lines too, and the way out. In a
   service it runs git only where `.git` is a file, as in a worktree or a submodule, to find its
-  main checkout. Asked from a service whose remote is not the Clone URL in the map, it prints a
-  `note:` line and no address, and finds the team project all the same: the service can be a
-  member's fork, or a repository of no team that has the service's name.
+  main checkout. Asked from a service whose remote is not the Clone URL in the map, or could not be
+  read, it prints a `note:` line and no address, and finds the team project all the same: the
+  service can be a member's fork, or a repository of no team that has the service's name.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the
@@ -114,6 +114,7 @@ value: a clone URL can carry a token.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -2878,29 +2879,40 @@ def _looked_at(start: Path) -> tuple[str, str]:
     )
 
 
-def _other_remote_note(project: TeamProject, start: Path) -> tuple[str, ...]:
+def _remote_notes(project: TeamProject, start: Path) -> tuple[str, ...]:
     """The note of `where` when `start` lies in a service of `project` whose remote is not its Clone
-    URL in the map. None for a service without a remote or a Clone URL, and for one whose remote
-    cannot be read."""
-    try:
-        top = _repository_around(start.resolve())
-        around = () if top is None else (top, _main_checkout(top))
-        other = [
-            printed(name)
-            for name, folder in project.services.items()
-            if (url := project.clone_urls[name]) is not None
-            and os.path.exists(folder)
-            and any(os.path.samefile(folder, checkout) for checkout in around)
-            and compared_remote(folder, url) is ServiceState.OTHER_REMOTE
-        ]
-    except (CouldNotMeasure, OSError):
-        return ()
-    return tuple(
-        f"note: the remote of {name} is not the Clone URL that the team map has for it: this can be a "
-        "fork, or a repository of no team with the same name; make sure that it belongs to this team "
-        "before you change the team project"
-        for name in other
-    )
+    URL in the map, or could not be read. None for a service without a remote or a Clone URL."""
+    around: list[Path] = []
+    # Git may name no main checkout, and the service is then found by its own name.
+    with contextlib.suppress(CouldNotMeasure, OSError):
+        if (top := _repository_around(start.resolve())) is not None:
+            around.append(top)
+            around.append(_main_checkout(top))
+
+    def is_around(folder: Path) -> bool:
+        with contextlib.suppress(OSError):
+            return any(os.path.samefile(folder, checkout) for checkout in around)
+        return False
+
+    notes: list[str] = []
+    for name, folder in project.services.items():
+        url = project.clone_urls[name]
+        if url is None or not is_around(folder):
+            continue
+        try:
+            if compared_remote(folder, url) is not ServiceState.OTHER_REMOTE:
+                continue
+            what = (
+                "is not the Clone URL that the team map has for it: this can be a fork, or a "
+                "repository of no team with the same name"
+            )
+        except CouldNotMeasure:
+            what = "could not be read, and the team map has a Clone URL for it"
+        notes.append(
+            f"note: the remote of {printed(name)} {what}; make sure that it belongs to this team "
+            "before you change the team project"
+        )
+    return tuple(notes)
 
 
 def where(start: Path) -> Outcome:
@@ -2938,7 +2950,7 @@ def where(start: Path) -> Outcome:
         f"default branch: {branch}",
         f"docs home: {project.docs_home}",
         f"services folder: {project.services_folder}",
-        *_other_remote_note(project, start),
+        *_remote_notes(project, start),
     )
     for path in (project.path, project.services_folder):
         if printed(str(path)) != str(path):
