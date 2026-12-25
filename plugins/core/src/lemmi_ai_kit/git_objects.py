@@ -9,6 +9,7 @@ command that uses the network.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 from collections.abc import Sequence
@@ -45,6 +46,7 @@ _REDIRECTING = frozenset(
 # Where git keeps its copies of the branches of `origin`, and the name of the default one.
 _ORIGIN_BRANCHES = "refs/remotes/origin/"
 _ORIGIN_HEAD = f"{_ORIGIN_BRANCHES}HEAD"
+_FETCHED = "FETCH_HEAD"  # git's file about the last fetch
 
 
 class _GitFailed(Exception):
@@ -238,26 +240,41 @@ def last_fetch(repository: Path, branch: str) -> date | None:
     repository whose top folder is `repository`; None when nothing here says so.
 
     It is the time of git's file `FETCH_HEAD`, and only when a line of it names that branch and the
-    address of `origin`. Every fetch writes the file anew: after one that failed, and after one of another
-    branch or from another remote, the line is missing, so an old copy of the branch never looks fresh.
+    address of `origin`, with a commit that the copy of the branch holds, as its newest or, after an own
+    push, as an older one. Every fetch writes the file anew: after one that failed, and after one of
+    another branch or from another remote, the line is missing, and after one that could not move the
+    copy, because of a lock or a history written anew, its commit is. So an old copy never looks fresh.
+    A linked worktree has a file of its own and shares the copy with the main checkout, whose file is
+    read too; the newer of two such days counts.
 
-    The limits. A new clone has no such file. A linked worktree has a file of its own, so its day may
-    be older than the true one. The day is too new after a copy of the folder that did not keep the
-    times of its files, after a fetch with `--append`, which keeps the lines of the one before, and
-    after a fetch from the address of `origin` typed out, which leaves the copy of the branch as it was."""
+    The limits. A new clone has no such file. The day may be older than the true one after a fetch in
+    another linked worktree. It is too new after a copy of the folder that did not keep the times of its
+    files, after a fetch with `--append`, which keeps the lines of the one before, and after a fetch
+    that was refused because the host went back to a commit that the copy holds."""
     folder = Path(os.path.realpath(repository))
+    asked = ("--git-path", _FETCHED, "--git-common-dir")
     try:
-        named = _git(folder, "rev-parse", "--git-path", "FETCH_HEAD")
+        places = _git(folder, "rev-parse", *asked).split(b"\n")
         address = _git(folder, "remote", "get-url", "origin")
-        path = folder / os.fsdecode(named.removesuffix(b"\n"))
-        lines = os.fsdecode(path.read_bytes()).split("\n")
-        changed = path.stat().st_mtime
-    except (_GitFailed, OSError):
+    except _GitFailed:
         return None
     wanted = _as_git_notes(os.fsdecode(address.removesuffix(b"\n")))
-    # The id of the commit, a mark or nothing, and what was fetched, with a tab between them.
-    if f"branch '{branch}' of {wanted}" not in (
-        line.split("\t", 2)[-1] for line in lines
-    ):
-        return None
-    return date.fromtimestamp(changed)
+    own, shared = (folder / os.fsdecode(place) for place in places[:2])
+    times: list[float] = []
+    for path in {own, shared / _FETCHED}:
+        with contextlib.suppress(OSError, _GitFailed):
+            changed = path.stat().st_mtime
+            lines = os.fsdecode(path.read_bytes()).split("\n")
+            # The id of the commit, a mark or nothing, and what was fetched, with a tab between them.
+            fields = [line.split("\t", 2) for line in lines]
+            ids = [
+                each[0]
+                for each in fields
+                if each[-1] == f"branch '{branch}' of {wanted}"
+            ]
+            if ids:
+                # Git refuses when the copy does not hold the commit, or when there is no copy.
+                held = ("--is-ancestor", ids[-1], f"{_ORIGIN_BRANCHES}{branch}")
+                _git(folder, "merge-base", *held)
+                times.append(changed)
+    return date.fromtimestamp(max(times)) if times else None

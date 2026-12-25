@@ -1060,6 +1060,34 @@ def by_a_fetch_that_failed(team: Team) -> None:
     assert fetch(team) != 0
 
 
+def by_a_fetch_that_could_not_move_the_copy(team: Team) -> None:
+    """A lock that a stopped git left behind, and a change on the host."""
+    land(team, "api", {"src/orders/a.py": "other\n"}, fetched=False)
+    refs = team.services / "api" / ".git" / "refs" / "remotes" / "origin"
+    write(refs / "main.lock", "")
+    assert fetch(team, "origin") != 0
+
+
+def by_an_update_that_was_refused(team: Team) -> None:
+    """The history was written anew on the host, and this clone takes only commits that follow."""
+    seed, _ = seed_of(team, "api")
+    git(seed, "commit", "-q", "--amend", "-m", "another text")
+    git(seed, "push", "-q", "--force", str(team.host.parent / "api.git"), "HEAD:main")
+    follow = "refs/heads/*:refs/remotes/origin/*"
+    git(team.services / "api", "config", "remote.origin.fetch", follow)
+    assert fetch(team, "origin") != 0
+
+
+def by_a_good_fetch_and_an_own_push(team: Team) -> None:
+    by_a_good_fetch(team)
+    api = team.services / "api"
+    git(api, "pull", "-q")
+    write(api / "src/pay/b.py", "own\n")
+    own = commit(api)
+    git(api, "push", "-q", "origin", "HEAD:main")
+    assert git(api, "rev-parse", "origin/main").strip() == own
+
+
 def by_a_fetch_of_another_branch(team: Team) -> None:
     git(team.host.parent / "api.git", "branch", "other")
     assert fetch(team, "origin", "other") == 0
@@ -1088,7 +1116,10 @@ def by_a_fetch_with_the_old_branch_still_there(team: Team) -> None:
     ("change", "known"),
     [
         (by_a_good_fetch, True),
+        (by_a_good_fetch_and_an_own_push, True),
         (by_a_fetch_that_failed, False),
+        (by_a_fetch_that_could_not_move_the_copy, False),
+        (by_an_update_that_was_refused, False),
         (by_a_fetch_of_another_branch, False),
         (by_a_fetch_from_a_second_remote, False),
         (by_a_fetch_with_the_old_branch_still_there, True),

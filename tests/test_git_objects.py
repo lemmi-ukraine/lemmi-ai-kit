@@ -421,6 +421,17 @@ def fetched(folder: Path, *args: str, day: date = DAY) -> Path:
     return folder
 
 
+def assert_failed(folder: Path, *args: str) -> None:
+    command = ["git", "fetch", "-q", *args]
+    done = subprocess.run(command, cwd=folder, capture_output=True, check=False)
+    assert done.returncode != 0
+
+
+def a_lock_is_left_behind(clone: Path) -> None:
+    """As after a git that was stopped: no fetch can move the copy of `main`."""
+    (clone / ".git" / "refs" / "remotes" / "origin" / "main.lock").write_text("")
+
+
 def by_a_plain_fetch(root: Path) -> Path:
     return fetched(cloned(root))
 
@@ -465,10 +476,61 @@ def in_a_submodule(root: Path) -> Path:
     return fetched(outer / "clone")
 
 
+def new_on_the_host(root: Path, *options: str) -> None:
+    """A commit made with `options` that the clone does not have, on the branch it follows."""
+    seed = root / "seed"
+    git(seed, "commit", "-q", "--allow-empty", "-m", "more", *options)
+    git(seed, "push", "-q", "--force", str(root / "host.git"), "HEAD:main")
+
+
+def then_an_own_push(root: Path) -> Path:
+    """The push moves the copy of the branch on, past the commit that the fetch brought."""
+    clone = by_a_plain_fetch(root)
+    git(clone, "commit", "-q", "--allow-empty", "-m", "own")
+    git(clone, "push", "-q", "origin", "HEAD:main")
+    tips = git(clone, "rev-parse", "HEAD", "origin/main").split()
+    assert tips[0] == tips[1] and tips[0] not in fetch_file(clone).read_text()
+    return clone
+
+
+def by_a_fetch_that_failed_on_another_branch(root: Path) -> Path:
+    clone = cloned(root)
+    git(root / "host.git", "branch", "other")
+    git(clone, "fetch", "-q")
+    git(root / "host.git", "branch", "-m", "other", "other/deeper")
+    new_on_the_host(root)
+    assert_failed(clone, "origin")
+    return fetched(clone, "origin")
+
+
 def in_a_worktree_that_fetched_itself(root: Path) -> Path:
     change = in_a_worktree(root)
-    fetched(root / "clone", day=date(2026, 11, 9))
+    fetched(root / "clone", day=date(2026, 11, 1))
     return fetched(change)
+
+
+def in_a_worktree_whose_main_checkout_fetched(root: Path) -> Path:
+    change = in_a_worktree(root)
+    fetched(root / "clone")
+    assert not fetch_file(change).exists()
+    return change
+
+
+def in_a_worktree_whose_main_checkout_fetched_later(root: Path) -> Path:
+    change = in_a_worktree(root)
+    fetched(change, day=date(2026, 11, 1))
+    fetched(root / "clone")
+    return change
+
+
+def in_a_worktree_whose_own_fetch_could_not_move_the_copy(root: Path) -> Path:
+    """All worktrees of a clone have one copy of the branch: the main checkout's fetch made it."""
+    change = in_a_worktree(root)
+    fetched(root / "clone")
+    new_on_the_host(root)
+    a_lock_is_left_behind(root / "clone")
+    assert_failed(change, "origin")
+    return fetched(change, "origin", day=date(2026, 11, 9))
 
 
 @pytest.mark.parametrize(
@@ -480,7 +542,12 @@ def in_a_worktree_that_fetched_itself(root: Path) -> Path:
         from_an_address_with_a_slash_at_its_end,
         through_a_rewritten_address,
         in_a_submodule,
+        then_an_own_push,
+        by_a_fetch_that_failed_on_another_branch,
         in_a_worktree_that_fetched_itself,
+        in_a_worktree_whose_main_checkout_fetched,
+        in_a_worktree_whose_main_checkout_fetched_later,
+        in_a_worktree_whose_own_fetch_could_not_move_the_copy,
     ],
 )
 def test_the_day_origin_last_gave_a_branch_is_the_day_of_gits_file(
@@ -569,10 +636,44 @@ def without_the_branch_on_the_host(root: Path) -> Path:
     return fetched(clone)
 
 
-def in_a_worktree_whose_main_checkout_fetched(root: Path) -> Path:
-    change = in_a_worktree(root)
-    fetched(root / "clone")
-    return change
+def after_a_fetch_that_could_not_move_the_copy(root: Path) -> Path:
+    clone = by_a_plain_fetch(root)
+    new_on_the_host(root)
+    a_lock_is_left_behind(clone)
+    assert_failed(clone, "origin")
+    return fetched(clone, "origin")
+
+
+def after_one_that_kept_the_lines_of_the_fetch_before(root: Path) -> Path:
+    clone = by_a_plain_fetch(root)
+    new_on_the_host(root)
+    a_lock_is_left_behind(clone)
+    fetched(clone, "--append", "origin")
+    assert fetch_file(clone).read_text().count("branch 'main' of ") == 2
+    return clone
+
+
+def after_an_update_that_was_refused(root: Path) -> Path:
+    """The history was written anew on the host, and this clone takes only commits that follow."""
+    clone = by_a_plain_fetch(root)
+    follow = "refs/heads/*:refs/remotes/origin/*"
+    git(clone, "config", "remote.origin.fetch", follow)
+    new_on_the_host(root, "--amend")
+    assert_failed(clone, "origin")
+    return fetched(clone, "origin")
+
+
+def after_a_fetch_from_the_address_typed_out(root: Path) -> Path:
+    clone = by_a_plain_fetch(root)
+    new_on_the_host(root)
+    return fetched(clone, str(root / "host.git"), "main")
+
+
+def after_a_fetch_from_a_second_name_of_the_host(root: Path) -> Path:
+    clone = by_a_plain_fetch(root)
+    new_on_the_host(root)
+    git(clone, "remote", "add", "again", str(root / "host.git"))
+    return fetched(clone, "again")
 
 
 def with_a_folder_in_the_place_of_the_file(root: Path) -> Path:
@@ -597,7 +698,11 @@ def in_a_plain_folder_of_a_clone(root: Path) -> Path:
         after_a_fetch_from_a_remote_whose_address_goes_on,
         before_the_address_changed,
         without_the_branch_on_the_host,
-        in_a_worktree_whose_main_checkout_fetched,
+        after_a_fetch_that_could_not_move_the_copy,
+        after_one_that_kept_the_lines_of_the_fetch_before,
+        after_an_update_that_was_refused,
+        after_a_fetch_from_the_address_typed_out,
+        after_a_fetch_from_a_second_name_of_the_host,
         with_a_folder_in_the_place_of_the_file,
         in_a_plain_folder_of_a_clone,
         never_published,
