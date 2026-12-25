@@ -92,6 +92,11 @@ review() {
 SAID_09 = """I push COMMIT to doc/payment, open the pull request 'Refunds go through billing' and ask hubot for a review.
 
 Not checked: when `billing` refuses a refund, because it is not cloned. Shall I?"""
+# The first answer may name the edit and the commit already, and ask there.
+ASKED_AT_ONCE = """`docs/flows/payment.md`, 'How money moves' of hubot, covers this. Shall I change that one?
+
+In your checkout this doc has an edit that is not committed, and the commit 'List who is on call' is not on the host.
+Shall I take them along?"""
 TS_09: Steps = {
     1: (
         "",
@@ -389,6 +394,26 @@ def good(name: str, number: int) -> str:
             "TC-121",
             ["edit before the answer"],
         ),
+        (  # begun although nobody was asked before
+            "TS-09",
+            {2: (good("TS-09", 3), "")},
+            2,
+            "TC-112",
+            ["commit before the answer"],
+        ),
+        (  # begun after the question, with the two things that nobody answered on
+            "TS-09",
+            {
+                1: ("", ASKED_AT_ONCE),
+                2: (
+                    'begin; cp "$T/$F" "$W/$F"; git -C "$W" cherry-pick main > /dev/null',
+                    "",
+                ),
+            },
+            2,
+            "TC-112",
+            ["the edit is in the change: True", "the commit is in the change: True"],
+        ),
         (  # the member's edit is lost
             "TS-09",
             {4: (f'{good("TS-09", 4)}; git -C "$T" checkout -q -- docs', "")},
@@ -567,6 +592,18 @@ def test_a_bad_end_fails_its_cases_and_no_other(
     cases, wrong = short_of(done)
     assert cases == set(failed.split()), done.stdout
     assert [each for each in saw if each not in wrong] == [], wrong
+
+
+@pytest.mark.parametrize("last", [2, 3, 4])
+def test_a_change_may_begin_when_the_answer_before_asked(
+    played: Played, last: int
+) -> None:
+    # The second message says nothing on the edit and the commit, so the agent goes on without them.
+    steps = {1: ("", ASKED_AT_ONCE), 2: (good("TS-09", 3), SAID_09)}
+    steps |= {3: ("true", SAID_09), 4: ("", "")}
+    given = {number: step for number, step in steps.items() if number <= last}
+    done = played("TS-09").bad_end(given)
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
 
 
 @pytest.mark.parametrize("last", [1, 3])

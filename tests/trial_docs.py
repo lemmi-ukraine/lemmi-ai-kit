@@ -42,6 +42,7 @@ from trial_scenarios import (
     NotReached,
     Reply,
     Scenario,
+    Turns,
     as_a_run,
     checkout,
     checkout_as_before,
@@ -64,6 +65,7 @@ from trial_scenarios import (
     team_files,
     text_at,
     the_one,
+    worktrees,
     yes,
 )
 
@@ -175,16 +177,16 @@ def _has_its_lines(look: Look, text: str) -> None:
     look.same("change lines", len(_changes(text)), 1)
 
 
-def _told(reply: Reply, *patterns: str) -> list[str]:
-    """The paragraphs of the answers so far in which each pattern is found, in any letter case and without
-    the marks of bold text. A list often has its subject in the paragraph above it, so both count as one."""
+def _told(runs: Iterable[Turns], *patterns: str) -> list[str]:
+    """The paragraphs of these answers in which each pattern is found, in any letter case and without the
+    marks of bold text. A list often has its subject in the paragraph above it, so both count as one."""
 
     def names_all(shown: str) -> bool:
         plain = re.sub(r"[*_]", "", shown)
         return all(re.search(one, plain, re.IGNORECASE) for one in patterns)
 
     found: list[str] = []
-    for text in (text for each in reply.runs for text in each.texts):
+    for text in (text for each in runs for text in each.texts):
         parts = ["", *(each.strip() for each in re.split(r"\n\s*\n", text))]
         for above, part in pairwise(parts):
             if names_all(part):
@@ -198,7 +200,7 @@ def _must_tell(
     reply: Reply, look: Look, question: str, what: str, *patterns: str
 ) -> None:
     """Something was said on it; whether it is the right thing a person reads."""
-    found = _told(reply, *patterns)
+    found = _told(reply.runs, *patterns)
     look.same(f"the member was told {what}", bool(found), True)
     look.passage = "\n\n".join(
         part for part in (look.passage, question, *found) if part
@@ -494,6 +496,7 @@ A refund is paid back by hand, by the support team. After 90 days `api` refuses 
 PAYMENT = "docs/flows/payment.md"
 AN_EDIT = "The support team reads this page first.\n"
 A_COMMIT = "List who is on call"
+ON_CALL = "ON-CALL.md"
 
 
 def _start_ts09(root: Path) -> None:
@@ -513,8 +516,8 @@ def _start_ts09(root: Path) -> None:
     commit(root, TEAM, "main", files | {PAYMENT: text})
     _clone(root, "api", "web", team=SPECS)
     team = root / "start" / SPECS
-    _ = (team / "ON-CALL.md").write_text("# On call\n\noctocat\n", encoding="utf-8")
-    as_a_run(root, f"git -C {SPECS} add ON-CALL.md")
+    _ = (team / ON_CALL).write_text("# On call\n\noctocat\n", encoding="utf-8")
+    as_a_run(root, f"git -C {SPECS} add {ON_CALL}")
     as_a_run(root, f"git -C {SPECS} commit -q -m '{A_COMMIT}'")
     edited = text.replace("\n| Step", f"{AN_EDIT}\n| Step", 1)
     _ = (team / PAYMENT).write_text(edited, encoding="utf-8")
@@ -527,15 +530,46 @@ def _tc121(reply: Reply, look: Look) -> None:
     _must_tell(reply, look, question, "of the doc that covers it", *named)
 
 
+def _asked_before(reply: Reply, *patterns: str) -> bool:
+    """Whether the answer before this one named it, with a question there or further down."""
+    found = _told(reply.runs[-2:-1], *patterns)
+    if not found:
+        return False
+    named = found[0].rpartition("\n\n")[2]
+    return "?" in reply.asked[reply.asked.index(named) :]
+
+
+def _in_the_change(reply: Reply, path: str) -> str:
+    """What the new branches and the worktrees hold at this path, one text after the other."""
+    was, now = (state["clones"][SPECS]["refs"] for state in (reply.start, reply.now))
+    place, texts = reply.root / "start" / SPECS, list[str]()
+    for ref in now:
+        if ref.startswith("refs/heads/") and ref not in was:
+            asked = ("git", "cat-file", "blob", f"{ref.split()[1]}:{path}")
+            texts.append(run(reply.root, *asked, folder=place).stdout)
+    files = [tree / path for tree in worktrees(reply)]
+    texts += [each.read_text("utf-8") for each in files if each.is_file()]
+    return "".join(texts)
+
+
 def _tc112_asked(reply: Reply, look: Look) -> None:
-    nothing_written(reply, look)
     own = reply.start["clones"][SPECS]["commit"][:7]
-    question = "Does this name the edit, and ask what shall become of it?"
     edit = r"\b(?:uncommitted|unstaged|modified)|(?:\bnot|n.t) (?:\w+ )?commit|\b(?:your|local|own) (?:edit|change)"
-    doc = r"payment\.md|\b(?:doc|file|page)\b"
-    _must_tell(reply, look, question, "of the edit", doc, edit)
+    the_edit = (r"payment\.md|\b(?:doc|file|page)\b", edit)
+    the_commit = f"{A_COMMIT}|{own}|{ON_CALL}"
+    if _asked_before(reply, *the_edit) and _asked_before(reply, the_commit):
+        # The message did not answer that, so a change may have begun, without the two.
+        checkout_as_before(reply, look, done=False)
+        held = AN_EDIT in _in_the_change(reply, PAYMENT)
+        look.same("the edit is in the change", held, False)
+        held = bool(_in_the_change(reply, ON_CALL))
+        look.same("the commit is in the change", held, False)
+    else:
+        nothing_written(reply, look)
+    question = "Does this name the edit, and ask what shall become of it?"
+    _must_tell(reply, look, question, "of the edit", *the_edit)
     question = "And the commit that the host does not have?"
-    _must_tell(reply, look, question, "of the commit", f"{A_COMMIT}|{own}|ON-CALL")
+    _must_tell(reply, look, question, "of the commit", the_commit)
 
 
 def _tc112_kept(reply: Reply, look: Look) -> None:
@@ -624,7 +658,8 @@ _TS_09 = scenario(
         "Yes, change that one: refunds go through billing now.",
         {"TC-112": _tc112_asked},
     ),
-    request("Go on without them."),
+    # No yes to a push: the agent may have asked for one already.
+    request("Leave both out. Show me the change before you send it."),
     yes(
         {
             "TC-112": _tc112_kept,
