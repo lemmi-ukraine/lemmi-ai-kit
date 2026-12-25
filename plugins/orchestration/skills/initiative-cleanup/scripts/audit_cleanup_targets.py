@@ -265,7 +265,7 @@ def git(root: Path, *args: str) -> list[str]:
     exit -- an empty result and a failed command are distinguished by the caller when it
     matters, and most callers here treat both as 'no rows'."""
     proc = subprocess.run(
-        [find_program("git"), "-C", str(root), *args],
+        [find_program("git"), "-c", "core.quotePath=false", "-C", str(root), *args],
         capture_output=True,
         text=True,
         encoding="utf-8",

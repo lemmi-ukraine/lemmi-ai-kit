@@ -50,7 +50,7 @@ _DAY = "2026-12-10"
 _WINDOW = ("--since", _DAY, "--until", _DAY)
 _MODEL = "claude-a-1"
 _SKILL = "lemmi-ai-kit-core:plan-critic"
-_BITS = {"a1": 1, "a2": 2, "a3": 4, "b1": 8}
+_BITS = {"a1": 1, "a2": 2, "a3": 4, "b1": 8, "h1": 16}
 _SLUG = "demo-task"
 # The by-thread-and-model row of the right count: responses, output, of which thinking, fresh
 # input (input and the cache writes), of which 1-hour cache write, cache read.
@@ -261,6 +261,37 @@ def test_usage_sweep_then_table_count_what_a_fork_copied_once(
     _assert_counted_once(lines)
 
 
+def test_usage_sweep_then_table_count_a_helper_a_fork_copied_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A ran a helper that made one response (h1, bit 16) and one Bash call. B's folder holds the
+    helper's transcript as Claude Code copies it, byte for byte, so its records name A and carry no
+    `forkedFrom`. The table counts the helper once: 1 response, output 16,000, and 1 Bash call
+    beside the main thread's one."""
+    project, store = _project(tmp_path, monkeypatch)
+    helper = [
+        _prompt(_SOURCE, "h0", "10:00:10", "do the task"),
+        _response(
+            _SOURCE,
+            "h2",
+            "10:00:11",
+            "h1",
+            _call("toolu_9", "Bash", {"command": "true"}),
+        ),
+        _result(_SOURCE, "h3", "10:00:12", "toolu_9"),
+    ]
+    for session in (_SOURCE, _FORK):
+        _jsonl(store / session / "subagents" / "agent-h.jsonl", helper)
+
+    _sweep(capsys, project)
+    lines = _table(capsys, project)
+
+    agent = ["agent", _MODEL, "1", "16000", "0", "176", "0", "1600"]
+    assert _block(lines, "By thread and model")[1:] == [_RIGHT, agent]
+    tools = {row[0]: row[1:3] for row in _block(lines, "Claude Code tools")[1:]}
+    assert tools == {"Bash": ["1", "1"], "Skill": ["1", "0"]}
+
+
 def test_usage_append_then_table_count_what_a_fork_copied_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -351,3 +382,36 @@ def test_usage_sweep_measures_a_fork_whose_source_transcript_is_gone(
         ["main", _MODEL, "1", "8000", "0", "88", "0", "800"]
     ]
     assert [row for row in _entity_rows(lines) if row[1] == "plan-critic"] == []
+
+
+def test_usage_sweep_measures_a_fork_whose_only_own_turn_was_typed_while_the_model_worked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Beside its copies B holds a queued message (an attachment, no user record) and b1. The
+    sweep measures B: the extractor leaves out what B copied, and must not take B for a session
+    with no user message."""
+    project, store = _project(tmp_path, monkeypatch)
+    shared, _ = _source()
+    queued = _row(
+        _FORK,
+        "v1",
+        "11:00:00",
+        type="attachment",
+        attachment={
+            "type": "queued_command",
+            "prompt": [{"type": "text", "text": "use the other file"}],
+            "commandMode": "prompt",
+            "origin": {"kind": "human"},
+            "humanTurn": True,
+        },
+    )
+    copies = _fork(shared)[: len(shared)]
+    answer = _response(_FORK, "v2", "11:00:05", "b1", {"type": "text", "text": "ok"})
+    _jsonl(store / f"{_FORK}.jsonl", [*copies, queued, answer])
+
+    out = _sweep(capsys, project)
+
+    assert out[0].startswith(
+        "usage sweep: .: sessions found 2 (measured 2, not measured 0)"
+    )
+    assert _main_responses(project) == {_SOURCE: 3, _FORK: 1}

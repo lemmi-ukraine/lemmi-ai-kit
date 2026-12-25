@@ -9,7 +9,7 @@ description: >
   assigned sources", or when a sub-agent/session is dispatched against a source-manifest.md produced
   by research-source-planner.
 argument-hint: "<owner-id> [path to source-manifest.md]"
-allowed-tools: Read, Grep, Glob, Bash, WebSearch, WebFetch, Write, Edit
+allowed-tools: Read, Grep, Glob, WebSearch, WebFetch, Write, Edit
 metadata:
   type: task
 ---

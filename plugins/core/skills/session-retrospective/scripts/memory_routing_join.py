@@ -9,8 +9,8 @@ changes no note, no transcript and no project file, and it decides and blocks no
 WHAT IT READS. Run it from the project's root, the folder its sessions are started in. It finds
 the host's configuration directory (`CLAUDE_CONFIG_DIR`, else `.claude` in the home folder) and,
 under its `projects` folder, the folder named after the working directory with every slash,
-backslash and colon replaced by a hyphen, else that name with every dot replaced too (the host's
-measured name for a path that holds a dot); a folder found only by the second name is read when
+backslash and colon replaced by a hyphen, else that name with every character but an ASCII letter
+or digit replaced too (the host's measured name); a folder found only by the second name is read when
 one of its transcripts records the working directory as the one it started in. That folder holds
 the main-session transcripts, the `*.jsonl` files directly in it, and the memory folder, `memory`.
 Transcripts below that level, a sub-agent's, are not read.
@@ -53,7 +53,7 @@ ignored, and one inside the host's configuration directory is refused always. Wi
 no list is written.
 
 WHEN IT CANNOT SEE. It prints `NOT CHECKED:` with the cause, naming no note and no transcript, and
-exits 2: no projects folder for this working directory (one found only with each dot replaced
+exits 2: no projects folder for this working directory (one found only by the second name
 counts only when a transcript in it records this directory), no memory folder, no transcript in
 the window, none that cites a build carrying the hook, or a transcript in the window that it
 cannot read or decode. A zero is printed only for something it looked at.
@@ -179,11 +179,12 @@ def encode_project(root: str) -> str:
 
 def project_folder_names(root: str) -> list[str]:
     """The names to try for `root`'s folder, in order, each once: `encode_project(root)`, then
-    that name with each `.` replaced by `-` too, as the host was measured to name a path that
-    holds a dot. What the host does with an underscore, a space, a non-ASCII letter or other
-    punctuation was not measured."""
+    that name with every character but an ASCII letter or digit replaced by `-` too, as the host
+    was measured to name a path that holds a dot, a space, an underscore or an accented letter.
+    Other punctuation was not measured, nor an accent stored apart from its letter, as some macOS
+    folder names hold it."""
     first = encode_project(root)
-    second = first.replace(".", "-")
+    second = re.sub(r"[^A-Za-z0-9]", "-", first)
     return [first] if second == first else [first, second]
 
 
@@ -246,7 +247,7 @@ def borrowed_folder(folder: Path, root: str) -> str | None:
     """Why the folder found for `root` is not shown to be `root`'s own, or None when it is.
 
     A folder found by the first name (`encode_project`'s) is taken as the directory's own without
-    a check, as before; it may be a twin's. One found only by the name with each dot replaced may
+    a check, as before; it may be a twin's. One found only by the second name may
     be another directory's: the host gives `/w/a.b`, `/w/a-b` and `/w/a/b` one name. So it is
     `root`'s own only when a main-session transcript in it records `root` as the first working
     directory it carries. When none of them records one, nothing shows whose the folder is, and
@@ -809,8 +810,8 @@ def measure(args: argparse.Namespace) -> list[str]:
             else ""
         )
         raise NotChecked(
-            "the projects folder found for this working directory with each dot replaced by a "
-            f"hyphen {borrowed}, so it is not read{advice}"
+            "the projects folder found for this working directory, named with a hyphen for every "
+            f"character but an ASCII letter or digit, {borrowed}, so it is not read{advice}"
         )
     memory = folder / MEMORY_FOLDER
     if not memory.is_dir():

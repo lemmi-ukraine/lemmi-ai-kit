@@ -927,12 +927,12 @@ def test_a_pin_the_cells_do_not_follow_is_named() -> None:
 _REPORT_PLANTS: dict[str, tuple[str, str, str]] = {
     "flag-moved-to-the-suite-step": (
         _PORTABILITY
-        + r")^    continue-on-error: true\n(.*?^        timeout-minutes: 45\n)",
+        + r")^    continue-on-error: true\n(.*?^        timeout-minutes: 120\n)",
         "\\1\\2        continue-on-error: true\n",
         "does not carry `continue-on-error: true` itself",
     ),
     "flag-also-on-the-suite-step": (
-        r"^(        timeout-minutes: 45\n)",
+        r"^(        timeout-minutes: 120\n)",
         "\\1        continue-on-error: true\n",
         "a step of job `portability` carries `continue-on-error`",
     ),

@@ -541,6 +541,36 @@ def test_kinds_still_fails_on_a_markdown_file_no_rule_names(
     assert _kind_members(result.stdout).get(_SLICE_SPEC) == ["spec.md"], out
 
 
+# --- census: names beyond ASCII -----------------------------------------------------------
+
+
+def test_census_claims_files_whose_names_are_not_ascii(consumer: Consumer) -> None:
+    """git prints such a name in quotes and with octal codes unless `core.quotePath` is false, so no
+    listing named the file on disk: the folder never passed, and an untracked file in it showed no
+    warning that deleting it is permanent."""
+    repo = consumer.repo
+    _write(repo, ".gitignore", "*.log\n")
+    _write(repo, ".specs/план.md", "tracked\n")
+    _commit(repo, "a spec with a name beyond ASCII")
+    _write(repo, ".specs/заметка.md", "untracked\n")
+    _write(repo, ".specs/журнал.log", "ignored\n")
+
+    result = _audit(consumer, "census", "--root", ".specs")
+
+    out = _both(result)
+    rows = {
+        cells[0]: cells[1:]
+        for cells in (line.split(maxsplit=4) for line in result.stdout.splitlines())
+        if cells and cells[0].startswith(".specs/")
+    }
+    assert result.returncode == 0, out
+    assert rows == {
+        ".specs/план.md": ["1", "0", "0"],
+        ".specs/заметка.md": ["0", "1", "0", "NO GIT HISTORY - deletion is permanent"],
+        ".specs/журнал.log": ["0", "0", "1"],
+    }, out
+
+
 # --- the skill's own text ----------------------------------------------------------------
 
 _HEADING = re.compile(r"^(#{1,6})\s+\S")

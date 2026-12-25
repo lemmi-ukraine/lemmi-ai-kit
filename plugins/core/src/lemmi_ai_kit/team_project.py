@@ -5,8 +5,9 @@ A team project is the repository that holds a team's map file (`.ai/team-map.md`
 kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
 
 - `status` compares the installed kit's release with the team's (`release_check`), then lists
-  each service of the team map with one state: `present`, `present, other remote` (or `present,
-  no remote`), `present, not a repository`, `missing`, `refused` or `no clone URL`. For each
+  each service of the team map with one state: `present`, `present, other folder` (its clone is
+  there under a name no row holds), `present, other remote` (or `present, no remote`),
+  `present, not a repository`, `missing`, `refused` or `no clone URL`. For each
   missing service it prints the clone command `git clone -- <url> <folder>`, built only after
   `check_clone_value` passed both values. It contacts no remote and runs no git in a service: a
   service's remote is read from its `.git/config` in process and is the map's when both name one
@@ -14,9 +15,15 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   state is never touched; only a team project that holds a monorepo declaration has the files
   git tracks listed, there alone (`is_monorepo`). The services sit in the team project itself when
   the map's Spec location line names the workspace folder, and beside it when the line names a
-  specs repository. In that specs layout it also says whether the workspace folder's `CLAUDE.md`
-  holds the current team block, which no commit carries there; a `CLAUDE.md` that is a link never
-  does, and is named with its fix. A second line, `rules import:`, says whether that `CLAUDE.md`
+  specs repository. It also says whether the `CLAUDE.md` of the folder the services sit in holds
+  the current team block, which `parent-claude --write` writes in the specs layout, where no
+  commit carries the file, and `service-index --write` elsewhere, where the file is committed:
+  there a block with another text than this kit writes is named and does not count as left, since
+  another build or another release may have written it. A map in `AGENTS.md`, the old layout, has
+  no such block: the parent layout then prints no line, while a monorepo, and the specs layout until
+  `parent-claude --write` writes one, print that it is not current. A `CLAUDE.md` that is a link
+  never holds it, and is named with its fix. In the specs layout a second line, `rules import:`, says
+  whether that `CLAUDE.md`
   imports the specs repository's `AGENTS.md`, without which a session at the workspace folder
   loads none of the team's rules, or why no line can import it (that `AGENTS.md` not there
   included); a file that is absent or a link gets the team block's line alone. In a monorepo
@@ -264,7 +271,9 @@ class Release(Enum):
 class TeamKit:
     """The team kit file as read. `problem` says why the file itself gave no values: missing or
     malformed (`measured` True), or there and unreadable (`measured` False). Each value is None,
-    with its own problem, when it fails its check, and is never used then."""
+    with its own problem, when it fails its check, and is never used then. `others` holds the
+    names in `packs` that have a pack name's form and are no pack of this kit, such as a plugin
+    of the team's own: they are printed, and never go into a command."""
 
     problem: str
     release: str | None
@@ -276,6 +285,7 @@ class TeamKit:
     # two it has a value when the file or its line is missing.
     docs_home: str | None = DOCS_HOME
     docs_home_problem: str = ""
+    others: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -289,6 +299,8 @@ class ReleaseCheck:
 
 class ServiceState(Enum):
     PRESENT = "present"
+    # Its clone is there under a folder name no row holds: named, never cloned a second time.
+    OTHER_FOLDER = "present, other folder"
     OTHER_REMOTE = "present, other remote"
     # The same state as another remote, for a repository that names none: left, never touched.
     NO_REMOTE = "present, no remote"
@@ -330,7 +342,8 @@ class ParentClaude:
     it already is that file byte for byte, its bytes then, and the diff from what it holds now.
     `link` marks a file that is a link, which neither is ever written through: it is not
     current, and holds no bytes and no diff. `absent` marks a file that is not there yet.
-    `block_current` is whether it holds the current team block, the import aside; `rules_import`
+    `block_there` is whether it holds a team block at all, whatever its text, and `block_current`
+    whether that is the current one, the import aside; `rules_import`
     is None where there is no import to judge: the file is a link, or the layout is not the specs
     layout."""
 
@@ -340,6 +353,7 @@ class ParentClaude:
     diff: tuple[str, ...]
     link: bool = False
     absent: bool = False
+    block_there: bool = False
     block_current: bool = False
     rules_import: RulesImport | None = None
 
@@ -632,23 +646,22 @@ def _checked_release(value: object) -> tuple[str | None, str]:
     return None, "release not a version"
 
 
-def _checked_packs(value: object) -> tuple[tuple[str, ...] | None, str]:
+def _checked_packs(
+    value: object,
+) -> tuple[tuple[str, ...] | None, tuple[str, ...], str]:
+    """The kit's packs in the list `value`, the other names in it, and why there are none. One
+    value that is no name refuses the whole list: what it was meant to be is not known."""
     if value is None:
-        return None, f"no packs in {TEAM_KIT_FILE}"
+        return None, (), f"no packs in {TEAM_KIT_FILE}"
     if not isinstance(value, list):
-        return None, "packs not a list"
+        return None, (), "packs not a list"
     names: list[str] = []
-    bad: list[str] = []
+    others: list[str] = []
     for item in cast("list[object]", value):
-        if isinstance(item, str) and item in PACKS:
-            names.append(item)
-        elif isinstance(item, str) and _PACK_NAME_RE.fullmatch(item):
-            bad.append(f"pack {item}")
-        else:
-            bad.append("a pack value that is no name")
-    if bad:
-        return None, ", ".join(dict.fromkeys(bad))
-    return tuple(dict.fromkeys(names)), ""
+        if not isinstance(item, str) or not _PACK_NAME_RE.fullmatch(item):
+            return None, (), "a pack value that is no name"
+        (names if item in PACKS else others).append(item)
+    return tuple(dict.fromkeys(names)), tuple(dict.fromkeys(others)), ""
 
 
 def printed(text: str, instead: str = "?") -> str:
@@ -726,7 +739,7 @@ def _unread(problem: str, measured: bool = True) -> TeamKit:
 def read_team_kit(team_project: Path) -> TeamKit:
     """`.ai/team-kit.toml` of the team project, each value checked before any use: `release` is
     a kit release (three numbers, as the kit's tags are written) or a 40-hex commit id, and each
-    pack is one of the manifest's pack names. `docs-home` is a folder inside the team project, which
+    pack has a pack name's form: the manifest's are `packs`, any other is in `others`. `docs-home` is a folder inside the team project, which
     need not be there yet, also after its links are resolved: none in another repository, in `.git`
     or in a local-only folder of `.ai/`. A value that fails is None with its reason, and is never
     copied anywhere. A missing or malformed file gives no values, but a missing one leaves the docs
@@ -750,9 +763,11 @@ def read_team_kit(team_project: Path) -> TeamKit:
         return _unread(f"{TEAM_KIT_FILE} is not TOML")
     table = cast("dict[str, object]", data)
     release, release_problem = _checked_release(table.get("release"))
-    packs, packs_problem = _checked_packs(table.get("packs"))
+    packs, others, packs_problem = _checked_packs(table.get("packs"))
     docs_home = _checked_docs_home(team_project, table.get(DOCS_HOME_KEY))
-    return TeamKit("", release, release_problem, packs, packs_problem, True, *docs_home)
+    return TeamKit(
+        "", release, release_problem, packs, packs_problem, True, *docs_home, others
+    )
 
 
 def _numbers(release: str) -> tuple[int, ...]:
@@ -789,17 +804,29 @@ def _compared(kit: TeamKit, installed: str) -> tuple[Release, str]:
     return Release.DIFFERS, f"release: differs: installed {own}, team {kit.release}"
 
 
-def _move_lines(release: str, packs: tuple[str, ...] | None) -> list[str]:
+def _move_lines(
+    release: str, packs: tuple[str, ...] | None, others: tuple[str, ...]
+) -> list[str]:
     """The host's own commands to move to the team release; `release` has passed its check.
     Claude Code's are the steps of the adoption guide's "Stay on a numbered release"; Codex's
-    pin, `--ref`, is from its documentation and was never run."""
-    plugins = (
-        [_PLUGIN_NAMES[pack] for pack in packs] if packs else ["<plugin of each pack>"]
-    )
+    pin, `--ref`, is from its documentation and was never run. `others`, the names the installed
+    kit has no pack for, get no command: one can be a pack of the team's newer release, so the
+    line that names them says where to look. With such names alone no command is printed, since
+    its placeholder would invite one of them."""
+    plugins = [_PLUGIN_NAMES[pack] for pack in packs or ()]
+    if not plugins and not others:
+        plugins = ["<plugin of each pack>"]
     reinstall = [
         f"release:     claude plugin install {plugin}@{MARKETPLACE} --scope <the scope it had>"
         for plugin in plugins
     ]
+    if others:
+        lead = "not in this list" if plugins else "no command here for"
+        reinstall.append(
+            f"release:     {lead}: {', '.join(others)}: a pack of the kit's release "
+            f"{release}, or a plugin of the team's own; look in that release first, then in the "
+            "team's rules"
+        )
     return [
         'release: to move on Claude Code (the adoption guide\'s "Stay on a numbered release"):',
         "release:   1. save what claude plugin list --json prints in each of your projects: "
@@ -818,7 +845,12 @@ def _move_lines(release: str, packs: tuple[str, ...] | None) -> list[str]:
 def _packs_line(kit: TeamKit) -> str:
     if kit.packs is None:
         return f"packs: unknown: {kit.packs_problem}"
-    return f"packs: {', '.join(kit.packs) or 'none'}"
+    line = f"packs: {', '.join(kit.packs) or 'none'}"
+    if kit.others:
+        line += (
+            f"; other plugins, no packs of the installed kit: {', '.join(kit.others)}"
+        )
+    return line
 
 
 def release_check(team_project: Path, installed: str = __version__) -> ReleaseCheck:
@@ -832,7 +864,7 @@ def release_check(team_project: Path, installed: str = __version__) -> ReleaseCh
     state, line = _compared(kit, installed)
     lines = [line]
     if state is Release.DIFFERS and kit.release is not None:
-        lines += _move_lines(kit.release, kit.packs)
+        lines += _move_lines(kit.release, kit.packs, kit.others)
     if not kit.problem:
         lines.append(_packs_line(kit))
     return ReleaseCheck(state, tuple(lines))
@@ -942,9 +974,32 @@ def judge_service(
     return Service(name, ServiceState.MISSING, command=f"git clone -- {url} {name}")
 
 
+def _held_elsewhere(
+    folder: Path, entries: Sequence[str], named: Collection[str], url: str
+) -> list[str]:
+    """The folders of `folder`, none of them named by a row (`named`, case folded), that are a
+    clone of `url`. A folder that cannot be measured, a worktree's included, is no clone to
+    name."""
+    found: list[str] = []
+    for entry in sorted(entries):
+        path = folder / entry
+        if entry.startswith(".") or entry.casefold() in named:
+            continue
+        try:
+            if (
+                not workspace.is_link(path)
+                and _present(path, url) is ServiceState.PRESENT
+            ):
+                found.append(entry)
+        except CouldNotMeasure:
+            continue
+    return found
+
+
 def _judged(folder: Path, rows: Sequence[spec_tables.TeamMapRow]) -> list[Service]:
     """Each row's service. Two or more rows that name one folder, case folded, are all refused:
-    no row can tell which clone that folder should hold."""
+    no row can tell which clone that folder should hold. A missing service whose clone is there
+    under another name gets that name and no clone command, which would make a second copy."""
     entries = _entries(folder)
     named = Counter(row.service.casefold() for row in rows)
     judged: list[Service] = []
@@ -958,7 +1013,19 @@ def _judged(folder: Path, rows: Sequence[spec_tables.TeamMapRow]) -> list[Servic
                 )
             )
             continue
-        judged.append(judge_service(folder, row.service, _clone_cell(row), entries))
+        url = _clone_cell(row)
+        service = judge_service(folder, row.service, url, entries)
+        if service.state is ServiceState.MISSING and url is not None:
+            held = _held_elsewhere(folder, entries, named, url)
+            if held:
+                service = Service(
+                    row.service,
+                    ServiceState.OTHER_FOLDER,
+                    f"{', '.join(held)}: a clone of its address; rename "
+                    f"{'it' if len(held) == 1 else 'one of them'} to {row.service}, the name "
+                    "the kit finds the service by",
+                )
+        judged.append(service)
     return judged
 
 
@@ -972,6 +1039,10 @@ def _service_line(service: Service) -> str:
 class TeamBlock(Enum):
     CURRENT = "current"
     NOT_CURRENT = "not current"
+    # A committed block is there, and a member has nothing to do on this machine: neither counts
+    # as left. The release's own line counts already where the releases differ.
+    OTHER_TEXT = "other text"
+    NOT_COMPARED = "not compared"
     NOT_MEASURED = "could not measure"
 
 
@@ -992,6 +1063,20 @@ class TeamBlockCheck:
 # carries the workspace folder's `CLAUDE.md`; service-index in a monorepo, whose `CLAUDE.md` is
 # the team project's own and committed.
 SERVICE_INDEX_WRITE = "service-index --write"
+# Outside the specs layout that `CLAUDE.md` is committed, so one write serves every member.
+LEAD_WRITES = "; the team lead runs it and commits the file, and members pull"
+# The committed block is the text of the kit its writer ran. Another release writes another one, and
+# so can another build of the same release, since an install that follows `main` keeps the release's
+# number between two tags. Told to write, such a member would put their own kit's text there for
+# everybody, so neither line below says that a member writes.
+OTHER_TEXT = (
+    "pull, and write nothing here; if this line stays, tell the team lead, who runs status and, when "
+    f"it says the same there, {SERVICE_INDEX_WRITE}, and commits the file"
+)
+OTHER_RELEASE = (
+    "not compared: each release writes its own text, and the installed kit is not at the "
+    "team's release"
+)
 
 
 def _rules_import_line(path: Path, rules: RulesImport) -> str:
@@ -1010,8 +1095,12 @@ def _team_block_check(
     tracked: Path,
     services: Sequence[str],
     compose: ComposeParentClaude,
-    writer: str = f"{PARENT_CLAUDE} --write",
+    release: Release,
 ) -> TeamBlockCheck:
+    committed = workspace.same_path(folder, tracked)
+    writer, tail = f"{PARENT_CLAUDE} --write", ""
+    if committed:
+        writer, tail = SERVICE_INDEX_WRITE, LEAD_WRITES
     try:
         parent = compose(folder, tracked, services)
     except CouldNotMeasure as problem:
@@ -1024,7 +1113,7 @@ def _team_block_check(
         return TeamBlockCheck(
             TeamBlock.NOT_CURRENT,
             f"team block: not current in {parent.path}: {LINKED_CLAUDE}, then "
-            f"{writer} writes it",
+            f"{writer} writes it{tail}",
         )
     # An absent file has one thing left, the write that creates it with both blocks.
     rules = None if parent.absent else parent.rules_import
@@ -1037,9 +1126,19 @@ def _team_block_check(
             import_line,
             import_missing,
         )
+    if committed and parent.block_there:
+        if release is Release.DIFFERS:
+            return TeamBlockCheck(
+                TeamBlock.NOT_COMPARED, f"team block: {OTHER_RELEASE}"
+            )
+        return TeamBlockCheck(
+            TeamBlock.OTHER_TEXT,
+            f"team block: in {parent.path}, with another text than the installed kit writes: "
+            f"{OTHER_TEXT}",
+        )
     return TeamBlockCheck(
         TeamBlock.NOT_CURRENT,
-        f"team block: not current in {parent.path}; {writer} writes it",
+        f"team block: not current in {parent.path}; {writer} writes it{tail}",
         import_line,
         import_missing,
     )
@@ -1156,9 +1255,7 @@ def _monorepo_status(
 ) -> Outcome:
     """`status` in a monorepo: the release and the team block of its own `CLAUDE.md` only. Its
     service folders come with the one clone, so no service is listed and nothing is cloned."""
-    team_block = _team_block_check(
-        tracked, tracked, services, compose, SERVICE_INDEX_WRITE
-    )
+    team_block = _team_block_check(tracked, tracked, services, compose, release.state)
     return _status_lines(release, tracked, (), team_block, services_listed=False)
 
 
@@ -1183,7 +1280,7 @@ def _status_lines(
             lines.append(team_block.import_line)
     left = sum(service.state is not ServiceState.PRESENT for service in services)
     left += release.state is not Release.MATCH
-    left += team_block is not None and team_block.state is not TeamBlock.CURRENT
+    left += team_block is not None and team_block.state is TeamBlock.NOT_CURRENT
     left += team_block is not None and team_block.import_missing
     if (
         release.state is Release.NOT_MEASURED
@@ -1202,7 +1299,8 @@ def _services_of(rows: Sequence[spec_tables.TeamMapRow]) -> list[str]:
 
 def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     """`team-project status` on the absolute folder `project`: see the module docstring.
-    `compose` gives the current team block, read in the specs layout only."""
+    `compose` gives the current team block, read in every layout but the parent layout with its
+    map in `AGENTS.md`, which has none."""
     try:
         block = workspace.find_team_map(project)
         _, rows = spec_tables.read_team_map_table(
@@ -1228,12 +1326,10 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
             (*release.lines, problem.render(project), "status: could not measure"), 2
         )
     team_block = None
-    if not same:
-        team_block = _team_block_check(folder, tracked, _services_of(rows), compose)
-    elif len(judged) < len(rows):
-        # Some rows are its own folders, so its `CLAUDE.md` is checked as a monorepo's is.
+    # With some rows its own folders, its `CLAUDE.md` is checked as a monorepo's is.
+    if not same or block.in_map_file or len(judged) < len(rows):
         team_block = _team_block_check(
-            tracked, tracked, _services_of(rows), compose, SERVICE_INDEX_WRITE
+            folder, tracked, _services_of(rows), compose, release.state
         )
     outcome = _status_lines(release, folder, services, team_block)
     if unread is None:

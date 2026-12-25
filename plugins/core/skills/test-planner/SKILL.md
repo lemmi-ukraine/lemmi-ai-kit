@@ -95,10 +95,51 @@ table inline. Run Steps 1–7. One STOP gate.
 
 ### Large — two documents
 
-1. `.specs/{task-name}/test-cases.md` from `.ai/templates/test-cases.md` — Steps 1–4 and 6.
-   **STOP.** Present for approval.
+1. `.specs/{task-name}/test-cases.md` from `.ai/templates/test-cases.md` — Steps 1–4 and 6, with
+   the blind reader below. **STOP.** Present for approval.
 2. `.specs/{task-name}/test-plan.md` from `.ai/templates/test-plan.md` — Steps 5 and 7, plus
    the scenarios that group the approved cases. **STOP.** Present for approval.
+
+**The blind reader (Large only, once per spec).** Cases cannot show what they leave out, so a reader
+who never sees them lists what must be proven, and you compare the two:
+
+1. **Before you write `test-cases.md`,** put a copy of `requirements.md` alone in a new, empty
+   temporary folder outside the project, and launch one fresh sub-agent, never a fork, with an explicit
+   model, in the background where the host can. Give it that folder's path and no other. Paste it the
+   numbered lines of [The brief](../test-case-review/references/coverage.md#the-brief), then these,
+   which win where they differ: open the copy and no other file, by a command where you have no file
+   tool; the ids are every `AC-`, `UC-` and `NFR-` id in it, outside its `**Ticket:**` line; look above
+   all for what the requirements imply and do not say (states, order, a failed step, a second run, odd
+   or hostile input, the person's own settings, what is left behind, what the person is told), and name
+   whatever technique fits; when the table is done, read the copy again from its first line and add
+   each condition the table lacks, marked `second reading`; then save all that these lines ask for,
+   once, as `conditions.md` beside the copy, and reply with the number of conditions only, or with all
+   of it where you may not write.
+2. **Until it has replied, failed or been stopped, write no condition, case or test requirement to a
+   file,** because a running reader can open any file that appears. Work on the other fields of
+   `tasks.md` meanwhile. Ended with neither its file nor its list, it did not run: launch it once more,
+   or go on. Open its file only in step 3; save a list that came as the reply at step 3's path at once,
+   and, unless the cases were already written, end step 5's line with `; list seen before the cases`.
+3. **When your cases are finished, and before plan-critic reads them,** save its list as
+   `.specs/{task-name}/reviews/blind-conditions-<YYYY-MM-DD>.md`, delete the temporary folder, and write
+   beside each condition the `TC-` ids that cover it, by the first two tables of
+   [The matrix](../test-case-review/references/coverage.md#the-matrix): only what they call `covered` is
+   covered. Here, unlike there, a Non-Functional Conditions row that names a metric or a manual check
+   covers each `NFR-` condition it would show broken.
+4. **Give each condition not covered one outcome, beside it:** add or widen a case where its Step 6
+   band, from the design row that names its behaviour, calls for one; or write a Non-Coverage row, which
+   may name several, and may hold one that no design row scores, as `unscored` (never one on a touched
+   critical step), instead of Step 6's case and Open Gaps row; or, when the requirements do not decide
+   it, an Open Gaps row. Strike one that the requirements do not support, with the reason. An unsourced
+   item is never a case nor counted; where its answer would change a case, ask it in Open Gaps.
+5. **Write one line under Coverage Summary and show it at the STOP:** `Blind reader: <n> conditions:
+   <n> covered (<n> by a case added or widened), <n> in Non-Coverage, <n> open, <n> struck`. When it
+   did not run or its file holds no condition, write `Blind reader: did not run (<reason>)`, never that
+   there are no gaps.
+
+It adds no stop, and plan-critic still reviews the cases. A resumed spec whose cases are written and
+not yet approved runs it the same way; approved cases are not opened again. When the requirements
+change after it read them, add `; changed since: <ids>` to the line.
 
 ## Ticket Entry — the lightest artifact that fits
 
@@ -418,6 +459,7 @@ A test-planning document is READY when all of the following hold:
 7. Non-coverage is stated with bands and rationale, not left implicit.
 8. Reconciliation against `tasks.md` is complete, or explicitly marked pending.
 9. No Given/When/Then text is copied from the requirements document.
+10. On a Large task, the `Blind reader:` line stands under Coverage Summary.
 
 On the ticket entry, items 5, 7 and 9 hold at every level, and items 1 and 4 hold as "every check
 and every expected result cites its source"; artifact-levels.md says when the others apply.
@@ -439,7 +481,8 @@ and every expected result cites its source"; artifact-levels.md says when the ot
 
 - **State location:** `.specs/{task-name}/`
 - **State files:** `test-cases.md` (Large, or the ticket entry's full written cases),
-  `test-plan.md`; `checklist.md` (the ticket entry's lighter levels)
+  `test-plan.md`; `reviews/blind-conditions-<date>.md` (Large); `checklist.md` (the ticket entry's
+  lighter levels)
 - **State transitions:** harvested → expanded → levelled → reconciled → approved (user); on the
   ticket entry, classified → level confirmed (user) → generated → approved (user)
 - **Lifetime — build-time only.** These documents exist to drive test writing. Once the work

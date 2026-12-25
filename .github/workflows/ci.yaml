@@ -171,5 +171,6 @@ jobs:
       # `!cancelled()`: the suite still reports when the trap step above failed.
       - name: Tests (pytest)
         if: ${{ !cancelled() }}
-        timeout-minutes: 45
+        # 120, not 45: most Windows runs were cut at 45 minutes, before pytest printed a verdict.
+        timeout-minutes: 120
         run: uv run --locked --python ${{ matrix.python }} pytest

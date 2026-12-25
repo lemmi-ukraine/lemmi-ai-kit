@@ -4463,9 +4463,10 @@ class AuditFinding:
 def parse_frontmatter(text: str) -> tuple[Frontmatter | None, str | None]:
     """Bounded YAML-subset parse: flat keys, folded scalars, one nested level.
 
-    Returns `(fields, error)`. Mirrors the failure mode that actually matters -- an
-    unparseable block means the body loads with EMPTY metadata, so `/name` still works
-    while auto-matching dies silently.
+    Returns `(fields, error)`. An unparseable block means the body loads with EMPTY
+    metadata, so `/name` still works while auto-matching dies silently. This parser does not
+    see every such block: a quote that is never closed and a tab before a key at the top
+    level pass here, and the host drops the whole header. `claude plugin validate` reports both.
     """
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":

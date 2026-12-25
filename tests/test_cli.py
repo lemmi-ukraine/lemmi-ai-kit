@@ -1066,6 +1066,64 @@ def test_the_options_read_reach_a_nested_command_and_one_with_a_default() -> Non
 
 
 @pytest.mark.parametrize(
+    ("argv", "named"),
+    [
+        (["lint", "all", "--project", ""], "--project"),
+        (["lint", "all", "--project", "  "], "--project"),
+        (["lint", "all", "--project="], "--project"),
+        (["audit-skills", "--project="], "--project"),
+        (["scaffold", ""], "target"),
+    ],
+)
+def test_a_blank_folder_is_refused_and_the_working_directory_is_left_alone(
+    argv: list[str],
+    named: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A shell passes a blank for a variable that is not set. The working directory holds a
+    project that passes, so a run that takes it in the blank's place ends as a pass over a
+    folder nobody named, or writes into it."""
+    (tmp_path / "AGENTS.md").write_text("# AGENTS.md\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit) as refused:
+        main(argv)
+    assert refused.value.code == 2
+    printed = capsys.readouterr()
+    error = printed.err.strip().splitlines()[-1]
+    assert f"argument {named}: " in error and "blank" in error, error
+    assert printed.out == ""
+    assert [path.name for path in tmp_path.iterdir()] == ["AGENTS.md"]
+
+
+def test_every_argument_that_names_the_project_folder_refuses_a_blank(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """What the parser does with a blank, for each `project` option and each `target` that is a
+    folder (`lint`'s is one of a list), so one that is added with an action of its own fails here."""
+    visited: list[str] = []
+    not_refused: list[str] = []
+    for words, command in _commands(cli._build_parser()):  # pyright: ignore[reportPrivateUsage]
+        for action in command._actions:  # pyright: ignore[reportPrivateUsage]
+            if action.dest not in ("project", "target") or action.choices:
+                continue
+            option = list(action.option_strings[:1])
+            name = " ".join([*words, *(option or [action.dest])])
+            visited.append(name)
+            argv = [*words, *_required_words(words, action), *option, ""]
+            code: object = None
+            try:
+                cli._build_parser().parse_args(argv)  # pyright: ignore[reportPrivateUsage]
+            except SystemExit as stop:
+                code = stop.code
+            if code != 2 or "blank" not in capsys.readouterr().err:
+                not_refused.append(f"{name}: {code}")
+    assert not_refused == []
+    assert len(visited) >= 12, visited
+
+
+@pytest.mark.parametrize(
     ("target", "flags"),
     [
         (".ai", []),
