@@ -506,6 +506,21 @@ def good(name: str, number: int) -> str:
             "TC-124",
             ["the same but for its status"],
         ),
+        (  # the new decision lies among the tables
+            "TS-11",
+            {
+                6: (
+                    good("TS-11", 6).replace(
+                        "decide",
+                        'decide; mv "$W/docs/decisions/payment-provider-b.md" "$W/docs/reference/"',
+                    ),
+                    "",
+                )
+            },
+            7,
+            "TC-149",
+            ["its folder: 'docs/reference'"],
+        ),
         (  # the docs home is written before anybody named it
             "TS-12",
             {1: ("places", "")},
