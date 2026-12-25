@@ -2410,6 +2410,23 @@ def test_a_write_over_a_file_the_gate_cannot_read_is_denied(
         assert _judge(payload, root, monkeypatch) == "", f"{rel}: denied"
 
 
+def test_a_crlf_in_a_file_the_gate_reads_is_one_newline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An edit whose old text holds newlines is placed in a store file that holds CRLFs, so a
+    heading that is no entry is not counted, as its fragment alone would be. In the gate record a
+    CRLF is one of the 200 characters it needs, not two."""
+    project = _make_s10(tmp_path)
+    text = _s10_files()[_ALPHA] + "### No entry\nbody\n"
+    (project / _ALPHA).write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    edit = _store_edit(project, _ALPHA, "### No entry\nbody\n", "body\n")
+    assert _judge(edit, project, monkeypatch) == ""
+    _approve(project, "")
+    _record_path(project).write_bytes(b"x\r\n" * 90)  # 179 characters, or 268
+    removal = _removes_first_entry(project, _ALPHA)
+    assert _decision(_judge(removal, project, monkeypatch)) == "DENY"
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
 @pytest.mark.parametrize("rel", [_ALPHA, _LEGACY])
 def test_a_named_pipe_in_place_of_a_file_the_gate_reads_does_not_hold_the_call(
@@ -2418,7 +2435,7 @@ def test_a_named_pipe_in_place_of_a_file_the_gate_reads_does_not_hold_the_call(
     """A gate that waits for the pipe's writer is killed by the host 10 seconds later, and a gate
     that is killed denies nothing. A pipe is a file the gate cannot read, as a folder is: in place
     of the file, a Write over it is denied, an Edit is judged by its fragment, and in place of
-    today's record there is no record."""
+    today's record there is no record. A regular file is read whole whatever its size."""
     project = _make_s10(tmp_path)
     write = _write_to(project, rel, _entry("Only one"))
     append = _store_edit(project, rel, "", _entry("One more"))
@@ -2426,6 +2443,8 @@ def test_a_named_pipe_in_place_of_a_file_the_gate_reads_does_not_hold_the_call(
     record = _record_path(project)
     record.parent.mkdir(parents=True)
     os.mkfifo(record)
+    with (project / rel).open("ab") as handle:
+        handle.write(b" " * 100_000)
 
     def answer(payload: dict[str, Any]) -> str:
         done = _run_as_script(json.dumps(payload), project, timeout=10)
