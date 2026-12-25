@@ -29,6 +29,14 @@
 
 ## 2026-12-24
 
+### [SKILL-MODIFIED] a run that was never graded, or whose plugin never loaded, is no longer read as a score
+- **Category:** Quality
+- **Hypothesis:** By having the reader count ungraded runs, read which plugins loaded and write "isolated" or "not isolated", we expect no later record of an eval run or a plugin trial to give a score or a verdict from a run that was not graded or whose plugin did not load, where the first suite's result did (a gain of 0.67, 2026-12-02) and a later run was saved only by its own script (2026-12-23), because each case leaves a mark that the texts now name.
+- **Signal:** The first 3 records of a `claude plugin eval` run or of a plugin trial written after this change, or those up to 2027-02-24, whichever comes first. Confirm when each record of an eval run names the plugins that loaded, each record of a trial started by hand holds "isolated" or "not isolated", and none counts an ungraded run in a score. Refute when a record lacks its own mark or counts one. No record by the date is inconclusive.
+- **Risk:** The rules are prose that a person or a session must follow, and such runs are rare.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-24 — a run that was never graded, or whose plugin never loaded, is no longer read as a score
+
 ### [SKILL-MODIFIED] briefs name the test files a worker may run, and a slow suite is checked for a sleeping machine
 - **Category:** Speed
 - **Hypothesis:** By having a builder's or reviewer's brief name its test files and bar the whole suite, we expect no worker to run the whole suite outside the coordinator's gate run, where two did between 2026-11-10 and 2026-12-22 (about 17 minutes over two exports, and about 62 minutes stopped at 83%), because neither brief barred it: one said which failures to expect, the other asked for the plan's checks.
