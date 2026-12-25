@@ -13,10 +13,13 @@ is a bare repository on disk, so no test reaches the network or the machine's co
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import time
 import unicodedata
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
 from types import ModuleType
 
@@ -2757,3 +2760,81 @@ def test_running_work_is_named_once_for_each_time_it_is_given(tmp_path: Path) ->
     assert done.stdout.startswith(
         "Safe to close: no - still running: one; still running: two; "
     ), done
+
+
+# --- What the fetch starts ------------------------------------------------------------------------
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the ssh program is a shell script")
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("end", ["the limit", "an interrupt"])
+def test_a_fetch_cut_short_leaves_nothing_running(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, end: str
+) -> None:
+    """The remote answers over ssh, and a stand-in for that program waits without end. Git alone
+    was ended at the limit, and the ssh it had started ran on. The interrupt goes to the script's
+    own process, as a program that runs it would send one."""
+    root = _repo(tmp_path)
+    _git(root, "remote", "add", "origin", "git@example.invalid:x.git")
+    program, started = tmp_path / "ssh", tmp_path / "started"
+    program.write_text(
+        f"#!/bin/sh\necho $$ >> '{started}'\nexec sleep 100\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    program.chmod(0o755)
+    monkeypatch.setenv("GIT_SSH_COMMAND", str(program))
+    # The shipped limit is 30 s: lowered for the limit's own case, and out of the way of the other.
+    limit = 3 if end == "the limit" else 60
+    # A shell starts a background job with the interrupt ignored, and a test run there passes that
+    # on: the runner sets Python's own answer to it.
+    runner = (
+        "import runpy, signal, sys; "
+        "signal.signal(signal.SIGINT, signal.default_int_handler); "
+        "module = runpy.run_path(sys.argv.pop(1)); "
+        f"module['main'].__globals__['FETCH_SECONDS'] = {limit}; "
+        "sys.exit(module['main']())"
+    )
+    closing = subprocess.Popen(
+        [sys.executable, "-B", "-c", runner, str(_SCRIPT)]
+        + ["--slug", _SLUG, "--paths", "task.py"],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+    )
+    waiting: list[int] = []
+    try:
+        until = time.monotonic() + 60
+        while not started.exists() or not started.read_text("utf-8").endswith("\n"):
+            assert closing.poll() is None and time.monotonic() < until, "no ssh started"
+            time.sleep(0.05)
+        waiting = [int(pid) for pid in started.read_text("utf-8").split()]
+        if end == "an interrupt":
+            closing.send_signal(signal.SIGINT)
+        output, errors = closing.communicate(timeout=60)
+        until = time.monotonic() + 10
+        while (left := _alive(waiting)) and time.monotonic() < until:
+            time.sleep(0.05)
+    finally:
+        closing.kill()
+        for pid in waiting:
+            with suppress(OSError):
+                os.kill(pid, signal.SIGKILL)
+
+    assert left == [], f"still running: {left}\n{output}{errors}"
+    if end == "the limit":
+        assert "push state unknown (fetch timed out)" in output, (output, errors)
+    else:
+        assert output == "" and "KeyboardInterrupt" in errors, (output, errors)
+
+
+def _alive(pids: list[int]) -> list[int]:
+    """Those of these processes that still run."""
+    left: list[int] = []
+    for pid in pids:
+        with suppress(ProcessLookupError):
+            os.kill(pid, 0)
+            left.append(pid)
+    return left

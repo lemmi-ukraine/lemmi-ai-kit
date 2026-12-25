@@ -22,10 +22,10 @@ the form the hand-off lint reads:
 It is `no` when a task path has uncommitted changes, or when the session declares work it started
 that still runs (`--running`, repeatable): its own background jobs and agents, which no command here
 can see. Notes, never a `no`: the commits not yet pushed, checked after a `git fetch` with prompts off
-and a 30-second limit (a fetch that fails or times out says the push state is unknown), and the
-task's lessons. The operator pushes, and may keep the lessons uncommitted, so neither is a reason to
-keep a session open. A file outside `--paths`, such as another session's work in a shared checkout,
-is not the task's and does not count.
+and a 30-second limit that ends what git started too (a fetch that fails or times out says the push
+state is unknown), and the task's lessons. The operator pushes, and may keep the lessons
+uncommitted, so neither is a reason to keep a session open. A file outside `--paths`, such as
+another session's work in a shared checkout, is not the task's and does not count.
 
 So no lessons path is a task path, and a session need not pass one. A lessons path is the legacy
 buffer `.ai/learnings.md`, the store `.ai/learnings/` or a path in it, read from the root:
@@ -171,11 +171,13 @@ import ntpath
 import os
 import posixpath
 import re
+import signal
 import stat
 import subprocess
 import sys
 import unicodedata
 from collections.abc import Sequence
+from contextlib import suppress
 from pathlib import Path
 
 FETCH_SECONDS = 30
@@ -251,7 +253,9 @@ def find_program(name: str) -> str:
 def git(
     root: Path, *args: str, timeout: int = 60, ceiling: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Run git with prompts off, so a fetch that needs credentials fails instead of waiting.
+    """Run git with prompts off, so a fetch that needs credentials fails instead of waiting, and in
+    a session of its own, so what it starts, such as a fetch's ssh, ends with it at the limit or at
+    an interrupt.
     `ceiling`, a folder git must not look for a repository in, is added to any the caller set."""
     env = {key: value for key, value in os.environ.items() if key not in PINNED}
     env |= {"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never"}
@@ -261,19 +265,29 @@ def git(
             f"{held}{os.pathsep}{ceiling}" if held else ceiling
         )
     try:
-        return subprocess.run(
+        with subprocess.Popen(
             [find_program("git"), *args],
             cwd=root,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
             env=env,
-            check=False,
-        )
+            start_new_session=True,
+        ) as started:
+            try:
+                output, errors = started.communicate(timeout=timeout)
+            except BaseException:  # the time is up, or Ctrl-C
+                with suppress(AttributeError, OSError):  # Windows has no `killpg`
+                    os.killpg(started.pid, signal.SIGKILL)  # with what git started
+                started.kill()
+                raise
     except FileNotFoundError as exc:
         raise Unmeasured("git is not installed") from exc
+    return subprocess.CompletedProcess(
+        started.args, started.returncode, output, errors
+    )
 
 
 def is_lessons_path(root: Path, path: str) -> bool:
