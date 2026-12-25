@@ -536,6 +536,34 @@ def test_a_reader_whose_name_git_would_quote_is_listed(
     assert f"  UNKNOWN\tsrc/{name}\t1 hit(s)" in lines, lines
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows takes no line break in a name"
+)
+def test_a_reader_whose_name_holds_a_line_break_is_not_taken_for_another_file(
+    tmp_path: Path,
+) -> None:
+    """The second line of its name is the path of the changed file, which is no outside reader."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "src" / "x\nsrc" / "app.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "odd name")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    said = "\n".join(_section(_run(repo), 3))
+    assert (
+        "alpha (signature changed): 4 hits in 3 files; 2 outside the changed set"
+        in said
+    )
+    assert "  UNKNOWN\tsrc/x\nsrc/app.py\t1 hit(s)" in said, said
+
+
+def test_a_reader_is_found_when_git_is_set_to_colour_everything(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _git(repo, "config", "color.ui", "always")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    listed = [x for x in _section(_run(repo), 3) if x.startswith("  UNKNOWN\t")]
+    assert listed == ["  UNKNOWN\tsrc/user.py\t2 hit(s)"]
+
+
 @pytest.mark.parametrize("folder", [*_UNREAD, "."])
 def test_a_tests_entry_that_matches_no_file_is_not_checked_and_named(
     tmp_path: Path, folder: str

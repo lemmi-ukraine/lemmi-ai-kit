@@ -619,11 +619,16 @@ def _derive_symbols(
     return seen, skipped
 
 
+# One line of `git grep -n -z`: the name, which can hold a line break, the number and the text.
+_HIT = re.compile(r"([^\0]+)\0(\d+)\0[^\n]*\n?")
+
+
 def _search(
     root: Path, name: str, roots: list[str], whole_word: bool
 ) -> dict[str, list[int]]:
     command = [
         "grep",
+        "--no-color",  # `color.ui=always` would put codes into the names and numbers read below
         "-n",
         "-z",  # the name as it is: git would put one that holds `"`, `\` or a tab in quotes
         "--untracked",
@@ -636,11 +641,9 @@ def _search(
         *roots,
     ]
     hits: dict[str, list[int]] = {}
-    for line in _git(root, *command, ok=(0, 1)).decode("utf-8", "replace").split("\n"):
-        path, _, rest = line.partition("\0")
-        number = rest.partition("\0")[0]
-        if number.isdigit():
-            hits.setdefault(path, []).append(int(number))
+    found = _git(root, *command, ok=(0, 1)).decode("utf-8", "replace")
+    for path, number in _HIT.findall(found):
+        hits.setdefault(path, []).append(int(number))
     return hits
 
 
