@@ -346,9 +346,11 @@ Run this checklist before presenting the skill to the user:
 - [ ] Examples provided (good/bad)
 - [ ] SKILL.md at 500 lines or fewer (`wc -l`)
 - [ ] References clearly linked
-- [ ] The header loads: `claude plugin validate <folder>` reports no error (the plugin's folder, or the
-      project's root for a skill in `.claude/skills/`); `audit-skills` passes some headers that Claude Code
-      drops whole, such as one with a quote that is never closed
+- [ ] The header loads: `claude plugin validate <folder>` reports no error and no warning that a link was
+      not read. Give it the plugin's folder, the folder that holds the skill's own `.claude/` (in a
+      repository of packages that can be a package, not the root), or the real folder of a linked skill;
+      `audit-skills` passes some headers that Claude Code drops whole, such as one with a quote that is
+      never closed
 
 **Invocation:**
 - [ ] Correct `disable-model-invocation` setting for skill type

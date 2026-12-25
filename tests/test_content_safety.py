@@ -439,17 +439,19 @@ def test_the_scan_surface_is_every_pack_and_is_counted() -> None:
         ("phantom", "exist on disk"),
         ("unread kind", "shipped files that no check here reads"),
         ("link", "a pack ships a link"),
+        ("link to nothing", "a pack ships a link"),
     ],
 )
 def test_the_scan_surface_check_goes_red_on_a_planted_gap(
     gap: str, expected: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The surface test, fired at seven gaps in a synthetic tree, with an intact tree as control.
+    """The surface test, fired at eight gaps in a synthetic tree, with an intact tree as control.
 
     Its assertions are what stand between a pack nobody scans and a green run, so each
     one is shown to fail: a pack folder that is not in PACKS, a listed file outside every
     pack, a file read as both text and script, a pack with no text in scope, a listing
-    longer than the disk, a file of a kind nothing reads, and a link. The tree is built here from one ordinary text file
+    longer than the disk, a file of a kind nothing reads, a link, and one whose target is
+    missing, which is no file to a listing that asks only for files. The tree is built here from one ordinary text file
     per pack, plus the scaffold seed that must not count as a pack, so no git is needed.
     """
     this = sys.modules[__name__]
@@ -478,10 +480,11 @@ def test_the_scan_surface_check_goes_red_on_a_planted_gap(
         (tmp_path / "plugins" / PACKS[0] / "install.sh").write_text(
             "ls\n", encoding="utf-8"
         )
-    elif gap == "link":
+    elif gap in ("link", "link to nothing"):
         link = tmp_path / "plugins" / PACKS[0] / "notes.md"
+        target = "README.md" if gap == "link" else "absent.md"
         try:
-            link.symlink_to(tmp_path / "plugins" / PACKS[0] / "README.md")
+            link.symlink_to(tmp_path / "plugins" / PACKS[0] / target)
         except OSError as exc:  # Windows without the right to make one
             pytest.skip(f"no symbolic link here ({exc})")
     else:
