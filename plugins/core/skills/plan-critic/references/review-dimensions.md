@@ -355,8 +355,9 @@ project's own rules for a release:
 - Can each count be other than zero for the cases it guards against?
 - Does the record behind each stated failure say what the plan says?
 - Which texts outside the plan does the change make false?
-- Does each change work when tried: run the command, open the caller, run a doubted case in a
-  scratch export of the base? Most of the 12 Majors that five such readers found came from a run.
+- Does each change work when tried, in a long list of suggestions at least the top items: run the
+  command, open the caller, count what the remedy would act on, run a doubted case in a scratch
+  export of the base? Most of the 12 Majors that five such readers found came from a run.
   Run each helper and pattern the text names on the live input too, not only read it.
 - Do sibling specs' drafts on the same decision contradict this one? Hand them over: one told
   maintainers to re-run a CI job, which another's release standard counts as a failure.

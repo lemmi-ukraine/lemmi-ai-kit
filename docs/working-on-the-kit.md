@@ -13,8 +13,19 @@ one that rots:
 | How do I report an issue, set up the development environment, run the gates CI runs, or add a skill? | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | How do I author a pack — the scaffold command, and the registration edits it does not make? | [Authoring a pack](authoring-a-pack.md) |
 
-What is below is the mechanics both of those stand on: where things live, what the
-support CLI is for, and what a version bump has to touch.
+What is below is the mechanics both of those stand on. Read the section your work needs:
+
+| You are about to | Read |
+|---|---|
+| find a file, or run the support CLI | [Repository layout](#repository-layout), [The support CLI](#the-support-cli) |
+| write code for the package, a hook or a skill script | [Habits for code](#habits-for-code), [Checking a skill script a gate leaves out](#checking-a-skill-script-a-gate-leaves-out) |
+| change shipped text, or put a command or a claim into any document | [Tests that read every shipped file](#tests-that-read-every-shipped-file), [Commands and claims in a document](#commands-and-claims-in-a-document) |
+| write or judge a test | [Writing tests here](#writing-tests-here), [Mutants and planted controls](#mutants-and-planted-controls) |
+| start a long run, or read a shell result that looks odd | [Load and disk](#load-and-disk), [The Mac agent shell](#the-mac-agent-shell), [Windows notes](#windows-notes) |
+| work in a clone, an export or a worktree | [Git refs and clones](#git-refs-and-clones) |
+| try a skill or a build | [Running a skill's eval prompts](#running-a-skills-eval-prompts) |
+| land patches, bump the version or release | [Versioning and releasing](#versioning-and-releasing), [Scanning before a push](#scanning-before-a-push) |
+| read the portability report, audit a drain or sync from upstream | [The portability report](#the-portability-report), [Running the landing audit here](#running-the-landing-audit-here), [Syncing from upstream](#syncing-from-upstream) |
 
 ## Repository layout
 
@@ -139,9 +150,53 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest
 [Authoring a pack, step 3](authoring-a-pack.md#3-verify-it) has the measurement
 behind this.
 
-### Code that reads text the package did not write
+### What `scaffold` will and will not overwrite
 
-Habits for code that reads files or a repository the package did not write:
+It never copies skills and never overwrites an existing seed file, which is what
+makes re-running it safe.
+
+| Flag | Effect |
+|---|---|
+| *(none)* | writes what is missing and keeps every seed file that already exists |
+| `--dry-run` | reports what would change, naming each file under what would happen to it, and writes nothing |
+| `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
+| `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template, a non-empty `.ai/` log or a filled register |
+| `--diff` | with `--force` or `--reseed` only (else exit 2): after the report, prints a unified diff of each file the run overwrites, or with `--dry-run` would overwrite, as UTF-8 and never cut; line endings, a byte-order mark and the last newline are not compared |
+| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force`, `--reseed` or `--diff` it is refused with exit 2 |
+
+In no mode does the scaffold write through a link or to a path that resolves outside the
+project: such a file is left alone and listed, with its reason, in the report's last block,
+`skipped N file(s) the scaffold would have written through a link or outside the project`.
+
+A message, document or skill that names a scaffold run as the remedy for a kit-managed file
+is tested from three starting states: the file absent, present and right, present and wrong.
+A plain run mends only the first, so name `--force` for the last, and say that it also
+overwrites the other kit-managed files that differ, the spec templates in `.ai/templates/`
+among them (`--force --dry-run --diff` shows which). For a hand-off template that differs,
+`--force` keeps the project's copy and writes the kit's beside it, so there the remedy is to
+merge the two, or `--reseed` with its cost named. Every test of one such message started with
+no file, so all passed while its advice changed nothing in a project whose own copy was wrong.
+
+`--reseed` is the blunt one and it is **not** an upgrade path.
+[Migrating to 0.2.0](migrating-to-0.2.0.md) has what to do instead for the
+optional family split. The [older migration note](migrating-from-0.1.0.md)
+covers the original single-plugin install.
+
+### How the skill reaches the helper
+
+`kit-setup` runs the support package from the installed Core plugin's `src/`
+using `uv run --no-project --directory`. It passes the consuming project's
+absolute directory as the scaffold target, so changing the command's working
+directory cannot seed project files into the plugin cache. Resolve the installed
+plugin root through the host's skill location; in a source checkout, the project
+environment also exposes the package to `uv run python -m lemmi_ai_kit`.
+
+## Habits for code
+
+For the support package, the hooks, the skill scripts and the shell lines they print, wherever they
+read files or a repository the package did not write.
+
+### Code that reads text the package did not write
 
 - **Time it on doubling hostile inputs.** A reader can answer correctly under a green
   suite and still be quadratic, so time it on inputs that double in size (an absent
@@ -280,45 +335,6 @@ Habits for code that reads files or a repository the package did not write:
   (`except BaseException` for the clean-up, because the temporary name holds the process id and no
   later run removes it). `_write` in `scaffold.py` keeps the mode and the refusal, and cleans up.
 
-### What `scaffold` will and will not overwrite
-
-It never copies skills and never overwrites an existing seed file, which is what
-makes re-running it safe.
-
-| Flag | Effect |
-|---|---|
-| *(none)* | writes what is missing and keeps every seed file that already exists |
-| `--dry-run` | reports what would change, naming each file under what would happen to it, and writes nothing |
-| `--force` | overwrites every kit-managed file that differs from the kit's copy, with one exception: a hand-off template that differs from the kit's copy (edited, or an older kit version) is kept, and the kit's copy is written beside it as `.ai/templates/handoff.md.kit-new` for you to compare and merge or replace. Kit-managed means everything the scaffold places under `.ai/` except the state logs and the two registers (`.ai/critical-journeys.md`, `.ai/review-rules.md`); today that is the spec and hand-off templates in `.ai/templates/`, `.ai/git-stacked-pr-workflow.md`, and the self-ignoring `.gitignore` in each of `.ai/tmp/`, `.ai/handoffs/`, `.ai/retrospectives/` and `.ai/usage/`. An existing `AGENTS.md`, `CLAUDE.md`, state log or register is left alone |
-| `--reseed` | resets seed files to their templates, and overwrites a hand-off template that differs from the kit's copy — it will discard a customized `AGENTS.md`, a customized hand-off template, a non-empty `.ai/` log or a filled register |
-| `--diff` | with `--force` or `--reseed` only (else exit 2): after the report, prints a unified diff of each file the run overwrites, or with `--dry-run` would overwrite, as UTF-8 and never cut; line endings, a byte-order mark and the last newline are not compared |
-| `--print-skills-index` | writes nothing, and prints the kit's skill index as one marked `skills-index` block, the block `kit-setup` offers to a `CLAUDE.md` the scaffold kept. Beside `--dry-run`, `--force`, `--reseed` or `--diff` it is refused with exit 2 |
-
-In no mode does the scaffold write through a link or to a path that resolves outside the
-project: such a file is left alone and listed, with its reason, in the report's last block,
-`skipped N file(s) the scaffold would have written through a link or outside the project`.
-
-A message, document or skill that names a scaffold run as the remedy for a kit-managed file
-is tested from three starting states: the file absent, present and right, present and wrong.
-A plain run mends only the first, so name `--force` for the last, and say that it also
-overwrites the other kit-managed files that differ, `.ai/templates/` among them
-(`--force --dry-run --diff` shows which). Every test of one such message started with no
-file, so all passed while its advice changed nothing in a project whose own copy was wrong.
-
-`--reseed` is the blunt one and it is **not** an upgrade path.
-[Migrating to 0.2.0](migrating-to-0.2.0.md) has what to do instead for the
-optional family split. The [older migration note](migrating-from-0.1.0.md)
-covers the original single-plugin install.
-
-### How the skill reaches the helper
-
-`kit-setup` runs the support package from the installed Core plugin's `src/`
-using `uv run --no-project --directory`. It passes the consuming project's
-absolute directory as the scaffold target, so changing the command's working
-directory cannot seed project files into the plugin cache. Resolve the installed
-plugin root through the host's skill location; in a source checkout, the project
-environment also exposes the package to `uv run python -m lemmi_ai_kit`.
-
 ## Tests that read every shipped file
 
 A targeted test run that picks the files naming the paths an edit touched leaves out the
@@ -405,7 +421,8 @@ What some of them read, and how each has failed a change:
   fallback in another form (`python -I -B`, `env -i`) goes into prose, never into a span or a fence
   with the script's path, and the old `uv run --no-project` form is refused in prose too. Another
   skill's script is called through `${CLAUDE_PLUGIN_ROOT}/skills/<skill>/scripts/`, and the support
-  CLI only in the form the test's docstring gives.
+  CLI only in the form the test's docstring gives. It reads a script's usage text as well: a command
+  broken after `env -i` fails there, because its next line opens with the assignment `PATH="$PATH"`.
 - `tests/test_assignment_led_commands.py` fails on a code span or block in a shipped Markdown file
   that opens with a `NAME=value` assignment before a command: write the assignment as a bare `X=1`
   beside the command.
@@ -489,14 +506,15 @@ Traps met in this repository's own suite; each cost a red run or a false green.
   section, allows words between an outcome and the test id, and checks what it read against the exit
   code and the counts on the last line. A long test id leaves one underscore on each side: a pattern
   for five or more read 2 of 48 sections and nothing said so, so compare the sections with the log's
-  `FAILED` lines before you quote a figure. pytest 9.2.0 prints `XFAIL at setup of <file>::<test>`
-  where 8.3.0 and 9.1.1 print `XFAIL <file>::<test>`, and a probe missed one of 17 facts, all true.
+  `FAILED` lines before you quote a figure. When a fixture's setup error is the expected failure,
+  pytest 9.2.0 prints `XFAIL at setup of <file>::<test>` where 8.3.0 and 9.1.1 print
+  `XFAIL <file>::<test>`, so a pattern for the older line reports that true result as missing.
 - When a comment or docstring says what an earlier check guarantees, read that check's exemptions
   and early returns, and plant the input that slips through.
-  One copied from a sibling test carries the sibling's facts: before the commit, grep each clause
-  that names a platform, a tool or a file in the new subject. A copied docstring named Git Bash,
-  which the new test's reference never mentions, and every gate passed it, since none reads what a
-  docstring claims.
+  One copied from a sibling test carries the sibling's facts: before the commit, check each factual
+  clause against the new subject, with a grep for each platform, tool or file it names. A copied
+  docstring named Git Bash, which the new test's reference never mentions, and every gate passed it,
+  since none reads what a docstring claims.
 - On macOS and Linux a file name over 255 bytes plants a real path error with no monkeypatch; give a
   test that rests on one system's errno a `skipif` marker naming the system.
 - A guard for deep nesting nests a million levels, far past every measured limit, and first asserts
@@ -657,21 +675,23 @@ These are the ways a mutation run or a planted control here read as proof while 
   while both advance: run one whole suite at a time, and leave another session's run alone. A Mac that
   slept leaves the same picture, because a run's own timer stands still in sleep (pytest's from 8.4 on):
   two runs that timed themselves at 49 s and 85 s took 23 and 14 minutes. When the wall time far exceeds
-  the timed work, look in `pmset -g log` for `Entering Sleep state` in that window before you blame load
-  or a lock
-  ([sleep, reboots and power loss](../plugins/orchestration/skills/orchestrate/references/limit-recovery.md#sleep-reboots-and-power-loss)).
-  Start every long local run under `caffeinate -i`, and attach it to one already going with
-  `caffeinate -i -w <pid>`.
+  the timed work, read the power log before you blame load or a lock, and start every long local run with
+  the Mac kept awake: both commands stand in
+  [sleep, reboots and power loss](../plugins/orchestration/skills/orchestrate/references/limit-recovery.md#sleep-reboots-and-power-loss),
+  and `caffeinate -i -w <pid>` keeps it awake for a run already going.
 - Give an unattended whole-suite run a time limit and a log that names each test as it starts, so that a
   hang names its test (one run hung for about three hours at low CPU): put `timeout <seconds>` in front,
   and pass pytest `-v`, because `-q` writes only a dot when a test ends. macOS 27.2 has
-  `/usr/bin/timeout`; an older one was not checked.
-- Take a run's own printed duration as its cost, never the difference of two `date` readings across a
-  wait. A time you promise to a waiting person comes from the start and end stamps the gate script
-  records: pytest printed 728 s where the process took 44 minutes 46 s. Estimate gate time from a run
-  under the current load: the full suite took 59 minutes with four other sessions busy. Before you write
-  that a test ran inside a run, list what that run selects (`--collect-only -q` with its arguments): a
-  run with `-m whole_surface` holds only the tests that carry the marker.
+  `/usr/bin/timeout`; an older one was not checked. Rerun a single failure alone before you call it the
+  patch's.
+- To compare runs, take the duration each one prints as its cost, never the difference of two `date`
+  readings across a wait. A time you promise to a waiting person comes from stamps that your own gate
+  script writes right before and after the command, on a Mac kept awake: pytest printed 728 s where the
+  process took 44 minutes 46 s, cause unknown. Estimate gate time from a run under the current load: the
+  full suite took 59 minutes with four other sessions busy. Before you write that a test ran inside a
+  run, list what that run selects (`--collect-only -q` with its arguments): a run with
+  `-m whole_surface` holds only the tests that carry the marker. Clear `__pycache__` before a scan for
+  hidden characters in a folder where pytest ran, or the scan trips on it.
 - Start any run that may outlast the Bash tool's foreground limit with `run_in_background` from the
   start: a run the tool moved there after the limit ran about 25 times slower.
 - On the Mac the suite split by file into 8 parts, each with its own `--basetemp`, ran in about a
@@ -726,9 +746,9 @@ Before a branch is frozen, compare the changed files (`git diff --name-only <bas
 the three lists, check each one that a list names by its path at the base and at the tip,
 as above, and plant one error to show that the comparison can see it. Read the matrix in
 `.github/workflows/ci.yaml` too, for a Python that the local gates do not run (3.15 today,
-in a cell that blocks nothing), and run the changed files' tests on it, not the whole
-suite again. One branch's green gates were read as the whole of CI until the last review
-step: 6 of its 39 Python files stood on a list, and one held 28 new type findings.
+in a cell that blocks nothing), and run the changed files' tests on it. One branch's green
+gates were read as the whole of CI until the last review step: 6 of its 39 Python files
+stood on a list, and one held 28 new type findings.
 
 To take a script off a list, fix it until its gate passes it given by path (the temporary
 config for basedpyright), then delete its entry in the same change: the test fails while
@@ -750,9 +770,12 @@ least once, most often a zero that read as a clean result.
   before reading its zero.
 - zsh applies modifiers after a colon: `"$T:tests/x.py"` reads `$T` with the `:t` modifier. Write
   `"${T}:tests/x.py"`; a size of 0 from such a loop is a failed probe.
-- Assignments in front of a command expand from left to right: with `S=/a`,
-  `S=$S/run SRC=$S/clone bash ...` gives `SRC` the value `/a/run/clone`, in zsh and bash 3.2, and a
-  rehearsal stopped on a missing clone. Write the value out, or use another name first.
+- zsh expands assignments in front of a command from left to right: with `S=/a`,
+  `S=$S/run SRC=$S/clone bash ...` gives `SRC` the value `/a/run/clone`, and a rehearsal stopped on a
+  missing clone. bash 3.2 gives that value only where `S` is exported or the line stands in a pipe or a
+  subshell, and `/a/clone` elsewhere. Write the value out, or use another name first.
+- Write a probe of several steps in Python (`python3 -I <script>`), or read the denominator a shell
+  script prints before you trust its counts.
 - `sort -r -k2n` ignores the `-r` on macOS and sorts upward, exit 0: write `-k2nr`. Print a pattern
   with `print -r --`, because zsh's `echo` turns `\b` into a backspace. Read a file of paths that may
   hold blanks with `while IFS= read -r`, not `xargs`.
@@ -1110,11 +1133,14 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
   `claude -p --plugin-dir <folder>/plugins/core`. Save the build id and each turn's message, allow
   and deny lists and stream. Before the yes, allow reading tools and the kit's own commands, so that
   an outward command tried early shows as denied: only the lists show that nothing ran. Let bare
-  repositories stand in for the git host, and run the same scripts again on the final build.
+  repositories stand in for the git host, and run the same scripts again on the final build. A skill
+  that prints guarded lines (`(cd ... && env ...)`, as Prior Art's do) needs `--permission-mode auto`,
+  because the don't-ask mode refuses them whatever the allow list holds.
 - **To learn only whether the host reads a file's form,** run `claude plugin validate <folder>` on a small
-  made-up plugin that holds the form, beside a broken copy that must fail; it needs no session. A header whose
-  YAML does not parse gave exit 1 and its name, and the good copy exit 0 (2.1.357). It does not say what the
-  host later does with the file.
+  made-up plugin that holds the form, beside a broken copy that must fail; it needs no session. Exit 0 counts
+  only when that copy, the same kind of file with the fault you fear, gives exit 1: an unclosed quote in a
+  skill's header did and was named, while `description: [d` passed, and so did an unclosed quote in a file
+  under `rules/`, a kind it does not read (2.1.357). It does not say what the host later does with the file.
 - **A page that leads an agent through steps on another system** needs a recorded session that follows
   it from the first sentence to the last step, on the first complete page and on the final build:
   three cases failed on pages every reader had passed.
@@ -1202,9 +1228,12 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
 - A page or a design that puts something on a level (company, team, service) says for each kind, rules,
   skills, settings and plugins, how it reaches a session in a nested repository, each with its source or
   marked unverified. "Put each rule and skill on the lowest level that covers everybody" passed a draft
-  and two reads of it, though a team's shared skill has no such place: above service repositories the team
-  block in the team folder's `CLAUDE.md` loads in a service session, and the folder's `.claude/skills` does
-  not, because Claude Code looks for project skills only up to the repository root.
+  and two reads of it, though a team's shared skill has no such place. In Claude Code, above service
+  repositories the team block in the team folder's `CLAUDE.md` loads in a service session
+  ([memory](https://code.claude.com/docs/en/memory)), and the folder's `.claude/skills` does not, because it
+  looks for project skills only up to the repository root ([skills](https://code.claude.com/docs/en/skills)).
+  Codex by default reads no instruction file above the service repository
+  ([both hosts](adoption-guide.md#which-rule-wins-when-two-levels-disagree)).
 
 ## Versioning and releasing
 
@@ -1337,7 +1366,10 @@ briefs and scan the messages before landing.
 When the plan sets a page a ceiling below the audit's 500 lines, have the build report print `wc -l`
 beside it, because no gate reads that number: two `SKILL.md` files stood over theirs with every gate
 green. Meet a ceiling by re-wrapping and by shortening a rationale that a table on the page already
-gives, never by dropping content.
+gives, never by dropping content, and check the cut by the sorted lists of what stood before and after,
+in both directions, not by their totals: one cut that removed the wrong block passed a count.
+Before the freeze, compare the changed files with the gates' lists and with the CI matrix, as
+[Checking a skill script a gate leaves out](#checking-a-skill-script-a-gate-leaves-out) says.
 
 A branch push runs no gate: `.github/workflows/ci.yaml` runs on pull requests and on pushes to
 `main` only, and a merged head branch is not deleted, so a stacked second pull request is not
@@ -1477,11 +1509,11 @@ written; these are the scan's own traps.
   control fired had missed the snake_case form. For an English-only payload, one pattern for any
   character outside the payload's script catches a source written in another script. Write "gone in
   these forms", never "gone".
-- Scan for identifying names only (repositories, people, addresses), and fire that scan at a plant,
-  kept outside the tree, that holds one real author and one repository name. A list of every path
-  segment of a service repository gave 25 hits that were 7 ordinary words (`services`, `main`,
-  `README.md`). Resolve each hit to its word in a scratch file and read it there, never judge by the
-  count.
+- That denylist holds names (repositories, people, addresses), internal identifiers, infrastructure
+  details and ids, never every path segment of a service repository: such a list gave 25 hits that were
+  7 ordinary words (`services`, `main`, `README.md`). Fire the scan at a plant, kept outside the tree,
+  that holds one real author and one repository name. Resolve each hit to its word in a scratch file and
+  read it there, never judge by the count.
 - A pattern of the names found so far proves only that those are gone. Have a reader take each touched
   file whole and ask which words only one project could have (a branch, a feature, a class, a
   container), then search the tree for each: three readers in a row found more. Do the same for each
@@ -1496,10 +1528,11 @@ written; these are the scan's own traps.
 - "Fragments joined" means each distinctive block of a known id searched on its own in the flattened
   added text: an id split over two assignment lines flattens with other tokens between its pieces,
   which a concatenation-only check cannot see. Keep such a split id in the scan's built-in plant.
-  Joining suits a long id. For terms made of common words it runs ordinary words together: of 66
-  terms, 5 of 2 to 10 characters matched across word breaks while the plain count of each was 0.
-  Give such terms a length floor or word boundaries, keep the plain scan as the gate, and read each
-  joined hit before you act on it.
+  Joining suits an id or a long name, and `AGENTS.md` requires it for them before a commit. For short
+  terms made of common words it runs ordinary words together: of 66 terms, 5 of 2 to 10 characters
+  matched across word breaks while the plain count of each was 0. So give the joined pass a length
+  floor: a term below it is scanned plain, with word boundaries, which is its gate, and is left out of
+  the joined pass and of the plant that cuts a word in two. Read each joined hit before you act on it.
 - Put review-term hits to the operator at the stop where the scan prints them, with the count and a
   sample line; a session never clears that tier in bulk.
 - Scan every option's exact text in a decisions draft, not only the recommended one: the option the
@@ -1542,8 +1575,8 @@ adds a dated `Local override, <date>:` note to that skill's row in the same comm
 saying what changed and ending with `Re-apply on the next sync`; without it the next sync
 silently drops the patch. No test enforces the note, and only the session that lands the
 patch can write it, because a patch built in an export of the skill files does not hold
-`docs/upstream-sync.toml`. Write it as the upstream-sync record step of the integration order
-above: after the fixes, before the stamp (see [Versioning and releasing](#versioning-and-releasing)).
+`docs/upstream-sync.toml`. Write it as the upstream-sync record step of the
+[integration order](#landing-a-batch-of-patches): after the fixes, before the stamp.
 A note for a change that replaces guidance an older override added names the override it replaces,
 by its date, or a sync that re-applies every note brings the deleted guidance back. A plan's landing
 step lists the integration order's items one by one, the upstream-sync record included, instead of

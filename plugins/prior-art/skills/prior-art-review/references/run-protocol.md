@@ -470,9 +470,10 @@ What goes in, and why:
   practice handles, and the claim checker had confirmed each citation without asking that. Readers
   who agree take no row off this list, because both can have matched the topic and not the content:
   in one analysis with two independent readers, 294 `have` rows were each asked what the cited text
-  leaves out, and 92 held, 159 were partly right and 43 refuted; 201 rows left the status. The plan's
-  method says for how many of the reopened rows the target's own records were searched for a failure
-  (there the 14 likeliest gaps: none was found, so no row became a planned change);
+  leaves out, and 92 held, 159 were partly right and 43 refuted; 201 of those 202 rows left the status.
+  The plan's method says for how many of the reopened rows the target's own records were searched for a
+  failure (there the 14 likeliest gaps, with none found, and that plan took up no reopened row without
+  one);
 - the kit citation or `searched:` cell of every `adopt` and `adapt` row: each one sends work to the
   target;
 - in onboarding, the kit citation of every `conflict: ` row: a wrong one sends a team to settle a

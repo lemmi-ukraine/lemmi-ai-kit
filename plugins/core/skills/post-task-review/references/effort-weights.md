@@ -54,9 +54,10 @@ patch costs a full run each time and finds what the first integrated run finds.
   input is, and for the defect's one-line fix (note 2a there).
 - A code patch of 300 or more changed lines gets two independent blind readers instead, neither shown
   the other's findings and each given its own planted claim and its own lens, an emphasis and never a
-  limit: spec and defect for a patch, answered findings and regression for its fix rounds, integration
-  where a pair reads a whole batch. In one build each of the 2 Blockers was found by one reader of its
-  pair only. Adjudicate their findings against the code; do not add them up. Count the changed lines with
+  limit: spec for one and defect for the other in a patch, answered findings and regression in its fix
+  rounds. The batch's one cold reader (section 1, step 5) gets the integration lens. In one build each
+  of the 2 Blockers was found by one reader of its pair only. Adjudicate their findings against the
+  code; do not add them up. Count the changed lines with
   `git diff --numstat <base> <tip> -- . ':!tests' ':!docs' ':!*.md' | awk '{s+=$1+$2} END{print s+0}'`
   (added plus deleted), and adjust the excluded paths to the project's layout. The 300 is a starting
   value, not calibrated. `':!tests'` drops the top-level folder only: where tests sit beside their

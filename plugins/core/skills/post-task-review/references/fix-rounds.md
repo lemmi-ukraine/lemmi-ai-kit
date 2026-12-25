@@ -89,7 +89,10 @@ claims stands.
   that the change had not edited).
 - **A list of every other function that implements or reads the rule the fix changed.** Build it by
   search, put it into the brief and have the reader check each one (observed once: two fixes each reached
-  only one of two twin functions, and both Blockers of that build came from fix rounds).
+  only one of two twin functions, and both Blockers of that build came from fix rounds). When a git call
+  or another program fails on a path the caller gives, that list is every call that takes the same path:
+  fix them together, and plant the depth an ordinary file has, not the shortest path that shows the error
+  (a fix tried one level down was green while a source file two levels down still crashed).
 - **Every pointer carries a section number or a stable heading name, never only a line number or a
   commit id.** A line number moves with the next edit above it, and a squash merge makes a commit id
   unreliable. The reader checks that each pointer to a changed place carries one of the two, still
@@ -124,12 +127,12 @@ claims stands.
   seeds, repeats). Fewer than the claim names is UNKNOWN, never confirmed.
 - **Beside each severity, how likely the input is, and beside each defect its one-line fix.** A
   severity says how bad the defect is if its input arrives. A brief that called any reachable false
-  verdict a Blocker turned four unlikely inputs (a path in another letter case, `--help` with
-  `--json`) into stops under the project's rule that a Major or worse after the second fix round goes
-  to the operator: 5 findings stayed open, each with a one-line fix the readers had named, and "low
-  likelihood" stood only in their prose, where no rule reads it. A stop rule reads both values, and
-  the stop then reaches the operator with the cheap options written. Likelihood never lowers a
-  security finding or a loss of data.
+  verdict a Blocker turned unlikely inputs (a path in another letter case, `--help` with `--json`)
+  into stops under the project's rule that a Major or worse after the second fix round goes to the
+  operator: 5 findings stayed open, each with a one-line fix the readers had named, and "low
+  likelihood" stood only in their prose, where no rule reads it. Likelihood changes no severity, so
+  an unlikely Major still stops the rounds, and the operator gets it with both beside it. A project
+  that wants fewer such stops writes both values into its stop rule.
 
 ### 2b. A ledger commit is reviewed on one base
 

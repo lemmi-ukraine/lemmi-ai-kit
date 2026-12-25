@@ -481,7 +481,9 @@ paths and nothing else" above is about sessions that write here.
   of 39 against 17 of 186 digests, 2026-12-03). Read a file with the Read tool right before its
   first Edit and after any other writer (a script, a resume, a peer); never `sleep N`; write
   multi-line scripts and briefs with the Write tool, not a heredoc or `bash -c`. Misses: 94
-  edit-before-read errors, 27 sleep denials.
+  edit-before-read errors, 27 sleep denials. In any session, start no call of a parallel batch with
+  `cd` (absolute paths, or `git -C <repo>`): in auto mode the later calls come back "no verdict", so
+  send exactly the named call again, alone.
 
 #### Answering the operator
 
@@ -527,7 +529,8 @@ paths and nothing else" above is about sessions that write here.
 #### Documents
 
 - **Run every command before you write it into a document.** A shipped guide contained a
-  marketplace command the Claude CLI rejects outright; only running it caught that.
+  marketplace command the Claude CLI rejects outright; only running it caught that. In which states to
+  run it: [Commands and claims in a document](docs/working-on-the-kit.md#commands-and-claims-in-a-document).
 - **Never state how a host loads, ranks or updates something without its vendor's page linked or a run
   that shows it, host by host.** Three public pages promised that a project's rules win over the kit's;
   Claude Code's own page says it may pick either.

@@ -413,7 +413,8 @@ holds it, and otherwise prints nothing about it.
 - **Recall over the reachable `yes` items**, only with an `inputs.md` (section 1), on the line below
   the headline: `recall over reachable yes: 3 of 4 (left out: S04, S06; found anyway, not counted
   here: S04)`. Read the two together: the headline says how much of the confirmed work came back,
-  this one how much of what the run had the inputs for. The file alone sets which items it counts,
+  this one how much of what the run had the inputs for. A prediction about recall names which of the
+  two decides it. The file alone sets which items it counts,
   so an item listed there that the run found all the same is in neither of its numbers: the line
   names it, and the headline, here 4 of 6, counts it. Then read what that finding cites and say so in
   `score.md`: the item did not rest only on that input, or the run read something it was not given:

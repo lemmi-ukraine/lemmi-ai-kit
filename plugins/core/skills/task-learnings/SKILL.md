@@ -253,9 +253,10 @@ Look back at all changes made during the task:
 - Did the human provide any corrections or redirections?
 - Were there any surprises in how the codebase behaved?
 - Did any external service behave unexpectedly?
-- What lesson drafts did your workers leave in their reports? Before you say that all were read, list the files two
-  ways, by your script and by `command grep -rlE '^#+ .*[Ll]esson draft' <reports>`, open each that only one lists (a
-  quoted code fence hid 1 section in 110 files from a script), and look for a draft with no heading, which neither finds.
+- What lesson drafts did your workers leave in their reports? Before you say that all were read, run
+  `command grep -rlE '^#+ .*[Ll]esson draft' <reports>` and read the end of each report it does not list, for a draft
+  with no heading. When a script extracts the sections, compare its list with grep's: a quoted code fence hid 1 section
+  in 110 files from one.
 
 ### Step 2: Identify Findings
 

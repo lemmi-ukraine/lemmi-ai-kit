@@ -157,7 +157,8 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **A scheduled continuation is set from the printed reset time plus a margin, never from an
   estimate, and one job stands per stop.** Two scheduled runs started inside the limit window and
   did nothing, and two sessions created, deleted and recreated their resume jobs as the reset time
-  moved (2026-12-03 retrospective).
+  moved (2026-12-03 retrospective). A wake-up that only looks at the state and starts no work may
+  stand on an estimate ([Waiting on background work](#waiting-on-background-work)).
   It wakes the session that set it and no other: a job that lives in the session (Claude Code's
   CronCreate) is gone when that session ends, so never count one as the continuation of work that
   may outlive the session. Near the context limit, only the checkpoint and the hand-off note carry
@@ -355,13 +356,14 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   2026-11-08). The harness refuses a long sleep alone (`Blocked: standalone sleep N.`) or before a
   command (`Blocked: sleep N followed by: CMD`): a 30-second sleep before a command was refused
   and a 5-second one ran (observed, 2026-11-09).
-  The notice can come too late: those of sub-agents that a usage limit ended while the coordinator's
-  turn was over arrived only when the operator typed, 7.5 hours later (observed, 2026-12-08; test it
-  again on a newer host version). So stay in the turn when the next step needs the agents.
-  Otherwise, before you end a turn with agents running, arm a timer past the next expected reset,
-  even when no reset time has been printed (it wakes this session only: "A scheduled continuation"
-  above), and say in the status line when it fires and that nothing else restarts the session
-  without a message.
+  The notice can come too late: sub-agents ended at a usage limit while the coordinator's turn was
+  over, and their notices arrived only when the operator typed, 7.5 hours later (observed,
+  2026-12-08; test it again on a newer host version). So stay in the turn when the next step needs
+  the agents. Otherwise, before you end a turn with agents running, arm a wake-up for the printed
+  reset time plus a margin or, with none printed, past the next reset you expect: that one only reads
+  the state and arms the next, and starts no work (the exception to "never from an estimate" in "A
+  scheduled continuation" above). It wakes this session only. Say in the status line when it fires
+  and that nothing else restarts the session without a message.
 - **A Monitor watch expires, so snapshot the state you wait on at each re-arm.** One session armed
   a Monitor 14 times, 7 of them after an expiry, and missed a verdict that arrived in a gap
   (observed once).

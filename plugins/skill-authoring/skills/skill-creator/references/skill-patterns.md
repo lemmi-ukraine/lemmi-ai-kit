@@ -433,8 +433,9 @@ Key techniques:
   wrote the sibling's `.pyc` into `__pycache__` beside the script); and `-m` no longer finds a module in the
   current folder (exit 1). This kit's printed script form leaves `-I` out for the sibling-import
   cost and takes `-E`, which ignores the `PYTHON*` variables and keeps the script's own folder on
-  the path; a kit script keeps to that form. Outside the kit, run a skill's scripts with `-I -S -B`,
-  and the folder insert, where they inherit an environment you do not trust: `-I` still runs the
+  the path; a kit script keeps to that form, unless it reads text or runs in an environment you do not
+  trust. Such a script, inside the kit (the Prior Art pack's take `-B -E -I -S`) or outside it, adds
+  `-I -S`, and the folder insert when it imports a sibling: `-I` still runs the
   `.pth` files of an activated environment, and only `-S` stops them (a planted one ran under
   `-I -B` and not under `-I -S -B`, 2026-12-21, and again on Python 3.13, 2026-12-25). `-S` also
   takes installed packages away, which a standard-library script does not miss.
@@ -443,7 +444,8 @@ Key techniques:
   parent folder when no environment was active, followed a `.python-version` there or in a parent
   naming an interpreter in the folder even with one active, and applied settings from a `uv.toml` or
   a `[tool.uv]` table there or in a parent. `--no-config` stopped the pin and the settings, not the
-  `.venv`. It also takes the interpreter from `VIRTUAL_ENV`, `CONDA_PREFIX` and `UV_PYTHON`, and with
+  `.venv`. `uv run --no-project` also takes the interpreter from `VIRTUAL_ENV`, `CONDA_PREFIX` and
+  `UV_PYTHON` (again 2026-12-25, uv 0.13.13), and with
   no Python of uv's own the first `python3` on the path, so `env -i PATH="$PATH"` shields nothing where
   an activated environment stands first there (25 of 25 printed lines ran its `.pth`). `uv tool run`
   reads none of the folder's four: measured 2026-12-17 (uv 0.5.26 to 0.13.13, macOS),
@@ -452,7 +454,7 @@ Key techniques:
   mirror. So a kit script keeps the printed script form, `uv tool run --python "~=3.11" python -B -E "<script path>"`,
   which the kit's printed-commands test holds to, and the same form serves outside the kit, from a
   folder you do not trust or one inside it. It needs uv 0.5.26 or newer.
-  It followed none of the three variables either (2026-12-25, uv 0.13.13). Yet no form keeps every
+  `uv tool run` followed none of those three variables either (2026-12-25, uv 0.13.13). Yet no form keeps every
   `.pth` out: uv starts an interpreter it has not met before once itself, with `-I -B`, whatever flags
   the line carries, and where it has no Python of its own `uv tool run` does that to an activated
   environment on the path (2026-12-25).

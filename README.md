@@ -1020,7 +1020,7 @@ the practice on its own merits rather than on ours.
 | Move an existing install off the older single `lemmi-ai-kit` plugin | [Migrating from 0.1.0](docs/migrating-from-0.1.0.md) — the renamed prefixes, and the files in your own repository that do not fix themselves |
 | Upgrade 0.1.x packs to the optional families | [Migrating to 0.2.0](docs/migrating-to-0.2.0.md) — preserve moved skills and update their namespaces |
 | Report a bug, propose a skill, or open a pull request | [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) |
-| Work on the kit itself rather than use it | [Working on the kit](docs/working-on-the-kit.md) — the repository layout, the support CLI, and what a version bump has to touch |
+| Work on the kit itself rather than use it | [Working on the kit](docs/working-on-the-kit.md) — the repository layout, the support CLI, habits for code, tests, printed commands and scans, and what a version bump has to touch |
 | Report a vulnerability, or understand what a skill can do on your machine | [SECURITY.md](SECURITY.md) |
 | See what changed in each release | [CHANGELOG.md](CHANGELOG.md) and the [releases page](https://github.com/lemmi-ukraine/lemmi-ai-kit/releases) |
 

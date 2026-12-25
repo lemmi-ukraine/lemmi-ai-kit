@@ -72,8 +72,9 @@ errors skipped exactly the largest. List a pull request whose `files` is shorter
 against the pull requests you asked about. On an Enterprise host add `--hostname <host>`, the host in
 the link that `gh pr view <n> --json url` prints: `gh pr` takes its host from the remote, while `gh api`
 without it goes to github.com when the user is signed in to both (gh 2.106.1). `--hostname` takes an ssh
-alias literally, and `gh` then answers that you are not logged in. A `GH_TOKEN` is not sent to an
-Enterprise Server: that takes `GH_ENTERPRISE_TOKEN`, with `GH_HOST`.
+alias literally: `gh auth status` then answers that you are not logged in, and `gh api` fails with
+`error connecting to <alias>`. A `GH_TOKEN` is not sent to an Enterprise Server: that takes
+`GH_ENTERPRISE_TOKEN`, with `GH_HOST`.
 
 ## A claim that the target did not move lists every path class
 

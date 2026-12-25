@@ -59,7 +59,8 @@ a contradiction, a missing item or an unsafe statement — not for wording, orde
 full re-read of the document belongs to that same run, not to an extra one, and a fresh-reader
 re-review counts as the second run, within the limits the post-task-review skill sets for a
 fresh reader. For a Large spec's requirements, for any plan that carries approved wording into a
-shipped file, and for a plan or a suggestion list with choices a person will decide on, make the
+shipped file, and for a plan or a suggestion list whose options or rows a person accepts or rejects
+one by one (a plan that only asks open questions keeps the self re-read), make the
 second run a fresh reader given a claims list with one claim false on purpose (the post-task-review
 skill's `references/fix-rounds.md`, § 2), not a self re-read: three such readers, over a plan, a
 Medium spec and a Large spec's requirements, each refuted its planted claim and together found 1
@@ -67,9 +68,8 @@ Blocker (an approved sentence that turns a CI test red), 16 Majors and 19 Minors
 had passed the author's own run of this skill. A later one found 9 Majors in a plan right after its
 author's full run, 3 of them on the page the approver decides from, and another found 7, all in the
 top ten of a suggestion list whose every verdict had been re-checked: a citation that resolves does
-not test the change a row proposes. So this reader tries the change of each top item: run the
-command, open the caller, count what the remedy would act on. It costs one agent, about 0.37M
-tokens, in place of the self re-read. The fresh reader's brief
+not test the change a row proposes, so this reader tries the changes. It costs one agent, about
+0.37M tokens, in place of the self re-read. The fresh reader's brief
 also asks the questions of "What run 2's fresh reader is asked" in
 [references/review-dimensions.md](references/review-dimensions.md). Where the plan carries the
 wording of a rule, the reader also takes that wording through the post-task-review skill's

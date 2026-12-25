@@ -231,8 +231,9 @@ uses the kit. The gap is between that and what it was taken to cover.
   the check found 0 of those in two of five plans.
 - **Where the unit of a limit is not settled, a measurement gives both readings.** A cap of 4 agents a
   wave and a bar of 4 a run gave one run that kept the rule two verdicts, since the rule's own two
-  waves allow 11 agents. Print the figure in both units, say which limit each one meets, and leave the
-  choice to the owner of the limit, never to the reading that passes.
+  waves, with a pilot, a writer and a critic, allow 11 agents (1 + 4 + 4 + 1 + 1). Print the figure in
+  both units, say which limit each one meets, and leave the choice to the owner of the limit, never to
+  the reading that passes.
 - **A summary of several commits generalises one commit's proof.** Before handing over a pull
   request text or a changelog entry, read each "every", "each", "both" and "any" against the commits
   and cases it covers, one at a time, and write a per-commit proof as per-commit sentences: readers
@@ -240,7 +241,9 @@ uses the kit. The gap is between that and what it was taken to cover.
 - **A known limit is a claim.** At the tip, plant the stated shape and a neighbour one blank line,
   column or place away, and try any remedy it names on that gap: three limits took four corrections,
   because each plant met the condition that the sentence left out. When a fix resolves a limit, keep
-  what it did not reach as a limit of its own. Name each plant after the sentence it fires, so that
+  what it did not reach as a limit of its own. Fire a limit again before you copy it into another page,
+  since a later commit may have closed it, and read what it implies ("not yet run on Windows" says that
+  it ran elsewhere). Name each plant after the sentence it fires, so that
   a clause with no plant shows. For "X keeps Y out", plant the kind nearest to what X lets in; for
   "a check skips Z", first search the tree for a real Z and run the check on it, then plant Z in
   every spelling the rule accepts (`-c`, `-mjson.tool`, `-Im`); for a rule over a collection, the

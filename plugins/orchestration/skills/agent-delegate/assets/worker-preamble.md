@@ -153,11 +153,12 @@ Assume this checkout is shared and that other sessions are writing to it right n
   background job and read its completion notice, or use the host's monitor tool (Monitor) with an
   until-loop on the condition, then run the command (under a hand-back tool, wait in the foreground
   instead: section 4).
-- **Start no call of a parallel batch with `cd`: use absolute paths or `git -C <repo>`, and send a
-  `cd` alone.** In Claude Code's auto mode a first call that changes folder gets the later calls
-  refused with "no verdict": the review does not cover what would run in the new folder. Nothing in
-  them ran and nothing unsafe was found, so send exactly the named call again, by itself (seen
-  2026-12-15; batches that left the folder alone were not refused).
+- **Start no call of a parallel batch with `cd`: use absolute paths or `git -C <repo>`.** In Claude
+  Code's auto mode a first call that changes folder gets the later calls refused with "no verdict":
+  the review does not cover what would run in the new folder. Nothing in them ran and nothing unsafe
+  was found, so send exactly the named call again, by itself (seen 2026-12-15; batches that left the
+  folder alone were not refused). A sub-agent's `cd` does not carry to its next call (seen
+  2026-12-25), so a command that needs the folder gets the `cd` in its own call, sent outside a batch.
 
 **Durable state.** Work held only in a scratch clone or in your context is lost when you are
 stopped. Keep it where a stop or a cleanup cannot reach it:

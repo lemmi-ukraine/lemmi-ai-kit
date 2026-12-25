@@ -583,7 +583,8 @@ is in section 15.
   (device, inode) pairs of the folders visited, and plant two links back to one folder, not one: with
   one, `os.walk(followlinks=True)` stops by itself at the system's limit (33 folders on macOS), so a
   test with one loop passes; with two every level doubles, and it had visited 200,000 folders after 16
-  seconds.
+  seconds. Two folders can share a pair on some file systems (Python 3.11 on ReFS), so have the walk
+  name each folder it skips for its pair.
 - **A hand-written reader passes silently where it drops input, not where it raises.** List each
   such place (a line filtered by indent, a header pattern that misses), then raise there or plant a
   shape that reaches it: an unpinned action passed a pin check this way. Write its docstring as the

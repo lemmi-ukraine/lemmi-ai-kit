@@ -87,11 +87,13 @@ while a dated event stays true.
 - **One writer.** Only the session that holds the spec writes `overview.md` and gives out D-, Q-
   and CH- ids. A lane, a phase worker or a sub-agent reports its change in its hand-back instead,
   because two writers would give out the same number.
-- **The builders land while the writer works** (three units wrote change lists during one pass, and
-  four fixes landed in the 20 minutes of another): count their build reports again at the close
-  (`wc -l`), and put what landed late into the next pass's rows. Start a pass from the previous
-  writer's open-gap row, then the brief's list. A builder's list of the cases a change touches is only
-  a start: search the case tables for the changed line's own name before the pass closes.
+- **The builders land while the spec's documents are being updated** (three units wrote change lists
+  during one pass, and four fixes landed in the 20 minutes of another): count their build reports again
+  at the close (`wc -l`), and put what landed late into the next pass's rows. A pass that leaves
+  something open says so in its report; the next pass starts from that, then takes the list in its
+  brief. A builder's list of the cases a change touches is only a start: search `test-cases.md` for the
+  changed line's own name before the pass closes. A script that counts ids reads a range
+  (`TC-80 to TC-83`) and a three-digit id, tells `S01` from `S-01`, and is fired at a planted one first.
 - **A changed contract reaches the shared fixtures before the rows,** or one new required input turns
   every case on them red for an unnamed reason. A case whose Source cell gains a requirement id gets
   its matrix row in the test plan in the same pass.

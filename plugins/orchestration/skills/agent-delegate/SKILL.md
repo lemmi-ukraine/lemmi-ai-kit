@@ -156,8 +156,9 @@ A scripted run (a workflow) has hazards of its own that a stopped worker does no
   tree: a stop that fell between a script's mutation and its restore left a file the task never
   edits broken, and a patch cut from that tree would have shipped the mutation.
 - **Before a successor starts.** Show that the old worker has stopped writing: compare the files'
-  modification times with the end of its transcript, where an API error as the last line means that
-  no second writer is alive. A clean `git status` is only a snapshot: one stopped worker's last
+  modification times with the end of its transcript, where an API error as the last line shows that
+  the agent itself has stopped; a process it started can still be writing, so look for one in its
+  folder, as the bullet above says. A clean `git status` is only a snapshot: one stopped worker's last
   write landed 5 seconds after its successor's first. Check a fix the old worker claims by running
   the reviewer's own plant scripts at the new tip, and run its uncommitted draft instead of trusting
   or redoing it. List `reviews/` before you run a review again: a worker that dies after it started

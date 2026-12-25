@@ -314,8 +314,9 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   By hand, look first at the line below the conflict: git keeps a last line that both new entries
   share (`- **Adopter action:** none`) there once, so joining the two sides leaves the upper entry
   without it. Give that entry its own copy and a blank line.
-  The surer way leaves the text between the markers alone: move the incoming entry whole from its own
-  commit (`git show <commit>:CHANGELOG.md`), then count with `grep -c '^### '` and
+  For `CHANGELOG.md` the surer way settles no line between the markers: take one side's whole file,
+  paste the other side's entry whole under its date from its own commit
+  (`git show <commit>:CHANGELOG.md`), see that no marker is left, then count with `grep -c '^### '` and
   `grep -c '^- \*\*Adopter action:\*\*'` in the merge base, both parents and the result. Each count in
   the result is the two parents' added, less the merge base's. `tests/test_changelog_adopter_action.py` sees
   an entry without its line, not an entry that is gone, and reads `CHANGELOG.md` only; no lint sees either.
@@ -333,9 +334,11 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
   merge with today's `main`.
 - **A remark that another branch's check will refuse this branch's files is a claim until it is fired,**
   and firing it takes minutes: export that branch's tip to a scratch folder, lay this branch's folder over
-  it (`git archive <tip> <folder> | tar -x -C <scratch>`), run that branch's test there in the export's own
-  environment, and run it once without the overlay as the control. One such remark went from review to
-  review unfired; left so, it would have reached the later branch's merge as a red suite.
+  it (`git archive <this branch's tip> <folder> | tar -x -C <scratch>`), delete by hand what this branch
+  deleted there, index the result (`git init` and `git add -A`, no commit), because the payload scans list
+  files with git, and run that branch's test there in the export's own environment. Run it once without
+  the overlay, indexed the same way, as the control. One such remark went from review to review unfired;
+  left so, it would have reached the later branch's merge as a red suite.
 - **A batch with a payload-wide guard owes work to every row that lands below it:** trial-rebase it
   onto each new row below as soon as that row exists, and convert at the landing in one delta. To fold
   a late fix into an earlier commit that shares a file with a later one, build the earlier commit's
@@ -374,10 +377,10 @@ Measured in this repository's stacks of 2026-12-09 to 2026-12-14.
 - **A stack is delivered ready for the owner's review:** complete rows, current descriptions, a review
   guide that says what to skip and how a change is carried up. Ask about merging only after the owner
   says the review is done; a relay that names who merges is routing, not a time to merge.
-  The hand-over also says whether one reader has read all the branches together, or "not run", so that
-  the owner can order that read before merging. That reader looks only for what a branch-by-branch review
-  cannot see: one change gave a folder's absence a meaning, another creates that folder, and both had
-  passed every review of their own.
+  Before a series is handed over, have one reader read all its branches together, looking only for what a
+  branch-by-branch review cannot see: one change gave a folder's absence a meaning, another creates that
+  folder, and both had passed every review of their own. The hand-over names that read, or says "not
+  run", so that the owner can order it before merging.
 
 ## Related
 

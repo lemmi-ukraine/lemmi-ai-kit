@@ -163,9 +163,11 @@ each was met rather than imagined:
 
 **When several builders write one pack, register it first.** Land one commit with the steps
 above that apply, the pack's `README.md` and a stub `SKILL.md` per skill, and start each builder
-from it: an unregistered skill folder turns two tests red, manifest rows with no folder make
-`load_manifest()` raise, and without the README `tests/test_pack_isolation.py` stays red. Step 9
-waits for the batch's last commit, so expect `publish-check` to block until then.
+from it: a pack folder missing from `PACKS` turns two tests red (`tests/test_registry_ids.py` and
+`tests/test_content_safety.py`); in a registered pack a skill folder with no row, or a row with no
+folder, makes `load_manifest()` raise and much of the suite fail; and without the README
+`tests/test_pack_isolation.py` stays red. Step 9 waits for the batch's last commit, so expect
+`publish-check` to block until then.
 A link to a sibling skill's file that is not written yet goes in a file under `references/`,
 never in `SKILL.md`, where `audit-skills` reports it as MAJOR in each builder's own worktree:
 two of six builders dropped links the design asked for. On the integrated tree

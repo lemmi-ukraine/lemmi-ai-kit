@@ -121,7 +121,9 @@ the review's reader gets them in the brief ([effort-weights.md](effort-weights.m
   number.** A fix in one file does not reach a paraphrase in another: agent counts stated in four places had
   drifted into three answers. Check a comment pasted into several files in each of them (`grep -c`), not
   only in the first, and a table moved out of a file with `cmp`: its lines that start with `|`, taken from
-  `git show <base>:<path>`, against the same lines of the new file. A reader of one unit does not see an old
+  `git show <base>:<path>`, against the same lines of the new file. When a unit rewrites a rule that
+  scripts cite, check each of those scripts in the same round: they copied the text and do not follow it.
+  A reader of one unit does not see an old
   wording left in another, so search it across all units: two changed rules outlived two fix rounds in a
   sibling's text.
 

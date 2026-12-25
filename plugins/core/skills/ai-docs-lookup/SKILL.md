@@ -160,10 +160,11 @@ Limit: fetch at most **2 pages** per question. Do not crawl indefinitely.
 > conclude that a model, parameter or page does not exist from a summarized fetch; fetch the item's
 > own page or make a live API call, else use the Step 4 template and name the URLs read.
 
-> **A long page can come back cut, and a summary of one drops or invents detail** (one page stopped at
-> 100,000 of its 303,000 characters). Before you quote a figure from it, or say that something is not on
-> it, save it (`curl -sSL -o <file> <url>`), compare the file's size with what the fetch returned, and
-> search the file, first for a phrase the fetch did return.
+> **A long page can come back cut, and a summary of one drops or invents detail** (`WebFetch`,
+> 2026-12-21: one page stopped at 100,000 of its 303,000 characters). Before you quote a figure from it,
+> or say that something is not on it, save it (`curl -sSL -o <file> <url>`) and search the file, first
+> for a phrase the fetch did return: tags can split a phrase, and a page that a script builds may hold
+> none of its text. A quote taken from that file counts as fetched text in Step 3.
 
 ### Step 3 — Extract and Answer
 
