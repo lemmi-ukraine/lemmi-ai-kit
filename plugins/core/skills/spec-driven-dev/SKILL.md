@@ -222,7 +222,7 @@ same approved design, and neither is an input to the other until they are reconc
      the two documents are written blind to each other — without this pass they never meet
    - **STOP**, at the test-cases gate and again at the test-plan gate. Show `overview.md` first, updated for anything the review changed, then present to user. Wait for explicit approval before implementation.
 
-5. Once all four documents are approved, have them read together once (the `plan-critic` skill, When This Skill Activates). Log each fix as a `CH-` row. If one is a `scope` change, or a `design` change in no class the reviewer delegated, put these to the reviewer in one message and wait for the answer. Only then proceed to implementation.
+5. Once all four documents are approved, have them read together once (the `plan-critic` skill, When This Skill Activates). Log each fix as a `CH-` row. When the fixes changed the documents, first have that diff read once more and log its fixes too. Then, if a row is a `scope` change, or a `design` change in no class the reviewer delegated, put these to the reviewer in one message and wait for the answer. Only then proceed to implementation.
 
 **Skip step 4** when the design touches no executable code (documentation-only or pure-config
 changes). Say so explicitly rather than silently omitting it.

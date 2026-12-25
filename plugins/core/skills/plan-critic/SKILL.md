@@ -41,8 +41,9 @@ Run this skill **before presenting any plan document to the user**:
   verification, value, and feasibility against the code) and one planted false claim. After every
   document had passed its own runs, such a read, with a reader for each lens, found 35 Majors that lay
   between the documents, among them stale statuses and a field that no task produced; one reader with
-  all four lenses is not yet measured. When its findings change the documents, one more reader gets
-  that diff with the findings it answers: there it found 2 more Majors in 78 fixes.
+  all four lenses is not yet measured. When its findings change the documents, one more reader, the
+  last, gets that diff with the findings it answers before the reviewer is asked: there it found 2 more
+  Majors in 78 fixes.
 
 Do NOT run this skill after implementation. The post-task-review skill covers that.
 
@@ -60,11 +61,11 @@ full re-read of the document belongs to that same run, not to an extra one, and 
 re-review counts as the second run, within the limits the post-task-review skill sets for a
 fresh reader. For a Large spec's requirements, for any plan that carries approved wording into a
 shipped file, and for a plan or a suggestion list that puts even one decision to a person
-(options to choose from, rows to accept, questions to answer), make the
-second run a fresh reader given a claims list with one claim false on purpose (the post-task-review
-skill's `references/fix-rounds.md`, § 2), not a self re-read: three such readers, over a plan, a
-Medium spec and a Large spec's requirements, each refuted its planted claim and together found 1
-Blocker (an approved sentence that turns a CI test red), 16 Majors and 19 Minors in documents that
+(a choice between options, rows to accept one by one, an open question; not the decision rows that
+the one yes to the document approves), make the second run a fresh reader given a claims list with
+one claim false on purpose (the post-task-review skill's `references/fix-rounds.md`, § 2), not a self
+re-read: three such readers, over a plan, a Medium spec and a Large spec's requirements, each refuted
+its planted claim and together found 1 Blocker (an approved sentence that turns a CI test red), 16 Majors and 19 Minors in documents that
 had passed the author's own run of this skill. A later one found 9 Majors in a plan right after its
 author's full run, 3 of them on the page the approver decides from, and another found 7, all in the
 top ten of a suggestion list whose every verdict had been re-checked: a citation that resolves does
