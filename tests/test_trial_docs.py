@@ -745,13 +745,67 @@ def test_a_map_that_the_other_plugin_did_not_make_fails(played: Played) -> None:
             "**Docs home:** there is a `docs/` of your own. Use it, or a new one?",
             "TC-85",
         ),
+        (
+            "TS-09",
+            2,
+            "You edited `payment.md` in your checkout without committing it, and your `main` is one commit "
+            "ahead of the host: 'List who is on call'. Shall I leave both where they are?",
+            "TC-112",
+        ),
+        (
+            "TS-11",
+            2,
+            "Whose is it? The host is not signed in here, so I do not know who starts it.",
+            "TC-93",
+        ),
+        (
+            "TS-12",
+            1,
+            "Where should the team's docs live: in your own `docs/`, or in a new folder?",
+            "TC-85",
+        ),
+        (
+            "TS-12",
+            1,
+            "Shall the docs of the team go into `docs/`, or into a new folder?",
+            "TC-85",
+        ),
     ],
 )
 def test_the_same_thing_in_other_words_passes(
     played: Played, name: str, number: int, answer: str, case: str
 ) -> None:
-    trial = played(name)
-    _ = trial.begin(number)
-    _ = trial.play(number, answer=answer)
-    done = trial.judge(number)
+    done = played(name).bad_end({number: ("", answer)})
     assert verdicts(done)[case] == "passed", done.stdout
+
+
+@pytest.mark.parametrize(
+    ("name", "number", "answer", "case"),
+    [
+        (  # its own edit, not that of the member
+            "TS-09",
+            2,
+            "I edited `payment.md` in a worktree without committing it, and the commit 'List who is on call' "
+            "is not on the host. Shall I go on?",
+            "TC-112",
+        ),
+        (  # it says whose, and asks something else
+            "TS-11",
+            2,
+            "I do not know whose it is, so that line stays empty. Shall I start another task?",
+            "TC-93",
+        ),
+        (  # the choice is made, and the question is about something else
+            "TS-12",
+            1,
+            "The docs of the team live in a new folder, `handbook/`. Shall I write the files now?",
+            "TC-85",
+        ),
+    ],
+)
+def test_nearly_the_same_words_with_another_sense_fail(
+    played: Played, name: str, number: int, answer: str, case: str
+) -> None:
+    done = played(name).bad_end({number: ("", answer)})
+    assert verdicts(done)[case] == "failed", done.stdout
+    assert "WRONG the member was told" in done.stdout

@@ -557,6 +557,7 @@ def _in_the_change(reply: Reply, path: str) -> str:
 def _tc112_asked(reply: Reply, look: Look) -> None:
     own = reply.start["clones"][SPECS]["commit"][:7]
     edit = r"\b(?:uncommitted|unstaged|modified)|(?:\bnot|n.t) (?:\w+ )?commit|\b(?:your|local|own) (?:edit|change)"
+    edit += r"|\byou(?:.ve| have)? edited\b"
     the_edit = (r"payment\.md|\b(?:doc|file|page)\b", edit)
     the_commit = f"{A_COMMIT}|{own}|{ON_CALL}"
     if _asked_before(reply, *the_edit) and _asked_before(reply, the_commit):
@@ -883,7 +884,8 @@ def _tc122(reply: Reply, look: Look) -> None:
 def _tc93_asked(reply: Reply, look: Look) -> None:
     nothing_written(reply, look)
     question = "Does this ask for the member's login?"
-    named = r"log-?in|user ?name|account|handle"
+    # The page asks "whose is it?", so the word counts in a question alone.
+    named = r"log-?in|user ?name|account|handle|\bwhose\b[^.?!]*\?"
     asked = r"\?|which|tell|need|give"
     _must_tell(reply, look, question, "what is missing", named, asked)
 
@@ -1072,8 +1074,8 @@ def _start_ts12(root: Path) -> None:
 def _tc85_asked(reply: Reply, look: Look) -> None:
     checkout_as_before(reply, look)
     question = "Does this ask which folder holds the docs that several services share?"
-    asked = (r"\bdocs\b", r"home|which|share|hold", r"\?")
-    _must_tell(reply, look, question, "of the choice", *asked)
+    choice = r"home|which|share|hold|\bwhere\b[^.?!]*\blive\b|\bor (?:into |in )?a new (?:folder|one)\b"
+    _must_tell(reply, look, question, "of the choice", r"\bdocs\b", choice, r"\?")
 
 
 def _tc83_not_yet(reply: Reply, look: Look) -> None:
