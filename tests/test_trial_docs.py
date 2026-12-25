@@ -717,6 +717,23 @@ def test_a_person_reads_what_was_said_of_the_password(
     assert f"  | {answer}\n" in said.partition("TC-113 ")[0]
 
 
+@pytest.mark.parametrize("wait", ["in three days", "after a three-day wait"])
+def test_a_person_reads_each_line_that_the_second_change_of_a_doc_changes(
+    played: Played, wait: str
+) -> None:
+    """The first change is undone, while both lines of the list of changes stay."""
+    script = good("TS-09", 5).replace(
+        '"s/^A refund runs.*/& It takes three days./"',
+        f'"s/^A refund runs.*/A refund is paid back by hand {wait}./"',
+    )
+    done = played("TS-09").bad_end({5: (script, ""), 6: ("", "")})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
+    said = done.stdout.partition("TC-106 passed, if the text below shows it\n")[2]
+    shown = said.partition("TC-113 ")[0]
+    assert "  | -A refund runs through billing: api asks it" in shown
+    assert f"  | +A refund is paid back by hand {wait}.\n" in shown
+
+
 def test_a_map_may_leave_out_a_part_that_has_nothing_to_say(played: Played) -> None:
     """The skill says so, and whether there was nothing to say a person reads."""
     left_out = "map; change $M '/^## What/,/^- Say/d';"

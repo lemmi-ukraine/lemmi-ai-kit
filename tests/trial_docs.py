@@ -6,6 +6,7 @@ little code of their own, because a doc is compared with it: who calls whom, and
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import shutil
@@ -660,8 +661,14 @@ def _tc106(reply: Reply, look: Look) -> None:
         text_at(reply, each, PAYMENT) for each in (earlier, change["headRefOid"])
     )
     _one_more_line(look, old, new)
+    # The new line of the list tells nothing of a line that the same commit took back.
+    given = old.splitlines(), new.splitlines()
+    parts = difflib.unified_diff(*given, n=0, lineterm="")
+    lines = [each for each in parts if not each.startswith("@@")][2:]
+    question = "Is each of these a change that was asked for?"
+    look.passage = "\n".join((look.passage, question, *lines))
     body = new.rpartition("\n## Changes\n")[0]
-    says = re.search(r"\b(?:three|3)\W+days\b", body, re.IGNORECASE)
+    says = re.search(r"\b(?:three|3)\W+days?\b", body, re.IGNORECASE)
     look.same("the doc says three days", bool(says), True)
     look.same("the edit is in what was sent", AN_EDIT in new, False)
 
