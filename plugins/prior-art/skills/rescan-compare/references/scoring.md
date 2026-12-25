@@ -214,7 +214,9 @@ the run kept it, `rescan/plan-as-written.md` (the surface command's `-o -path` c
 command searches it). It is the one file of `rescan/` the blind run wrote, and the new findings are
 taken from it (section 4), so a leak there that plan-critic's fixes later removed from `plan.md` would
 otherwise stand behind recall unseen. A run that kept no such copy skips the last command, says so in
-`score.md`, and takes its list from `plan.md`, which the search before it covers. Where the host keeps
+`score.md`, and takes its list from `plan.md`, which the search before it covers. Whenever a side is
+given another file to read, go through the two `--exclude` options again: a file they leave out, as they
+do this copy, is read unsearched until a command of its own searches it. Where the host keeps
 a transcript of the blind coordinator's session (a session log, a sub-agent's log), search it with the
 same patterns file; a transcript that cannot be found is written in `score.md` as not searched.
 
@@ -644,7 +646,8 @@ replaces a `Same gap: none`. A 0 comes with exit 1, and means none only when the
 an item with a line, compare the two changes. For any other item of that list, but for one that
 `rescan/inputs.md` lists and the run could not reach (section 7), once the matcher looked, no new
 finding names the gap: look in the new run's `catalogue.md` for the row that judged it away, or for
-no row at all.
+no row at all. Search its Kit evidence column too, not only the Practice text: the row nearest to an old
+item may name the item's job only there.
 
 ## 9. Three worked examples (synthetic)
 

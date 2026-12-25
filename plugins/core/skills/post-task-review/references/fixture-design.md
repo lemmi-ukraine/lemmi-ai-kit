@@ -446,6 +446,11 @@ shares the guard's blind spots, and a clean run over that table proves neither h
   run it on random bytes of a real file's size and on real files of that kind, and keep one case of
   that size as a test. Build the fixture project with the common fixtures (`tmp_path`,
   `monkeypatch`, parameters, skips, a conftest file), not as the smallest project that passes.
+- **Fire a stop rule at every case it catches, not only at the one it was written for,** and give every
+  reason wherever a text explains the stop. A rule for a folder path too long to walk also stopped at a
+  folder the session may not search, which the finding behind it had not named.
+- **After you narrow a rule to cut false alarms, plant the likeliest typo of what it guards:** one rule,
+  so narrowed, let the plural of its key pass in silence.
 - **Mutate the guard, one rule branch at a time, to test its tests.** A replay of about 75,000
   recorded commands with no false denial said nothing about whether the tests would notice a rule
   change: 293 mutants of the same hook and its launcher left 48 survivors, 9 of them on plausible

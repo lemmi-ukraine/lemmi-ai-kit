@@ -38,7 +38,7 @@ blocks.
 ## 2026-12-25
 
 ### SKILL-MODIFIED: what the kit's own work taught since 15 December, written into its skills
-- **What:** 380 new or changed texts in 87 files. What an adopter meets first:
+- **What:** 390 new or changed texts in 87 files. What an adopter meets first:
   - `post-task-review` has a new reference, `rule-text-review.md`, on how to read rule text before it ships; its pages on planted errors, fix rounds, claims and gate output gain rows;
   - `plan-critic` reads the documents of a Large spec together once before the build starts, and gives the fresh reader of its second run a list of questions; `spec-driven-dev` waits for the reviewer's answer when that read changes the approved scope, or a part of the design the reviewer has not delegated;
   - `test-case-review` gives its report to one fresh reader who tries to refute the findings before a person sees them;
@@ -48,7 +48,7 @@ blocks.
   - `plan-critic` takes a fresh reader for its second run also for a plan or a suggestion list that puts a decision to a person (options, rows or questions), where it read the text again itself before; a plan that asks only for one yes to the whole gets no extra reader;
   - `prior-art-review` asks for that reader once, in its first reply, and reads the plan again itself when you say no;
   - `post-task-review`'s `effort-weights.md` lists the rules that start a reader of their own, with the cost of one, and says when a last commit needs none;
-  - `learning-consolidator` and `consolidation-critic` give one reader about 35 lessons, not 70, and the landing audit prints the same report on every run;
+  - `consolidation-critic` keeps about 70 lessons a reader and says when to take smaller packs, with one measurement of what the large ones missed, and the landing audit of `learning-consolidator` prints the same report on every run;
   - `parallel-deep-research` runs one deep research in a usage window and asks before a second, and its verifiers may answer "partly" with the corrected wording;
   - the worker preamble starts no parallel batch of calls with `cd`, and `agent-delegate` says what to check before a successor takes over a stopped worker's task;
   - the seeded `AGENTS.md` answers a direct question first, from what is already measured, and looks further afterwards;

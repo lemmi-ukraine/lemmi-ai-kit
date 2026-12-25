@@ -243,6 +243,10 @@ Each of these left an approved spec saying something false while every checker p
   every mode it has on the tree that mode is for, and anchor on the text each mode will meet. When a
   sibling layer's draft lags its shipped document, tell its owner, naming both: a review fix that never
   went back into the draft broke the script that inserts it, and a restack from the draft drops the fix.
+- **When a plan gives each new line whole, a reviewer needs no apply script.** Compare the patch with the
+  plan both ways: each added line of the diff stands in a fenced new-text block, and each line of those
+  blocks is an added line, so an extra line shows too. Read the blocks of the new-text section only: an
+  indented code block in a later section crashed one such check.
 
 ### Retiring an id
 

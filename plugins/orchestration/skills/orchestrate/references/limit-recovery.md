@@ -216,6 +216,11 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   that had not finished ran again (observed once). A journal keeps no prompt, and an agent's
   transcript keeps its prompt only for as long as the transcript store retains it, so the file is
   the safer copy.
+- **Replace a broken input at the path it had.** Every brief already written holds that path, and a
+  relaunch reuses the brief word for word, so after a new path its reader opens the old, broken input (a
+  half-empty clone) and nothing fails. Move the broken one aside (`mv <path> <path>-stopped-<UTC time>`)
+  and make the new one in its place. When a path has to change, first search everything that holds the old
+  one (rendered briefs, checker arguments, tables).
 - **A workflow agent's id does not resume it.** `SendMessage` to a stopped workflow agent answered
   "No transcript found", and two readers' long structured returns were cut off mid-stream before the
   limit, so nothing was recoverable from their transcripts: have every worker write its findings to

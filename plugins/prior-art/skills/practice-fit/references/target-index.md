@@ -273,7 +273,9 @@ dialog, and the index says which ran.
    `git worktree list --porcelain` lists each with its `HEAD`; a `detached` one whose HEAD is not
    merged into the pin is work in flight, cited by its branch when it has one.
 3. **One branch's state**: `git merge-base --is-ancestor <branch> <pin>` exits 0 when the branch is
-   merged into the pin and 1 when it is not.
+   merged into the pin and 1 when it is not. For a pull request's number or state, read the project's own
+   landing queue first, where it keeps one, and not a hand-off's build table, which was stale within a
+   day; then check the state with this command.
 4. **What a branch changes**: `git diff --name-only --no-renames <pin>...<branch>` lists the files it changed
    since it left the pin's history. Search those files at the branch's tip with the same phrasings
    as the pin, as fixed text and case-insensitive:

@@ -52,6 +52,12 @@ takes them before it opens the diff, so they need no further agent.
 - **A rule that allows its listed items one at a time** is tried on a pair where one item needs the other
   and on an item that is already running, and says which of the two counts: one such rule never let a
   test suite start, because the containers the suite needs were on its own list.
+- **A rule that sorts commands, such as those an agent may run unasked,** starts from what the project
+  says a command is for, never from what it does to the machine. "Installs, rewrites files or serves",
+  read strictly, allowed nothing (`uv run` syncs the environment, a linter writes a cache) and, read
+  loosely, anything (`make check` does not say what it starts). Then list the effects that forbid a run
+  and those that do not count, and try the rule on a wrapper (`make check`), a runner (`uv run`) and a
+  section with no labels. Step 6 of [review-checklist.md](review-checklist.md) is a rule written so.
 - **A rule by which sessions claim a task in a shared file** is walked through a lost race, its winner's
   next check, a loser that waits and a second takeover, not only the first claim: as first written, one
   such rule let a loser's line lock the task for good, or stop the winner.

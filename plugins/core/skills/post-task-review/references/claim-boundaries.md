@@ -198,6 +198,10 @@ uses the kit. The gap is between that and what it was taken to cover.
   under `-E` a `.` matches any character, so a dotted name also matches its underscored sibling,
   where `-F` matches the literal only. A count written from a prose list of the symbols searched can
   match neither form.
+- **A count that mixes two kinds says nothing about either, so report each kind apart.** What a text's
+  printed steps do is one, what its reader is likely to do next another: together they read as 47 leaks
+  where the printed steps made 10. A value that is present is one, a value that a program acts on another:
+  of 15 frontmatter values left in one copy, 13 were live for one YAML parser and 2 for none.
 - **A claim about another skill is checked in its text and by running it, not from a reading of its
   prose.** Three review rounds each found claims about other skills written from their prose, not
   their code. Before you write what another skill writes, reads or classifies, grep that skill for

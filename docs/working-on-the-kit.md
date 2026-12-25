@@ -1224,6 +1224,11 @@ run](research/2026-12-07-test-case-review-routing-eval-run.md) has a planted rou
   the root `CLAUDE.md` catalog and its `summary` in `assets/manifest.toml`, and record whether each
   follows. When you document how a host behaves, search the other pages for timing words too (`once`,
   `automatically`, `next update`).
+- Before you reword example lines that a branch added, tell the new ones from those it only moved:
+  `git blame -s -M -C <base>..<tip> -- <file>` marks a moved line with `^`, where plain `git blame` gives
+  it to the branch (a short moved line can still read as new). Reword the new ones. A moved line keeps its
+  words until the example it came from is reworded, because a test may hold the two together: two moved
+  lines of `checker.md`, reworded alone, turned `test_the_leak_lines_are_the_ones_checker_md_shows` red.
 - No test reads a word's sense. Before a new line of the template that seeds every project's `AGENTS.md`
   (`assets/templates/AGENTS.md`) uses a word, search the template for the sense the word has there. When
   its rule on CI files was drafted, every line with "workflow" meant a skill or an AI workflow, so
