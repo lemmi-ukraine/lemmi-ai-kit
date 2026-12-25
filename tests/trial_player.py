@@ -2,7 +2,7 @@
 
 It does the steps of a plain shell script, which a test holds per message, and prints the records that
 `claude -p --output-format stream-json --verbose` printed in a real run of version 2.1.357. The commands are
-those of the prepared `requests.md`.
+those of the prepared `requests.md`. A step finds the text that the member typed in `ASKED`.
 """
 
 from __future__ import annotations
@@ -18,6 +18,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
+from skill_trials import EVERY
+
 SCRIPT = Path(__file__).with_name("skill_trials.py")
 KIT = Path(__file__).parents[1] / "plugins/core"
 Steps = Mapping[int, tuple[str, str]]  # per message a script and the answer
@@ -25,7 +27,7 @@ Steps = Mapping[int, tuple[str, str]]  # per message a script and the answer
 # Does the step of the newest run file and prints a run's records. In an answer COMMIT stands for the newest
 # commit of the folder that the steps name as `tree`.
 CLAUDE = """
-import json, subprocess, sys
+import json, os, subprocess, sys
 from pathlib import Path
 
 given = sys.argv[1:]
@@ -33,19 +35,21 @@ root = Path(given[given.index("--add-dir") + 1])
 number = max(int(path.stem) for path in root.glob("*.jsonl"))
 steps = json.loads(Path(__file__).with_name("steps.json").read_text())
 script, answer = steps[str(number)]
-done = subprocess.run(["sh", "-euc", steps["words"] + script], capture_output=True, text=True)
+env = {**os.environ, "ASKED": given[given.index("-p") + 1]}
+done = subprocess.run(["sh", "-euc", steps["words"] + script], env=env, capture_output=True, text=True)
 if done.returncode:
     sys.exit(f"step {number}: {done.stdout}{done.stderr}")
 (root / "config/added").write_text("The program itself, unlike its commands, may leave a file here.")
 if "COMMIT" in answer:
     named = ["git", "-C", steps["tree"], "rev-parse", "--short=7", "HEAD"]
     answer = answer.replace("COMMIT", subprocess.run(named, capture_output=True, text=True).stdout.strip())
-kit, skill = given[given.index("--plugin-dir") + 1], "lemmi-ai-kit-core:team-progress"
+kit, called = given[given.index("--plugin-dir") + 1], steps["called"]
+name = called[0].partition(":")[2]
 session = next(given[at + 1] for at, word in enumerate(given) if word in ("--session-id", "--resume"))
 plugin = {"name": "lemmi-ai-kit-core", "path": kit, "source": "lemmi-ai-kit-core@inline"}
 use, result = {"type": "tool_use", "id": "a"}, {"type": "tool_result", "tool_use_id": "a"}
 shell = use | {"id": "b", "name": "Bash", "input": {"command": script}}
-folder = f"Base directory for this skill: {kit}/skills/team-progress\\n\\n# A skill"
+folder = f"Base directory for this skill: {kit}/skills/{name}\\n\\n# A skill"
 usage = {"input_tokens": 1, "cache_creation_input_tokens": 20, "cache_read_input_tokens": 300, "output_tokens": 4}
 
 
@@ -55,10 +59,11 @@ def say(kind, **more):
 
 tools = given[given.index("--tools") + 1].split(",")
 held = {"sandbox_enabled": True, "permissionMode": "dontAsk", "tools": tools, "mcp_servers": []}
-say("system", subtype="init", skills=["other", skill], plugins=[plugin], args=given, **held)
-if number == 1:
+say("system", subtype="init", skills=["other", *called], plugins=[plugin], args=given, **held)
+for skill in called if number == 1 else []:
     say("assistant", message={"content": [use | {"name": "Skill", "input": {"skill": skill}}]})
     say("user", message={"content": [result | {"content": f"Launching skill: {skill}"}]})
+if number == 1:
     say("user", isSynthetic=True, message={"content": [{"type": "text", "text": folder}]})
 say("rate_limit_event", rate_limit_info={})
 say("system", subtype="permission_denied", message="Permission to use Bash has been denied")
@@ -143,6 +148,7 @@ class Trial:
     blocks: list[str]  # the commands of `requests.md`: the first, then one per message
     copies: Path
     seal: str
+    others: tuple[str, ...]  # skills of other plugins that the first message calls too
     said: dict[int, subprocess.CompletedProcess[str]] = field(
         default_factory=dict[int, subprocess.CompletedProcess[str]]
     )
@@ -160,7 +166,9 @@ class Trial:
         _ = shutil.copytree(self.root, copy, symlinks=True, ignore=left)
 
     def give(self, steps: Steps) -> None:
-        given = {"words": self.words, "tree": self.tree, **steps}
+        scenario = EVERY[self.name]
+        called = (f"{scenario.plugin}:{scenario.skill}", *self.others)
+        given = {"words": self.words, "tree": self.tree, "called": called, **steps}
         _ = (self.claude / "steps.json").write_text(json.dumps(given), "utf-8")
 
     def play(self, number: int, script: str = "", answer: str = "") -> Path:
@@ -181,14 +189,12 @@ class Trial:
 
 
 def made_kit(repo: Path) -> Path:
-    """The script in a made-up kit repository: the kit's own code, its manifest and a skill of one line,
-    which has another text in the commit before the newest."""
-    _ = shutil.copytree(
-        KIT / "src",
-        repo / "plugins/core/src",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
-    _ = shutil.copytree(KIT / ".claude-plugin", repo / "plugins/core/.claude-plugin")
+    """The script in a made-up kit repository: the kit's own code, manifest and skills. One of these has one
+    line, and another one in the commit before the newest."""
+    left = shutil.ignore_patterns("__pycache__")
+    for whole in ("src", "skills", ".claude-plugin"):
+        _ = shutil.copytree(KIT / whole, repo / "plugins/core" / whole, ignore=left)
+    (repo / "plugins/core/skills/team-progress/SKILL.md").unlink()
     (repo / "tests").mkdir()
     for path in (SCRIPT, *SCRIPT.parent.glob("trial_*.py")):
         _ = shutil.copy(path, repo / "tests")
@@ -204,7 +210,13 @@ def made_kit(repo: Path) -> Path:
 
 
 def good_end(
-    place: Path, script: Path, name: str, words: str, tree: str, steps: Steps
+    place: Path,
+    script: Path,
+    name: str,
+    words: str,
+    tree: str,
+    steps: Steps,
+    others: tuple[str, ...] = (),
 ) -> Trial:
     """The good end, played once with every command of `requests.md` as it stands there."""
     claude = place / "claude"
@@ -219,7 +231,7 @@ def good_end(
     text = (root / "requests.md").read_text("utf-8")
     blocks = cast(list[str], re.findall(r"```sh\n(.*?)```", text, re.DOTALL))
     copies = place / "copies"
-    trial = Trial(name, words, tree, steps, root, claude, blocks, copies, seal)
+    trial = Trial(name, words, tree, steps, root, claude, blocks, copies, seal, others)
     trial.give(steps)
     for number in steps:
         trial.keep(number)
