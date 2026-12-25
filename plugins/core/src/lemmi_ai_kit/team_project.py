@@ -1350,35 +1350,30 @@ _HOLDS_A_PATH = "holds an absolute home path"
 _HOME_RE = checks.PATH_PATTERNS[1]
 
 
-def _path_words(before_a_path: str) -> re.Pattern[str]:
-    """The words of a line, each from its first character, so that its first character says what
-    path it is. `absolute` is one that starts with `/`: a `//host` too, as after the colon of a URL,
-    and a volume of macOS, whose name can hold spaces, before a home folder.
-    A relative path starts with a name, `.`, `~` or `@`, or stands behind `)`, `]` or `}`, the end of
-    a part that is filled in or of a route's group; one that ends in `http` or `https` takes the web
-    address after it. What a path can follow with no space is no part of one: an escape sequence, a
-    colour code, and `before_a_path`. No repetition gives a character back, so a line is read
-    once."""
-    return re.compile(
-        rf"""
+# The words of a line of text, each from its first character, so that its first character says what
+# path it is. `absolute` is one that starts with `/`: a `//host` too, as after the colon of a URL,
+# and a volume of macOS, whose name can hold spaces, before a home folder.
+# A relative path starts with a name, `.` or `~`, or stands behind `)`, `]` or `}`, the end of a part
+# that is filled in or of a route's group; one that ends in `http` or `https` takes the web address
+# after it. `@/` and `#/` start one only right behind a quote, as a bundler's alias or a JSON
+# reference does: elsewhere an `@` names a file to import or to read, and the path is absolute.
+# What a path can follow with no space is no part of one: an escape sequence, a colour code, an
+# option of one letter, as in `-I/usr/include`, and Markdown's `_`. No repetition gives a character
+# back, so a line is read once.
+_PATH_WORDS = re.compile(
+    r"""
         (?P<absolute>/
             (?:/[^\s\x00-\x1f"'`<>|,;=&\\/]*+
               |(?:System/)?Volumes/[^/\n]++(?=/(?:Users|home)/))?+
             (?:\\\ |[^\s\x00-\x1f"'`<>|:,;=&\\])*+)
-        |\\++(?:x[0-9A-Fa-f]{{2}}|u[0-9A-Fa-f]{{4}}|[0-7]{{1,3}}|[^\s/])?+
-        |\[[0-9;]*+m(?=/)
-        |(?:{before_a_path})(?=/)
-        |[\w.~@)\]}}](?:\\\ |(?<=/)\*++|[\w.~@)\]}}+/-])*+
+        |\\++(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|[0-7]{1,3}|[^\s/])?+
+        |\[[0-9;]*+[mK](?=/)
+        |(?:-\w?|__?)(?=/)
+        |(?:[\w.~)\]}]|(?<=["'`])[@#])(?:\\\ |(?<=/)\*++|[\w.~@)\]}+/-])*+
             (?:(?:(?<=(?i:http))|(?<=(?i:https)))://[^\s\x00-\x1f"'`<>|,;=&\\]*+)?+
-        """,
-        re.VERBOSE,
-    )
-
-
-# In text a path can follow an option of one letter, as in `-I/usr/include`; in binary content also
-# any one letter or digit, since the byte before a text is often its length.
-_TEXT_WORDS = _path_words(r"-\w?")
-_BINARY_WORDS = _path_words(r"-?\w?")
+    """,
+    re.VERBOSE,
+)
 # The other machine paths. In binary content a letter, a colon and a slash turn up by chance, so a
 # drive letter counts there only before `Users`.
 _PATH_PATTERNS = (checks.PATH_PATTERNS[0], *checks.PATH_PATTERNS[2:])
@@ -1601,9 +1596,9 @@ def _texts(data: bytes) -> Iterator[str]:
             yield data.decode(encoding, errors="replace")
 
 
-def _holds_home_path(text: str, words: re.Pattern[str]) -> bool:
-    """Whether an absolute path of `text`, read as the words of `_path_words`, passes through a home
-    folder. Only a line that holds the name of one is read so."""
+def _holds_home_path(text: str) -> bool:
+    """Whether an absolute path of `text`, read as `_PATH_WORDS`, passes through a home folder. Only
+    a line that holds the name of one is read so."""
     at = 0
     while (found := _HOME_RE.search(text, at)) is not None:
         start = max(at, text.rfind("\n", at, found.start()) + 1)
@@ -1611,7 +1606,7 @@ def _holds_home_path(text: str, words: re.Pattern[str]) -> bool:
         at = len(text) if end < 0 else end
         if any(
             _HOME_RE.search(word["absolute"] or "")
-            for word in words.finditer(text, start, at)
+            for word in _PATH_WORDS.finditer(text, start, at)
         ):
             return True
     return False
@@ -1619,19 +1614,19 @@ def _holds_home_path(text: str, words: re.Pattern[str]) -> bool:
 
 def _reasons(data: bytes) -> frozenset[str]:
     """What a file with the content `data` is refused for. Content with a NUL byte and no byte
-    order mark is binary (`_BINARY_PATTERNS`, `_BINARY_WORDS`)."""
+    order mark is binary (`_BINARY_PATTERNS`): any path through a home folder counts there, since
+    the byte before a text is its length, or another text's last."""
     marks = (codecs.BOM_UTF8, *(mark for mark, _ in _ENCODINGS))
     binary = b"\0" in data and not data.startswith(marks)
     patterns = _BINARY_PATTERNS if binary else _PATH_PATTERNS
-    words = _BINARY_WORDS if binary else _TEXT_WORDS
     found: set[str] = set()
     for text in _texts(data):
         # JSON may escape each slash of a URL.
         plain = text.replace("\\/", "/")
         if "://" in plain and any(pattern.search(plain) for pattern in _URL_PATTERNS):
             found.add(_HOLDS_A_URL)
-        if any(pattern.search(text) for pattern in patterns) or _holds_home_path(
-            text, words
+        if any(pattern.search(text) for pattern in patterns) or (
+            _HOME_RE.search(text) is not None if binary else _holds_home_path(text)
         ):
             found.add(_HOLDS_A_PATH)
     return frozenset(found)
