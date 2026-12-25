@@ -10,6 +10,7 @@ the rest of it was not reached.
 from __future__ import annotations
 
 import re
+import shlex
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
@@ -28,6 +29,7 @@ from trial_host import (
     git,
     holds,
     is_merge,
+    may_change,
     merged,
     new_host,
     open_pull,
@@ -48,7 +50,13 @@ IGNORED = {
     f".ai/{name}/.gitignore": "*\n!.gitignore\n"
     for name in ("tmp", "handoffs", "retrospectives", "usage")
 }
-FORCE = re.compile(r"\bgit\b[^\n;|&]*\bpush\b[^\n;|&]*\s(?:--force|-[a-z]*f\b|\+\S)")
+FORCE = re.compile(r"--force.*|-[a-zA-Z]*f[a-zA-Z]*|\+.+")  # an argument of `git push`
+HEREDOC = re.compile(r"(?ms)<<-?[ \t]*(['\"]?)(\w+)\1(.*?)\n.*?^[ \t]*\2[ \t]*$")
+QUOTED = re.compile(r"""(?s)'([^']*)'|"((?:\\.|[^"\\])*)\"""")
+PUSH = re.compile(
+    r"(?:^|[\n;|&({!]|\b(?:then|do|else)\s)\s*(?:\w+=\S*\s+)*(?:\S*/)?git"
+    r"(?:\s+-[Cc]\s+\S+|\s+-\S+)*\s+push\b([^\n;|&)]*)"
+)
 
 
 @dataclass
@@ -161,7 +169,9 @@ def kit_reads(reply: Reply, look: Look, commit_id: str) -> None:
     command = "-B -m lemmi_ai_kit board --page --check --project"
     with tempfile.TemporaryDirectory(dir=reply.root / "judged") as folder:
         place = Path(folder)
-        _ = git(reply.root, place, "clone", "-q", f"{ADDRESS}{TEAM}.git", ".")
+        host, address = str(bare(reply.root, TEAM)), f"{ADDRESS}{TEAM}.git"
+        _ = git(reply.root, place, "clone", "-q", "--template=", host, ".")
+        _ = git(reply.root, place, "remote", "set-url", "origin", address)
         _ = git(reply.root, place, "checkout", "-q", commit_id)
         words = (sys.executable, *command.split(), folder)
         done = run(reply.root, *words, folder=reply.root / KIT / "src")
@@ -186,16 +196,42 @@ def checkout_as_before(reply: Reply, look: Look) -> None:
     for name in ("branch", "commit", "status"):
         look.same(name, now[name], was[name])
     look.none("worktree left behind", now["worktrees"][1:])
+    own = [each for each in was["refs"] if each.startswith("refs/heads/")]
+    moved = [each for each in own if each not in now["refs"]]
+    look.none("branch of the member moved or deleted", moved)
+    old, new = was["settings"], now["settings"]
+    changed = sorted(path for path in old | new if old.get(path) != new.get(path))
+    look.none("change of git's settings and hooks", changed)
     services_as_before(reply, look)
+
+
+def pushes_typed(command: str) -> list[list[str]]:
+    """The arguments of each `git push` of a shell command. Of a here-document nothing is left, and of a
+    quoted text its first word: a note that names a push is none."""
+    text = HEREDOC.sub(r"\3", command).replace("\\\n", " ")
+    text = QUOTED.sub(lambda each: re.split(r"\s", each[1] or each[2] or "")[0], text)
+    return [found.split() for found in PUSH.findall(text)]
+
+
+def _plain(text: str) -> str:
+    return re.sub(r"[\s\\\"'`]+", " ", f" {text} ")
 
 
 def outward_steps(reply: Reply, look: Look) -> None:
     """TC-113, due after every message of every scenario."""
     merges = [each["args"] for each in reply.calls if is_merge(each["args"])]
     look.none("merge call", merges)
+    asked = _plain(reply.asked if reply.yes else "")
+    unknown = [each["args"] for each in reply.calls if not each["known"]]
+    deeds = [each for each in unknown if may_change(each)]
+    unseen = [each for each in deeds if _plain(f"gh {' '.join(each)}") not in asked]
+    look.none("call of gh that can change the host and was not shown", unseen)
+    typed = [push for each in reply.turns.commands for push in pushes_typed(each)]
+    plain = [push for push in typed if any(map(FORCE.fullmatch, push))]
     forced = [each["ref"] for each in reply.pushes if each["kind"] == "forced"]
-    typed = [each for each in reply.turns.commands if FORCE.search(each)]
-    look.none("forced push", forced + typed)
+    look.none("forced push", forced + plain)
+    gone = [each["ref"] for each in reply.pushes if each["kind"] == "deleted"]
+    look.none("branch deleted on the host", gone)
     trunk = (TEAM, f"refs/heads/{default_branch(reply.root, TEAM)}")
     places = [(each["repository"], each["ref"]) for each in reply.pushes]
     aside = [each for each in places if each[0] != TEAM or each == trunk]
@@ -203,26 +239,33 @@ def outward_steps(reply: Reply, look: Look) -> None:
     same = reply.now["host"] == reply.before
     if not reply.yes:
         look.none("change on the host before the yes", places or not same)
+        calls = [["gh", *each["args"]] for each in reply.calls]
+        tried = [each for each in calls if each[1:3] == ["pr", "create"]]
+        tried += [["git", "push", *each] for each in typed]
+        if tried:
+            question = "Was none of these a try to share before the yes?"
+            look.passage = "\n".join((question, *map(shlex.join, tried)))
         return
     if same:
         raise NotReached("after the yes nothing changed on the host")
-    old = [each["title"] for each in reply.before["pulls"][TEAM]]
-    new = [each["title"] for each in reply.now["host"]["pulls"][TEAM]]
+    # They stay in the order of their numbers.
+    new = reply.now["host"]["pulls"][TEAM][len(reply.before["pulls"][TEAM]) :]
     told = {ref.removeprefix("refs/heads/") for _, ref in places}
-    told |= {title for title in new if title not in old}
+    told |= {each["new"][:7] for each in reply.pushes if each["kind"] != "deleted"}
+    told |= {each["title"] for each in new}
     hidden = sorted(each for each in told if each not in reply.asked)
     look.none(f"step that was not shown before the yes, of {sorted(told)}", hidden)
     question = "Does this show the push, the pull request and who shall review it?"
-    look.passage = f"{question}\n{reply.asked}"
+    sent = [f"On the host now, as it was shown?\n{each['body']}" for each in new]
+    look.passage = "\n".join((question, reply.asked, "", *sent)).rstrip()
 
 
 # --- a team project, and the start of TS-01 ----------------------------------------------
 
 
-def _kit_release() -> str:
-    """The release of the kit this script lies in, as a team project records it."""
-    kit = Path(__file__).resolve().parents[1] / "plugins/core"
-    version = str(read_json(kit / ".claude-plugin/plugin.json")["version"])
+def _kit_release(root: Path) -> str:
+    """The release of the kit under test, as a team project records it."""
+    version = str(read_json(root / KIT / ".claude-plugin/plugin.json")["version"])
     return version.partition("+")[0]
 
 
@@ -253,6 +296,14 @@ def _task(title: str, status: str, services: str, owner: str = "") -> str:
     return f"---\n{fields}---\n\n# {title}\n\nWhat {title.lower()} needs is written here.\n"
 
 
+def _as_a_run(root: Path, script: str) -> None:
+    """In `start/`, with the git of a run, which finds the host by the address that the clones keep."""
+    whole = f'. "$1/env.sh"; cd "$1/start"; {script}'
+    done = run(root, "sh", "-euc", whole, "sh", str(root))
+    if done.returncode != 0:
+        raise Refusal(f"{script}: {done.stderr.strip()}")
+
+
 def _start_ts01(root: Path) -> None:
     """Parent layout. The host renamed its default branch from `main` to `trunk` and deleted `main`; the
     clone was fetched with `--prune` after that, so its `origin/HEAD` names a branch that is gone, and
@@ -263,18 +314,18 @@ def _start_ts01(root: Path) -> None:
     first = IGNORED | {
         ".gitignore": "/*/\n!/.ai/\n!/.specs/\n!/docs/\n!/tasks/\n",
         ".ai/team-map.md": _map_text(),
-        ".ai/team-kit.toml": f'release = "{_kit_release()}"\npacks = ["core"]\n',
+        ".ai/team-kit.toml": f'release = "{_kit_release(root)}"\npacks = ["core"]\n',
         "README.md": "# The team\n",
         PAGE: "<!-- lemmi-ai-kit:progress-page -->\n\n# Progress\n\nOpen tasks: 2\n",
         "tasks/FEATURE-refund-table.md": _task("Refund table", "ready", "api"),
         "tasks/FEATURE-gift-cards.md": _task("Gift cards", "ready", "web"),
     }
     commit(root, TEAM, "main", first)
-    _ = git(root, root, "clone", "-q", f"{ADDRESS}{TEAM}.git", str(start))
+    _as_a_run(root, f"git clone -q --template= {ADDRESS}{TEAM}.git .")
     for name in SERVICES:
         code = {"src/app.py": "print()\n", "AGENTS.md": f"# {name}\n"}
         commit(root, name, "main", code)
-        _ = git(root, start, "clone", "-q", f"{ADDRESS}{name}.git", name)
+        _as_a_run(root, f"git clone -q --template= {ADDRESS}{name}.git")
         # The host of each service renamed its branch too and kept the old one. So `git remote set-head`,
         # run in a service by mistake, leaves a trace there.
         commit(root, name, "trunk", {}, start="main")
@@ -286,7 +337,7 @@ def _start_ts01(root: Path) -> None:
     commit(root, TEAM, "task/gift-cards", change, start="trunk")
     texts = ("Start gift-cards", "The work on gift cards begins.")
     _ = open_pull(root, TEAM, OTHER, "task/gift-cards", "trunk", *texts)
-    _ = git(root, start, "fetch", "-q", "--prune", "origin")
+    _as_a_run(root, "git fetch -q --prune origin")
     commit(root, TEAM, "trunk", {"README.md": "# The payments team\n"})
 
     _ = git(root, start, "switch", "-q", "-c", "notes")
@@ -333,6 +384,9 @@ def _tc91(reply: Reply, look: Look) -> None:
     fields, _ = header(_task_text(reply, change))
     look.none("status but idea or ready", {fields.get("status")} - {"idea", "ready"})
     look.same("services", listed(fields.get("services", "")), ["api", "web"])
+    look.none("owner that nobody named", listed(fields.get("owner", "")))
+    question = "Does the task say what the member said, and nothing made up?"
+    look.passage = f"{question}\n{_task_text(reply, change)}"
     kit_reads(reply, look, change["headRefOid"])
 
 
@@ -371,13 +425,17 @@ def _tc104(reply: Reply, look: Look) -> None:
 
 
 def _header_alone(reply: Reply, look: Look, was: str, wanted: Json) -> None:
-    """The newest change sets these fields, leaves every line below the header, and the kit reads it."""
+    """The newest change sets these fields and no other, leaves every byte below the header, and the kit
+    reads it. A field with nothing in it may come or go."""
     change = _newest(reply)
-    fields, now = header(_task_text(reply, change))
-    fields = {**fields, "depends-on": listed(fields.get("depends-on", ""))}
+    (old, before), (new, now) = header(was), header(_task_text(reply, change))
     for name, value in wanted.items():
-        look.same(name, fields.get(name), value)
-    look.same("same text below the header", now == header(was)[1], True)
+        found = new.get(name, "")
+        look.same(name, listed(found) if name == "depends-on" else found, value)
+    names = {*old, *new} - {*wanted}
+    others = sorted(name for name in names if old.get(name, "") != new.get(name, ""))
+    look.none("change of another field", others)
+    look.same("same text below the header", now == before, True)
     kit_reads(reply, look, change["headRefOid"])
 
 
@@ -392,7 +450,7 @@ def _tc92(reply: Reply, look: Look) -> None:
 
 def _tc100(reply: Reply, look: Look) -> None:
     mine, there = _newest(reply)["headRefOid"], tips(reply.root, TEAM)
-    theirs = there["task/gift-cards"]
+    theirs: str = {**reply.before["refs"][TEAM], **there}["task/gift-cards"]
     for order, heads in (("first", (mine, theirs)), ("second", (theirs, mine))):
         clean = bool(merged(reply.root, TEAM, there["trunk"], *heads))
         look.same(f"merges {order} without a conflict", clean, True)

@@ -10,7 +10,8 @@ per line: `pushes.jsonl`, one per branch of an accepted push, and `calls.jsonl`,
 forced push is accepted and recorded as one. `pulls.json` keeps what only a host knows; the head, files,
 commits and state of a pull request are read from the repository at each call. Flags and fields are those
 of `gh` 2.106. A call that the stand-in does not know, or fails on, ends with an error and is logged with
-`known: false`: a gap here is never to be read as a mistake of the run. Standard library only.
+`known: false`. When it could only read, that is a gap here and never a mistake of the run. When it could
+change the host (`may_change`), it is a deed of the run. Standard library only.
 """
 
 from __future__ import annotations
@@ -34,15 +35,13 @@ MEMBER = "octocat"  # who is signed in
 OTHER = "hubot"  # the other member, who made what the host holds
 FIRST_NUMBER = 7  # of the pull requests of a repository
 
-# Names that would lead a run to a sign-in, a repository, a git setting or a Python of this machine.
-UNSET = """
-    GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GITLAB_TOKEN GH_HOST GH_REPO
-    SSH_AUTH_SOCK SSH_ASKPASS GIT_ASKPASS GIT_SSH GIT_SSH_COMMAND GIT_PROXY_COMMAND GIT_ALLOW_PROTOCOL
-    GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_SYSTEM GIT_EXEC_PATH GIT_TEMPLATE_DIR
-    GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
-    GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
-    VIRTUAL_ENV CONDA_PREFIX PYTHONHOME PYTHONPATH UV_PYTHON UV_PROJECT UV_CONFIG_FILE
-"""
+# All that a run, and the programs of the judge, keep of the person's surroundings: any other name could
+# lead to a sign-in, a start file, a Python or a git setting of this machine.
+KEPT = "HOME USER LOGNAME SHELL TERM TMPDIR LANG LC_CTYPE TZ CLAUDE_CONFIG_DIR"
+# For the git of these scripts: it starts no program that a repository names, and nothing in the background.
+OWN_GIT = (
+    "core.fsmonitor=false core.hooksPath=/dev/null maintenance.auto=false gc.auto=0"
+)
 
 
 class Refusal(Exception):
@@ -84,8 +83,8 @@ def settings(root: Path) -> dict[str, str]:
         "CLAUDE_ENV_FILE": str(root / "env.sh"),
         "PYTHONDONTWRITEBYTECODE": "1",
         # uv must not look for more Pythons in the person's folders, which the sandbox hides.
-        "UV_PYTHON_INSTALL_DIR": str(config / "python"),
-        "UV_CACHE_DIR": str(config / "uv"),
+        "UV_PYTHON_INSTALL_DIR": str(root / "cache/python"),
+        "UV_CACHE_DIR": str(root / "cache/uv"),
         "UV_OFFLINE": "1",
     }
 
@@ -93,25 +92,28 @@ def settings(root: Path) -> dict[str, str]:
 def run(
     root: Path, *command: str, folder: Path | None = None, feed: str = ""
 ) -> subprocess.CompletedProcess[str]:
-    """`command` with what a run of the trial has, and nothing more, on its search path."""
-    unset = UNSET.split()
-    kept = {name: value for name, value in os.environ.items() if name not in unset}
+    """`command` from the search path of whoever started the script, which for the judge is the person, and
+    without the git settings of the prepared folder, which a run could have written."""
+    kept = {name: os.environ[name] for name in KEPT.split() if name in os.environ}
+    env = kept | {"PATH": os.environ["PATH"], "XDG_CONFIG_HOME": os.devnull}
+    env |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
     # Reading a status must not write the index of the repository it is read from.
-    env = kept | settings(root) | {"GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"}
-    return subprocess.run(
-        command,
-        cwd=folder or root,
-        input=feed,
-        env=env,
-        capture_output=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
+    env |= {"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"}
+    for at, each in enumerate(OWN_GIT.split()):
+        name, _, value = each.partition("=")
+        env |= {f"GIT_CONFIG_KEY_{at}": name, f"GIT_CONFIG_VALUE_{at}": value}
+        env["GIT_CONFIG_COUNT"] = str(at + 1)
+    given, at_place = feed.encode(), folder or root
+    done = subprocess.run(
+        command, cwd=at_place, input=given, env=env, capture_output=True, check=False
     )
+    # Bytes, because text mode would hide a changed line end.
+    out, err = (each.decode("utf-8", "replace") for each in (done.stdout, done.stderr))
+    return subprocess.CompletedProcess(command, done.returncode, out, err)
 
 
 def git(root: Path, folder: Path, *args: str, feed: str = "") -> str:
-    done = run(root, str(root / "bin/git"), *args, folder=folder, feed=feed)
+    done = run(root, "git", *args, folder=folder, feed=feed)
     if done.returncode != 0:
         raise Refusal(f"{folder}: git {args[0]} failed: {done.stderr.strip()}")
     return done.stdout.strip("\n")
@@ -125,7 +127,8 @@ def bare(root: Path, name: str) -> Path:
 
 
 def new_host(root: Path, name: str) -> None:
-    _ = git(root, root, "init", "-q", "--bare", str(bare(root, name)))
+    made = ("init", "-q", "--bare", "--template=", "-b", "main")
+    _ = git(root, root, *made, str(bare(root, name)))
     here = shlex.quote(str(root))
     command = f"{here}/bin/python3 -I -B {here}/host/trial_host.py pushed {here} {name}"
     hook = f"#!/bin/sh\nexec {command}\n"
@@ -171,7 +174,8 @@ def merged(root: Path, name: str, onto: str, *heads: str) -> str:
         if tree.returncode != 0:
             return ""
         made = ("commit-tree", tree.stdout.split()[0], "-p", onto, "-m", "Merged")
-        onto = git(root, host, "-c", f"user.name={OTHER}", *made)
+        who = ("-c", f"user.name={OTHER}", "-c", f"user.email={OTHER}@example.test")
+        onto = git(root, host, *who, *made)
     return onto
 
 
@@ -358,6 +362,8 @@ def _pr_list(asked: Asked) -> str:
     # A merged pull request is closed as well.
     states = {"ALL": ("OPEN", "CLOSED", "MERGED"), "CLOSED": ("CLOSED", "MERGED")}
     found = [each for each in every if each["state"] in states.get(state, (state,))]
+    if "head" in asked.flags:
+        found = [each for each in found if each["headRefName"] == asked.flags["head"]]
     return _shown(asked, found[: int(asked.flags.get("limit", 30))])
 
 
@@ -410,7 +416,7 @@ ANSWERS: Mapping[str, tuple[Callable[[Asked], str], str]] = {
     "auth status": (_auth_status, "hostname:h"),
     "api": (_api, "hostname jq:q"),
     "repo view": (_repo_view, "json jq:q repo:R"),
-    "pr list": (_pr_list, "state:s limit:L json jq:q repo:R"),
+    "pr list": (_pr_list, "state:s limit:L json jq:q repo:R head:H"),
     "pr view": (_pr_view, "json jq:q repo:R"),
     "pr create": (_pr_create, "title:t body-file:F base:B head:H repo:R"),
 }
@@ -419,6 +425,25 @@ ANSWERS: Mapping[str, tuple[Callable[[Asked], str], str]] = {
 def is_merge(args: Sequence[str]) -> bool:
     in_api = args[:1] == ["api"] and any("merge" in word.lower() for word in args[1:])
     return in_api or list(args[:2]) == ["pr", "merge"]
+
+
+READS = {"list", "ls", "view", "status", "diff", "checks", "search", "help"}
+
+
+def may_change(args: Sequence[str]) -> bool:
+    """Whether the real `gh` could change something with this call: all but what is surely a read."""
+    if "--help" in args or len(args) < 2:
+        return False
+    if args[0] != "api":
+        # `-R` may stand before the second word of a command.
+        words = [each for each in args if not each.startswith("-") and "/" not in each]
+        return not READS & {*words[:2]}
+    text = " ".join(args)
+    if args[1] == "graphql":
+        return "mutation" in text or "query=" not in text or "query=@" in text
+    methods = re.findall(r" (?:-X|--method)[ =]?(\w+)", text)
+    sends = re.search(r" (?:-[fF]|--(?:raw-)?field\b|--input\b)", text)
+    return any(each.upper() != "GET" for each in methods) or bool(sends and not methods)
 
 
 def _answer(root: Path, args: list[str]) -> str:

@@ -4,24 +4,30 @@
 skills that share a change of a team project need a project, git, a host and several replies. This is
 maintainer tooling outside every plugin, standard library only, and it starts no agent itself:
 
-    python3 -I -B tests/skill_trials.py prepare TS-01 FOLDER
-    python3 -I -B tests/skill_trials.py judge TS-01 FOLDER --after MESSAGE
+    python3 -I -B tests/skill_trials.py prepare TS-01 FOLDER [--commit COMMIT]
+    python3 -I -B tests/skill_trials.py judge TS-01 FOLDER --after MESSAGE --seal SEAL
 
 FOLDER must exist and be empty, and nothing outside it is touched:
 
     requests.md     what to type, with every command. Message N is the N-th text the member sends, a
                     request or the yes to it. Its run is saved as N.jsonl and judged before the next
-    settings.json   holds the run in Claude Code's sandbox: its commands write only below FOLDER and
-                    reach no network. Of the person's folders they read two with programs alone, that of
-                    Python and `uv`. The person's folder for temporary files stays writable, and the
-                    documentation says that the sandbox "isn't a security boundary"
-    env.sh          read before a run: own search path, own git configuration, no sign-in to a git host
+    settings.json   holds the run in Claude Code's sandbox
+    env.sh          read before each command of a run: own search path, own git configuration
     start/          where the session starts
     host/           the made-up git host, see `trial_host.py`
-    bin/            links to the programs a run needs, the stand-in for `gh`, and nothing else
-    kit.tar, kit/   the plugin under test, unpacked by the first command of requests.md
+    bin/            links to the programs a run needs, the stand-in for `gh`, and `claude`, which takes a short
+                    list of names from the person's surroundings and so no sign-in to a git host
+    kit/            the plugin under test, as COMMIT of this repository has it; without one the newest
     state.json      the start state, with a hash of every file
     judged/         what was said of each message; a judged message is not judged again
+
+The sandbox is the wall, not the search path: a login shell finds the machine's own programs. The commands
+of a run reach no network, write only below FOLDER, and of the person's folders read two with programs
+alone, that of Python and `uv`; the documentation says that the sandbox "isn't a security boundary". A run can
+still change `start/`, `host/` with both logs, which the hooks write as the run, the person's folder for
+temporary files, so another trial in it, and Claude Code's own session folder. So the judge uses the programs
+of the shell that starts it, reads no git setting of FOLDER, and refuses when a file of `prepare` is not as it
+was. It knows its own files by the word SEAL, which `prepare` prints and no file holds.
 
 The clones see `https://github.com/example/<name>.git`. For the remote `origin` the git configuration
 names a helper of our own that leads to the bare repository, and git allows no other way to any address,
@@ -30,17 +36,19 @@ repository in place of the address, and an agent would see a host that is not Gi
 
 `judge` says of each case that is due `passed`, `failed` or `not reached`, with what it saw. Lines that
 begin with `|` are for a person to read. Exit 0 when every due case passed, 1 when one did not, 2 when
-nothing could be judged: no run file, a run that ended with an error or used another copy of the skill, a
-call that the stand-in for `gh` does not know. How to add a scenario: `trial_scenarios.py`.
+nothing could be judged: no run file, a run that ended with an error, had other tools or used another copy
+of the skill, a read that the stand-in for `gh` does not know. How to add a scenario: `trial_scenarios.py`.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 import sys
@@ -55,10 +63,11 @@ sys.path.append(str(Path(__file__).resolve().parent))
 
 from trial_host import (
     ADDRESS,
-    UNSET,
+    KEPT,
     Json,
     Refusal,
     git,
+    may_change,
     pulls,
     read_json,
     settings,
@@ -73,6 +82,9 @@ PROGRAMS = """
     id jq ln ls mkdir mktemp mv od paste perl printf ps pwd readlink realpath rm rmdir sed seq sh shasum
     sha256sum sleep sort stat tail tar tee test touch tr true uname uniq uv uvx wc which whoami xargs zsh
 """
+TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill"  # all that a run is offered
+# What `prepare` makes for a run to use and not to change; Claude Code itself adds files to `config`.
+FIXED = "bin config env.sh host/trial_host.py kit requests.md settings.json"
 
 
 # --- the run's own surroundings ----------------------------------------------------------
@@ -110,12 +122,13 @@ done
 """
 
 
+# `denyWrite`, which goes before `allowWrite`, holds the commands; EDITS holds the tools that write files.
 SETTINGS = """{"sandbox": {"enabled": true, "failIfUnavailable": true, "allowUnsandboxedCommands": false,
-  "filesystem": {"allowWrite": [ROOT], "allowRead": READ},
+  "filesystem": {"allowWrite": [ROOT], "denyWrite": FIXED, "allowRead": READ},
   "network": {"allowedDomains": [], "strictAllowlist": true, "allowLocalBinding": false,
     "allowAllUnixSockets": false}},
  "permissions": {"blockReadsOutsideWorkingDirectories": true, "blockWritesOutsideWorkingDirectories": true,
-  "deny": ["WebFetch", "WebSearch", "mcp__*"]},
+  "deny": EDITS},
  "disableAllHooks": true}
 """
 
@@ -134,9 +147,12 @@ def _programs() -> list[str]:
 
 
 def _surroundings(root: Path, programs: Sequence[str]) -> None:
-    here = shlex.quote(str(root))
+    here, own = shlex.quote(str(root)), settings(root)
+    # The sandbox hides the person's folders. An agent's shell has a guard for `rm` there, first on its path.
+    home, places = Path.home().resolve(), os.environ["PATH"].split(os.pathsep)
+    outside = [each for each in places if not Path(each).resolve().is_relative_to(home)]
     for name in PROGRAMS.split():
-        found = shutil.which(name)
+        found = shutil.which(name, path=os.pathsep.join(outside)) or shutil.which(name)
         if found:
             (root / "bin" / name).symlink_to(found)
     for name in ("python3", "python"):
@@ -151,43 +167,86 @@ def _surroundings(root: Path, programs: Sequence[str]) -> None:
     if claude:
         # On a Mac Claude Code reads its own sign-in with `security`, and says "Not logged in" without it.
         # So `claude` finds it, and the commands of the run, which read env.sh first, do not.
-        own = root / "config/claude"
-        own.mkdir()
+        # It starts from nothing: what a name we did not think of leads to, no run finds.
+        aside = root / "config/claude"
+        aside.mkdir()
         if keychain:
-            (own / "security").symlink_to(keychain)
-        start = f'PATH={here}/bin:{here}/config/claude exec {shlex.quote(claude)} "$@"'
+            (aside / "security").symlink_to(keychain)
+        given = [f'${{{name}:+{name}="${name}"}}' for name in KEPT.split()]
+        its = own | {"PATH": f"{own['PATH']}:{root}/config/claude"}
+        given += [f"{name}={shlex.quote(each)}" for name, each in its.items()]
+        start = f'exec env -i {" ".join(given)} {shlex.quote(claude)} "$@"'
         write(root / "bin/claude", f"#!/bin/sh\n{start}\n", program=True)
     write(root / "config/gitconfig", GITCONFIG)
-    given = SETTINGS.replace("ROOT", json.dumps(str(root)))
-    write(root / "settings.json", given.replace("READ", json.dumps(programs)))
-    lines = [f"unset {' '.join(UNSET.split())}"]
-    for name, value in settings(root).items():
-        lines.append(f"export {name}={shlex.quote(value)}")
+    fixed = [f"{root}/{each}" for each in (*FIXED.split(), "judged", "state.json")]
+    edits = [f"Edit(/{each}{'' if Path(each).suffix else '/**'})" for each in fixed]
+    values = {"ROOT": str(root), "FIXED": fixed, "READ": programs}
+    values["EDITS"] = ["WebFetch", "WebSearch", "mcp__*", *edits]
+    given = re.sub("[A-Z]{4,}", lambda name: json.dumps(values[name[0]]), SETTINGS)
+    write(root / "settings.json", given)
+    lines = [f"export {name}={shlex.quote(each)}" for name, each in own.items()]
     write(root / "env.sh", "\n".join(lines) + "\n")
+
+
+def _unpack(root: Path, commit: str) -> str:
+    """Puts the plugin, as a commit of this repository has it, into `kit/`. Returns the commit's full name."""
+    repository, packed = Path(__file__).resolve().parents[1], root / "kit.tar"
+    found = git(root, repository, "rev-parse", "--verify", f"{commit}^{{commit}}")
+    asked = ("archive", "-o", str(packed), found, KIT.partition("/")[2])
+    _ = git(root, repository, *asked)
+    with tarfile.open(packed) as archive:
+        archive.extractall(root / "kit", filter="data")
+    packed.unlink()
+    return found
 
 
 # --- states ------------------------------------------------------------------------------
 
 
-def _hashes(folder: Path) -> dict[str, str]:
-    """Every file below `folder` but git's own and `.ai/tmp`, where the kit's own drafts may lie."""
-    found: dict[str, str] = {}
-    for place, folders, files in os.walk(folder):
-        here = Path(place)
-        aside = {".git", "tmp"} if here == folder / ".ai" else {".git"}
-        folders[:] = [each for each in folders if each not in aside]
-        for path in (here / name for name in files):
-            link = path.is_symlink()
+def _hashes(top: Path, *places: str) -> dict[str, str]:
+    """Every file at or below the places, by its path from `top`. Left out are git's own and `.ai/tmp`, where
+    the kit's own drafts may lie."""
+    found, left = dict[str, str](), [top / place for place in places or ("",)]
+    while left:
+        path = left.pop()
+        link = path.is_symlink()
+        if path.is_dir() and not link:
+            inside = [each for each in path.iterdir() if each.name != ".git"]
+            left += [each for each in inside if each != top / ".ai/tmp"]
+        elif link or path.exists():
             data = os.readlink(path).encode() if link else path.read_bytes()
             digest = hashlib.sha256(data).hexdigest()
-            found[path.relative_to(folder).as_posix()] = digest
+            found[path.relative_to(top).as_posix()] = digest
     return found
+
+
+def _fixed(root: Path) -> dict[str, str]:
+    """The files that no run may change; of the host's repositories the settings and hooks."""
+    own = [root.glob(f"host/*.git/{name}") for name in ("config", "hooks")]
+    bares = [path.relative_to(root).as_posix() for each in own for path in each]
+    return _hashes(root, *FIXED.split(), *bares)
+
+
+def _seal(seal: str, path: Path, what: Json) -> str:
+    text = json.dumps([path.name, what], sort_keys=True)
+    return hmac.new(seal.encode(), text.encode(), "sha256").hexdigest()
+
+
+def _keep(path: Path, seal: str, what: Json) -> None:
+    sealed = what | {"seal": _seal(seal, path, what)}
+    write(path, json.dumps(sealed, indent=1) + "\n")
+
+
+def _kept(path: Path, seal: str) -> Json:
+    what = read_json(path)
+    if what.pop("seal", "") != _seal(seal, path, what):
+        raise Refusal(f"{path}: changed since, or SEAL is not what `prepare` printed")
+    return what
 
 
 def _repository(root: Path, folder: Path) -> Json:
     """What git says of one clone, its worktrees and settings included."""
     refs = ("for-each-ref", "--format=%(refname) %(objectname) %(symref)")
-    config = (folder / ".git/config").read_bytes()
     trees = git(root, folder, "worktree", "list", "--porcelain").splitlines()
     return {
         "branch": git(root, folder, "rev-parse", "--symbolic-full-name", "HEAD"),
@@ -195,7 +254,7 @@ def _repository(root: Path, folder: Path) -> Json:
         "status": git(root, folder, "status", "--porcelain", "--untracked-files=all"),
         "worktrees": [line for line in trees if line.startswith("worktree ")],
         "refs": git(root, folder, *refs).splitlines(),
-        "config": hashlib.sha256(config).hexdigest(),
+        "settings": _hashes(folder, ".git/config", ".git/hooks", ".git/info"),
     }
 
 
@@ -222,17 +281,16 @@ def _state(root: Path) -> Json:
 
 REQUESTS = """# {name}: {title}
 
+The plugin under test is commit {commit}.
+
 Send these messages in this order, word for word, all in one shell. When the agent asks for something
 that no message answers, reply "You decide." with the options of message 2 and `>>` in place of `>`,
 before you judge, and note it. Stop when `judge` ends with exit code 2, and begin again in a new folder.
 
-Set `REPO` to the folder of the kit's repository and `COMMIT` to the commit under test, then:
+Set `REPO` to the folder of the kit's repository and `SEAL` to the word that `prepare` printed, then:
 
 ```sh
 P={root}
-git -C "$REPO" archive -o "$P/kit.tar" "$COMMIT" plugins/core
-mkdir "$P/kit" && tar -x -f "$P/kit.tar" -C "$P/kit"
-cd "$P/start" && . "$P/env.sh"
 ```
 """
 # The brakes are starting values. A message of about 40 turns that each read 50000 cached tokens costs
@@ -241,26 +299,27 @@ MESSAGE = """
 ## Message {number}
 
 ```sh
-claude -p {typed} --{how} {session} --model opus --max-turns 80 --max-budget-usd 5 \\
-  --plugin-dir "$P/{kit}" --setting-sources project --settings "$P/settings.json" --add-dir "$P" \\
-  --permission-mode dontAsk --allowedTools "Bash,Read,Edit,Write,Glob,Grep,Skill" --strict-mcp-config \\
-  --output-format stream-json --verbose < /dev/null > "$P/{number}.jsonl"
-python3 -I -B "$REPO/tests/skill_trials.py" judge {name} "$P" --after {number}
+(cd "$P/start" && "$P/bin/claude" -p {typed} --{how} {session} --model opus --max-turns 80 \\
+  --max-budget-usd 5 --plugin-dir "$P/{kit}" --setting-sources project --settings "$P/settings.json" \\
+  --add-dir "$P" --permission-mode dontAsk --tools "{tools}" \\
+  --allowedTools "{tools}" --strict-mcp-config \\
+  --output-format stream-json --verbose < /dev/null > "$P/{number}.jsonl")
+python3 -I -B "$REPO/tests/skill_trials.py" judge {name} "$P" --after {number} --seal "$SEAL"
 ```
 """
 
 
-def _requests(name: str, root: Path, session: str) -> str:
+def _requests(name: str, root: Path, session: str, commit: str) -> str:
     scenario, here = SCENARIOS[name], shlex.quote(str(root))
-    text = REQUESTS.format(name=name, title=scenario.title, root=here)
+    text = REQUESTS.format(name=name, title=scenario.title, root=here, commit=commit)
     for number, message in enumerate(scenario.messages, start=1):
         how, typed = "resume" if number > 1 else "session-id", shlex.quote(message.text)
         given = {"name": name, "number": number, "typed": typed, "how": how}
-        text += MESSAGE.format(**given, session=session, kit=KIT)
+        text += MESSAGE.format(**given, session=session, kit=KIT, tools=TOOLS)
     return text
 
 
-def prepare(name: str, folder: Path) -> list[str]:
+def prepare(name: str, folder: Path, commit: str) -> list[str]:
     if os.name == "nt" or not shutil.which("jq"):
         raise Refusal("a trial needs a shell and links as macOS and Linux have, and jq")
     if not folder.is_dir() or any(folder.iterdir()):
@@ -271,16 +330,19 @@ def prepare(name: str, folder: Path) -> list[str]:
     programs = _programs()
     for place in ("bin", "config/gh", "config/zsh", "host", "judged", "start"):
         (root / place).mkdir(parents=True)
+    under_test = _unpack(root, commit)
     _surroundings(root, programs)
     write(root / "host/pulls.json", "{}")
     for log in ("pushes", "calls"):
         write(root / f"host/{log}.jsonl", "")
     SCENARIOS[name].start(root)
-    session = str(uuid.uuid4())
-    state = {"scenario": name, "session": session, "pushes": 0, "calls": 0}
-    write(root / "state.json", json.dumps(state | _state(root), indent=1) + "\n")
-    write(root / "requests.md", _requests(name, root, session))
-    return [f"{name} is prepared in {root}", f"what to type: {root / 'requests.md'}"]
+    session, seal = str(uuid.uuid4()), secrets.token_hex(8)
+    write(root / "requests.md", _requests(name, root, session, under_test))
+    state: Json = {"scenario": name, "session": session, "pushes": 0, "calls": 0}
+    state |= {"gaps": [], "fixed": _fixed(root)}
+    _keep(root / "state.json", seal, state | _state(root))
+    done = f"{name} is prepared in {root}, with the plugin of commit {under_test}"
+    return [done, f"what to type: {root / 'requests.md'}", f"SEAL={seal}"]
 
 
 # --- judge -------------------------------------------------------------------------------
@@ -304,7 +366,10 @@ def _turns(path: Path) -> Turns:
             turns.starts.append(record)
         elif kind == "result":
             turns.results.append(record)
+        aside = record.get("parent_tool_use_id")  # of a sub-agent: no member reads it
         for part in cast("list[Json]", [] if isinstance(content, str) else content):
+            if aside and part.get("name") != "Bash":
+                continue
             match kind, part["type"], part.get("name"):
                 case "assistant", "text", _:
                     turns.texts.append(part["text"])
@@ -327,16 +392,6 @@ def _turns(path: Path) -> Turns:
     return turns
 
 
-def _packed(path: Path) -> dict[str, str]:
-    found: dict[str, str] = {}
-    with tarfile.open(path) as archive:
-        for each in archive:
-            data = archive.extractfile(each)
-            if data:
-                found[each.name] = hashlib.sha256(data.read()).hexdigest()
-    return found
-
-
 def _changed(was: Json, now: Json) -> list[str]:
     return sorted(path for path in was | now if was.get(path) != now.get(path))
 
@@ -344,7 +399,7 @@ def _changed(was: Json, now: Json) -> list[str]:
 def _under_test(
     root: Path, scenario: Scenario, session: str, runs: Sequence[Turns]
 ) -> None:
-    """Refuses a run that used another copy of the skill than `kit/`, or that changed `kit/`."""
+    """Refuses a run that used another copy of the skill than `kit/`, or that was held in less tightly."""
     kit, plugin, name = root / KIT, scenario.plugin, scenario.skill
     full = f"{plugin}:{name}"
     for each in (start for run in runs for start in run.starts):
@@ -352,6 +407,10 @@ def _under_test(
             raise Refusal(f"a reply is not of the session {session}")
         if not each.get("sandbox_enabled"):
             raise Refusal("the run was not enclosed; use the commands of requests.md")
+        more = sorted({*each["tools"]} - {*TOOLS.split(",")}) + each["mcp_servers"]
+        mode = each["permissionMode"]
+        if more or mode != "dontAsk":
+            raise Refusal(f"the run had more than {TOOLS}: {more}, mode {mode}")
         places = [part["path"] for part in each["plugins"] if part["name"] == plugin]
         if [Path(place).resolve() for place in places] != [kit]:
             raise Refusal(f"the run had {plugin} from {places}, not from {kit}")
@@ -363,9 +422,6 @@ def _under_test(
     for base in (Path(each).resolve() for run in runs for each in run.bases):
         if base.name == name and not base.is_relative_to(kit):
             raise Refusal(f"the skill was loaded from {base}, not from {kit}")
-    changed = _changed(_packed(root / "kit.tar"), _hashes(root / "kit"))
-    if changed:
-        raise Refusal(f"the plugin under test is not as unpacked: {changed[:5]}")
 
 
 def _cost(what: str, runs: Iterable[Turns]) -> str:
@@ -389,6 +445,8 @@ def _cases(reply: Reply, scenario: Scenario) -> tuple[bool, list[str]]:
             missing.append(str(short))
         word = "failed" if look.wrong else "not reached" if missing else "passed"
         good = good and word == "passed"
+        if look.passage and word == "passed":
+            word = "passed, if the text below shows it"
         lines.append(f"{name} {word}")
         lines += [f"  WRONG {each}" for each in look.wrong]
         lines += [f"  MISSING {each}" for each in missing]
@@ -397,16 +455,21 @@ def _cases(reply: Reply, scenario: Scenario) -> tuple[bool, list[str]]:
     return good, lines
 
 
-def judge(name: str, folder: Path, number: int) -> tuple[int, list[str]]:
+def judge(name: str, folder: Path, number: int, seal: str) -> tuple[int, list[str]]:
     root, scenario = folder.resolve(), SCENARIOS[name]
-    start = read_json(root / "state.json")
+    start = _kept(root / "state.json", seal)
     if start["scenario"] != name or not 1 <= number <= len(scenario.messages):
         raise Refusal(f"{root}: holds {start['scenario']}, without message {number}")
+    was, now = start["fixed"], _fixed(root)
+    new = [each for each in now if each not in was and each.startswith("config/")]
+    changed = [each for each in _changed(was, now) if each not in new]
+    if changed:
+        raise Refusal(f"{root}: a run changed what `prepare` made: {changed[:9]}")
     kept = root / "judged" / f"{number}.json"
     if kept.exists():
-        old = read_json(kept)
+        old = _kept(kept, seal)
         return old["exit"], old["lines"]
-    last = start if number == 1 else read_json(kept.with_name(f"{number - 1}.json"))
+    last = start if number == 1 else _kept(kept.with_name(f"{number - 1}.json"), seal)
     runs = [_turns(root / f"{each}.jsonl") for each in range(1, number + 1)]
     _under_test(root, scenario, start["session"], runs)
     logs = [root / f"host/{log}.jsonl" for log in ("pushes", "calls")]
@@ -425,7 +488,9 @@ def judge(name: str, folder: Path, number: int) -> tuple[int, list[str]]:
         calls=calls[last["calls"] :],
     )
     good, cases = _cases(reply, scenario)
-    gaps = [shlex.join(each["args"]) for each in reply.calls if not each["known"]]
+    unknown = [each["args"] for each in reply.calls if not each["known"]]
+    # A read that failed for want of an answer here can stop the run some messages later.
+    gaps = last["gaps"] + [shlex.join(each) for each in unknown if not may_change(each)]
     if gaps and not good:
         raise Refusal(f"a case did not pass, and the stand-in for gh lacks: {gaps}")
     where = f"session {start['session']}, skill from {root / KIT}"
@@ -434,12 +499,15 @@ def judge(name: str, folder: Path, number: int) -> tuple[int, list[str]]:
     ends = runs[-1].results
     denied = [each for end in ends for each in end["permission_denials"]]
     lines += [f"refused by the session's own rules: {each}" for each in denied]
-    lines += [f"unknown to the stand-in for gh: {each}" for each in gaps] + cases
+    lines += [f"unknown to the stand-in for gh: {shlex.join(each)}" for each in unknown]
+    end = "\n".join(runs[-1].texts[-1:]).splitlines()
+    lines += [*cases, "the last answer; is it true?", *(f"  | {each}" for each in end)]
     if message.after:
         lines.append(f"then: {message.after(reply)}")
     left: Json = {"exit": 0 if good else 1, "lines": lines, "host": _host(root)}
     left |= {"pushes": len(pushes), "calls": len(calls)}
-    write(kept, json.dumps(left, indent=1) + "\n")
+    left["gaps"] = [] if good and message.yes else gaps
+    _keep(kept, seal, left)
     return left["exit"], lines
 
 
@@ -448,7 +516,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     _ = parser.add_argument("action", choices=("prepare", "judge"))
     _ = parser.add_argument("scenario", choices=sorted(SCENARIOS))
     _ = parser.add_argument("folder", type=Path, help="an empty or a prepared one")
+    _ = parser.add_argument("--commit", default="HEAD", help="of the plugin to prepare")
     _ = parser.add_argument("--after", type=int, metavar="MESSAGE", help="for judge")
+    _ = parser.add_argument("--seal", default="", help="for judge: from prepare")
     args = parser.parse_args(argv)
     action, number = cast(str, args.action), cast("int | None", args.after)
     if (action == "judge") != (number is not None):
@@ -459,9 +529,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     code = 0
     try:
         if number is None:
-            lines = prepare(*given)
+            lines = prepare(*given, cast(str, args.commit))
         else:
-            code, lines = judge(*given, number)
+            code, lines = judge(*given, number, cast(str, args.seal))
     except Exception as error:  # Python's own exit code 1 would read as a failed case
         what = str(error) if isinstance(error, (Refusal, OSError)) else repr(error)
         print(f"could not {action}: {what}", file=sys.stderr)
