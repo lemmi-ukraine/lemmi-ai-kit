@@ -193,6 +193,12 @@ Uses: release-readiness (task)
 - It re-reads the project's written release standard each run, takes the candidate's membership from two sources, compares the declared affected area with the actual change, and judges each change and area only from results that ran on the candidate's own build; a checker computes go, go-with-actions, no-go or not-assessed, and unknown is never met.
 - A named person decides every follow-up and the release; the skill writes the report and the copy-ready plan to `.specs/{name}/reviews/`, approves nothing and posts nothing.
 
+### Team tasks and docs
+Uses: team-progress (task), team-docs (task)
+- Only in a team project, a repository that holds a team map: a task's status changes through `/lemmi-ai-kit-core:team-progress`, and a doc about several services through `/lemmi-ai-kit-core:team-docs`.
+- Each change is made in a worktree of its own and becomes one pull request in the team project. The push, the pull request and a request for a review run only after a yes to a table that shows them; no skill merges one.
+- `PROGRESS.md` is built from the task files and never edited by hand.
+
 ### Spec-driven development
 Uses: spec-driven-dev (workflow), test-planner (task), plan-critic (review)
 - Auto-detect task size before implementation using scope analysis.

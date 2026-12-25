@@ -99,8 +99,9 @@ in a real run; its gate decision is pending (see the Prior Art README's
 - It does not require you to change how you build, test, or deploy.
 - Its own code takes no outward action. It never creates a remote repository, pushes, grants
   access or clones. For a team, the kit writes the steps, and your agent runs each one only after
-  you say yes to a table that names the action and its target. Pull requests, merges, deploys and
-  access to the service repositories stay with your team.
+  you say yes to a table that names the action and its target. That holds for a pull request too, which your
+  agent opens in the team project only, when you ask it to change a task or a shared doc. Merges, deploys, pull
+  requests in the services and access to them stay with your team.
 
 The only files it ever puts in your repository are the ones listed in
 [section 4](#4-set-up-a-project), which also says which of them you own and which

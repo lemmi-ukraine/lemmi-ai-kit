@@ -225,8 +225,8 @@ as for a repository these steps created, creating nothing: step 8 is the reading
 `git push --no-follow-tags --no-recurse-submodules -u origin <default branch>`, and step 10 is as above. Of the bullets below
 only those on staging apply, and only when the repository already has a commit.
 
-**It prints a line: the team files go on a new branch,** and every bullet below applies. The pull
-request is the team's to open, and Share, step 7 waits for its merge.
+**It prints a line: the team files go on a new branch,** and every bullet below applies. These
+steps open no pull request: the lead opens it on the git host, and Share, step 7 waits for its merge.
 
 - **Fetch first:** `git fetch origin` changes no branch and no file here (on Codex it needs the network
   approval, unverified). Without it `preflight` takes the push for a first one, and refuses it because

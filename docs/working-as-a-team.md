@@ -7,7 +7,7 @@ member then joins it with one request to their agent.
 
 The kit's own code never pushes, clones or grants access. Its steps are instructions your agent
 follows: before each step that changes something outside your machine (creating a repository, a
-push, an access grant, a clone), the agent shows a table of what it will run and waits for your yes.
+push, a pull request, an access grant, a clone), the agent shows a table of what it will run and waits for your yes.
 The steps, with every command, are in kit-setup's
 [team-project reference](../plugins/core/skills/kit-setup/references/team-project.md); the set-up is kit-setup's
 [workspace mode](../plugins/core/skills/kit-setup/references/workspace-mode.md). Words in **bold**
@@ -308,12 +308,16 @@ These are never committed, in any layout:
 
 ## What the kit never does
 
-- It never opens a pull request, merges, or deploys, in any repository.
+- It never merges or deploys, in any repository.
+- Its code opens no pull request. Your agent opens one in the team project only, when you ask it to change a
+  task, the progress page or a shared doc, and only after your yes to the table that shows the push, the
+  pull request and any request for a review. It never opens one in a service.
 - It never grants access to a service repository, and it never runs a git command that writes in a
-  service. In a service it reads only the files it declares, runs git read-only for the close line,
-  and clones a missing service on your yes.
+  service. In a service it reads only the files it declares and the code a shared doc speaks of, runs git
+  read-only for the close line and the check of shared docs, and clones a missing service on your yes.
 - It never writes into a service repository, unless you say yes to setting that service up.
-- It never runs `git push`, `gh` or a clone by itself. Your agent runs them, each after your yes.
+- Its code never runs `git push`, `gh` or a clone. Your agent runs them: whatever changes something, only after
+  your yes; `gh` also to read, such as the list of open pull requests.
 - It never asks for, reads, prints or stores a token, and it puts no credential in a URL.
 
 ## Codex

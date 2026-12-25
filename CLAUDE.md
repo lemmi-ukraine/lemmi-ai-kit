@@ -20,6 +20,8 @@ manager when its workflow is needed; this file does not activate it.
 - `/lemmi-ai-kit-core:requirements-review` — Review requirements others wrote before design and test design: anchored findings for the role that can answer, a blind scenario probe, a decision per finding, copy-ready questions the person posts
 - `/lemmi-ai-kit-core:test-case-review` — Review test cases others wrote against the requirements they were designed from: a blind coverage baseline, a coverage matrix, case and suite findings a person decides, copy-ready comments the person posts
 - `/lemmi-ai-kit-core:release-readiness` — Assess one release candidate against the project's written release standard: membership from two sources, the declared area against the actual change, evidence from the candidate's own build, and a checker-computed outcome a named person decides
+- `/lemmi-ai-kit-core:team-progress` — Change where a team's task stands by asking, show or refresh the progress page, compare tasks with their pull requests; each change is one pull request, opened after a yes
+- `/lemmi-ai-kit-core:team-docs` — Add or change a doc a whole team shares: search first, check the facts against each service's code, one pull request after a yes; name the docs that may be out of date
 - `/lemmi-ai-kit-skill-authoring:skill-creator` — Interactive guide for building new Claude Code skills
 - `/lemmi-ai-kit-skill-authoring:skill-creation-workflow` — Research-backed skill creation pipeline (research, build, structural and content review)
 - `/lemmi-ai-kit-skill-authoring:skill-reviewer` — Audit skills against the Agent Skills spec and determine workflow placement

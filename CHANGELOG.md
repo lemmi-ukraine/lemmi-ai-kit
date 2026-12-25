@@ -35,6 +35,27 @@ blocks.
 
 ---
 
+## 2026-12-25
+
+### SKILL-ADDED: A team keeps the status of its tasks and its shared docs by asking, each change through one pull request
+- **What:** two Core skills for a team project, the repository that holds a team map. `team-progress` adds, starts, blocks,
+  finishes, drops and reopens a task, links its pull request, builds and refreshes the page `PROGRESS.md`, and compares the
+  tasks with their pull requests on `github.com`. `team-docs` adds or changes a doc about several services: it looks for
+  one that exists, puts a new one in its folder, checks the facts against each service's code, and says which docs may be
+  out of date. Each change is made in a worktree of its own and becomes one pull request, after a yes to a table that shows
+  the push, the pull request and any request for a review. Behind them stand new commands of the support CLI:
+  `team-project where`, `board --page` with `--ref`, `--write`, `--check` and `--compare`, `team-docs stale` and
+  `team-docs changes`. `team-project preflight` now also finds keys and tokens of known forms, refuses files such as `.env`
+  by their name, names the line and the commit, and takes the branch's name and the text of a pull request.
+- **Why:** a team's tasks and docs had no common form, so nobody could see where things stood without asking, a doc went
+  out of date without a sign, and the check before a push found passwords in addresses only.
+- **Files:** `plugins/core/skills/team-progress/`, `plugins/core/skills/team-docs/`, new modules of the support CLI, the
+  guides `docs/working-as-a-team.md` and `docs/adoption-guide.md`, kit-setup's `references/team-project.md`, the README, and
+  the pipeline text of `AGENTS.md` and its template.
+- **Affected workflows:** kit-setup's workspace mode; no other skill changes.
+- **Adopter action:** none for a project without a team map. In a team project, run `team-project preflight` once before the
+  next push: it can now refuse a file that passed before, and says which line and what to do.
+
 ## 2026-12-24
 
 ### INFRA-MODIFIED: The docs say what belongs to the whole company, to one team and to one service, and how to set the three up

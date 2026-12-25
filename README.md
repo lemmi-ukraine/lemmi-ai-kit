@@ -10,7 +10,7 @@ plugin, not copied into your repository.
 
 Coding agents are good at writing code and weak at the process around it: agreeing
 what to build before building it, reviewing what came out, and remembering what went
-wrong last time. This kit gives **Claude Code** and **Codex** that process: 48 skills in
+wrong last time. This kit gives **Claude Code** and **Codex** that process: 50 skills in
 six optional packs. A *skill* is a markdown document your agent loads when it becomes
 relevant, not code your project depends on.
 
@@ -291,6 +291,8 @@ small changes do not need the full lifecycle.
 | [Agree what to build before coding](#agree-what-to-build-before-coding) | `spec-driven-dev` | Core |
 | [Keep an API request collection beside the code](#keep-an-api-request-collection-beside-the-code) | `spec-driven-dev` | Core |
 | [Map a team of service repositories](#map-a-team-of-service-repositories) | `kit-setup` | Core |
+| [Keep the status of a team's tasks](#keep-the-status-of-a-teams-tasks) | `team-progress` | Core |
+| [Write a doc the whole team shares](#write-a-doc-the-whole-team-shares) | `team-docs` | Core |
 | [Plan an initiative of several slices](#plan-an-initiative-of-several-slices) | `initiative-planner` | Orchestration |
 | [Split one session's work among agents](#split-one-sessions-work-among-agents) | `orchestrate` | Orchestration |
 | [Decide how to divide dependent PRs](#decide-how-to-divide-dependent-prs) | `stacked-pr-planner` | Orchestration |
@@ -435,6 +437,20 @@ ran on a synthetic service and is untried on a real one.
 - **Skill:** Core · [kit-setup](plugins/core/skills/kit-setup/SKILL.md), workspace mode
 - **You type:** `/lemmi-ai-kit-core:kit-setup workspace`, in the parent folder (a monorepo: its root)
 - **You get:** A team map with a row per service in `.ai/team-map.md`, which a session reads when it needs it; [how it is laid out](#a-team-with-several-service-repositories), and [how a team publishes, shares and joins it](docs/working-as-a-team.md)
+
+#### Keep the status of a team's tasks
+
+- **When:** A team project holds the team's tasks, and you want to change where one stands or see where all of them stand
+- **Skill:** Core · [team-progress](plugins/core/skills/team-progress/SKILL.md)
+- **You type:** Ask in your own words, such as *"start the refund task"* or *"which merged tasks are not marked done"*
+- **You get:** One small pull request for each change, opened after your yes; a progress page, `PROGRESS.md`, built from the tasks; and a list of tasks that disagree with their pull requests on `github.com`
+
+#### Write a doc the whole team shares
+
+- **When:** Something concerns several services: how a payment runs, a user journey, a table of statuses, a decision
+- **Skill:** Core · [team-docs](plugins/core/skills/team-docs/SKILL.md)
+- **You type:** *"Document how a refund runs"*, or *"which docs may be out of date"*
+- **You get:** The doc that exists already, or a new one in its place, with the commit of each service it was compared with and a word on what could not be checked; one pull request after your yes
 
 #### Plan an initiative of several slices
 
