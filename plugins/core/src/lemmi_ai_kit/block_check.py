@@ -47,9 +47,13 @@ _MARKER_TEXT_RE = re.compile(
 )
 # A code span on one line: a run of backticks, text without one, and a run of the same length.
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)[^`]*(?<!`)\1(?!`)")
-# How git opens the first and the last line of a conflict. The line between the two sides is not
-# read, because seven equals signs also underline a Markdown heading.
-_CONFLICT_MARKS = (workspace.CONFLICT_OPEN, workspace.CONFLICT_CLOSE)
+# The first and the last line of a conflict as git writes them: exactly seven signs, then a blank
+# and a label or the end of the line. A longer run, or signs with text right after them, is not
+# git's. The line between the two sides is not read, because seven equals signs also underline a
+# Markdown heading.
+_CONFLICT_MARK_RE = re.compile(
+    rf"(?:{workspace.CONFLICT_OPEN}|{workspace.CONFLICT_CLOSE})(?: |$)"
+)
 _COMMENT_END = "-->"
 _NOT_A_MARKER = (
     "marker text that is no whole marker: a marker stands alone on one line "
@@ -125,7 +129,9 @@ def blocks_of(document: Document, where: str) -> FileBlocks:
     mark inside a block. A finding is a note: the check is report-only.
 
     A conflict mark in a code fence is taken for an example, as a marker there is, so a real
-    conflict between two fence lines is not named.
+    conflict between two fence lines is not named. A line that opens as a mark is named inside a
+    code span that wraps, where a real conflict looks the same, and so is a block quote of seven
+    levels with a blank after them.
 
     A line with marker text that is no whole marker, and a block whose own markers are broken,
     take no part in the checks for a second block, a block inside another or a conflict mark
@@ -143,7 +149,7 @@ def blocks_of(document: Document, where: str) -> FileBlocks:
             by_id.setdefault(marker, []).append(line)
         elif _MARKER_TEXT_RE.search(_CODE_SPAN_RE.sub("", line.text)):
             faults.append((line.number, _NOT_A_MARKER))
-        elif line.text.startswith(_CONFLICT_MARKS):
+        elif _CONFLICT_MARK_RE.match(line.text):
             marks.append(line.number)
     blocks: list[Block] = []
     for block, markers in by_id.items():

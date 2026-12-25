@@ -346,6 +346,16 @@ OURS, MIDDLE, THEIRS = "<<<<<<< HEAD", "=======", ">>>>>>> theirs"
             [5, 7],
             id="below-a-code-block",
         ),
+        pytest.param(
+            pair("commands", "<<<<<<<", "uv sync", MIDDLE, "uv sync --dev", ">>>>>>>"),
+            [2, 6],
+            id="marks-without-a-label",
+        ),
+        pytest.param(
+            pair("commands", "Run `uv", OURS, "sync`", MIDDLE, "lock`", THEIRS),
+            [3, 7],
+            id="over-a-code-span-that-wraps",
+        ),
     ],
 )
 def test_a_conflict_mark_left_inside_a_block_is_named(
@@ -377,6 +387,14 @@ def test_a_conflict_mark_left_inside_a_block_is_named(
         ),
         pytest.param(pair("commands", "Testing", MIDDLE), id="an-underlined-heading"),
         pytest.param(
+            pair("commands", "<<<<<<<<<<<< read this first", "<<<<<<<EOF"),
+            id="other-runs-of-the-opening-sign",
+        ),
+        pytest.param(
+            pair("commands", ">>>>>> six", ">>>>>>>seven", ">>>>>>>> eight"),
+            id="block-quotes-of-many-levels",
+        ),
+        pytest.param(
             [OURS, "a", MIDDLE, "b", THEIRS, *pair("commands"), OURS, MIDDLE, THEIRS],
             id="outside-every-block",
         ),
@@ -385,9 +403,9 @@ def test_a_conflict_mark_left_inside_a_block_is_named(
 def test_text_that_is_no_conflict_inside_a_block_stays_clean(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], lines: list[str]
 ) -> None:
-    """The control: marks a block quotes in a code fence or a code span are an example, seven
-    equals signs under a line are a heading, and a conflict outside every kit block is not this
-    check's."""
+    """The control: marks a block quotes in a code fence or a code span on one line are an
+    example, seven equals signs under a line are a heading, a run of signs that git does not
+    write is text, and a conflict outside every kit block is not this check's."""
     put(tmp_path, "AGENTS.md", lines)
     code, out = run(tmp_path, capsys)
     assert (code, at(out)) == (0, []), out
