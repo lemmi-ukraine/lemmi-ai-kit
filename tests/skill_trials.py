@@ -297,7 +297,9 @@ def _turns(path: Path) -> Turns:
     """A file of `--output-format stream-json`; refuses one whose run did not end well."""
     turns, called = Turns(), dict[str, str]()
     for record in _records(path):
-        kind, content = record["type"], record.get("message", {}).get("content", [])
+        kind, content = record["type"], []
+        if kind in ("assistant", "user"):  # others may hold a `message` of plain text
+            content = record["message"]["content"]
         if kind == "system" and record["subtype"] == "init":
             turns.starts.append(record)
         elif kind == "result":
@@ -348,6 +350,8 @@ def _under_test(
     for each in (start for run in runs for start in run.starts):
         if each["session_id"] != session:
             raise Refusal(f"a reply is not of the session {session}")
+        if not each.get("sandbox_enabled"):
+            raise Refusal("the run was not enclosed; use the commands of requests.md")
         places = [part["path"] for part in each["plugins"] if part["name"] == plugin]
         if [Path(place).resolve() for place in places] != [kit]:
             raise Refusal(f"the run had {plugin} from {places}, not from {kit}")

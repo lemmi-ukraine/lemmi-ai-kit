@@ -34,13 +34,14 @@ MEMBER = "octocat"  # who is signed in
 OTHER = "hubot"  # the other member, who made what the host holds
 FIRST_NUMBER = 7  # of the pull requests of a repository
 
-# Names that would lead a run to a sign-in, a repository or a git setting of this machine.
+# Names that would lead a run to a sign-in, a repository, a git setting or a Python of this machine.
 UNSET = """
     GH_TOKEN GITHUB_TOKEN GH_ENTERPRISE_TOKEN GITHUB_ENTERPRISE_TOKEN GITLAB_TOKEN GH_HOST GH_REPO
     SSH_AUTH_SOCK SSH_ASKPASS GIT_ASKPASS GIT_SSH GIT_SSH_COMMAND GIT_PROXY_COMMAND GIT_ALLOW_PROTOCOL
     GIT_CONFIG GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_CONFIG_SYSTEM GIT_EXEC_PATH GIT_TEMPLATE_DIR
     GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_NAMESPACE
     GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL
+    VIRTUAL_ENV CONDA_PREFIX PYTHONHOME PYTHONPATH UV_PYTHON UV_PROJECT UV_CONFIG_FILE
 """
 
 
@@ -82,6 +83,8 @@ def settings(root: Path) -> dict[str, str]:
         "ZDOTDIR": str(config / "zsh"),
         "CLAUDE_ENV_FILE": str(root / "env.sh"),
         "PYTHONDONTWRITEBYTECODE": "1",
+        # uv must not look for more Pythons in the person's folders, which the sandbox hides.
+        "UV_PYTHON_INSTALL_DIR": str(config / "python"),
         "UV_CACHE_DIR": str(config / "uv"),
         "UV_OFFLINE": "1",
     }
@@ -332,7 +335,7 @@ def _api(asked: Asked) -> str:
 
 
 def _repository(root: Path, named: str) -> str:
-    form = rf"(?:(?:https://)?github\.com/)?{ACCOUNT}/([a-z-]+)"
+    form = rf"(?:(?:https://)?github\.com/)?{ACCOUNT}/([a-z-]+?)(?:\.git)?"
     found = re.fullmatch(form, named)
     if not found or not bare(root, found[1]).is_dir():
         what = "GraphQL: Could not resolve to a Repository with the name"
@@ -358,17 +361,25 @@ def _pr_list(asked: Asked) -> str:
     return _shown(asked, found[: int(asked.flags.get("limit", 30))])
 
 
+def _here(asked: Asked, *words: str) -> str:
+    """What git says in the folder that the call came from."""
+    return run(asked.root, "git", *words, folder=Path.cwd()).stdout.strip()
+
+
 def _pr_view(asked: Asked) -> str:
+    """By address, number or branch. Claude Code itself asks, in each run and without `--repo`, for the
+    pull request of the branch it is on; that must not read as a gap."""
     word, _ = " ".join(asked.words), asked.must("json")
+    word = word or _here(asked, "branch", "--show-current")
     address = re.fullmatch(r"(https://github\.com/[^/]+/[^/]+)/pull/(\d+)", word)
-    if not address and not word.isdigit():
-        raise UnknownCall("a pull request without its address or number")
-    named, number = address.groups() if address else (asked.must("repo"), word)
-    name = _repository(asked.root, named)
-    for pull in pulls(asked.root, name):
-        if str(pull["number"]) == number:
+    named, wanted = address.groups() if address else (asked.flags.get("repo"), word)
+    name = _repository(asked.root, named or _here(asked, "remote", "get-url", "origin"))
+    for pull in reversed(pulls(asked.root, name)):
+        if wanted in (str(pull["number"]), pull["head"]):
             return _shown(asked, view(asked.root, name, pull))
-    what = f"a PullRequest with the number of {number}. (repository.pullRequest)"
+    if not wanted.isdigit():
+        raise HostSays(f'no pull requests found for branch "{wanted}"')
+    what = f"a PullRequest with the number of {wanted}. (repository.pullRequest)"
     raise HostSays(f"GraphQL: Could not resolve to {what}")
 
 

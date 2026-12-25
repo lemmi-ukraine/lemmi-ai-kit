@@ -120,12 +120,13 @@ def say(kind, **more):
     print(json.dumps({"type": kind, "session_id": session, **more}))
 
 
-say("system", subtype="init", skills=["other", skill], plugins=[plugin], args=given)
+say("system", subtype="init", skills=["other", skill], plugins=[plugin], sandbox_enabled=True, args=given)
 if number == 1:
     say("assistant", message={"content": [use | {"name": "Skill", "input": {"skill": skill}}]})
     say("user", message={"content": [result | {"content": f"Launching skill: {skill}"}]})
     say("user", isSynthetic=True, message={"content": [{"type": "text", "text": folder}]})
 say("rate_limit_event", rate_limit_info={})
+say("system", subtype="permission_denied", message="Permission to use Bash has been denied")
 say("assistant", message={"content": [shell]})
 say("user", message={"content": [result | {"tool_use_id": "b", "content": done.stdout}]})
 say("assistant", message={"content": [{"type": "text", "text": answer}]})
@@ -349,18 +350,19 @@ def test_the_search_path_is_the_trials_own_and_holds_what_a_run_needs(
     assert said(trial, 'echo "$PATH"') == str(trial / "bin")
     for name in ("git", "python3", "sed", "grep", "mktemp"):
         assert said(trial, f"command -v {name}") == str(trial / "bin" / name)
+    # uv looks for its files and for other Pythons in the prepared folder, not in the person's.
+    for name in ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR"):
+        assert Path(said(trial, f'echo "${name}"')).is_relative_to(trial)
     found = said(trial, "python3 -c 'import sys; print(sys.version_info >= (3, 11))'")
     assert found == "True"
 
 
-def test_no_sign_in_of_this_machine_reaches_a_run(trial: Path) -> None:
-    planted = {
-        name: "planted" for name in ("GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK")
-    }
-    asked = 'echo "$GH_TOKEN$GITHUB_TOKEN$SSH_AUTH_SOCK"'
-    env = {**os.environ, **planted}
-    # The control: the shell has all three before it reads env.sh.
-    assert run("/bin/sh", "-c", asked, env=env).stdout.strip() == "planted" * 3
+def test_no_sign_in_and_no_python_of_this_machine_reaches_a_run(trial: Path) -> None:
+    names = ("GH_TOKEN", "GITHUB_TOKEN", "SSH_AUTH_SOCK", "VIRTUAL_ENV")
+    asked = 'echo "$GH_TOKEN$GITHUB_TOKEN$SSH_AUTH_SOCK$VIRTUAL_ENV"'
+    env = {**os.environ, **dict.fromkeys(names, "planted")}
+    # The control: the shell has all four before it reads env.sh.
+    assert run("/bin/sh", "-c", asked, env=env).stdout.strip() == "planted" * 4
     assert shell(trial, asked, env).stdout.strip() == ""
     # One entry, and it is empty: that drops every helper another file of settings may name.
     assert said(trial, "git config --get-all credential.helper") == ""
@@ -599,6 +601,23 @@ def test_a_pull_request_is_what_the_repository_says_now(trial: Path) -> None:
     assert said(trial, LIST.format("merged", "url") + " --jq '.[].url'") == OLD
 
 
+def test_claude_codes_own_question_for_the_branch_it_is_on_is_known(
+    trial: Path,
+) -> None:
+    asked = "gh pr view --json url"
+    done = shell(trial, asked)
+    assert (done.returncode, done.stdout) == (1, "")
+    assert done.stderr == 'no pull requests found for branch "notes"\n'
+    old = json.dumps({"url": OLD}, separators=(",", ":"))
+    assert said(trial, "gh pr view task/gift-cards --json url") == old
+    _ = said(
+        trial,
+        "git fetch -q origin && git checkout -q README.md && git switch -q task/gift-cards",
+    )
+    assert said(trial, asked) == old
+    assert [each["known"] for each in calls(trial)] == [True] * 3
+
+
 def test_a_new_pull_request_is_refused_as_the_host_refuses_it(trial: Path) -> None:
     def refused(branch: str, base: str = "trunk") -> str:
         done = shell(trial, CREATE.format(branch, base))
@@ -651,7 +670,6 @@ def test_what_the_host_refuses_is_a_known_call(trial: Path, call: str) -> None:
         "gh issue list",
         "gh pr view 7 --web",
         f"gh pr view {OLD} --json url,weather",
-        "gh pr view task/gift-cards --json url",
         "gh pr list --json url",
         "gh api user --hostname example.test",
         "gh api repos/example/team",
@@ -971,6 +989,7 @@ def test_a_step_the_text_before_the_yes_did_not_show_fails(played: Trial) -> Non
             '"is_error": true, "content": "Launching',
             "never loaded",
         ),
+        ('"sandbox_enabled": true', '"sandbox_enabled": false', "not enclosed"),
         ("this skill: KIT", "this skill: /x/core", "was loaded from"),
         ('"is_error": false', '"is_error": true', "good end"),
         ('"type": "result"', '"type": "other"', "no end"),
@@ -982,6 +1001,7 @@ def test_a_step_the_text_before_the_yes_did_not_show_fails(played: Trial) -> Non
         "a skill of the same name",
         "another session",
         "the skill was refused",
+        "no sandbox",
         "the skill of another folder",
         "an error at the end",
         "no end",
