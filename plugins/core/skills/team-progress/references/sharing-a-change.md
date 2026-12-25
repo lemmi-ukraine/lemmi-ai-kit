@@ -157,7 +157,7 @@ or that the checkout's branch is older than the set-up. When something is there 
 
 | What is there | What you do |
 |---|---|
-| `<tree>` is in the list | an earlier request left it. Show `git -C "<tree>" status --short` and `git -C "<tree>" log --oneline HEAD --not --remotes=origin`, and read on below the table |
+| `<tree>` is in the list | an earlier request left it. Show `git -C "<tree>" status --porcelain --ignored -uall` and `git -C "<tree>" log --oneline HEAD --not --remotes=origin`, and read on below the table |
 | the branch `change/<name>`, and `git -C "<team>" log --oneline "change/<name>" --not --remotes=origin` prints commits | show them, make the worktree again with `git -C "<team>" worktree add "<tree>" "change/<name>"`, and read on below the table |
 | that branch, with no commit of its own | nothing can be lost: the command below, with `-B` in place of `-b` |
 
@@ -165,7 +165,7 @@ or that the checkout's branch is older than the set-up. When something is there 
 rows.
 
 **What an earlier request left goes out with this change when you continue it.** Continue it without a question only when each commit and
-each edit there does what the member asks now, as after a stopped session. For anything else, such as a start of the task that the
+each file there does what the member asks now, as after a stopped session. For anything else, such as a start of the task that the
 member did not send, name it and ask whether it belongs in this change:
 
 - yes: continue it. The table of step 6 names those commits too.
@@ -333,7 +333,7 @@ that: the commit on the host is enough, and your answer holds the title and the 
 commit that was never pushed, and not a file that git ignores. So this is one command:
 
 ```bash
-git -C "<tree>" status --porcelain --ignored > "<tree>.left" && [ ! -s "<tree>.left" ] && \
+git -C "<tree>" status --porcelain --ignored -uall > "<tree>.left" && [ ! -s "<tree>.left" ] && \
   git -C "<team>" worktree remove "<tree>" && \
   git -C "<team>" update-ref -d "refs/heads/change/<name>" "<commit of the table>" && \
   rm -f -- "<tree>.title.txt" "<tree>.text.md" "<tree>.pushed" "<tree>.mine" "<tree>.left"
