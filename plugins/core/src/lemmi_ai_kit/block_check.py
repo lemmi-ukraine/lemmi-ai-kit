@@ -7,8 +7,9 @@ bottom, as whole blocks one after another, each id once, so refresh runs this ch
 `workspace.blocks_in` stays the one reader of a block. Here it is asked for every id the file
 names, the ids of workspace mode and of a newer kit included, since a refresh that replaces one
 block takes with it whatever stands inside. This module adds what that reader does not say: a
-second block of one id, a block that begins inside another, and marker text that is no whole
-marker alone on its line, which that reader skips or takes for another marker.
+second block of one id, a block that begins inside another, marker text that is no whole
+marker alone on its line, which that reader skips or takes for another marker, and a git merge
+conflict mark left inside a block.
 
 It lives apart from `checks`, which `workspace` imports, so that it can use `workspace`'s
 reader without an import cycle.
@@ -46,6 +47,9 @@ _MARKER_TEXT_RE = re.compile(
 )
 # A code span on one line: a run of backticks, text without one, and a run of the same length.
 _CODE_SPAN_RE = re.compile(r"(?<!`)(`+)(?!`)[^`]*(?<!`)\1(?!`)")
+# How git opens the first and the last line of a conflict. The line between the two sides is not
+# read, because seven equals signs also underline a Markdown heading.
+_CONFLICT_MARKS = (workspace.CONFLICT_OPEN, workspace.CONFLICT_CLOSE)
 _COMMENT_END = "-->"
 _NOT_A_MARKER = (
     "marker text that is no whole marker: a marker stands alone on one line "
@@ -62,7 +66,8 @@ class Block:
 
 @dataclass(frozen=True)
 class FileBlocks:
-    """One file read: its whole blocks and what is wrong with its markers, both in line order."""
+    """One file read: its whole blocks and what is wrong with its markers or inside a block, both
+    in line order."""
 
     where: str
     blocks: tuple[Block, ...]
@@ -93,16 +98,43 @@ def _whole_marker(text: str) -> str | None:
     return marker["id"]
 
 
+def _marks_inside(marks: list[int], blocks: list[Block]) -> list[tuple[int, str]]:
+    """The fault of each line of `marks` that stands between the two markers of a block; both
+    lists are in line order, and are passed over once."""
+    faults: list[tuple[int, str]] = []
+    around: Block | None = None
+    passed = 0
+    for number in marks:
+        while passed < len(blocks) and blocks[passed].begin_line < number:
+            if around is None or blocks[passed].end_line > around.end_line:
+                around = blocks[passed]
+            passed += 1
+        if around is not None and number < around.end_line:
+            faults.append(
+                (
+                    number,
+                    f"a git merge conflict mark inside the {around.id} block of lines "
+                    f"{around.begin_line} to {around.end_line}",
+                )
+            )
+    return faults
+
+
 def blocks_of(document: Document, where: str) -> FileBlocks:
-    """Every whole block of `document` and every finding of its markers. A finding is a note:
-    the check is report-only.
+    """Every whole block of `document`, every finding of its markers and every git merge conflict
+    mark inside a block. A finding is a note: the check is report-only.
+
+    A conflict mark in a code fence is taken for an example, as a marker there is, so a real
+    conflict between two fence lines is not named.
 
     A line with marker text that is no whole marker, and a block whose own markers are broken,
-    take no part in the checks for a second block or a block inside another until it is fixed.
-    The reader stops at the first fault of an id, so a run after the fix finds the next one.
+    take no part in the checks for a second block, a block inside another or a conflict mark
+    inside a block until it is fixed. The reader stops at the first fault of an id, so a run
+    after the fix finds the next one.
     """
     by_id: dict[str, list[SourceLine]] = {}
     faults: list[tuple[int, str]] = []
+    marks: list[int] = []
     for line in document.lines:
         if line.fenced:
             continue
@@ -111,10 +143,12 @@ def blocks_of(document: Document, where: str) -> FileBlocks:
             by_id.setdefault(marker, []).append(line)
         elif _MARKER_TEXT_RE.search(_CODE_SPAN_RE.sub("", line.text)):
             faults.append((line.number, _NOT_A_MARKER))
+        elif line.text.startswith(_CONFLICT_MARKS):
+            marks.append(line.number)
     blocks: list[Block] = []
     for block, markers in by_id.items():
         # Only this id's lines, so a file of many ids is read once, not once per id. The block's
-        # body is then meaningless and is not used.
+        # body is then meaningless and is not used, and the reader sees no conflict.
         try:
             found = workspace.blocks_in(Document(document.path, tuple(markers)), block)
         except CouldNotMeasure as broken:
@@ -141,6 +175,7 @@ def blocks_of(document: Document, where: str) -> FileBlocks:
             )
         if outer is None or block.end_line > outer.end_line:
             outer = block
+    faults += _marks_inside(marks, blocks)
     findings = [
         LintFinding(where, line, what, note=True) for line, what in sorted(faults)
     ]
