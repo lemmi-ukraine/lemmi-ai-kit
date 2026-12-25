@@ -33,7 +33,7 @@ import re
 import subprocess
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import date
 from enum import Enum, auto
 from pathlib import Path
@@ -1692,7 +1692,7 @@ def _handoff_sections(text: str) -> tuple[dict[str, list[tuple[int, str]]], list
 
 
 class CitationForm(Enum):
-    """The eight shapes a citation is written in. Each value is the form's name.
+    """The nine shapes a citation is written in. Each value is the form's name.
 
     `PLAIN`: PATH `:` LINES, as `docs/a.md:3` and `docs/a.md:2-10`.
     `COMMIT_PINNED`: HEX `:` PATH `:` LINES.
@@ -1706,6 +1706,8 @@ class CitationForm(Enum):
     `OTHER_LINE_URL`: any other `http` or `https` URL that ends `#L` N, and an SSH remote that
     ends `:` LINES (`deploy@box:docs/a.md:99`): another host's line.
     `SYMBOL_ANCHOR`: PATH `:` NAME.
+    `IN_EMPHASIS`: any other form directly inside underscores (`_docs/a.md:3_`), of which only the
+    text is carried.
 
     HEX is 7 to 40 lowercase hexadecimal digits, or exactly 64, the full id of a commit in a
     repository that hashes with SHA-256. LINES is N or N, a dash and M in decimal,
@@ -1729,6 +1731,7 @@ class CitationForm(Enum):
     BARE_LINE = "bare line"
     OTHER_LINE_URL = "other line URL"
     SYMBOL_ANCHOR = "symbol anchor"
+    IN_EMPHASIS = "in underscore emphasis"
 
 
 @dataclass(frozen=True)
@@ -1736,14 +1739,13 @@ class Citation:
     """One citation as written: its form, its text, where it sits, and its parts.
 
     `start` and `end` place `text` in the scanned text, as `re.Match.span` would. A part the
-    form does not carry is `None`. `path` is carried by every form but a bare line and another
-    host's URL. `first_line` and `last_line` are carried by every form but a symbol anchor,
-    are equal for one line, and are as written: whether the file has those lines is never the
-    grammar's question. `commit` is carried by the two pinned forms and `ref` by a moving ref;
+    form does not carry is `None`, and `IN_EMPHASIS` carries none. `path` is carried by every other
+    form but a bare line and another host's URL. `first_line` and `last_line` are carried by every
+    other form but a symbol anchor, are equal for one line, and are as written: whether the file has
+    those lines is never the grammar's question. `commit` is carried by the two pinned forms and `ref` by a moving ref;
     `owner` and `repo` by a GitHub URL, pinned or moving; `name` by a symbol anchor. In a
     moving URL `ref` is the first segment after `/blob/` and `path` the rest, a guess: a
-    branch name that holds a `/` cannot be told from a folder. `emphasis` is how many underscores
-    right before `text` were read as Markdown's emphasis and may be the name's own.
+    branch name that holds a `/` cannot be told from a folder.
     """
 
     form: CitationForm
@@ -1758,7 +1760,6 @@ class Citation:
     owner: str | None = None
     repo: str | None = None
     name: str | None = None
-    emphasis: int = 0
 
 
 # `\w` is a letter or a digit of any script, or `_`, so a path may hold either; HEX and LINES
@@ -1819,8 +1820,8 @@ _URL_PATH_RE = re.compile(rf"(?:{_SEGMENT}/)*[\w.@+-]*{_EXTENSION}")
 # (a mention, a diff mark) is kept. The second look-behind is two characters wide, so a mark at
 # the very start of the text has nothing before it to look at.
 # A `_` is a word character, and it is Markdown's emphasis too: underscores after the lines end the
-# token unless the word goes on after them, and `_marks_before` tells which ones before it may be
-# no part of it. A line with no file is read after underscores only when some follow it.
+# token unless the word goes on after them. A line with no file is matched after underscores only
+# when some follow it.
 _CITATION_RE = re.compile(
     rf"""
     (?<![\w./\\-])              # never from inside a word, a number or a longer path
@@ -1839,8 +1840,9 @@ _CITATION_RE = re.compile(
     """,
     re.VERBOSE,
 )
-# A name that both begins and ends with two underscores, as `__init__` does.
-_DUNDER_RE = re.compile(r"__[^\W_]\w*__(?!\w)")
+# An underscore that may open emphasis, or that a writer escaped so that it does not: not one
+# inside a word, nor one after a slash of a path.
+_OPENING_UNDERSCORE_RE = re.compile(r"(?<![\w/\\])\\?_")
 # Every character `_CITATION_RE` can match, and no other. The scan looks for a citation only
 # inside a run of these, so a character that pattern gains must be added here too.
 _TOKEN_RUN_RE = re.compile(r"[\w.@+/\\:^~{}\u2013\u2014\u2212-]+")
@@ -1956,35 +1958,9 @@ def _remote_citation(remote: str, start: int) -> Citation | None:
     )
 
 
-def _marks_before(text: str, match: re.Match[str]) -> int:
-    """How many of the underscores `match` begins with may be emphasis: every one when emphasis
-    closes right after it, else none. How many close there says no more, because emphasis nests:
-    more close than open at the token in `__see _docs/a.md:3___`, and fewer in
-    `___docs/a.md:3_ holds it__`. The two of `__init__` are the name's."""
-    if not text.startswith("_", match.end()):
-        return 0
-    token = match.group()
-    leading = len(token) - len(token.lstrip("_"))
-    if leading >= 2 and _DUNDER_RE.match(token, leading - 2):
-        leading -= 2
-    return leading
-
-
-def _read_token(text: str, match: re.Match[str]) -> Citation:
-    """The citation a match of `_CITATION_RE` in `text` is, without the marks of emphasis."""
-    marks = _marks_before(text, match)
-    inner = _CITATION_RE.search(match.group()[marks:]) if marks else None
-    if inner is None:
-        return _token_citation(match, 0)
-    citation = _token_citation(inner, match.start() + marks)
-    # The `@` of a mention stands between the marks and the name, so none of them is the name's.
-    return citation if inner.start() else replace(citation, emphasis=marks)
-
-
-def _token_citation(match: re.Match[str], offset: int) -> Citation:
-    """The citation one match of `_CITATION_RE` is, in a text that begins `offset` into the one
-    that is scanned."""
-    text, start, end = match.group(), offset + match.start(), offset + match.end()
+def _token_citation(match: re.Match[str]) -> Citation:
+    """The citation one match of `_CITATION_RE` is."""
+    text, start, end = match.group(), match.start(), match.end()
     name: str | None = match["name"]
     if name is not None:
         return Citation(
@@ -2036,6 +2012,20 @@ def _is_pattern_tail(text: str, match: re.Match[str]) -> bool:
     )
 
 
+def _unless_emphasised(text: str, citation: Citation) -> Citation:
+    """`citation`, or its text alone when it stands directly inside underscore emphasis in `text`.
+    The underscore before it may be the name's own (`_see _config.yml:3_`), and emphasis nests, so
+    no count of the marks tells: a guess could pass on another file than the one that is meant."""
+    before = text[citation.start - 1 : citation.start] == "_" or (
+        _OPENING_UNDERSCORE_RE.search(citation.text) is not None
+    )
+    if before and text.startswith("_", citation.end):
+        return Citation(
+            CitationForm.IN_EMPHASIS, citation.text, citation.start, citation.end
+        )
+    return citation
+
+
 def scan_citations(text: str) -> list[Citation]:
     """Every citation in `text`, in the order written.
 
@@ -2043,15 +2033,12 @@ def scan_citations(text: str) -> list[Citation]:
     before it may not be a letter, a digit, `_`, `.`, `/`, `\\` or `-`, and the one after it may
     not be a letter, a digit or a `_` that the word goes on after, which is what keeps `18:03`,
     `127.0.0.1:8080` and `localhost:8080` from reading as citations, and the part of a Windows path
-    after its last backslash from reading as a citation of its own. Underscores that emphasise a
-    token (`_docs/a.md:3_`) are no part of it; those of a name are (`_config.yml:3`), so a token
-    that only begins the emphasis keeps its `_` (`_docs/a.md:3 holds it_`). A name that begins with
-    `_` and ends an emphasised phrase (`_see _config.yml:3_`) is written as a name in emphasis is, so
-    it is read without the `_` too, and `Citation.emphasis` says how many were taken off: only the
-    files that are there tell the two apart. URLs are read first and
-    the text one covers is not scanned again, so a path or a port inside a URL is never a citation of
-    its own; an SSH remote (`git@github.com:owner/repo.git`) is matched next and treated as a URL is, and is
-    another host's line when it ends in lines (`deploy@box:docs/a.md:99`). A path
+    after its last backslash from reading as a citation of its own. A citation with an underscore
+    directly before it and one directly after it is `IN_EMPHASIS`; one before it only is the name's.
+    URLs are read first and the text one covers is not scanned again, so a path or a port inside a
+    URL is never a citation of its own; an SSH remote (`git@github.com:owner/repo.git`) is matched
+    next and treated as a URL is, and is another host's line when it ends in lines
+    (`deploy@box:docs/a.md:99`). A path
     that is only an extension and follows a star or a `<name>` placeholder that a path
     character precedes (`from-<author>.md:3`, `2026-*.md:3`) is the tail of a pattern, not a
     citation of a file named `.md`. A token never starts with `@`: an editor mention
@@ -2085,12 +2072,12 @@ def scan_citations(text: str) -> list[Citation]:
     for run in _TOKEN_RUN_RE.finditer(rest):
         if ":" in run.group():
             found.extend(
-                _read_token(rest, match)
+                _token_citation(match)
                 for match in _CITATION_RE.finditer(rest, run.start(), run.end())
                 if not _is_pattern_tail(rest, match)
             )
     found.sort(key=lambda citation: citation.start)
-    return found
+    return [_unless_emphasised(text, citation) for citation in found]
 
 
 def read_citation(token: str) -> Citation | None:
@@ -2177,6 +2164,12 @@ def git_environment() -> dict[str, str]:
     Git-for-Windows shell rewriting slashes."""
     kept = {k: v for k, v in os.environ.items() if k not in _GIT_REDIRECTING}
     return {**kept, "MSYS_NO_PATHCONV": "1"}
+
+
+def unused_git_dir() -> str:
+    """What a reason adds when `git_environment` left out a `GIT_DIR`: the folder it names may be the
+    project's own, which cannot be told from a hook that names another repository."""
+    return "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
 
 
 class AnchorState(Enum):
@@ -2361,13 +2354,9 @@ class AnchorResolver:
             return
         code = self._ask("rev-parse", "--git-dir").code
         if code != 0:
-            # A work tree whose git folder only the variable names cannot be told from a hook that
-            # names another repository.
-            unused = (
-                "; GIT_DIR is set and is not used" if "GIT_DIR" in os.environ else ""
-            )
             raise _GitUnavailable(
-                f"this is not a git checkout (git rev-parse --git-dir exited {code}){unused}"
+                f"this is not a git checkout (git rev-parse --git-dir exited {code})"
+                f"{unused_git_dir()}"
             )
         self._checkout = True
 

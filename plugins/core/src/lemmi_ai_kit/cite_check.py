@@ -10,7 +10,8 @@ citation is. Each citation is then read, refused, or left to the reader:
   a repository a `--clone` names. It resolves when it has one reading, the file is where its form
   reads it, inside the project root, as UTF-8 text, and every cited line is in the file;
 - refused: a line with no file (`bare-line`) and a ref that moves (`moving-ref`);
-- left to the reader: a symbol anchor, another host's line URL, a pinned URL with no clone.
+- left to the reader: a symbol anchor, another host's line URL, a pinned URL with no clone, and a
+  citation directly inside underscore emphasis (`_docs/a.md:3_`).
 
 A citation in a code fence or in an HTML comment is no claim and is not read. The run prints how many
 the comments hold, because a lone backtick can turn a quoted `<!--` into one.
@@ -1226,9 +1227,6 @@ def _lines_text(count: int) -> str:
     return f"{count} line" if count == 1 else f"{count} lines"
 
 
-# At most this many underscores before an emphasised citation are tried as the start of its name:
-# each is one more file to look for, and no one names a file with more.
-_MAX_NAME_MARKS = 16
 _NO_COMMIT = "that names no commit"
 _DRIVE_PREFIX_RE = re.compile(r"[A-Za-z]:")
 # Where a revision's own text begins: `^{/text}` is a search of the commit messages and `@{...}` a
@@ -1342,40 +1340,14 @@ class _Run:
                 return _left(
                     citation, "a line URL of another host, or of another shape"
                 )
-            case checks.CitationForm.PLAIN if citation.emphasis:
-                return self._read_emphasised(citation)
+            case checks.CitationForm.IN_EMPHASIS:
+                return _left(
+                    citation,
+                    "not read: an underscore beside it may be emphasis or the name's; "
+                    "put the citation in backticks",
+                )
             case _:
                 return self._read_citation(citation)
-
-    def _read_emphasised(self, citation: checks.Citation) -> Resolution:
-        """A plain citation read without the underscores before it, which may be the name's own:
-        `_see _config.yml:3_` is written as `_docs/a.md:3_` is, and with more than one some may be.
-        It is read under each name they leave, and the file that is there decides. With a file at
-        two, either would be a guess that could pass on the wrong one, so it is `ambiguous`."""
-        there: list[Resolution] = []
-        for count in range(min(citation.emphasis, _MAX_NAME_MARKS) + 1):
-            marks = "_" * count
-            named = replace(
-                citation,
-                text=f"{marks}{citation.text}",
-                start=citation.start - count,
-                path=f"{marks}{citation.path}",
-            )
-            found = self._read_citation(named)
-            if found.not_checked is not None:
-                return found
-            if not _is_absent(found):
-                there.append(found)
-        if not there:
-            return self._read_citation(citation)
-        if len(there) == 1:
-            return there[0]
-        names = " and ".join(str(found.citation.path) for found in there)
-        reason = (
-            f"{names} are there, and an underscore before a name may be emphasis or part of it: "
-            "put the citation in backticks"
-        )
-        return Resolution(citation, problems=(Problem("ambiguous", reason),))
 
     def _place(self, citation: checks.Citation) -> _Place | None:
         """Step 1, where the citation reads; `None` for a URL whose repository has no clone."""
@@ -1488,7 +1460,8 @@ class _Run:
             case CommitState.ORPHANED:
                 return _Gate((Problem("orphaned", found.reason),), None, True)
             case CommitState.UNKNOWN:
-                return _Gate((Problem("unknown-commit", found.reason),), None, False)
+                reason = found.reason + checks.unused_git_dir()
+                return _Gate((Problem("unknown-commit", reason),), None, False)
             case CommitState.SHALLOW | CommitState.NOT_CHECKED:
                 return _Gate((), found.reason, False)
 
@@ -1663,12 +1636,6 @@ def _refused(citation: checks.Citation, kind: str, reason: str) -> Resolution:
 
 def _left(citation: checks.Citation, why: str) -> Resolution:
     return Resolution(citation, Treatment.LEFT, left_why=why)
-
-
-def _is_absent(resolution: Resolution) -> bool:
-    """Whether no file was found at the path as it is written."""
-    absent = ("missing-file", "ambiguous", "outside-root")
-    return any(problem.kind in absent for problem in resolution.problems)
 
 
 def _is_json(path: Path) -> bool:
@@ -2080,7 +2047,8 @@ def _citations_line(report: Report) -> str:
         f"{report.left_total} left to the reader "
         f"({report.left(form.PINNED_URL)} URL with no clone, "
         f"{report.left(form.OTHER_LINE_URL)} other host, "
-        f"{report.left(form.SYMBOL_ANCHOR)} symbol)"
+        f"{report.left(form.SYMBOL_ANCHOR)} symbol, "
+        f"{report.left(form.IN_EMPHASIS)} in underscore emphasis)"
         + (
             f"; {report.in_comments} in an HTML comment, not read"
             if report.in_comments

@@ -1814,109 +1814,84 @@ def test_marks_around_a_real_path_leave_it_a_citation(
     assert [c.text for c in found] == [expected]
 
 
-# Emphasis written with underscores. `_` is a letter to a regular expression, so the mark was read
-# as part of the token on both sides of it: the citation inside was no citation of any form, and a
-# document with a dead line in it passed.
+# Emphasis written with underscores. `_` is a letter to a regular expression, so a mark after the
+# lines hid the citation: it was neither read nor counted, and a document with a dead line in it
+# passed. With one before it too, no text says whether that one is a mark or the name's.
 _COMMIT_ID = "0123456789abcdef" * 2 + "01234567"
-_IN_UNDERSCORES = (
-    ("_docs/a.md:3_", ["docs/a.md:3"]),
-    ("__docs/a.md:3__", ["docs/a.md:3"]),
-    ("___docs/a.md:2-10___", ["docs/a.md:2-10"]),
-    ("(_docs/a.md:3_).", ["docs/a.md:3"]),
-    ("_docs/a.md:3_, _docs/b.md:4_", ["docs/a.md:3", "docs/b.md:4"]),
-    ("_docs/a.md:3_\u2014_docs/b.md:4_", ["docs/a.md:3", "docs/b.md:4"]),
-    ("_see docs/a.md:3_", ["docs/a.md:3"]),
-    ("_docs/a.md:3 and docs/b.md:4_", ["_docs/a.md:3", "docs/b.md:4"]),
-    ("__Decided: see _docs/a.md:3___", ["docs/a.md:3"]),
-    ("_see __docs/a.md:3___", ["docs/a.md:3"]),
-    ("___docs/a.md:3_ holds it__", ["docs/a.md:3"]),
-    ("___docs/a.md:3__ holds it_", ["docs/a.md:3"]),
-    ("__see _4be65a6:docs/a.md:3___", ["4be65a6:docs/a.md:3"]),
-    ("___wt:docs/a.md:3_ holds it__", ["wt:docs/a.md:3"]),
-    ("_4be65a6:docs/a.md:3_", ["4be65a6:docs/a.md:3"]),
-    ("_wt:docs/a.md:3_", ["wt:docs/a.md:3"]),
-    ("_main:docs/a.md:3_", ["main:docs/a.md:3"]),
-    ("_@docs/a.md:3_", ["docs/a.md:3"]),
-    ("_:3_", [":3"]),
+_DIRECTLY_IN_UNDERSCORES = (
+    ("_docs/a.md:3_", "_docs/a.md:3"),
+    ("__docs/a.md:3__", "__docs/a.md:3"),
+    ("(_docs/a.md:2-10_).", "_docs/a.md:2-10"),
+    ("..._docs/a.md:3_", "..._docs/a.md:3"),
+    ("__Decided: see _docs/a.md:3___", "_docs/a.md:3"),
+    ("_see __docs/a.md:3___", "__docs/a.md:3"),
+    ("___docs/a.md:3_ holds it__", "___docs/a.md:3"),
+    ("__config.yml:3_", "__config.yml:3"),
+    ("_see _config.yml:3_", "_config.yml:3"),
+    ("_see \\_config.yml:3_", "\\_config.yml:3"),
+    ("_see __init__.py:3_", "__init__.py:3"),
+    ("_4be65a6:docs/a.md:3_", "_4be65a6:docs/a.md:3"),
+    ("4be65a6:_docs/a.md:3_", "4be65a6:_docs/a.md:3"),
+    ("_wt:docs/a.md:3_", "_wt:docs/a.md:3"),
+    ("_main:docs/a.md:3_", "_main:docs/a.md:3"),
+    ("_@docs/a.md:3_", "_@docs/a.md:3"),
+    ("_:3_", "_:3"),
+    ("_deploy@box:docs/a.md:99_", "_deploy@box:docs/a.md:99"),
     (
-        f"_https://github.com/o/r/blob/{_COMMIT_ID}/docs/a.md#L3_",
-        [f"https://github.com/o/r/blob/{_COMMIT_ID}/docs/a.md#L3"],
+        f"_https://github.com/o/r/blob/{_COMMIT_ID}/docs/a.md#L3C5-L4C2_",
+        f"https://github.com/o/r/blob/{_COMMIT_ID}/docs/a.md#L3C5-L4C2",
     ),
+    (
+        "__https://gitlab.example/x/y/-/blob/main/a.md#L3__",
+        "https://gitlab.example/x/y/-/blob/main/a.md#L3",
+    ),
+)
+# With an underscore on one side only, or with one inside the path, there is nothing to guess.
+_NOT_DIRECTLY_IN_UNDERSCORES = (
+    ("_see docs/a.md:3_", ["docs/a.md:3"]),
+    ("__see docs/a.md:3-10__", ["docs/a.md:3-10"]),
+    ("_see docs/_config.yml:3_", ["docs/_config.yml:3"]),
+    ("_see a__b.md:3_", ["a__b.md:3"]),
+    ("_see :3_", [":3"]),
+    ("_see deploy@box:docs/a.md:99_", ["deploy@box:docs/a.md:99"]),
     (
         "__see https://gitlab.example/x/y/-/blob/main/a.md#L3__",
         ["https://gitlab.example/x/y/-/blob/main/a.md#L3"],
     ),
-    ("_see deploy@box:docs/a.md:99_", ["deploy@box:docs/a.md:99"]),
-)
-# A name that begins with underscores keeps them where none closes emphasis right after it, and the
-# two of `__init__` belong to the name wherever it stands.
-_UNDERSCORES_OF_A_NAME = (
-    ("_config.yml:3", "_config.yml:3"),
-    ("`_config.yml:3`", "_config.yml:3"),
-    ("_`_config.yml:3`_", "_config.yml:3"),
-    ("__init__.py:3", "__init__.py:3"),
-    ("_see __init__.py:3_", "__init__.py:3"),
-    ("__see __init__.py:3__", "__init__.py:3"),
-    ("___init__.py:3_", "__init__.py:3"),
-    ("__see ___init__.py:3___", "__init__.py:3"),
+    ("_docs/a.md:3 and docs/b.md:4_", ["_docs/a.md:3", "docs/b.md:4"]),
+    ("_config.yml:3", ["_config.yml:3"]),
+    ("_`_config.yml:3`_", ["_config.yml:3"]),
+    ("__init__.py:3", ["__init__.py:3"]),
+    ("_docs/a.md:name_", ["_docs/a.md:name_"]),
 )
 
 
-@pytest.mark.parametrize(("written", "expected"), _IN_UNDERSCORES)
-def test_a_citation_in_underscore_emphasis_is_read(
+@pytest.mark.parametrize(("written", "text"), _DIRECTLY_IN_UNDERSCORES)
+def test_a_citation_directly_in_underscore_emphasis_carries_no_part(
+    written: str, text: str
+) -> None:
+    """It is found, so it can be counted, and it names no path, commit or line to check."""
+    sentence = _HOLDING.format(written)
+
+    (citation,) = checks.scan_citations(sentence)
+
+    parts = (citation.path, citation.first_line, citation.commit, citation.ref)
+    assert (citation.text, *parts) == (text, None, None, None, None)
+    assert sentence[citation.start : citation.end] == text
+    assert citation.form is checks.CitationForm.IN_EMPHASIS
+
+
+@pytest.mark.parametrize(("written", "expected"), _NOT_DIRECTLY_IN_UNDERSCORES)
+def test_a_citation_that_underscores_do_not_stand_directly_around_is_read(
     written: str, expected: list[str]
 ) -> None:
-    """Each token is the one it is without the marks, in its own form, at the place it is written.
-    The control is the emphasis written with stars, which is read the same."""
     sentence = _HOLDING.format(written)
 
     found = checks.scan_citations(sentence)
 
     assert [c.text for c in found] == expected
     assert [sentence[c.start : c.end] for c in found] == expected
-    for citation in found:
-        (alone,) = checks.scan_citations(f"*{citation.text}*")
-        assert citation.form is alone.form
-        assert (citation.path, citation.commit, citation.ref) == (
-            alone.path,
-            alone.commit,
-            alone.ref,
-        )
-
-
-@pytest.mark.parametrize(("written", "expected"), _UNDERSCORES_OF_A_NAME)
-def test_the_underscores_a_name_begins_with_stay_in_it(
-    written: str, expected: str
-) -> None:
-    (citation,) = checks.scan_citations(_HOLDING.format(written))
-
-    assert (citation.text, citation.path) == (expected, expected.partition(":")[0])
-
-
-@pytest.mark.parametrize(
-    ("written", "text", "marks"),
-    [
-        ("_docs/a.md:3_", "docs/a.md:3", 1),
-        ("__docs/a.md:3__", "docs/a.md:3", 2),
-        ("_see _config.yml:3_", "config.yml:3", 1),
-        ("_see __mocks/a.js:3_", "mocks/a.js:3", 2),
-        ("__config.yml:3_", "config.yml:3", 2),
-        ("__see _config.yml:3__", "config.yml:3", 1),
-        ("___init__.py:3_", "__init__.py:3", 1),
-        ("_config.yml:3", "_config.yml:3", 0),
-        ("_see docs/a.md:3_", "docs/a.md:3", 0),
-        ("_@docs/a.md:3_", "docs/a.md:3", 0),
-    ],
-)
-def test_a_citation_says_how_many_underscores_before_it_were_read_as_emphasis(
-    written: str, text: str, marks: int
-) -> None:
-    """In `_see _config.yml:3_` the mark is the name's, and no text tells it from `_docs/a.md:3_`:
-    whoever looks for the file needs to know how many were taken off. A mention's `@` ends the
-    marks, so none before it is the name's. The rows with none are the controls."""
-    (citation,) = checks.scan_citations(_HOLDING.format(written))
-
-    assert (citation.text, citation.emphasis) == (text, marks)
+    assert all(c.first_line or c.name for c in found)
 
 
 @pytest.mark.parametrize("written", ["docs/a.md:3_x", "docs/a.md:12_000", "_:3_x"])

@@ -1595,7 +1595,13 @@ def test_the_variables_of_another_repository_change_no_verdict(
     }.items():
         with monkeypatch.context() as hook:
             hook.setenv(name, str(value))
-            assert run() == alone, name
+            report = run()
+        # The reason of the unknown commit says that GIT_DIR was set, and nothing else changes.
+        printed = "\n".join(cite_check.render(report))
+        said = "; GIT_DIR is set and is not used"
+        assert (said in printed) == (name == "GIT_DIR")
+        assert printed.replace(said, "") == "\n".join(cite_check.render(alone)), name
+        assert cite_check.render_tasks(report) == cite_check.render_tasks(alone), name
 
     assert alone.not_checked == ()
     assert _read(alone) == [
@@ -1640,22 +1646,37 @@ def test_a_project_only_git_dir_leads_to_is_not_checked_and_says_so(
 ) -> None:
     """A work tree with no `.git` in it, whose git folder only `GIT_DIR` names, looks like a hook that
     names another repository: its commits are not checked, never passed, and the reason names the
-    variable. The control is the same tree with a `.git` file that names the folder."""
+    variable. Inside another checkout git asks that one, which has no such commit, and that reason
+    names it too. The control is the same tree with a `.git` file that names the folder."""
     repo = _Fixture(tmp_path / "repo")
     git_dir = tmp_path / "apart.git"
     (repo.root / ".git").rename(git_dir)
     sentence = f"See {repo.a}:docs/a.md:3."
 
-    unset = _check(tmp_path, repo.root, sentence)
-    monkeypatch.setenv("GIT_DIR", str(git_dir))
-    monkeypatch.setenv("GIT_WORK_TREE", str(repo.root))
-    apart = _check(tmp_path, repo.root, sentence)
-    _write(repo.root / ".git", f"gitdir: {git_dir}\n")
-    named = _check(tmp_path, repo.root, sentence)
+    def run(*, git_dir_set: bool) -> cite_check.Report:
+        with monkeypatch.context() as hook:
+            if git_dir_set:
+                hook.setenv("GIT_DIR", str(git_dir))
+                hook.setenv("GIT_WORK_TREE", str(repo.root))
+            return _check(tmp_path, repo.root, sentence)
 
-    assert (unset.findings, apart.findings) == ((), ())
-    assert ["GIT_DIR" in unread.reason for unread in unset.not_checked] == [False]
-    assert ["GIT_DIR is set" in unread.reason for unread in apart.not_checked] == [True]
+    alone = [run(git_dir_set=each) for each in (False, True)]
+    _git(tmp_path, "init", "-q")
+    inside = [_only(run(git_dir_set=each)) for each in (False, True)]
+    _write(repo.root / ".git", f"gitdir: {git_dir}\n")
+    named = run(git_dir_set=True)
+
+    said = "; GIT_DIR is set and is not used"
+    unknown = "git has no commit with that id in the project"
+    assert [report.findings for report in alone] == [(), ()]
+    assert [
+        [unread.reason.endswith(said) for unread in report.not_checked]
+        for report in alone
+    ] == [[False], [True]]
+    assert [(kind, reason) for kind, _, reason in inside] == [
+        ("unknown-commit", unknown),
+        ("unknown-commit", f"{unknown}{said}"),
+    ]
     assert (named.findings, named.not_checked) == ((), ())
     assert _read(named) == [(_FORM.COMMIT_PINNED, ("l3",))]
 
@@ -2175,150 +2196,6 @@ def test_a_path_in_another_letter_case_is_missing_on_every_system(
     assert kind == "missing-file" and "wt:" not in reason
 
 
-@pytest.mark.parametrize("at_a_commit", [False, True], ids=["on disk", "at a commit"])
-def test_the_file_decides_whose_an_underscore_before_an_emphasised_citation_is(
-    tmp_path: Path, at_a_commit: bool
-) -> None:
-    """`_see _config.yml:3_` ends a phrase in emphasis with a name that begins with `_`, and
-    `_docs/a.md:3_` is a name in emphasis: the text is the same, so the file that is there decides,
-    in a sentence that opens the emphasis and in one after it. Two files are `ambiguous`, never one
-    of them, and with none the citation is missing."""
-    repo = _Fixture(tmp_path / "repo")
-    _write(repo.root / "_docs" / "b.md", "b1\nb2\nb3\n")
-    _write(repo.root / "__mocks" / "a.js", "m1\nm2\nm3\n")
-    _write(repo.root / "_config.yml", "short\n")
-    _write(repo.root / "config.yml", "long\n" * 200)
-    _write(repo.root / "_" / "y.md", "y1\n")
-    # A bare name that is only elsewhere is no file of either reading.
-    for name in ("top.md", "in/_top.md", "_low.md", "in/low.md"):
-        _write(repo.root / name, f"{name}\n")
-    _git(repo.root, "add", "-A")
-    _git(repo.root, "commit", "-q", "-m", "names")
-
-    report = _check(
-        tmp_path,
-        repo.root,
-        "_docs/a.md:3_",
-        "_see _docs/b.md:1_",
-        "_It opens here. The line is _docs/b.md:2_",
-        "_see __mocks/a.js:3_",
-        "_see _docs/b.md:99_",
-        "_see _config.yml:99_",
-        "_see _none.yml:3_",
-        "_see _/x.md:3_",
-        "_see _/y.md:1_",
-        "_top.md:1_",
-        "_see _low.md:1_",
-        at=_git(repo.root, "rev-parse", "HEAD") if at_a_commit else None,
-    )
-
-    assert report.not_checked == ()
-    assert _read(report) == [
-        (_FORM.PLAIN, ("l3",)),
-        (_FORM.PLAIN, ("b1",)),
-        (_FORM.PLAIN, ("b2",)),
-        (_FORM.PLAIN, ("m3",)),
-        (_FORM.PLAIN, ("y1",)),
-        (_FORM.PLAIN, ("top.md",)),
-        (_FORM.PLAIN, ("_low.md",)),
-    ]
-    assert [(f.kind, f.citation) for f in report.findings] == [
-        ("out-of-range", "_docs/b.md:99"),
-        ("ambiguous", "config.yml:99"),
-        ("missing-file", "none.yml:3"),
-        ("outside-root", "/x.md:3"),
-    ]
-    assert "_config.yml" in report.findings[1].reason
-    assert "- Cited: _docs/b.md:1, read " in cite_check.render_tasks(report)
-    for claim in report.claims:
-        for each in (resolution.citation for resolution in claim.resolutions):
-            assert claim.unit.text[each.start : each.end] == each.text
-
-
-_NESTED_EMPHASIS = (
-    "__Decided: see _{}_ __",
-    "__Decided: see _{}___",
-    "_see __{}___",
-    "___{}_ holds it__",
-    "___{}__ holds it_",
-    "_see __{}__ and more_",
-    "___{}___",
-)
-
-
-@pytest.mark.parametrize("nested", _NESTED_EMPHASIS)
-def test_a_citation_in_nested_emphasis_is_read_by_the_file_that_is_there(
-    tmp_path: Path, nested: str
-) -> None:
-    """Emphasis inside emphasis closes more marks than open at the citation, or fewer, so the count
-    that closes does not say which are the name's: a correct citation was `missing-file`, and a
-    dead one could pass on a file whose name begins with the marks. Each is read as it is alone, a
-    name that begins with a mark of its own too, and two files that fit are `ambiguous`."""
-    repo = _Fixture(tmp_path / "repo")
-    _write(repo.root / "_only.md", "o1\n")
-    _write(repo.root / "both.md", "b1\n")
-    _write(repo.root / "_both.md", "b1\nb2\n")
-
-    report = _check(
-        tmp_path,
-        repo.root,
-        nested.format("docs/a.md:3"),
-        nested.format("_only.md:1"),
-        nested.format("docs/a.md:99"),
-        nested.format("both.md:2"),
-        nested.format(f"{repo.a}:docs/a.md:4"),
-    )
-
-    assert report.not_checked == ()
-    assert _read(report) == [
-        (_FORM.PLAIN, ("l3",)),
-        (_FORM.PLAIN, ("o1",)),
-        (_FORM.COMMIT_PINNED, ("l4",)),
-    ]
-    assert [(f.kind, f.citation) for f in report.findings] == [
-        ("out-of-range", "docs/a.md:99"),
-        ("ambiguous", "both.md:2"),
-    ]
-    assert "both.md and _both.md are" in report.findings[1].reason
-
-
-def test_a_long_run_of_underscores_before_a_citation_costs_few_reads(
-    tmp_path: Path,
-) -> None:
-    """Each underscore may be the name's, so each one more is another file to look for: no more than
-    a name can be expected to have are tried, whatever the run's length."""
-    repo = _Fixture(tmp_path / "repo")
-    marks = "_" * 50000
-
-    started = time.perf_counter()
-    report = _check(tmp_path, repo.root, f"{marks}docs/a.md:3{marks}")
-    elapsed = time.perf_counter() - started
-
-    assert (report.findings, report.not_checked) == ((), ())
-    assert _read(report) == [(_FORM.PLAIN, ("l3",))]
-    assert elapsed < 5.0, f"{elapsed:.1f} seconds"
-
-
-def test_an_emphasised_citation_is_not_checked_when_one_of_its_files_cannot_be(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """At a commit git says which of the two files is there. When it cannot be started, and when the
-    one with the underscore is a link, which is not read at a commit, neither file is assumed."""
-    repo = _Fixture(tmp_path / "repo")
-    link = f"120000,{repo.blob},_docs/a.md"
-    _git(repo.root, "update-index", "--add", "--cacheinfo", link)
-    _git(repo.root, "commit", "-q", "-m", "a link")
-    commit = _git(repo.root, "rev-parse", "HEAD")
-
-    linked = _check(tmp_path, repo.root, "_docs/a.md:3_", at=commit)
-    monkeypatch.setenv("PATH", str(_write(tmp_path / "empty" / "x", "").parent))
-    no_git = _check(tmp_path, repo.root, "_docs/a.md:3_", at=commit)
-
-    for report, citation in ((linked, "_docs/a.md:3"), (no_git, "docs/a.md:3")):
-        assert report.findings == ()
-        assert [unread.citation for unread in report.not_checked] == [citation]
-
-
 def test_a_letter_spelled_in_two_ways_is_no_other_letter_case(tmp_path: Path) -> None:
     """macOS opens a file by either spelling of a letter that has two, as it did: that is no
     difference of case. Elsewhere the other spelling is missing, for what it is."""
@@ -2797,7 +2674,7 @@ def test_tc02_a_run_that_resolves_everything_exits_zero_and_says_support_is_not_
         "cite-check: doc.md: 9 lines, 5 claim units (5 cite, 0 cite nothing); "
         "plain citations read at the working tree",
         "citations: 5 read (2 plain, 1 commit-pinned, 1 working-tree, 1 pinned URL); "
-        "0 left to the reader (0 URL with no clone, 0 other host, 0 symbol)",
+        "0 left to the reader (0 URL with no clone, 0 other host, 0 symbol, 0 in underscore emphasis)",
         f"pinned commits: 1 checked in the project {suffix}",
         _census_line(repo.root),
         f"pinned commits: 1 checked in o/r {suffix}",
@@ -2861,8 +2738,55 @@ def test_a_citation_that_a_comment_hides_is_counted(
             assert code == 0, lines
             assert lines[1] == (
                 "citations: 1 read (1 plain, 0 commit-pinned, 0 working-tree, 0 pinned URL); "
-                f"0 left to the reader (0 URL with no clone, 0 other host, 0 symbol){tail}"
+                f"0 left to the reader (0 URL with no clone, 0 other host, 0 symbol, 0 in underscore emphasis){tail}"
             ), (name, text)
+
+
+def test_a_citation_directly_in_underscore_emphasis_is_left_to_the_reader(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An underscore before it may be a mark or the name's, and read as either a dead citation
+    passed on the wrong file, or a correct one was refused. So it is counted and looked for under
+    neither name, whichever files are there. The controls are the one in backticks, which is read,
+    and a document that holds nothing else, which is not measured."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "config.yml", "c\n" * 10)
+    _write(repo.root / "_both.md", "b\n" * 10)
+    _write(repo.root / "both.md", "b\n")
+    marked = (
+        "_docs/a.md:3_",
+        "__config.yml:3_",
+        "_see _both.md:9_",
+        "__Decided: see _docs/a.md:99___",
+        f"_{repo.a}:docs/none.md:3_",
+        "_main:docs/a.md:3_",
+    )
+
+    def run(*sentences: str) -> tuple[int, list[str]]:
+        document = _document(tmp_path, *sentences)
+        return _cli(capsys, str(document), "--project", str(repo.root))
+
+    code, lines = run("See _`docs/a.md:3`_.", *marked)
+    alone = run(*marked)
+
+    assert code == 0, lines
+    assert lines[1] == (
+        "citations: 1 read (1 plain, 0 commit-pinned, 0 working-tree, 0 pinned URL); "
+        "6 left to the reader (0 URL with no clone, 0 other host, 0 symbol, 6 in underscore emphasis)"
+    )
+    assert _verdicts(lines) == [
+        "CITE-CHECK PASSED (1 citation(s) resolve, 6 left to the reader; "
+        "support not checked: 7 reading task(s))"
+    ]
+    assert (alone[0], _verdicts(alone[1])) == (
+        2,
+        [
+            "CITE-CHECK NOT MEASURED (no citation in a form cite-check reads; "
+            "6 left to the reader)"
+        ],
+    )
+    tasks = cite_check.render_tasks(_check(tmp_path, repo.root, *marked))
+    assert "- Left to the reader: _docs/a.md:3 (not read: " in tasks
 
 
 @pytest.mark.parametrize(
@@ -2870,10 +2794,9 @@ def test_a_citation_that_a_comment_hides_is_counted(
     [
         "- a lone ` tick\n- quoted `<!--` and {dead}\n- quoted `-->`",
         "A lone ` tick, a quoted `<!--` and {dead}\n\nText.\n\nA quoted `-->`.",
-        "Emphasis: _{dead}_.",
         "Emphasis: __see {dead}__.",
         "A link: https://github.com/o/r/blob/{commit}/docs/a.md#L99C5-L99C9.",
-        "Emphasis: _https://github.com/o/r/blob/{commit}/docs/a.md#L99_.",
+        "Emphasis: _see https://github.com/o/r/blob/{commit}/docs/a.md#L99_.",
     ],
 )
 def test_a_dead_citation_is_not_passed_over(
@@ -2936,7 +2859,7 @@ def test_tc11_a_pinned_url_with_no_clone_is_counted_as_left_to_the_reader(
     assert code == 0, lines
     assert lines[1] == (
         "citations: 1 read (1 plain, 0 commit-pinned, 0 working-tree, 0 pinned URL); "
-        "1 left to the reader (1 URL with no clone, 0 other host, 0 symbol)"
+        "1 left to the reader (1 URL with no clone, 0 other host, 0 symbol, 0 in underscore emphasis)"
     )
     assert _verdicts(lines) == [
         "CITE-CHECK PASSED (1 citation(s) resolve, 1 left to the reader; "
@@ -2980,7 +2903,7 @@ def test_the_citations_line_counts_each_form_and_refused_forms_are_neither_read_
     )
     assert lines[1] == (
         "citations: 4 read (1 plain, 1 commit-pinned, 1 working-tree, 1 pinned URL); "
-        "3 left to the reader (1 URL with no clone, 1 other host, 1 symbol)"
+        "3 left to the reader (1 URL with no clone, 1 other host, 1 symbol, 0 in underscore emphasis)"
     )
     assert code == 1
     assert _verdicts(lines) == [
