@@ -5688,9 +5688,10 @@ def _changed_file(service: str, path: str, change: str) -> str:
 def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
     """Per held service: why it is held, with each file whose record differs and the
     clone-state sentence; each value accepting it would change, with the file and line read;
-    and the flag that applies it, for a name no shell reads (`SHELL_READS_RE`). The writer runs
-    no git in a service, so only the lookup knows whether the shared branch matches the map, as
-    it does for a member on a feature branch: the line sends the reader there first."""
+    and the flag that applies it, for a name no shell reads (`SHELL_READS_RE`). The writer runs no git in a service, so only the lookup knows whether the
+    shared branch matches the map, as it does for a member on a feature branch or on an old commit
+    of the shared one: the line sends the reader there first. Its one exception is a team that
+    merges into another branch than the remote's default, which is the one the lookup compares."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
@@ -5743,8 +5744,9 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
             if SHELL_READS_RE.search(name)
             else f"{name}: first run the kit's `team-map` with {_flag('--service', name)}, and "
             "take the steps it names: while it says "
-            f"{provenance.State.ONLY_CLONE.value}, accept nothing, unless the branch you are on is "
-            "the one your whole team merges into; else, to apply "
+            f"{provenance.State.ONLY_CLONE.value}, accept nothing, unless your whole team merges "
+            "into another branch than the one it says matches the map, and your clone stands on "
+            "that other branch, pulled and with no edit or commit of your own; else, to apply "
             f"this and record your clone's stamp, write again with {_flag('--accept', name)}"
         )
     return lines

@@ -577,10 +577,12 @@ what it cannot see and changes nothing silently:
   stay as they were. The dry run lists each value your clone would change, with the file and line
   it read it from, and says why: your clone may be at another commit than the last writer's, or
   hold uncommitted edits, or a file git ignores, such as a generated document. Run the lookup it
-  names first: while that says `only your clone differs`, as on a feature branch, accept nothing.
-  Else check your clone with `git status --ignored`; when it is at the commit the map should
-  describe, write again with `--accept <service>`, never for an ignored file. The write runs no git
-  in a service, so this check is yours.
+  names first: while that says `only your clone differs`, accept nothing, unless your whole team
+  merges into another branch than the one it says matches the map, and your clone stands on that
+  other branch, pulled and with no edit or commit of your own. Else check your clone with
+  `git status --ignored`; when it is at the commit the map should describe, write again with
+  `--accept <service>`, never for an ignored file. The write runs no git in a service, so this check
+  is yours.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing
   clones are fine.
 - **A repository the map has no row for** is listed as `not in the team map`, and gets a row

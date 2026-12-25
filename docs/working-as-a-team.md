@@ -253,13 +253,14 @@ Each member writes the map from their own clones, so the map must not follow one
 - **A held service.** When your clone of a service reads differently from what the last write
   recorded, its row is held: kept as it is. The dry run lists each value that would change, the
   file it read, and that your clone may be at another commit or hold edits. Run the lookup that the
-  dry run names first: while it says `only your clone differs`, as on a feature branch, accept
-  nothing. Else, to apply them, write again with `--accept "<service>"`, which names a service, never
-  a column. Never accept one for a file git ignores in your clone, since every other member's would
-  then differ. A changed clone URL never makes a service held, since the last write's record does not
-  cover it: the cell is the team's, a remote that moved is only reported as `kept as`, and once you
-  clear the Clone URL cell the next write fills it with the new URL, or, while the service is held,
-  the next write that accepts it.
+  dry run names first: while it says `only your clone differs`, accept nothing, unless your whole team
+  merges into another branch than the one it says matches the map, and your clone stands on that other
+  branch, pulled and with no edit or commit of your own. Else, to apply them, write again with
+  `--accept "<service>"`, which names a service, never a column. Never accept one for a file git
+  ignores in your clone, since every other member's would then differ. A changed clone URL never makes
+  a service held, since the last write's record does not cover it: the cell is the team's, a remote
+  that moved is only reported as `kept as`, and once you clear the Clone URL cell the next write fills
+  it with the new URL, or, while the service is held, the next write that accepts it.
 - **A git folder that is not a service** (a tool of your own inside the team folder) is listed as
   not in the team map. It gets a row only when a write names it with `--add "<name>"`.
 - **A merge conflict** in the map file stops each kit command that reads the map, with the conflict's

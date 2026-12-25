@@ -680,8 +680,9 @@ writer's. So a write never takes one member's clone state for the team's:
   (`<service>: <column> <old> -> <new> not applied` and the file and line read), or
   `no value differs`, and the flag that applies it, with a lookup to run first. Run `team-map` for
   that service and take the steps its line names: while it says `only your clone differs`, accept
-  nothing, unless the branch you are on is the one the whole team merges into. Else show the held
-  lines, ask one yes per service that quotes every held value, and only then write with
+  nothing, unless your whole team merges into another branch than the one it says matches the map,
+  and your clone stands on that other branch, pulled and with no edit or commit of your own. Else
+  show the held lines, ask one yes per service that quotes every held value, and only then write with
   `--accept "<service>"`. The flag names a service, never a column; a name that is no service of the
   map is refused with exit 2.
 - **Kept.** A service with no folder on this machine keeps its row and its recorded values:
