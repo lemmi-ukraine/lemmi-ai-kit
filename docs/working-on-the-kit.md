@@ -109,8 +109,8 @@ uv run python -B -m lemmi_ai_kit scaffold <target> --dry-run
 workspace for multi-service specs and team projects. Every path they take is absolute, because
 a skill runs them under `uv run --directory` from the plugin's `src/` folder, where a relative
 path resolves inside the plugin. `service-index` writes, and only with `--write`: the map file,
-the pointer in `AGENTS.md`, and the team block in `CLAUDE.md`, with the import of the team's rules in
-one it creates beside a specs repository. `team-project` writes only with `parent-claude --write`: the
+the pointer in `AGENTS.md`, and the team block in `CLAUDE.md`, with the import of the team project's
+`AGENTS.md` in one it creates. `team-project` writes only with `parent-claude --write`: the
 workspace folder's `CLAUDE.md` in the specs layout, with the same block and import. `team-map`
 writes nothing. `brief-check` and `spec-check` write one file, `accepted-findings.json` in the
 tracked location, and only with `--write-baseline`, which a person runs and commits through the
