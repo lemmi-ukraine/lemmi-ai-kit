@@ -61,7 +61,8 @@ Subcommands
 
 Exit codes: 0 = gate passed, 1 = gate failed, 2 = usage error, or a search that could not run
 (a ref that does not resolve, a `git grep` that failed, a census whose listing failed): never
-read a 2 as ABSENT, as untracked or as a pass. No option but --code-suffix may be given twice.
+read a 2 as ABSENT, as untracked or as a pass. An option that takes a value is refused when it is
+given twice; only --code-suffix may repeat.
 """
 
 from __future__ import annotations
@@ -363,25 +364,25 @@ def _partition(folder: Path) -> tuple[set[str], set[str], set[str]]:
     )
 
 
-def _require_own_repository(folder: Path) -> None:
-    """Raise OSError unless git answers for the nearest repository around `folder`. git passes over a
-    `.git` it cannot use and answers for the next repository up, which calls every file of the
-    damaged one untracked."""
-    here = folder.resolve()
-    nearest = next(
-        (p for p in (here, *here.parents) if os.path.lexists(p / ".git")), here
-    )
-    top = git(folder, "rev-parse", "--show-toplevel")[0].removesuffix("\n")
-    if not nearest.samefile(top):
-        raise OSError(f"git answers for {top}, not for the repository in {nearest}")
+def _holds_repository(folder: Path) -> bool:
+    """Is `folder` the top of a repository? Raises OSError for a `.git` that git does not take for
+    one: git passes over it and answers for the next repository up, which calls every file of the
+    damaged one untracked. An empty `.git` folder holds no history, so it is no repository."""
+    entry = folder / ".git"
+    if not os.path.lexists(entry) or (entry.is_dir() and not any(entry.iterdir())):
+        return False
+    git(folder, "rev-parse", "--resolve-git-dir", ".git")
+    return True
 
 
 def _files_on_disk(root: Path, base: Path) -> set[str]:
     """The files under `base` outside the archives, named from it. Raises OSError for a folder that
-    cannot be read, which git and `rglob` pass over, and for a repository, around `base` or below
-    it, that git cannot open."""
-    # An archive is told by the path from the working root, or from a base outside it.
-    home = root if base.is_relative_to(root) else base
+    cannot be read, which git and `rglob` pass over, and for a damaged repository around `base` or
+    below it."""
+    # An archive is told by the path from the working root, or from a base outside it. A `..` can
+    # lead outside, and is_relative_to reads it as a name.
+    inside = base.is_relative_to(root) and ".." not in base.parts
+    home = root if inside else base
     found: set[str] = set()
 
     def archived(folder: str) -> bool:
@@ -392,13 +393,15 @@ def _files_on_disk(root: Path, base: Path) -> set[str]:
         if not archived(error.filename):
             raise error
 
+    for around in (base.resolve(), *base.resolve().parents):
+        if _holds_repository(around):
+            break
     for folder, below, names in os.walk(base, onerror=refuse):
         here = Path(folder)
         if archived(folder):
             below.clear()
             continue
-        if here == base or ".git" in (*below, *names):
-            _require_own_repository(here)
+        _holds_repository(here)
         found.update(
             (here / name).relative_to(base).as_posix()
             for name in names

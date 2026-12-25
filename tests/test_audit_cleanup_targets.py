@@ -20,9 +20,9 @@ The census read a git listing that failed as an empty one, so a folder git could
 empty and a tracked file was called permanent to delete. An option given twice was judged by its
 last value alone.
 
-Each assertion but that control and the two of the census that name themselves one fails on the
-script it replaced. The last tests fire the text scan at planted text before its silence on the real skill
-files is trusted.
+Each assertion fails on the script it replaced, but that control and those of the census that name
+themselves one. The last tests fire the text scan at planted text before its silence on the real
+skill files is trusted.
 """
 
 import os
@@ -620,7 +620,7 @@ def test_evidence_reads_the_type_of_a_file_whose_name_is_not_ascii(
 
 def _repository(folder: Path) -> Path:
     """A second repository, with a tracked, an untracked and an ignored file in `.specs`."""
-    folder.mkdir()
+    folder.mkdir(parents=True)
     _git(folder, "init", "-q")
     _git(folder, "config", "--local", "user.name", "Fixture")
     _git(folder, "config", "--local", "user.email", "fixture@example.invalid")
@@ -640,12 +640,25 @@ def _assert_not_measured(result: subprocess.CompletedProcess[str], why: str) -> 
     assert "CENSUS" not in out and "NO GIT HISTORY" not in out, out
 
 
-@pytest.mark.parametrize("where", ["nested", "worktree", "outside", "exported"])
+@pytest.mark.parametrize(
+    "where",
+    [
+        "nested",
+        "worktree",
+        "outside",
+        "outside, by a relative path",
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+    ],
+)
 def test_census_asks_the_repository_that_holds_the_target(
     consumer: Consumer, tmp_path: Path, where: str
 ) -> None:
-    """The working folder's repository names one inside it as a whole, so its files had no owner;
-    a target outside ended in a traceback, and an exported index hid every tracked file."""
+    """The working folder's repository names one inside it as a whole, so its files had no owner. A
+    target outside ended in a traceback, or passed as empty when its path from here named an
+    archive folder. A setting git reads from the environment sent it to another repository."""
     target, env = "inner", None
     if where == "nested":
         _repository(consumer.repo / "inner")
@@ -656,11 +669,13 @@ def test_census_asks_the_repository_that_holds_the_target(
         _write(tree, ".specs/draft.md", "untracked\n")
         _write(tree, ".specs/run.log", "ignored\n")
     elif where == "outside":
-        target = _repository(tmp_path / "outside").as_posix()
+        target = _repository(tmp_path / "backups" / "copy").as_posix()
+    elif where == "outside, by a relative path":
+        _repository(tmp_path / "backups" / "copy")
+        target = "../backups/copy"
     else:
         _repository(consumer.repo / "inner")
-        other = _repository(tmp_path / "other") / ".git"
-        env = {"GIT_DIR": str(other), "GIT_INDEX_FILE": str(other / "none")}
+        env = {where: str(tmp_path / "none")}
 
     result = _audit(consumer, "census", "--root", target, env=env)
 
@@ -678,8 +693,8 @@ def test_census_asks_the_repository_that_holds_the_target(
     [
         ("no repository", "inner/.specs", "git ls-files in"),
         ("broken index", "inner/.specs", "git ls-files in"),
-        ("damaged repository", "inner/.specs", "not for the repository in"),
-        ("damaged repository", ".", "not for the repository in"),
+        ("damaged repository", "inner/.specs", "git rev-parse in"),
+        ("damaged repository", ".", "git rev-parse in"),
         ("no git", "inner/.specs", "'git'"),
         ("not a folder", "inner/.specs/kept.md", "git ls-files in"),
     ],
@@ -704,12 +719,13 @@ def test_census_does_not_judge_a_target_whose_listing_failed(
     _assert_not_measured(_audit(consumer, "census", "--root", target, env=env), why)
 
 
+@pytest.mark.parametrize("bare", ["false", "true"])
 def test_census_counts_beside_a_healthy_repository_below_the_target(
-    consumer: Consumer,
+    consumer: Consumer, bare: str
 ) -> None:
     """A control: git names such a repository as a whole, so its files have no owner, and the rest
-    of the target is still counted."""
-    _repository(consumer.repo / "inner")
+    of the target is still counted. One marked bare is healthy too: it has worktrees elsewhere."""
+    _git(_repository(consumer.repo / "inner"), "config", "core.bare", bare)
 
     result = _audit(consumer, "census", "--root", ".")
 
@@ -717,6 +733,22 @@ def test_census_counts_beside_a_healthy_repository_below_the_target(
     assert result.returncode == 1, out
     assert "FAIL  4 file(s) claimed by NO partition" in result.stdout, out
     assert "./README.md" in result.stdout, out
+
+
+@pytest.mark.parametrize("target", [".specs", ".specs/fix"])
+def test_census_takes_an_empty_git_folder_for_no_repository(
+    consumer: Consumer, target: str
+) -> None:
+    """A control: such a folder holds no history, and the repository around it tracks the files."""
+    (consumer.repo / ".specs/fix/.git").mkdir(parents=True)
+    _write(consumer.repo, ".specs/fix/page.md", "tracked\n")
+    _commit(consumer.repo, "a page beside an empty .git folder")
+
+    result = _audit(consumer, "census", "--root", target)
+
+    assert result.returncode == 0, _both(result)
+    assert "(1 entries, 1 files on disk)" in result.stdout, _both(result)
+    assert "NO GIT HISTORY" not in result.stdout, _both(result)
 
 
 @pytest.mark.skipif(
