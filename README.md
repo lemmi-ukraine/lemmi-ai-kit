@@ -25,6 +25,7 @@ relevant, not code your project depends on.
 - A learning loop that turns session lessons into `AGENTS.md` rules
 - A team map for products split across several service repositories
 - Local counts of kit use and tokens, which a team can share
+- Rules for a [company, a team and a service](#company-team-and-service), with no fork of the kit
 
 **Who it is for:** developers and teams using Claude Code or Codex. The skills stay in the
 plugin; your conventions stay in files you own, and a rule there can replace one of the kit's.
