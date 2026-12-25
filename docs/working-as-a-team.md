@@ -75,8 +75,13 @@ the team files and writes them on your yes:
 | `.ai/team-kit.toml` | the **team release** (the kit release the team works on) and its packs | all three |
 | `.ai/team-rules.md` | rules the team wants in every session; you write it, the kit copies it into the team block, which holds at most 40 lines and 4,000 bytes in all | all three, optional |
 | `.ai/service-folders.txt` | your list of service folders, one per line; when it is there, it is the only source | monorepo only, optional unless a repository, such as a submodule, sits directly inside |
+| `tasks/`, and the **docs home** (`docs/`, or the folder you name) with `flows/`, `journeys/`, `reference/` and `decisions/` | the team's tasks and the docs that several services share; empty at first | all three |
+| `CONTRIBUTING.md` | how a member changes a task or a doc, also without the kit; one you have is kept | all three |
 | `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
 
+- **What it asks about tasks and docs.** Which folder is the docs home, only when you have a `docs/` of your
+  own; whether the kit's draft of rules for tasks and docs goes into `.ai/team-rules.md`; and whether to add a
+  line to `.gitignore`, where git would ignore one of these places.
 - **Parent layout.** The team folder becomes a repository whose `.gitignore` ignores every service
   folder. Each row's clone URL is read from that service's `.git/config`. A password is removed,
   and for an http or https URL the user name too; an ssh user name such as `git@` is kept. A
@@ -155,8 +160,8 @@ pull request.
 ### Share (the lead)
 
 Say: **"Share it with the team,"** and name the team, the group or the people. The agent shows each
-grantee with the role it has now and the lowest role that can push to the default branch on your git
-host, never an admin role. One that can push already gets no command, so no role is lowered. The agent
+grantee with the role it has now and the lowest role that can push a branch and open a pull request on
+your git host, never an admin role. One that can push already gets no command, so no role is lowered. The agent
 grants each other one on your yes and reads each grant back. A repository you own yourself, not an
 organisation, gives each collaborator write access, and each must accept an invitation.
 
@@ -277,7 +282,9 @@ Each member writes the map from their own clones, so the map must not follow one
 
 They lie in the team project, the one repository that every member has: a task is a file in `tasks/`, the
 progress page is `PROGRESS.md`, and shared docs are in `docs/` or the folder your team chose at the set-up. You ask
-in your own words, in any session in the team folder or below it. Two skills do the work:
+in your own words, in any session in the team folder or below it. (When your team keeps the map as a table in
+`AGENTS.md`, not in `.ai/team-map.md`, ask in the team folder: from a service the skills do not find that map.) Two
+skills do the work:
 
 | You say | What happens |
 |---|---|

@@ -169,7 +169,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 ```
 
 The states file is `<team>/.ai/tmp/changes/states.json`. Read the addresses it lists, and no other, in place of the
-two in this loop (for "finish": those of the task). An address on another host than `github.com` stays "not checked".
+two in this loop, run on GitHub 2026-12-25 (for "finish": those of the task). An address on another host than `github.com` stays "not checked".
 
 ```bash
 mkdir -p "<team>/.ai/tmp/changes" || exit 1

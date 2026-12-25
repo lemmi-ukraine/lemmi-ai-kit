@@ -368,13 +368,15 @@ prints nothing, say so and print no join request.
 | 6 | Lists the service repositories each member also needs, from the team map, and says the kit grants none of them. | same (unverified) |
 | 7 | Prints the join request for members. | same |
 
-**The role** is the lowest that can push to the default branch, never admin or owner:
+**The role** is the lowest that can push a branch and open a pull request, never admin or owner. A member needs no
+more. With a role that can switch off the protection of the default branch
+([protect-the-team-project.md](protect-the-team-project.md)), a member could undo what the lead switched on:
 
 | Git host | Role | Why |
 |---|---|---|
 | GitHub | `push` (Write) | the role the team and collaborator calls take; unverified: not run on GitHub |
-| GitLab | Maintainer | the default branch is protected by default, and a Developer can push only to unprotected branches; unverified: not run on GitLab |
-| Azure DevOps | Contribute and Read on this one repository (Project settings > Repositories > the repository > Security) | the project's Contributors group would open every repository of the project; when the lead uses that group anyway, the approval table says so; unverified: not run on Azure DevOps |
+| GitLab | Developer | it can push to a branch that is not protected and open a merge request. By default only a Maintainer can push to or merge into the default branch, and a Maintainer can also remove its protection: so the lead merges, or lets Developers merge there in the branch's settings; unverified: not run on GitLab |
+| Azure DevOps | Read, Contribute, Create branch and Contribute to pull requests on this one repository (Project settings > Repositories > the repository > Security) | the project's Contributors group would open every repository of the project; when the lead uses that group anyway, the approval table says so; unverified: not run on Azure DevOps |
 | Bitbucket | Write | unverified: not run on Bitbucket |
 
 **Each grantee name is checked before it goes into a command.** A team-map or chat value can come

@@ -10,7 +10,8 @@ With the kit, ask your agent: "start the refund task", "add a doc about how a pa
 ## A task
 
 One file for each task, `tasks/<PREFIX>-<short-name>.md`. `PREFIX` is `FEATURE`, `BUG` or another word in capital letters; the short
-name has small letters, digits and hyphens. The lines at the top of the file say where the task stands:
+name has small letters, digits and hyphens. The lines at the top of the file say where the task stands. Its very first line is `---`: below a title or an empty
+line they are not read.
 
 ```text
 ---
