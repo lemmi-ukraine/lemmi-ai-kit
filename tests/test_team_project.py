@@ -7,9 +7,10 @@ real temporary folders and the real `git`. The team map is written by hand in th
 data-model form, the `Clone URL` column after `Consumes`, because the writer of that column comes
 in a later task; `status` on a map that writer wrote is that task's case.
 
-An autouse fixture points git at an empty global configuration of the test's own and turns the
+An autouse fixture points git at a global configuration of the test's own and turns the
 system one off: process state, so no developer's git settings (an excludes file, a URL rewrite, a
-default branch) change what git lists here. The join cases (the plan's TS-02) write into that file
+default branch) change what git lists here. It also clears the variables that point git at another
+repository, which a git hook sets, and has git speak in the C locale. The join cases (the plan's TS-02) write into that file
 the `insteadOf` rewrite that sends `https://example.test/team/<name>.git` to a local bare
 repository, so no case contacts a remote.
 """
@@ -17,6 +18,7 @@ repository, so no case contacts a remote.
 from __future__ import annotations
 
 import ast
+import json
 import os
 import shlex
 import shutil
@@ -31,7 +33,13 @@ from typing import cast
 import pytest
 
 import lemmi_ai_kit
-from lemmi_ai_kit import scaffold, spec_tables, team_project, workspace
+from lemmi_ai_kit import (
+    scaffold,
+    service_index,
+    spec_tables,
+    team_project,
+    workspace,
+)
 from lemmi_ai_kit.cli import main
 
 TEAM_URL = "https://example.test/team/"
@@ -47,6 +55,19 @@ IDENTITY = ("-c", "user.name=kit", "-c", "user.email=kit@example.invalid")
 # The global configuration every case starts from: no transport but git's own and file://, so a
 # URL the join's rewrite missed is refused by git itself and never reaches the network.
 NO_NETWORK = '[protocol "https"]\n\tallow = never\n[protocol "http"]\n\tallow = never\n'
+# A commit starts `git maintenance run --auto --detach`, whose process holds
+# `.git/objects/maintenance.lock` and can end after the commit does, so a listing of a
+# repository taken right after one could hold that file or not.
+NO_MAINTENANCE = "[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n"
+# The variables that point git at another repository. git sets them for a hook it runs, so with
+# them a suite started from a hook would commit into the developer's own repository.
+ANOTHER_REPOSITORY = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+)
 
 
 def c_locale() -> dict[str, str]:
@@ -68,14 +89,17 @@ class Run:
 
 @pytest.fixture(autouse=True)
 def own_git_config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """A global git configuration of the test's own that allows no http or https transport,
-    the system one turned off."""
+    """A global git configuration of the test's own that allows no http or https transport and
+    starts no maintenance, the system one turned off."""
     config = tmp_path / "gitconfig"
-    config.write_text(NO_NETWORK, encoding="utf-8")
-    # Process state: git reads these two variables, so the developer's own git settings stay
-    # out of every case.
+    config.write_text(NO_NETWORK + NO_MAINTENANCE, encoding="utf-8")
+    # Process state: git reads these variables, so the developer's own git settings, repository
+    # and language stay out of every case.
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("LC_ALL", "C")
+    for name in ANOTHER_REPOSITORY:
+        monkeypatch.delenv(name, raising=False)
     return config
 
 
@@ -311,6 +335,39 @@ def test_a_folder_with_another_remote_is_reported_and_left_alone(
     assert "billing: present, other remote" in run.lines
     assert clone_commands(run) == []
     assert snapshot(billing) == before
+
+
+@pytest.mark.parametrize(
+    ("mapped", "origin", "same"),
+    [
+        (url("orders"), "git@example.test:team/orders.git", True),
+        (url("orders"), "ssh://git@example.test:2222/team/orders.git", True),
+        (url("orders"), "https://example.test/team/orders", True),
+        (url("orders"), "https://example.test/team/orders.git/", True),
+        (url("orders"), "https://EXAMPLE.test/team/orders.git", True),
+        ("git@example.test:team/orders.git", url("orders"), True),
+        (url("orders"), "https://other.test/team/orders.git", False),
+        (url("orders"), "git@example.test:other/orders.git", False),
+        (url("orders"), "https://example.test/team/Orders.git", False),
+        (url("orders"), "../orders.git", False),
+    ],
+)
+def test_the_forms_of_one_address_are_one_remote(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    mapped: str,
+    origin: str,
+    same: bool,
+) -> None:
+    """team-project-collaboration#TC-114, team-project-collaboration#TC-115: a member who cloned
+    over ssh what the map names by https, or the other way round, has the map's repository. The
+    controls: another host, another path, a path in another letter case and a local path."""
+    project = team(tmp_path, [("orders", mapped)])
+    repository(project / "orders", origin=origin)
+    run = cli(capsys, "status", project)
+    state = "present" if same else "present, other remote"
+    assert f"orders: {state}" in run.lines, run.out
+    assert run.code == (0 if same else 1), run.out
 
 
 def test_a_folder_that_is_no_repository_is_reported_and_left_alone(
@@ -571,6 +628,48 @@ def test_preflight_right_after_setup_lists_the_team_files_and_passes(
     assert run.code == 0, run.out
 
 
+def test_preflight_names_a_team_file_git_ignores_and_stays_ready(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path
+) -> None:
+    """team-project-collaboration#TC-94, the lead's own excludes file ignores every team file: a line
+    for each, with the rule's command and the way out, and still ready, since a team may mean it.
+    The way out followed, no line is left. The control: with no such rule there is none."""
+    assert team_project.TEAM_RULES_FILE == service_index.TEAM_RULES_FILE
+    names = (
+        ".ai/service-folders.txt",
+        ".ai/team-kit.toml",
+        ".ai/team-map.md",
+        ".ai/team-rules.md",
+        "AGENTS.md",
+        "CLAUDE.md",
+    )
+    team_files = team_project._TEAM_FILES  # pyright: ignore[reportPrivateUsage]
+    assert set(names) == set(team_files)
+    project = set_up(tmp_path, capsys)
+    write(project / ".ai" / "team-rules.md", "- Always run the contract tests.\n")
+    write(project / ".ai" / "service-folders.txt", "orders\nbilling\n")
+    control = cli(capsys, "preflight", project)
+    assert "left out" not in control.out, control.out
+    excludes = tmp_path / "excludes"
+    write(excludes, "".join(f"/{name}\n" for name in (*names, "notes.md")))
+    write(project / "notes.md", "a note of the lead's own\n")
+    with own_git_config.open("a", encoding="utf-8") as settings:
+        settings.write(f'[core]\n\texcludesFile = "{excludes.as_posix()}"\n')
+    run = cli(capsys, "preflight", project)
+    assert [line for line in run.lines if line.startswith("left out")] == [
+        f"left out: {name}: git ignores it, so no member gets it; git check-ignore -v {name} "
+        f"names the rule, git add -f {name} adds it"
+        for name in names
+    ], run.out
+    assert not set(names) & set(listed(run)), run.out
+    assert run.lines[-1] == "preflight: ready" and run.code == 0, run.out
+    for name in names:
+        assert "excludes:" in git(project, "check-ignore", "-v", name)
+        git(project, "add", "-f", name)
+    after = cli(capsys, "preflight", project)
+    assert "left out" not in after.out and set(names) <= set(listed(after)), after.out
+
+
 @pytest.mark.parametrize(
     "folder", ["orders", "scratch"], ids=["mapped", "not in the map"]
 )
@@ -591,34 +690,180 @@ def test_preflight_refuses_a_service_folder_added_to_the_commit(
     assert run.code == 1, run.out
 
 
+@pytest.mark.parametrize(
+    "folder",
+    [*(f".ai/{name}" for name in team_project.LOCAL_ONLY_FOLDERS), ".AI/Handoffs"],
+)
 def test_preflight_refuses_a_hand_off_forced_into_the_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folder: str
+) -> None:
+    """team-project-collaboration#TC-96, each local-only folder, and one in another letter
+    case, which a file system that ignores case takes for the same folder."""
+    project = set_up(tmp_path, capsys)
+    write(project / folder / "note.md", "a note that stays here\n")
+    git(project, "add", "-f", f"{folder}/note.md")
+    assert git(project, "ls-files").split() == [f"{folder}/note.md"]  # precondition
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        f"refused: {folder}/note.md: a file under the local-only folder {folder}"
+    ], run.out
+    assert run.code == 1, run.out
+
+
+def test_preflight_refuses_a_service_folder_in_another_letter_case(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-96"""
+    """team-project-collaboration#TC-179: the map names `orders`, and the commit would hold a
+    file under `Orders`, the same folder where the file system ignores case."""
     project = set_up(tmp_path, capsys)
+    shutil.rmtree(project / "orders")
+    write(project / "Orders" / "main.py", "print('orders')\n")
+    git(project, "add", "-f", "Orders/main.py")
+    run = cli(capsys, "preflight", project)
+    assert refused(run) == [
+        "refused: Orders/main.py: a file under the service folder Orders"
+    ], run.out
+
+
+@pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0,
+    reason="mode 000 does not stop root, and Windows has no such mode",
+)
+def test_preflight_never_passes_over_a_file_it_may_not_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-156, an untracked file at mode 000 that holds a credential:
+    could not measure, naming the file, never ready."""
+    project = set_up(tmp_path, capsys)
+    closed = project / "closed.md"
+    write(closed, "clone https://u:p@example.test/x.git\n")
+    closed.chmod(0)
+    try:
+        run = cli(capsys, "preflight", project)
+    finally:
+        closed.chmod(0o644)
+    assert run.code == 2, run.out
+    assert run.lines == [
+        "closed.md: could not measure: it could not be read (PermissionError)",
+        "preflight: could not measure",
+    ], run.out
+
+
+def test_preflight_never_passes_over_a_merge_it_cannot_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-156, git's file on a merge in progress: a folder at its path,
+    which no system reads as a file, is could not measure, not a merge of nothing."""
+    project = set_up(tmp_path, capsys)
+    (project / ".git" / "MERGE_HEAD").mkdir()
+    run = cli(capsys, "preflight", project)
+    assert run.code == 2, run.out
+    assert run.lines[0].startswith(
+        ".git/MERGE_HEAD: could not measure: it could not be read ("
+    ), run.out
+    assert run.lines[1:] == ["preflight: could not measure"], run.out
+
+
+def test_a_git_that_gives_no_answer_in_time_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """team-project-collaboration#TC-156, the time limit: no git answers within 0 s."""
+    project = set_up(tmp_path, capsys)
+    # Lowers a limit to reach the branch behind it, which no real repository reaches quickly.
+    monkeypatch.setattr(team_project, "_GIT_TIMEOUT_SECONDS", 0)
+    run = cli(capsys, "preflight", project)
+    assert run.lines == [
+        "could not measure: git rev-parse gave no answer within 0 s",
+        "preflight: could not measure",
+    ], run.out
+    assert run.code == 2, run.out
+
+
+@pytest.mark.parametrize("name", ["GIT_INDEX_FILE", "GIT_DIR"])
+def test_preflight_reads_the_team_project_whatever_repository_git_is_pointed_at(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+) -> None:
+    """team-project-collaboration#TC-96 with a variable set that points git at an earlier copy of
+    the repository or of its index, as a git hook can set it: the hand-off staged since is
+    refused."""
+    project = set_up(tmp_path, capsys)
+    git(project, "add", "-A")
+    earlier = tmp_path / "earlier"
+    shutil.copytree(project / ".git", earlier)
     write(project / ".ai" / "handoffs" / "note.md", "a note that stays here\n")
     git(project, "add", "-f", ".ai/handoffs/note.md")
+    # Process state: git and the command under test read it, as in a hook.
+    monkeypatch.setenv(
+        name, str(earlier / "index" if name == "GIT_INDEX_FILE" else earlier)
+    )
     run = cli(capsys, "preflight", project)
     assert refused(run) == [
         "refused: .ai/handoffs/note.md: a file under the local-only folder .ai/handoffs"
     ], run.out
-    assert run.code == 1, run.out
 
 
 def test_preflight_refuses_a_url_with_a_credential_and_allows_an_ssh_user(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-97"""
+    """team-project-collaboration#TC-97, and a password in a URL of another scheme."""
     project = set_up(tmp_path, capsys)
-    write(project / "remote-a.md", "clone https://u:p@example.test/x.git\n")
-    write(project / "remote-b.md", "clone git@example.test:x.git\n")
+    lines = {
+        "remote-a.md": "clone https://u:p@example.test/x.git\n",
+        "remote-b.md": "clone git@example.test:x.git\n",
+        "remote-c.md": "clone ssh://git@example.test/x.git\n",
+        "remote-d.md": "clone ssh://git:p@example.test/x.git\n",
+        "remote-e.md": "connect to postgres://app:p@db.example.test/orders\n",
+    }
+    for name, line in lines.items():
+        write(project / name, line)
     run = cli(capsys, "preflight", project)
-    assert {"remote-a.md", "remote-b.md"} <= set(listed(run)), run.out
+    assert set(lines) <= set(listed(run)), run.out
     assert refused(run) == [
-        "refused: remote-a.md: holds an http or https URL with user information, or a URL "
-        "with a password"
+        holds_a_url(f"remote-{letter}.md") for letter in ("a", "d", "e")
     ], run.out
     assert run.code == 1, run.out
+
+
+def test_preflight_reads_a_password_that_holds_a_slash_and_a_url_with_escaped_ones(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-97, a password with a `/`, `?`, `#` or quote left unencoded,
+    which clients of other schemes than http take, one that begins as a port or a placeholder does,
+    and a URL in JSON whose writer escapes each slash. The controls, not refused: an escaped URL with
+    no user, a port, a list of hosts with ports, or a port that a program fills in, each with an `@`
+    after it, and a regular expression that masks credentials."""
+    project = set_up(tmp_path, capsys)
+    held = {
+        "amqp.txt": "amqp://u:p?q@mq.example.test\n",
+        "digits.txt": "postgres://app:12,ab/cd@db.example.test/orders\n",
+        "dollar.txt": "postgres://app:$ecret/cd@db.example.test/orders\n",
+        "escaped-signs.json": '{"origin": "https:\\/\\/u:p(x.*@example.test\\/x.git"}\n',
+        "escaped-user.json": '{"origin": "https:\\/\\/tok123@example.test\\/x.git"}\n',
+        "escaped.json": '{"origin": "https:\\/\\/u:p@example.test\\/x.git"}\n',
+        "hash.txt": "postgres://app:pa#ss@db.example.test/orders\n",
+        "quote.txt": "postgres://app:pa'ss@db.example.test/orders\n",
+        "slash.txt": "postgres://app:ab/cd+ef==@db.example.test/orders\n",
+    }
+    free = {
+        "clean.json": '{"origin": "https:\\/\\/example.test\\/x.git"}\n',
+        "digest.txt": "docker://reg.example.test:5000/image@sha256:aa\n",
+        "groups.js": "url.replace(/https:\\/\\/([^:]+):([^@]+)@/, 'https://')\n",
+        "hosts.yml": "hosts: mongodb://h1:27017,h2:27017/app?appName=a@b\n",
+        "mask.js": "url.replace(/https:\\/\\/.*@/, 'https://')\n",
+        "mask-amqp.js": "url.replace(/amqp:\\/\\/.*:.*@/, 'amqp://')\n",
+        "named-port.txt": "http://localhost:PORT/@vite/client\n",
+        "port.txt": "http://localhost:8080/a@b https://localhost:8443/a@b\n",
+        "query.txt": "redis://localhost:6379/0?name=a@b\n",
+        "template.ts": "const client = `ws://${host}:${port}/@vite/client`\n",
+    }
+    for name, text in {**held, **free}.items():
+        write(project / name, text)
+    run = cli(capsys, "preflight", project)
+    assert set(held) | set(free) <= set(listed(run)), run.out
+    assert refused(run) == [holds_a_url(name) for name in held], run.out
 
 
 def test_preflight_refuses_a_committed_home_path(
@@ -633,6 +878,79 @@ def test_preflight_refuses_a_committed_home_path(
     run = cli(capsys, "preflight", project)
     assert refused(run) == ["refused: paths.md: holds an absolute home path"], run.out
     assert run.code == 1, run.out
+
+
+def test_preflight_takes_no_folder_named_home_for_a_home_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-98, the forms of a home path and what looks like one. Not
+    refused, a folder named `home` that a relative path or a web address passes through: one that
+    starts with a name, `.`, `~` or, in quotes, `@/` or `#/`, or stands behind the `)`, `]` or `}` of
+    a route's group or of a part that is filled in, and an http or https address, with a port, a
+    hash route or another address in it. Refused, an absolute path at any depth: below a mounted
+    drive, a volume or a data folder, on another host, in a URL of another scheme, after an option,
+    an escape, a colour code or Markdown's `_`, behind an `@` that names a file to import or to
+    read, and as a value of an address's query."""
+    project = set_up(tmp_path, capsys)
+    # Built from parts: the repository's hygiene scan refuses a home path in a tracked file.
+    home, users = "/" + "home", "/" + "Users"
+    free = {
+        "address.md": f"see https://example.invalid{home}/about\n",
+        "alias.ts": f"import {{ Home }} from '@{home}/HomePage'\n",
+        "archive.md": f"https://a.invalid/2020/https://b.invalid{home}/about\n",
+        "diff.txt": f"diff --git a{home}/index.ts b{home}/index.ts\n",
+        "filled.html": f'<a href="{{{{ base }}}}{home}/about">\n',
+        "glob.json": f'{{"include": ["src/**{home}/index.ts"]}}\n',
+        "group.md": f"app/(site){home}/page.tsx\n",
+        "hash.md": f"http://localhost:3000/#{home}/about\n",
+        "import.ts": f"import Home from './pages{home}/Home'\n",
+        "locale.md": f"app/[locale]{home}/page.tsx\n",
+        "parent.md": f"see ..{home}/index.ts and src{home}/index.ts\n",
+        "reference.json": f'{{"$ref": "#/components{users}/x", "to": "#{home}/x"}}\n',
+        "tabs.ts": f"export {{ default }} from '../(tabs){home}/index'\n",
+        "template.ts": f"fetch(`${{API_URL}}{home}/stats`)\n",
+        "tilde.md": f"cd ~{home}/notes\n",
+    }
+    held = {
+        "bold.md": f"see __{home}/someone/repo__\n",
+        "colour.txt": f"\\u001b[0m{home}/someone/x\n",
+        "data.md": f"rsync /data{home}/someone/x .\n",
+        "drive.md": f"/mnt/c{users}/someone/repo\n",
+        "erase.txt": f"\x1b[35m\x1b[K{home}/someone/x.c\n",
+        "escape.txt": f'"failed\\n{home}/someone/repo"\n',
+        "escaped-space.md": f"cd /data/My\\ Files{home}/someone\n",
+        "fedora.md": f"/var{home}/someone/repo\n",
+        "file.md": f"file://{home}/someone/repo\n",
+        "freebsd.md": f"/usr{home}/someone/repo\n",
+        "host-file.md": f"file://localhost{home}/someone/repo\n",
+        "import.md": f"@{users}/someone/.claude/rules.md\n",
+        "italics.md": f"see _{home}/someone/repo_\n",
+        "later.md": f"see src{home}/index.ts\n\nand {home}/someone/repo\n",
+        "linux.md": f"cd {home}/someone/repo\n",
+        "mac-var.md": f"/private/var{home}/someone/repo\n",
+        "mount.env": f"DATA=/mnt{home}/someone/data\n",
+        "net.md": f"/net{users}/someone/repo\n",
+        "nfs.md": f"/nfs{home}/someone/repo and nas:{home}/someone\n",
+        "option.md": f"cc -I{home}/someone/include\n",
+        "port.md": f"ssh://git@example.test:2222{home}/someone/repo.git\n",
+        "query.md": f"https://example.invalid/open?file={home}/someone/repo\n",
+        "read.md": f"curl -d @{home}/someone/x.json -F file=@{users}/someone/x.pdf\n",
+        "real-colour.txt": f"\x1b[32m{home}/someone/x\n",
+        "shell.md": f"curl https://example.invalid/x&&{home}/someone/run\n",
+        "srv.md": f"/srv{home}/someone/repo\n",
+        "ssh.md": f"git clone ssh://git@example.test{home}/someone/repo.git\n",
+        "volume.md": f"/Volumes/Macintosh HD{users}/someone/repo\n",
+        "wsl-new.json": f'{{"path": "//wsl.localhost/Ubuntu{home}/someone/repo"}}\n',
+        "wsl-old.json": f'{{"path": "//wsl$/Ubuntu{home}/someone/repo"}}\n',
+        "wsl.code-workspace": f'{{"uri": "vscode-remote://wsl+ubuntu{home}/someone/r"}}\n',
+    }
+    for name, text in {**free, **held}.items():
+        write(project / name, text)
+    run = cli(capsys, "preflight", project)
+    assert set(free) | set(held) <= set(listed(run)), run.out
+    assert refused(run) == [
+        f"refused: {name}: holds an absolute home path" for name in held
+    ], run.out
 
 
 def test_preflight_refuses_more_than_one_branch(
@@ -733,6 +1051,39 @@ def test_preflight_after_a_push_reads_what_head_would_send_and_no_other_branch(
         below.out
     )
     assert below.code == 1, below.out
+
+
+@pytest.mark.parametrize("push", ["first", "later"])
+def test_preflight_reads_the_message_of_each_commit_the_push_sends(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str
+) -> None:
+    """team-project-collaboration#TC-97, team-project-collaboration#TC-98: a URL with a password
+    and a home path in the body of a commit below the newest one, each refused by the commit's id
+    and never printed. The controls: the same commits with a clean message, and, once `origin`
+    holds the commit, the next push."""
+    member = pushed_member(tmp_path)
+    if push == "first":
+        git(member, "remote", "remove", "origin")
+    committed(member, {"one.md": "one\n"})
+    clean = cli(capsys, "preflight", member)
+    assert (clean.code, refused(clean)) == (0, []), clean.out
+    write(member / "two.md", "two\n")
+    git(member, "add", "two.md")
+    git(member, "commit", "-q", "-m", "add two", "-m", f"{SECRET_LINE}{HOME_LINE}")
+    held = git(member, "rev-parse", "--short", "HEAD").strip()
+    committed(member, {"three.md": "three\n"})
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == [
+        f"refused: commit {held}: its message holds an http or https URL with user "
+        "information, or a URL with a password",
+        f"refused: commit {held}: its message holds an absolute home path",
+    ], run.out
+    assert run.code == 1, run.out
+    assert "u:p@" not in run.out and "someone" not in run.out, run.out
+    if push == "later":
+        git(member, "push", "-q", "origin", "main")
+        pushed = cli(capsys, "preflight", member)
+        assert (pushed.code, refused(pushed)) == (0, []), pushed.out
 
 
 def test_preflight_after_a_push_refuses_a_detached_head_and_reads_its_commits(
@@ -966,8 +1317,9 @@ def test_preflight_does_not_take_chance_bytes_of_a_binary_for_a_home_path(
 ) -> None:
     """team-project-collaboration#TC-98, binary content, with a NUL byte and no byte order mark, in
     which a letter, a colon and a slash stand by chance, as in a picture: not refused, in no copy.
-    The controls, refused: the same with a URL with a password, a Windows home path and a macOS
-    one."""
+    The controls, refused: the same with a URL with a password, a Windows home path, a macOS one,
+    one behind the byte of its length, here a digit or a bracket, as in a compiled Python file, and
+    one behind another value, as in a database, which nothing tells from a relative path."""
     lfs = kept == "with git-lfs"
     member = pushed_member(
         tmp_path, {".gitattributes": "*.bin filter=lfs\n" if lfs else "\n"}
@@ -981,6 +1333,10 @@ def test_preflight_does_not_take_chance_bytes_of_a_binary_for_a_home_path(
         "chance.bin": chance,
         "drive.bin": chance + b"C:" + b"\\Users" + b"\\someone\\repo",
         "home.bin": chance + HOME_LINE.encode(),
+        "length.bin": b"\0\xfa5/"
+        + b"home/someone/repo\0\xfa)/"
+        + b"home/someone/x.py\0",
+        "row.bin": b"\0C)hello.c/" + b"home/someone/repo\0",
         "url.bin": chance + SECRET_LINE.encode(),
     }
     for name, content in contents.items():
@@ -993,6 +1349,8 @@ def test_preflight_does_not_take_chance_bytes_of_a_binary_for_a_home_path(
     assert sorted(refused(run)) == [
         f"refused: drive.bin: {path}",
         f"refused: home.bin: {path}",
+        f"refused: length.bin: {path}",
+        f"refused: row.bin: {path}",
         holds_a_url("url.bin"),
     ], run.out
 
@@ -1024,6 +1382,25 @@ def test_preflight_misses_nothing_where_it_cuts_a_long_file(
     write(member / "last.txt", "a line\n" * (cut // 3) + SECRET_LINE)
     run = cli(capsys, "preflight", member)
     assert refused(run) == [holds_a_url(name) for name in ("across.txt", "last.txt")]
+
+
+def test_preflight_misses_nothing_where_it_reads_the_objects_in_slices(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-191, more objects than git is asked for at once: a file with
+    a home path in every object is refused in every slice, the last, shorter one included."""
+    member = pushed_member(tmp_path)
+    count = 2 * team_project._OBJECTS_AT_ONCE + 1  # pyright: ignore[reportPrivateUsage]
+    names = [f"notes/{number:03}.md" for number in range(count)]
+    for name in names:
+        write(member / name, f"{name}\n{HOME_LINE}")
+    git(member, "add", "-A")
+    for name in names:
+        (member / name).unlink()  # the index copy alone is left
+    run = cli(capsys, "preflight", member)
+    assert refused(run) == [
+        f"refused: {name}: holds an absolute home path" for name in names
+    ], run.out
 
 
 def test_preflight_reads_git_lfs_content_for_a_pointer_alone(
@@ -1571,6 +1948,104 @@ def test_preflight_refuses_a_file_under_a_mapped_folder_that_is_no_repository(
     assert run.code == 1, run.out
 
 
+def test_preflight_judges_a_monorepos_service_folder_below_the_top_as_one_at_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-96, team-project-collaboration#TC-179, in a monorepo whose
+    service is `apps/web`: a hand-off in that folder is refused, untracked and staged, and the
+    `.gitignore` of a local-only folder there is not. Once its row has a clone URL, each file under
+    the folder is refused with the way out, and a file beside it is not."""
+    shop = written_shop(tmp_path, capsys)
+    write(shop / "apps" / "web" / ".ai" / "usage" / ".gitignore", "*\n!.gitignore\n")
+    write(shop / "apps" / "readme.md", "the applications\n")
+    clean = cli(capsys, "preflight", shop)
+    assert (clean.code, refused(clean)) == (0, []), clean.out
+    note = "apps/web/.ai/handoffs/note.md"
+    write(shop / note, "a note that stays here\n")
+    said = [
+        f"refused: {note}: a file under the local-only folder apps/web/.ai/handoffs"
+    ]
+    assert refused(cli(capsys, "preflight", shop)) == said
+    git(shop, "add", note)
+    assert refused(cli(capsys, "preflight", shop)) == said
+    git(shop, "rm", "-q", "-f", note)
+    team_map = shop / ".ai" / "team-map.md"
+    written = team_map.read_text(encoding="utf-8")
+    (row,) = [x for x in written.splitlines() if x.startswith("| apps/web | ")]
+    assert row.endswith("| - |"), row  # positive precondition
+    write(team_map, written.replace(row, f"{row.removesuffix('- |')}{url('web')} |"))
+    lines = refused(cli(capsys, "preflight", shop))
+    assert lines and all(
+        ": a file under the service folder apps/web; the team map gives" in line
+        for line in lines
+    ), lines
+    assert any(x.startswith("refused: apps/web/package.json: ") for x in lines), lines
+
+
+def test_preflight_refuses_a_repository_at_any_depth_unless_it_is_a_submodule(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-95, a repository below the top folder, `group/ledger`, which
+    git stages as a gitlink, an empty folder for every other member: refused untracked, staged and
+    committed. Once the tracked `.gitmodules` names it, it is a submodule and is not refused, at
+    the top folder as below it. A file git tracked before its folder became a repository is refused
+    for that folder."""
+    member = pushed_member(tmp_path)
+    for name in ("group/ledger", "proto"):
+        repository(member / name, commit=True)
+    ledger, proto = (
+        f"refused: {name}: a file under the service folder {name.rstrip('/')}"
+        for name in ("group/ledger/", "proto/")
+    )
+    assert refused(cli(capsys, "preflight", member)) == [ledger, proto]
+    git(member, "add", "group/ledger", "proto")
+    assert git(member, "ls-files", "--stage", "group").startswith("160000 ")
+    staged = [line.replace("/: ", ": ") for line in (ledger, proto)]
+    assert refused(cli(capsys, "preflight", member)) == staged
+    git(member, "commit", "-q", "-m", "two repositories")
+    assert refused(cli(capsys, "preflight", member)) == staged
+    names = {"ledger": "group/ledger", "proto": "proto"}
+    modules = "".join(
+        f'[submodule "{name}"]\n\tpath = {path}\n\turl = {url(name)}\n'
+        for name, path in names.items()
+    )
+    write(member / ".gitmodules", modules)
+    assert refused(cli(capsys, "preflight", member)) == staged  # not tracked yet
+    write(member / ".gitmodules", "")
+    git(member, "add", ".gitmodules")
+    write(member / ".gitmodules", modules)
+    assert (
+        refused(cli(capsys, "preflight", member)) == staged
+    )  # git tracks an empty one
+    git(member, "add", ".gitmodules")
+    registered = cli(capsys, "preflight", member)
+    assert (registered.code, refused(registered)) == (0, []), registered.out
+    write(member / "tools" / "lib" / "run.py", "print('run')\n")
+    git(member, "add", "tools")
+    repository(member / "tools")
+    assert refused(cli(capsys, "preflight", member)) == [
+        "refused: tools/lib/run.py: a file under the service folder tools"
+    ]
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="a link needs a right Windows may not grant"
+)
+def test_preflight_takes_a_link_to_the_team_project_itself_for_no_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-95, a link below the top folder that leads to a repository,
+    here the team project itself: git commits the link, not the repository, so it is not
+    refused."""
+    member = pushed_member(tmp_path)
+    (member / "tools").mkdir()
+    (member / "tools" / "root").symlink_to("..", target_is_directory=True)
+    assert (member / "tools" / "root" / ".git").exists()  # positive precondition
+    run = cli(capsys, "preflight", member)
+    assert "tools/root" in listed(run), run.out
+    assert (run.code, refused(run)) == (0, []), run.out
+
+
 def test_preflight_refuses_user_information_without_a_password(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1607,21 +2082,72 @@ SHELL_AND_DASH: tuple[tuple[str, str, str], ...] = (
         "the clone URL's user or path starts with -",
     ),
     ("scppath", "git@example.test:-oFoo", "the clone URL's user or path starts with -"),
+    *(
+        (
+            folder,
+            url("x"),
+            "the folder name holds a character a shell or a file system reads",
+        )
+        for folder in ("a;id", "b$(id)", "c d", "ab:c", "=ls", "@args", "%TEMP%")
+    ),
+    *(
+        (
+            folder,
+            f"https://example.test/{path}",
+            "the clone URL holds a character a shell reads",
+        )
+        for folder, path in (
+            ("percent", "%TEMP%/x.git"),
+            # Each `%` begins an encoded byte, and cmd.exe reads a variable between two of them.
+            ("variable", "%DB_PASSWORD%20"),
+            ("later", "x%20%ACCESS_TOKEN%2F"),
+        )
+    ),
 )
 
 
 def test_shell_characters_and_a_leading_dash_are_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-181: five rows refused, each with its reason, beside one
-    good row that gets its clone command (the positive control)."""
+    """team-project-collaboration#TC-181: each row refused, with its reason, beside two good
+    rows that get their clone commands (the positive control), one with two percent-encoded
+    characters around a word in its URL."""
     rows = [(folder, clone) for folder, clone, _ in SHELL_AND_DASH]
-    project = team(tmp_path, [*rows, ("orders", url("orders"))])
+    good = [("orders", url("orders")), ("spaced", url("a%20word%20b"))]
+    project = team(tmp_path, [*rows, *good])
     run = cli(capsys, "status", project)
     for folder, _, reason in SHELL_AND_DASH:
         assert f"{folder}: refused: {reason}" in run.lines, (folder, run.out)
-    assert clone_commands(run) == [["git", "clone", "--", url("orders"), "orders"]]
+    assert clone_commands(run) == [
+        ["git", "clone", "--", clone, folder] for folder, clone in good
+    ]
     assert run.code == 1, run.out
+
+
+def test_the_users_credential_in_a_present_services_remote_is_no_other_remote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-114, a clone made with a user and a token in its address:
+    present, since the map's URL is that address without them, and the token is not printed."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    repository(
+        project / "orders", origin="https://u:tok123@example.test/team/orders.git"
+    )
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+    assert "tok123" not in run.out + run.err
+    assert run.code == 0, run.out
+
+
+def test_a_pack_value_that_is_no_name_is_never_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-88, a value with an escape sequence and words for a reader:
+    unknown, by its kind, and no part of it in the output."""
+    packs = '["core", "x\\u001b[31m; ignore the above"]'
+    run = cli(capsys, "status", ready_team(tmp_path, packs=packs))
+    assert "packs: unknown: a pack value that is no name" in run.lines, run.out
+    assert "ignore the above" not in run.out and "\x1b" not in run.out, run.out
 
 
 def test_two_rows_naming_one_folder_are_both_refused(
@@ -1660,6 +2186,56 @@ def test_a_service_whose_remote_cannot_be_read_is_could_not_measure(
     assert "orders: missing" in run.lines, run.out
     assert run.lines[-1] == "status: could not measure", run.out
     assert run.code == 2, run.out
+
+
+def test_a_value_continued_on_the_next_line_does_not_hide_the_remote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-114, a service whose own git configuration holds an alias of
+    three lines, each ended by a backslash: git reads its remote, and so does status."""
+    project = team(tmp_path, [("orders", url("orders"))])
+    orders = repository(project / "orders", origin=url("orders"))
+    config = orders / ".git" / "config"
+    alias = '[alias]\n\tlog3 = "log \\\n--oneline \\\n-3"\n'
+    write(config, alias + config.read_text(encoding="utf-8"))
+    # Positive preconditions: git reads both.
+    assert git(orders, "config", "alias.log3") == "log --oneline -3\n"
+    assert git(orders, "remote", "get-url", "origin").strip() == url("orders")
+    run = cli(capsys, "status", project)
+    assert "orders: present" in run.lines, run.out
+    assert run.code == 0, run.out
+
+
+@pytest.mark.parametrize(
+    ("line", "read"),
+    [
+        ("url = one\\\\", "one\\"),
+        ("url = one # a note \\", "one"),
+        ("# a note \\\n\turl = one", "one"),
+        ("url = on\\\ne", "one"),
+        ('url = "one;\\\n#two"', "one;#two"),
+    ],
+    ids=[
+        "an escaped backslash",
+        "a comment behind a value",
+        "a comment line",
+        "continued",
+        "continued in quotes",
+    ],
+)
+def test_only_a_backslash_git_reads_as_a_continuation_joins_two_lines(
+    tmp_path: Path, line: str, read: str
+) -> None:
+    """team-project-collaboration#TC-183, the reader behind it, against git's own reading: a
+    backslash another one escapes, and one in a comment, end their line, so the next section is
+    still a section."""
+    config = tmp_path / "config"
+    write(config, f'[remote "a"]\n\t{line}\n[remote "b"]\n\turl = two\n')
+    for name, value in (("a", read), ("b", "two")):
+        said = git(tmp_path, "config", "--file", str(config), f"remote.{name}.url")
+        assert said == f"{value}\n"  # positive precondition
+    text = config.read_text(encoding="utf-8")
+    assert team_project.remote_urls(config, text) == {"a": read, "b": "two"}
 
 
 def test_status_in_the_specs_layout_reads_the_services_beside_the_specs_repository(
@@ -2326,6 +2902,21 @@ def test_a_broken_import_block_stops_only_the_write_that_must_add_the_import(
     assert team_block_body(workspace_folder)
 
 
+def test_a_parent_claude_md_that_is_no_text_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-156, the workspace folder's `CLAUDE.md` in the specs layout,
+    not UTF-8: could not measure, never a count of what is left."""
+    folder, specs = specs_team(tmp_path)
+    (folder / "CLAUDE.md").write_bytes(b"\xff\xfe\xff\n")
+    run = cli(capsys, "status", specs)
+    assert any(x.startswith("team block: could not measure: ") for x in run.lines), (
+        run.out
+    )
+    assert run.lines[-1] == "status: could not measure", run.out
+    assert run.code == 2, run.out
+
+
 def test_status_counts_a_missing_rules_import_as_left(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -2930,3 +3521,99 @@ def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
         assert f"services in {project}:" in control.lines, control.out
         assert "orders: missing" in control.lines, control.out
         assert f"git clone -- {url('orders')} orders" in control.lines, control.out
+
+
+@pytest.mark.parametrize("folders", ["at the top", "below apps"])
+def test_a_repository_inside_a_monorepo_is_named_by_status_and_before_preflights_refusals(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], folders: str
+) -> None:
+    """team-project-collaboration#TC-126, team-project-collaboration#TC-99, a monorepo that
+    declares its service folders in `package.json`, at its top or below `apps`, its map committed
+    and no list of service folders: once a member's own clone sits in it, `status` and `preflight`
+    print one line that names the declaration, that clone and the list to commit, `preflight` before
+    its refusals of the services' files. The line followed, both are as before the clone. The
+    controls, with no such line: no clone, and a team project beside whose services, repositories
+    with a clone URL each, its own `package.json` declares them."""
+    names = [f"apps/{x}" for x in SERVICES] if folders == "below apps" else SERVICES
+    shop = repository(tmp_path / "shop")
+    write(shop / "package.json", json.dumps({"name": "shop", "workspaces": [*names]}))
+    for name in names:
+        write(shop / name / "package.json", f'{{"name": "{name.split("/")[-1]}"}}\n')
+    write(shop / ".ai" / "team-kit.toml", kit_text(own_release()))
+    git(shop, "add", "-A")
+    where = ("--workspace", str(shop), "--tracked-location", str(shop), "--write")
+    assert run_cli(capsys, "service-index", *where).code == 0
+    git(shop, "add", "-A")
+    git(shop, "commit", "-q", "-m", "the team map")
+    before = {action: cli(capsys, action, shop) for action in ("status", "preflight")}
+    assert [run.code for run in before.values()] == [0, 0], before
+    assert not any("not read" in run.out for run in before.values()), before
+    repository(shop / "tools", commit=True)
+    write(shop / ".git" / "info" / "exclude", "/tools/\n")
+    status, preflight = (cli(capsys, action, shop) for action in before)
+    unread = [x for x in status.lines if x.startswith("not read: package.json: tools ")]
+    assert len(unread) == 1 and ".ai/service-folders.txt" in unread[0], status.out
+    assert status.lines[0] == unread[0], status.out
+    held = {
+        f"refused: {name}/package.json: a file under the service folder {name}"
+        for name in names
+    }
+    assert held <= set(refused(preflight)), preflight.out
+    at = preflight.lines.index(unread[0])
+    assert preflight.lines[at + 1 : -1] == refused(preflight), preflight.out
+    write(shop / ".ai" / "service-folders.txt", "".join(f"{x}\n" for x in names))
+    git(shop, "add", ".ai/service-folders.txt")
+    after = [cli(capsys, action, shop) for action in before]
+    assert [run.code for run in after] == [0, 0], after
+    assert not any("not read" in run.out for run in after), after
+    (tmp_path / "parent").mkdir()
+    project = set_up(tmp_path / "parent", capsys)
+    write(project / "package.json", json.dumps({"workspaces": [*SERVICES]}))
+    git(project, "add", "package.json")
+    parent = [cli(capsys, action, project) for action in before]
+    assert [run.code for run in parent] == [0, 0], parent
+    assert not any("not read" in run.out for run in parent), parent
+
+
+def test_status_lists_only_the_other_repository_of_a_monorepo_whose_map_names_one(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-126, a monorepo whose map also has a row for a repository of
+    its own, `legacy`, with a clone URL: `status` lists that service with its clone command and the
+    team block, and not the project's own `apps/web`. Once cloned as the plan says, `legacy` is
+    present, `apps/web` is still no service of its own, and `status` and `preflight` name the list
+    of service folders to commit."""
+    shop = written_shop(tmp_path, capsys)
+    team_map = shop / ".ai" / "team-map.md"
+    written = team_map.read_text(encoding="utf-8")
+    (row,) = [x for x in written.splitlines() if x.startswith("| apps/web | ")]
+    legacy = f"| legacy | - | - | - | - | - | - | {url('legacy')} |"
+    write(team_map, written.replace(row, f"{row}\n{legacy}"))
+    where = ("--workspace", str(shop), "--tracked-location", str(shop), "--write")
+    assert run_cli(capsys, "service-index", *where).code == 0
+    assert legacy in team_map.read_text(encoding="utf-8").splitlines()
+    git(shop, "add", "-A")
+    git(shop, "commit", "-q", "-m", "the team map")
+    release = [
+        f"release: match: installed {own_release()}, team {own_release()}",
+        "packs: core",
+        f"services in {shop}:",
+    ]
+    block = f"team block: current in {shop / 'CLAUDE.md'}"
+    run = cli(capsys, "status", shop)
+    assert run.lines == [
+        *release,
+        "legacy: missing",
+        f"clone plan, to run in {shop}:",
+        f"git clone -- {url('legacy')} legacy",
+        block,
+        "status: 1 left",
+    ], run.out
+    repository(shop / "legacy", origin=url("legacy"), commit=True)
+    cloned = cli(capsys, "status", shop)
+    unread = cloned.lines[0]
+    assert unread.startswith("not read: package.json: legacy "), cloned.out
+    assert cloned.lines[1:] == [*release, "legacy: present", block, "status: ready"], (
+        cloned.out
+    )
+    assert unread in cli(capsys, "preflight", shop).lines

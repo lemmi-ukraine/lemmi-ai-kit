@@ -1219,6 +1219,33 @@ def test_scaffold_refuses_a_kit_folder_that_is_a_link(
     assert [path for path in shared.rglob("*") if path.is_file()] == []
 
 
+@pytest.mark.parametrize("target", [(), (".",)], ids=["no-target", "dot"])
+def test_scaffold_refuses_a_run_from_inside_a_kit_folder_that_is_a_link(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    target: tuple[str, ...],
+) -> None:
+    """cli-repeated-option-refusal#AC-03: on Linux and macOS the system's working directory
+    (process state, not code) names the folder the link leads to, and only the shell's `PWD`
+    still names the `.ai`. A `PWD` left over from another folder is not read: the run from the
+    project root is the control."""
+    shared = tmp_path / "shared-kit"
+    project = tmp_path / "project"
+    shared.mkdir()
+    project.mkdir()
+    link = project / ".ai"
+    _folder_link(shared, link)
+    monkeypatch.setenv("PWD", str(link))
+    monkeypatch.chdir(link)
+    assert main(["scaffold", *target]) == 2
+    out = capsys.readouterr().out
+    assert out.startswith("error: ") and str(link) in out, out
+    assert list(shared.iterdir()) == []
+    monkeypatch.chdir(project)
+    assert main(["scaffold", *target, "--dry-run"]) == 0, capsys.readouterr().out
+
+
 def test_scaffold_takes_a_target_that_walks_out_of_a_kit_folder(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
