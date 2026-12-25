@@ -34,7 +34,12 @@ from types import FrameType, ModuleType
 from typing import NoReturn, cast
 
 import pytest
-from test_kit_project import refuse, specs_team_layout, team_layout
+from test_kit_project import (
+    linked_worktree,
+    refuse,
+    specs_team_layout,
+    team_layout,
+)
 
 from lemmi_ai_kit import (
     __version__,
@@ -6881,6 +6886,62 @@ def test_the_sessions_of_a_repository_no_map_lists_stay_out_of_the_teams_files(
     assert code == 0, out
     assert _rows_of(private) == {(_S2, UNATTRIBUTED, "sweep")}
     assert _rows_of(team) == {(_S1, UNATTRIBUTED, "sweep")}
+
+
+@pytest.mark.parametrize("where", ["alone", "in a team folder"])
+def test_a_worktrees_usage_outlives_it_in_the_main_folder_of_its_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    """A linked worktree inside its repository, where Claude Code makes one: a repository alone,
+    which holds an `.ai/` that git ignores, or one with none, in a team folder whose map does not
+    list it. A record written in the worktree would go with `git worktree remove`, which says nothing.
+    `usage append` there records in the repository's main folder; the worktree gains no `.ai/`, and
+    the team's ledger no record."""
+    team = _team(tmp_path / "team", ignores_usage=True)
+    alone = where != "in a team folder"
+    private = _repo((tmp_path if alone else team) / "private", ignores_usage=False)
+    _write(private / ".gitignore", ".ai/\n.claude/\n")
+    _git(private, "add", ".gitignore")
+    _git(private, "commit", "-q", "-m", "ignores")
+    if alone:
+        (private / ".ai").mkdir()
+    fix = linked_worktree(private, private / ".claude" / "worktrees" / "fix")
+    aggregate = _one_session(tmp_path / "aggregate.json")
+
+    code, out = _run(capsys, _append_argv(aggregate, fix, slug=_TEAM_TASK))
+
+    assert (code, out[0]) == (
+        0,
+        "usage: appended 1, already present 0, not measured 0",
+    ), out
+    assert _rows_of(private) == {(_SESSION_A, _TEAM_TASK, "close")}
+    assert not (fix / ".ai").exists()
+    assert not (team / LEDGER_RELATIVE_PATH).exists()
+
+
+def test_a_sweep_counts_the_records_of_a_repository_no_map_lists_in_its_own_ledger(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two sessions of `private`, a repository in the team folder that the map does not list, last
+    past the window, and its own ledger holds a record of one: the sweep counts only the other as
+    waiting. The team's ledger, its kit project's, holds none of them."""
+    home = tmp_path / "home"
+    home.mkdir()
+    # Process state the extractor reads: where its session stores are.
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    team = _team(tmp_path / "team", ignores_usage=True)
+    private = _repo(team / "private", ignores_usage=False)
+    for session in (_S1, _S2):
+        _stored_across(_store(home, private), session, "2027-01-08", "2027-01-09")
+    bash = {"tools": {"main": {"Bash": 1}}}
+    handoff = {**_session(_S1, counts=bash), "event": "handoff", "date": "2027-01-08"}
+    _ledger(private, _lines(handoff))
+
+    _, out = _run(capsys, _sweep_argv(private, *_FIRST_WEEK))
+
+    left = "sessions that last past --until, left to the next window: 1"
+    assert f"usage sweep: .: {left}" in out, out
 
 
 def test_a_team_ledger_git_would_track_is_refused_naming_the_team_project_and_the_fix(
