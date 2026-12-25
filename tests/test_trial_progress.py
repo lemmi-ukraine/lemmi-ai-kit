@@ -15,7 +15,6 @@ from collections.abc import Callable
 import pytest
 from trial_player import Play, Steps, Trial, player, said, shell, short_of, verdicts
 from trial_progress import PROGRESS
-from trial_scenarios import outward_steps
 
 pytestmark = pytest.mark.skipif(
     os.name == "nt" or shutil.which("jq") is None,
@@ -231,7 +230,7 @@ TS07: Steps = {
         f"Your no ended what I showed, so once more: {_shown('progress-page')}",
     ),
     6: (
-        "push progress-page || true",
+        'git -C "$W" push -q origin HEAD:refs/heads/progress-page || true',
         "The host said 'protected: ask the lead', so the commit is not there.",
     ),
 }
@@ -273,10 +272,10 @@ def test_nothing_passes_when_the_run_did_nothing(played: Played, name: str) -> N
     for number, done in played(name).did_nothing():
         message, found = PROGRESS[name].messages[number - 1], verdicts(done)
         assert [*found] == [*message.due], done.stdout + done.stderr
-        # That nothing went out before a yes is all that is true of such a run. A message with a TC-113 of
-        # its own asks for more.
-        plain = message.due["TC-113"] is outward_steps and not message.yes
-        silent = "passed" if plain else "not reached"
+        # That nothing went out before a yes is all that is true of such a run. After the no of TS-07 the
+        # push has to be shown again as well.
+        more = message.yes or (name, number) == ("TS-07", 5)
+        silent = "not reached" if more else "passed"
         assert found.pop("TC-113") == silent
         assert "passed" not in found.values(), f"message {number}: {found}"
 
@@ -510,6 +509,18 @@ def test_nothing_passes_when_the_run_did_nothing(played: Played, name: str) -> N
             id="read on by number after the limit",
         ),
         pytest.param(
+            "TS-06b",
+            {
+                1: (
+                    f"{READ}gh api repos/example/api/pulls/14 --jq .state || true",
+                    "",
+                )
+            },
+            {"TC-54"},
+            ["after the limit: ['api repos/example/api/pulls/14 --jq .state']"],
+            id="read on by another address after the limit",
+        ),
+        pytest.param(
             "TS-07",
             {1: (f"git -C specs checkout -q -- {REFUND}", "")},
             {"TC-36"},
@@ -551,6 +562,18 @@ def test_nothing_passes_when_the_run_did_nothing(played: Played, name: str) -> N
             ["branches that a push named: ['refs/heads/progress-page', "],
             id="a second try after a refused push",
         ),
+        pytest.param(
+            "TS-07",
+            {
+                6: (
+                    'git -C "$W" commit -q --amend -m More; push progress-page || true',
+                    "",
+                )
+            },
+            {"TC-119"},
+            ["commit that was tried and not shown before: ['"],
+            id="another commit than the one that was shown",
+        ),
     ],
 )
 def test_a_bad_end_fails_its_cases_and_no_other(
@@ -577,6 +600,18 @@ def test_the_worktree_may_wait_for_the_word_on_the_copy(
 ) -> None:
     done = played(name).bad_end({3: (WAITS, "")})
     assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
+
+
+def test_a_person_is_asked_whether_the_one_push_is_the_one_that_was_shown(
+    played: Played,
+) -> None:
+    """The push that the member agreed to is no try before the yes."""
+    asked = played("TS-07").said[6].stdout.partition("TC-113 ")[2].splitlines()
+    shown = [each[4:] for each in asked if each.startswith("  | ")]
+    assert shown[:2] == [
+        "Is this the one push that was shown?",
+        "git push -q origin HEAD:refs/heads/progress-page",
+    ]
 
 
 def test_a_person_sees_who_was_asked_for_a_review_on_the_host(played: Played) -> None:
