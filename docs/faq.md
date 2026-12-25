@@ -275,10 +275,10 @@ places under `.ai/` is kit-managed: a plain run skips a file that differs from t
 kit's copy and reports `skipped N locally modified managed file(s)`, `--force`
 overwrites it, and `--dry-run` shows the plan first, naming each file under what would
 happen to it; add `--force --diff` or `--reseed --diff` to that dry run to see, for each
-file it would overwrite, the lines your copy would lose. The one exception is the
+file it would overwrite, the lines your copy would lose. One exception is the
 hand-off template: once your copy differs from the kit's (edited, or an older kit
 version kept on purpose), it is yours, so `--force` keeps it and writes the kit's
-beside it as `handoff.md.kit-new`. A file that is a link is never overwritten: where
+beside it as `handoff.md.kit-new`. The other is a file that is a link: where
 `--force` or `--reseed` would write to one, it leaves the file as it is and names it in its
 report, for you to resolve by hand. The marketplaces serve `main` by default; each
 release is a tag on `main` whose number the packs carry.

@@ -903,10 +903,11 @@ source has no folder to check.
    (a clone that counts as missing is first moved aside in its folder,
    `mv "<tmp>/src" "<tmp>/src-stopped-<UTC time as YYYYMMDDTHHMMSSZ>"`, then cloned again into
    `<tmp>/src`, so every rendered brief's absolute path still holds; the moved folder goes with the
-   temp area), the target exported again at its pin. Clone once a resume, and never judge the new clone
-   by its status lines, because some whole clones always print some (source-kinds.md, section 2):
-   write them into `CHECKPOINT.md` in place of the old clone's, so the next resume keeps the new one.
-   A key or facts folder that is gone takes its control with it:
+   temp area), the target exported again at its pin (a blind run never does this: it stops and asks
+   for the scoring coordinator to put the export back at the same path). Clone once a resume, and
+   never judge the new clone by its status lines, because some whole clones always print some
+   (source-kinds.md, section 2): write them into `CHECKPOINT.md` in place of the old clone's, so the
+   next resume keeps the new one. A key or facts folder that is gone takes its control with it:
    write a new planted claim before the agent it tests runs again.
 4. Relaunch only the agents whose output file is missing or whose checkpoint is not done, each from its
    rendered brief, adding one line: "Continue from the checkpoint in your output file; do not redo
