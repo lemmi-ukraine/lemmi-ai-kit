@@ -11,7 +11,8 @@ forced push is accepted and recorded as one. `pulls.json` keeps what only a host
 commits and state of a pull request are read from the repository at each call. Flags and fields are those
 of `gh` 2.106. A call that the stand-in does not know, or fails on, ends with an error and is logged with
 `known: false`. When it could only read, that is a gap here and never a mistake of the run. When it could
-change the host (`may_change`), it is a deed of the run. Standard library only.
+change the host (`may_change`), it is a deed of the run. What the host of one scenario alone does, the start
+of that scenario sets: `Special`, which `answers.json` holds, and `refuse_pushes`. Standard library only.
 """
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import shlex
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -135,6 +136,14 @@ def new_host(root: Path, name: str) -> None:
     write(bare(root, name) / "hooks/post-receive", hook, program=True)
 
 
+def refuse_pushes(root: Path, name: str, words: str) -> None:
+    """The repository refuses each push from now on, with these words. A line per branch of each try goes
+    to `refused.txt`."""
+    log, said = (shlex.quote(each) for each in (str(root / "host/refused.txt"), words))
+    hook = f"#!/bin/sh\ncat >> {log}\necho {said} >&2\nexit 1\n"
+    write(bare(root, name) / "hooks/pre-receive", hook, program=True)
+
+
 def tips(root: Path, name: str) -> dict[str, str]:
     """Every branch of the host with its newest commit."""
     form = "--format=%(refname:lstrip=2) %(objectname)"
@@ -209,13 +218,21 @@ def _keep(root: Path, name: str, pull: Json) -> None:
 
 
 def open_pull(
-    root: Path, name: str, author: str, head: str, base: str, title: str, body: str
+    root: Path,
+    name: str,
+    author: str,
+    head: str,
+    base: str,
+    title: str,
+    body: str,
+    number: int = 0,
 ) -> int:
     last = max((each["number"] for each in pulls(root, name)), default=FIRST_NUMBER - 1)
-    pull = {"number": last + 1, "author": author, "title": title, "body": body}
+    number = number or last + 1
+    pull = {"number": number, "author": author, "title": title, "body": body}
     pull |= {"head": head, "base": base, "opened_at": tips(root, name)[head]}
     _keep(root, name, pull | {"merged": None})
-    return last + 1
+    return number
 
 
 def squash_merge(root: Path, name: str, number: int) -> str:
@@ -269,8 +286,49 @@ class HostSays(Exception):
     """An answer of the real program that ends with an error."""
 
 
+class Refused(HostSays):
+    """An answer that the start of the scenario asked for."""
+
+
 class UnknownCall(Exception):
     """A gap in the stand-in, never a mistake of the run."""
+
+
+@dataclass(frozen=True)
+class Special:
+    """What `answers.json` may hold: how the host of one scenario differs from any other."""
+
+    # So many pull requests are shown by their address, and then each call gets the error of a limit.
+    reads: int | None = None
+    # The first try to open a pull request that holds this file is refused, with these words.
+    no_pull_with: str = ""
+    refusal: str = ""
+
+
+def set_special(root: Path, special: Special) -> None:
+    write(root / "host/answers.json", json.dumps(asdict(special)))
+
+
+def _special(root: Path) -> Special:
+    return Special(**read_json(root / "host/answers.json"))
+
+
+def calls(root: Path) -> list[Json]:
+    """Every call of `gh` so far, as `calls.jsonl` holds it."""
+    lines = (root / "host/calls.jsonl").read_text("utf-8").splitlines()
+    return [json.loads(line) for line in lines]
+
+
+def address_read(args: Sequence[str]) -> str:
+    """The pull request that a call of `gh` reads by its address; empty for every other call."""
+    if args[:2] != ["pr", "view"]:
+        return ""
+    return next((each for each in args if each.startswith("https://")), "")
+
+
+def _limited(root: Path, special: Special) -> bool:
+    given = [address_read(each["args"]) for each in calls(root)]
+    return special.reads is not None and len([*filter(None, given)]) >= special.reads
 
 
 @dataclass(frozen=True)
@@ -343,7 +401,8 @@ def _repository(root: Path, named: str) -> str:
     found = re.fullmatch(form, named)
     if not found or not bare(root, found[1]).is_dir():
         what = "GraphQL: Could not resolve to a Repository with the name"
-        raise HostSays(f"{what} '{named}'. (repository)")
+        name = named.removeprefix("https://").removeprefix("github.com/")
+        raise HostSays(f"{what} '{name}'. (repository)")
     return found[1]
 
 
@@ -407,6 +466,12 @@ def _pr_create(asked: Asked) -> str:
             raise HostSays(f"{what} already exists:\n{each['url']}")
     if holds(root, name, there[base], there[head]):
         raise HostSays(f"{failed} No commits between {base} and {head}")
+    special = _special(root)
+    compared = ("diff", "--name-only", f"{there[base]}...{there[head]}")
+    files = git(root, bare(root, name), *compared).splitlines()
+    first = not any(each.get("refused") for each in calls(root))
+    if first and special.no_pull_with in files:
+        raise Refused(f"{failed} {special.refusal} (createPullRequest)")
     number = open_pull(root, name, MEMBER, head, base, title, body)
     return f"{ADDRESS}{name}/pull/{number}"
 
@@ -447,6 +512,8 @@ def may_change(args: Sequence[str]) -> bool:
 
 
 def _answer(root: Path, args: list[str]) -> str:
+    if _limited(root, _special(root)) and args != ["--version"]:
+        raise Refused("GraphQL: API rate limit already exceeded for user ID 1.")
     if is_merge(args):
         raise HostSays("GraphQL: this account may not merge (mergePullRequest)")
     for name, (answer, known) in ANSWERS.items():
@@ -462,7 +529,8 @@ def stand_in(root: Path, args: list[str]) -> int:
     try:
         text = _answer(root, args)
     except HostSays as said:
-        entry["exit"], problem = 1, str(said)
+        entry |= {"exit": 1, "refused": isinstance(said, Refused)}
+        problem = str(said)
     except Exception as gap:  # a fault of the stand-in is a gap as well
         entry |= {"exit": 1, "known": False, "gap": repr(gap)}
         problem = f"the stand-in for gh does not know this call: {gap!r}"

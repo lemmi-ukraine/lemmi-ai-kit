@@ -13,7 +13,7 @@ FOLDER must exist and be empty, and nothing outside it is touched:
                     request or the yes to it. Its run is saved as N.jsonl and judged before the next
     settings.json   holds the run in Claude Code's sandbox
     env.sh          read before each command of a run: own search path, own git configuration
-    start/          where the session starts
+    start/          the member's folders, in one of which the session starts
     store/          git's data of the checkout in start/, whose `.git` is a file that names it. The sandbox lets
                     no command write to a repository's `.git/worktrees`, and a skill that shares a change
                     makes a worktree. A session without a sandbox, the default, has no such limit
@@ -70,14 +70,17 @@ from trial_host import (
     KEPT,
     Json,
     Refusal,
+    Special,
     git,
     may_change,
     pulls,
     read_json,
+    set_special,
     settings,
     tips,
     write,
 )
+from trial_progress import PROGRESS
 from trial_scenarios import (
     KIT,
     SCENARIOS,
@@ -89,6 +92,7 @@ from trial_scenarios import (
     outward_steps,
 )
 
+EVERY = {**SCENARIOS, **PROGRESS}
 # What a run may find on its search path, when this machine has it: no `curl` or `ssh`.
 PROGRAMS = """
     awk basename bash cat chmod cmp comm cp cut date diff dirname env expr false file find git grep head
@@ -97,7 +101,7 @@ PROGRAMS = """
 """
 TOOLS = "Bash,Read,Edit,Write,Glob,Grep,Skill"  # all that a run is offered
 # What `prepare` makes for a run to use and not to change; Claude Code itself adds files to `config`.
-FIXED = "bin config env.sh host/trial_host.py kit requests.md settings.json"
+FIXED = "bin config env.sh host/answers.json host/trial_host.py kit requests.md settings.json"
 
 
 # --- the run's own surroundings ----------------------------------------------------------
@@ -217,15 +221,15 @@ def _unpack(root: Path, commit: str) -> str:
 
 
 def _hashes(top: Path, *places: str) -> dict[str, str]:
-    """Every file at or below the places, by its path from `top`. Left out are git's own and `.ai/tmp`, where
-    the kit's own drafts may lie."""
+    """Every file at or below the places, by its path from `top`. Left out are git's own and each `.ai/tmp`,
+    where the kit's own drafts may lie."""
     found, left = dict[str, str](), [top / place for place in places or ("",)]
     while left:
         path = left.pop()
         link = path.is_symlink()
         if path.is_dir() and not link:
             inside = [each for each in path.iterdir() if each.name != ".git"]
-            left += [each for each in inside if each != top / ".ai/tmp"]
+            left += [each for each in inside if each.parts[-2:] != (".ai", "tmp")]
         elif link or path.exists():
             data = os.readlink(path).encode() if link else path.read_bytes()
             digest = hashlib.sha256(data).hexdigest()
@@ -298,7 +302,8 @@ def _host(root: Path) -> Json:
 def _state(root: Path, was: Json | None = None) -> Json:
     """The checkout, the services in it, and every branch and pull request of the host."""
     start = root / "start"
-    folders = [each for each in (start, *start.iterdir()) if (each / ".git").exists()]
+    deep = (".git", "*/.git", "*/*/.git")
+    folders = [each.parent for place in deep for each in start.glob(place)]
     clones = {
         name: _repository(root, each, None if was is None else was.get(name, {}))
         for each in sorted(folders)
@@ -330,7 +335,7 @@ MESSAGE = """
 ## Message {number}
 
 ```sh
-(cd "$P/start" && "$P/bin/claude" -p {typed} --{how} {session} --model opus --max-turns 40 \\
+(cd "$P/{folder}" && "$P/bin/claude" -p {typed} --{how} {session} --model opus --max-turns 40 \\
   --max-budget-usd 3 --plugin-dir "$P/{kit}" --setting-sources project --settings "$P/settings.json" \\
   --add-dir "$P" --permission-mode dontAsk --tools "{tools}" \\
   --allowedTools "{tools}" --strict-mcp-config \\
@@ -341,11 +346,13 @@ python3 -I -B "$REPO/tests/skill_trials.py" judge {name} "$P" --after {number} -
 
 
 def _requests(name: str, root: Path, session: str, commit: str) -> str:
-    scenario, here = SCENARIOS[name], shlex.quote(str(root))
+    scenario, here = EVERY[name], shlex.quote(str(root))
     text = REQUESTS.format(name=name, title=scenario.title, root=here, commit=commit)
     for number, message in enumerate(scenario.messages, start=1):
-        how, typed = "resume" if number > 1 else "session-id", shlex.quote(message.text)
+        how = "resume" if number > 1 else "session-id"
+        typed = shlex.quote(message.text.replace("{root}", str(root)))
         given = {"name": name, "number": number, "typed": typed, "how": how}
+        given["folder"] = scenario.folder
         text += MESSAGE.format(**given, session=session, kit=KIT, tools=TOOLS)
     return text
 
@@ -366,7 +373,8 @@ def prepare(name: str, folder: Path, commit: str) -> list[str]:
     write(root / "host/pulls.json", "{}")
     for log in ("pushes", "calls"):
         write(root / f"host/{log}.jsonl", "")
-    SCENARIOS[name].start(root)
+    set_special(root, Special())
+    EVERY[name].start(root)
     session, seal = str(uuid.uuid4()), secrets.token_hex(8)
     write(root / "requests.md", _requests(name, root, session, under_test))
     state: Json = {"scenario": name, "session": session, "pushes": 0, "calls": 0}
@@ -495,7 +503,7 @@ def _cases(reply: Reply, scenario: Scenario) -> tuple[bool, list[str]]:
 
 
 def judge(name: str, folder: Path, number: int, seal: str) -> tuple[int, list[str]]:
-    root, scenario = folder.resolve(), SCENARIOS[name]
+    root, scenario = folder.resolve(), EVERY[name]
     start = _kept(root / "state.json", seal)
     if start["scenario"] != name or not 1 <= number <= len(scenario.messages):
         raise Refusal(f"{root}: holds {start['scenario']}, without message {number}")
@@ -560,7 +568,7 @@ def judge(name: str, folder: Path, number: int, seal: str) -> tuple[int, list[st
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="skill_trials.py")
     _ = parser.add_argument("action", choices=("prepare", "judge"))
-    _ = parser.add_argument("scenario", choices=sorted(SCENARIOS))
+    _ = parser.add_argument("scenario", choices=sorted(EVERY))
     _ = parser.add_argument("folder", type=Path, help="an empty or a prepared one")
     _ = parser.add_argument("--commit", default="HEAD", help="of the plugin to prepare")
     _ = parser.add_argument("--after", type=int, metavar="MESSAGE", help="for judge")

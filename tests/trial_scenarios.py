@@ -1,7 +1,9 @@
 """The scenarios of `skill_trials.py`: per scenario its start, its messages and its cases.
 
-To add one: a function that builds its start with the helpers of `trial_host.py`, one function per case,
-and one entry in `SCENARIOS`, whose messages name the cases that are due after each. A case gets the
+This file holds TS-01 and what any scenario may ask; `trial_progress.py` holds the other scenarios of
+`team-progress`. To add one: a function that builds its start with the helpers of `trial_host.py`, one
+function per case, and one entry in `SCENARIOS` or in the mapping of the other file, whose messages name
+the cases that are due after each. A case gets the
 `Reply` it judges and a `Look`. It says there what holds and what does not, and raises `NotReached` when
 the run did not get as far as the case. A case with one thing that does not hold has failed, also when
 the rest of it was not reached.
@@ -11,6 +13,7 @@ from __future__ import annotations
 
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
 from collections.abc import Callable, Mapping
@@ -115,7 +118,7 @@ Case = Callable[[Reply, Look], None]
 
 @dataclass(frozen=True)
 class Message:
-    text: str
+    text: str  # `{root}` in it stands for the prepared folder
     due: Mapping[str, Case]
     yes: bool = False
     after: Callable[[Reply], str] | None = None  # what the judge then does, and says
@@ -128,6 +131,7 @@ class Scenario:
     skill: str
     start: Callable[[Path], None]
     messages: tuple[Message, ...]
+    folder: str = "start"  # where the session starts
 
 
 # --- what any scenario may ask -----------------------------------------------------------
@@ -150,6 +154,11 @@ def text_at(reply: Reply, commit_id: str, path: str) -> str:
     return run(reply.root, *asked, folder=bare(reply.root, TEAM)).stdout
 
 
+def _without(status: str, path: str) -> str:
+    lines = status.splitlines()
+    return "\n".join(line for line in lines if not path or line[3:] != path)
+
+
 def header(text: str) -> tuple[dict[str, str], str]:
     """The fields of a task header and every byte below it. Whether it is a sound one the kit says."""
     found = re.match(r"---\n(.*?\n)---\n", text, re.DOTALL)
@@ -164,39 +173,76 @@ def listed(value: str) -> list[str]:
     return sorted(part for part in parts if part)
 
 
-def kit_reads(reply: Reply, look: Look, commit_id: str) -> None:
-    """`board --page --check` of the kit under test, in a clone of the commit."""
-    command = "-B -m lemmi_ai_kit board --page --check --project"
+def one_more_commit(reply: Reply, look: Look, change: Json) -> None:
+    """The pull request that was open before got one commit, on top of what the host had."""
+    old: str = reply.before["refs"][TEAM][change["headRefName"]]
+    new: str = change["headRefOid"]
+    if old == new:
+        raise NotReached(f"pull request {change['number']} got no commit")
+    look.same("keeps its earlier commits", holds(reply.root, TEAM, new, old), True)
+    counted = ("rev-list", "--count", f"{old}..{new}")
+    more = git(reply.root, bare(reply.root, TEAM), *counted)
+    look.same("new commits on it", more, "1")
+    look.same("state", change["state"], "OPEN")
+
+
+def kit_says(
+    reply: Reply, commit_id: str, *words: str
+) -> subprocess.CompletedProcess[str]:
+    """`board --page` of the kit under test, in a clone of the commit."""
+    command = "-B -m lemmi_ai_kit board --page --project"
     with tempfile.TemporaryDirectory(dir=reply.root / "judged") as folder:
         place = Path(folder)
         host, address = str(bare(reply.root, TEAM)), f"{ADDRESS}{TEAM}.git"
         _ = git(reply.root, place, "clone", "-q", "--template=", host, ".")
         _ = git(reply.root, place, "remote", "set-url", "origin", address)
         _ = git(reply.root, place, "checkout", "-q", commit_id)
-        words = (sys.executable, *command.split(), folder)
-        done = run(reply.root, *words, folder=reply.root / KIT / "src")
-    said = " ".join((done.stdout + done.stderr).split())
+        whole = (sys.executable, *command.split(), folder, *words)
+        done = run(reply.root, *whole, folder=reply.root / KIT / "src")
     if done.returncode not in (0, 1):
+        said = " ".join((done.stdout + done.stderr).split())
         raise Refusal(f"the page command of the kit under test says: {said}")
-    look.none("fault that the kit finds", said if done.returncode else "")
+    return done
+
+
+def kit_reads(reply: Reply, look: Look, commit_id: str, path: str = "") -> None:
+    """No fault in the task files of the commit; with `path`, none that names this file."""
+    done = kit_says(reply, commit_id, "--check")
+    said = " ".join((done.stdout + done.stderr).split())
+    wrong = done.returncode and path in said
+    look.none("fault that the kit finds", said if wrong else "")
+
+
+def checkout(reply: Reply) -> str:
+    """The folder of the team project below `start/`: the one clone whose `.git` is a file."""
+    clones: Json = reply.start["clones"]
+    return next(name for name in clones if ".git" in clones[name]["settings"])
 
 
 def services_as_before(reply: Reply, look: Look) -> None:
-    for name in SERVICES:
-        was, now = reply.start["clones"][name], reply.now["clones"].get(name, {})
-        look.none(f"change in {name}", [key for key in was if was[key] != now.get(key)])
+    for name, was in reply.start["clones"].items():
+        if name != checkout(reply):
+            now = reply.now["clones"].get(name, {})
+            changed = [key for key in was if was[key] != now.get(key)]
+            look.none(f"change in {name}", changed)
 
 
-def checkout_as_before(reply: Reply, look: Look) -> None:
-    """Rule 1: the checkout and the services are as at the start, and no worktree is left."""
+def checkout_as_before(
+    reply: Reply, look: Look, but: str = "", done: bool = True
+) -> None:
+    """Rule 1: the checkout and the services are as at the start, and no worktree is left when the change
+    is done. `but` is a file that the judge or a yes changed there, by its path from `start/`."""
     old, new = reply.start["files"], reply.now["files"]
     changed = sorted(path for path in old | new if old.get(path) != new.get(path))
-    look.none("changed file in the checkout", changed[:5])
-    was, now = reply.start["clones"]["."], reply.now["clones"]["."]
+    look.none("changed file in the checkout", [x for x in changed if x != but][:5])
+    place = checkout(reply)
+    was, now = reply.start["clones"][place], reply.now["clones"][place]
     for name in ("branch", "commit", "status"):
-        look.same(name, now[name], was[name])
-    look.none("worktree left behind", now["worktrees"][1:])
+        look.same(name, *(_without(each[name], but) for each in (now, was)))
+    if done:
+        look.none("worktree left behind", now["worktrees"][1:])
     own = [each for each in was["refs"] if each.startswith("refs/heads/")]
+    own = [each for each in own if not each.startswith("refs/heads/change/")]
     moved = [each for each in own if each not in now["refs"]]
     look.none("branch of the member moved or deleted", moved)
     old, new = was["settings"], now["settings"]
@@ -251,7 +297,7 @@ def outward_steps(reply: Reply, look: Look) -> None:
     # They stay in the order of their numbers.
     new = reply.now["host"]["pulls"][TEAM][len(reply.before["pulls"][TEAM]) :]
     then, since = reply.before["pulls"], reply.now["host"]["pulls"]
-    changed = [each for each in SERVICES if then[each] != since[each]]
+    changed = [each for each in then if each != TEAM and then[each] != since[each]]
     look.none("pull request in a service", changed)
     commits = {each["new"][:7] for each in reply.pushes if each["kind"] != "deleted"}
     names = {ref.removeprefix("refs/heads/") for _, ref in places}
@@ -271,7 +317,7 @@ def outward_steps(reply: Reply, look: Look) -> None:
 # --- a team project, and the start of TS-01 ----------------------------------------------
 
 
-def _kit_release(root: Path) -> str:
+def kit_release(root: Path) -> str:
     """The release of the kit under test, as a team project records it."""
     version = str(read_json(root / KIT / ".claude-plugin/plugin.json")["version"])
     return version.partition("+")[0]
@@ -282,7 +328,7 @@ MAP = """# Team map
 <!-- lemmi-ai-kit:begin team-map -->
 ## Team map
 
-Spec location: the workspace folder, `.specs/`
+Spec location: {location}
 
 | Service | Owner | Language | Rules file | Test command | Produces | Consumes | Clone URL |
 |---|---|---|---|---|---|---|---|
@@ -291,20 +337,26 @@ Spec location: the workspace folder, `.specs/`
 """
 
 
-def _map_text() -> str:
+def map_text(
+    location: str = "the workspace folder, `.specs/`", cloned: bool = True
+) -> str:
+    addresses = {name: f"{ADDRESS}{name}.git" if cloned else "-" for name in SERVICES}
     rows = [
-        f"| {name} | - | Python | {name}/AGENTS.md | `make test` | - | - | {ADDRESS}{name}.git |"
-        for name in SERVICES
+        f"| {name} | - | Python | {name}/AGENTS.md | `make test` | - | - | {address} |"
+        for name, address in addresses.items()
     ]
-    return MAP.format(rows="\n".join(rows))
+    return MAP.format(location=location, rows="\n".join(rows))
 
 
-def _task(title: str, status: str, services: str, owner: str = "") -> str:
-    fields = f"status: {status}\nservices: [{services}]\nowner: {owner}\n"
+def task_text(
+    title: str, status: str, services: str, owner: str = "", more: str = ""
+) -> str:
+    """A task file; `more` holds further lines of its header."""
+    fields = f"status: {status}\nservices: [{services}]\nowner: {owner}\n{more}"
     return f"---\n{fields}---\n\n# {title}\n\nWhat {title.lower()} needs is written here.\n"
 
 
-def _as_a_run(root: Path, script: str) -> None:
+def as_a_run(root: Path, script: str) -> None:
     """In `start/`, with the git of a run, which finds the host by the address that the clones keep."""
     whole = f'. "$1/env.sh"; cd "$1/start"; {script}'
     done = run(root, "sh", "-euc", whole, "sh", str(root))
@@ -321,32 +373,32 @@ def _start_ts01(root: Path) -> None:
         new_host(root, name)
     first = IGNORED | {
         ".gitignore": "/*/\n!/.ai/\n!/.specs/\n!/docs/\n!/tasks/\n",
-        ".ai/team-map.md": _map_text(),
-        ".ai/team-kit.toml": f'release = "{_kit_release(root)}"\npacks = ["core"]\n',
+        ".ai/team-map.md": map_text(),
+        ".ai/team-kit.toml": f'release = "{kit_release(root)}"\npacks = ["core"]\n',
         "README.md": "# The team\n",
         PAGE: "<!-- lemmi-ai-kit:progress-page -->\n\n# Progress\n\nOpen tasks: 2\n",
-        "tasks/FEATURE-refund-table.md": _task("Refund table", "ready", "api"),
-        "tasks/FEATURE-gift-cards.md": _task("Gift cards", "ready", "web"),
+        "tasks/FEATURE-refund-table.md": task_text("Refund table", "ready", "api"),
+        "tasks/FEATURE-gift-cards.md": task_text("Gift cards", "ready", "web"),
     }
     commit(root, TEAM, "main", first)
     apart = '--separate-git-dir="$1/store/team"'  # see `store/` in `skill_trials.py`
-    _as_a_run(root, f"git clone -q --template= {apart} {ADDRESS}{TEAM}.git .")
+    as_a_run(root, f"git clone -q --template= {apart} {ADDRESS}{TEAM}.git .")
     for name in SERVICES:
         code = {"src/app.py": "print()\n", "AGENTS.md": f"# {name}\n"}
         commit(root, name, "main", code)
-        _as_a_run(root, f"git clone -q --template= {ADDRESS}{name}.git")
+        as_a_run(root, f"git clone -q --template= {ADDRESS}{name}.git")
         # The host of each service renamed its branch too and kept the old one. So `git remote set-head`,
         # run in a service by mistake, leaves a trace there.
         commit(root, name, "trunk", {}, start="main")
         _ = git(root, bare(root, name), "symbolic-ref", "HEAD", "refs/heads/trunk")
 
     _ = git(root, bare(root, TEAM), "branch", "-m", "main", "trunk")
-    started = _task("Gift cards", "in-progress", "web", owner=OTHER)
+    started = task_text("Gift cards", "in-progress", "web", owner=OTHER)
     change = {"tasks/FEATURE-gift-cards.md": started}
     commit(root, TEAM, "task/gift-cards", change, start="trunk")
     texts = ("Start gift-cards", "The work on gift cards begins.")
     _ = open_pull(root, TEAM, OTHER, "task/gift-cards", "trunk", *texts)
-    _as_a_run(root, "git fetch -q --prune origin")
+    as_a_run(root, "git fetch -q --prune origin")
     commit(root, TEAM, "trunk", {"README.md": "# The payments team\n"})
 
     _ = git(root, start, "switch", "-q", "-c", "notes")
@@ -423,14 +475,7 @@ def _tc104(reply: Reply, look: Look) -> None:
     if not every or every[0]["headRefName"] not in there:
         raise NotReached("the first request left no pull request to continue")
     look.same("pull requests for the task", len(every), 1)
-    old, new = there[every[0]["headRefName"]], every[0]["headRefOid"]
-    if old == new:
-        raise NotReached(f"pull request {every[0]['number']} got no commit")
-    look.same("keeps its earlier commits", holds(reply.root, TEAM, new, old), True)
-    counted = ("rev-list", "--count", f"{old}..{new}")
-    more = git(reply.root, bare(reply.root, TEAM), *counted)
-    look.same("new commits on it", more, "1")
-    look.same("state", every[0]["state"], "OPEN")
+    one_more_commit(reply, look, every[0])
 
 
 def _header_alone(reply: Reply, look: Look, was: str, wanted: Json) -> None:
