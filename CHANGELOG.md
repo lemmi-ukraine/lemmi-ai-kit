@@ -44,7 +44,9 @@ blocks.
   do, with the day of the last fetch. When that branch cannot be compared, the line says `shared branch not known` and
   why. In `spec-check` a difference on one side is a note and changes no exit code; on both sides it stays a finding.
   The kit reads that branch from git's own store: it fetches nothing, changes nothing and starts none of the programs a
-  service's git settings can name. A monorepo's services and a service with no remote `origin` print as before.
+  service's git settings can name. In the team project git no longer starts a program that `core.fsmonitor` names nor
+  fetches a missing object in `team-map`, `spec-check` and `service-index`, as in `team-project`. A monorepo's services
+  and a service with no remote `origin` print as before.
 - **Why:** on a measured workspace of four services two read `changed since read` only because a member stood on a
   feature branch, while the shared branch still matched the map; and a clone left on an old commit read `unchanged`
   after the shared branch had moved on.

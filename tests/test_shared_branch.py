@@ -20,6 +20,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -1403,6 +1404,123 @@ def test_no_program_that_the_services_settings_name_is_started(
     assert scanned(capsys, billing.ws).code == 0
     assert not marker.exists()
     subprocess.run(["git", "status"], cwd=billing.clone, capture_output=True)
+    assert marker.exists()
+
+
+def monorepo(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Service:
+    """A repository with three service folders and their map, cloned once, by its path, so that each
+    object is a file of its own."""
+    top = hosted(tmp_path, MONOREPO, "top")
+    written(capsys, top.seed)
+    top.push({"other/notes.md": "Notes\n"})
+    top.ws.mkdir()
+    git(top.ws, "clone", "-q", str(top.host), "top")
+    return top
+
+
+def test_no_program_that_a_monorepos_settings_name_is_started(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """freshness-shared-branch#TC-34 in a monorepo, whose tracked files both commands list with
+    `git ls-files`: the same programs in the settings and hooks of the one repository. The control,
+    a plain `git ls-files`, starts one."""
+    top = monorepo(tmp_path, capsys)
+    calm = outputs(capsys, top.clone)
+    assert calm[1][0] == 0, calm
+    marker = tmp_path / "ran"
+    program = planted_program(tmp_path / "planted.sh", marker)
+    put(top.clone / ".git", {"info/attributes": "* filter=planted diff=planted\n"})
+    for setting in PROGRAM_SETTINGS:
+        git(top.clone, "config", setting, program)
+    for hook in HOOKS:
+        shutil.copy(program, top.clone / ".git" / "hooks" / hook)
+    assert outputs(capsys, top.clone) == calm
+    assert not marker.exists()
+    subprocess.run(["git", "ls-files"], cwd=top.clone, capture_output=True)
+    assert marker.exists()
+
+
+def clone_of_a_part(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> Path:
+    """A clone of a monorepo that holds a part of the folders and of the objects. Its list of tracked
+    files names a folder it does not hold, which git fetches by itself. What git answers without the
+    fetch depends on its version, a list or a crash, so no case compares what is printed."""
+    copy = monorepo(tmp_path, capsys).clone
+    git(copy, "sparse-checkout", "set", "--cone", "--sparse-index", ".ai", "apps")
+    gone = git(copy, "rev-parse", "HEAD:other").strip()
+    (copy / ".git" / "objects" / gone[:2] / gone[2:]).unlink()
+    for setting, value in {
+        "core.repositoryFormatVersion": "1",
+        "extensions.partialClone": "origin",
+        "remote.origin.promisor": "true",
+    }.items():
+        git(copy, "config", setting, value)
+    return copy
+
+
+def test_the_list_of_tracked_files_fetches_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """freshness-shared-branch#TC-37, the fetch that `git ls-files` makes by itself, over a clone
+    that holds a part of a monorepo. The fetch would start the program that a setting names; the
+    control, a plain `git ls-files`, starts it."""
+    copy, marker = clone_of_a_part(tmp_path, capsys), tmp_path / "ran"
+    program = planted_program(tmp_path / "planted.sh", marker)
+    git(copy, "config", "remote.origin.uploadpack", program)
+    for command in ("team-map", "spec-check"):
+        main([command, "--workspace", str(copy)])
+    assert not marker.exists()
+    subprocess.run(["git", "ls-files"], cwd=copy, capture_output=True)
+    assert marker.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the older git is a script")
+@pytest.mark.parametrize(
+    ("settings", "allowed"),
+    [
+        ({"remote.origin.url": "::x", "alias.remote-": "!'{program}'"}, ""),
+        (
+            {
+                "remote.origin.vcs": "_",
+                "help.autocorrect": "-1",
+                "alias.remote-a": "!'{program}'",
+            },
+            "_",
+        ),
+    ],
+    ids=["an-empty-name", "a-near-name"],
+)
+def test_with_an_older_git_the_list_starts_no_program_named_as_a_transport(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict[str, str],
+    allowed: str,
+) -> None:
+    """freshness-shared-branch#TC-37 with a git before 2.45, which does not know GIT_NO_LAZY_FETCH:
+    the two ways of tests/test_git_objects.py in which settings name a program as the transport of
+    the fetch. The control is git itself, with the list of allowed transports alone."""
+    copy, marker = clone_of_a_part(tmp_path, capsys), tmp_path / "ran"
+    program = planted_program(tmp_path / "planted.sh", marker)
+    for setting, value in settings.items():
+        git(copy, "config", setting, value.format(program=program))
+    older = tmp_path / "older" / "git"
+    older.parent.mkdir()
+    older.write_text(
+        f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{shutil.which('git')}' \"$@\"\n",
+        encoding="utf-8",
+    )
+    older.chmod(0o755)
+    # Process state: the kit looks for git on the search path.
+    monkeypatch.setenv("PATH", f"{older.parent}{os.pathsep}{os.environ['PATH']}")
+    for command in ("team-map", "spec-check"):
+        main([command, "--workspace", str(copy)])
+    assert not marker.exists()
+    subprocess.run(
+        ["git", "ls-files"],
+        cwd=copy,
+        env={**os.environ, "GIT_ALLOW_PROTOCOL": allowed},
+        capture_output=True,
+    )
     assert marker.exists()
 
 
