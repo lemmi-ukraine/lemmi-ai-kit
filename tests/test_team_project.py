@@ -4365,6 +4365,80 @@ def test_a_message_in_another_encoding_is_read(
     ], run.out
 
 
+# The end of a signed text. Git takes a tag with it for a signed one, whoever made it.
+SIGNED = "-----BEGIN PGP SIGNATURE-----\n\nabcd\n-----END PGP SIGNATURE-----\n"
+
+
+@pytest.mark.parametrize("reason", [HOLDS_A_TOKEN, *OTHER_REASONS])
+def test_the_text_of_a_merged_signed_tag_is_judged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], reason: str
+) -> None:
+    """Git copies the whole text of the tag into a header of the merge commit, which no page shows. The
+    refusal names the merge that does not; done so, the project is ready."""
+    member = pushed_member(tmp_path)
+    git(member, "switch", "-q", "-c", "side")
+    committed(member, {"side.md": "side\n"})
+    write(tmp_path / "tag.txt", f"v1\n\n{VALUES[reason]}\n{SIGNED}")
+    git(member, "tag", "-a", "v1", "-F", str(tmp_path / "tag.txt"))
+    git(member, "switch", "-q", "main")
+    committed(member, {"mine.md": "mine\n"})
+    git(member, "merge", "-q", "--no-ff", "-m", "take v1", "v1")
+    run = check(capsys, member)
+    short = git(member, "rev-parse", "--short", "HEAD").strip()
+    (said,) = refused(run)
+    head = f"refused: commit {short}: its header mergetag {reason}; "
+    assert said.startswith(head) and not shows(run, VALUES[reason]), run.out
+    assert run.code == 1 and any(x.startswith("way out: ") for x in run.lines), run.out
+    git(member, "commit", "-q", "--amend", "-m", "again")
+    assert refused(check(capsys, member)), "the control: the way that does not work"
+    (command,) = re.findall(r"\((git merge .*?)\)", said)
+    git(member, "reset", "-q", "--hard", "HEAD~1")
+    words = shlex.split(command.replace("<tag>", "v1"))
+    git(member, *words[1:], "--no-ff", "-m", "take v1")
+    after = check(capsys, member)
+    assert (after.code, refused(after)) == (0, []), after.out
+
+
+@pytest.mark.parametrize("where", ["first line", "further line", "name"])
+@pytest.mark.parametrize("push", ["later", "first"])
+def test_a_header_of_another_program_is_judged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str, where: str
+) -> None:
+    """A tool can write a header of its own into a commit. The control: the same header with a harmless
+    word. Then the commit is made again as the refusal says."""
+    member = pushed_member(tmp_path)
+    if push == "first":
+        git(member, "remote", "remove", "origin")
+    base = git(member, "rev-parse", "HEAD").strip()
+    committed(member, {"a.md": "a\n"})
+    raw = git(member, "cat-file", "commit", "HEAD")
+    for word in ("payments", TOKEN):
+        header = {
+            "first line": f"x-note {word}\n more\n",
+            "further line": f"x-note more\n \n {word}\n",
+            "name": f"{word} more\n",
+        }[where]
+        write(tmp_path / "commit", raw.replace("\n\n", f"\n{header}\n", 1))
+        made = ("hash-object", "-t", "commit", "-w", "--literally")
+        commit = git(member, *made, str(tmp_path / "commit")).strip()
+        git(member, "update-ref", "HEAD", commit)
+        run = check(capsys, member)
+        if word != TOKEN:
+            assert (run.code, refused(run)) == (0, []), run.out
+    short = git(member, "rev-parse", "--short", "HEAD").strip()
+    name = "[GitHub token]" if where == "name" else "x-note"
+    (said,) = refused(run)
+    head = f"refused: commit {short}: its header {name} {HOLDS_A_TOKEN}; "
+    assert said.startswith(head) and not shows(run, TOKEN), run.out
+    git(member, "commit", "-q", "--amend", "-m", "again")
+    assert refused(check(capsys, member)), "the control: the way that does not work"
+    assert "git reset --soft" in said, said
+    git(member, "reset", "-q", "--soft", base)
+    git(member, "commit", "-q", "-m", "again")
+    after = check(capsys, member)
+    assert (after.code, refused(after)) == (0, []), after.out
+
+
 @pytest.mark.parametrize("push", ["later", "first", "before the first commit"])
 def test_the_name_of_the_branch_on_the_host_is_judged_and_never_shown(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str
@@ -4769,7 +4843,7 @@ def test_a_file_name_that_holds_a_value_is_refused_and_shown_without_it(
     assert not shows(run, value), "the output shows the value"
     assert f"[{form}].txt" in listed(run), run.out
     (reason,) = (x for x, held in VALUES.items() if held == value)
-    named = [x for x in refused(run) if f": the name of this file {reason}" in x]
+    named = [x for x in refused(run) if f": its name {reason}" in x]
     assert [x.split(": ")[1] for x in named] == [
         f"[{form}].txt",
         f"docs/[{form}]/x-[{form}].md",
@@ -4777,6 +4851,37 @@ def test_a_file_name_that_holds_a_value_is_refused_and_shown_without_it(
     assert sent_by(member, commit) in named[1], named
     held = f"docs/[{form}]/x-[{form}].md"
     assert holds_a_home(held, 1, sent_by(member, commit)) in refused(run), run.out
+
+
+def its_name_holds_a_token(path: str, place: str = "") -> str:
+    return (
+        f"refused: {path}: its name {HOLDS_A_TOKEN}{place}; give it another name, also in the "
+        "commits that were not pushed"
+    )
+
+
+def test_the_name_of_a_folder_and_of_a_submodule_is_judged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The push sends both. A folder's name stands in the path of the file in it, and that file's own
+    name holds nothing here; a submodule has no file. The control: other names are ready."""
+    member = pushed_member(tmp_path)
+    tip = git(member, "rev-parse", "HEAD").strip()
+    for name in ("payments", TOKEN):
+        committed(member, {f"docs/{name}/plan.md": "a plan\n"})
+        entry = f"160000,{tip},mods/{name}"
+        git(member, "update-index", "--add", "--cacheinfo", entry)
+        git(member, "commit", "-q", "-m", "a submodule")
+        run = check(capsys, member)
+        if name != TOKEN:
+            assert (run.code, refused(run)) == (0, []), run.out
+    assert refused(run) == [
+        its_name_holds_a_token("mods/[GitHub token]", sent_by(member, "HEAD")),
+        its_name_holds_a_token(
+            "docs/[GitHub token]/plan.md", sent_by(member, "HEAD~1")
+        ),
+    ], run.out
+    assert run.code == 1 and not shows(run, TOKEN)
 
 
 @pytest.mark.parametrize(

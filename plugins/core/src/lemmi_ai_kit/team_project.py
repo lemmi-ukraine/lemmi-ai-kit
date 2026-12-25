@@ -1467,6 +1467,16 @@ class SentCopies:
     held: int
 
 
+@dataclass(frozen=True)
+class _CommitTexts:
+    """What a commit sends beside its files: its message, and each of its headers but `author` and
+    `committer` by its name, for each header its whole text. `short` is the commit's short id."""
+
+    short: str
+    message: bytes
+    headers: Mapping[str, bytes]
+
+
 _OBJECT_ID_RE = re.compile(rb"[0-9a-f]{40,64}")
 _GITLINK = "160000"
 _FOLDER = "040000"
@@ -1516,6 +1526,16 @@ _NOT_HERE = "the content git-lfs keeps for it is not on this machine"
 _STAYS_HERE = (
     "; take it out of the index and of the commits that were not pushed, and name the folder in "
     ".gitignore"
+)
+# How the refusal of a commit's header ends. That of a merged signed tag holds the tag's text.
+_TAG_HEADER = "mergetag"
+_MERGE_THE_COMMIT = (
+    "; git commit --amend keeps it, so merge the tag's commit in place of the tag "
+    "(git merge '<tag>^{commit}')"
+)
+_COMMIT_AGAIN = (
+    "; git commit --amend keeps it, so go back below that commit (git reset --soft <commit>~1) "
+    "and commit again"
 )
 # The two in a monorepo whose own folder is taken for a repository. There no commit is wrong.
 _NAMED_WITH_A_URL = (
@@ -1633,11 +1653,24 @@ def _unsent_entries(project: Path, commits: Sequence[str]) -> list[_TreeEntry]:
     return entries
 
 
-def _unsent_messages(
-    project: Path, commits: Sequence[str]
-) -> dict[str, tuple[str, bytes]]:
-    """The short id and the message of each commit of `commits` (`_Push.commits`), by its id: the
-    push sends the message with the commit. The message stands there twice, as git reads it in the
+def _headers(commit: bytes) -> dict[str, bytes]:
+    """The headers of the raw `commit` by name, each with its name and its further lines, those
+    without the space that marks them. Several of one name, as after a merge of several tags, are
+    one text."""
+    found: dict[str, bytes] = {}
+    name = ""
+    for line in commit.partition(b"\n\n")[0].split(b"\n"):
+        if line.startswith(b" "):
+            line = line[1:]
+        else:
+            name = line.partition(b" ")[0].decode("utf-8", "replace")
+        found[name] = found.get(name, b"") + line + b"\n"
+    return found
+
+
+def _unsent_texts(project: Path, commits: Sequence[str]) -> dict[str, _CommitTexts]:
+    """The message and the headers of each commit of `commits` (`_Push.commits`), by its id: the
+    push sends them with the commit. The message stands there twice, as git reads it in the
     encoding the commit names (`i18n.commitEncoding`) and as the commit holds it: where that name
     is wrong, the first is another text."""
     if not commits:
@@ -1661,10 +1694,19 @@ def _unsent_messages(
         if commit:
             read[commit] = (short, message)
     held = _blobs(project, list(read))
-    return {
-        commit: (short, message + b"\n" + held[commit].partition(b"\n\n")[2])
-        for commit, (short, message) in read.items()
-    }
+    texts: dict[str, _CommitTexts] = {}
+    for commit, (short, message) in read.items():
+        headers = _headers(held[commit])
+        texts[commit] = _CommitTexts(
+            short,
+            message + b"\n" + held[commit].partition(b"\n\n")[2],
+            {
+                name: text
+                for name, text in headers.items()
+                if name not in ("author", "committer")
+            },
+        )
+    return texts
 
 
 def _read(path: Path) -> bytes | None:
@@ -1985,16 +2027,16 @@ def _path_refusal(
 
 
 def _own_refusals(copy: SentCopy) -> dict[str, str]:
-    """What `copy` is refused for by its content and its name, each reason with the way out. A
-    gitlink or a folder has no content, and the name of a folder stands in the path of each file in
-    it."""
-    if copy.reasons is None:
+    """What `copy` is refused for by its content and its name, each reason with the way out. The
+    name of a folder stands in the path of each file in it. A gitlink has no content, and the list
+    of refused names is one of files."""
+    if copy.folder:
         return {}
     found = {
         reason: "" if reason == _NOT_HERE else leak_check.way_out(reason)
-        for reason in copy.reasons
+        for reason in copy.reasons or {}
     }
-    why = refused_name(copy.path)
+    why = None if copy.reasons is None else refused_name(copy.path)
     if why is not None:
         found[why] = (
             "; take it out of the index and of the commits that were not pushed and name it in "
@@ -2002,7 +2044,7 @@ def _own_refusals(copy: SentCopy) -> dict[str, str]:
             f"{PurePosixPath(copy.path).name}.example"
         )
     for reason in leak_check.name_reasons(copy.path):
-        found[f"the name of this file {reason}"] = (
+        found[f"its name {reason}"] = (
             "; give it another name, also in the commits that were not pushed"
         )
     return found
@@ -2067,6 +2109,25 @@ def _file_refusals(
     ]
 
 
+def _commit_refusals(commits: Collection[_CommitTexts]) -> list[_Refusal]:
+    """What the message and the headers of each of `commits` are refused for."""
+    refusals: list[_Refusal] = []
+    for commit in commits:
+        for reason in leak_check.reasons(commit.message):
+            said = f"its message {reason}{leak_check.way_out(reason)}"
+            refusals.append(_Refusal(f"commit {commit.short}: {said}", in_commit=True))
+        for name, text in commit.headers.items():
+            way = _MERGE_THE_COMMIT if name == _TAG_HEADER else _COMMIT_AGAIN
+            refusals += [
+                _Refusal(
+                    f"commit {commit.short}: its header {name} {reason}{way}",
+                    in_commit=True,
+                )
+                for reason in leak_check.reasons(text)
+            ]
+    return refusals
+
+
 def _branch_refusals(local: str, on_host: str | None) -> list[_Refusal]:
     """What the name the branch gets on the host is refused for: `on_host`, or without it the
     `local` one. The name itself is never printed."""
@@ -2127,10 +2188,10 @@ def preflight(
         beside = _text_refusals(project, dict.fromkeys(texts))
         push = _next_push(project)
         sent = sent_copies(project, push)
-        messages = _unsent_messages(project, push.commits)
+        commits = _unsent_texts(project, push.commits)
         services, unread = _mapped_services(project)
         embedded = _embedded(project, [copy.path for copy in sent.copies])
-        short = {commit: name for commit, (name, _) in messages.items()}
+        short = {name: commit.short for name, commit in commits.items()}
         refusals = _file_refusals(sent.copies, short, services, embedded)
         left_out = _left_out(project)
     except _GitFailed as failed:
@@ -2145,14 +2206,7 @@ def preflight(
             "does, take the file out of the index and of the commits that were not pushed"
         )
         return Outcome((*not_here, way, "preflight: could not measure"), 2)
-    refusals += [
-        _Refusal(
-            f"commit {name}: its message {reason}{leak_check.way_out(reason)}",
-            in_commit=True,
-        )
-        for name, message in messages.values()
-        for reason in leak_check.reasons(message)
-    ]
+    refusals += _commit_refusals(commits.values())
     refusals += _branch_refusals(push.branch, branch)
     refusals += beside
     if push.refusal:
@@ -2167,7 +2221,7 @@ def preflight(
     if branch is not None:
         named = "the name of the branch on the host"
     lines.append(
-        f"also read: {len(messages)} commit messages, {named}, "
+        f"also read: {len(commits)} commit messages, {named}, "
         f"{len(dict.fromkeys(texts))} text files"
     )
     lines += leak_check.looked_for()
