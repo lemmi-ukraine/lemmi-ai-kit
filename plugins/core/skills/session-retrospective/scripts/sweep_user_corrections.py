@@ -120,7 +120,7 @@ def sweep(retro_dir: Path) -> list[str]:
                     blocks.append((cur_start, " ".join(cur_buf)))
                 cur_start, cur_buf = i, [ln[6:]]
             elif cur_start is not None:
-                if ln.startswith(("ASSISTANT", "  [", "---", "===")):
+                if ln.startswith(("ASSISTANT", "HOST: ", "  [", "---", "===")):
                     blocks.append((cur_start, " ".join(cur_buf)))
                     cur_start, cur_buf = None, []
                 else:

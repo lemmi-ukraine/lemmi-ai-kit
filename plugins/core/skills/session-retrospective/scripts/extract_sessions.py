@@ -1194,8 +1194,8 @@ def process_session(
                     cleaned = clean_user_text(b["text"])
                     if cleaned:
                         had_user_text = True
-                        if not operator:  # injected text rides along as it always did
-                            emit(f"USER: {redact(cleaned)[:PER_MESSAGE_TEXT_CAP]}")
+                        if not operator:  # a scheduled prompt, a skill's text: not the person
+                            emit(f"HOST: {redact(cleaned)[:PER_MESSAGE_TEXT_CAP]}")
                 elif bt == "text":
                     # v4 (C-2): user-typed slash invocations surface as <command-name>
                     # pseudo-user messages (filtered from user text; still not a userMsg).

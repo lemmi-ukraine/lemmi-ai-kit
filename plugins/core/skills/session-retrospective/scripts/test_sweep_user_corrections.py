@@ -367,6 +367,40 @@ def test_the_sweep_reads_the_operator_section_after_the_cap(tmp_path, monkeypatc
         assert _cited_line(hit) == true_line
 
 
+def test_text_the_host_put_into_a_session_is_no_candidate(tmp_path):
+    """A scheduled prompt after the operator's turn holds the words the sweep looks for. The
+    extractor marks it `HOST:`, so it is no candidate, and it ends the operator's block instead of
+    joining it. The same words typed by the operator are one candidate."""
+    operator = _operator_record("please go on with the next file")
+    scheduled = {
+        "type": "user",
+        "message": {"role": "user", "content": "this is wrong, fix it"},
+        "isMeta": True,
+        "turnOrigin": "scheduled",
+        "promptSource": "system",
+    }
+
+    def digest_and_hits(name, rows):
+        source = tmp_path / name / "abcdefgh-0000.jsonl"
+        sessions = tmp_path / name / "retro" / "sessions"
+        sessions.mkdir(parents=True)
+        source.write_bytes(
+            ("\n".join(json.dumps(r) for r in rows) + "\n").encode("utf-8")
+        )
+        sess = ex.process_session(source, sessions)[0]
+        digest = Path(sess["transcriptPath"]).read_text(encoding="utf-8")
+        return digest, sweep.sweep(tmp_path / name / "retro")
+
+    digest, hits = digest_and_hits("scheduled", [operator, scheduled])
+    assert "\nHOST: this is wrong, fix it" in digest
+    assert "USER: this is wrong" not in digest
+    assert hits == []
+    _, typed = digest_and_hits(
+        "typed", [operator, _operator_record("this is wrong, fix it")]
+    )
+    assert len(typed) == 1 and "this is wrong" in typed[0]
+
+
 # Misspelled or double-spaced complaints. On the 2026-12-03 run the markers missed 5 of 8 operator
 # lines saying a question or problem was not understood: "do  not" carried two spaces and the word
 # itself was misspelled. These turns are synthetic, shaped like those misses.

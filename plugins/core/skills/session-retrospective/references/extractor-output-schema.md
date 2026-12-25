@@ -98,9 +98,14 @@ The extractor writes into `<output-dir>` (always repo-relative, e.g. `.ai/tmp/re
 operator's last turns are in that rest. They are kept: every operator turn after the cut is appended
 as a `USER: ` line (each clipped at `PER_MESSAGE_TEXT_CAP`, redacted, outside the byte cap) under a
 heading line that starts with `---` and says how many there are. A turn before the cut stays where it
-happened, so each operator turn is in the digest exactly once. The rule line also ends the `USER:`
-block before it for `sweep_user_corrections.py`. A sub-agent digest has no such section: no operator
-speaks in a helper's transcript.
+happened, so each operator turn is in the digest exactly once. Text the host put into the session
+as a user record (a scheduled prompt, a skill's text) is a `HOST: ` line, so a search for `USER: `
+finds the operator's words alone; a digest of schema 11 or lower marks both `USER: `. The sweep reads
+a digest line by line, so a line of the operator's own message that starts with `HOST: ` ends their
+block there, as one that starts with `ASSISTANT` or `---` does. The rule line also ends the `USER:`
+block before it for `sweep_user_corrections.py`. A sub-agent digest has no such section, because no
+operator speaks in a helper's transcript, and marks every user text `USER: `: the helper's prompt, a
+skill's text.
 
 **Line endings.** Every file the extractor writes (`aggregate.json`, both kinds of digest,
 `interaction-digest.md`) holds LF line endings and no carriage return at all, on every OS, and
