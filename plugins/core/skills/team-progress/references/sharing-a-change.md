@@ -132,6 +132,9 @@ git -C "<team>" log --oneline "origin/<default>..refs/heads/<default>"
 - The second prints commits: they are not on the host, and a later pull stops on them. Name them, and ask the same.
   `unknown revision` means that there is no such local branch; go on.
 
+**Each edit and each commit found here waits for the member's answer before you make the worktree.** A yes to the change itself is
+no such answer, and to tell of it afterwards is too late.
+
 ```bash
 git -C "<team>" check-ignore -q "<tree>" && git -C "<team>" worktree list --porcelain && git -C "<team>" branch --list "change/<name>"
 ```
