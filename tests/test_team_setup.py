@@ -481,6 +481,7 @@ def test_the_names_with_a_place_of_their_own_are_those_the_kit_uses() -> None:
 
 
 def _a_service_repository(project: Path) -> str:
+    """The map has no row for it yet."""
     write(repository(project / "docs") / PAGE, OWN_PAGE)
     return "docs"
 
@@ -518,9 +519,6 @@ def test_a_page_in_a_service_or_elsewhere_is_not_the_teams_page(
 ) -> None:
     team = made(root, layout, 'docs-home = "handbook"\n')
     folder = plant(team.project)
-    text = map_text([("api", "-"), ("docs", "-")], PARENT_LOCATION)
-    if plant is _a_service_repository:
-        write(team.project / ".ai" / "team-map.md", text)
     run = dry_run(capsys, team)
     assert run.code == 0, run.out
     assert named(run, team) == ["handbook/", "tasks/", PAGE]
@@ -1138,6 +1136,20 @@ def test_no_line_shows_the_teams_own_docs_while_the_question_is_open(
     assert ignore_lines(answered, team) == [*home, "!/tasks/"]
 
 
+def test_no_line_shows_what_docs_leads_to_while_the_question_is_open(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = made(root, "monorepo")
+    write(team.project / ".gitignore", "notes/\n")
+    write(team.project / "notes" / "private.md", "# Private\n")
+    (team.project / "docs").symlink_to("notes")
+    asked = dry_run(capsys, team)
+    assert "docs/" in named(asked, team) and ignore_lines(asked, team) == []
+    kit = (team.project / KIT).read_text(encoding="utf-8")
+    write(team.project / KIT, f'{kit}docs-home = "docs"\n')
+    assert ignore_lines(dry_run(capsys, team), team) == ["!/notes/"]
+
+
 @pytest.mark.parametrize("layout", ["parent", "monorepo"])
 def test_a_project_without_a_team_kit_file_gets_the_answer_from_the_scaffold(
     root: Path, capsys: pytest.CaptureFixture[str], layout: str
@@ -1437,6 +1449,12 @@ POINTS: Mapping[str, tuple[str, str, list[int], tuple[int, int]]] = {
     "one end of two items": (
         "- Ask first.\n",
         "- Release only after\n  the lead agrees.\n- Merge only after\n  the lead agrees.\n",
+        [1, 2, 3, 4],
+        (0, 2),
+    ),
+    "an item that goes on at the start of the line": (
+        "- Ask first.\n",
+        "- Release only after\nthe lead agrees.\n- Merge only after\nthe lead agrees.\n",
         [1, 2, 3, 4],
         (0, 2),
     ),
