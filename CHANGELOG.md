@@ -35,6 +35,28 @@ blocks.
 
 ---
 
+## 2026-12-25
+
+### INFRA-MODIFIED: The team check says when the shared block is missing or has another text, keeps a team's packs beside a plugin of its own, and offers no second copy of a service
+- **What:** `team-project status` now looks at the team block in the parent layout too. With no block it says so and
+  counts it as left. A block with another text than the installed kit writes is named, in a monorepo too, and does not
+  count as left: another build may have written it, and only the team lead writes it. When the block cannot be composed
+  (a kit file that is no TOML, team rules over the limit) `status` ends with exit 2. A plugin in `.ai/team-kit.toml`
+  that is no pack of this kit is named beside the packs, in `status` and in the `Team kit:` line, and reaches no install
+  command; when the releases differ, a line says where to look for it. A service whose clone sits in a folder of another
+  name reads `present, other folder` with that name and gets no clone command. The lookup and the workspace scan print
+  one line per folder for repositories one folder too deep, and only count the worktrees of a repository in the team
+  folder.
+- **Why:** each was reproduced: `status: ready` with no block at all, the packs and the release lost from the block over
+  one unknown name, a printed command that made a second clone, and 51 near-equal lines on one workspace. This closes
+  the known gap of the entry of 2026-12-24 about a company's plugin.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `service_index.py` and `cli.py`, their tests,
+  `docs/working-as-a-team.md`, `docs/adoption-guide.md`, `docs/working-on-the-kit.md`, kit-setup's
+  `references/team-project.md` and `references/workspace-mode.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** joining a team project, `team-project status`, `team-map`, workspace mode
+- **Adopter action:** the team lead runs workspace mode once after moving the team to this release, and commits the new
+  block
+
 ## 2026-12-24
 
 ### INFRA-MODIFIED: The docs say what belongs to the whole company, to one team and to one service, and how to set the three up

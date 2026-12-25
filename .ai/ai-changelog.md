@@ -10,6 +10,14 @@
 
 ---
 
+## 2026-12-25
+
+### INFRA-MODIFIED: The team check says when the shared block is missing or has another text, keeps a team's packs beside a plugin of its own, and offers no second copy of a service
+- **What:** `team-project status` checks the team block in every layout but a team folder's old one (its map in `AGENTS.md`): a missing block counts as left; a committed block with another text is named and does not, since another build of the same release writes another text and only the lead writes it; on another release than the team's the text is not compared. A plugin of `packs` that is no pack of the installed kit is kept and named apart, where one such name made the whole list unknown before. New state `present, other folder`. `nested_repositories` prints one line per folder and counts worktrees.
+- **Why:** a member joining a team read `status: ready` over a missing block; one unknown name dropped the release line from the text every session loads; a renamed clone got a clone command; one workspace printed 51 near-equal lines. Each was reproduced, and each has a test that fails on the code before.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `service_index.py`, `cli.py`, `tests/test_team_project.py`, `tests/test_service_index.py`, `docs/working-as-a-team.md`, `docs/adoption-guide.md`, `docs/working-on-the-kit.md`, `plugins/core/skills/kit-setup/references/team-project.md` and `workspace-mode.md`, `CHANGELOG.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** joining a team project, `team-project status`, `team-map`, workspace mode
+
 ## 2026-12-23
 
 ### SKILL-MODIFIED: a task started in a service of a team project keeps its weight record in the team project

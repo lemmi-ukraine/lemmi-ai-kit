@@ -193,11 +193,20 @@ def team(
     return project
 
 
+def with_team_block(project: Path, *services: str) -> Path:
+    """The parent-layout team project `project`, its `CLAUDE.md` holding the team block a write
+    of the map puts there for `services`."""
+    after = service_index.parent_claude(project, project, services).after
+    (project / "CLAUDE.md").write_bytes(after)
+    return project
+
+
 def ready_team(root: Path, release: str | None = None, packs: str = '["core"]') -> Path:
-    """A team project whose one service, orders, is present with the map's remote."""
+    """A team project whose one service, orders, is present with the map's remote, and whose
+    `CLAUDE.md` holds the current team block."""
     project = team(root, [("orders", url("orders"))], release, packs)
     repository(project / "orders", origin=url("orders"))
-    return project
+    return with_team_block(project, "orders")
 
 
 def cli(capsys: pytest.CaptureFixture[str], action: str, project: Path) -> Run:
@@ -337,6 +346,108 @@ def test_a_folder_with_another_remote_is_reported_and_left_alone(
     assert snapshot(billing) == before
 
 
+def test_a_clone_under_another_name_is_named_and_not_cloned_again(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-repairs task: billing's clone sits in `billing-work`, whose address is
+    the row's written another way. `status` names that folder and prints no clone command, which
+    would make a second copy. A second such clone is named too and none is picked. The controls,
+    each still `missing` with its command: a folder of another address, and one another row
+    names. The folders are only read."""
+    project = team(tmp_path, [(name, url(name)) for name in SERVICES])
+    repository(project / "orders", origin=url("billing"))
+    repository(project / "billing-fork", origin="https://other.test/team/billing.git")
+    control = cli(capsys, "status", project)
+    assert "billing: missing" in control.lines, control.out
+    assert clone_commands(control) == [
+        ["git", "clone", "--", url("billing"), "billing"]
+    ]
+    held = repository(
+        project / "billing-work", "git@example.test:team/billing.git", True
+    )
+    before = snapshot(held)
+    one = cli(capsys, "status", project)
+    assert (
+        "billing: present, other folder: billing-work: a clone of its address; rename it to "
+        "billing, the name the kit finds the service by" in one.lines
+    ), one.out
+    assert clone_commands(one) == [], one.out
+    assert one.code == 1, one.out
+    assert snapshot(held) == before
+    repository(project / "billing-2", origin=url("billing"))
+    two = cli(capsys, "status", project)
+    assert (
+        "billing: present, other folder: billing-2, billing-work: a clone of its address; "
+        "rename one of them to billing, the name the kit finds the service by"
+        in two.lines
+    ), two.out
+    assert clone_commands(two) == [], two.out
+
+
+def test_status_says_in_the_parent_layout_that_the_team_block_is_not_current(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-repairs task: with no `CLAUDE.md`, `status` names the file, the command
+    and who runs it, and counts it as left, on the team's release and on another. With a block of
+    another text, here of a map one service shorter, it says so, tells nobody to write on this
+    machine and is ready, since another build of the kit may have written it; after the lead's
+    write it reads `current`. A member on another release gets no comparison of the text. The
+    control: a map in `AGENTS.md`, the old layout, which has no team block, gets no such line."""
+    project = team(tmp_path, [(name, url(name)) for name in SERVICES])
+    for name in SERVICES:
+        repository(project / name, origin=url(name))
+    stale = (
+        f"team block: not current in {project / 'CLAUDE.md'}; service-index --write writes "
+        "it; the team lead runs it and commits the file, and members pull"
+    )
+    absent = cli(capsys, "status", project)
+    assert absent.lines[-2:] == [stale, "status: 1 left"], absent.out
+    assert absent.code == 1, absent.out
+    with_team_block(project, "orders")
+    older = cli(capsys, "status", project)
+    assert older.lines[-2:] == [
+        f"team block: in {project / 'CLAUDE.md'}, with another text than the installed kit "
+        "writes: pull, and write nothing here; if this line stays, tell the team lead, who runs "
+        "status and, when it says the same there, service-index --write, and commits the file",
+        "status: ready",
+    ], older.out
+    assert older.code == 0, older.out
+    written = run_cli(capsys, "service-index", "--workspace", str(project), "--write")
+    assert written.code == 0, written.out
+    ready = cli(capsys, "status", project)
+    assert ready.lines[-2:] == [
+        f"team block: current in {project / 'CLAUDE.md'}",
+        "status: ready",
+    ], ready.out
+    kit_file = project / ".ai" / "team-kit.toml"
+    same = kit_file.read_text(encoding="utf-8")
+    with_team_block(project, "orders")
+    write(kit_file, kit_text("99.0.0"))
+    ahead = cli(capsys, "status", project)
+    assert ahead.lines[-2:] == [
+        "team block: not compared: each release writes its own text, and the installed kit is "
+        "not at the team's release",
+        "status: 1 left",
+    ], ahead.out
+    (project / "CLAUDE.md").unlink()
+    gone = cli(capsys, "status", project)
+    assert gone.lines[-2:] == [stale, "status: 2 left"], gone.out
+    write(kit_file, same)
+    back = run_cli(
+        capsys,
+        "service-index",
+        "--workspace",
+        str(project),
+        "--in-agents-md",
+        "--write",
+    )
+    assert back.code == 0, back.out
+    assert not (project / ".ai" / "team-map.md").exists()
+    old_layout = cli(capsys, "status", project)
+    assert "team block:" not in old_layout.out, old_layout.out
+    assert old_layout.code == 0, old_layout.out
+
+
 @pytest.mark.parametrize(
     ("mapped", "origin", "same"),
     [
@@ -364,6 +475,7 @@ def test_the_forms_of_one_address_are_one_remote(
     controls: another host, another path, a path in another letter case and a local path."""
     project = team(tmp_path, [("orders", mapped)])
     repository(project / "orders", origin=origin)
+    with_team_block(project, "orders")
     run = cli(capsys, "status", project)
     state = "present" if same else "present, other remote"
     assert f"orders: {state}" in run.lines, run.out
@@ -523,12 +635,33 @@ def test_a_release_that_differs_prints_both_and_the_hosts_command_to_move(
     assert run.code == 1, run.out
 
 
-def test_a_pack_that_is_no_kit_pack_is_unknown(
+def test_a_plugin_that_is_no_kit_pack_is_named_and_reaches_no_command(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-88"""
-    run = cli(capsys, "status", ready_team(tmp_path, packs='["core", "mystery"]'))
-    assert "packs: unknown: pack mystery" in run.lines, run.out
+    """team-project-collaboration#TC-88, as the team-status-repairs task changed it: the kit's
+    own pack is kept beside a name that is none, `status` names the other as a plugin of its
+    own, a write keeps the `Team kit:` line with both, and no command to move to the team
+    release installs it: the line after those commands says that the list leaves it out."""
+    packs = '["core", "company-base"]'
+    project = ready_team(tmp_path, release="0.0.1", packs=packs)
+    run = cli(capsys, "status", project)
+    assert (
+        "packs: core; other plugins, no packs of the installed kit: company-base"
+        in run.lines
+    ), run.out
+    commands = [line for line in run.lines if "claude plugin" in line]
+    assert any("lemmi-ai-kit-core@lemmi" in line for line in commands), run.out
+    assert not any("company-base" in line for line in commands), run.out
+    at = run.lines.index(
+        "release:     not in this list: company-base: a pack of the kit's release 0.0.1, or a "
+        "plugin of the team's own; look in that release first, then in the team's rules"
+    )
+    assert "claude plugin install" in run.lines[at - 1], run.out
+    written = run_cli(capsys, "service-index", "--workspace", str(project), "--write")
+    assert written.code == 0, written.out
+    line = "Team kit: 0.0.1, packs core, other plugins company-base"
+    assert line in team_block_body(project), team_block_body(project)
+    assert line in (project / "AGENTS.md").read_text(encoding="utf-8").splitlines()
 
 
 def test_the_lead_moving_the_team_release_turns_a_match_into_a_difference(
@@ -573,7 +706,8 @@ def test_a_team_kit_file_that_cannot_be_read_is_unknown_never_match(
     run = cli(capsys, "status", project)
     assert release_line(run) == f"release: unknown: {reason}", run.out
     assert not any(line.startswith("release: match") for line in run.lines)
-    assert run.code == 1, run.out
+    # The team block cannot be composed from a file that is no TOML, in any layout.
+    assert run.code == (1 if content is None else 2), run.out
 
 
 # --- preflight: the first commit (CLI) ------------------------------------------------------
@@ -1748,7 +1882,7 @@ def test_the_join_clones_every_missing_service_and_ends_ready(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], own_git_config: Path
 ) -> None:
     """team-project-collaboration#TC-129, the first case of TS-02."""
-    project = join_world(tmp_path, own_git_config)
+    project = with_team_block(join_world(tmp_path, own_git_config), *SERVICES)
     first = cli(capsys, "status", project)
     assert first.code == 1, first.out
     commands = clone_commands(first)
@@ -2133,6 +2267,7 @@ def test_the_users_credential_in_a_present_services_remote_is_no_other_remote(
     repository(
         project / "orders", origin="https://u:tok123@example.test/team/orders.git"
     )
+    with_team_block(project, "orders")
     run = cli(capsys, "status", project)
     assert "orders: present" in run.lines, run.out
     assert "tok123" not in run.out + run.err
@@ -2201,6 +2336,7 @@ def test_a_value_continued_on_the_next_line_does_not_hide_the_remote(
     # Positive preconditions: git reads both.
     assert git(orders, "config", "alias.log3") == "log --oneline -3\n"
     assert git(orders, "remote", "get-url", "origin").strip() == url("orders")
+    with_team_block(project, "orders")
     run = cli(capsys, "status", project)
     assert "orders: present" in run.lines, run.out
     assert run.code == 0, run.out
@@ -3506,7 +3642,8 @@ def test_status_in_a_monorepo_prints_only_the_release_and_the_team_block(
     stale = cli(capsys, "status", shop)
     assert stale.code == 1, stale.out
     assert stale.lines[-2:] == [
-        f"team block: not current in {shop / 'CLAUDE.md'}; service-index --write writes it",
+        f"team block: not current in {shop / 'CLAUDE.md'}; service-index --write writes it; "
+        "the team lead runs it and commits the file, and members pull",
         "status: 1 left",
     ], stale.out
     project = team(tmp_path / "parent", [("orders", url("orders"))])
@@ -3567,7 +3704,7 @@ def test_a_repository_inside_a_monorepo_is_named_by_status_and_before_preflights
     assert [run.code for run in after] == [0, 0], after
     assert not any("not read" in run.out for run in after), after
     (tmp_path / "parent").mkdir()
-    project = set_up(tmp_path / "parent", capsys)
+    project = with_team_block(set_up(tmp_path / "parent", capsys), *SERVICES)
     write(project / "package.json", json.dumps({"workspaces": [*SERVICES]}))
     git(project, "add", "package.json")
     parent = [cli(capsys, action, project) for action in before]
@@ -3617,3 +3754,40 @@ def test_status_lists_only_the_other_repository_of_a_monorepo_whose_map_names_on
         cloned.out
     )
     assert unread in cli(capsys, "preflight", shop).lines
+
+
+def test_status_judges_the_team_block_of_a_monorepo_whose_map_names_another_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-repairs task, a monorepo whose map also names a repository of its own,
+    `legacy`, by a clone URL. Its `CLAUDE.md` is committed like any monorepo's, so a block with
+    another text is named and is not left, and a block that is not there is left, on the lead. The
+    map moved to `AGENTS.md` changes nothing: `status` prints there what it prints in a monorepo
+    with no such row."""
+    shop = written_shop(tmp_path, capsys)
+    team_map = shop / ".ai" / "team-map.md"
+    written = team_map.read_text(encoding="utf-8")
+    (row,) = [x for x in written.splitlines() if x.startswith("| apps/web | ")]
+    legacy = f"| legacy | - | - | - | - | - | - | {url('legacy')} |"
+    write(team_map, written.replace(row, f"{row}\n{legacy}"))
+    repository(shop / "legacy", origin=url("legacy"), commit=True)
+    other = cli(capsys, "status", shop)
+    assert other.lines[-3] == "legacy: present", other.out
+    assert other.lines[-2].startswith(
+        f"team block: in {shop / 'CLAUDE.md'}, with another text than the installed kit "
+    ), other.out
+    assert (other.lines[-1], other.code) == ("status: ready", 0), other.out
+    (shop / "CLAUDE.md").unlink()
+    gone = [
+        "legacy: present",
+        f"team block: not current in {shop / 'CLAUDE.md'}; service-index --write writes it; "
+        "the team lead runs it and commits the file, and members pull",
+        "status: 1 left",
+    ]
+    assert cli(capsys, "status", shop).lines[-3:] == gone
+    moved = run_cli(
+        capsys, "service-index", "--workspace", str(shop), "--in-agents-md", "--write"
+    )
+    assert moved.code == 0, moved.out
+    assert not team_map.exists() and not (shop / "CLAUDE.md").exists()
+    assert cli(capsys, "status", shop).lines[-3:] == gone

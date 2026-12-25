@@ -81,13 +81,13 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `team-map` — print a workspace's team map, or one service's row, and the file it was read
   from, found as the multi-service checks find it (`workspace.find_team_map`); then each
   printed service's freshness, one line per service, a `not indexed: nested (<path>)` line for
-  each git repository one folder too deep to be a service, and a sentence on what freshness
+  the git repositories one folder too deep to be services, and a sentence on what freshness
   cannot see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
 - `team-project` — a team member's checks of a team project: `status` compares the installed
   kit's release with the team's, lists each service of the team map with its state and prints
-  `git clone -- <url> <folder>` for each missing one whose values pass the checks, and in the
-  specs layout says whether the workspace folder's CLAUDE.md holds the current team block and
-  imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
+  `git clone -- <url> <folder>` for each missing one whose values pass the checks, and says
+  whether the CLAUDE.md of the folder the services sit in holds the current team block, and in
+  the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
   hold and refuses what must not be pushed;
   `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
   team block and that import in the specs layout. Read-only but for that write: it contacts no
@@ -805,7 +805,8 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         description=(
             "status compares the installed kit's release with the team's .ai/team-kit.toml, "
-            "then lists each service of the team map as present, present with another remote, "
+            "then lists each service of the team map as present, present in a folder of another "
+            "name, present with another remote, "
             "present but not a repository, missing, refused or with no clone URL, and prints "
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
             "preflight lists the files a first commit of the team project would hold and "
@@ -818,8 +819,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "changes hold, and no more. It reads a git-lfs file's content where this clone has it, "
             "and UTF-16 or UTF-32 text only after a byte order mark. A 'left out:' line names a "
             "team file git ignores and changes no exit code. "
-            "In the specs layout status also says whether the workspace folder's CLAUDE.md holds "
-            "the current team block and imports the specs repository's AGENTS.md. "
+            "status also says whether the CLAUDE.md of the folder the services sit in holds the "
+            "current team block, and in the specs layout whether it imports the specs "
+            "repository's AGENTS.md. "
             "parent-claude shows that CLAUDE.md with the current team block, and with the import "
             "when it has none, and with --write writes it; it refuses in any other layout. "
             "Both say why where no line can import that file. "
@@ -3064,9 +3066,9 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     row `service` names) as the file holds them, then the file read, then a tail a reader can
     drop: one `freshness` line per printed service, in the order of its first row and once
     however many rows name it (`service_index.verdicts`, a monorepo's service folders taken as
-    `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for each git
-    repository one folder too deep to be a service (`service_index.nested_repositories`, which
-    lists folders and opens no file; none in a monorepo, whose services are folders of the one
+    `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for the git
+    repositories one folder too deep to be services (`service_index.nested_repositories`, which
+    says what it opens; none in a monorepo, whose services are folders of the one
     repository), and the sentence on what freshness cannot see (`provenance.BLIND_SPOT`),
     whatever the verdicts; 1, one line, when no row names
     `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
@@ -3144,7 +3146,7 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
         reason = problem.what if whole else problem.render(folder)
         tail = [f"freshness {name}: unknown: {reason}" for name in printed]
     else:
-        # A git repository one folder too deep to be a service, named as the dry run names it.
+        # The git repositories one folder too deep to be services, as the dry run prints them.
         if scan.service_folders is None:
             tail += service_index.nested_repositories(folder)
     return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0
