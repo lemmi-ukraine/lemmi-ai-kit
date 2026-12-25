@@ -302,7 +302,8 @@ make each change in a folder of its own, so your checkout stays as it is:
   listed as not checked.
 - **Do you work in a fork of a service?** Make `origin` the team's repository and keep the fork as a second remote. As long as
   `origin` is not the team map's clone URL, which an ssh alias is not either, a doc about that service is listed as not
-  checked unless your clone shows a change, and the agent asks whether the service is the team's before it changes anything.
+  checked unless your clone shows a change. When you ask from that service, the agent asks whether it is the team's before it
+  changes anything.
 - **Once a month the lead asks which docs may be out of date** and has each one checked against the code again; its owner
   reviews the change.
 - **Without the kit** a member edits the same files on the host's web page. When the team project holds a

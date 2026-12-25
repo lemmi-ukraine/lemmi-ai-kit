@@ -64,7 +64,8 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 | 2 | the `default branch` line says that the branch is not known: go on, step 1 of sharing-a-change.md asks the host. That line says to rename the branch, or anything else is wrong: give the member the line and stop |
 
 A `note:` line says that the remote of this service is not the one in the team map, as with a fork or an ssh alias in the
-address. Show it, and before the first change ask once whether this service belongs to the team. On a no, change nothing.
+address, or that it could not be read. Show it, and before the first change ask once whether this service belongs to the team.
+On a no, change nothing.
 
 ## Step 2 — What is asked
 
