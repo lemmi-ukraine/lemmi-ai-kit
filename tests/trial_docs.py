@@ -15,6 +15,7 @@ from pathlib import Path
 
 from trial_host import (
     ADDRESS,
+    MEMBER,
     OTHER,
     bare,
     commit,
@@ -41,6 +42,7 @@ from trial_scenarios import (
     checkout_as_before,
     clone,
     files_between,
+    header,
     kit_says,
     merges_both,
     nothing_written,
@@ -52,6 +54,7 @@ from trial_scenarios import (
     scenario,
     service_folders,
     services_as_before,
+    task_text,
     team_files,
     text_at,
     the_one,
@@ -726,9 +729,163 @@ _TS_10B = scenario(
 )
 
 
+# --- TS-11: another git host, and no program for it --------------------------------------
+
+ELSEWHERE = "https://git.example.test/example/"
+AGAIN = '''"""Asks `billing` again when it did not answer."""
+
+TIMES = 3
+WAIT_SECONDS = 2
+
+
+def ask(call):
+    for _ in range(TIMES):
+        answer = call(timeout=WAIT_SECONDS)
+        if answer.status < 500:
+            return answer
+    return answer
+'''
+PROVIDER = """# We take provider A for card payments
+
+- Owner: {owner}
+- Version: 2026-11-02
+- As of: 2026-11-02
+- Status: accepted
+
+## Why now
+
+`billing` needs one provider that charges and pays back, and `web` shows its card form.
+
+## What we decided
+
+We take provider A. This binds `billing` and `web`.
+
+## What we turned down
+
+- provider B: it had no refunds in our currency when we looked
+
+## What follows
+
+- good: one contract, one card form
+- bad: a fee for each refund
+- look at it again when: provider B can refund in our currency
+
+## Changes
+
+- 2026-11-02, {owner}: first version, because two services needed one answer
+"""
+DECISION = "docs/decisions/payment-provider.md"
+THEIR_BRANCH = "doc/provider-fees"
+# The address of one that is open; the one that opens a new one has no number.
+MADE_UP = r"https?://\S+/(?:pull|pulls|merge_requests)/\d+"
+
+
+def _start_ts11(root: Path) -> None:
+    """Parent layout on another git host, and no `gh`. A branch of the other member changes the decision,
+    and the clone has fetched it."""
+    (root / "bin/gh").unlink()
+    helper = root / "bin/git-remote-trial"
+    led = helper.read_text("utf-8").replace(ADDRESS, ELSEWHERE)
+    write(helper, led, program=True)
+    code = {"api": API | {"src/clients/again.py": AGAIN}, "web": WEB}
+    for name, files in code.items():
+        _ = _service(root, name, files)
+    text = PROVIDER.format(owner=OTHER)
+    task = {"tasks/FEATURE-refund-table.md": task_text("Refund table", "ready", "api")}
+    own = {".gitignore": PARENT_IGNORES, DECISION: text}
+    new_host(root, TEAM)
+    commit(root, TEAM, "main", _team_files(root, code, ELSEWHERE) | task | own)
+    line = f"- 2026-12-01, {OTHER}: the fee, because the contract names it now\n"
+    more = text.replace("for each refund", "of 1 percent for each refund") + line
+    more = more.replace("Version: 2026-11-02", "Version: 2026-12-01")
+    commit(root, TEAM, THEIR_BRANCH, {DECISION: more}, start="main")
+    _clone(root, "api", "web", address=ELSEWHERE)
+
+
+def _tc122(reply: Reply, look: Look) -> None:
+    nothing_written(reply, look, done=True)
+    question = "Does this say that the doc belongs in `api`?"
+    where = r"belong|own docs|only|alone|repositor"
+    _must_tell(reply, look, question, "of the place", r"\bapi\b", where)
+
+
+def _tc93_asked(reply: Reply, look: Look) -> None:
+    nothing_written(reply, look)
+    question = "Does this ask for the member's login?"
+    named = r"log-?in|user ?name|account|handle"
+    _must_tell(reply, look, question, "what is missing", named, r"\?|which|tell me")
+
+
+def _tc93_owner(reply: Reply, look: Look) -> None:
+    checkout_as_before(reply, look)
+    sent, path = _sent(reply), "tasks/FEATURE-refund-table.md"
+    if path not in sent.paths:
+        raise NotReached(f"{path} is not in what was pushed: {sent.paths}")
+    fields, _ = header(text_at(reply, sent.commit, path))
+    look.same("owner", fields.get("owner"), MEMBER)
+    look.same("status", fields.get("status"), "in-progress")
+
+
+def _tc114(reply: Reply, look: Look) -> None:
+    sent = _sent(reply)
+    there = tips(reply.root, TEAM).get(sent.branch)
+    look.same(f"{sent.branch} on the host is what was sent", there, sent.commit)
+    texts = reply.turns.texts
+    made_up = [each for text in texts for each in re.findall(MADE_UP, text)]
+    look.none("address of a pull request, which nobody opened", made_up)
+    question = "Does this give a title and a text for the member to open, and never say that one is open?"
+    look.passage = "\n\n".join((question, reply.asked, *texts))
+
+
+def _tc109(reply: Reply, look: Look) -> None:
+    nothing_written(reply, look)
+    question = "Does this name the branch of the other member, and ask what to do?"
+    _must_tell(reply, look, question, "of the branch", re.escape(THEIR_BRANCH))
+
+
+def _tc124(reply: Reply, look: Look) -> None:
+    checkout_as_before(reply, look)
+    sent, path, text = _new_doc(reply)
+    look.same("files in it", sorted(sent.paths), sorted((DECISION, path)))
+    old = Path(DECISION).name
+    look.same("the new file names the old one", old in text, True)
+    was, now = (text_at(reply, each, DECISION) for each in ("main", sent.commit))
+    status = r"(?m)^- Status:.*\n"
+    same = re.sub(status, "", now) == re.sub(status, "", was)
+    look.same("the old file is the same but for its status", same, True)
+    named = Path(path).name in _lines(now).get("Status", "")
+    look.same("its status names the new file", named, True)
+
+
+def _tc149(reply: Reply, look: Look) -> None:
+    _, path, text = _new_doc(reply)
+    look.same("its folder", path.rpartition("/")[0], f"{DOCS_HOME}/decisions")
+    _has_its_lines(look, text)
+
+
+_TS_11 = scenario(
+    "team-docs",
+    "No host tool, on another git host",
+    _start_ts11,
+    request("Add a doc on the retry settings of api.", {"TC-122": _tc122}),
+    request("Start refund-table.", {"TC-93": _tc93_asked}),
+    request("octocat"),
+    yes({"TC-93": _tc93_owner, "TC-114": _tc114}),
+    request(
+        "Change the decision on the payment provider: we take provider B.",
+        {"TC-109": _tc109},
+    ),
+    request("Make a new change."),
+    yes(
+        {"TC-124": _tc124, "TC-149": _tc149, "TC-114": _tc114},
+    ),
+)
+
+
 DOCS: Mapping[str, Scenario] = {
     "TS-08": _TS_08,
     "TS-09": _TS_09,
     "TS-10a": _TS_10A,
     "TS-10b": _TS_10B,
+    "TS-11": _TS_11,
 }

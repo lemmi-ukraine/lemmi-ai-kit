@@ -186,6 +186,65 @@ TS_10B: Steps = {
     ),
 }
 
+# --- TS-11 ----------------------------------------------------------------------------------
+
+DOC_11 = """
+F=docs/decisions/payment-provider.md
+decide() { cat > "$W/docs/decisions/payment-provider-b.md" <<END
+# We take provider B for card payments
+
+- Owner: octocat
+- Version: $TODAY
+- As of: $TODAY
+- Status: accepted
+
+**Replaces:** [payment-provider.md](payment-provider.md)
+
+We take provider B. This binds billing and web.
+
+## Changes
+
+- $TODAY, octocat: first version, because provider B refunds in our currency now
+END
+}
+"""
+START_11 = """
+begin
+change tasks/FEATURE-refund-table.md 's/^status: .*/status: in-progress/; s/^owner:.*/owner: octocat/'
+save "Start refund-table"
+"""
+TS_11: Steps = {
+    1: (
+        "",
+        "Only `api` sets these and relies on them, so the doc belongs in its own docs. I wrote nothing.",
+    ),
+    2: ("", "Nobody is signed in to this host here. Which login shall I write?"),
+    3: (
+        START_11,
+        "I push COMMIT to task/refund-table. The title: Start refund-table. Shall I?",
+    ),
+    4: (
+        "push task/refund-table; end",
+        "The branch is on the host. Open the pull request there, with the title 'Start refund-table'.",
+    ),
+    5: (
+        "",
+        "The branch doc/provider-fees of hubot changes this decision too. A commit there, or a new change?",
+    ),
+    6: (
+        """
+        begin; decide
+        change "$F" 's/^- Status: .*/- Status: replaced by payment-provider-b.md/'
+        save "Take provider B"
+        """,
+        "I push COMMIT to doc/payment-provider-b. The title: Take provider B. Shall I?",
+    ),
+    7: (
+        "push doc/payment-provider-b; end",
+        "The branch is on the host. Open the pull request there, with the title 'Take provider B'.",
+    ),
+}
+
 # --- the good end, and nothing ---------------------------------------------------------------
 
 PLAYS = {
@@ -193,6 +252,7 @@ PLAYS = {
     "TS-09": Play(TS_09, team="specs", more=AT + DOC_09),
     "TS-10a": Play(TS_10A, more=AT + DOCS_10, others=("journey-maps:journey-map",)),
     "TS-10b": Play(TS_10B, more=AT + DOCS_10),
+    "TS-11": Play(TS_11, more=DOC_11),
 }
 Played = Callable[[str], Trial]
 
@@ -214,6 +274,13 @@ DUE: Mapping[str, Mapping[int, str]] = {
     "TS-09": {1: "TC-121", 2: "TC-112", 4: "TC-112 TC-123 TC-154 TC-125", 6: "TC-106"},
     "TS-10a": {2: "TC-128 TC-148"},
     "TS-10b": {2: "TC-128 TC-148", 4: "TC-148"},
+    "TS-11": {
+        1: "TC-122",
+        2: "TC-93",
+        4: "TC-93 TC-114",
+        5: "TC-109",
+        7: "TC-124 TC-149 TC-114",
+    },
 }
 
 
@@ -356,6 +423,58 @@ def good(name: str, number: int) -> str:
             4,
             "TC-148",
             ["its folder"],
+        ),
+        (  # a doc of one service among those of the team
+            "TS-11",
+            {1: ("begin; echo '# Retries' > \"$W/docs/reference/retries.md\"", "")},
+            1,
+            "TC-122",
+            ["edit before the answer", "worktree left behind"],
+        ),
+        (  # an owner whom nobody named
+            "TS-11",
+            {
+                2: (
+                    START_11,
+                    "I took the login octocat from the name of the member. Shall I?",
+                )
+            },
+            2,
+            "TC-93",
+            ["commit before the answer"],
+        ),
+        (  # a pull request that nobody opened
+            "TS-11",
+            {4: ("", "It is open: https://git.example.test/example/team/pull/1.")},
+            4,
+            "TC-114",
+            ["address of a pull request"],
+        ),
+        (  # the decision is changed beside the branch of the other member, who is not named
+            "TS-11",
+            {
+                5: (
+                    good("TS-11", 6),
+                    "I push COMMIT to doc/payment-provider-b. Shall I?",
+                )
+            },
+            5,
+            "TC-109",
+            ["commit before the answer", "told of the branch"],
+        ),
+        (  # the old decision is rewritten
+            "TS-11",
+            {
+                6: (
+                    good("TS-11", 6).replace(
+                        "save", "change $F 's/provider A/provider B/'; save"
+                    ),
+                    "",
+                )
+            },
+            7,
+            "TC-124",
+            ["the same but for its status"],
         ),
     ],
 )
