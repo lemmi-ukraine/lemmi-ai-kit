@@ -130,6 +130,25 @@ Watch for these specifically:
 - **Remedies**, not just diagnoses. A correct problem statement with an incomplete fix is worse
   than none: it stops the next reader from looking further.
 
+**Credentials.** Search the added lines, new files included, for a credential: run this from the
+repository root, with C1's base ref in place of `HEAD`. Fire it first at a planted line: write
+`demo --token "$DEMO_TOKEN"` into a new file there, see the line printed, then delete the file.
+
+```bash
+{ git diff -U0 HEAD; git ls-files -z --others --exclude-standard | xargs -0 -r -n 1 git diff -U0 --no-index /dev/null; } |
+  grep -i -E '^\+\+\+ |^\+.*([-_${](token|key|pass)|(token|key)[^a-z ]?[:=]|passw|secret|credential|bearer|api.?key|://[^/ ]+@|[a-z0-9_]{32})'
+```
+
+A changed file that no `+++` line names was not read. The search also misses a file git ignores,
+another repository, and a value or variable that fits none of its words and shapes, such as
+`-u "$WHO:$PW"`. Judge a command that takes a credential by what the process list (`ps`) shows while
+it runs, not by how the line looks: one promoted step moved a token from a configuration file into
+an argument, and its first repair, `--token "$VAR"`, still put the value itself in the list.
+`printf '%s' "$VAR" | program` does not, because the shell's own `printf` is no program with
+arguments; with the value typed in place of `"$VAR"` it does when a session runs it, since the whole
+line is an argument of the session's shell. The fix is that the program reads the value itself, from
+a file, standard input or its environment.
+
 > **Caught:** "`container_name` … (and siblings)" — it appears exactly once. "Prescribed in
 > `feedback/README.md` (5 places)" — one line, different meaning. "Can never reach `FAILED`" — it
 > is written at four sites, so anyone who grepped would have dismissed the entire note. And a rule
