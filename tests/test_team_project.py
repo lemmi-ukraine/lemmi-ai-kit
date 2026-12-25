@@ -403,6 +403,20 @@ def test_a_clone_under_another_name_is_named_and_not_cloned_again(
     assert clone_commands(two) == [], two.out
 
 
+def test_a_folder_name_that_does_not_print_says_so(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-blind-spots task: the command prints ASCII, so a clone's folder named in
+    other letters shows as question marks. Its line says why; a plain name beside it does not."""
+    project = team(tmp_path, [("billing", url("billing"))])
+    repository(project / "\u0440\u0430\u0445", origin=url("billing"))
+    repository(project / "billing-2", origin=url("billing"))
+    run = cli(capsys, "status", project)
+    (line,) = [x for x in run.lines if x.startswith("billing: present, other folder")]
+    assert line.count("cannot print") == 1, run.out
+    assert "billing-2, ??? (" in line, run.out
+
+
 def test_status_says_in_the_parent_layout_that_the_team_block_is_not_current(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

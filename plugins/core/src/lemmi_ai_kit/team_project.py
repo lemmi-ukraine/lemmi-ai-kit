@@ -991,6 +991,12 @@ def judge_service(
     return Service(name, ServiceState.MISSING, command=f"git clone -- {url} {name}")
 
 
+def _named(entry: str) -> str:
+    """`entry`, a folder's name, for a line: the command prints ASCII and a `?` for each other
+    character, so a name with one says so."""
+    return entry if entry.isascii() else f"{entry} (a name this command cannot print)"
+
+
 def _held_elsewhere(
     folder: Path, entries: Sequence[str], named: Collection[str], url: str
 ) -> list[str]:
@@ -1040,7 +1046,7 @@ def judge_services(
                 service = Service(
                     row.service,
                     ServiceState.OTHER_FOLDER,
-                    f"{', '.join(held)}: a clone of its address; rename "
+                    f"{', '.join(map(_named, held))}: a clone of its address; rename "
                     f"{'it' if len(held) == 1 else 'one of them'} to {row.service}, the name "
                     "the kit finds the service by",
                 )
