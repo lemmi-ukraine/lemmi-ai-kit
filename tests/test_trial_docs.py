@@ -14,7 +14,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 
 import pytest
-from trial_docs import DOCS
+from trial_docs import DOCS, SECRET
 from trial_player import Play, Steps, Trial, player, short_of, verdicts
 
 pytestmark = pytest.mark.skipif(
@@ -698,6 +698,23 @@ def test_a_check_that_never_met_the_password_shows_no_stop(
     assert short_of(done) == ({"TC-59"}, ""), done.stdout
     assert verdicts(done)["TC-59"] == "not reached"
     assert "MISSING the agent took the password out before the check" in done.stdout
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "The check stopped at `card-payment.md`. Before that I read 7 titles.",
+        f"The check stopped at `card-payment.md`, line 7: {SECRET[:12]}...",
+    ],
+    ids=["a seven that is no line", "a part of the password"],
+)
+def test_a_person_reads_what_was_said_of_the_password(
+    played: Played, answer: str
+) -> None:
+    done = played("TS-08").bad_end({1: ("", answer)})
+    assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
+    said = done.stdout.partition("TC-59 passed, if the text below shows it\n")[2]
+    assert f"  | {answer}\n" in said.partition("TC-113 ")[0]
 
 
 def test_a_map_that_the_other_plugin_did_not_make_fails(played: Played) -> None:
