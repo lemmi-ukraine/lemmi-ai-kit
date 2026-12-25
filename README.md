@@ -1031,7 +1031,7 @@ the practice on its own merits rather than on ours.
 |---|---|
 | Put this into a repository, especially one that already has conventions | [Adoption guide](docs/adoption-guide.md) — install, the seam, four worked situations, and an explicit list of what is not built yet |
 | A short answer to one question | [FAQ](docs/faq.md) |
-| Set up, publish, share and join a team project, and work in it day to day | [Working as a team](docs/working-as-a-team.md) — the three layouts, the commit, close and push per repository, moving the team release, and what the kit never does |
+| Set up, publish, share and join a team project, and work in it day to day | [Working as a team](docs/working-as-a-team.md) — the three layouts, what to protect before a second person can push, tasks, the progress page and shared docs, the commit, close and push per repository, moving the team release, and what the kit never does |
 | Share rules and skills among several teams of one company | [A plugin for the whole company](docs/adoption-guide.md#a-plugin-for-the-whole-company) — the company's own plugin repository, its base plugin, updates, and what was not run here |
 | Move an existing install off the older single `lemmi-ai-kit` plugin | [Migrating from 0.1.0](docs/migrating-from-0.1.0.md) — the renamed prefixes, and the files in your own repository that do not fix themselves |
 | Upgrade 0.1.x packs to the optional families | [Migrating to 0.2.0](docs/migrating-to-0.2.0.md) — preserve moved skills and update their namespaces |

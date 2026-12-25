@@ -46,7 +46,9 @@ blocks.
   the push, the pull request and any request for a review. Behind them stand new commands of the support CLI:
   `team-project where`, `board --page` with `--ref`, `--write`, `--check` and `--compare`, `team-docs stale` and
   `team-docs changes`. `team-project preflight` now also finds keys and tokens of known forms, refuses files such as `.env`
-  by their name, names the line and the commit, and takes the branch's name and the text of a pull request.
+  by their name, names the line and the commit, and takes the branch's name and the text of a pull request. A new page for
+  the lead, kit-setup's `references/protect-the-team-project.md`, names three protections of the default branch, how to read
+  back that they are on, and who approves which change.
 - **Why:** a team's tasks and docs had no common form, so nobody could see where things stood without asking, a doc went
   out of date without a sign, and the check before a push found passwords in addresses only.
 - **Files:** `plugins/core/skills/team-progress/`, `plugins/core/skills/team-docs/`, new modules of the support CLI, the

@@ -433,7 +433,8 @@ a monorepo ([below](#one-repository-with-several-services)). Run this in that fo
 The repository that holds the team map is the *team project*: the one repository the team shares
 for its kit files, specs and lessons. Publishing it, sharing it and joining it are steps the agent
 runs on your yes; [Working as a team](working-as-a-team.md) walks through them for all three
-layouts.
+layouts, with what to protect before a second person can push, and how the team keeps its tasks, its
+progress page and its shared docs.
 
 The skill asks before it writes, in this order:
 

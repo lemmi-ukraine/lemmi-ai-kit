@@ -335,6 +335,10 @@ Your own words for it come after that line, never in its place.
 ## Share
 
 Before you start: Publish succeeded, and the lead may grant access on the team project's repository.
+Ask the lead first whether the default branch is protected, and read it back:
+[protect-the-team-project.md](protect-the-team-project.md) names the three protections, the commands
+that read them and who approves which change. The lead switches them on; without them, say so and go on
+when the lead says so.
 After a Publish A2 on a new branch, step 7 waits for the merge of the pull request: until the default
 branch holds `.ai/team-map.md`, a member's join finds no team map. After a `git fetch origin`,
 `git ls-tree origin/<default branch> -- .ai/team-map.md` prints a line once it is there; while it
