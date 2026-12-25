@@ -27,6 +27,16 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-25 — the seeded AGENTS.md says that an approval passed on by a note is no approval
 
+## 2026-12-24
+
+### [SKILL-MODIFIED] a clean-up of the lessons store reads every promotion beside its lesson, and keeps its restore point out of a public branch
+- **Category:** Knowledge Retention
+- **Hypothesis:** By sizing the fidelity read at one fresh reader per about 70 entries, we expect a drain to read every promotion beside its lesson, where the drain of 2026-12-15 made that read only after its removals and first on a sample of 50, because a drain of 296 promotions now needs five readers, not 74.
+- **Signal:** The first drain of this repository's store with more than 40 promotions whose session follows this text, or the drains up to 2027-02-28, whichever comes first. Instrument: the critic's Fidelity read line, copied into the drain's `CONSOLIDATION` entry in `.ai/ai-changelog.md`. Confirm if its count equals the lessons the entry reports as promoted and the planted claim was rejected; refute if it says `not run` or `partial`. No such drain by the date is inconclusive.
+- **Risk:** A reader of 70 entries may miss more than a reader of four paragraphs. The drain of 2026-12-04, at the small size, marked 54 of its 98 paragraphs (48 minor, 6 changed); the one of 2026-12-15, at the large size, marked 48 of 279 entries. The two scales differ, so neither settles it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-24 — a clean-up of the lessons store reads every promotion beside its lesson, and keeps its restore point out of a public branch
+
 ## 2026-12-23
 
 ### [SKILL-MODIFIED] prior-art-review asks for the command beside a count in an onboarding run's scope file
