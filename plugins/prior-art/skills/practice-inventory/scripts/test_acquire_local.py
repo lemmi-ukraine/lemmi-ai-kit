@@ -3334,9 +3334,11 @@ def test_a_digitalocean_shopify_or_sendgrid_token_is_found_by_its_documented_pre
       of 2020 give `ca` and `ss`, and 38 characters with the prefix; their pages are gone, so read
       web.archive.org/web/2025/https://shopify.dev/changelog/ with
       `length-of-the-shopify-access-token-is-increasing` or `app-secret-key-length-has-increased`.
+      https://shopify.dev/docs/storefronts/themes/tools/cli/environments shows `tka`, a Theme Access
+      password, and no length; it is read as the others.
     - SendGrid: https://www.twilio.com/docs/sendgrid/api-reference/api-keys/create-api-keys shows
-      the prefix and two parts; article 44146758703387 of support.sendgrid.com: "always 69
-      characters long".
+      the prefix and two parts, the first of them the key's ID; the pages beside it show an ID of 22
+      characters; article 44146758703387 of support.sendgrid.com: "always 69 characters long".
     """
     harness = tmp_path / "h"
     notes = harness / "skills/notes"
@@ -3345,19 +3347,20 @@ def test_a_digitalocean_shopify_or_sendgrid_token_is_found_by_its_documented_pre
         **{kind: f"{kind}_v1_{run_of}" for kind in ("dop", "doo", "dor")},
         **{
             f"shop-{kind}": f"shp{kind}_{run_of[:32]}"
-            for kind in ("at", "ca", "pa", "rt", "ss")
+            for kind in ("at", "ca", "pa", "rt", "ss", "tka")
         },
         "sendgrid": "S" + f"G.{run_of[:20]}-_.{run_of[:41]}_-",
     }
-    assert {len(token) for token in tokens.values()} == {38, 69, 71}
+    assert {len(token) for token in tokens.values()} == {38, 39, 69, 71}
     for name, token in tokens.items():
         _put(notes / f"{name}.md", f"# Deploy\n\nDeploy with {token} now.\n")
         _put(notes / f"{name}-{token}.md", "A step.\n")
     # A control: the prefixes in prose, the vendors' short examples and names of the same shape.
-    words = """The prefixes: dop_v1_, doo_v1_ and dor_v1_; shpat_, shpca_, shppa_, shprt_, shpss_; SG.
-An example: shppa_12345678910, SG.xxxxxxxx.yyyyyyyy, dop_v1_example.
+    words = """The prefixes: dop_v1_, doo_v1_, dor_v1_; shpat_, shpca_, shppa_, shprt_, shpss_, shptka_; SG.
+An example: shppa_12345678910, shptka_123456, SG.xxxxxxxx.yyyyyyyy, dop_v1_example.
 A job: shpat_refresh_every_hour_in_the_background, dop_v1_to_dop_v2_migration_of_every_client.
-A class: SG.CustomerMessaging.NotificationDeliveryReceiptHandler, or a longer one,
+A class: SG.CustomerMessaging.NotificationDeliveryReceiptHandler, one of its methods,
+SG.CustomerMessaging.NotificationDeliveryReceiptHandler.handle_receipt, or a longer one,
 SG.CustomerMessaging.Notifications.Delivery.Receipts.Handlers.DefaultHandlerFactory.
 """
     _put(notes / "plain.md", words)
