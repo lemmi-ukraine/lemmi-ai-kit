@@ -2449,17 +2449,20 @@ RUN_FILES = (
 def test_a_link_at_the_name_of_a_file_a_run_writes_leads_to_no_write_outside(
     tmp_path: Path, link: str
 ) -> None:
-    # In each run a test puts a link at the name of every file the other runs write; pytest itself
-    # writes the running one's report, so that name is left alone.
+    # In each run a test puts a link at the name of every file the other runs write, and at the name
+    # of the `--json` file; pytest itself writes the running one's report, so that name is left alone.
     outside = tmp_path / "outside"
     outside.mkdir()
-    for name in RUN_FILES:
+    saved = tmp_path / "saved.json"
+    # Joined to a folder, an absolute path stands alone.
+    names = (*RUN_FILES, str(saved))
+    for name in names:
         (outside / Path(name).name).write_text("mine\n", encoding="utf-8")
     expected = snapshot(outside)
     links = (
         "\n\ndef test_links(request):\n    assert add(1, 2) == 3\n"
         "    running = Path(request.config.option.xmlpath).stem\n"
-        f"    for name in {RUN_FILES!r}:\n"
+        f"    for name in {names!r}:\n"
         "        path = Path.cwd().parent / name\n"
         "        if path.name.split('.')[0] != running:\n"
         "            path.unlink(missing_ok=True)\n"
@@ -2475,10 +2478,13 @@ def test_a_link_at_the_name_of_a_file_a_run_writes_leads_to_no_write_outside(
         },
         probe_module="mod",
     )
-    for report in (run_runner(fx), run_runner(fx)):
+    for _ in range(2):
+        report = run_runner(fx, "--json", str(saved))
         assert snapshot(outside) == expected, report.stdout + report.stderr
         assert report.returncode == 0, report.stdout + report.stderr
         assert run_labels(report) == ["baseline", "P", "M1", "closing"]
+        assert not saved.is_symlink()
+        assert json.loads(saved.read_text(encoding="utf-8"))["exit"] == 0
 
 
 @dataclass(frozen=True)
