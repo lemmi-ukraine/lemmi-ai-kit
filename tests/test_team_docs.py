@@ -893,6 +893,22 @@ GOOD_LINES = ("- Owner: octocat", "- Version: 2026-11-02", "- As of: 2026-10-05"
         ("- **As of**: 2026-10-05", 2),
         ("- **As of:** 2026-10-05", 2),
         ("    - As of: 2026-10-05", 2),
+        ("3. As of: 2026-10-05", 2),
+        ("3)As of: 2026-10-05", 2),
+        ("\u2022 As of: 2026-10-05", 2),
+        ("\u2013 As of: 2026-10-05", 2),
+        ("> - As of: 2026-10-05", 2),
+        ("-As of: 2026-10-05", 2),
+        ("- [x] As of: 2026-10-05", 2),
+        ("- [ ] As of: 2026-10-05", 2),
+        ("- As of\uff1a 2026-10-05", 2),
+        ("- AsOf: 2026-10-05", 2),
+        ("- As  of: 2026-10-05", 2),
+        ("- As\u202fof: 2026-10-05", 2),
+        ("- <b>As of:</b> 2026-10-05", 2),
+        ("- <b>As of</b>: 2026-10-05", 2),
+        ("1. Owner: octocat", 0),
+        ("\u2022 Version: 2026-11-02", 1),
         ("- owner: octocat", 0),
         ("- **Owner:** octocat", 0),
         ("- Owner: the payments team", 0),
@@ -1020,6 +1036,172 @@ def test_an_as_of_in_any_spelling_makes_a_team_doc(
     run = docs(capsys, "stale", team)
     assert (run.code, counts(run)) == (1, (1, 0, 0)), run.out
     assert NO_AS_OF in listed(run)[NOT_CHECKED][name]
+
+
+HEADER = "- Owner: octocat\n- Version: 2026-11-02\n- As of: api 1a2b3c4 src/pay\n"
+
+
+def test_a_header_with_another_mark_on_each_line_is_a_team_doc_that_does_not_read(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root)
+    lines = "".join(
+        f"{number}. {line[2:]}\n" for number, line in enumerate(HEADER.splitlines(), 1)
+    )
+    name = put(team, "one.md", f"# A doc\n\n{lines}\nText.\n")
+    run = docs(capsys, "stale", team)
+    assert (run.code, counts(run)) == (1, (1, 0, 0)), run.out + run.err
+    assert "line 5" in listed(run)[NOT_CHECKED][name]
+    other = listed(run)[UNREAD][name]
+    assert "line 3" in other and "line 4" in other, other
+
+
+ELSEWHERE = "Files with header lines in another place"
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        (f"# A doc\n\n## About this doc\n\n{HEADER}", 7),
+        (f"# A doc\n\n### How we pay\n\n{HEADER}", 7),
+        (f"# The team\n\n# A doc\n\n{HEADER}", 7),
+        (f"---\n{HEADER.replace('- ', '')}---\n\n# A doc\n", 4),
+        ("---\nas_of: 2026-10-05\n---\n\n# A doc\n", 2),
+        (f"---\n\n# A doc\n\n{HEADER}\n---\n\nText.\n", 7),
+        ("# A doc\n\n## Text\n\n3. AS OF: api 1a2b3c4 src\n", 5),
+        ("# A doc\n\n## Text\n\n> **As of**\uff1a 2026-10-05\n", 5),
+        ("# A doc\n\n## Text\n\n- As of: 2026-10-05\n", 5),
+        ("# A doc\n\n## As of: 2026-10-05\n", 3),
+        # More than the caption of a table or a diagram has.
+        ("# A doc\n\n## Text\n\nAs of: 1a2b3c4 5d6e7f8\n", 5),
+        ("# A doc\n\n## Text\n\nAs of: api 1a2b3c4\n", 5),
+        ("# A doc\n\n## Text\n\nAs of: `api` `1a2b3c4`\n", 5),
+        ("# A doc\n\n## Text\n\nas of: 1a2b3c4\n", 5),
+    ],
+)
+def test_a_header_in_another_place_is_a_note_and_is_never_counted_as_an_older_file(
+    root: Path, capsys: pytest.CaptureFixture[str], text: str, line: int
+) -> None:
+    """Such a file has no verdict, so a person who wrote it by hand has to hear of it."""
+    team = world(root)
+    name = put(team, "one.md", text)
+    put(team, "older.md", OLDER["list.md"])
+    for action, more in (("stale", ()), ("changes", ("--since", "2026-01-01"))):
+        run = docs(capsys, action, team, *more)
+        assert (run.code, counts(run)) == (0, (0, 1, 0)), run.out
+        assert counted(run, ELSEWHERE) == 1
+        (note,) = run.err.splitlines()
+        assert note.startswith(f"note: `{name}`, line {line}: ") and "to fix" in note
+    asked = docs(capsys, "stale", team, "--doc", name)
+    section, said = verdict(asked, name)
+    assert (asked.code, section) == (1, NOT_CHECKED)
+    assert NO_AS_OF in said and f"line {line}: " in said, said
+
+
+CAPTIONS = (
+    "As of: 1a2b3c4",
+    "As of: `1a2b3c4`",
+    "As of: 2026-10-05",
+    "As of: `2026-10-05`",
+)
+
+
+@pytest.mark.parametrize("caption", CAPTIONS)
+def test_the_caption_of_a_diagram_or_a_table_is_no_header_line(
+    root: Path, capsys: pytest.CaptureFixture[str], caption: str
+) -> None:
+    """The kit's rules for the docs that people read ask for this line above each. The control is the
+    same doc without it. Alone under the title it may also be a header line without its mark, so it is
+    named there."""
+    team, base = one_service(root)
+    land(team, "api", {"src/pay/b.py": "other\n"})
+    table = "| State | Meaning |\n|---|---|\n| paid | done |\n"
+    for path, told in (("src/pay", OUTDATED), ("src/orders", UNCHANGED)):
+        plain = doc(f"api {base[:7]} {path}")
+        put(team, "one.md", plain)
+        control = docs(capsys, "stale", team)
+        assert (control.code, counted(control, told)) == (0, 1), control.out
+        both = plain.replace(
+            "\n\nText.\n", f"\n\n{caption}\n\n{table}\n## States\n\n{caption}\n"
+        )
+        assert both.count(caption) == 2
+        put(team, "one.md", both)
+        assert docs(capsys, "stale", team) == control
+    put(team, "one.md", f"# A doc\n\nText.\n\n## States\n\n{caption}\n\n{table}")
+    run = docs(capsys, "stale", team)
+    assert (run.code, run.err, counts(run)) == (0, "", (0, 1, 0)), run.out
+    assert counted(run, ELSEWHERE) == 0
+    put(team, "one.md", f"# A doc\n\n{caption}\n\n{table}")
+    run = docs(capsys, "stale", team)
+    assert (run.code, counts(run)) == (1, (1, 0, 0)), run.out
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "As of today: nothing is known.",
+        "As of 2026-10-05 the limit is: 3",
+        "What holds as of: now",
+        "| Item | As of: |",
+        "`- As of: api 1a2b3c4 src/pay` is the form of the line.",
+        "Basof: x",
+        "~~~text\n- As of: api 1a2b3c4 src/pay\n~~~",
+    ],
+)
+def test_a_sentence_with_the_words_of_the_header_is_none(
+    root: Path, capsys: pytest.CaptureFixture[str], line: str
+) -> None:
+    team = world(root)
+    put(team, "older.md", f"# Older\n\nText.\n\n## More\n\n{line}\n")
+    run = docs(capsys, "stale", team)
+    assert (run.code, run.err, counts(run)) == (0, "", (0, 1, 0)), run.out + run.err
+
+
+@pytest.mark.parametrize(
+    ("line", "told"),
+    [
+        ("- Version: 3.2", 0),
+        ("- version: 3.2", 0),
+        ("- Version: 2026-11-02", 1),
+        ("- version: 2026-11-02", 1),
+        ("- Version: 3.2\n- Owner: octocat", 1),
+        ("- Owner: octocat", 1),
+        ("- owner: octocat", 1),
+    ],
+)
+def test_a_version_that_is_no_day_alone_makes_no_team_doc(
+    root: Path, capsys: pytest.CaptureFixture[str], line: str, told: int
+) -> None:
+    """Many older files give the version of a program so. The line is a note there."""
+    team = world(root)
+    name = put(team, "one.md", f"# A doc\n\n{line}\n\nText.\n")
+    run = docs(capsys, "stale", team)
+    assert (run.code, counts(run)) == (told, (told, 1 - told, 0)), run.out
+    if not told:
+        (note,) = run.err.splitlines()
+        assert note.startswith(f"note: `{name}`, line 3: "), note
+
+
+@pytest.mark.parametrize(
+    ("text", "line"),
+    [
+        (f"# A doc\n\n```text\nan example\n\n{HEADER}", 3),
+        (doc("2026-10-05").replace("Text.", "~~~\nan example"), 7),
+        # The end of the first block is missing, and the one of the second closes both.
+        (doc("2026-10-05").replace("Text.", "```\none\n\n```text\ntwo\n```"), 7),
+    ],
+)
+def test_a_doc_with_a_code_block_that_does_not_end_is_not_readable(
+    root: Path, capsys: pytest.CaptureFixture[str], text: str, line: int
+) -> None:
+    """Whatever stands below its first line reads as code: a header, or the list of the changes."""
+    team = world(root)
+    name = put(team, "one.md", text)
+    for action, more in (("stale", ()), ("changes", ("--since", "2026-01-01"))):
+        run = docs(capsys, action, team, *more)
+        assert (run.code, counts(run)) == (1, (0, 0, 1)), run.out
+        said = listed(run)[UNREAD][name]
+        assert f"line {line}: " in said and "to fix" in said, said
 
 
 def test_a_file_asked_for_by_name_is_never_only_counted(

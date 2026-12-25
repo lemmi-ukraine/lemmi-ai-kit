@@ -14,12 +14,17 @@
 has one entry per service, with the commit that was read and the paths that the doc covers, or only a day
 for a doc about no code. Three rules hold:
 
-1. **A line that only a person would read as a header line is named, never passed over.** So is a value
-   that goes on below its line, a line given twice, and a value of another form, each with its line and
-   how to fix it. Not seen: a header written as a table.
-2. **A file without a header line is an older one, and no error.** Such a file often has `**Owner:** x`,
-   so a line that is not typed as `- Owner:`, in small or capital letters, is only a note there. `As of`
-   in any spelling makes a team doc, because nothing else uses it.
+1. **A line that only a person would read as a header line is named, never passed over**, whatever mark is
+   before it. So is a value that goes on below its line, a line given twice, and a value of another form,
+   each with its line and how to fix it. Not seen: a header written as a table.
+2. **A file without a header line is an older one, and no error.** Such a file often has `**Owner:** x` or
+   `- Version: 3.2`, so a line that is not typed as `- Owner:`, in small or capital letters, and a version
+   that is no day are only a note there. `As of` in any spelling makes a team doc. Below another heading,
+   or in front matter, it is a note, and the file is no older one either (`OtherFile.elsewhere`).
+   One line with these words is none of it: a plain `As of: <commit or day>` is the caption that the kit's
+   rules for the docs people read ask for above a diagram or a table. So a doc about no code whose header
+   stands in the wrong place and lacks its dashes is only counted as an older file. Under the title, in a
+   file with no header line `As of`, the caption is named: it may be the header line without its dash.
 3. **A covered path is a plain name**, of a file or a folder inside the service, and never a pattern.
 
 The texts of a `TeamDoc` that say what is wrong are ready to print: what a file holds is in them as code.
@@ -34,7 +39,10 @@ from datetime import date
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from lemmi_ai_kit import spec_tables, task_header, team_project, usage_report
-from lemmi_ai_kit.spec_tables import SourceLine
+from lemmi_ai_kit.spec_tables import (
+    SourceLine,
+    _refuse_open_fences,  # pyright: ignore[reportPrivateUsage]
+)
 from lemmi_ai_kit.task_files import code, placed
 
 OWNER, VERSION, AS_OF = "Owner", "Version", "As of"
@@ -49,11 +57,22 @@ _FORMS: Mapping[str, str] = {
 _FIELD_RE = re.compile(
     rf" {{0,3}}[-*+][ \t]+(?P<name>{OWNER}|{VERSION}|{AS_OF}) *:(?P<value>.*)"
 )
-# What a person takes for one of the three lines, however its name is typed. A Mac types the blank
-# that keeps two words together very easily.
+# What a person passes over before the first word of a line: tags, a ticked box, a number, any other mark.
+_MARKS = r"(?:<[^<>]*>|\[[xX]\]|[0-9]+[.)]|[\W_])*+"
+# What a person takes for one of the three lines, however its name is typed. The other colon is the wide
+# one of the keyboards for Chinese and Japanese.
 _NEAR_RE = re.compile(
-    r"\s*(?P<mark>[-*+]\s+)?(?P<bold>[*_`]*)(?P<name>(?ai:owner|version|as[ \u00a0_-]of))[*_`]*\s*:.*"
+    rf"(?P<marks>{_MARKS})(?P<name>(?i:owner|version|as[\W_]*of))(?:<[^<>]*>|[*_`~\s])*[:\uff1a](?P<value>.*)"
 )
+_LIST_MARK_RE = re.compile(r"\s*[-*+]\s+")
+_CAPTION_RE = re.compile(
+    r"\s*As of: *(?P<code>`?)(?:[0-9A-Fa-f]{7,64}|[0-9]{4}-[0-9]{2}-[0-9]{2})(?P=code)\s*"
+)
+# A text in code with a colon in it, at the start of a line: an example, and no header line.
+_EXAMPLE_RE = re.compile(
+    r"[^\w`]*+(?P<fence>`++)[^`:\uff1a]*+[:\uff1a][^`]*+(?P=fence)"
+)
+_ELSEWHERE = "header lines do not count here; to fix, put them as a list under the title, above the next heading"
 # Below a list item, the start of something else than the rest of its text.
 _BLOCK_RE = re.compile(r" {0,3}(?:[-*+>#<|]|[0-9]+[.)] )")
 _ENTRY_RE = re.compile(
@@ -71,6 +90,14 @@ class Covered:
     service: str
     commit: str = ""  # its first digits, 7 to 40 of them, in small letters
     paths: tuple[str, ...] = ()  # an empty text for the whole service
+
+
+@dataclass(frozen=True)
+class OtherFile:
+    """A file that is no team doc."""
+
+    notes: tuple[str, ...]
+    elsewhere: bool  # whether it has an `As of` line where header lines do not count
 
 
 @dataclass(frozen=True)
@@ -131,6 +158,14 @@ def _as_of(value: str) -> date | tuple[Covered, ...] | str:
     return tuple(entries.values())
 
 
+def _is_day(text: str) -> bool:
+    try:
+        usage_report.parse_day(text)
+    except ValueError:
+        return False
+    return True
+
+
 def _header_part(lines: Sequence[SourceLine]) -> Sequence[SourceLine]:
     """The lines where the header lines are looked for: from the first heading, the title, to the next
     one. Those above the first are the place when the title is missing or underlined."""
@@ -165,6 +200,40 @@ def _goes_on(lines: Sequence[SourceLine], at: int) -> bool:
     return joined and not below.fenced and _BLOCK_RE.match(below.text) is None
 
 
+def _near(text: str) -> tuple[str, bool, str] | None:
+    """Which header line a person takes `text` for, whether it has the mark of a list, and its value."""
+    found = _NEAR_RE.fullmatch(text)
+    if found is None:
+        return None
+    name = str(found["name"]).capitalize()
+    listed = _LIST_MARK_RE.fullmatch(found["marks"]) is not None
+    return name if name in _FORMS else AS_OF, listed, str(found["value"]).strip()
+
+
+def _as_of_among(lines: Sequence[SourceLine]) -> int | None:
+    """The number of the first line that a person takes for an `As of` line, none when there is none. An
+    example in code is none, nor is the caption of a diagram or a table."""
+    for line in lines:
+        if (
+            line.fenced
+            or _CAPTION_RE.fullmatch(line.text)
+            or _EXAMPLE_RE.match(line.text)
+        ):
+            continue
+        near = _near(line.text)
+        if near is not None and near[0] == AS_OF:
+            return line.number
+    return None
+
+
+def _said(faults: Sequence[tuple[int, str]]) -> tuple[str, ...]:
+    """Each of `faults` ready to print, with its line when it has one."""
+    return tuple(
+        f"line {line}: {code(what)}" if line else code(what)
+        for line, what in sorted(faults)
+    )
+
+
 class _Header:
     """The header lines among `lines`, and what is wrong with each."""
 
@@ -172,28 +241,38 @@ class _Header:
         self.values: dict[str, str] = {}
         self.first: dict[str, int] = {}  # the number of the line of each value
         self.faults: dict[str, list[tuple[int, str]]] = {}
-        self.near: list[tuple[int, str]] = []
         self.meant = False  # whether the file was meant as a team doc
+        captions: list[int] = []
         for at, line in enumerate(lines):
             if line.fenced:
                 continue
             if (found := _FIELD_RE.fullmatch(line.text)) is not None:
                 self._keep(str(found["name"]), str(found["value"]), lines, at)
-            elif (alike := _NEAR_RE.fullmatch(line.text)) is not None:
-                name = re.sub("[\u00a0_-]", " ", str(alike["name"])).capitalize()
-                self.meant |= name == AS_OF or bool(alike["mark"] and not alike["bold"])
-                what = f"this line is not read as `{name}`; to fix, write it as `{_FORMS[name]}`, "
-                what += "or take it out when the doc has that line already"
-                self.near.append((line.number, what))
-                self._refuse(name, line.number, what)
+            elif _CAPTION_RE.fullmatch(line.text):
+                captions.append(line.number)
+            elif (near := _near(line.text)) is not None:
+                name, listed, value = near
+                self.meant |= name == AS_OF or listed and self._makes_one(name, value)
+                self._refuse_form(name, line.number)
+        if captions and AS_OF not in self.values:
+            self.meant = True
+            self._refuse_form(AS_OF, captions[0])
+
+    @staticmethod
+    def _makes_one(name: str, value: str) -> bool:
+        return name != VERSION or _is_day(value)
 
     def _refuse(self, name: str, line: int, what: str) -> None:
-        self.faults.setdefault(name, []).append((line, f"line {line}: {code(what)}"))
+        self.faults.setdefault(name, []).append((line, what))
+
+    def _refuse_form(self, name: str, line: int) -> None:
+        what = f"this line is not read as `{name}`; to fix, write it as `{_FORMS[name]}`, or take it "
+        self._refuse(name, line, f"{what}out when the doc has that line already")
 
     def _keep(
         self, name: str, value: str, lines: Sequence[SourceLine], at: int
     ) -> None:
-        self.meant = True
+        self.meant |= self._makes_one(name, value.strip())
         number = lines[at].number
         if name in self.values:
             what = f"`{name}` is given twice, first on line {self.first[name]}; to fix, keep one of "
@@ -215,22 +294,21 @@ class _Header:
         return "" if OWNER in self.faults else value
 
     def check_version(self) -> None:
-        if VERSION in self.values:
-            try:
-                usage_report.parse_day(self.values[VERSION])
-            except ValueError:
-                what = f"`{VERSION}` is no day; to fix, write it as `{_FORMS[VERSION]}`"
-                self._refuse(VERSION, self.first[VERSION], what)
+        if VERSION in self.values and not _is_day(self.values[VERSION]):
+            what = f"`{VERSION}` is no day; to fix, write it as `{_FORMS[VERSION]}`"
+            self._refuse(VERSION, self.first[VERSION], what)
 
-    def as_of(self) -> date | tuple[Covered, ...] | str:
-        """What `As of` says. Its faults are in the answer, and no longer among the others."""
+    def as_of(self, elsewhere: int | None) -> date | tuple[Covered, ...] | str:
+        """What `As of` says. Its faults are in the answer, and no longer among the others. `elsewhere` is
+        the number of such a line where header lines do not count."""
         if AS_OF not in self.faults and AS_OF in self.values:
             read = _as_of(self.values[AS_OF])
             if not isinstance(read, str):
                 return read
             self._refuse(AS_OF, self.first[AS_OF], read)
         what = f"there is no such line; to fix, write `{_FORMS[AS_OF]}` under the title"
-        return "; ".join(said for _, said in self.faults.pop(AS_OF, [(0, code(what))]))
+        missing = (0, what) if elsewhere is None else (elsewhere, _ELSEWHERE)
+        return "; ".join(_said(self.faults.pop(AS_OF, [missing])))
 
 
 def _items(lines: Sequence[SourceLine]) -> list[tuple[int, str]]:
@@ -283,27 +361,31 @@ def _changes(
     return tuple(changes), tuple(faults)
 
 
-def read_doc(name: str, text: str, asked: bool = False) -> TeamDoc | tuple[str, ...]:
-    """The team doc `name` that holds `text`, or, for a file without header lines, the notes about it,
-    most often none. A file that was `asked` for by its name is a team doc in any case."""
-    lines = spec_tables.parse_document(Path(name), text).lines
-    header = _Header(_header_part(lines))
-    if not header.meant and not asked:
-        return tuple(placed(name, number, what) for number, what in header.near)
-    owner = header.owner()
+def read_doc(name: str, text: str, asked: bool = False) -> TeamDoc | OtherFile:
+    """What the file `name` that holds `text` is. One that was `asked` for by its name is a team doc in any
+    case. Raises `CouldNotMeasure` for a code block without an end, which would hide what is below it."""
+    document = spec_tables.parse_document(Path(name), text)
+    _refuse_open_fences(document)
+    lines = document.lines
+    part = _header_part(lines)
+    header = _Header(part)
     header.check_version()
-    as_of = header.as_of()
+    looked_at = {line.number for line in part}
+    elsewhere = _as_of_among([line for line in lines if line.number not in looked_at])
+    faults = [fault for found in header.faults.values() for fault in found]
+    if not header.meant and not asked:
+        if elsewhere is not None:
+            faults.append((elsewhere, _ELSEWHERE))
+        notes = tuple(placed(name, line, what) for line, what in sorted(faults))
+        return OtherFile(notes, elsewhere is not None)
+    owner = header.owner()
+    as_of = header.as_of(elsewhere)
     changes, change_faults = _changes(lines)
     return TeamDoc(
         name=name,
         owner=owner,
         as_of=as_of,
-        faults=tuple(
-            said
-            for _, said in sorted(
-                fault for found in header.faults.values() for fault in found
-            )
-        ),
+        faults=_said([fault for found in header.faults.values() for fault in found]),
         changes=changes,
         change_faults=change_faults,
     )

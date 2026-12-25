@@ -10,8 +10,9 @@ rules hold:
    change one entry that could not be checked makes the doc "not checked", and never "unchanged".
 2. **The reader sees how old the answer is.** For each service that a doc names, the report says which
    branch was compared and on which day the clone last fetched it, or that the day is not known.
-3. **No file is passed over without a word.** A file that cannot be read is named. One without header
-   lines is an older one and is counted. A link is not followed, and a repository inside the docs home is
+3. **No file is passed over without a word.** A file that cannot be read is named, and so is one with a code
+   block that does not end. One without header lines is an older one and is counted. One with header lines
+   in another place has no verdict; it is counted by itself, and a note names it. A link is not followed, and a repository inside the docs home is
    not entered, because no commit of the team project holds what is there; a note names both.
 4. **A text from a file stays text**: it is shown as code. No path of this machine is in a report, but in
    a command to run, which needs the folder.
@@ -38,7 +39,7 @@ from lemmi_ai_kit import (
     team_project,
     workspace,
 )
-from lemmi_ai_kit.doc_header import Covered, TeamDoc
+from lemmi_ai_kit.doc_header import Covered, OtherFile, TeamDoc
 from lemmi_ai_kit.doc_paths import Clone
 from lemmi_ai_kit.git_objects import (
     _Entry,  # pyright: ignore[reportPrivateUsage]
@@ -64,6 +65,7 @@ class _Docs:
     services: Collection[str]
     docs: tuple[TeamDoc, ...]  # in the order of their names
     without_header: int
+    elsewhere: int  # files with header lines where they do not count
     unread: Mapping[str, str]  # each file that could not be read, with the reason
     notes: tuple[str, ...]
 
@@ -191,7 +193,7 @@ def _read(folder: Path, ref: str | None, doc: str | None) -> _Docs:
         contents, notes = {name: contents[name]}, []
     docs: list[TeamDoc] = []
     unread: dict[str, str] = {}
-    without_header = 0
+    others: list[OtherFile] = []
     for name, content in sorted(contents.items()):
         if isinstance(content, str):
             unread[name] = code(content)
@@ -201,13 +203,21 @@ def _read(folder: Path, ref: str | None, doc: str | None) -> _Docs:
             line, what, fix = fault
             unread[name] = f"line {line}: {code(f'{what}; to fix, {fix}')}"
             continue
-        read = doc_header.read_doc(name, body.decode("utf-8"), asked=doc is not None)
+        try:
+            read = doc_header.read_doc(name, body.decode("utf-8"), doc is not None)
+        except CouldNotMeasure as problem:
+            what = f"{problem.what}; to fix, close the block, because it hides the lines below it"
+            unread[name] = f"line {problem.line}: {code(what)}"
+            continue
         if isinstance(read, TeamDoc):
             docs.append(read)
         else:
-            without_header += 1
-            notes += read
-    return _Docs(found, services, tuple(docs), without_header, unread, tuple(notes))
+            others.append(read)
+            notes += read.notes
+    elsewhere = sum(other.elsewhere for other in others)
+    without_header = len(others) - elsewhere
+    counts = (without_header, elsewhere)
+    return _Docs(found, services, tuple(docs), *counts, unread, tuple(notes))
 
 
 # --- the reports ----------------------------------------------------------------------------
@@ -237,6 +247,7 @@ def _report(
     end = (
         f"Docs read: {len(read.docs)}. {counts}",
         f"Files without header lines: {read.without_header}. "
+        f"Files with header lines in another place: {read.elsewhere}. "
         f"Files that could not be read: {len(read.unread)}.",
     )
     section = _section("Not readable", lines)
