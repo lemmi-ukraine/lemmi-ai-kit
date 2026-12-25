@@ -6813,15 +6813,15 @@ def _version_paragraph(text, version):
 
 
 def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypatch):
-    """The schemaVersion is 11, every v6 key kept, knowledgeUse v7's one new
+    """The schemaVersion is 12, every v6 key kept, knowledgeUse v7's one new
     session key (v8 then adds transcriptOmittedBytes, v9 adds none and v10 adds kitUsage) holding
     homeReads and, since v9, ruleActions, and the schema reference's sessions[] block, its
-    knowledgeUse block, its version and its v11 paragraph agree with the code."""
+    knowledgeUse block, its version and its v12 paragraph agree with the code."""
     project, cwd = _ku_project(tmp_path)
     store = _ku_write(tmp_path, cwd, [])
     code, agg, _ = _ku_run(project, store, monkeypatch)
     assert code == 0
-    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 11
+    assert agg["schemaVersion"] == ex.SCHEMA_VERSION == 12
     for part in ("top", "session"):
         assert set(_V6_SCHEMA_KEYS[part]) <= set(ex.SCHEMA_KEYS[part]), part
     assert set(ex.SCHEMA_KEYS["top"]) == set(_V6_SCHEMA_KEYS["top"]) | {
@@ -6861,7 +6861,7 @@ def test_schema_v7_adds_knowledge_use_and_keeps_every_v6_key(tmp_path, monkeypat
     paragraph = _version_paragraph(doc, ex.SCHEMA_VERSION)
     assert paragraph is not None and "tokens" in paragraph, paragraph
     # Each check fires at a planted copy: the reference without the key, at version 6, and with
-    # no v11 paragraph.
+    # no v12 paragraph.
     planted = doc.replace('"knowledgeUse":', '"knowledge":')
     missing = _keys_missing_from_block(planted, heading, ex.SCHEMA_KEYS["session"])
     assert missing == ["knowledgeUse"]
@@ -11652,6 +11652,147 @@ def test_a_fork_whose_source_transcript_is_gone_counts_only_its_own_records(
     assert kit["skills"] == {}
     assert kit["exposure"] == [_PLAN_CRITIC_ID]
     assert kit["notCounted"] == {}
+
+
+def _fork_source_rows_with_an_error():
+    """`_fork_source_rows` with the shared Bash call failed, so that the errors a run counts show
+    whether the copy of it is counted too."""
+    shared, own = _fork_source_rows()
+    shared[-1] = {**_kit_result("toolu_2", "10:00:09", is_error=True), "uuid": "s6"}
+    return shared, own
+
+
+def _session_of(agg, sid):
+    (sess,) = [s for s in agg["sessions"] if s["sessionId"] == sid]
+    return sess
+
+
+def _digest_of(agg, sid):
+    return Path(_session_of(agg, sid)["transcriptPath"]).read_text(encoding="utf-8")
+
+
+def test_a_run_over_a_fork_and_its_source_counts_what_the_fork_copied_once(
+    tmp_path, monkeypatch, capsys
+):
+    """A holds 2 operator turns, 2 calls and 1 failed result; its fork B holds copies of the first
+    turn, the calls and the results, then a turn of its own. The run counts A's figures and B's
+    one turn, B's digest shows nothing it copied, and stderr says how many records were left
+    out."""
+    shared, own = _fork_source_rows_with_an_error()
+    store = tmp_path / "store"
+    _write_rows_deep(store / f"{_FORK_SOURCE}.jsonl", [*shared, *own])
+    _write_rows_deep(store / f"{_FORK}.jsonl", _fork_rows(shared))
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    source, fork = (_session_of(agg, sid) for sid in (_FORK_SOURCE, _FORK))
+    counted = ("userMsgs", "toolUse", "toolResult")
+    assert [source["counts"][key] for key in counted] == [2, 2, 2]
+    assert [fork["counts"][key] for key in counted] == [1, 0, 0]
+    assert sum(source["errorsByCategory"].values()) == 1
+    assert sum(fork["errorsByCategory"].values()) == 0
+    assert sum(entry["count"] for entry in agg["errorTaxonomy"]["byCategory"].values()) == 1
+    assert (fork["toolsUsed"], fork["skillInvocations"], fork["slashCommands"]) == ({}, [], [])
+    assert fork["startTime"] == _kit_clock("11:00:00")
+    assert "USER: please do the task" in _digest_of(agg, _FORK_SOURCE)
+    digest = _digest_of(agg, _FORK)
+    assert "USER: try another way" in digest
+    assert "please do the task" not in digest and "[Bash]" not in digest
+    assert "left out 8 record(s) that 1 session(s) copied" in capsys.readouterr().err
+
+
+def test_a_forks_own_answer_to_a_question_it_copied_stays_the_operators(tmp_path, monkeypatch):
+    """The session was forked while a question was open: B copied the call and holds the answer as
+    a record of its own. The call is left out with the other copies, and the answer is still the
+    operator's turn in B's digest."""
+    shared, own = _fork_source_rows()
+    question = "Which file is it?"
+    asked = {**_question("toolu_3", question), "timestamp": _kit_clock("10:00:10"), "uuid": "s9"}
+    answer = {**_answered("toolu_3", question, "no, this is wrong"), "uuid": "b0"}
+    rows = _fork_rows([*shared, asked])
+    rows.insert(len(shared) + 1, {**answer, "timestamp": _kit_clock("10:59:00")})
+    store = tmp_path / "store"
+    _write_rows_deep(store / f"{_FORK_SOURCE}.jsonl", [*shared, asked, *own])
+    _write_rows_deep(store / f"{_FORK}.jsonl", rows)
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    assert _session_of(agg, _FORK)["toolsUsed"] == {}
+    assert "USER: no, this is wrong" in _digest_of(agg, _FORK)
+
+
+@pytest.mark.parametrize(("flag", "own_day"), [("--until", "2026-12-11"), ("--since", "2026-12-09")])
+def test_a_fork_outside_the_window_by_its_own_records_leaves_no_digest(
+    flag, own_day, tmp_path, monkeypatch
+):
+    """B's copies are of the window's day and its own records of another, so B passes the pre-scan
+    and is then not in the run: neither its digest nor a helper's stays, because the search for
+    corrections and the analyst read what the output folder holds."""
+    shared, own = _fork_source_rows()
+    rows = _fork_rows(shared)
+    for row in rows[len(shared) :]:
+        row["timestamp"] = row["timestamp"].replace("2026-12-10", own_day)
+    helper = [_A_TASK, _kit_call("g1", "Bash", "11:00:01"), _kit_result("g1", "11:00:02", True)]
+    store = _kit_store(tmp_path, rows, agents={"a": helper}, sid=_FORK, folder="store")
+    _write_rows_deep(store / f"{_FORK_SOURCE}.jsonl", [*shared, *own])
+    out = tmp_path / "out"
+    argv = [str(store), _relative_out(monkeypatch, out), flag, "2026-12-10"]
+    monkeypatch.setattr(sys, "argv", ["extract_sessions.py", *argv])
+
+    ex.main()
+
+    agg = json.loads((out / "aggregate.json").read_text(encoding="utf-8"))
+    assert [sess["sessionId"] for sess in agg["sessions"]] == [_FORK_SOURCE]
+    assert [path.name for path in (out / "sessions").rglob("*.md")] == [f"{_FORK_SOURCE}.md"]
+
+
+def test_a_run_over_one_fork_keeps_what_it_copied(tmp_path, monkeypatch, capsys):
+    """B alone: no other transcript of the run counts the copied records, so the digest and the
+    counts hold them, and stderr says how many were kept."""
+    shared, _ = _fork_source_rows_with_an_error()
+    store = tmp_path / "store"
+    _write_rows_deep(store / f"{_FORK}.jsonl", _fork_rows(shared))
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    fork = _session_of(agg, _FORK)
+    assert [fork["counts"][key] for key in ("userMsgs", "toolUse")] == [2, 2]
+    assert sum(fork["errorsByCategory"].values()) == 1
+    digest = _digest_of(agg, _FORK)
+    assert "USER: please do the task" in digest and "USER: try another way" in digest
+    assert "kept 8 record(s) that 1 session(s) copied" in capsys.readouterr().err
+
+
+def test_a_fork_stays_when_anything_in_it_is_its_own_and_is_dropped_when_nothing_is(
+    tmp_path, monkeypatch
+):
+    """Two forks of A. One holds, beside the copies, a message typed while the model worked (an
+    attachment, no user record), a call and its result: it stays, and its digest holds the
+    message. The other holds the copies alone, and a copied helper: it is listed under `unmeasured`,
+    as a session with no user message, and the helper leaves no digest."""
+    shared, own = _fork_source_rows_with_an_error()
+    copies = _fork_rows(shared)[: len(shared)]
+    queued = [
+        {**_midturn("use the other file"), "timestamp": _kit_clock("11:00:00"), "uuid": "q1"},
+        {**_kit_call("toolu_9", "Read", "11:00:01", {"file_path": "b.py"}), "uuid": "q2"},
+        {**_kit_result("toolu_9", "11:00:02"), "uuid": "q3"},
+    ]
+    empty = "kitf0003-0000-0000-0000-000000000000"
+    store = tmp_path / "store"
+    _write_rows_deep(store / f"{_FORK_SOURCE}.jsonl", [*shared, *own])
+    _write_rows_deep(store / f"{_FORK}.jsonl", [*copies, *queued])
+    _write_rows_deep(store / f"{empty}.jsonl", copies)
+    helper = [_A_TASK, _kit_call("g1", "Bash", "10:00:05")]
+    _write_rows_deep(store / empty / "subagents" / "agent-a.jsonl", helper)
+
+    agg = _run(store, tmp_path / "out", monkeypatch)
+
+    assert [sess["sessionId"] for sess in agg["sessions"]] == [_FORK_SOURCE, _FORK]
+    fork = _session_of(agg, _FORK)
+    assert (fork["counts"]["userMsgs"], fork["toolsUsed"]) == (0, {"Read": 1})
+    assert "USER: use the other file" in _digest_of(agg, _FORK)
+    assert agg["unmeasured"] == [{"sessionId": empty, "reason": "no user message"}]
+    assert not (tmp_path / "out" / "sessions" / "sub" / empty).exists()
 
 
 def test_kit_tokens_split_cache_writes_and_thinking_into_buckets_that_never_overlap(

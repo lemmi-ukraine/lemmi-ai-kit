@@ -6,7 +6,11 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **11**. v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its
+`schemaVersion`: **12**. v12 renames, adds and removes no key. It changes what is counted, so its
+figures are not comparable with those of an aggregate of version 11 or lower: in a run over more
+than one session, the records a fork's main transcript copied from its source are left out of the
+session's counts and digest (before, only the `kitUsage` pass and its tokens left them out).
+v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its
 counts without a new version, so from the Core build that carries both, a window's counts are not
 comparable with an aggregate made before: a forked session's response, token and other `kitUsage`
 counts no longer include the records it copied (**Forked sessions**, below), and the shell error
@@ -108,7 +112,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 11,
+  "schemaVersion": 12,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -134,7 +138,9 @@ the reason is one of three fixed words, never a path or a message:
   kit-usage pass failed: it stays in `sessions` with every other key and no `kitUsage`
   (§ `sessions[].kitUsage`), and the run's exit code does not change;
 - `no user message`: outside task mode, a session in the window that the walk drops for having
-  no user message.
+  no user message. A fork is dropped only when nothing in it is its own.
+  A session that is not in the run, dropped so or outside the window, leaves no digest of its own or
+  of its helpers.
 
 The items are grouped by reason, in the order above, each group in the order given (task mode:
 the order of the ids; otherwise the order of the transcripts' file names). Task mode still exits 5
@@ -630,14 +636,24 @@ carries `forkedFrom` with any value but null: it adds no tool, load, span, comma
 or load version, and it neither ends nor times a span. It is skipped whether or not the source's
 transcript is still on disk, so a fork's figures never depend on which other transcripts are
 left: what the fork copied counts in the source's record, or nowhere when the source was never
-recorded. A fork's `kitUsage` therefore holds only what it did after the fork, and a task closed
-in a fork shows the skills loaded before the fork only through the source session's record. An
-attachment is still read, so a copied skill listing still gives the fork its `exposure`, and each
-record's `version` still counts in `ccVersions`. A copy that lacks the marker is counted again. The
+recorded. The main thread of a fork's `kitUsage` therefore holds only what it did after the fork,
+and a task closed in a fork shows the skills loaded before the fork only through the source
+session's record. An attachment is still read, so a copied skill listing still gives the fork its
+`exposure`, and each record's `version` still counts in `ccVersions`. A copy that lacks the marker is counted again. The
 rule came on 2026-12-16 within schema 11, so an aggregate written earlier counts a fork's copies
-in the fork as well. The rule is this pass's alone: the session's other keys (`counts`,
-`toolsUsed`, `errorsByCategory`, `skillInvocations` and the rest) still read the copies, so a sum
-of them over sessions counts what a fork copied twice.
+in the fork as well. Since schema 12 the session's other keys (`counts`, `toolsUsed`,
+`errorsByCategory`, `skillInvocations` and the rest) and its digest follow the same rule in a run
+over more than one session, which is a run given more than one transcript, also when the window
+then leaves one. There a fork is dated by its own records, so one whose own work lies outside the
+window is not in the run. A run given one transcript (one `--session`, a folder that holds a single
+one, or a task of which one was found) keeps the copies in those keys, because no other transcript
+of that run counts them. Both print how many there are.
+
+**Copies that are still counted.** The interaction digest of a task's sessions lists the operator
+turns a fork copied. A fork's folder also holds copies of its source's sub-agent transcripts, and
+their records carry no `forkedFrom`, so every figure taken from helpers counts them in both
+sessions: `subAgents` and its error taxonomy, the helpers' part of `knowledgeUse`, and everything
+`kitUsage` holds under the `agent` and `workflow` threads.
 
 **Tokens.** Claude Code writes one API response as several assistant records (a thinking, a text
 and a tool-call record, say) that share its `message.id` and repeat its `message.usage`, so a sum

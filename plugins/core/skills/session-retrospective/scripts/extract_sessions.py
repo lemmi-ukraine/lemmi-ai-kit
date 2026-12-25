@@ -59,7 +59,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -100,6 +100,9 @@ SCHEMA_VERSION = 11
 # kitUsage.loadVersions, the plugin version each skill load names; and notCounted.unreadableUsage,
 # the assistant records whose usage could not be read. SCHEMA_KEYS gains no key (see the comment
 # above KIT_API_QUANTITIES).
+# v12 renames, adds and removes no key. It MOVES counts: in a run given more than one transcript, the
+# records a fork's main transcript copied from its source are left out of its counts and digest
+# (process_session), as its kitUsage left them out before.
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -663,26 +666,31 @@ def operator_turn_text(obj, id_to_tool):
     return redact(text) if _is_human_turn(text) else ""
 
 
+def _learn_tool_names(obj, id_to_tool):
+    """Add the name of each tool call of one assistant record to `id_to_tool`, by its id. An id is
+    taken only when it is a string: it becomes a dict key, and an id of any other type must not
+    stop the run."""
+    content = _message_content(obj)
+    for b in content if isinstance(content, list) else []:
+        if (
+            isinstance(b, dict)
+            and b.get("type") == "tool_use"
+            and isinstance(b.get("id"), str)
+            and b["id"]
+            and b.get("name")
+        ):
+            id_to_tool[b["id"]] = b["name"]
+
+
 def iter_operator_turns(jsonl_path):
     """Yield the text of every operator turn of one main-session transcript, in file order.
 
     The interaction digest and the session identity call this outside main()'s per-file guard, so a
-    record of an unexpected shape is read as "not an operator turn" and never raised on. A tool_use
-    id is taken only when it is a string: it becomes a dict key, and an id of any other type must
-    not stop the run."""
+    record of an unexpected shape is read as "not an operator turn" and never raised on."""
     id_to_tool = {}
     for obj in iter_jsonl(jsonl_path):
         if obj.get("type") == "assistant":
-            content = _message_content(obj)
-            for b in content if isinstance(content, list) else []:
-                if (
-                    isinstance(b, dict)
-                    and b.get("type") == "tool_use"
-                    and isinstance(b.get("id"), str)
-                    and b["id"]
-                    and b.get("name")
-                ):
-                    id_to_tool[b["id"]] = b["name"]
+            _learn_tool_names(obj, id_to_tool)
             continue
         text = operator_turn_text(obj, id_to_tool)
         if text:
@@ -969,12 +977,17 @@ def iter_jsonl(path, left_out=None, unreadable=None):
         print(f"  ! cannot read {path}: {exc}", file=sys.stderr)
 
 
-def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
+def process_session(
+    jsonl_path, sessions_dir, replays=None, rules=None, copies=None, keep_copies=True
+):
     """Walk one main-session transcript and the transcripts of its helpers.
 
     `replays`, when given, is a dict that receives {session id: number of repeated events left out}
     for a session that had any (see iter_jsonl; a helper's repeats count for the session that ran
-    it). The caller reports the number: it is not part of the returned session. `rules` is the
+    it). The caller reports the number: it is not part of the returned session. `copies`, when
+    given, receives {session id: number of records a fork copied from its source} the same way;
+    with `keep_copies` False those records are left out, as kit_usage_for_session leaves them out,
+    because in a run over several sessions the source counts them. `rules` is the
     run's rule-action file (load_rule_actions), which sessions[].knowledgeUse.ruleActions counts
     against; with none, the rule actions say that no file was given."""
     sid = jsonl_path.stem
@@ -1072,7 +1085,15 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
         if not emit(line, operator=True):
             operator_tail.append(_lf(line))
 
+    copied = 0
     for obj in iter_jsonl(jsonl_path, left_out):
+        if obj.get(FORKED_FROM) is not None:
+            copied += 1
+            if not keep_copies:
+                # The fork's own result may answer a call it copied: a question that was open.
+                if obj.get("type") == "assistant":
+                    _learn_tool_names(obj, id_to_tool)
+                continue
         note_cwd(uses, obj)
         otype = obj.get("type")
         ts = obj.get("timestamp")
@@ -1271,6 +1292,8 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
         )
     if replays is not None and left_out:
         replays[sid] = len(left_out)
+    if copies is not None and copied:
+        copies[sid] = copied
 
     # finalize types
     sess["toolsUsed"] = dict(sess["toolsUsed"])
@@ -1286,7 +1309,9 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
             f"\n[...transcript truncated at 120 KB: {omitted[0]} lines after it "
             f"({omitted[1] // 1024} KB) are left out{note}...]"
         )
-    if sess["counts"]["userMsgs"] > 0:
+    # A fork is measured by its own records. One that holds no user record of its own still counts
+    # when anything else in it is its own: a message typed while the model worked is an attachment.
+    if sess["counts"]["userMsgs"] > 0 or (copied and transcript):
         header = f"# Session {sid}\nTitle: {redact(sess['title'] or '(none)')}\nBranch: {sess['gitBranch']}\n{sess['startTime']} -> {sess['endTime']}\n\n"
         body = header + "\n".join(transcript)
         if operator_tail:
@@ -3705,8 +3730,8 @@ def resolve_task_sessions(session_dir, ids):
 
 
 def _drop_outputs(sessions_dir, sid):
-    """Remove what process_session wrote for `sid` before it failed, so that an unmeasured
-    session leaves nothing in the outputs."""
+    """Remove what process_session wrote for `sid`, so that a session it failed on, or one that is
+    not in the run by its own records, leaves nothing in the outputs."""
     with contextlib.suppress(OSError):
         (sessions_dir / f"{sid}.md").unlink(missing_ok=True)
     shutil.rmtree(sessions_dir / "sub" / sid, ignore_errors=True)
@@ -3969,7 +3994,8 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     was deleted is never counted again through the fork; what the fork copied counts in the
 #     source's record, or nowhere when the source was never recorded. An attachment is still read,
 #     so a copied skill listing still gives the fork its exposure, and every record's `version`
-#     still counts in ccVersions. A copy that lacks the marker is counted again.
+#     still counts in ccVersions. A copy that lacks the marker is counted again: the sub-agent
+#     transcripts of the source, which the fork's folder holds as copies, lack it.
 # A failure of the pass costs the session only its kitUsage key (process_session), and main lists
 # the session in the aggregate's `unmeasured` as `unreadable` (unmeasured_sessions).
 KIT_MANIFEST = Path("src", "lemmi_ai_kit", "assets", "manifest.toml")
@@ -6220,6 +6246,7 @@ def main():
     # v5: the `environment` category by shape, every shape listed as byCategory lists every class
     env_shapes = dict.fromkeys(ENVIRONMENT_SHAPES, 0)
     replays = {}  # session id -> repeated events left out of it: for stderr, not the aggregate
+    copies = {}  # session id -> records it copied when it was forked: for stderr too
     # task mode: session id -> (identity, operator turns), read inside the per-file guard below so
     # that a transcript the digest cannot read makes its session unmeasured, never a crash
     digest_inputs = {}
@@ -6239,7 +6266,12 @@ def main():
                 continue
         try:
             sess, local_errors, rejected, hooked = process_session(
-                f, sessions_dir, replays, rule_actions
+                f,
+                sessions_dir,
+                replays,
+                rule_actions,
+                copies,
+                len(files) == 1,
             )
             if task is not None and args.digest:
                 digest_inputs[sess["sessionId"]] = (
@@ -6260,16 +6292,19 @@ def main():
                 prescan_times[f.stem] = (first_ts, last_ts)
             _drop_outputs(sessions_dir, f.stem)
             continue
-        # date overlap filter
-        if since and sess["endTime"] and sess["endTime"][:10] < since:
-            continue
-        if until and sess["startTime"] and sess["startTime"][:10] > until:
+        # date overlap filter. A fork can pass the pre-scan by the times of what it copied and
+        # lie outside the window by its own, and its digest is written by now.
+        if (since and sess["endTime"] and sess["endTime"][:10] < since) or (
+            until and sess["startTime"] and sess["startTime"][:10] > until
+        ):
+            _drop_outputs(sessions_dir, f.stem)
             continue
         # A listed session is measured whatever it holds: one with no operator turn may still
         # have started the helpers that did the task's work. Outside task mode a session in the
         # window with no user message is dropped, and named in `unmeasured` (v10).
-        if sess["counts"]["userMsgs"] == 0 and task is None:
+        if sess["transcriptPath"] is None and task is None:
             dropped.append(sess["sessionId"])
+            _drop_outputs(sessions_dir, f.stem)  # its helpers' digests
             continue
         sessions.append(sess)
         if "kitUsage" not in sess:  # process_session said so on stderr
@@ -6449,6 +6484,14 @@ def main():
         print(
             f"Replayed events: skipped {sum(replayed.values())} repeated event(s) in "
             f"{len(replayed)} session(s); each event is counted once, by its uuid",
+            file=sys.stderr,
+        )
+    forked = {sid: n for sid, n in copies.items() if sid in kept}
+    if forked:
+        done = "kept" if len(files) == 1 else "left out"
+        print(
+            f"Forked sessions: {done} {sum(forked.values())} record(s) that {len(forked)} "
+            "session(s) copied from the session each was forked from",
             file=sys.stderr,
         )
     if since or until:
