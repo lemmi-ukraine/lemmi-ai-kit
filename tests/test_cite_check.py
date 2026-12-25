@@ -1681,6 +1681,32 @@ def test_a_project_only_git_dir_leads_to_is_not_checked_and_says_so(
     assert _read(named) == [(_FORM.COMMIT_PINNED, ("l3",))]
 
 
+def test_an_at_value_only_git_dir_leads_to_is_refused_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same work tree inside another checkout, read with `--at`: git asks the one around it,
+    which has no such commit, so the refusal names the variable, as a citation's finding does. The
+    controls are the run without the variable, and a value refused before git is asked, which no
+    repository decides."""
+    repo = _Fixture(tmp_path / "repo")
+    git_dir = tmp_path / "apart.git"
+    (repo.root / ".git").rename(git_dir)
+    _git(tmp_path, "init", "-q")
+
+    def refusal(at: str) -> str:
+        report = _check(tmp_path, repo.root, "See docs/a.md:3.", at=at)
+        assert report.unmeasured is not None
+        return report.unmeasured.what
+
+    without = refusal(repo.a)
+    monkeypatch.setenv("GIT_DIR", str(git_dir))
+    monkeypatch.setenv("GIT_WORK_TREE", str(repo.root))
+
+    assert without == f"--at {repo.a}: that names no commit"
+    assert refusal(repo.a) == f"{without}; GIT_DIR is set and is not used"
+    assert refusal("../x") == "--at ../x: that names no commit"
+
+
 def test_the_variables_that_rewrite_the_history_change_no_verdict(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2787,6 +2813,34 @@ def test_a_citation_directly_in_underscore_emphasis_is_left_to_the_reader(
     )
     tasks = cite_check.render_tasks(_check(tmp_path, repo.root, *marked))
     assert "- Left to the reader: _docs/a.md:3 (not read: " in tasks
+
+
+@pytest.mark.parametrize(
+    ("written", "followed"),
+    [
+        pytest.param("_docs/a.md:3_", "_`docs/a.md:3`_", id="no backticks"),
+        pytest.param("`_docs/a.md:3_`", "_`docs/a.md:3`_", id="inside backticks"),
+        pytest.param("`__a.md:3_`", "_`_a.md:3`_", id="the name begins with one"),
+    ],
+)
+def test_the_advice_for_a_citation_in_emphasis_makes_it_readable(
+    tmp_path: Path, written: str, followed: str
+) -> None:
+    """`put the citation in backticks` changed nothing where the underscores stand inside the
+    backticks, so the advice says where they go. Followed, the citation is read."""
+    repo = _Fixture(tmp_path / "repo")
+    _write(repo.root / "_a.md", "a\n" * 3)
+
+    before = _check(tmp_path, repo.root, f"See {written}.")
+    after = _check(tmp_path, repo.root, f"See {followed}.")
+
+    advice = (
+        "put the citation in backticks, with the underscores of emphasis outside them"
+    )
+    assert f"; {advice})" in cite_check.render_tasks(before)
+    assert _read(before) == []
+    assert [form for form, _ in _read(after)] == [_FORM.PLAIN]
+    assert after.findings == ()
 
 
 @pytest.mark.parametrize(
@@ -4038,7 +4092,7 @@ _LIMITS = (
         "unknown-commit",
     ),
     ("by HEAD passes",),
-    ("symbol anchors",),
+    ("symbol anchors", "citations directly inside underscore emphasis"),
     ("example.com:443",),
     ("credential",),
     ("code fence",),

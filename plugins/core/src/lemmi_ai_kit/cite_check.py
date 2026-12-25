@@ -1300,7 +1300,8 @@ class _Run:
             raise CouldNotMeasure(self.root, None, f"--at {at}: {_NO_COMMIT}")
         found = self.project.commit(at)
         if found.state is CommitState.UNKNOWN:
-            raise CouldNotMeasure(self.root, None, f"--at {at}: {_NO_COMMIT}")
+            why = f"{_NO_COMMIT}{checks.unused_git_dir()}"
+            raise CouldNotMeasure(self.root, None, f"--at {at}: {why}")
         if found.state is CommitState.SHALLOW:
             raise CouldNotMeasure(self.root, None, f"--at {at}: {found.reason}")
         if found.state is CommitState.ORPHANED:
@@ -1344,7 +1345,8 @@ class _Run:
                 return _left(
                     citation,
                     "not read: an underscore beside it may be emphasis or the name's; "
-                    "put the citation in backticks",
+                    "put the citation in backticks, with the underscores of emphasis "
+                    "outside them",
                 )
             case _:
                 return self._read_citation(citation)
@@ -1734,8 +1736,8 @@ _TASKS_TITLE = (
     "only where they were made, so a fresh clone reports a commit that only a backup ref held "
     "elsewhere as `unknown-commit`. A commit held only by a tag, by another ref that is no backup, "
     "or by HEAD passes, and a backup kept under another name reads as held.",
-    "- Aliases, symbol anchors, other hosts' line URLs, extensionless file names and commit ids in "
-    "prose are left to the reader.",
+    "- Aliases, symbol anchors, other hosts' line URLs, citations directly inside underscore "
+    "emphasis, extensionless file names and commit ids in prose are left to the reader.",
     "- A host name and a port written with no scheme (`example.com:443`) reads as a file name: "
     "write a host as a URL.",
     "- A line number written with a thousands separator (`docs/a.md:1,234`) is read as its first "
