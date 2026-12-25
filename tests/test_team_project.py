@@ -2024,10 +2024,18 @@ SHELL_AND_DASH: tuple[tuple[str, str, str], ...] = (
         )
         for folder in ("a;id", "b$(id)", "c d", "ab:c", "=ls", "@args", "%TEMP%")
     ),
-    (
-        "percent",
-        "https://example.test/%TEMP%/x.git",
-        "the clone URL holds a character a shell reads",
+    *(
+        (
+            folder,
+            f"https://example.test/{path}",
+            "the clone URL holds a character a shell reads",
+        )
+        for folder, path in (
+            ("percent", "%TEMP%/x.git"),
+            # Each `%` begins an encoded byte, and cmd.exe reads a variable between two of them.
+            ("variable", "%DB_PASSWORD%20"),
+            ("later", "x%20%ACCESS_TOKEN%2F"),
+        )
     ),
 )
 
@@ -2036,10 +2044,10 @@ def test_shell_characters_and_a_leading_dash_are_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """team-project-collaboration#TC-181: each row refused, with its reason, beside two good
-    rows that get their clone commands (the positive control), one with a percent-encoded
-    character in its URL."""
+    rows that get their clone commands (the positive control), one with two percent-encoded
+    characters around a word in its URL."""
     rows = [(folder, clone) for folder, clone, _ in SHELL_AND_DASH]
-    good = [("orders", url("orders")), ("spaced", url("a%20b"))]
+    good = [("orders", url("orders")), ("spaced", url("a%20word%20b"))]
     project = team(tmp_path, [*rows, *good])
     run = cli(capsys, "status", project)
     for folder, _, reason in SHELL_AND_DASH:
