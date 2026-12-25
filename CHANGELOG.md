@@ -56,7 +56,7 @@ blocks.
 - **Adopter action:** none; the map's format stays, and an earlier release reads it as before
 
 ### INFRA-MODIFIED: a write of the team's files that stops part way leaves the old text
-- **What:** `service-index --write`, `team-project parent-claude --write` and `spec-check --write-baseline` write a temporary file beside the target and rename it. A file with a second name (a hard link) is still written in place, so both names keep one text.
+- **What:** `service-index --write`, `team-project parent-claude --write` and `spec-check --write-baseline` write a temporary file beside the target and rename it. A file with a second name (a hard link) is still written in place, so both names keep one text; there a write that stops part way can still lose text, as before.
 - **Why:** the kit emptied the file first. A write that stopped left part of the text or none, and the run said "nothing written".
 - **Files:** `plugins/core/src/lemmi_ai_kit/workspace.py`, `tests/test_stopped_writes.py`, `tests/test_service_index.py`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
 - **Affected workflows:** kit-setup's workspace mode, joining a team project, `spec-check`
