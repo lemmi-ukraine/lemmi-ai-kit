@@ -421,7 +421,8 @@ table into the map file (a run with `--spec` judges no freshness and still write
 names no service repository directly inside the workspace is left out of the freshness, unless a
 reason holds for the whole map (the table in `AGENTS.md`, no provenance block, or one the kit cannot
 read), and reported once as `row-without-folder`; a team that accepts
-that finding can reach exit 0. An
+that finding can reach exit 0. Started on a specs repository whose services lie in the folder above
+it, the scan names no service and exits 2: give it that folder. An
 accepted `changed-since-read` finding is keyed by its service alone, so it also accepts the
 service's next one, whatever files it names, until `--write-baseline` writes the file again; while
 the service reads anything but `changed since read`, the scan prints the entry as `stale:` with that
@@ -448,7 +449,8 @@ On exit 0, without `--view`, the lookup then prints one `freshness <service>:` l
 it printed, once each and in the order of the service's first row, and last one sentence: freshness
 compares only the files `service-index` reads to fill a row, and in a `package.json` or a root
 `AGENTS.md` or `README.md` only the parts it reads, so a change anywhere else in the service, its
-code included, reads as unchanged. Exits 1 and 2 print no freshness, and no verdict changes the
+code included, reads as unchanged. Given the specs repository itself, it prints the rows and says that
+the services lie in the folder above: give that one. Exits 1 and 2 print no freshness, and no verdict changes the
 exit code. The lookup compares two copies of the service with the stamp the last `service-index`
 with `--write` recorded in the provenance block:
 

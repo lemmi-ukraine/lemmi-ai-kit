@@ -2043,6 +2043,33 @@ def service_scan(
     return replace(scan, repositories=repositories, service_folders=lines)
 
 
+SERVICES_ABOVE = (
+    "the services sit in the folder above {name}, as the Spec location line here says; "
+    "give that folder as --workspace"
+)
+
+
+def services_are_here(
+    workspace_folder: Path,
+    block: workspace.MarkedBlock,
+    rows: Iterable[TeamMapRow],
+    scan: workspace.WorkspaceScan,
+) -> None:
+    """Could not measure when `workspace_folder` is the specs repository, which holds the team map's
+    `block` and none of its services: the map says that they sit beside it, so a service that `scan`
+    does not find there is not a missing one. A map with no Spec location line, and a folder that
+    holds a service of the map whatever that line says, are judged as they are."""
+    if {row.service for row in rows} & {found.name for found in scan.repositories}:
+        return
+    try:
+        services = team_project.services_folder(block)
+    except CouldNotMeasure:
+        return
+    if not workspace.same_path(services, workspace_folder):
+        what = SERVICES_ABOVE.format(name=workspace_folder.name)
+        raise CouldNotMeasure(block.path, None, what)
+
+
 # --- each service's freshness ----------------------------------------------------------------
 
 # What makes a `file` record of the provenance block disagree with the source classes, which

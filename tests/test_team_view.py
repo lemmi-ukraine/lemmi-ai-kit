@@ -796,23 +796,86 @@ def test_a_folder_of_a_monorepo_is_no_clone_under_another_name(
     assert seen.counts["not cloned here"] == 1
 
 
-def test_in_the_specs_layout_the_days_come_from_the_specs_repository(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """team-services-view#TC-24"""
-    folder = tmp_path / "ws"
-    put(repository(folder / "orders", url("orders")), GO)
+def beside_the_services(
+    root: Path, capsys: pytest.CaptureFixture[str], *services: str
+) -> tuple[Team, str]:
+    """The specs layout: the map stands in a repository of its own beside the `services`."""
+    folder = root / "ws"
+    for name in services:
+        put(repository(folder / name, url(name)), GO)
     specs = repository(folder / "team-specs")
     put(specs, {RULES: "# Team rules\n", ".specs/README.md": "Specs\n"})
     where = ("--workspace", str(folder), "--tracked-location", str(specs))
     assert main(["service-index", *where, "--write"]) == 0
     capsys.readouterr()
     made = Team(capsys, folder, specs)
-    first = made.commit(WRITTEN)
+    return made, made.commit(WRITTEN)
+
+
+def test_in_the_specs_layout_the_days_come_from_the_specs_repository(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-24"""
+    made, first = beside_the_services(tmp_path, capsys, "orders")
     seen = made.view()
     assert seen["orders"] == Row("orders", "-", first, AS_READ, "not measured", "yes")
     where_read = "read from team-specs/.ai/team-map.md, as your copy of the team project holds it"
     assert where_read in seen.lines
+
+
+def test_a_run_on_the_specs_repository_calls_no_service_missing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-34: every service lies beside the specs repository, then one, then none,
+    and that repository holds another one, which is no service of the map. The view and the lookup
+    name the folder to give, and the rows still print."""
+    above, first = beside_the_services(tmp_path, capsys, "billing", "orders")
+    inside = Team(capsys, above.project, above.project)
+    repository(inside.folder / "tool")
+    for gone in (None, "billing", "orders"):
+        if gone is not None:
+            (above.folder / gone).rename(tmp_path / gone)
+        seen = inside.view()
+        assert [(row.change, *row[4:]) for row in seen.rows] == [
+            (first, "not measured", "not known")
+        ] * 2
+        assert seen.counts["not cloned here"] == 0
+        (line,) = [one for one in seen.lines if one.startswith("not measured: ")]
+        assert "the folder above team-specs" in line and "--workspace" in line
+        said = [one for one in inside.printed() if one.startswith("freshness ")]
+        reason = line.removeprefix("not measured: ")
+        assert said == [
+            f"freshness {name}: unknown: {reason}" for name in ("billing", "orders")
+        ]
+        assert said[1] in inside.printed("--service", "orders")
+
+
+@pytest.mark.parametrize(
+    ("line", "gone"),
+    [
+        ("", SERVICES),
+        ("Spec location: the specs repository `team-specs`, `x`", SERVICES[1:]),
+    ],
+)
+def test_a_wrong_or_missing_location_line_hides_no_service_that_is_here(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    line: str,
+    gone: tuple[str, ...],
+) -> None:
+    """team-services-view#TC-35: the parent layout, and a map whose Spec location line is gone, with no
+    service cloned, or says what only the other layout's says, with one cloned."""
+    made, _ = team(tmp_path, capsys)
+    for name in gone:
+        (made.folder / name).rename(tmp_path / name)
+    before = made.printed("--view"), made.printed(), made.printed("--service", "orders")
+    text = made.map.read_text(encoding="utf-8")
+    known = "Spec location: the workspace folder, `.specs/`"
+    assert known in text
+    made.map.write_text(text.replace(known, line), encoding="utf-8", newline="\n")
+    after = made.printed("--view"), made.printed(), made.printed("--service", "orders")
+    assert after == before
+    assert made.view().counts["not cloned here"] == len(gone)
 
 
 # --- nothing else changes -------------------------------------------------------------------------

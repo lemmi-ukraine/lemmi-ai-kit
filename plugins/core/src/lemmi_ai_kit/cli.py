@@ -3425,6 +3425,7 @@ def _team_map_lookup(
     printed = list(dict.fromkeys(row.service for row in chosen))
     try:
         scan = service_index.service_scan(folder, block.tracked_location)
+        service_index.services_are_here(folder, block, rows, scan)
         judged = service_index.verdicts(folder, block, printed, scan)
         tail = [judged[name].line for name in printed]
     except spec_tables.CouldNotMeasure as problem:

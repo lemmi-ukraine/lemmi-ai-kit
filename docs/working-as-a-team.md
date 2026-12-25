@@ -321,7 +321,7 @@ branch that the service's remote named `origin` calls its default.
 | `not measured` | the kit could not compare: no clone here, a shared branch git does not know here, or no record in the map. Neither good nor bad | the same command without `--view` says why, in one line for each service |
 | Cloned `no` | the kit found no clone under this name directly in the team folder. One may still be on your machine, for example in a folder below, behind a link, under a name with other capitals, or under another name when the row has no clone URL or the service has two rows. It says nothing about your teammates | none, unless you need the code; then look for such a clone before you make one |
 | Cloned `other name` | your clone is in a folder of another name, so the kit cannot use it | rename the folder; `team-project status` names it |
-| Cloned `not known` | the kit could not list the services on your machine, so it compared none; a line below the table says why | follow that line |
+| Cloned `not known` | the kit could not list the services on your machine, or the command was given the specs repository and the services lie in the folder above it; a line below the table says which | follow that line |
 
 **When a service stays `changed`,** its row may be out of date. Your agent can bring it up to date; ask:
 **"`<service>` stays `changed` in the lead's view. Follow the steps of the team guide for it, and ask me

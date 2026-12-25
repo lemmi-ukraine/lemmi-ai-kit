@@ -2138,6 +2138,22 @@ def test_a_team_map_row_with_no_folder_is_row_without_folder(
     assert_kinds(case, report.findings)
 
 
+def test_a_scan_of_the_specs_repository_alone_is_no_verdict(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-services-view#TC-36: started on the specs repository, with a spec and without one, the
+    check names the folder to give and no service; started there, it finds nothing wrong."""
+    ws = copy_three_service(tmp_path)
+    spec = to_specs_layout(ws)
+    for flags in ((), ("--spec", str(spec))):
+        assert main(["spec-check", "--workspace", str(ws / "specs"), *flags]) == 2
+        said = capsys.readouterr().out
+        assert "row-without-folder" not in said
+        assert "the folder above specs" in said and "--workspace" in said
+        assert main(["spec-check", "--workspace", str(ws), *flags]) == 0
+        capsys.readouterr()
+
+
 def test_the_specs_repository_is_never_a_service(tmp_path: Path) -> None:
     """multi-service-specs#TC-322"""
     ws = copy_three_service(tmp_path)

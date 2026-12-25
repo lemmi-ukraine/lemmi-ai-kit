@@ -210,6 +210,7 @@ def _freshness_and_clones(
     names = list(dict.fromkeys(row.service for row in rows))
     try:
         scan = service_index.service_scan(folder, block.tracked_location)
+        service_index.services_are_here(folder, block, rows, scan)
         judged = service_index.verdicts(folder, block, names, scan)
         here = {repository.name for repository in scan.repositories}
         cloned = {name: "yes" if name in here else NOT_CLONED for name in names}
