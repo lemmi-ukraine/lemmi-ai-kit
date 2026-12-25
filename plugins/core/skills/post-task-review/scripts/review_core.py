@@ -619,12 +619,18 @@ def _derive_symbols(
     return seen, skipped
 
 
+# One line of `git grep -n -z`: the name, which can hold a line break, the number and the text.
+_HIT = re.compile(r"([^\0]+)\0(\d+)\0[^\n]*\n?")
+
+
 def _search(
     root: Path, name: str, roots: list[str], whole_word: bool
 ) -> dict[str, list[int]]:
     command = [
         "grep",
+        "--no-color",  # `color.ui=always` would put codes into the names and numbers read below
         "-n",
+        "-z",  # the name as it is: git would put one that holds `"`, `\` or a tab in quotes
         "--untracked",
         "-I",
         "-F",
@@ -635,36 +641,56 @@ def _search(
         *roots,
     ]
     hits: dict[str, list[int]] = {}
-    for line in _git(root, *command, ok=(0, 1)).decode("utf-8", "replace").splitlines():
-        path, _, rest = line.partition(":")
-        number = rest.partition(":")[0]
-        if number.isdigit():
-            hits.setdefault(path, []).append(int(number))
+    found = _git(root, *command, ok=(0, 1)).decode("utf-8", "replace")
+    for path, number in _HIT.findall(found):
+        hits.setdefault(path, []).append(int(number))
     return hits
 
 
+def _is_code(path: str) -> bool:
+    return Path(path).suffix.lower() in _CODE_EXTENSIONS
+
+
 def _code_pathspecs(roots: list[str]) -> list[str]:
-    """Pathspecs that keep a search to code files under the roots (one glob per extension)."""
-    return [
-        f"*{extension}" if root in (".", "") else f"{root.rstrip('/')}/*{extension}"
-        for root in roots
-        for extension in sorted(_CODE_EXTENSIONS)
-    ]
+    """Pathspecs for a search of the code files under the roots: one glob per extension for the
+    whole tree, any other root as it was given. A glob added to a file, a pattern or a folder
+    named `[id]` matches nothing, so the caller keeps the code files with `_is_code` instead."""
+    globs = [f"*{extension}" for extension in sorted(_CODE_EXTENSIONS)]
+    return [spec for root in roots for spec in (globs if root == "." else [root])]
+
+
+def _listed(root: Path, pathspecs: list[str]) -> list[str]:
+    return _split_nul(
+        _git(root, "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", *pathspecs)
+    )
 
 
 def _files(root: Path, pathspecs: list[str]) -> list[str]:
     """The files git lists there that are on disk, a link to a file included: the index still lists
     a folder that was moved away. `os.path`, because `Path.is_file` raises for a file in a folder
     this account may not enter, and one such folder would end the whole run."""
-    listed = _git(
-        root, "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", *pathspecs
-    )
-    return [path for path in _split_nul(listed) if os.path.isfile(root / path)]
+    return [path for path in _listed(root, pathspecs) if os.path.isfile(root / path)]
 
 
-def _scope(root: Path, pathspecs: list[str]) -> int:
+def _refused(file: Path) -> bool:
+    """True for a file in a folder this account may not enter: a search passes over it, and git
+    shows it as deleted."""
+    try:
+        file.stat()
+    except PermissionError:
+        return True
+    except OSError:
+        pass
+    return False
+
+
+def _scope(root: Path, pathspecs: list[str], *, code_only: bool = False) -> int:
     """How many files a search opens there: `git grep` follows no symbolic link."""
-    return sum(not os.path.islink(root / path) for path in _files(root, pathspecs))
+    return sum(
+        not os.path.islink(root / path)
+        for path in _files(root, pathspecs)
+        if _is_code(path) or not code_only
+    )
 
 
 def _no_extension_row(file: Path) -> str:
@@ -1375,7 +1401,7 @@ def main(argv: list[str] | None = None) -> int:
     names = list(dict.fromkeys([*args.symbol, *sorted(labels)]))
     code_specs = _code_pathspecs(args.roots)
     scope_all = _scope(root, args.roots)
-    scope_code = _scope(root, code_specs)
+    scope_code = _scope(root, code_specs, code_only=True)
     for folder in args.roots:
         if folder == "." or _other_repository(root, folder):
             continue
@@ -1384,6 +1410,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"dependents: git lists no file on disk under --roots {folder} (missing, empty, "
                 "git-ignored or a link), so nothing there was searched"
             )
+    refused = [path for path in _listed(root, args.roots) if _refused(root / path)]
+    if refused:
+        report.fail(
+            f"dependents: {len(refused)} file(s) git lists may not be read by this account "
+            f"(the first: {refused[0]}), so nothing in them was searched"
+        )
     print(
         f"scan: git grep -n --untracked -I -F; derived names over {scope_code} code files, "
         f"given names over {scope_all} files (roots: {' '.join(args.roots)})"
@@ -1410,6 +1442,8 @@ def main(argv: list[str] | None = None) -> int:
             fail = print if label == _INSIDE else report.fail
             fail(f"dependents: the search for {name} failed ({exc})")
             continue
+        if not everywhere:
+            hits = {path: lines for path, lines in hits.items() if _is_code(path)}
         outside_diff = sorted(path for path in hits if path not in changed_set)
         if label == _INSIDE and not outside_diff:
             quiet.append(name)
