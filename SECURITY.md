@@ -158,20 +158,20 @@ Worth knowing, none of it a vulnerability report:
    - **Git settings inside the project.** A `.git` folder that came in an
      archive or a copied folder, not through `git clone`, can name programs that
      git starts. A plain `git status` is enough, run by you, your agent, a shell
-     prompt or one of the kit's scripts or commands. The README-reminder hook runs git at
-     each prompt, in a project whose `.ai/readme-reminder-hook.json` switches it
-     on. A repository with no `.ai/` of its own follows another project's file,
-     and git then starts in that repository: a service that a team map lists, or
-     a linked worktree of one, follows its team project's, and any other the one
-     in the nearest folder above it that holds `.ai/`. That one call switches off
-     the two ways we found for a program to start there, git's file monitor and
-     the fetch of a missing object. Some commands started in a team
-     project go on into the services that its team map lists and run git there:
-     `team-map`, `spec-check`, `team-docs stale`, and, in a service whose `.git`
-     is a file, as a linked worktree's is, `team-project where`. These run only a
-     few of git's commands that read, chosen and set so that they start none of
-     the programs such settings can name, and with git's own fetching of missing
-     objects turned off.
+     prompt or one of the kit's scripts or commands. The README-reminder hook
+     runs git at each prompt, in a project whose
+     `.ai/readme-reminder-hook.json` switches it on. A repository with no `.ai/`
+     of its own follows another project's file, and git then starts in that
+     repository: a service that a team map lists, or a linked worktree of one,
+     follows its team project's, and any other the one in the nearest folder
+     above it that holds `.ai/`. That one call switches off the two ways we found
+     for a program to start there, git's file monitor and the fetch of a missing
+     object. Some commands that work on a team project run git in the services
+     that its team map lists too: `team-map`, `spec-check`, `team-docs stale`,
+     and, in a service whose `.git` is a file, as a linked worktree's is,
+     `team-project where`. These run only a few of git's commands that read,
+     chosen and set so that they start none of the programs such settings can
+     name, and with git's own fetching of missing objects turned off.
 
      Before you open such a project in a shell, an editor or an agent, clone it
      and work in the clone. Look at `git --version` first: a git older than
