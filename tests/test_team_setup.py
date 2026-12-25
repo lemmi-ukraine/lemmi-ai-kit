@@ -9,7 +9,6 @@ one that sets them.
 
 from __future__ import annotations
 
-import importlib.util
 import io
 import os
 import re
@@ -1020,10 +1019,6 @@ def test_the_example_of_a_task_is_on_the_page_of_tasks_with_its_status(
     assert "In progress" in cells and any("octocat" in cell for cell in cells), row
 
 
-@pytest.mark.skipif(
-    importlib.util.find_spec("lemmi_ai_kit.team_docs") is None,
-    reason="waits for the command `team-docs changes`",
-)
 def test_the_example_of_a_doc_is_in_the_list_of_changes(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
