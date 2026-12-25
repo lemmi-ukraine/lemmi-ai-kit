@@ -109,6 +109,8 @@ pushes with force, tags or a mirror.
   - **It holds a branch:** the agent also asks you for the name of a new branch, then shows its table
     with both filled in. The team files go on that branch, never on the default branch, and the pull
     request is yours to open. **Merge it before members join:** until then their clone holds no team map.
+    A repository you created with a README shares no history with a folder that already has commits, so
+    the agent stops there: create it empty instead.
 - **A run that stopped part-way** is safe to start again. The agent reads what is done, shows the
   table again with those steps marked, and resumes. It never creates a second repository.
 

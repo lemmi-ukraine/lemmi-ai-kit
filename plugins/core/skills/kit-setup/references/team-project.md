@@ -216,6 +216,14 @@ only those on staging apply, and only when the repository already has a commit.
 **It prints a line: the team files go on a new branch,** and every bullet below applies. The pull
 request is the team's to open, and Share, step 7 waits for its merge.
 
+- **Fetch first:** `git fetch origin` changes no branch and no file here (on Codex it needs the network
+  approval, unverified). Without it `preflight` takes the push for a first one, and refuses it because
+  of the default branch beside the new one.
+- **Then see whether the two share a history.** `git ls-remote --symref origin HEAD` names the remote's
+  default branch. When this repository has commits and `git merge-base HEAD origin/<that branch>` prints
+  nothing, no pull request can join the two, as when the lead created the remote with a README beside a
+  folder already in use: say so and stop. The lead chooses: an empty repository as the remote, or the
+  team files in a clone of this one.
 - **Before step 3's table,** ask the lead for the name of a new branch, and read the existing
   repository's visibility with step 8's command, which changes nothing; the address that step 2's
   `git remote get-url` line prints gives its owner and name. With no tool for the git host, the lead
@@ -225,7 +233,8 @@ request is the team's to open, and Share, step 7 waits for its merge.
   lines, each path in double quotes. When the repository is not private, and internal is not, push
   only on a yes that names its visibility.
 - **The new branch starts at the commit checked out now,** unless the lead chose another; then the line
-  is `git switch -c <branch> <commit>`. Its push also sends every commit there that `origin` does not
+  is `git switch -c <branch> <commit>`. With no commit here yet, it starts at the remote's default
+  branch: `git switch --no-track -c <branch> origin/<that branch>`. Its push also sends every commit there that `origin` does not
   hold: the lead's other work on the default branch or on a branch of their own. The table's
   `commits already made` row names each one, as of this clone's last fetch.
 - **Never commit or push on the default branch:** run the `git switch` line after the yes, before step 5,
