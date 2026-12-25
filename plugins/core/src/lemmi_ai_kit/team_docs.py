@@ -11,9 +11,10 @@ rules hold:
 2. **The reader sees how old the answer is.** For each service that a doc names, the report says which
    branch was compared and on which day the clone last fetched it, or that the day is not known.
 3. **No file is passed over without a word.** A file that cannot be read is named, and so is one with a code
-   block that does not end. One without header lines is an older one and is counted. One with header lines
-   in another place has no verdict; it is counted by itself, and a note names it. A link is not followed, and a repository inside the docs home is
-   not entered, because no commit of the team project holds what is there; a note names both.
+   block or a comment that does not end. One without header lines is an older one and is counted. One with
+   header lines in another place has no verdict; it is counted by itself, and a note names it. A link is
+   not followed, and a repository inside the docs home is not entered, because no commit of the team
+   project holds what is there; a note names both.
 4. **A text from a file stays text**: it is shown as code. No path of this machine is in a report, but in
    a command to run, which needs the folder.
 
@@ -140,7 +141,8 @@ def _of_a_commit(
         if f"{home}/".startswith(f"{entry.path}/"):
             return link
         below = entry.path.startswith(f"{home}/")
-        return below and (link or _is_markdown(entry.path))
+        module = entry.mode == task_files.GITLINK
+        return below and (link or module or _is_markdown(entry.path))
 
     def files(copy: Path) -> dict[str, bytes | str]:
         way = PurePosixPath(home)
@@ -158,7 +160,9 @@ def _name_of(project: Path, home: str, doc: str) -> str:
     """The file `doc` as the report names it, from the top of the team project. Empty when it lies
     outside the docs home, both as it is written and by where its folder leads to."""
     given = project / doc
-    asked = (Path(os.path.normpath(given)), given.parent.resolve() / given.name)
+    # Unlike `Path.resolve`, this gives an answer for links that lead in a circle too.
+    folder = Path(os.path.realpath(given.parent))
+    asked = (Path(os.path.normpath(given)), folder / given.name)
     for path in asked:
         for root in (project / home, (project / home).resolve()):
             if path.is_relative_to(root):
@@ -187,6 +191,10 @@ def _read(folder: Path, ref: str | None, doc: str | None) -> _Docs:
     if doc is not None:
         name = _name_of(top, home, doc)
         if name not in contents:
+            one_form = task_files.one_form
+            alike = (each for each in contents if one_form(each) == one_form(name))
+            name = next(alike, name)
+        if name not in contents:
             what = f"--doc {doc} names no Markdown file of the docs home; to fix, give its path from "
             what += f"the top of the team project, such as {home}/flows/payment.md"
             raise CouldNotMeasure(folder, None, what)
@@ -206,7 +214,9 @@ def _read(folder: Path, ref: str | None, doc: str | None) -> _Docs:
         try:
             read = doc_header.read_doc(name, body.decode("utf-8"), doc is not None)
         except CouldNotMeasure as problem:
-            what = f"{problem.what}; to fix, close the block, because it hides the lines below it"
+            what = (
+                f"{problem.what}; to fix, close it, because it hides the lines below it"
+            )
             unread[name] = f"line {problem.line}: {code(what)}"
             continue
         if isinstance(read, TeamDoc):

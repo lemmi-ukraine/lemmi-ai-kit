@@ -26,6 +26,8 @@ from lemmi_ai_kit.spec_tables import CouldNotMeasure
 __all__ = ("_Entry", "_GitFailed", "_blobs", "_git", "_tree_entries")
 
 _GIT_TIMEOUT_SECONDS = 30
+# Git's advice about the variable `GIT_GRAFT_FILE` would come before its reason for a refusal.
+_NO_ADVICE = ("-c", "advice.graftFileDeprecated=false")
 # Variables that point git at another repository or another reading of a path: the checks read
 # the team project at `--project` as it is.
 _REDIRECTING = frozenset(
@@ -69,13 +71,15 @@ def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     environment["GIT_CEILING_DIRECTORIES"] = os.path.realpath(project.parent)
     # A push sends the real objects, never what `git replace` shows in their place.
     environment["GIT_NO_REPLACE_OBJECTS"] = "1"
+    # Nor another history: a file of this machine alone can give a commit parents it does not have.
+    environment["GIT_GRAFT_FILE"] = os.devnull
     environment["GIT_NO_LAZY_FETCH"] = "1"
     # A git older than 2.45 ignores the line above. Set, even empty, this list allows no
     # transport, so such a git refuses the fetch instead of making it.
     environment["GIT_ALLOW_PROTOCOL"] = ""
     try:
         done = subprocess.run(
-            [find_program("git"), "--no-optional-locks", *args],
+            [find_program("git"), "--no-optional-locks", *_NO_ADVICE, *args],
             cwd=project,
             capture_output=True,
             input=feed,

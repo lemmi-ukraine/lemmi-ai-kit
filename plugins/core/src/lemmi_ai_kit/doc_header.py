@@ -41,6 +41,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from lemmi_ai_kit import spec_tables, task_header, team_project, usage_report
 from lemmi_ai_kit.spec_tables import (
+    CouldNotMeasure,
     SourceLine,
     _refuse_open_fences,  # pyright: ignore[reportPrivateUsage]
 )
@@ -55,6 +56,15 @@ _FORMS: Mapping[str, str] = {
     CHANGES: "- 2026-12-24, octocat: what changed, because of what",
 }
 
+COMMA_ADVICE = "for a name that holds a comma or a semicolon write its folder"
+
+# A code block, a text in code or a comment, whichever begins first: a mark of the others in it is text.
+_HIDDEN_RE = re.compile(
+    r"^[ \t]*(?P<fence>`{3,}+(?!.*`)|~{3,}+).*+(?:\n(?![ \t]*(?P=fence)[`~]*[ \t]*$).*+)*+(?:\n.*+)?"
+    r"|(?P<tick>`++).*?(?<!`)(?P=tick)(?!`)"
+    r"|(?P<comment>^[ \t]*<!--(?s:(?!-->).)*+(?:-->)?|<!--.*?-->)",
+    re.MULTILINE,
+)
 _FIELD_RE = re.compile(
     rf" {{0,3}}[-*+][ \t]+(?P<name>{OWNER}|{VERSION}|{AS_OF}) *:(?P<value>.*)"
 )
@@ -77,7 +87,7 @@ _ELSEWHERE = "header lines do not count here; to fix, put them as a list under t
 # Below a list item, the start of something else than the rest of its text.
 _BLOCK_RE = re.compile(r" {0,3}(?:[-*+>#<|]|[0-9]+[.)] )")
 _ENTRY_RE = re.compile(
-    r"(?P<service>.+?) +(?:not +checked|(?P<commit>[0-9A-Fa-f]{7,40}) +(?P<paths>.+))"
+    r"(?P<service>.+?(?<! )) ++(?:not ++checked|(?P<commit>[0-9A-Fa-f]{7,64}) ++(?P<paths>.+))"
 )
 _ITEM_RE = re.compile(r"\s*[-*+](?:\s+(?P<text>.*))?")
 _CHANGE_RE = re.compile(r"(?P<day>[0-9-]{10}) *, *(?P<what>[^:]*[^:\s] *: *\S.*)")
@@ -91,7 +101,7 @@ class Covered:
     """One entry of `As of`. Without a commit the doc itself says that the service was not checked."""
 
     service: str
-    commit: str = ""  # its first digits, 7 to 40 of them, in small letters
+    commit: str = ""  # its first digits, 7 to 64 of them, in small letters
     paths: tuple[str, ...] = ()  # an empty text for the whole service
 
 
@@ -113,10 +123,30 @@ class TeamDoc:
     change_faults: tuple[str, ...]
 
 
+def _without_comments(name: str, text: str) -> str:
+    """`text` with each comment taken out and each line in its place: a template may hold examples in
+    comments. One that begins a line may go on over others; elsewhere it ends on its line."""
+
+    def shown(found: re.Match[str]) -> str:
+        if not found["comment"]:
+            return found[0]
+        if not found[0].endswith("-->"):
+            line = found.string.count("\n", 0, found.start()) + 1
+            raise CouldNotMeasure(Path(name), line, "a comment that is never closed")
+        return "\n" * found[0].count("\n")
+
+    return _HIDDEN_RE.sub(shown, "\n".join(spec_tables.split_lines(text)))
+
+
 def _path(text: str) -> str | None:
     """`text` as a path below the folder of a service, empty for that folder, None when it is none."""
     read = PureWindowsPath(text)
-    if not text or read.anchor or ".." in read.parts or re.search(r"[*\\]|^:", text):
+    if (
+        not text
+        or read.anchor
+        or ".." in read.parts
+        or re.search(r"[*\\]|^:|://", text)
+    ):
         return None
     path = PurePosixPath(text).as_posix()
     return "" if path == "." else path
@@ -140,7 +170,7 @@ def _as_of(value: str) -> date | tuple[Covered, ...] | str:
     for part in map(str.strip, value.split(";")):
         shown = task_header.shown_value(value, part) if part else "an empty entry"
         found = _ENTRY_RE.fullmatch(part)
-        if found is None:
+        if found is None or "://" in found["service"]:
             return f"`{AS_OF}` holds {shown}, which is no entry for a service; {fix}"
         service = str(found["service"])
         if service in entries:
@@ -154,8 +184,7 @@ def _as_of(value: str) -> date | tuple[Covered, ...] | str:
         if None in paths:
             return (
                 f"`{AS_OF}` holds {shown}, where a path is none; to fix, write each as a file or a "
-                "folder inside the service, with `/`, no `..`, no `*` and no `:` before it, and for "
-                "a name that holds a comma or a semicolon write its folder"
+                f"folder inside the service, with `/`, no `..`, no `*` and no `:` before it, and {COMMA_ADVICE}"
             )
         entries[service] = Covered(service, str(found["commit"]).lower(), read)
     return tuple(entries.values())
@@ -347,6 +376,16 @@ def _items(lines: Sequence[SourceLine]) -> list[tuple[int, str]]:
     return [(number, " ".join(" ".join(texts).split())) for number, texts in items]
 
 
+def _without_password(text: str) -> str:
+    """`text` with a note in the place of each address that may hold a password."""
+    words = text.split(" ")
+    for at, word in enumerate(words):
+        shown = task_header.shown_value(word, word)
+        if "://" in word and not shown.startswith("`"):
+            words[at] = shown
+    return " ".join(words)
+
+
 def _changes(
     lines: Sequence[SourceLine],
 ) -> tuple[tuple[tuple[date, str], ...], tuple[str, ...]]:
@@ -363,7 +402,7 @@ def _changes(
             what += "with the text above it, let it not begin with a day"
             faults.append(f"line {number}: {code(what)}")
         else:
-            changes.append((day, str(found["what"]) if found else ""))
+            changes.append((day, _without_password(found["what"]) if found else ""))
     if not items:
         what = f"there is no change below a line `## {CHANGES}`; to fix, write each there as "
         faults.append(code(f"{what}`{_FORMS[CHANGES]}`"))
@@ -372,8 +411,9 @@ def _changes(
 
 def read_doc(name: str, text: str, asked: bool = False) -> TeamDoc | OtherFile:
     """What the file `name` that holds `text` is. One that was `asked` for by its name is a team doc in any
-    case. Raises `CouldNotMeasure` for a code block without an end, which would hide what is below it."""
-    document = spec_tables.parse_document(Path(name), text)
+    case. Raises `CouldNotMeasure` for a code block or a comment without an end, which would hide what is
+    below it."""
+    document = spec_tables.parse_document(Path(name), _without_comments(name, text))
     _refuse_open_fences(document)
     lines = document.lines
     part = _header_part(lines)

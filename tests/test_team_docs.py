@@ -16,9 +16,11 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Literal
 
 import pytest
 from test_git_objects import NO_MAINTENANCE, fetch_file, way_out
@@ -55,6 +57,8 @@ NO_CODE = "Describes no code"
 UNCHANGED = "Unchanged"
 SERVICES = "Services"
 UNREAD = "Not readable"
+Form = Literal["NFC", "NFD"]  # how git may hold a letter with an accent
+FORMS: tuple[Form, Form] = ("NFC", "NFD")
 NO_AS_OF = "no readable As of"
 CHANGE_LINE_RE = re.compile(r"- [0-9]{4}-")
 POSIX_ONLY = pytest.mark.skipif(sys.platform == "win32", reason="POSIX files only")
@@ -510,6 +514,9 @@ def test_a_change_is_told_beside_a_path_of_the_same_entry_that_never_was(
     assert "`src/pay`" in changed and "src/typo" not in changed, line
     assert "`src/typo`" in rest and "src/pay" not in rest, line
     assert "src/orders" not in line
+    # The one that never was is named after a change too.
+    _, section, line = judged(capsys, team, f"api {base[:7]} src/pay, src/typo")
+    assert (section, "`src/typo` did not exist" in line) == (OUTDATED, True), line
     # A path that came later, and one that never was, are no change.
     assert judged(capsys, team, f"api {base[:7]} src/typo")[1] == NOT_CHECKED
 
@@ -586,6 +593,73 @@ def test_a_commit_from_the_far_future_is_compared_and_has_no_day(
     run, section, line = judged(capsys, team, f"api {late[:7]} src/pay")
     assert (run.code, section, "as of" in line) == (0, OUTDATED, False), run.out
     assert judged(capsys, team, f"api {late[:7]} src/orders")[1] == UNCHANGED
+
+
+def test_a_commit_that_only_a_graft_puts_on_the_default_branch_is_not_checked(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A member can tell git of a parent that a commit does not have. The control is git's own answer."""
+    team, _ = one_service(root)
+    api = team.services / "api"
+    git(api, "pull", "-q")
+    git(api, "switch", "-q", "-c", "change")
+    write(api / "src" / "other.py", "x\n")
+    own = commit(api)
+    tip = git(api, "rev-parse", "origin/main").strip()
+    write(api / ".git" / "info" / "grafts", f"{tip} {own}\n")
+    assert own in git(api, "rev-list", "origin/main").split()
+    run, section, line = judged(capsys, team, f"api {own[:7]} src/orders")
+    assert (run.code, section, "`main`" in line) == (0, NOT_CHECKED, True), run.out
+
+
+def test_a_commit_before_others_with_a_wrong_clock_is_on_the_branch(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Git looks at the time of the commits to stop early, and then calls one missing that is there."""
+    team, _ = one_service(root)
+    good = land(team, "api", {"src/pay/b.py": "other\n"}, MID)
+    for number in range(12):
+        land(team, "api", {"src/n.py": f"{number}\n"}, date(2001, 1, 1), fetched=False)
+    land(team, "api", {})
+    api = team.services / "api"
+    missing = git(api, "rev-list", good, "^origin/main").split()
+    assert good in missing  # git's untrue answer
+    run, section, _ = judged(capsys, team, f"api {good[:7]} src/pay")
+    assert (run.code, section) == (0, UNCHANGED), run.out
+    git(api, "switch", "-q", "-c", "change", good)
+    write(api / "src" / "other.py", "x\n")
+    own = commit(api)
+    _, section, line = judged(capsys, team, f"api {own[:7]} src/pay")
+    assert (section, "on the default branch" in line) == (NOT_CHECKED, True), line
+
+
+def test_a_repository_with_longer_ids_answers_to_a_whole_id_and_to_its_first_digits(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team, short = one_service(root)
+    # One digit too many for this repository is no commit of it, and no fault of the line.
+    run, section, line = judged(capsys, team, f"api {short}0 src/orders")
+    assert (run.code, section, "in the clone" in line) == (0, NOT_CHECKED, True), line
+    seed, host = root / "seed" / "long", root / "long.git"
+    seed.mkdir()
+    asked = ["git", "init", "-q", "-b", "main", "--object-format=sha256"]
+    if subprocess.run(asked, cwd=seed, capture_output=True, check=False).returncode:
+        pytest.skip("this git makes no repository with SHA-256 ids")
+    for path, text in CODE.items():
+        write(seed / path, text)
+    base = commit(seed, OLD)
+    assert len(base) == 64
+    git(root, "clone", "-q", "--bare", "--no-local", str(seed), str(host))
+    (team.services / "api").rename(root / "short-api")
+    git(team.services, "clone", "-q", "--no-local", str(host), "api")
+    write(seed / "src/pay/b.py", "other\n")
+    commit(seed)
+    git(seed, "push", "-q", str(host), "HEAD:main")
+    git(team.services / "api", "fetch", "-q")
+    for digits in (base, base[:50], base[:10], base.upper()):
+        for path, told in (("src/orders", UNCHANGED), ("src/pay/b.py", OUTDATED)):
+            run, section, _ = judged(capsys, team, f"api {digits} {path}")
+            assert (run.code, section) == (0, told), run.out
 
 
 def test_a_name_that_is_a_branch_or_a_tag_is_never_taken_for_the_commit(
@@ -698,6 +772,54 @@ def test_a_partial_clone_answers_where_it_can_and_fetches_nothing(
     assert judged(capsys, team, same)[1] == UNCHANGED
 
 
+def test_a_partial_clone_that_lacks_a_folder_of_the_newest_commit_says_so(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The checkout brought the folders of the older commit, and the fetch after it only the newest
+    commit itself."""
+    team, base = one_service(root)
+    api = again(team, "--filter=tree:0")
+    land(team, "api", {"src/pay/b.py": "other\n"})
+    no_fetch = {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
+    for commit_of, held in ((base, 0), ("origin/main", 128)):
+        asked = ["git", "cat-file", "-e", f"{commit_of}:src/orders"]
+        done = subprocess.run(
+            asked, cwd=api, capture_output=True, env=no_fetch, check=False
+        )
+        assert done.returncode == held, done.stderr
+    run, section, line = judged(capsys, team, f"api {base[:7]} src/orders")
+    assert (run.code, section, "partial" in line) == (0, NOT_CHECKED, True), run.out
+
+
+def a_commit_whose_parent_is_lost(team: Team, base: str) -> str:
+    api = team.services / "api"
+    git(api, "pull", "-q")
+    write(api / "src" / "other.py", "x\n")
+    own = commit(api)
+    land(team, "api", {"src/new.py": "x\n"})
+    (api / ".git" / "objects" / base[:2] / base[2:]).unlink()
+    return f"api {own[:7]} src/orders"
+
+
+@pytest.mark.parametrize(
+    ("cause", "said"),
+    [(no_repository, "fatal: "), (a_commit_whose_parent_is_lost, "Could not read ")],
+)
+def test_the_words_of_git_are_on_the_error_output_when_the_report_says_so(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    cause: Callable[[Team, str], str],
+    said: str,
+) -> None:
+    """The first line that git gives is its reason, and no advice of it."""
+    team, base = one_service(root)
+    run, section, line = judged(capsys, team, cause(team, base))
+    assert (run.code, section) == (0, NOT_CHECKED), run.out
+    assert "a note on the error output has git's words" in line
+    (note,) = run.err.splitlines()
+    assert note.startswith("note: `api`: ") and said in note, run.err
+
+
 # --- where the folder of a service leads ----------------------------------------------------
 
 
@@ -794,6 +916,79 @@ def test_a_path_that_moved_or_whose_rights_changed_is_changed(
     assert judged(capsys, team, f"api {base[:7]} src/orders")[1] == UNCHANGED
 
 
+@POSIX_ONLY
+@pytest.mark.parametrize("layout", ["parent", "monorepo"])
+def test_a_covered_link_is_not_checked_because_git_sees_only_where_it_leads(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    team = world(root, layout)
+    land(team, "api", CODE, OLD)
+    seed, inside = seed_of(team, "api")
+    (seed / inside / "shared").symlink_to("src/pay")
+    (seed / inside / "one.py").symlink_to("src/pay/b.py")
+    base = land(team, "api", {})
+    land(team, "api", {"src/pay/b.py": "other\n"})
+    for path in ("shared", "one.py", "src/orders, shared"):
+        run, section, line = judged(capsys, team, f"api {base[:7]} {path}")
+        assert (run.code, section) == (0, NOT_CHECKED), run.out
+        assert f"`{path.split(', ')[-1]}` is a link; to fix" in line, line
+    _, section, line = judged(capsys, team, f"api {base[:7]} shared, src/pay")
+    assert (section, "in part: `shared` is a link" in line) == (OUTDATED, True), line
+    # A link that leads to another place now is a change like any other.
+    (seed / inside / "shared").unlink()
+    (seed / inside / "shared").symlink_to("src/orders")
+    land(team, "api", {})
+    _, section, line = judged(capsys, team, f"api {base[:7]} shared")
+    assert (section, "changed in `shared`" in line) == (OUTDATED, True), line
+
+
+@pytest.mark.parametrize("folder", ["src/caf\u00e9", "src"])
+@pytest.mark.parametrize("held", FORMS)
+def test_a_name_typed_with_the_other_form_of_its_letters_is_found(
+    root: Path, capsys: pytest.CaptureFixture[str], held: Form, folder: str
+) -> None:
+    """The two look alike: an accent is one sign with its letter, or a sign of its own."""
+    team = world(root)
+    seed, _ = seed_of(team, "api")
+    git(seed, "config", "core.precomposeunicode", "false")
+    name = f"{folder}/\u00e9t\u00e9.py"
+    in_git = unicodedata.normalize(held, name)
+    base = land(team, "api", {in_git: "a\n", "src/pay/b.py": "b\n"}, OLD)
+    assert in_git in git(seed, "ls-files", "-z").split("\0")
+    typed = [unicodedata.normalize(form, name) for form in FORMS]
+    assert typed[0] != typed[1]
+    for each in typed:
+        assert judged(capsys, team, f"api {base[:7]} {each}")[1] == UNCHANGED
+    land(team, "api", {in_git: "other\n"})
+    for each in typed:
+        assert judged(capsys, team, f"api {base[:7]} {each}")[1] == OUTDATED
+    # Half in one form and half in the other is found by neither: the message says what to look at.
+    mixed = f"src/{typed[0][4:-3]}{typed[1][4:-3]}.py"
+    _, section, line = judged(capsys, team, f"api {base[:7]} {mixed}")
+    assert (section, "another form" in line) == (NOT_CHECKED, True), line
+    _, _, line = judged(capsys, team, f"api {base[:7]} src/none.py")
+    assert "another form" not in line, line
+
+
+def test_a_name_with_a_comma_gets_the_advice_to_write_its_folder(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root)
+    base = land(team, "api", {"src/a,b.py": "a\n"}, OLD)
+    _, section, line = judged(capsys, team, f"api {base[:7]} src/a,b.py")
+    assert (section, "comma" in line and "folder" in line) == (NOT_CHECKED, True), line
+    assert judged(capsys, team, f"api {base[:7]} src")[1] == UNCHANGED
+
+
+def test_a_service_of_a_monorepo_without_a_folder_then_is_named_in_the_message(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root, "monorepo")
+    base = land(team, "api", CODE, OLD)
+    _, section, line = judged(capsys, team, f"billing {base[:7]} .")
+    assert (section, "`.` did not exist" in line) == (NOT_CHECKED, True), line
+
+
 def test_a_submodule_of_a_service_is_a_path_as_any_other(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -828,7 +1023,7 @@ SHA = "1a2b3c4"
         "api HEAD~2 src/orders",
         "api v1.2.0 src/orders",
         "api 1a2b3c src/orders",  # six digits
-        f"api {'a' * 41} src/orders",
+        f"api {'a' * 65} src/orders",
         f"api {SHA}",
         f"api {SHA} src/orders,",
         f"api {SHA} src/orders;",
@@ -870,13 +1065,44 @@ def test_an_as_of_that_does_not_read_is_named(
     assert counts(run) == (2, 0, 0)
 
 
-def test_a_message_never_shows_a_value_that_may_hold_a_password(
+ADDRESS = "https://octocat:pass-word@example.test/x"
+
+
+@pytest.mark.parametrize(
+    "as_of",
+    [
+        f"api {SHA} {ADDRESS}, *",
+        f"api {SHA} {ADDRESS}",
+        f"api {SHA} src, {ADDRESS}",
+        f"{ADDRESS} {SHA} src",
+        f"{ADDRESS} not checked",
+        f"api {SHA} src; {ADDRESS} {SHA} src",
+        f"api {SHA} https://example.test/x",
+        f"https://example.test/x {SHA} src",
+    ],
+)
+def test_an_address_is_no_service_and_no_path_and_its_password_is_never_shown(
+    root: Path, capsys: pytest.CaptureFixture[str], as_of: str
+) -> None:
+    team = world(root)
+    name = put(team, "bad.md", doc(as_of))
+    run = docs(capsys, "stale", team)
+    assert run.code == 1 and "pass-word" not in run.out + run.err, run.out
+    assert NO_AS_OF in verdict(run, name)[1]
+
+
+def test_a_change_with_an_address_is_printed_without_what_may_be_a_password(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     team = world(root)
-    put(team, "bad.md", doc(f"api {SHA} https://octocat:pass-word@example.test/x, *"))
-    run = docs(capsys, "stale", team)
-    assert run.code == 1 and "pass-word" not in run.out + run.err, run.out
+    plain = "https://example.test/team/pay"
+    text = f"- 2026-11-02, octocat: see {ADDRESS} and {plain} for the reason\n"
+    put(team, "one.md", doc("2026-10-05", changes=text))
+    run = docs(capsys, "changes", team, "--since", "2026-01-01")
+    (line,) = change_lines(run)
+    assert run.code == 0 and "pass-word" not in run.out + run.err, run.out
+    assert "octocat: see " in line and "not shown" in line
+    assert line.endswith(f" and {plain} for the reason`"), line
 
 
 GOOD_LINES = ("- Owner: octocat", "- Version: 2026-11-02", "- As of: 2026-10-05")
@@ -1202,6 +1428,64 @@ def test_a_doc_with_a_code_block_that_does_not_end_is_not_readable(
         assert (run.code, counts(run)) == (1, (0, 0, 1)), run.out
         said = listed(run)[UNREAD][name]
         assert f"line {line}: " in said and "to fix" in said, said
+
+
+TEMPLATE = """# A doc
+
+<!-- Write the three lines as here:
+- Owner: hubot
+- As of: soon
+```text
+-->
+
+- Owner: octocat <!-- the login of one person -->
+- Version: 2026-11-02
+<!-- - Version: 2026-01-01 -->
+- As of: 2026-10-05 <!-- or one entry per service -->
+
+The mark `<!--` begins a comment.
+
+~~~html
+<!--
+~~~
+
+## Changes
+
+<!--
+- 2026-11-04, hubot: an example
+-->
+- 2026-11-02, octocat: first <!-- 2026-11-03 --> version
+"""
+
+
+def test_a_comment_is_no_part_of_a_doc(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A template shows how to fill it in so. The mark of a comment in code is a text."""
+    team = world(root)
+    name = put(team, "one.md", TEMPLATE)
+    put(team, "older.md", "# Older\n\nText.\n\n## More\n\n<!--\n- As of: soon\n-->\n")
+    run = docs(capsys, "stale", team)
+    assert (run.code, run.err, counts(run)) == (0, "", (1, 1, 0)), run.out + run.err
+    line = listed(run)[NO_CODE][name]
+    assert "`octocat`" in line and "2026-10-05" in line
+    run = docs(capsys, "changes", team, "--since", "2026-01-01")
+    (change,) = change_lines(run)
+    assert run.code == 0 and change.endswith("`octocat: first version`"), run.out
+
+
+def test_a_doc_with_a_comment_that_does_not_end_is_not_readable(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root)
+    name = put(
+        team, "one.md", doc("2026-10-05").replace("Text.", "<!-- to do\n\nText.")
+    )
+    for action, more in (("stale", ()), ("changes", ("--since", "2026-01-01"))):
+        run = docs(capsys, action, team, *more)
+        assert (run.code, counts(run)) == (1, (0, 0, 1)), run.out
+        said = listed(run)[UNREAD][name]
+        assert "line 7: " in said and "comment" in said and "to fix" in said, said
 
 
 def test_a_file_asked_for_by_name_is_never_only_counted(
@@ -1652,6 +1936,72 @@ def test_a_folder_named_like_a_doc_is_a_folder_and_what_is_not_looked_at_is_said
     there = docs(capsys, "stale", team, "--ref", "HEAD")
     assert (there.code, there.out) == (0, run.out)
     assert there.err.splitlines() == notes[:1]
+
+
+def test_a_submodule_in_the_docs_home_is_named_in_a_commit_as_on_disk(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team, _ = one_service(root)
+    put(team, "one.md", doc("2026-10-05"))
+    add_submodule(team.project, team.host.parent / "web.git", "docs/vendor")
+    add_submodule(team.project, team.host.parent / "web.git", "docs/deeper/one.md")
+    commit(team.project)
+    run = docs(capsys, "stale", team)
+    named = [re.findall("`([^`]+)`", note)[0] for note in run.err.splitlines()]
+    assert (run.code, named) == (0, ["docs/vendor", "docs/deeper/one.md"]), run.err
+    assert docs(capsys, "stale", team, "--ref", "HEAD") == run
+
+
+def test_a_file_whose_ending_is_in_capital_letters_is_read(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root)
+    name = put(team, "ONE.MD", doc("2026-10-05"))
+    commit(team.project)
+    for ref in ((), ("--ref", "HEAD")):
+        run = docs(capsys, "stale", team, *ref)
+        assert (run.code, names(run, NO_CODE)) == (0, [name]), run.out
+
+
+@POSIX_ONLY
+def test_a_doc_is_found_by_each_way_that_leads_to_it(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root)
+    write(team.project / "handbook/flows/one.md", doc("2026-10-05"))
+    (team.project / "docs").symlink_to("handbook", target_is_directory=True)
+    (team.project / "short").symlink_to("handbook/flows", target_is_directory=True)
+    for way in ("docs/flows/one.md", "handbook/flows/one.md", "short/one.md"):
+        run = docs(capsys, "stale", team, "--doc", way)
+        assert (run.code, names(run, NO_CODE)) == (0, ["docs/flows/one.md"]), run.err
+
+
+@POSIX_ONLY
+def test_a_way_to_a_doc_that_leads_in_a_circle_is_refused(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    team = world(root)
+    put(team, "one.md", doc("2026-10-05"))
+    (team.project / "docs" / "loop").symlink_to("loop")
+    run = docs(capsys, "stale", team, "--doc", "docs/loop/one.md")
+    assert (run.code, run.out) == (2, ""), run.out
+    assert "names no Markdown file of the docs home" in run.err, run.err
+
+
+@pytest.mark.parametrize("held", FORMS)
+@pytest.mark.parametrize("ref", [(), ("--ref", "HEAD")])
+def test_a_doc_is_found_by_its_name_in_either_form_of_the_letters(
+    root: Path, capsys: pytest.CaptureFixture[str], held: Form, ref: tuple[str, ...]
+) -> None:
+    team = world(root)
+    git(team.project, "config", "core.precomposeunicode", "false")
+    file = "caf\u00e9/\u00e9t\u00e9.md"
+    name = put(team, unicodedata.normalize(held, file), doc("2026-10-05"))
+    commit(team.project)
+    for form in FORMS:
+        asked = unicodedata.normalize(form, f"docs/{file}")
+        run = docs(capsys, "stale", team, "--doc", asked, *ref)
+        assert (run.code, names(run, NO_CODE)) == (0, [name]), run.err
 
 
 def test_without_a_docs_home_nothing_is_done(

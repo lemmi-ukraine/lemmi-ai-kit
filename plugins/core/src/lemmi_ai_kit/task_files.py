@@ -58,7 +58,7 @@ _NOT_READABLE = "spec not readable"
 # The way to a plan. In a commit nothing is below a link, so the link itself is listed.
 _SPEC_RE = re.compile(rf"{re.escape(_SPECS)}(?:/[a-z0-9-]+(?:/{re.escape(_PLAN)})?)?")
 _LINK = "120000"
-_GITLINK = "160000"
+GITLINK = "160000"
 _MOST_LINKS = 40  # on the way to one file, as Linux has it; more are a loop
 
 
@@ -384,7 +384,7 @@ def _way(path: str, leads_to: Callable[[str], str | None]) -> tuple[set[str], st
     return links, "/".join(place)
 
 
-def _one_form(name: str) -> str:
+def one_form(name: str) -> str:
     """`name` with each accent joined to its letter: a Mac may keep the two apart where git joins
     them."""
     return unicodedata.normalize("NFC", name)
@@ -422,9 +422,9 @@ def differs(project: Path, files: Files) -> bool:
         tag, mode = entry.split(" ")[:2]
         if tag != "H":
             names.append(name)
-        if mode != _GITLINK:
-            held.append(_one_form(name))
-    tasks = sorted(_one_form(f"{TASKS}/{name}") for name in files.names)
+        if mode != GITLINK:
+            held.append(one_form(name))
+    tasks = sorted(one_form(f"{TASKS}/{name}") for name in files.names)
     if tasks != sorted(name for name in held if _is_task_file(name)):
         return True
     sources = {spec.source for spec in files.specs.values() if spec.source}
@@ -452,7 +452,7 @@ def _map_of(project: Path, entries: Collection[_Entry], folder: Path) -> str:
         if end in held or workspace.RULES_FILE not in held:
             link = workspace.MAP_FOLDER
     for around in PurePosixPath(end).parents:
-        if held.get(str(around)) == _GITLINK:
+        if held.get(str(around)) == GITLINK:
             what = f"{code(str(around))} is a submodule, and no commit of the project holds what is "
             what += f"in there, a team map or none; to fix, make {code(workspace.MAP_FOLDER)} a "
             what += "folder of the project's own, then commit the team map in it as "
@@ -473,15 +473,15 @@ def _copy(
 ) -> None:
     """Puts the files of `commit` that are read into the empty `folder`: its team map, those that
     `wanted` names, and the folder `kept`, also when none of its files is wanted. A link of the commit
-    becomes one that leads to its own folder: it is only ever refused."""
+    becomes one that leads to its own folder: it is only ever refused. A submodule becomes a folder with
+    git's entry alone, because no commit holds what is in it."""
     entries = _tree_entries(project, commit)
     team_map = _map_of(project, entries, folder)
-    needed = [
-        entry
-        for entry in entries
-        if entry.mode != _GITLINK and (entry.path == team_map or wanted(entry))
-    ]
-    blobs = _blobs(project, sorted({entry.object_id for entry in needed}))
+    needed = [entry for entry in entries if entry.path == team_map or wanted(entry)]
+    blobs = _blobs(
+        project,
+        sorted({entry.object_id for entry in needed if entry.mode != GITLINK}),
+    )
     if any(entry.path.startswith(f"{kept}/") for entry in entries):
         (folder / kept).mkdir(parents=True)
     for entry in needed:
@@ -492,6 +492,9 @@ def _copy(
             path.parent.mkdir(parents=True, exist_ok=True)
             if entry.mode == _LINK:
                 path.symlink_to(".")
+                continue
+            if entry.mode == GITLINK:
+                (path / workspace.GIT_ENTRY).mkdir(parents=True)
                 continue
             with path.open("xb") as stream:  # never over a name this disk calls equal
                 stream.write(blobs[entry.object_id])
@@ -548,7 +551,8 @@ def read_commit(
     def wanted(entry: _Entry) -> bool:
         path = entry.path
         in_a_spec = with_spec is not None and _SPEC_RE.fullmatch(path) is not None
-        return path == TASKS or _is_task_file(path) or in_a_spec
+        read = path == TASKS or _is_task_file(path) or in_a_spec
+        return read and entry.mode != GITLINK
 
     return in_a_copy(
         project, commit, TASKS, wanted, lambda folder: read_folder(folder, with_spec)

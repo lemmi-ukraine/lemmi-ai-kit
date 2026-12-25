@@ -6,26 +6,29 @@ fetched and nothing is written. Three rules hold:
 
 1. **What cannot be compared is never called unchanged.** The answer says why, and, where a command
    corrects it, which one and in which folder. git reports no difference for a path that never was, so
-   the path is looked for at the commit first.
+   the path is looked for at the commit first. git keeps only the text of a link, so a covered link is
+   never unchanged. A link inside a covered folder is not seen: what it leads to may have changed.
 2. **A change that is certain is told**, also beside a path of the same entry that nobody can check.
 3. **The code is the default branch as the clone last fetched it**, whatever is in the working copy or on
    another branch. A commit that is not on that branch is not compared: nobody else may have it.
 
 A folder has changed when anything in it has, a right to run included, and a path that was moved or
-deleted has changed.
+deleted has changed. A path may be typed with its accents joined to the letters or apart: the form that
+git has is found.
 """
 
 from __future__ import annotations
 
 import contextlib
 import os
+import unicodedata
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path, PurePosixPath
 
 from lemmi_ai_kit import workspace
-from lemmi_ai_kit.doc_header import Covered
+from lemmi_ai_kit.doc_header import COMMA_ADVICE, Covered
 from lemmi_ai_kit.git_objects import (
     BranchState,
     _blobs,  # pyright: ignore[reportPrivateUsage]
@@ -41,6 +44,7 @@ from lemmi_ai_kit.team_project import Layout, TeamProject
 
 _ORIGIN = "refs/remotes/origin/"
 _FOLDER = "40000 "  # how git begins the entry of a folder
+_LINK = "120000 "  # and that of a link
 
 
 @dataclass(frozen=True)
@@ -105,7 +109,11 @@ def _commits(folder: Path, branch: str, typed: Sequence[str]) -> _Commits:
     commits = [name for name, (kind, _) in objects.items() if kind == "commit"]
     feed = "".join(f"{commit}\n" for commit in commits).encode()
     ahead = _git(folder, "rev-list", "--stdin", feed=f"^{tip}\n".encode() + feed)
-    not_on_branch = set(ahead.decode("ascii").split())
+    not_on_branch = set(ahead.decode("ascii").split()) & set(commits)
+    if not_on_branch:
+        # Git stops early by the time of the commits. After some that were made with a wrong clock it calls
+        # an older one missing that is there, so the whole branch is asked.
+        not_on_branch -= set(_git(folder, "rev-list", tip).decode("ascii").split())
     days: dict[str, date] = {}
     if commits:
         stamps = ("rev-list", "--no-walk", "--timestamp", "--stdin")
@@ -152,6 +160,12 @@ def _names_in(tree: bytes, id_length: int) -> dict[str, str]:
     return names
 
 
+def _forms(path: str) -> list[str]:
+    """`path` as it is typed, and with its accents joined to the letters, and apart. All look the same."""
+    others = (unicodedata.normalize(form, path) for form in ("NFC", "NFD"))
+    return list(dict.fromkeys((path, *others)))
+
+
 def _way_to(path: str) -> list[str]:
     """The folders on the way to `path`, the top one, whose name is empty, first."""
     parts = path.split("/")
@@ -191,7 +205,8 @@ def _compare(
         for entry, side in sides.items()
         for commit in side
         for path in entry.paths
-        for above in _way_to(full(path))
+        for form in _forms(full(path))
+        for above in _way_to(form)
     }
     held = _objects(folder, ways)
     folders = {name: each for name, (kind, each) in held.items() if kind == "tree"}
@@ -203,19 +218,32 @@ def _compare(
         changed: list[str] = []
         gone: list[str] = []
         why: list[str] = []
+        partial: list[str] = []
         for path in entry.paths:
-            then, now = (_found(trees, commit, full(path)) for commit in side)
+            pairs = [
+                tuple(_found(trees, commit, form) for commit in side)
+                for form in _forms(full(path))
+            ]
+            then, now = next((pair for pair in pairs if pair[0] != ""), ("", ""))
             if then == "":
-                gone.append(path)
+                gone.append(path or ".")
             elif then is None or now is None:
                 what = "the clone is a partial one and does not hold every folder to compare; "
                 command = "git fetch --refetch --no-filter origin"
-                why = [what + _run(command, folder)]
+                partial = [what + _run(command, folder)]
             elif then != now:
                 changed.append(path)
+            elif isinstance(then, str) and then.startswith(_LINK):
+                why.append(
+                    f"{code(path)} is a link; to fix, write the path it leads to"
+                )
+        why += partial
         if gone:
             what = f"{codes(gone)} did not exist at the commit {code(entry.commit)}; to fix, write "
-            why.append(f"{what}a path that the service had then")
+            what += f"a path that the service had then, and {COMMA_ADVICE}"
+            if any(len(_forms(path)) > 1 for path in gone):
+                what += "; the letters may be typed in another form than in git, so copy the name from there"
+            why.append(what)
         answers[entry] = Answer(tuple(changed), "; ".join(why))
     return answers
 

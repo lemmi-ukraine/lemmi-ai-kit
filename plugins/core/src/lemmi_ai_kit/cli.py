@@ -118,8 +118,9 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `team-docs` — the docs of a team project, on disk or in one commit (`--ref`): `stale` says which
   may be out of date, because the code they cover is another one on the default branch of a
   service, as last fetched, and `changes` lists the change lines of all docs since a day.
-  Read-only, and it fetches nothing. The report is alone on stdout; notes go to stderr. Exit 0
-  each doc reads, also when a service could not be checked, 1 lines of a doc or a file do not
+  Read-only, and it fetches nothing. The report is alone on stdout; notes go to stderr. Each
+  judges the lines it prints: `stale` the header lines, `changes` the change lines. Exit 0 these
+  read in each doc, also when a service could not be checked, 1 such a line or a file does not
   read, 2 nothing done; see `team_docs.py`.
 - `usage` — record a task's kit usage in the usage ledger, and share it when a team opts in:
   `usage append` takes the counts of an extractor aggregate, `usage lessons` the entries of the
@@ -1093,9 +1094,10 @@ def _build_parser() -> argparse.ArgumentParser:
         description=(
             "Reads the team docs of a team project: the Markdown files in its docs home with the "
             "header lines '- Owner:', '- Version:' and '- As of:' under the title. Writes nothing "
-            "and fetches nothing. The report goes to stdout, notes go to stderr. Exit 0 each doc "
-            "reads, also when a service could not be checked, 1 lines of a doc or a file do not "
-            "read, 2 nothing could be done."
+            "and fetches nothing. The report goes to stdout, notes go to stderr. Each command judges "
+            "the lines it prints: 'stale' the header lines, 'changes' the change lines. Exit 0 "
+            "these read in each doc, also when a service could not be checked, 1 such a line or a "
+            "file does not read, 2 nothing could be done."
         ),
     )
     team_docs_sub = team_docs_p.add_subparsers(dest="team_docs_command", required=True)
@@ -1107,7 +1109,11 @@ def _build_parser() -> argparse.ArgumentParser:
             "Compares the paths that a doc's 'As of' line names, per service, between the commit "
             "there and the default branch of the service, as its clone last fetched it. Each doc "
             "has one verdict: may be out of date, not checked, describes no code, or unchanged. "
-            "The report names each service's branch and the day of its last fetch."
+            "The report names each service's branch and the day of its last fetch. That day may be "
+            "older than the true one after a fetch in another linked worktree, and too new after a "
+            "copy of the folder that did not keep the times of its files, after 'git fetch "
+            "--append', and after a fetch that was refused because the host went back to an older "
+            "commit. Exit 1 when a header line does not read; change lines are not judged."
         ),
     )
     stale_p.add_argument(
@@ -1124,7 +1130,8 @@ def _build_parser() -> argparse.ArgumentParser:
         help="what changed in all docs since a day, the newest first",
         description=(
             "Prints the lines of the '## Changes' list of each doc from a day on, the newest "
-            "first, and names the docs without a line that reads."
+            "first, and names each line there that does not read, and each doc without such a list. "
+            "Exit 1 in both cases; header lines are not judged."
         ),
     )
     changes_p.add_argument(
