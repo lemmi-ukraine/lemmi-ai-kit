@@ -226,7 +226,8 @@ def test_a_file_that_cannot_be_read_is_never_called_changed_nor_offered_for_acce
         in held
     )
     changes = [f"({change.value})" for change in provenance.Change]
-    assert not [word for word in (*changes, "--accept") if word in held], held
+    reason = provenance.clone_state("billing")
+    assert not [word for word in (*changes, "--accept", reason) if word in held], held
     again = si(capsys, made.ws, "--write")
     assert (again.code, held_lines(again)) == (0, []), again.out
     assert map_of(made.ws).read_bytes() == before
@@ -251,6 +252,7 @@ def test_an_edit_beside_an_unread_file_is_named_and_waits_for_that_file(
         target.chmod(mode)
     assert "billing/other.openapi.yaml (edited)" in held[0]
     assert f"billing/{OPENAPI} ({service_index.UNREAD_NOW})" in held[0]
+    assert provenance.clone_state("billing") in held[0]
     assert "--accept" not in "\n".join(held)
     held = held_lines(si(capsys, made.ws))
     assert service_index.UNREAD_NOW not in held[0] and "--accept" in held[-1]

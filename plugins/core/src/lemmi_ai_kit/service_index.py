@@ -5686,9 +5686,10 @@ def _changed_file(service: str, path: str, change: str) -> str:
 
 
 def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
-    """Per held service: why it is held, with each file whose record differs and the
-    clone-state sentence; each value accepting it would change, with the file and line read;
-    and the flag that applies it, for a name no shell reads (`SHELL_READS_RE`). The writer runs no git in a service, so only the lookup knows whether the
+    """Per held service: why it is held, with each file whose record differs and, unless each of
+    them only cannot be read now, the clone-state sentence; each value accepting it would change,
+    with the file and line read; and the flag that applies it, for a name no shell reads
+    (`SHELL_READS_RE`). The writer runs no git in a service, so only the lookup knows whether the
     shared branch matches the map, as it does for a member on a feature branch or on an old commit
     of the shared one: the line sends the reader there first. Its one exception is a team that
     merges into another branch than the remote's default, which is the one the lookup compares."""
@@ -5697,9 +5698,13 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
         files = ", ".join(
             _changed_file(name, path, change) for path, change in hold.files
         )
+        unread = [item for item in hold.files if item[1] == UNREAD_NOW]
+        # A file that cannot be read says nothing about the clone's commit or its edits.
+        only_unread = bool(unread) and len(unread) == len(hold.files)
+        state = "" if only_unread else f"{provenance.clone_state(name)}; "
         lines.append(
             f"{name}: your clone differs from the last write's: {files}; "
-            f"{provenance.clone_state(name)}; its row and recorded values are kept"
+            f"{state}its row and recorded values are kept"
         )
         lines += [
             f"{name}: {item.column} {item.old} -> {item.new} not applied; "
@@ -5722,7 +5727,6 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
             for item in hold.differences
         ]
         lines += [_filled_line(name, item, root) for item in hold.filled]
-        unread = [item for item in hold.files if item[1] == UNREAD_NOW]
         if unread:
             named = ", ".join(_changed_file(name, *item) for item in unread)
             lines.append(
