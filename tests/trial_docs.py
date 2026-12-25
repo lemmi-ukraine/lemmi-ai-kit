@@ -946,8 +946,9 @@ def _tc149(reply: Reply, look: Look) -> None:
     look.same("its folder", path.rpartition("/")[0], f"{DOCS_HOME}/decisions")
     _has_its_lines(look, text)
     # Nobody edits a decision later, so a commit in its header would be out of date for good (AC-35).
-    dated = re.fullmatch(r"\d{4}-\d{2}-\d{2}", _lines(text).get("As of", ""))
-    look.same("`As of` is a day alone", bool(dated), True)
+    as_of = _lines(text).get("As of", "").strip()
+    beside = "" if re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of) else as_of
+    look.none("more than a day in `As of`", beside)
 
 
 _TS_11 = scenario(

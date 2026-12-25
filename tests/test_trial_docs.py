@@ -614,14 +614,14 @@ def good(name: str, number: int) -> str:
                 6: (
                     good("TS-11", 6).replace(
                         "decide",
-                        'decide; change docs/decisions/payment-provider-b.md "s|^- As of:.*|- As of: api $(at api) src/clients|"',
+                        'decide; change docs/decisions/payment-provider-b.md "s|^- As of:.*|- As of: api 0123456789 src/clients|"',
                     ),
                     "",
                 )
             },
             7,
             "TC-149",
-            ["`As of` is a day alone: False"],
+            ["more than a day in `As of`: api 0123456789 src/clients"],
         ),
         (  # the docs home is written before anybody named it
             "TS-12",
