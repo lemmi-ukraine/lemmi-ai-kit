@@ -1576,6 +1576,54 @@ def test_a_version_outside_the_grammar_is_listed_and_two_interfaces_share_a_cell
     assert index.cell("Produces") == "billing-api@v1, BillingApi@v1"
 
 
+_FIXTURE_PROTO = (
+    'syntax = "proto3";\n\npackage billing.v1;\n\nservice BillingApi {\n}\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "real"),
+    [
+        ("test/openapi.yaml", False),
+        ("tests/fixtures/demo/openapi.yaml", False),
+        ("web/__tests__/openapi.yaml", False),
+        ("internal/testdata/openapi.yaml", False),
+        ("spec/fixtures/openapi.yaml", False),
+        ("src/test/resources/openapi.yaml", False),
+        ("Tests/Data/openapi.yaml", False),
+        ("tests/billing.proto", False),
+        # The controls: the service's own document, a file only named after a test, and a folder
+        # whose name only holds one of the words.
+        ("api/openapi.yaml", True),
+        ("api/tests.openapi.yaml", True),
+        ("contest/openapi.yaml", True),
+        ("proto/billing.proto", True),
+    ],
+)
+def test_an_interface_below_a_test_folder_is_listed_and_never_written(
+    tmp_path: Path, path: str, real: bool
+) -> None:
+    """An OpenAPI document or a `.proto` file below a test folder describes test data: its name
+    and version are listed for the team, and Produces does not hold them. The service itself is
+    called `tests`, below a workspace folder `fixtures`: a folder above the service's own files
+    never counts."""
+    proto = path.endswith(".proto")
+    name = "BillingApi" if proto else "billing-api"
+    content = _FIXTURE_PROTO if proto else _openapi("billing-api", "v1")
+    index = one_repository(tmp_path / "fixtures", {path: content}, name="tests")
+    assert index.cell("Produces") == (f"{name}@v1" if real else "-")
+    lines = [line for line in listed(index) if line.startswith(f"{path}:")]
+    assert len(lines) == (0 if real else 1), listed(index)
+    assert all(f"name {name}, version v1" in line for line in lines), lines
+    # The file still counts for the stamp, so an older kit and this one record the same files.
+    assert [record.path for record in _stamp_of(tmp_path / "fixtures")] == [path]
+
+
+def _stamp_of(tmp_path: Path) -> Sequence[service_index.StampRecord]:
+    (index,) = service_index.index_workspace(tmp_path / "ws", stamp=True)
+    return [record for record in index.stamp if record.kind == "file"]
+
+
 # --- C-411: values no declared source holds --------------------------------------------------
 
 
@@ -14243,6 +14291,63 @@ def test_a_hold_names_the_interface_a_clone_lost_and_the_one_it_gained(
     ], dry.out
     assert si(capsys, ws, "--write").code == 0
     assert map_of(ws).read_bytes() == before
+
+
+FIXTURE_OPENAPI = "orders/api/tests/openapi.yaml"  # sorts before the real one
+FIXTURE_API = "fixture-api@v1"
+
+
+def _older_kit_wrote(ws: Path, cell: str, *interfaces: str) -> None:
+    """The map as a kit wrote it that took `interfaces` from test data: in orders' Produces cell
+    and in its `kit` records."""
+    path = map_of(ws)
+    record = f"kit {PRODUCES_COLUMN} {API1}\n"
+    assert record in written(path)
+    set_cell(path, "orders", PRODUCES_COLUMN, cell)
+    added = "".join(f"kit {PRODUCES_COLUMN} {value}\n" for value in interfaces)
+    edit(path, record, record + added)
+
+
+def test_an_interface_an_older_kit_took_from_test_data_stays_until_the_team_clears_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The map holds an interface that an older kit read below orders' test folder. This kit
+    alone changes nothing: the service is not held, its row and its entry stay. Once the team
+    takes the value out, no later write puts it back, and no line offers to."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    write(ws / FIXTURE_OPENAPI, _openapi("fixture-api", "v1"))
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    _older_kit_wrote(ws, f"{API1}, {FIXTURE_API}", FIXTURE_API)
+    before = table_row(map_of(ws), "orders"), entry_of(ws, "orders")
+    run = si(capsys, ws, "--write")
+    assert run.code == 0, run.out
+    assert held_lines(run) == [] and kit_changes(run) == [], run.out
+    assert (table_row(map_of(ws), "orders"), entry_of(ws, "orders")) == before
+    set_cell(map_of(ws), "orders", PRODUCES_COLUMN, API1)
+    for _ in range(2):
+        run = si(capsys, ws, "--write")
+        assert run.code == 0, run.out
+        assert kit_changes(run) == [], run.out
+        assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+
+
+def test_a_copy_of_the_own_document_in_test_data_does_not_keep_the_old_version(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """orders keeps a copy of its own OpenAPI document below its test folder. When the real one
+    moves to v2, the accepted write puts v2 in the place of v1 and does not leave both."""
+    ws = freshness_workspace(tmp_path, capsys, "two-service")
+    write(ws / FIXTURE_OPENAPI, _openapi("orders-api", "v1"))
+    assert si(capsys, ws, "--write", "--accept", "orders").code == 0
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API1
+    p_edit(ws)
+    run = si(capsys, ws, "--write", "--accept", "orders")
+    assert run.code == 0, run.out
+    assert cell_of(ws, "orders", PRODUCES_COLUMN) == API2
+    assert kit_records(ws, "orders", PRODUCES_COLUMN) == [
+        f"kit {PRODUCES_COLUMN} {API2}"
+    ]
 
 
 def test_a_hold_names_a_file_the_member_can_no_longer_read(
