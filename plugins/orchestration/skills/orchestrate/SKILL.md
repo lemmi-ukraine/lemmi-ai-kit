@@ -400,10 +400,10 @@ Whether fan-out is *economic* is a plan-time question (`initiative-planner` step
   **This checks flag names and syntax only** — `--model` has no enum (`--help`: *"Provide an alias …
   or a model's full name"*), so a typo'd model passes the check and fails after the session starts.
   Verified by a control row carrying a bogus model, which the sentinel harness wrongly passed.
-- **Background subagents inside a `-p` run are cut off at ten minutes** by default, which would
-  **silently truncate** a long research session. Raise it with
-  `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`0` removes the cap) — set it in settings `env`, not as an
-  inline shell prefix, which defeats this host's prefix-anchored permission rules. A scripted run has hazards of its own: [runtime hazards](../agent-delegate/references/runtime-hazards.md).
+- **Background work inside a `-p` run is cut off at ten minutes** by default. For subagents, where that would **silently
+  truncate** a long research session, raise `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS` (`0` removes the cap) in settings `env`, not as an
+  inline shell prefix, which defeats this host's prefix-anchored permission rules. For a background command (2.1.285 and later) the call's own
+  `timeout` raises it, up to 2 hours: ask for one in the run's brief when a gate run may take longer (a subagent's own command needs the variable too). A scripted run has hazards of its own: [runtime hazards](../agent-delegate/references/runtime-hazards.md).
 
 ### 2b. Dispatching to a peer session (cross-session)
 A peer session is not a tool call: you emit a brief, the user carries it, and the result comes back

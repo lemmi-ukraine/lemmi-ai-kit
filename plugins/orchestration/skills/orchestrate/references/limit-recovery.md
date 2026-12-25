@@ -267,8 +267,10 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
 - **The Mac pauses an unattended session.** Left overnight, one session's builders wrote nothing for
   about six hours and its 3-second checks took over 10 minutes of wall time. Keep the machine awake
   for the run (`caffeinate -dimsu` in a terminal, or the power settings), have each worker write its
-  checkpoint at least hourly, and when wall time far exceeds timed work read `pmset -g log` for
-  Sleep and Wake lines before blaming contention. `caffeinate` dies with the session that started it.
+  checkpoint at least hourly, and when wall time far exceeds timed work look in `pmset -g log` for
+  `Entering Sleep state` between the run's start and its end before blaming contention (the whole
+  phrase: the word `Sleep` alone stands in lines of an awake machine too; on another system read its
+  own power log). `caffeinate` dies with the session that started it.
 - **Keep a wave's exports, mutant data and checkpoints outside the scratchpad and OS temp**, which a
   reboot or a power cut empties: write each output a later stage needs to a durable work folder named
   in the brief from the first draft, outside every git repository, and treat the scratchpad as a

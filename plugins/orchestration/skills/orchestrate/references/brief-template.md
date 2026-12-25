@@ -227,11 +227,16 @@ the brief: apply each one to the brief you are about to send.
   brief: a heredoc holding quotes broke with an unexpected EOF and wrote nothing, and the agent
   launched beside it searched for its missing brief and walked folders its rules forbid (it printed
   five file names and opened none).
-- **A brief that runs the test suite names one `--basetemp` folder inside the worker's scratch
-  folder, reused and cleared after each green run, and asks for no new clone or virtualenv per run**
+- **A brief that runs tests names one `--basetemp` folder inside the worker's scratch folder,
+  reused and cleared after each green run, and asks for no new clone or virtualenv per run**
   ([scratch-cleanup.md](scratch-cleanup.md) section 3): about a dozen test-run trees of about 2 GB
   each, left by full runs, sat in one coordinator's 88 GB scratch area beside 171 repository copies
-  and 11 virtualenvs (observed once).
+  and 11 virtualenvs (observed once). **A builder's or reviewer's brief also names the test files the
+  worker may run and bars the whole suite, unless it gives that worker the gate run** (a builder in a
+  worktree of its own, [SKILL.md](../SKILL.md) § 1b; a session that no coordinator follows) **or the
+  suite takes seconds**, because only a gate run on a real checkout decides: in two exports, which
+  hold no git, the suite failed the same 61 tests with the patch and without it, and on a real
+  checkout it passed (observed once).
 - **A brief never tells an agent to run a user-only skill.** For example `commit-message`: when the
   operator asks for a commit, the agent writes the message from the change itself and says the
   skill is the operator's to run.
@@ -296,7 +301,8 @@ the brief: apply each one to the brief you are about to send.
 - **Fence a trial agent's reads and audit its transcript before scoring.** Sub-agents start in the
   session's working folder: give each arm the same read-fence sentence, and list every tool call in
   each transcript for a path outside the run folder, fired at a planted violation before the first
-  run.
+  run. By default a native sub-agent also starts with your instructions (every CLAUDE.md file your
+  session loads), so record its trial as "not isolated".
 - **A headless session or Workflow agent cannot write under `.claude/`** (rules, settings, skills):
   Claude Code asks first, and no allow rule, `--allowedTools` included, lets it (2.1.341). Plan an
   operator step for each such write, keep the session's intended bytes so the operator's copy can be
