@@ -84,6 +84,11 @@ def c_locale() -> dict[str, str]:
     return {**os.environ, "LC_ALL": "C"}
 
 
+needs_sh = pytest.mark.skipif(
+    os.name == "nt", reason="the printed line is one of a shell"
+)
+
+
 @dataclass(frozen=True)
 class Run:
     code: int
@@ -976,12 +981,33 @@ def test_preflight_takes_no_folder_named_home_for_a_home_path(
 def two_branches(names: str) -> str:
     """What `preflight` says of the local branches `names` before a first push."""
     return (
-        f"more than one branch to push ({names}); the first push sends exactly one: keep each other "
-        "branch as a tag (git tag <tag> <branch>) and delete it (git branch -D <branch>), which "
-        "loses no commit"
+        f"more than one branch to push ({names}); the first push sends exactly one: for each branch "
+        "that is not pushed run git tag --no-sign <tag> <branch> && git branch -D <branch>, which "
+        "keeps its commits"
     )
 
 
+def in_a_shell(folder: Path, command: str) -> None:
+    """Run the printed `command` in `folder` as an agent does: in a shell, with no editor."""
+    done = subprocess.run(
+        ["/bin/sh", "-c", command],
+        cwd=folder,
+        env={**c_locale(), "GIT_EDITOR": "false"},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, f"{command}: {done.stderr}"
+
+
+def keep_as_tag(folder: Path, said: str, tag: str, branch: str) -> None:
+    """Do for `branch` what the refusal `said` prints."""
+    (command,) = re.findall(r" run (git tag .*?), which", said)
+    in_a_shell(folder, command.replace("<tag>", tag).replace("<branch>", branch))
+
+
+@needs_sh
 def test_preflight_refuses_more_than_one_branch(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -998,9 +1024,7 @@ def test_preflight_refuses_more_than_one_branch(
     run = cli(capsys, "preflight", project)
     assert refused(run) == [f"refused: {two_branches('main, other')}"], run.out
     assert run.code == 1, run.out
-    for command in re.findall(r"\((git .*?)\)", refused(run)[0]):
-        words = command.replace("<tag>", "kept/other").replace("<branch>", "other")
-        git(project, *words.split()[1:])
+    keep_as_tag(project, refused(run)[0], "kept/other", "other")
     after = cli(capsys, "preflight", project)
     assert (after.code, refused(after)) == (0, []), after.out
     assert git(project, "rev-parse", "kept/other").strip() == mine
@@ -1218,6 +1242,16 @@ def test_preflight_reads_what_only_another_remote_holds(
     assert first.code == 1, first.out
 
 
+def line_that_prunes() -> str:
+    """The line that kit-setup's page on the publish gives for a branch deleted on the host."""
+    root = Path(__file__).resolve().parents[1]
+    page = root / "plugins/core/skills/kit-setup/references/team-project.md"
+    (line,) = re.findall(
+        r"`(git fetch --prune[^`]*)`", page.read_text(encoding="utf-8")
+    )
+    return line
+
+
 def test_a_branch_the_host_deleted_counts_as_held_until_a_fetch_that_prunes(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1231,10 +1265,45 @@ def test_a_branch_the_host_deleted_counts_as_held_until_a_fetch_that_prunes(
     git(member, "fetch", "-q", "origin")
     held = cli(capsys, "preflight", member)
     assert (held.code, refused(held)) == (0, []), held.out
-    git(member, "fetch", "-q", "--prune", "origin")
+    git(member, *line_that_prunes().split()[1:])
     run = cli(capsys, "preflight", member)
     home = holds_a_home("mine.md", place=sent_by(member, commit))
     assert (run.code, refused(run)) == (1, [home]), run.out
+
+
+@needs_sh
+@pytest.mark.parametrize("setting", ["fetch.pruneTags", "remote.origin.pruneTags"])
+def test_no_commit_is_lost_on_the_way_from_two_branches_to_the_line_that_prunes(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    setting: str,
+) -> None:
+    """The refusal of a second branch and the page's line for a deleted branch, one after the other, with
+    settings of a person's own that sign each tag and let a fetch delete the tags that the host lacks.
+    The control: without the option that the page has, that fetch deletes the tag."""
+    project = set_up(tmp_path, capsys)
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "-m", "team files")
+    git(project, "switch", "-q", "-c", "other")
+    mine = committed(project, {"mine.md": "a note\n"})
+    git(project, "switch", "-q", "main")
+    git(project, "config", "tag.gpgSign", "true")
+    (said,) = refused(cli(capsys, "preflight", project))
+    keep_as_tag(project, said, "kept", "other")
+    after = cli(capsys, "preflight", project)
+    assert (after.code, refused(after)) == (0, []), after.out
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    git(project, "remote", "add", "origin", str(remote))
+    git(project, "config", setting, "true")
+    git(project, "push", "-q", "--no-follow-tags", "origin", "main", "main:gone")
+    git(remote, "branch", "-D", "gone")
+    in_a_shell(project, line_that_prunes())
+    refs = git(project, "for-each-ref", "--format=%(refname)", "--contains", mine)
+    assert refs.split() == ["refs/tags/kept"]
+    assert "gone" not in git(project, "for-each-ref")
+    git(project, "fetch", "-q", "--prune", "origin")
+    assert git(project, "for-each-ref", "--contains", mine) == "", "the control"
 
 
 # What a member did to `old.md`, a file with a home path that `origin/main` holds, and whether
