@@ -29,8 +29,9 @@ Copy the ten steps into your notes and tick each: it is easy to skip 2, the firs
 | `<branch>` | the change's branch on the host, never `<default>` |
 | `<start>` | the branch it starts from: `<default>` for a new change, `<branch>` for an open one |
 
-Write each value itself into a command, no shell variable. Run each block as it stands, and read what it printed before
-the next one.
+Write each value itself into a command, no shell variable and no `$PWD`: a host such as Claude Code cannot see which folder
+such a command is for, so it asks the member about it or refuses it. Run each block as it stands, and read what it printed
+before the next one.
 
 ## 1. Where the change goes
 

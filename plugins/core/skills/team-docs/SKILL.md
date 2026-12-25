@@ -43,7 +43,7 @@ When this session was summarised since you read `sharing-a-change.md`, read it a
 
 ## The commands
 
-Replace each `<word>` in a command by its value, inside the quotes that stand there. `<team>` is the absolute
+Replace each `<word>` in a command by its value, inside the quotes that stand there, never by `$PWD` or a variable. `<team>` is the absolute
 path of the team project, `<tree>` that of the change's worktree, `<docs>` the docs folder's name (`docs`),
 `<file>` the doc from the team project's own folder (`docs/flows/refund.md`), `<service>` the absolute path of a
 service. `<main>` is the service's default branch as its clone last got it, such as `origin/main`:
