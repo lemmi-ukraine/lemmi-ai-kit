@@ -883,25 +883,58 @@ def test_preflight_refuses_a_committed_home_path(
 def test_preflight_takes_no_folder_named_home_for_a_home_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """team-project-collaboration#TC-98, the forms of a home path and what looks like one: an
-    import, a relative path and a web address that pass through a folder named `home` are not
-    refused; an absolute path is, after an option, in a file URL, under a mounted drive and below
-    the folders in which some systems keep the home folders."""
+    """team-project-collaboration#TC-98, the forms of a home path and what looks like one. Not
+    refused, a folder named `home` that a relative path or a web address passes through: one that
+    starts with a name, `.`, `~` or `@/`, or stands behind the `)`, `]` or `}` of a route's group or
+    of a part that is filled in, and an http or https address, with a port, a hash route or another
+    address in it. Refused, an absolute path at any depth: below a mounted drive, a volume or a
+    data folder, on another host, in a URL of another scheme, after an option, an escape or a colour
+    code, and as a value of an address's query."""
     project = set_up(tmp_path, capsys)
     # Built from parts: the repository's hygiene scan refuses a home path in a tracked file.
     home, users = "/" + "home", "/" + "Users"
     free = {
         "address.md": f"see https://example.invalid{home}/about\n",
+        "alias.ts": f"import {{ Home }} from '@{home}/HomePage'\n",
+        "archive.md": f"https://a.invalid/2020/https://b.invalid{home}/about\n",
+        "diff.txt": f"diff --git a{home}/index.ts b{home}/index.ts\n",
+        "filled.html": f'<a href="{{{{ base }}}}{home}/about">\n',
+        "glob.json": f'{{"include": ["src/**{home}/index.ts"]}}\n',
+        "group.md": f"app/(site){home}/page.tsx\n",
+        "hash.md": f"http://localhost:3000/#{home}/about\n",
         "import.ts": f"import Home from './pages{home}/Home'\n",
+        "locale.md": f"app/[locale]{home}/page.tsx\n",
         "parent.md": f"see ..{home}/index.ts and src{home}/index.ts\n",
+        "tabs.ts": f"export {{ default }} from '../(tabs){home}/index'\n",
+        "template.ts": f"fetch(`${{API_URL}}{home}/stats`)\n",
+        "tilde.md": f"cd ~{home}/notes\n",
     }
     held = {
+        "colour.txt": f"\\u001b[0m{home}/someone/x\n",
+        "data.md": f"rsync /data{home}/someone/x .\n",
         "drive.md": f"/mnt/c{users}/someone/repo\n",
+        "escape.txt": f'"failed\\n{home}/someone/repo"\n',
+        "escaped-space.md": f"cd /data/My\\ Files{home}/someone\n",
         "fedora.md": f"/var{home}/someone/repo\n",
         "file.md": f"file://{home}/someone/repo\n",
+        "freebsd.md": f"/usr{home}/someone/repo\n",
+        "host-file.md": f"file://localhost{home}/someone/repo\n",
+        "later.md": f"see src{home}/index.ts\n\nand {home}/someone/repo\n",
         "linux.md": f"cd {home}/someone/repo\n",
+        "mac-var.md": f"/private/var{home}/someone/repo\n",
+        "mount.env": f"DATA=/mnt{home}/someone/data\n",
+        "net.md": f"/net{users}/someone/repo\n",
+        "nfs.md": f"/nfs{home}/someone/repo and nas:{home}/someone\n",
         "option.md": f"cc -I{home}/someone/include\n",
+        "port.md": f"ssh://git@example.test:2222{home}/someone/repo.git\n",
+        "query.md": f"https://example.invalid/open?file={home}/someone/repo\n",
+        "real-colour.txt": f"\x1b[32m{home}/someone/x\n",
+        "srv.md": f"/srv{home}/someone/repo\n",
+        "ssh.md": f"git clone ssh://git@example.test{home}/someone/repo.git\n",
         "volume.md": f"/Volumes/Macintosh HD{users}/someone/repo\n",
+        "wsl-new.json": f'{{"path": "//wsl.localhost/Ubuntu{home}/someone/repo"}}\n',
+        "wsl-old.json": f'{{"path": "//wsl$/Ubuntu{home}/someone/repo"}}\n',
+        "wsl.code-workspace": f'{{"uri": "vscode-remote://wsl+ubuntu{home}/someone/r"}}\n',
     }
     for name, text in {**free, **held}.items():
         write(project / name, text)
@@ -1275,9 +1308,10 @@ def test_preflight_does_not_take_chance_bytes_of_a_binary_for_a_home_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], kept: str
 ) -> None:
     """team-project-collaboration#TC-98, binary content, with a NUL byte and no byte order mark, in
-    which a letter, a colon and a slash stand by chance, as in a picture: not refused, in no copy.
-    The controls, refused: the same with a URL with a password, a Windows home path and a macOS
-    one."""
+    which a letter, a colon and a slash stand by chance, as in a picture, or a relative path passes
+    through a folder named `home`: not refused, in no copy. The controls, refused: the same with a
+    URL with a password, a Windows home path, a macOS one, and one behind the byte of its length,
+    here a digit, as in a compiled Python file."""
     lfs = kept == "with git-lfs"
     member = pushed_member(
         tmp_path, {".gitattributes": "*.bin filter=lfs\n" if lfs else "\n"}
@@ -1291,6 +1325,8 @@ def test_preflight_does_not_take_chance_bytes_of_a_binary_for_a_home_path(
         "chance.bin": chance,
         "drive.bin": chance + b"C:" + b"\\Users" + b"\\someone\\repo",
         "home.bin": chance + HOME_LINE.encode(),
+        "length.bin": b"\0\xfa5/" + b"home/someone/repo\0",
+        "relative.bin": b"\0pages/" + b"home/index\0",
         "url.bin": chance + SECRET_LINE.encode(),
     }
     for name, content in contents.items():
@@ -1303,6 +1339,7 @@ def test_preflight_does_not_take_chance_bytes_of_a_binary_for_a_home_path(
     assert sorted(refused(run)) == [
         f"refused: drive.bin: {path}",
         f"refused: home.bin: {path}",
+        f"refused: length.bin: {path}",
         holds_a_url("url.bin"),
     ], run.out
 

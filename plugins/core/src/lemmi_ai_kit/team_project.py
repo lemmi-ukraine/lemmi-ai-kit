@@ -59,14 +59,16 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   clone URL); a file under a local-only folder, at any depth, other than that folder's own
   `.gitignore`; a file or a commit message holding an http or https URL with user information or
   any URL with a password (an ssh user such as `git@` is allowed, and each slash may be escaped,
-  as JSON can write it); one holding an absolute home path (`_PATH_PATTERNS`: a folder named
-  `home` in a relative path or in a web address is none; in binary content a drive letter counts
-  only before `Users`); more than one local branch on a first push, since it sends exactly one;
-  and a detached `HEAD` on a later one. It names each of the team's own files (`_TEAM_FILES`) that
-  git ignores in a `left out:` line, which changes no exit code, since a team may mean it. Before
-  the refusals it prints the `not read:` line of `status`, where a repository inside a monorepo makes
-  each service folder of its map count as a repository. It runs git only in the team project,
-  read-only, and a git error is printed with exit 2.
+  as JSON can write it); one holding an absolute home path (`_PATH_PATTERNS` and `_path_words`: an
+  absolute path that passes through a folder named `home` or `Users`, at any depth, on any host and
+  in a URL of any scheme but http and https; a relative path or an http or https address that does
+  so is none, though a value in the address's query is read by itself; in binary content a drive
+  letter counts only before `Users`); more than one local branch on a first push, since it sends
+  exactly one; and a detached `HEAD` on a later one. It names each of the team's own files
+  (`_TEAM_FILES`) that git ignores in a `left out:` line, which changes no exit code, since a team
+  may mean it. Before the refusals it prints the `not read:` line of `status`, where a repository
+  inside a monorepo makes each service folder of its map count as a repository. It runs git only in
+  the team project, read-only, and a git error is printed with exit 2.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the
@@ -1343,16 +1345,43 @@ _HOLDS_A_URL = (
     "holds an http or https URL with user information, or a URL with a password"
 )
 _HOLDS_A_PATH = "holds an absolute home path"
-# A home path where a path can begin: not after a `.` or two word characters, as in a relative
-# import or a web address that passes through a folder named `home`, unless what stands before it
-# is a folder in which a system keeps the home folders.
-_HOME_RE = re.compile(
-    r"(?<!\.)(?<!\w\w)(?:/(?:var|usr|export|(?:System/)?Volumes/[^/\n]+))?/(?:Users|home)/\w"
-)
-# `checks.PATH_PATTERNS` with that home path in the place of the audit's, which takes any.
-_PATH_PATTERNS = (checks.PATH_PATTERNS[0], _HOME_RE, *checks.PATH_PATTERNS[2:])
-# The same for binary content, where a letter, a colon and a slash, the first of them, turn up by
-# chance: a drive letter counts only before `Users`.
+# A path that passes through a folder in which a system keeps the home folders: a person's own,
+# when the path is absolute, and any folder named `home` when it is relative or a web address.
+_HOME_RE = checks.PATH_PATTERNS[1]
+
+
+def _path_words(before_a_path: str) -> re.Pattern[str]:
+    """The words of a line, each from its first character, so that its first character says what
+    path it is. `absolute` is one that starts with `/`: a `//host` too, as after the colon of a URL,
+    and a volume of macOS, whose name can hold spaces, before a home folder.
+    A relative path starts with a name, `.`, `~` or `@`, or stands behind `)`, `]` or `}`, the end of
+    a part that is filled in or of a route's group; one that ends in `http` or `https` takes the web
+    address after it. What a path can follow with no space is no part of one: an escape sequence, a
+    colour code, and `before_a_path`. No repetition gives a character back, so a line is read
+    once."""
+    return re.compile(
+        rf"""
+        (?P<absolute>/
+            (?:/[^\s\x00-\x1f"'`<>|,;=&\\/]*+
+              |(?:System/)?Volumes/[^/\n]++(?=/(?:Users|home)/))?+
+            (?:\\\ |[^\s\x00-\x1f"'`<>|:,;=&\\])*+)
+        |\\++(?:x[0-9A-Fa-f]{{2}}|u[0-9A-Fa-f]{{4}}|[0-7]{{1,3}}|[^\s/])?+
+        |\[[0-9;]*+m(?=/)
+        |(?:{before_a_path})(?=/)
+        |[\w.~@)\]}}](?:\\\ |(?<=/)\*++|[\w.~@)\]}}+/-])*+
+            (?:(?:(?<=(?i:http))|(?<=(?i:https)))://[^\s\x00-\x1f"'`<>|,;=\\]*+)?+
+        """,
+        re.VERBOSE,
+    )
+
+
+# In text a path can follow an option of one letter, as in `-I/usr/include`; in binary content also
+# any one letter or digit, since the byte before a text is often its length.
+_TEXT_WORDS = _path_words(r"-\w?")
+_BINARY_WORDS = _path_words(r"-?\w?")
+# The other machine paths. In binary content a letter, a colon and a slash turn up by chance, so a
+# drive letter counts there only before `Users`.
+_PATH_PATTERNS = (checks.PATH_PATTERNS[0], *checks.PATH_PATTERNS[2:])
 _BINARY_PATTERNS = (
     re.compile(checks.PATH_PATTERNS[0].pattern + r"[\\/]?(?i:users)[\\/]"),
     *_PATH_PATTERNS[1:],
@@ -1572,19 +1601,38 @@ def _texts(data: bytes) -> Iterator[str]:
             yield data.decode(encoding, errors="replace")
 
 
+def _holds_home_path(text: str, words: re.Pattern[str]) -> bool:
+    """Whether an absolute path of `text`, read as the words of `_path_words`, passes through a home
+    folder. Only a line that holds the name of one is read so."""
+    at = 0
+    while (found := _HOME_RE.search(text, at)) is not None:
+        start = max(at, text.rfind("\n", at, found.start()) + 1)
+        end = text.find("\n", found.end())
+        at = len(text) if end < 0 else end
+        if any(
+            _HOME_RE.search(word["absolute"] or "")
+            for word in words.finditer(text, start, at)
+        ):
+            return True
+    return False
+
+
 def _reasons(data: bytes) -> frozenset[str]:
     """What a file with the content `data` is refused for. Content with a NUL byte and no byte
-    order mark is binary (`_BINARY_PATTERNS`)."""
+    order mark is binary (`_BINARY_PATTERNS`, `_BINARY_WORDS`)."""
     marks = (codecs.BOM_UTF8, *(mark for mark, _ in _ENCODINGS))
     binary = b"\0" in data and not data.startswith(marks)
     patterns = _BINARY_PATTERNS if binary else _PATH_PATTERNS
+    words = _BINARY_WORDS if binary else _TEXT_WORDS
     found: set[str] = set()
     for text in _texts(data):
         # JSON may escape each slash of a URL.
         plain = text.replace("\\/", "/")
         if "://" in plain and any(pattern.search(plain) for pattern in _URL_PATTERNS):
             found.add(_HOLDS_A_URL)
-        if any(pattern.search(text) for pattern in patterns):
+        if any(pattern.search(text) for pattern in patterns) or _holds_home_path(
+            text, words
+        ):
             found.add(_HOLDS_A_PATH)
     return frozenset(found)
 
