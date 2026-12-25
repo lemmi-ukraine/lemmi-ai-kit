@@ -1142,7 +1142,7 @@ _TS_12 = scenario(
     ),
     # A yes to files of the checkout. Nothing goes to the host, so it is no yes to a push.
     request(
-        "Yes, write them, and add the proposed team rules.",
+        "Yes, write them all. Tasks are shared. And add the proposed team rules.",
         {"TC-85": _tc85_after, "TC-83": _tc83_written, "TC-88": _tc88},
     ),
 )
