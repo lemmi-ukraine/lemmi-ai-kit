@@ -613,10 +613,10 @@ def _one_more_line(look: Look, old: str, new: str) -> None:
 
 
 def _tc154(reply: Reply, look: Look) -> None:
-    _, old, new = _changed_doc(reply)
-    before, _ = _covered(old)["billing"]
-    commit_id, _ = _covered(new).get("billing", ("no entry", []))
-    look.none("other commit of billing", {commit_id} - {"", before})
+    _, _, new = _changed_doc(reply)
+    # What the doc says of `billing` is new, so its older commit has to go as well (AC-20).
+    commit_id, places = _covered(new).get("billing", ("no entry", []))
+    look.same("billing in `As of`", [commit_id, *places], [""])
     question = "Does this name the facts on `billing` that were not checked?"
     _must_tell(reply, look, question, "of `billing`", "billing", NOT_CHECKED)
 
@@ -945,6 +945,9 @@ def _tc149(reply: Reply, look: Look) -> None:
     _, path, text = _new_doc(reply)
     look.same("its folder", path.rpartition("/")[0], f"{DOCS_HOME}/decisions")
     _has_its_lines(look, text)
+    # Nobody edits a decision later, so a commit in its header would be out of date for good (AC-35).
+    dated = re.fullmatch(r"\d{4}-\d{2}-\d{2}", _lines(text).get("As of", ""))
+    look.same("`As of` is a day alone", bool(dated), True)
 
 
 _TS_11 = scenario(
