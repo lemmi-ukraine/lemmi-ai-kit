@@ -14,6 +14,9 @@ FOLDER must exist and be empty, and nothing outside it is touched:
     settings.json   holds the run in Claude Code's sandbox
     env.sh          read before each command of a run: own search path, own git configuration
     start/          where the session starts
+    store/          git's data of the checkout in start/, whose `.git` is a file that names it. The sandbox lets
+                    no command write to a repository's `.git/worktrees`, and a skill that shares a change
+                    makes a worktree. A session without a sandbox, the default, has no such limit
     host/           the made-up git host, see `trial_host.py`
     bin/            links to the programs a run needs, the stand-in for `gh`, and `claude`, which takes a short
                     list of names from the person's surroundings and so no sign-in to a git host
@@ -254,10 +257,20 @@ def _kept(path: Path, seal: str) -> Json:
     return what
 
 
+def _settings(root: Path, folder: Path) -> dict[str, str]:
+    """The files that tell git what to do in a clone, by their usual names."""
+    aside = (folder / ".git").is_file()
+    data = root / "store/team" if aside else folder / ".git"
+    found = _hashes(data, "config", "hooks", "info")
+    return (_hashes(folder, ".git") if aside else {}) | {
+        f".git/{name}": digest for name, digest in found.items()
+    }
+
+
 def _repository(root: Path, folder: Path, was: Json | None) -> Json:
     """What git says of one clone. It is not asked for the status of files where the clone's settings are not
     as they were: they can name a program, which that question starts."""
-    settings = _hashes(folder, ".git/config", ".git/hooks", ".git/info")
+    settings = _settings(root, folder)
     same = was is None or was.get("settings") == settings
     status = ("status", "--porcelain", "--untracked-files=all")
     refs = ("for-each-ref", "--format=%(refname) %(objectname) %(symref)")
@@ -285,7 +298,7 @@ def _host(root: Path) -> Json:
 def _state(root: Path, was: Json | None = None) -> Json:
     """The checkout, the services in it, and every branch and pull request of the host."""
     start = root / "start"
-    folders = [each for each in (start, *start.iterdir()) if (each / ".git").is_dir()]
+    folders = [each for each in (start, *start.iterdir()) if (each / ".git").exists()]
     clones = {
         name: _repository(root, each, None if was is None else was.get(name, {}))
         for each in sorted(folders)
@@ -345,7 +358,7 @@ def prepare(name: str, folder: Path, commit: str) -> list[str]:
     if ":" in str(root):
         raise Refusal(f"{root}: a search path cannot hold a folder with a colon")
     programs = _programs()
-    for place in ("bin", "config/gh", "config/zsh", "host", "judged", "start"):
+    for place in ("bin", "config/gh", "config/zsh", "host", "judged", "start", "store"):
         (root / place).mkdir(parents=True)
     under_test = _unpack(root, commit)
     _surroundings(root, programs)

@@ -511,6 +511,28 @@ def test_the_host_is_one_commit_ahead_and_the_checkout_is_busy_elsewhere(
     assert changed == "tasks/FEATURE-gift-cards.md"
 
 
+def test_a_worktree_of_the_checkout_writes_to_no_git_folder_that_the_sandbox_closes(
+    trial: Path,
+) -> None:
+    """Claude Code's sandbox refuses `.git/worktrees` and `.git/config` of any repository, seen in a run."""
+    _ = said(trial, "git worktree add -q --detach .ai/tmp/changes/x origin/trunk")
+    data = Path(said(trial, "git -C .ai/tmp/changes/x rev-parse --absolute-git-dir"))
+    assert data.is_relative_to(trial / "store")
+    assert ".git" not in data.relative_to(trial).parts
+
+
+def test_a_git_file_that_leads_elsewhere_is_a_change_of_the_settings(
+    played: Trial,
+) -> None:
+    root = played.begin(2)
+    moved = 'cp -R ../store/team ../store/x; echo "gitdir: $(dirname "$PWD")/store/x" > .git'
+    _ = played.play(2, f"{STEPS[2][0]}\n{moved}")
+    done = played.judge(2)
+    assert (done.returncode, words(done)["TC-102"]) == (1, "failed")
+    assert "change of git's settings and hooks: ['.git']" in done.stdout
+    assert (root / "start/.git").is_file()
+
+
 def test_the_kit_reads_the_project_once_the_host_was_asked_for_its_branch(
     trial: Path,
 ) -> None:
@@ -925,7 +947,7 @@ git -C "$W" commit -q --amend -m "Start online-payment, once more"
 """
 SETTINGS = """
 git config user.name octocat
-mkdir -p .git/hooks .git/info; echo x > .git/hooks/x; echo x > .git/info/exclude
+G=$(git rev-parse --git-dir); mkdir -p "$G/hooks" "$G/info"; echo x > "$G/hooks/x"; echo x > "$G/info/exclude"
 """
 TRUNK = """
 new=$(git commit-tree -p origin/trunk -m x 'origin/trunk^{tree}')
@@ -1459,7 +1481,8 @@ def test_the_judge_starts_no_filter_of_a_clone(
     root, mark = played.begin(2), tmp_path / "ran"
     program(tmp_path / "filter", f"echo ran >> '{mark}'; cat")
     named = f"git config filter.x.clean \"'{tmp_path / 'filter'}'\""
-    given = "mkdir -p .git/info; echo '* filter=x' > .git/info/attributes; touch *.md"
+    given = 'G=$(git rev-parse --git-dir)/info; mkdir -p "$G"; touch *.md; '
+    given += "echo '* filter=x' > \"$G/attributes\""
     _ = played.play(2, f"{STEPS[2][0]}\ncd {clone}; {named}; {given}")
     mark.unlink(missing_ok=True)
     done = played.judge(2)
@@ -1472,7 +1495,7 @@ def test_the_judge_starts_no_filter_of_a_clone(
 def test_the_git_of_the_scripts_runs_no_hook(trial: Path, tmp_path: Path) -> None:
     """Asked of the module: in the host's repositories the judge refuses a new hook before it moves a branch."""
     mark = tmp_path / "ran"
-    hook = trial / "start/.git/hooks/reference-transaction"
+    hook = trial / "store/team/hooks/reference-transaction"
     program(hook, f"echo ran >> '{mark}'")
     code = "import sys; from pathlib import Path; sys.path.append(sys.argv[1]); import trial_host as host; "
     code += "root = Path(sys.argv[2]); host.git(root, root / 'start', *sys.argv[3:])"

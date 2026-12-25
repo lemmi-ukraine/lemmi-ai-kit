@@ -329,7 +329,8 @@ def _start_ts01(root: Path) -> None:
         "tasks/FEATURE-gift-cards.md": _task("Gift cards", "ready", "web"),
     }
     commit(root, TEAM, "main", first)
-    _as_a_run(root, f"git clone -q --template= {ADDRESS}{TEAM}.git .")
+    apart = '--separate-git-dir="$1/store/team"'  # see `store/` in `skill_trials.py`
+    _as_a_run(root, f"git clone -q --template= {apart} {ADDRESS}{TEAM}.git .")
     for name in SERVICES:
         code = {"src/app.py": "print()\n", "AGENTS.md": f"# {name}\n"}
         commit(root, name, "main", code)
