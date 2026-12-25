@@ -1,7 +1,7 @@
 ---
 name: team-progress
 description: >
-  Keep the status of a team's work by asking: add, track, start, block, finish, drop or reopen a
+  Keep a team's task status by asking: add, track, start, block, unblock, finish, drop or reopen a
   task, link its pull request, show or refresh the progress page, compare tasks with their pull
   requests. Each change is one pull request, opened only after a yes. Needs a team project, a
   repository with a team map.
