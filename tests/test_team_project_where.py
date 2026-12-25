@@ -246,6 +246,68 @@ def test_every_folder_of_a_team_gives_its_team_project(
     assert snapshot(root) == before
 
 
+NOTE = "note: the remote of api is not the Clone URL that the team map has for it: "
+
+
+def assert_noted(run: Run, team: Team) -> None:
+    """The team project all the same, and one note above the last line that shows no address."""
+    expected = answer(team)
+    assert (run.code, [*run.lines[:5], run.lines[-1]]) == (0, expected), run.out
+    assert len(run.lines) == 7 and run.lines[5].startswith(NOTE), run.out
+    for part in ("pass-word", "example.test", "api.git"):
+        assert part not in run.out, run.out
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs"])
+@pytest.mark.parametrize(
+    "address", ["https://octocat:pass-word@example.test/octocat/api.git", "../api.git"]
+)
+def test_a_service_whose_remote_is_not_the_one_of_the_map_gets_a_note(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str, address: str
+) -> None:
+    """It can be a repository of the member's own beside a project of another team. The controls: the
+    team project itself, a service with the remote of the map, and that one written another way."""
+    team = made(root, layout)
+    api = team.services / "api"
+    fix = root / "elsewhere" / "api-fix"
+    git(api, "worktree", "add", "-q", "-b", "fix", str(fix))
+    git(api, "remote", "set-url", "origin", "git@example.test:team/api.git")
+    for folder in (api, fix):
+        assert_found(where(capsys, folder), answer(team))
+    git(api, "remote", "set-url", "origin", address)
+    for folder in (api, api / "src", fix):
+        assert_noted(where(capsys, folder), team)
+    for folder in (team.project, team.services, team.services / "web"):
+        assert_found(where(capsys, folder), answer(team))
+
+
+def test_a_service_that_is_a_submodule_with_another_remote_gets_a_note_too(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Its `.git` is a file, and git says where its settings lie."""
+    team = made(root, "parent", cloned=False)
+    bare(root / "hosts", "api", {"a.md": "a\n"})
+    add_submodule(team.project, root / "hosts" / "api.git", "api")
+    assert (team.project / "api" / ".git").is_file()  # positive precondition
+    assert_noted(where(capsys, team.project / "api"), team)
+    git(team.project / "api", "remote", "set-url", "origin", url("api"))
+    assert_found(where(capsys, team.project / "api"), answer(team))
+
+
+@pytest.mark.parametrize("state", ["no remote", "no clone url"])
+def test_a_service_without_an_address_to_compare_gets_no_note(
+    root: Path, capsys: pytest.CaptureFixture[str], state: str
+) -> None:
+    team = made(root, "parent")
+    api = team.project / "api"
+    if state == "no remote":
+        git(api, "remote", "remove", "origin")
+    else:
+        git(api, "remote", "set-url", "origin", "https://example.test/octocat/api.git")
+        write(team.project / MAP, map_text([("api", "-"), ("web", url("web"))]))
+    assert_found(where(capsys, api), answer(team))
+
+
 def test_a_folder_of_no_team_is_told_so_and_nothing_changes(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1568,6 +1630,25 @@ def test_a_root_that_declares_folders_is_no_monorepo_from_a_worktree_either(
     git(team.project, "worktree", "add", "-q", "-b", "change", str(change))
     assert_found(where(capsys, team.project), answer(team))
     assert_found(where(capsys, change), answer(team, change))
+
+
+def test_a_map_with_a_clone_url_is_no_monorepo_before_the_first_clone_either(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """`status` lists the same services as missing. The controls: a map without a clone URL, and one
+    with a row for a folder of the project itself, are a monorepo's as before."""
+    team = made(root, "parent", cloned=False)
+    write(team.project / "package.json", '{"workspaces": ["tools"]}\n')
+    write(team.project / "tools" / "lint.js", "lint()\n")
+    git(team.project, "add", "-f", "package.json", "tools/lint.js")
+    git(team.project, "commit", "-q", "-m", "tools")
+    assert_found(where(capsys, team.project), answer(team))
+    assert main(["team-project", "status", "--project", str(team.project)]) == 1
+    assert "api: missing" in capsys.readouterr().out.splitlines()
+    monorepo = Team("monorepo", team.project, team.services, team.host)
+    for rows in ([("tools", "-")], [("tools", "-"), ("api", url("api"))]):
+        write(team.project / MAP, map_text(rows))
+        assert_found(where(capsys, team.project), answer(monorepo))
 
 
 def before_the_map(project: Path) -> None:

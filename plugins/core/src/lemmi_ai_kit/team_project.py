@@ -103,7 +103,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   when what it needs does not read, or when something else does not and no team project was found.
   When only the default branch is not known it prints the other lines too, and the way out. In a
   service it runs git only where `.git` is a file, as in a worktree or a submodule, to find its
-  main checkout.
+  main checkout. Asked from a service whose remote is not the Clone URL in the map, it prints a
+  `note:` line and no address, and finds the team project all the same: the service can be a
+  member's fork, or a repository of no team that has the service's name.
 
 Every value a team map or a team kit file holds was committed by some member of the team, so it is
 checked before it reaches a printed command, and a refusal names the rule it broke, never the
@@ -1225,9 +1227,9 @@ def is_monorepo(tracked: Path) -> bool:
     member's untracked file never makes one. A parent-layout team project names none, so a
     member's clone with no service cloned yet is never one; the known limit is one whose root
     commits a declaration of its own, which reads as a monorepo until a service is cloned beside
-    it; `status` still lists its services where a row of its map holds a clone URL. Could not
-    measure as `workspace.scan_workspace` and that rule are, and when git cannot
-    list the tracked files."""
+    it; `status` still lists its services, and `where` names the parent layout, where a row of its
+    map holds a clone URL. Could not measure as `workspace.scan_workspace` and that rule are, and
+    when git cannot list the tracked files."""
     if not workspace.declares_service_folders(tracked):
         return False
     if service_list_tracked(tracked):
@@ -1264,6 +1266,15 @@ def _without_own(
         for row in rows
         if _clone_cell(row) is not None or row.service not in folders
     ]
+
+
+def _names_repositories_only(tracked: Path, block: workspace.MarkedBlock) -> bool:
+    """Whether the map `block` of `tracked` has a clone URL and no row for a folder of `tracked` itself.
+    `status` reads its services as repositories to clone, whatever the root declares and before one is
+    cloned."""
+    rows = spec_tables.read_team_map(block.path, block.body, block.begin_line)
+    cloned = any(_clone_cell(row) is not None for row in rows)
+    return cloned and len(_without_own(tracked, rows)) == len(rows)
 
 
 def _judged_rows(
@@ -2645,8 +2656,12 @@ def _described(block: workspace.MarkedBlock) -> TeamProject:
         layout = Layout.SPECS
     elif service_list_tracked(tracked):
         layout = Layout.MONOREPO
-    elif _has_repository(folder, frozenset(services)) or not _declares_in_git(tracked):
+    elif (
         # Any other repository in the top folder, such as a worktree, says nothing.
+        _has_repository(folder, frozenset(services))
+        or not _declares_in_git(tracked)
+        or _names_repositories_only(tracked, block)
+    ):
         layout = Layout.PARENT
     else:
         layout = Layout.MONOREPO
@@ -2794,6 +2809,31 @@ def _looked_at(start: Path) -> tuple[str, str]:
     )
 
 
+def _other_remote_note(project: TeamProject, start: Path) -> tuple[str, ...]:
+    """The note of `where` when `start` lies in a service of `project` whose remote is not its Clone
+    URL in the map. None for a service without a remote or a Clone URL, and for one whose remote
+    cannot be read."""
+    try:
+        top = _repository_around(start.resolve())
+        around = () if top is None else (top, _main_checkout(top))
+        other = [
+            printed(name)
+            for name, folder in project.services.items()
+            if (url := project.clone_urls[name]) is not None
+            and os.path.exists(folder)
+            and any(os.path.samefile(folder, checkout) for checkout in around)
+            and compared_remote(folder, url) is ServiceState.OTHER_REMOTE
+        ]
+    except (CouldNotMeasure, OSError):
+        return ()
+    return tuple(
+        f"note: the remote of {name} is not the Clone URL that the team map has for it: this can be a "
+        "fork, or a repository of no team with the same name; make sure that it belongs to this team "
+        "before you change the team project"
+        for name in other
+    )
+
+
 def where(start: Path) -> Outcome:
     """`team-project where` on the absolute folder `start`: see the module docstring. When only
     the default branch is not known the other lines are printed too, so that a caller can correct
@@ -2821,6 +2861,7 @@ def where(start: Path) -> Outcome:
         f"default branch: {branch}",
         f"docs home: {project.docs_home}",
         f"services folder: {project.services_folder}",
+        *_other_remote_note(project, start),
     )
     for path in (project.path, project.services_folder):
         if printed(str(path)) != str(path):
