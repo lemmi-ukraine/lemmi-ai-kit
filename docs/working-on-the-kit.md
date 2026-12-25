@@ -204,10 +204,13 @@ Habits for code that reads files or a repository the package did not write:
   `--no-textconv` and an empty `filter.<name>.clean` and `filter.<name>.process` with
   `filter.<name>.required=false` for each filter the settings name (without the last, a required
   filter such as Git LFS's stops git with exit 128; and never count a file under that filter as
-  changed), and set `GIT_NO_LAZY_FETCH=1` and, because a git older than 2.45 can ignore it, an empty
-  `GIT_ALLOW_PROTOCOL`, which allows no transport. Fire the call at a planted setting of each kind,
-  also in a partial clone that lacks an object, once with a sparse index, and read `GIT_TRACE2_EVENT`
-  (its `child_start` events), which names every program the call starts, those nobody planted included.
+  changed), and set `GIT_NO_LAZY_FETCH=1`. A git older than 2.45 can ignore that variable, so also set
+  `GIT_ALLOW_PROTOCOL=_`, which allows only a transport that no git has; an empty value still allows an
+  empty name, which the settings can define as `alias.remote-`. And pass `-c help.autocorrect=0`, or
+  such a git can take a near name, `alias.remote-a`, for the missing `remote-_`. Fire the call at a
+  planted setting of each kind, also in a partial clone that lacks an object, once with a sparse index,
+  and read `GIT_TRACE2_EVENT` (its `child_start` events), which names every program the call starts,
+  those nobody planted included.
 - **A script that runs git in a repository it was not started in drops `GIT_DIR`, `GIT_WORK_TREE`,
   `GIT_COMMON_DIR` and `GIT_INDEX_FILE`:** `git commit -a`, `git commit -- <path>` and any commit in
   a linked worktree hand a hook an absolute index, so the script reads the wrong one there, while a
