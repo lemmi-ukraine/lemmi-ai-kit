@@ -380,7 +380,8 @@ the host's session history, transcripts, caches, credential stores or installed 
   `.claude`, `.codex`, `.cursor`, `.gemini`, `.github` or `.kiro`, or one higher up), a submodule in
   place of either, and a link in place of either that git wrote as a small text file (a checkout with
   `core.symlinks=false`, as some on Windows are), so check for each before you report a zero. In such
-  a checkout a linked file is listed and copied, and its text is only the path it leads to:
+  a checkout a linked Markdown file is listed and copied, and its text is only the path it leads to; a
+  linked settings, hook, MCP or rules file is listed, never copied, and gives an `unread` row:
 
 ```sh
 # acquire the project scope
