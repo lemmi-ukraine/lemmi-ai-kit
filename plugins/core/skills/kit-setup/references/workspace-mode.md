@@ -19,7 +19,7 @@ the team project, share it and join it, read [team-project.md](team-project.md) 
 | child, service | a git repository directly inside the workspace, named by its folder; the specs repository is not a service |
 | set-up child | a child that holds `.ai/` and an `AGENTS.md` carrying a kit marker block (`<!-- lemmi-ai-kit:begin`) |
 | team project | the tracked location once it is the repository the team publishes and shares |
-| team block | the `team-block` block of a `CLAUDE.md` that a `service-index` write keeps: the pointer's lines, the lookup command, when a row needs an update, the `Team kit:` line and the team's rules, as text, so it loads in a session started in a service with no approval (step 5) |
+| team block | the `team-block` block of a `CLAUDE.md` that a `service-index` write keeps: the pointer's lines, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and the team's rules, as text, so it loads in a session started in a service with no approval (step 5) |
 | team files | `.ai/team-kit.toml` (the team release and packs), `.ai/team-rules.md` (rules every session gets, written by the lead) and, in a monorepo, `.ai/service-folders.txt` (the lead's list of service folders), all committed in the team project |
 
 Every write waits for the yes of the member who runs it. Any member the team lead allows may write
@@ -114,8 +114,11 @@ The proposal also shows what a team project needs; show each line to the team le
   missing. Every value the team wrote is kept.
 - **The release line** that the `status` action of `team-project` prints: the installed kit against the team
   release (step 4). A difference is reported, never blocked.
-- **`not indexed: nested (<path>)`**: a git repository one folder too deep to be a service, with
-  the fix, move it directly into the team folder.
+- **`not indexed: nested (<folder>)`**: the git repositories one folder too deep to be services, one
+  line per folder that names them. If one is a service, clone it directly into the team folder; a
+  submodule, a dependency's checkout, or a worktree of the team project or of a repository elsewhere
+  stays where it is. Worktrees of a repository in the team folder are only counted,
+  `worktrees: 3 of orders`: they are copies. A monorepo gets no such line.
 - Once a map exists, **`not in the team map: <name>`**, **held** services and services **kept
   without a folder**: see [Several writers](#several-writers).
 - **One line per file at the end**, `<file>: no change` or `<file>: changes`.
@@ -169,10 +172,10 @@ to the team map:
 ```
 
 On a no, nothing in this step is written. Step 5's `--write` still writes the parent `CLAUDE.md`, as
-its dry run shows; only `--in-agents-md` creates none. In the parent layout a file that write creates
-imports nothing, so a session there gets the team block and not `AGENTS.md`. Claude Code (v2.1.277 or
-later) reads the tracked location's `AGENTS.md` by itself only where no `CLAUDE.md` is above the
-session. It also counts a `CLAUDE.local.md` or a `.claude/CLAUDE.md` here (your own
+its dry run shows; only `--in-agents-md` creates none. A file that write creates holds the
+marked block above too, so a no to the kit's files keeps the team's own `AGENTS.md` loaded: Claude
+Code (v2.1.277 or later) reads the tracked location's `AGENTS.md` by itself only where no `CLAUDE.md`
+is above the session. It also counts a `CLAUDE.local.md` or a `.claude/CLAUDE.md` here (your own
 `~/.claude/CLAUDE.md` does not count): if you keep one at or above the tracked location, your sessions
 stop reading `AGENTS.md`, the pointer to the team map included, unless you set
 **Project instructions** to `claude-md-and-agents-md`.
@@ -242,11 +245,12 @@ session, and a session reads the map on demand.
 
 **The team block.** The same run keeps the `team-block` block in one `CLAUDE.md`, beside its
 `@AGENTS.md` import: the tracked location's own in the parent layout and in a monorepo, and the
-workspace folder's in the specs layout. Its text comes only from what the team project commits: the
-pointer's lines, the lookup command, a sentence on when a row needs an update, the `Team kit:` line
-of `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` word for word. So
-two members writing from the same commits write the same bytes, and the block holds no absolute
-path. It is text, not an import, because a session started inside a service loads the parent's
+workspace folder's in the specs layout. Its text comes only from the team project's own files: the
+pointer's lines, the lookup command, a sentence on when a row needs an update, one that keeps the
+kit's files of a service with no `.ai/` in the team project's `.ai/`, the `Team kit:` line of
+`.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` word for word. So two
+members writing from the same commits write the same bytes, and the block holds no absolute path.
+It is text, not an import, because a session started inside a service loads the parent's
 `CLAUDE.md` text but not the files that text imports, unless the member allows them: a terminal asks
 once per repository, and `claude -p` does not ask (the hosts, below). It is trusted as any
 repository's `CLAUDE.md` is: whoever can push to the team project can change what every session
@@ -255,10 +259,16 @@ reads.
 - **Size.** At most 40 lines and 4,000 bytes. Over that, the `Services:` line first gives the count
   alone; still over, the run stops with exit 2, says by how much and which part is over (usually
   `.ai/team-rules.md`), and writes nothing, the dry run too.
+- **A `.ai/team-rules.md` that is a link**, or that holds a git merge conflict or a kit marker outside
+  a code fence, stops the run with exit 2, naming the file and line, and nothing is written. So does
+  a `.ai/team-kit.toml` that cannot be read as TOML, whose `Team kit:` line would be lost.
 - **A `CLAUDE.md` the team wrote** gets the block inside its markers only, shown in the dry run as a
   diff; every other byte stays.
 - **A `CLAUDE.md` that is a link** (a symlink, a junction or a hard link) is never written through:
-  the run leaves it and says so.
+  the run leaves it and says so. The same holds where the tracked location's `AGENTS.md` is a link to
+  that `CLAUDE.md`: make each a file of its own to take the block.
+- **A `CLAUDE.md` the team project ignores** reaches no other member: the run warns, and the lead
+  re-includes it with a line `!/CLAUDE.md` in `.gitignore`.
 - **The old layout** (`--in-agents-md`) writes no team block and says so, and its way back takes out
   a block an earlier write left.
 - **In the specs layout** the workspace folder's `CLAUDE.md` is in no repository, so each member
@@ -404,8 +414,9 @@ A verdict is one of three:
   folder that is no git repository, the specs repository, a child link, or a folder the row names
   in another form, such as another case); the block has no entry for the service yet; the last
   `--write` could not read a file of the service; a folder of it cannot be listed now; a file read
-  for a value cannot be read now; or neither the block nor the folder lists a source file of the
-  service, which lasts as long as the service has none.
+  for a value cannot be read now; neither the block nor the folder lists a source file of the
+  service, which lasts as long as the service has none; or the services themselves cannot be listed
+  now, as when a monorepo's declaration cannot be read, and then the line names the file and why.
 
 ### 6. Services stay as they are
 
@@ -447,10 +458,13 @@ service with `--add` gives it a row and keeps the team's values ([Several writer
 
 ## A monorepo
 
-Where no repository sits directly inside the tracked location and it names its service folders, the
-services are folders of the one repository, each a row of the team map keyed by its path
-(`apps/web`). That repository is the workspace folder, the tracked location and the team project
-together: give the same absolute path to `--workspace` and `--tracked-location`.
+Where the tracked location commits the lead's list (below), or no repository sits directly inside it
+and it names its service folders, the services are folders of the one repository, each a row of the
+team map keyed by its path (`apps/web`). That repository is the workspace folder, the tracked
+location and the team project together: give the same absolute path to `--workspace` and
+`--tracked-location`. With a repository inside, such as a submodule, and no committed list, only the
+repositories inside count as services: a `not read:` line names each declaration left unread and the
+list to commit.
 
 - **Where the folders come from, in this order.** The lead's list, `.ai/service-folders.txt`: one
   relative path or pattern a line, `#` comments and `!` exclusions; when it is there it is the only
@@ -464,7 +478,8 @@ together: give the same absolute path to `--workspace` and `--tracked-location`.
   declared folder with its source (`apps/web: from package.json:1 apps/*`); the lead keeps the ones
   that are services by writing them into the lead's list, and commits it, before the write.
 - **Only tracked folders count.** A folder counts only when it holds its tool's manifest as a file
-  git tracks, so a member's local folder never adds a row. A declaration or a lead's list that git
+  git tracks, so a member's local folder never adds a row, and only a tracked lock file at the top
+  names the tool of a test command. A declaration or a lead's list that git
   does not track is not read and changes no row (`.ai/service-folders.txt: not read: untracked; it
   changes no row`), so commit the lead's list before the write. A line of the lead's list that
   names no folder git tracks gets a note (`<file>:<line>: <path> names no folder git tracks; it adds
@@ -483,12 +498,21 @@ together: give the same absolute path to `--workspace` and `--tracked-location`.
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute service folder>" --no-ai-folder --dry-run
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute service folder>" --no-ai-folder
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint instructions --project "<absolute service folder, as the project root>"
 ```
 
+- **Codex's byte budget.** The last command counts the folder's `AGENTS.md` together with those above
+  it, which Codex reads first. Two seeded files pass its default of 32,768 bytes together, so the end
+  of the folder's, its `### Project rules` included, is lost there. Name the remedy to the lead, who
+  applies it: `project_doc_max_bytes = 65536`, or the sum the command prints when that is larger, in
+  the top folder's `.codex/config.toml`, once for the repository. Never shorten the seeded file for
+  it: a Claude Code session started in the folder may not load the top one.
 - **A session at the repository's top** reads a file in a service folder before it creates one
   there, since that folder's own `AGENTS.md` loads only in a session started at or below it.
-- **Known limit.** A parent-layout team project whose root declares service folders (a `workspaces`
-  key) reads as a monorepo until its first service is cloned beside it.
+- **Known limit.** To `service-index`, a parent-layout team project whose root declares service
+  folders (a `workspaces` key, a `go.work`) reads as a monorepo until its first service is cloned
+  beside it. The `status` action of `team-project` still prints its clone plan, since its map holds
+  clone URLs.
 
 ## Several writers
 
@@ -507,15 +531,19 @@ writer's. So a write never takes one member's clone state for the team's:
   are kept; clone it to check them`.
 - **New rows.** Once a map exists, a git folder with no row is listed as
   `not in the team map: <name>` and gets a row only when a write names it with `--add "<name>"`;
-  a name that is no such folder is refused with exit 2. The first write takes every child, a worktree
+  a name that is no such folder is refused with exit 2. First look whether it is a clone of a
+  service the map has already, under another name (the `status` action of `team-project` says so):
+  rename that folder to the service's name, since `--add` would give one service two rows. Where the
+  name cannot stand in a table cell, or holds a character a shell reads inside double quotes, the run
+  prints the reason in place of the flag, `--accept` too: rename the folder. The first write takes every child, a worktree
   of a listed service and a member's personal clone too: move those out before it, or delete their
   rows after it. A row deleted from the map file stays out until a write names it with `--add`; in
   the old layout it comes back with the next write.
 - **A merge conflict** in the map file stops the lookup, the write and `spec-check` with exit 2,
-  naming its lines and the recovery: keep the version the team pushed, during a merge
-  `git checkout --theirs -- .ai/team-map.md` and during a rebase
-  `git checkout --ours -- .ai/team-map.md`, then run the write again, read its dry run, redo any cell
-  you had edited by hand, `git add` it and finish the merge or rebase. A conflict over a kit block
+  naming its lines and the recovery: keep the version the team pushed,
+  `git checkout origin/<default branch> -- .ai/team-map.md` in a merge, a rebase and a `git stash pop`
+  alike, then run the write again, read its dry run, redo any cell you had edited by hand,
+  `git add` it and finish the merge or rebase. A conflict over a kit block
   of `AGENTS.md` or a `CLAUDE.md` is resolved by hand in that file, keeping your own edits.
 
 ```bash
@@ -528,7 +556,9 @@ The rules members follow when they write the map:
 - pull the team project first;
 - a service you have not cloned is fine: its row is kept;
 - accept a service only when your clone of it is at the commit the map should describe, which you
-  check in that service with `git status` and `git log` (the kit runs no git in a service);
+  check in that service with `git status --ignored` and `git log` (the kit runs no git in a service);
+- a file git ignores in your clone, such as a generated document, counts as a source file too: never
+  accept a service for one, because every other member's clone would then differ;
 - whoever merges a change to a service's declared files writes the map and accepts it;
 - commit the map on its own and push it promptly;
 - on a conflict, follow the recovery the run prints.
@@ -709,8 +739,8 @@ again on 2026-12-02. Hosts change, so read the page again before you rely on a q
   adding files once the combined size reaches the limit defined by `project_doc_max_bytes` (32 KiB by
   default)." is why step 5 refuses an `AGENTS.md` of 32,768 bytes or more: the refusal guards the
   pointer and the team's own rules. In a monorepo Codex reads the top folder's `AGENTS.md` and the
-  service folder's together, against that one budget of 32,768 bytes, so keep the folder's short
-  (unverified: Codex was not run). Codex reads no `CLAUDE.md`, so the team block never reaches a
+  service folder's together, against that one budget of 32,768 bytes, which two seeded files pass
+  ([A monorepo](#a-monorepo) names the remedy; unverified: Codex was not run). Codex reads no `CLAUDE.md`, so the team block never reaches a
   Codex session: [team-project.md](team-project.md), "The team block on Codex", gives its routes.
 
 **The map file loads in neither host by itself.** The quotes above name what each host loads:

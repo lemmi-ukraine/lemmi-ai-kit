@@ -17,17 +17,20 @@ that have neither a transcript nor a ledger record, and the table names them.
 Both take the window of the report's Period: `--since` is its first day, `--until` its last (today, when the
 run was given none), as `YYYY-MM-DD` dates. `--project` is the absolute project root, the folder the
 retrospective runs in. Each command reads that folder and every repository directly inside it, one ledger and
-one session store each. Run each as its own command, so that a failure of one never hides the other.
+one session store each. In a service that a team map lists and that has no `.ai/` of its own, pass the team
+folder, the folder that holds the services, to both commands: the records are kept in the team project, and
+given the service alone the table names that project and finds no ledger data, and the sweep records its
+sessions without their task. Run each as its own command, so that a failure of one never hides the other.
 
 **Run the sweep ONCE per window, then the table.** The sweep runs the session extractor on each folder's own
-session store for the window (its output goes under `.ai/tmp/usage-sweep/` of that folder) and appends a record
-for each session the ledger holds no measured record of: under the `Task:` slug of each hand-off whose
-`Sessions:` line names it, else under `unattributed`. A folder with no session store is named and skipped, and
-a failed extractor run is named with its reason and appends nothing. A second run of the sweep repeats the
-extractor runs and has nothing new to record for the sessions already measured. The table reads the last
-sweep's output to name the days with no transcript left, so it runs after the sweep and with the same two
-dates. A sweep covers the days up to its own run, so run it with `--until` no later than today: the table trusts
-a status the sweep wrote for later days.
+session store for the window (its output goes under `.ai/tmp/usage-sweep/` of that folder's kit project) and
+appends a record for each session the ledger holds no measured record of: under the `Task:` slug of each
+hand-off whose `Sessions:` line names it, else under `unattributed`. A folder with no session store is named
+and skipped, and a failed extractor run is named with its reason and appends nothing. A second run of the
+sweep repeats the extractor runs and has nothing new to record for the sessions already measured. The table
+reads the last sweep's output to name the days with no transcript left, so it runs after the sweep and with
+the same two dates. A sweep covers the days up to its own run, so run it with `--until` no later than today:
+the table trusts a status the sweep wrote for later days.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit usage sweep --project "<absolute project root>" --since <YYYY-MM-DD> --until <YYYY-MM-DD>
@@ -160,11 +163,12 @@ repository's `.ai/team-usage/` (Sharing with the team, above); the ledger itself
   before the extractor counted tokens has no `tokens` in its counts: its token figures, load versions and count of
   unreadable usage read "not measured", never 0. A newer measured record of one
   session and slug supersedes the older one, and a not-measured record never does; readers take the newest
-  measured one. A session with no task is under `unattributed`. A forked session's record counts only what
-  the fork did: what it copied from the session it was forked from counts in that session's record, so the skills
-  loaded before the fork show under a task only when the source session is recorded under it too. A fork recorded
-  by an extractor older than the 2026-12-16 build counts the copies again; while its transcript is left, the
-  extractor run on it again, then an append under the same task, writes a newer record that replaces it.
+  measured one. A session with no task is under `unattributed`. A forked session's record counts
+  only what the fork did: what it copied from the session it was forked from counts in that session's record, so the
+  skills loaded before the fork show under a task only when the source session is recorded under it too. A fork
+  recorded by an extractor older than the 2026-12-16 build counts the copies again, and one recorded before schema 13
+  the copied sub-agent transcripts; while its transcript is left, the extractor run on it again, then an append under
+  the same task, writes a newer record that replaces it.
 - **Lesson records**, one per learnings entry: its date, its task slug, its Entity ids, and whether they were
   written or derived. They outlive the entry, which the consolidator drains from the learnings store.
 

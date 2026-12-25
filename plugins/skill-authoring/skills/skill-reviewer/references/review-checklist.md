@@ -13,6 +13,10 @@ Mechanical rows are automated by the `audit-skills` subcommand of the support CL
 - [ ] `name` field matches parent directory name (if set)
 - [ ] `name` field is 1-64 characters (if set)
 - [ ] YAML frontmatter has `---` delimiters on both sides
+- [ ] The header loads: `claude plugin validate <folder>` reports no error (the plugin's folder, or the
+      project's root for a skill in `.claude/skills/`). `audit-skills` reads a subset of YAML and passes a
+      quote that is never closed and some lines that start with a tab; Claude Code then loads the skill with
+      an empty header
 
 ## Structural Compliance (Major — portability risk)
 

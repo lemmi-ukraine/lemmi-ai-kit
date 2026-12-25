@@ -274,7 +274,8 @@ edits `release` and commits it. The file pins no one's install: each member stil
 with the steps above. The kit's `team-project status` command compares a member's installed release
 with the file. When they differ, it prints these steps with the team's tag, then Codex's command,
 which pins the tag with `--ref <tag>` and is marked unverified, then the line "this applies to all
-your projects". It never reads a release it cannot check as a match.
+your projects". It never reads a release it cannot check as a match. The 1.4.0 tag has
+none of the team project's steps, so every machine of the team needs a kit release later than 1.4.0.
 
 ### How verified each of these is
 
@@ -454,8 +455,8 @@ The skill asks before it writes, in this order:
    URL, holds each service's clone address, read from the service's `.git/config` with no git
    run. A user name or password in an https address is never written, and an ssh address keeps
    its user but loses any password. A service with no remote, a local path, or an address that
-   fails the kit's checks gets `-` and is listed. It also names a git repository one folder too
-   deep to be a service (`not indexed: nested`), and lists what this release would add to a
+   fails the kit's checks gets `-` and is listed. It also names the git repositories one folder too
+   deep to be services (`not indexed: nested`), and lists what this release would add to a
    map an earlier release wrote.
 3. **One question about `CLAUDE.md`.** Once the parent folder has a `CLAUDE.md`, Claude Code
    stops reading each service's own `AGENTS.md` by default. The skill lists the services that
@@ -483,10 +484,11 @@ The skill asks before it writes, in this order:
    `--accept "<service>"`. The same write puts the team block, a kit-marked block,
    into the `CLAUDE.md` of the folder that holds the services, beside its import. It holds the
    pointer's lines, the kit's `team-map` command to print the table, a sentence that asks each
-   session to say when a task has made a service's row out of date, a
-   `Team kit: <release>, packs <list>` line from `.ai/team-kit.toml`, and the text of
-   `.ai/team-rules.md` word for word. It is written only from files the team project commits, so two
-   members writing from the same commits write the same bytes. It never holds a machine path. Its
+   session to say when a task has made a service's row out of date, one that keeps a service with no
+   `.ai/` folder from getting one, a `Team kit: <release>, packs <list>` line from
+   `.ai/team-kit.toml`, and the text of `.ai/team-rules.md` word for word. It is written only from the
+   team project's own files, so two members writing from the same commits write the same bytes. It
+   never holds a machine path. Its
    limit is 40 lines and 4,000 bytes: over that, the Services line first shrinks to a count, and if
    it is still over, the write stops and names the part that is too long. The kit never writes
    through a `CLAUDE.md` that is a link. The pointer in `AGENTS.md` gets the same `Team kit:` line.
@@ -545,8 +547,9 @@ what it cannot see and changes nothing silently:
 - **A service whose clone differs from the last write's is held.** Its row and recorded values
   stay as they were. The dry run lists each value your clone would change, with the file and line
   it read it from, and says why: your clone may be at another commit than the last writer's, or
-  hold uncommitted edits. Check your clone with `git status`; when it is at the commit the map
-  should describe, write again with `--accept <service>`. The kit runs no git in a service.
+  hold uncommitted edits, or a file git ignores, such as a generated document. Check your clone with
+  `git status --ignored`; when it is at the commit the map should describe, write again with
+  `--accept <service>`, never for an ignored file. The kit runs no git in a service.
 - **A service with no folder on your machine keeps its row** and its recorded values. Missing
   clones are fine.
 - **A repository the map has no row for** is listed as `not in the team map`, and gets a row
@@ -564,8 +567,9 @@ Pull the team project before you write, commit the map on its own, and push it s
 #### One repository with several services
 
 A monorepo is the third layout: one repository, which is the team project, holds the services as
-folders. Run workspace mode at its root. Where no repository sits directly inside that folder, the
-kit reads the service folders from one of two sources:
+folders. Run workspace mode at its root. The kit reads the service folders from one of two sources.
+Where a repository sits directly inside the root, a submodule for example, only the first counts, and
+it must be committed:
 
 - **Your own list,** `.ai/service-folders.txt`: one relative path or pattern per line, with `#`
   comments and `!` exclusions. When it is there it is the only source.
@@ -878,7 +882,8 @@ You have a choice, and it is worth making deliberately:
 
 That last row is the important one. You do not need to edit or fork the kit's
 rules to disagree with them. State your version in `### Project rules`, and say
-there which kit rule it replaces.
+there which kit rule it replaces. `kit-setup` does not write that name beside a
+rule it takes from your own documents, so add it when you review its diff.
 
 ---
 
@@ -1251,7 +1256,8 @@ each clone. On Codex the steps are `codex plugin marketplace add .` and
   as a new one. To take an update, each person runs
   `claude plugin marketplace update <your-marketplace>`, then
   `claude plugin update <your-plugin>@<your-marketplace>`. A marketplace added from a local
-  folder is read in place and needs neither.
+  folder is read in place and needs neither. The Codex commands are under
+  [When the base plugin changes](#when-the-base-plugin-changes).
 
 ### A plugin for the whole company
 
@@ -1369,6 +1375,10 @@ claude plugin update company-base
   ([the host's instructions](https://code.claude.com/docs/en/plugins/install#turn-auto-update-on-or-off-for-a-marketplace)),
   and an administrator can require the marketplace and its plugins on every machine through
   [managed settings](https://code.claude.com/docs/en/plugins/org). Neither was run here.
+- **On Codex,** run `codex plugin marketplace upgrade` with your-company after it, then
+  `codex plugin add` with company-base@your-company after it again, and start a new session
+  (unverified). [Its documentation](https://learn.chatgpt.com/docs/developer-commands) says that the
+  first command refreshes the marketplace, and does not say whether installed plugins follow.
 
 #### Which rule wins when two levels disagree
 
@@ -1396,9 +1406,10 @@ the contradiction out of the text. How often a session then follows your rule wa
 
 #### What the kit does not know about it
 
-`.ai/team-kit.toml` cannot name a company plugin: its `packs` list takes this kit's packs only. So
-neither the release check nor a member's join mentions the base plugin, and the lead tells the
-members to install it. [Working as a team](working-as-a-team.md#set-up-the-lead) says how.
+`.ai/team-kit.toml` can name a company plugin in its `packs` list, but the kit does not know where
+the plugin comes from. The release check and a member's join name it apart from the kit's packs and
+print no command that installs it, so the lead tells the members to install it.
+[Working as a team](working-as-a-team.md#set-up-the-lead) says how.
 
 ### Names
 
@@ -1420,7 +1431,7 @@ wastes your afternoon.
 |---|---|
 | **Pack authoring assumes a clone** | The template, the `new-pack` command and [the authoring document](authoring-a-pack.md) all exist. What the document does not carry is the contents of the files it asks you to create, so it reads as a checklist next to a checkout rather than a standalone spec. The assumption is hard: `new-pack` exits non-zero outside a git checkout. Fine if you are working from a clone; a wall if you are not |
 | **A pack served from a private repository is untested** | [Section 8](#a-plugin-of-your-own) walks through a plugin of your own from a local folder on Claude Code, and [a plugin for the whole company](#a-plugin-for-the-whole-company) from a git address that led to a repository on the same machine. Serving either from a private git host should work, because both hosts document it, but nobody has run it here |
-| **The team's release file cannot name a company plugin** | `packs` in `.ai/team-kit.toml` takes this kit's packs only, so neither the release check nor a member's join mentions your company's base plugin. The lead tells members to install it: see [Working as a team](working-as-a-team.md#set-up-the-lead) |
+| **The kit does not install a company plugin** | `packs` in `.ai/team-kit.toml` can name your company's base plugin, and the release check and a member's join print the name, but no command that installs it. The lead tells members to install it: see [Working as a team](working-as-a-team.md#set-up-the-lead) |
 | **No Go, TypeScript or Rust conventions pack** | Those languages use project rules or a contributed language pack. See [C](#c-your-language-has-no-pack) |
 | **No pre-merge review of contributed packs** | The path itself is now documented — see [CONTRIBUTING.md](../CONTRIBUTING.md) for where a pack goes, how first-party packs are named, and what to do about a merged pack that turns out to be harmful. What does **not** exist is a review bar: **merged does not mean vetted.** Since a skill is instructions an agent follows — and can direct shell commands inside whoever installs it — read a third-party pack before you install it, exactly as you would a dependency |
 | **No guided onboarding interview** | `kit-setup` does the *detection* half well — it reads your manifests, lockfiles and CI. It does not yet do the *interview* half: asking you about your project, your existing conventions, and your architecture, then producing a project map and derived conventions from your actual code. Today you get detection plus whatever you write into `### Project rules` yourself |

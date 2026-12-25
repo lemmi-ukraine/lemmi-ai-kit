@@ -3,7 +3,7 @@ name: skill-content-reviewer
 user-invocable: false
 context: fork
 agent: general-purpose
-allowed-tools: Read, Grep, Glob, Bash, WebSearch, WebFetch
+allowed-tools: Read, Grep, Glob, WebSearch, WebFetch
 metadata:
   type: review
 description: >

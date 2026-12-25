@@ -345,8 +345,8 @@ before the table, check every anchor against the frozen patch and show a finding
 the summary body, never moved to another line; at the table, the operator may choose a **pending
 review** (`event` left out; documented by the host, not yet run by this kit, so say so when offering
 it), which the human reads, edits and submits on the host — this skill never submits it; just before
-creating, re-read the head and stop if it moved, and look for the run's marker,
-because the host's writes are not idempotent; afterwards, read the review back and print each
+creating, re-read the head, the target branch and the state, stop if the head or the branch changed or
+the pull request is not open, and look for the run's marker, because the host's writes are not idempotent; afterwards, read the review back and print each
 mismatch instead of a bare success line.
 
 **Authorization is scoped to the action it was granted for.** A one-time "go ahead" does not carry to

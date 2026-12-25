@@ -6,7 +6,16 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **11**. v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its
+`schemaVersion`: **13**. v13 renames, adds and removes no key. It changes what is counted, so its
+sub-agent figures and its `kitUsage`, tokens included, are not comparable with those of an aggregate
+of version 12 or lower: the sub-agent transcripts a fork's folder holds as copies of its source's no
+longer count in both sessions (**Forked sessions**, below).
+
+v12 renames, adds and removes no key. It changes what is counted, so its figures are not comparable
+with those of an aggregate of version 11 or lower: in a run over more than one session, the records
+a fork's main transcript copied from its source are left out of the session's counts and digest
+(before, only the `kitUsage` pass and its tokens left them out).
+v11 renames and removes no key. Two fixes of 2026-12-16 lowered some of its
 counts without a new version, so from the Core build that carries both, a window's counts are not
 comparable with an aggregate made before: a forked session's response, token and other `kitUsage`
 counts no longer include the records it copied (**Forked sessions**, below), and the shell error
@@ -90,13 +99,22 @@ The extractor writes into `<output-dir>` (always repo-relative, e.g. `.ai/tmp/re
 | `sessions/<id>.md` | Per-session readable transcript, size-capped (120 KB), fully redacted — for deep reading by sub-agents. The operator turns the cap cut off follow the capped transcript in a section of their own (see below) |
 | `sessions/sub/<id>/<agent>.md` | Redacted, size-capped transcript of a HIGH-SIGNAL sub-agent (any error, or the largest few) under parent session `<id>` — for the Phase-3b sub-agent deep-dive. Up to `MAX_SUBAGENT_EMIT_PER_SESSION` per session, in this order: the sub-agents with an error outside `environment`, then those whose only errors are `environment` ones (a stop or a refusal is no measure of the agent), then the largest few |
 
+An output folder that holds `*.jsonl` files is refused with exit 2 before anything is cleared or
+written: most likely it is a session folder and the two arguments were given the other way round.
+If they were not, name another output folder.
+
 **The operator section.** A session digest stops at `TRANSCRIPT_BYTE_CAP` and drops the rest, and the
 operator's last turns are in that rest. They are kept: every operator turn after the cut is appended
 as a `USER: ` line (each clipped at `PER_MESSAGE_TEXT_CAP`, redacted, outside the byte cap) under a
 heading line that starts with `---` and says how many there are. A turn before the cut stays where it
-happened, so each operator turn is in the digest exactly once. The rule line also ends the `USER:`
-block before it for `sweep_user_corrections.py`. A sub-agent digest has no such section: no operator
-speaks in a helper's transcript.
+happened, so each operator turn is in the digest exactly once. Text the host put into the session
+as a user record (a scheduled prompt, a skill's text) is a `HOST: ` line, so a search for `USER: `
+finds the operator's words alone; a digest of schema 11 or lower marks both `USER: `. The sweep reads
+a digest line by line, so a line of the operator's own message that starts with `HOST: ` ends their
+block there, as one that starts with `ASSISTANT` or `---` does. The rule line also ends the `USER:`
+block before it for `sweep_user_corrections.py`. A sub-agent digest has no such section, because no
+operator speaks in a helper's transcript, and marks every user text `USER: `: the helper's prompt, a
+skill's text.
 
 **Line endings.** Every file the extractor writes (`aggregate.json`, both kinds of digest,
 `interaction-digest.md`) holds LF line endings and no carriage return at all, on every OS, and
@@ -108,7 +126,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 11,
+  "schemaVersion": 13,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -134,7 +152,9 @@ the reason is one of three fixed words, never a path or a message:
   kit-usage pass failed: it stays in `sessions` with every other key and no `kitUsage`
   (§ `sessions[].kitUsage`), and the run's exit code does not change;
 - `no user message`: outside task mode, a session in the window that the walk drops for having
-  no user message.
+  no user message. A fork is dropped only when nothing in it is its own.
+  A session that is not in the run, dropped so or outside the window, leaves no digest of its own or
+  of its helpers.
 
 The items are grouped by reason, in the order above, each group in the order given (task mode:
 the order of the ids; otherwise the order of the transcripts' file names). Task mode still exits 5
@@ -553,7 +573,7 @@ to **Size limit** below describe them.
 |---|---|
 | `registry` | `"read"`, or `"not read"` when `manifest.toml` could not be read; then `registryReason` is a fixed phrase and the id-keyed keys are absent (the by-name counts remain, as `skillsByName` and `commandsByName`) |
 | `ccVersions` | the sorted distinct `version` strings of the session's records that fit the ledger's version shape (1 to 64 letters, digits and `.+_-`, the first a letter or a digit); each other one is left out and counted under `notCounted.unknownShapes` |
-| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, a name is no key (below) and counts under `_other`, or a call is in a record a fork copied (**Forked sessions**, below) |
+| `tools` | `{ "main": { Tool: n }, "agent": { … }, "workflow": { … } }`: each `tool_use` id once, assistant records only; `main` equals `toolsUsed` except when a `tool_use` id is written more than once (twice in one record, or in two records with two uuids or none), a block has no non-empty string name, a name is no key (below) and counts under `_other`, or, in a run over that one session, a call is in a record a fork copied (**Forked sessions**, below) |
 | `skills` | `{ "LAK-Snnn": { "loads": { "operator", "harness", "model", "agent", "workflow" }, "spans": [[calls, seconds, errors], …] } }`: one span per load, from the load to the next operator turn (a prompt the operator typed, or an answer; a task notification or a peer's message does not end it), the next load in the same thread, or the end of the file; `seconds` run from the load's own timestamp (with none, from the first stamped record after it) to the latest record in the span. A slash command is a load when the registry maps its name, or unless the next user, assistant or system record begins with a built-in's local output: a built-in that printed local output (`/context`, `/model`) is not one and does not end a span, and a command at the end of the file, or followed by an assistant record or an operator prompt, is a load |
 | `exposure` | the sorted `LAK-Snnn` ids the session's `skill_listing` attachments named |
 | `commands` | `{ "LAK-Cnnn": use leaf }`: support-CLI runs by subcommand id. The leaf of `lint` also holds `"targets": { target: use leaf }`, the target being the first word after `lint`'s options and the values of those that take one (`learnings`, `changelog`, `hypotheses`, `handoffs` or any other, as typed); a run with no word left, such as `lint --help`, has no target |
@@ -630,14 +650,31 @@ carries `forkedFrom` with any value but null: it adds no tool, load, span, comma
 or load version, and it neither ends nor times a span. It is skipped whether or not the source's
 transcript is still on disk, so a fork's figures never depend on which other transcripts are
 left: what the fork copied counts in the source's record, or nowhere when the source was never
-recorded. A fork's `kitUsage` therefore holds only what it did after the fork, and a task closed
-in a fork shows the skills loaded before the fork only through the source session's record. An
-attachment is still read, so a copied skill listing still gives the fork its `exposure`, and each
-record's `version` still counts in `ccVersions`. A copy that lacks the marker is counted again. The
-rule came on 2026-12-16 within schema 11, so an aggregate written earlier counts a fork's copies
-in the fork as well. The rule is this pass's alone: the session's other keys (`counts`,
-`toolsUsed`, `errorsByCategory`, `skillInvocations` and the rest) still read the copies, so a sum
-of them over sessions counts what a fork copied twice.
+recorded. The main thread of a fork's `kitUsage` therefore holds only what it did after the fork,
+and a task closed in a fork shows the skills loaded before the fork only through the source
+session's record. An attachment is still read, so a copied skill listing still gives the fork its
+`exposure`, and each record's `version` still counts in `ccVersions`. The rule came on 2026-12-16
+within schema 11, so an aggregate written earlier counts a fork's copies in the fork as well. Since
+schema 12 the session's other keys (`counts`, `toolsUsed`, `errorsByCategory`, `skillInvocations`
+and the rest) and its digest follow the same rule in a run over more than one session, which is a
+run given more than one transcript, also when the window then leaves one. There a fork is dated by
+its own records, so one whose own work lies outside the window is not in the run. A run given one
+transcript (one `--session`, a folder that holds a single one, or a task of which one was found)
+keeps the copies in those keys, because no other transcript of that run counts them. Both print how
+many there are.
+
+A fork's folder also holds copies of its source's sub-agent transcripts. Their records carry no
+`forkedFrom`, but each still names the source in its `sessionId`, where a sub-agent's own record
+names the session whose folder it is in. Since schema 13 a record of a sub-agent transcript that
+names another session is left out under the same two rules: `kitUsage` always skips it when it is a
+user or an assistant record (the others are read as above), and `subAgents`, its error taxonomy and
+the sub-agents' part of `knowledgeUse` skip it in a run given more than one transcript. There a
+sub-agent whose transcript holds copies and no message of the fork's own is not in the fork's
+`count`; one the fork went on with counts in both sessions, in each by the records made there, and
+its `bytes` stay those of the whole file. A record with no `sessionId` counts.
+
+**Copies that are still listed.** The interaction digest of a task's sessions lists the operator
+turns a fork copied.
 
 **Tokens.** Claude Code writes one API response as several assistant records (a thinking, a text
 and a tool-call record, say) that share its `message.id` and repeat its `message.usage`, so a sum
@@ -777,9 +814,9 @@ more, or beside `--sessions-from`, it is task mode instead (§ Task mode, below)
 within `CURRENT_AMBIGUITY_WINDOW_S` (180 s) it exits **4** and lists every candidate with its id,
 last-activity, and first user message — rather than guessing. This is not defensive theatre:
 verified 2026-08-14, **four** transcripts in this checkout had been written within that window and
-newest-mtime pointed at an unrelated session. Callers that know their own id (the name of their
-transcript file in the project folder, the id in a task-output path, or a workflow journal's
-`sessionId`; never the folder that holds the Claude Code scratchpad, which in one harness was not
+newest-mtime pointed at an unrelated session. Callers that know their own id (on Claude Code the
+value of `CLAUDE_CODE_SESSION_ID`; where it is empty, the name of their transcript file in the
+project folder, the id in a task-output path, or a workflow journal's `sessionId`; never the folder that holds the Claude Code scratchpad, which in one harness was not
 the session id) should pass it explicitly and skip the ambiguity entirely.
 
 Every run prints the resolved id plus the session's first user message, so a **wrong pick is

@@ -59,7 +59,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 13
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -100,6 +100,12 @@ SCHEMA_VERSION = 11
 # kitUsage.loadVersions, the plugin version each skill load names; and notCounted.unreadableUsage,
 # the assistant records whose usage could not be read. SCHEMA_KEYS gains no key (see the comment
 # above KIT_API_QUANTITIES).
+# v12 renames, adds and removes no key. It MOVES counts: in a run given more than one transcript, the
+# records a fork's main transcript copied from its source are left out of its counts and digest
+# (process_session), as its kitUsage left them out before.
+# v13 renames, adds and removes no key. It MOVES counts: the records a fork's folder holds as copies
+# in the source's helper transcripts are left out as v12 leaves out the main transcript's, and out
+# of kitUsage in every run (copied_helper_record).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -441,7 +447,9 @@ def _lf(text):
 
 
 def _write_lf(path, text):
-    """Write `text` to `path` as UTF-8 with LF line endings, on every OS."""
+    """Write `text` to `path` as UTF-8 with LF line endings, on every OS. An older file is removed
+    first: a file written into keeps the mode it had, which may let other accounts read it."""
+    Path(path).unlink(missing_ok=True)
     Path(path).write_text(_lf(text), encoding="utf-8", newline="\n")
 
 
@@ -663,26 +671,31 @@ def operator_turn_text(obj, id_to_tool):
     return redact(text) if _is_human_turn(text) else ""
 
 
+def _learn_tool_names(obj, id_to_tool):
+    """Add the name of each tool call of one assistant record to `id_to_tool`, by its id. An id is
+    taken only when it is a string: it becomes a dict key, and an id of any other type must not
+    stop the run."""
+    content = _message_content(obj)
+    for b in content if isinstance(content, list) else []:
+        if (
+            isinstance(b, dict)
+            and b.get("type") == "tool_use"
+            and isinstance(b.get("id"), str)
+            and b["id"]
+            and b.get("name")
+        ):
+            id_to_tool[b["id"]] = b["name"]
+
+
 def iter_operator_turns(jsonl_path):
     """Yield the text of every operator turn of one main-session transcript, in file order.
 
     The interaction digest and the session identity call this outside main()'s per-file guard, so a
-    record of an unexpected shape is read as "not an operator turn" and never raised on. A tool_use
-    id is taken only when it is a string: it becomes a dict key, and an id of any other type must
-    not stop the run."""
+    record of an unexpected shape is read as "not an operator turn" and never raised on."""
     id_to_tool = {}
     for obj in iter_jsonl(jsonl_path):
         if obj.get("type") == "assistant":
-            content = _message_content(obj)
-            for b in content if isinstance(content, list) else []:
-                if (
-                    isinstance(b, dict)
-                    and b.get("type") == "tool_use"
-                    and isinstance(b.get("id"), str)
-                    and b["id"]
-                    and b.get("name")
-                ):
-                    id_to_tool[b["id"]] = b["name"]
+            _learn_tool_names(obj, id_to_tool)
             continue
         text = operator_turn_text(obj, id_to_tool)
         if text:
@@ -969,12 +982,27 @@ def iter_jsonl(path, left_out=None, unreadable=None):
         print(f"  ! cannot read {path}: {exc}", file=sys.stderr)
 
 
-def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
+def copied_helper_record(obj, sid):
+    """True for a record of a helper transcript in the folder of session `sid` that a fork copied
+    with the folder of the session it was forked from. Such a copy carries no FORKED_FROM: it still
+    names the source in its `sessionId`, where a helper's own record names the session whose folder
+    it is in. A record with no `sessionId` is the session's own."""
+    owner = obj.get("sessionId")
+    return isinstance(owner, str) and owner not in ("", sid)
+
+
+def process_session(
+    jsonl_path, sessions_dir, replays=None, rules=None, copies=None, keep_copies=True
+):
     """Walk one main-session transcript and the transcripts of its helpers.
 
     `replays`, when given, is a dict that receives {session id: number of repeated events left out}
     for a session that had any (see iter_jsonl; a helper's repeats count for the session that ran
-    it). The caller reports the number: it is not part of the returned session. `rules` is the
+    it). The caller reports the number: it is not part of the returned session. `copies`, when
+    given, receives {session id: number of records a fork copied from its source, in its helpers'
+    transcripts too} the same way;
+    with `keep_copies` False those records are left out, as kit_usage_for_session leaves them out,
+    because in a run over several sessions the source counts them. `rules` is the
     run's rule-action file (load_rule_actions), which sessions[].knowledgeUse.ruleActions counts
     against; with none, the rule actions say that no file was given."""
     sid = jsonl_path.stem
@@ -1072,7 +1100,15 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
         if not emit(line, operator=True):
             operator_tail.append(_lf(line))
 
+    copied = 0
     for obj in iter_jsonl(jsonl_path, left_out):
+        if obj.get(FORKED_FROM) is not None:
+            copied += 1
+            if not keep_copies:
+                # The fork's own result may answer a call it copied: a question that was open.
+                if obj.get("type") == "assistant":
+                    _learn_tool_names(obj, id_to_tool)
+                continue
         note_cwd(uses, obj)
         otype = obj.get("type")
         ts = obj.get("timestamp")
@@ -1173,8 +1209,8 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
                     cleaned = clean_user_text(b["text"])
                     if cleaned:
                         had_user_text = True
-                        if not operator:  # injected text rides along as it always did
-                            emit(f"USER: {redact(cleaned)[:PER_MESSAGE_TEXT_CAP]}")
+                        if not operator:  # a scheduled prompt, a skill's text: not the person
+                            emit(f"HOST: {redact(cleaned)[:PER_MESSAGE_TEXT_CAP]}")
                 elif bt == "text":
                     # v4 (C-2): user-typed slash invocations surface as <command-name>
                     # pseudo-user messages (filtered from user text; still not a userMsg).
@@ -1260,7 +1296,8 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
 
     # sub-agents (nested per parent session): aggregate metrics + an error taxonomy, and emit
     # redacted transcripts for the high-signal ones so they can be deep-dived without raw .jsonl.
-    walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses)
+    fork = {"sid": sid, "keep": keep_copies, "copied": 0}
+    walk_subagents(jsonl_path.parent / sid, sess, sessions_dir, left_out, sub_uses, fork)
     sess["knowledgeUse"] = knowledge_use(uses, sub_uses, rules)
     try:  # v10: a pass of its own, which never costs the session the keys above
         sess["kitUsage"] = kit_usage_for_session(jsonl_path)
@@ -1271,6 +1308,8 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
         )
     if replays is not None and left_out:
         replays[sid] = len(left_out)
+    if copies is not None and copied + fork["copied"]:
+        copies[sid] = copied + fork["copied"]
 
     # finalize types
     sess["toolsUsed"] = dict(sess["toolsUsed"])
@@ -1286,7 +1325,9 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
             f"\n[...transcript truncated at 120 KB: {omitted[0]} lines after it "
             f"({omitted[1] // 1024} KB) are left out{note}...]"
         )
-    if sess["counts"]["userMsgs"] > 0:
+    # A fork is measured by its own records. One that holds no user record of its own still counts
+    # when anything else in it is its own: a message typed while the model worked is an attachment.
+    if sess["counts"]["userMsgs"] > 0 or (copied and transcript):
         header = f"# Session {sid}\nTitle: {redact(sess['title'] or '(none)')}\nBranch: {sess['gitBranch']}\n{sess['startTime']} -> {sess['endTime']}\n\n"
         body = header + "\n".join(transcript)
         if operator_tail:
@@ -1308,7 +1349,9 @@ def process_session(jsonl_path, sessions_dir, replays=None, rules=None):
     return sess, local_errors, user_rejected, hook_denials
 
 
-def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None, uses=None):
+def render_subagent(
+    jf, left_out=None, shapes=None, hooks=None, skills=None, uses=None, fork=None
+):
     """Parse one sub-agent transcript .jsonl → (redacted_text, msgs, errorsByCategory, samples).
 
     Mirrors process_session's message walk but lighter: no behavior metrics, just the readable
@@ -1322,7 +1365,9 @@ def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None, use
     `skills`, when given, is a list that receives one {"skill", "blocked"} per Skill-tool load,
     as the main walk fills the session's skillInvocations.
     `uses`, when given, is a tally (new_use_tally) that receives every tool call, as the main
-    walk fills its own.
+    walk fills its own. `fork`, when given, is {"sid", "keep", "copied"}: `copied` receives the
+    number of records a fork copied here (copied_helper_record for the session `sid`), and with
+    `keep` False they are left out, as the main walk leaves out its own.
     """
     id_to_tool = {}
     skill_ids = {}  # tool_use_id -> skill name
@@ -1348,6 +1393,13 @@ def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None, use
 
     for obj in iter_jsonl(jf, left_out):
         otype = obj.get("type")
+        if fork is not None and copied_helper_record(obj, fork["sid"]):
+            fork["copied"] += 1
+            if not fork["keep"]:
+                # The helper's own result may answer a call it copied, as on the main thread.
+                if otype == "assistant":
+                    _learn_tool_names(obj, id_to_tool)
+                continue
         if otype in ("user", "assistant"):
             msgs += 1
         content = (obj.get("message") or {}).get("content")
@@ -1426,7 +1478,7 @@ def render_subagent(jf, left_out=None, shapes=None, hooks=None, skills=None, use
     return "\n".join(lines), msgs, dict(errs), samples
 
 
-def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
+def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fork=None):
     """Aggregate nested sub-agent transcripts (<id>/subagents/agent-*.jsonl and
     .../workflows/wf_*/agent-*.jsonl: see SUBAGENT_GLOB), build a per-session sub-agent error
     taxonomy, and emit redacted transcripts for the HIGH-SIGNAL ones (any error, or the largest
@@ -1435,7 +1487,7 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
     type/goal (an agent without one is typed "?"). Mutates `sess`. `left_out` collects the repeated
     events the transcripts held (see iter_jsonl)."""
     # `uses`, when given, is the tally every helper's tool calls go to, summed per session (see
-    # render_subagent): sessions[].knowledgeUse is counted from it.
+    # render_subagent): sessions[].knowledgeUse is counted from it. `fork` is render_subagent's too.
     sub_root = session_dir / "subagents"
     if not sub_root.is_dir():
         return
@@ -1446,6 +1498,12 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
     # the session's list of the helpers' Skill-tool loads, filled by every helper in turn
     skills = sess["subAgents"]["skillInvocations"]
     for jf in sorted(sub_root.rglob(SUBAGENT_GLOB)):
+        copied = fork["copied"] if fork else 0
+        text, msgs, errs, samples = render_subagent(
+            jf, left_out, shapes, hooks, skills, uses, fork
+        )
+        if not msgs and fork and not fork["keep"] and fork["copied"] > copied:
+            continue  # copies and no message of its own: the helper is the source session's
         sess["subAgents"]["count"] += 1
         if jf.relative_to(sub_root).parts[0] == SUBAGENT_WORKFLOWS_DIR:
             sess["subAgents"]["workflowAgents"] += 1
@@ -1460,9 +1518,6 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None):
                 m = json.loads(meta.read_text(encoding="utf-8", errors="replace"))
                 atype = m.get("agentType")
                 goal = m.get("description")
-        text, msgs, errs, samples = render_subagent(
-            jf, left_out, shapes, hooks, skills, uses
-        )
         sess["subAgents"]["msgs"] += msgs
         if len(sess["subAgents"]["agents"]) < 30:
             sess["subAgents"]["agents"].append(
@@ -2736,17 +2791,17 @@ def _counted_rule_actions(main, sub, rules):
 # The dot was measured in 2026-12 on project paths that hold one inside a folder name: each session
 # folder had "-" where its path had the dot, and no folder kept a dot. A name cannot tell a dotted
 # path from one with a "-" or a "/" in the dot's place (/w/a.b, /w/a-b and /w/a/b all give -w-a-b),
-# so a folder found only by the name with each dot replaced is used only when one of its sessions
+# so a folder found only by the second name below is used only when one of its sessions
 # records this directory as the one it started in (_borrowed_folder): a dotted directory Claude Code
 # never ran in, a dotted twin of the home directory among them, reads no folder that is only another
 # directory's. When both ran there, Claude Code keeps their sessions in one folder, and all of them
 # are read. A folder found by the first name is taken unchecked, as before: a directory with no dot
 # in its path that Claude Code never ran in, with a "-" where its neighbour has a dot, reads that
 # neighbour's.
-# A dot that starts a folder name (a hidden folder) is taken the same way, unmeasured. Not measured
-# at all: an underscore, a space, a non-ASCII letter or other punctuation. If Claude Code replaces
-# one of those too, a working directory whose path holds it is not found, and the derivation
-# refuses and asks for the session dir, as it does for every directory it cannot match.
+# A space, an underscore and an accented letter were measured on 2026-12-24 in one folder name: each
+# came out as "-". So the second name replaces every character that is no ASCII letter or digit.
+# Other punctuation and a dot that starts a folder name are taken the same way, unmeasured: a wrong
+# guess finds no folder, or one that _borrowed_folder refuses.
 def _encode_repo_path(root):
     """Encode an absolute repo path with every "/", "\\" and ":" replaced by "-": the first name
     _session_dir_names gives."""
@@ -2755,11 +2810,11 @@ def _encode_repo_path(root):
 
 def _session_dir_names(root):
     """The ~/.claude/projects/<dir> names to try for root, in order, each once: _encode_repo_path's,
-    then that name with every "." replaced by "-" too, as Claude Code was measured to name a path
-    that holds a dot. The name with the dot kept stays first, so a folder found before is still
-    found."""
+    then that name with every character but an ASCII letter or digit replaced by "-" too, as Claude
+    Code was measured to name a path that holds a dot, a space, an underscore or an accented letter.
+    The name that keeps them stays first."""
     first = _encode_repo_path(root)
-    second = first.replace(".", "-")
+    second = re.sub(r"[^A-Za-z0-9]", "-", first)
     return [first] if second == first else [first, second]
 
 
@@ -2796,7 +2851,7 @@ def _borrowed_folder(folder, cwd):
     """Why the session folder found for cwd is not shown to be cwd's own, or None when it is.
 
     A folder found by the first name (_encode_repo_path's) is taken as the directory's own without
-    a check, as before; it may be a twin's. One found only by the name with each dot replaced may be
+    a check, as before; it may be a twin's. One found only by the second name may be
     another directory's (the comment above), so it is cwd's own only when a main-session transcript
     in it records cwd as the first working directory it carries. When none of them records one,
     nothing shows whose the folder is, and it is refused as well: the derivation then does what it
@@ -2843,7 +2898,7 @@ def _derive_session_dir(cwd=None, home=None):
       * the home directory, even when a session folder for it exists;
       * a directory with no folder of its own: below the project root, beside it, a launch
         directory that is not the project root, or a folder Claude Code never ran in;
-      * a directory whose folder is found only by the name with each dot replaced, when no
+      * a directory whose folder is found only by the second name of _session_dir_names, when no
         session in it records that directory as the one it started in (_borrowed_folder).
     CLAUDE_PROJECT_DIR is not set in tool calls, so it cannot stand in for the working directory.
     `cwd` and `home` default to the process's own; they exist so that a test patches neither.
@@ -2867,7 +2922,8 @@ def _derive_session_dir(cwd=None, home=None):
             )
         elif borrowed is not None:
             why = (
-                f"the session folder found for it with each dot replaced ({found}) {borrowed}; "
+                "the session folder found for it, named with a dash for every character but an "
+                f"ASCII letter or digit ({found}), {borrowed}; "
                 "it must be the project root, the directory Claude Code was launched in"
             )
         else:
@@ -3705,8 +3761,8 @@ def resolve_task_sessions(session_dir, ids):
 
 
 def _drop_outputs(sessions_dir, sid):
-    """Remove what process_session wrote for `sid` before it failed, so that an unmeasured
-    session leaves nothing in the outputs."""
+    """Remove what process_session wrote for `sid`, so that a session it failed on, or one that is
+    not in the run by its own records, leaves nothing in the outputs."""
     with contextlib.suppress(OSError):
         (sessions_dir / f"{sid}.md").unlink(missing_ok=True)
     shutil.rmtree(sessions_dir / "sub" / sid, ignore_errors=True)
@@ -3969,7 +4025,8 @@ def write_task_digest(output_dir, task, sessions, inputs, unmeasured, rereads_mi
 #     was deleted is never counted again through the fork; what the fork copied counts in the
 #     source's record, or nowhere when the source was never recorded. An attachment is still read,
 #     so a copied skill listing still gives the fork its exposure, and every record's `version`
-#     still counts in ccVersions. A copy that lacks the marker is counted again.
+#     still counts in ccVersions. The fork's folder also holds copies of the source's helper
+#     transcripts. They lack the key and are told by the session they name (copied_helper_record).
 # A failure of the pass costs the session only its kitUsage key (process_session), and main lists
 # the session in the aggregate's `unmeasured` as `unreadable` (unmeasured_sessions).
 KIT_MANIFEST = Path("src", "lemmi_ai_kit", "assets", "manifest.toml")
@@ -4350,7 +4407,10 @@ def _kit_thread(path, thread, tally, run=None):
             tally["types"][otype if isinstance(otype, str) else NO_RECORD_TYPE] += 1
             spans.stamp(when)
             continue
-        if otype in ("user", "assistant") and obj.get(FORKED_FROM) is not None:
+        if otype in ("user", "assistant") and (
+            obj.get(FORKED_FROM) is not None
+            or (not main and copied_helper_record(obj, tally["session"]))
+        ):
             # A fork's copy of a record of the session it was forked from. That session counts
             # the response, its calls and its loads, and the table adds sessions up, so counting
             # the copy here too counted them twice. Skipped whether or not the source's
@@ -4441,6 +4501,7 @@ def kit_usage_for_session(jsonl_path):
     comment above). It reads the transcripts itself and changes nothing the walk wrote."""
     registry, reason = load_kit_registry()
     tally = {
+        "session": jsonl_path.stem,
         # Whether the registry maps a slash command's name: one it maps is a load at once.
         "maps": lambda name: (
             registry is not None and map_kit_name(registry, name)[0] == KIT_SKILL_ID
@@ -5486,11 +5547,13 @@ _KP_COLUMNS = (
 )
 _KP_NOT_OPENED = "it resolves outside the workspace or cannot be resolved; not opened"
 _KP_MAP_BYTES = 4 * 1024 * 1024  # workspace.MAP_BYTES
+_KP_POINTER = b"gitdir: "  # workspace.GIT_POINTER
+_KP_POINTER_BYTES = 64 * 1024  # workspace.GIT_POINTER_BYTES
 # The patterns of workspace.MARKER_RE and spec_tables' fence, delimiter-row and cell readers, kept
 # as text and compiled by `re`'s own cache, so no file gains a compiled pattern of its own.
 _KP_MARKER = r"\s*<!--\s*lemmi-ai-kit:(?P<edge>begin|end)\s+(?P<id>[A-Za-z0-9_-]+)(?:\s.*?)?-->\s*"
 _KP_FENCE = r"\s*(?P<run>`{3,}+(?!.*`)|~{3,})(?P<rest>.*)"
-_KP_DELIMITER = r"\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*"
+_KP_DELIMITER = r"\s*(?:\|\s*)?:?-+:?\s*(?:\|\s*:?-+:?\s*)*(?:\|\s*)?"
 _KP_PIPE = r"(?<!\\)\|"
 
 
@@ -5505,7 +5568,7 @@ def _kp_bytes(opened: str, limit: int | None) -> bytes | None:
     """The bytes of the file at `opened` when it is a regular file of at most `limit` bytes (any
     size with no limit), else None: opened without waiting and statted open, so a named pipe or
     a device never holds a hook, and read no further than one byte past `limit`
-    (workspace._regular_within). OSError when it cannot be opened or read."""
+    (workspace._bytes_within). OSError when it cannot be opened or read."""
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
     descriptor = os.open(opened, flags)
     try:
@@ -5988,6 +6051,28 @@ def _kp_listing(repository: str) -> str | None:
     return listing[0] if listing else None
 
 
+def _kp_main_worktree(top: str) -> str | None:
+    """The main folder of the repository that `top` is a linked worktree of, read from its `.git`
+    file and the `commondir` file that one leads to; None, never an error, for anything else
+    (workspace.main_worktree)."""
+    try:
+        named = _kp_bytes(os.path.join(top, ".git"), _KP_POINTER_BYTES)
+        if named is None or not named.startswith(_KP_POINTER):
+            return None
+        own = os.path.join(
+            top, os.fsdecode(named.removeprefix(_KP_POINTER).rstrip(b"\r\n"))
+        )
+        shared = _kp_bytes(os.path.join(own, "commondir"), _KP_POINTER_BYTES)
+        if shared is None:
+            return None
+        common = os.path.realpath(
+            os.path.join(own, os.fsdecode(shared.rstrip(b"\r\n")))
+        )
+    except (OSError, ValueError):  # ValueError: bytes that are no path
+        return None
+    return os.path.dirname(common) if os.path.basename(common) == ".git" else None
+
+
 def _kp_find_project_root(chain: list[str]) -> str | None:
     """The nearest folder of `chain` holding `.ai/`, else `.git` (checks.find_project_root)."""
     for entry in (".ai", ".git"):
@@ -6001,9 +6086,10 @@ def kit_project(folder: str) -> str | None:
     """The folder whose `.ai/` the lessons and usage of a session at `folder` belong in, resolved,
     with `T` the git top, the nearest folder from `folder` up holding `.git`: (1) the nearest folder
     from `folder` up to `T` holding `.ai/`; (2) the tracked location of the one team map at `T`'s
-    parent that counts there and lists `T`'s folder name; (3) else the nearest folder from `folder`
-    up holding `.ai/`, else `.git`. None when no folder up holds either. Raises KitProjectUnknown
-    where the support CLI's could not measure."""
+    parent that counts there and lists `T`'s folder name, or, when none does and `T` is a linked
+    worktree whose main folder holds no `.ai/`, the same of its main folder; (3) else the nearest
+    folder from `folder` up holding `.ai/`, else `.git`. None when no folder up holds either. Raises
+    KitProjectUnknown where the support CLI's could not measure."""
     chain = [os.path.realpath(folder)]
     while os.path.dirname(chain[-1]) != chain[-1]:
         chain.append(os.path.dirname(chain[-1]))
@@ -6015,7 +6101,12 @@ def kit_project(folder: str) -> str | None:
     )
     if own is not None:
         return own
-    return _kp_listing(top) or _kp_find_project_root(chain)
+    found = _kp_listing(top)
+    if found is None:
+        main = _kp_main_worktree(top)
+        if main is not None and not _kp_marks(main, ".ai"):
+            found = _kp_listing(main)
+    return found or _kp_find_project_root(chain)
 
 
 def kit_folder(folder: str, launched: str | None) -> str:
@@ -6155,6 +6246,14 @@ def main():
         if kit is not None and kit != os.path.realpath(os.getcwd()):
             output_dir = Path(kit) / output_dir
             print(f"kit project: {kit}", file=sys.stderr)
+    if any(output_dir.glob("*.jsonl")):
+        print(
+            "ERROR: the output folder holds *.jsonl files, as a session folder does, and a run clears "
+            "sessions/ in its output folder. Nothing was written. Give the session folder first and "
+            "the output folder second; if they were given so, name another output folder",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     sessions_dir = output_dir / "sessions"
     # v4 (C-3): output hygiene — out-of-range/stale transcripts from previous runs otherwise
     # accumulate forever and become a Phase-5 grep-verification foot-gun. Never clear silently
@@ -6220,6 +6319,7 @@ def main():
     # v5: the `environment` category by shape, every shape listed as byCategory lists every class
     env_shapes = dict.fromkeys(ENVIRONMENT_SHAPES, 0)
     replays = {}  # session id -> repeated events left out of it: for stderr, not the aggregate
+    copies = {}  # session id -> records it copied when it was forked: for stderr too
     # task mode: session id -> (identity, operator turns), read inside the per-file guard below so
     # that a transcript the digest cannot read makes its session unmeasured, never a crash
     digest_inputs = {}
@@ -6239,7 +6339,12 @@ def main():
                 continue
         try:
             sess, local_errors, rejected, hooked = process_session(
-                f, sessions_dir, replays, rule_actions
+                f,
+                sessions_dir,
+                replays,
+                rule_actions,
+                copies,
+                len(files) == 1,
             )
             if task is not None and args.digest:
                 digest_inputs[sess["sessionId"]] = (
@@ -6260,16 +6365,19 @@ def main():
                 prescan_times[f.stem] = (first_ts, last_ts)
             _drop_outputs(sessions_dir, f.stem)
             continue
-        # date overlap filter
-        if since and sess["endTime"] and sess["endTime"][:10] < since:
-            continue
-        if until and sess["startTime"] and sess["startTime"][:10] > until:
+        # date overlap filter. A fork can pass the pre-scan by the times of what it copied and
+        # lie outside the window by its own, and its digest is written by now.
+        if (since and sess["endTime"] and sess["endTime"][:10] < since) or (
+            until and sess["startTime"] and sess["startTime"][:10] > until
+        ):
+            _drop_outputs(sessions_dir, f.stem)
             continue
         # A listed session is measured whatever it holds: one with no operator turn may still
         # have started the helpers that did the task's work. Outside task mode a session in the
         # window with no user message is dropped, and named in `unmeasured` (v10).
-        if sess["counts"]["userMsgs"] == 0 and task is None:
+        if sess["transcriptPath"] is None and task is None:
             dropped.append(sess["sessionId"])
+            _drop_outputs(sessions_dir, f.stem)  # its helpers' digests
             continue
         sessions.append(sess)
         if "kitUsage" not in sess:  # process_session said so on stderr
@@ -6451,6 +6559,14 @@ def main():
             f"{len(replayed)} session(s); each event is counted once, by its uuid",
             file=sys.stderr,
         )
+    forked = {sid: n for sid, n in copies.items() if sid in kept}
+    if forked:
+        done = "kept" if len(files) == 1 else "left out"
+        print(
+            f"Forked sessions: {done} {sum(forked.values())} record(s) that {len(forked)} "
+            "session(s) copied from the session each was forked from",
+            file=sys.stderr,
+        )
     if since or until:
         print(
             f"Pre-scan skipped {prescan_skipped} out-of-range session file(s) before parsing",
@@ -6553,4 +6669,7 @@ def _validate_schema(out):
 
 
 if __name__ == "__main__":
+    # The host keeps transcripts in a folder closed to other accounts; what is copied out of them
+    # stays closed too. Set here and not in main(), so a caller of main() keeps its own mode.
+    os.umask(0o077)
     main()

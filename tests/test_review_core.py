@@ -435,6 +435,135 @@ def test_roots_limit_both_the_search_and_the_scan_surface_it_prints(
     )
 
 
+def _unread_folders(tmp_path: Path) -> Path:
+    """One folder of each shape that holds the name `alpha` where git shows it to no search, beside
+    `docs/` and `src/`, which are read. `gone` was moved away and is still in the index."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / ".git" / "info" / "exclude", "ignored/\n")
+    _write(repo / "ignored" / "reader.py", "alpha(1)\n")
+    _write(repo / "gone" / "reader.py", "alpha(1)\n")
+    if sys.platform != "win32":
+        (repo / "linked").symlink_to("src")
+        (repo / "holds_a_link").mkdir()
+        (repo / "holds_a_link" / "reader.py").symlink_to("../src/user.py")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "folders")
+    (repo / "gone").rename(tmp_path / "moved")
+    (repo / "empty").mkdir()
+    return repo
+
+
+def _not_checked(run: _Run) -> list[str]:
+    return [line for line in run.lines if line.startswith("NOT CHECKED: ")]
+
+
+_needs_links = pytest.mark.skipif(
+    sys.platform == "win32", reason="making a link needs a right on Windows"
+)
+_UNREAD = ["absent", "ignored", "empty", pytest.param("linked", marks=_needs_links)]
+_HOLDS_A_LINK = pytest.param("holds_a_link", marks=_needs_links)
+
+
+@pytest.mark.parametrize("folder", [*_UNREAD, _HOLDS_A_LINK, "gone"])
+def test_a_root_with_no_file_to_search_is_not_checked_and_named(
+    tmp_path: Path, folder: str
+) -> None:
+    """Alone or beside a folder that is read: `0 hits` there says nothing about who reads a name."""
+    repo = _unread_folders(tmp_path)
+    for roots in ([folder], ["docs", folder]):
+        run = _run(repo, "--roots", *roots, "--symbol", "alpha")
+        assert run.result.returncode == 2, (roots, run.lines, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0] in _section(run, 3), (roots, told)
+        assert f" --roots {folder} " in told[0], (roots, told)
+
+
+@pytest.mark.parametrize(
+    "roots", [[], ["."], ["docs"], ["docs/", "src"], ["src/app.py"]]
+)
+def test_a_root_that_holds_a_file_is_searched_and_fails_nothing(
+    tmp_path: Path, roots: list[str]
+) -> None:
+    run = _run(_unread_folders(tmp_path), *(["--roots", *roots] if roots else []))
+    assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
+
+
+@pytest.mark.parametrize("folder", [*_UNREAD, "."])
+def test_a_tests_entry_that_matches_no_file_is_not_checked_and_named(
+    tmp_path: Path, folder: str
+) -> None:
+    repo = _unread_folders(tmp_path)
+    for entries in ([f"{folder}/"], ["docs/", f"{folder}/"]):
+        run = _run(repo, "--tests", *entries)
+        assert run.result.returncode == 2, (entries, run.lines, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0] in _section(run, 7), (entries, told)
+        assert f" --tests {folder}/ " in told[0], (entries, told)
+
+
+@pytest.mark.parametrize(
+    ("entry", "deleted"),
+    [
+        ("docs/", 0),
+        ("docs/*.md", 0),
+        ("gone/", 1),
+        pytest.param("holds_a_link/", 0, marks=_needs_links),
+    ],
+)
+def test_a_tests_entry_that_matches_a_file_or_a_deleted_one_fails_nothing(
+    tmp_path: Path, entry: str, deleted: int
+) -> None:
+    """The deleted file is part of the change, so the section did read what the entry names, also
+    when a plan leaves the deletion out. A link to a file counts as a test path, as it does in the
+    census line."""
+    repo = _unread_folders(tmp_path)
+    run = _run(repo, "--tests", entry)
+    assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
+    census = next(x for x in _section(run, 7) if x.startswith("census: "))
+    assert f" {deleted} deleted; " in census, census
+    _write(repo / "docs" / "more.md", "more\n")
+    run = _run(repo, "--tests", entry, "--plan", str(_plan_file(tmp_path, "docs/")))
+    assert (run.result.returncode, _not_checked(run)) == (0, []), run.lines
+
+
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0,
+    reason="needs a folder this account may not enter",
+)
+def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
+    """One tracked file in a closed folder, as a container leaves behind: the run goes on, and says
+    so when it was sent there to search. Git reports the file as deleted, so `--tests` matches it."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "closed" / "test_it.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "closed")
+    (repo / "closed").chmod(0)
+    try:
+        plain = _run(repo)
+        searched = _run(repo, "--roots", "closed")
+        counted = _run(repo, "--tests", "closed")
+    finally:
+        (repo / "closed").chmod(0o755)
+    for run in (plain, counted):
+        assert run.result.returncode == 0, (run.lines, run.result.stderr)
+        assert "7 of 7 sections ran" in run.lines[-1], run.lines[-1]
+    assert searched.result.returncode == 2, (searched.lines, searched.result.stderr)
+    assert len(_not_checked(searched)) == 1, searched.lines
+
+
+@pytest.mark.parametrize("option", ["--roots", "--tests"])
+@pytest.mark.parametrize("blank", ["", "  "])
+def test_a_blank_path_is_refused_before_anything_is_read(
+    tasked: _Run, option: str, blank: str
+) -> None:
+    for given in ([blank], ["docs", blank]):
+        run = _run(tasked.repo, option, *given)
+        assert run.result.returncode == 2, (given, run.lines, run.result.stderr)
+        assert run.lines == [], (given, run.lines)
+        assert f"error: argument {option}: " in run.result.stderr, run.result.stderr
+        assert "blank" in run.result.stderr, run.result.stderr
+
+
 def test_an_added_name_prints_counts_only_and_a_given_one_lists_its_readers(
     tasked: _Run,
 ) -> None:
@@ -1123,23 +1252,44 @@ def _told(run: _Run) -> list[str]:
         ["--roots", "src", "./svc-a/src"],
         ["--tests", "svc-a/tests/"],
         ["--roots", "ROOT/svc-a/src"],
+        ["--roots", "LINK/svc-a/src/app.py"],
+        ["--tests", "LINK/svc-a/tests/"],
     ],
 )
 def test_a_given_path_inside_another_repository_is_not_checked(
     tmp_path: Path, flags: list[str]
 ) -> None:
-    """Even when the work there is committed; the plan's own paths alone are the control."""
+    """Even when the work there is committed, or the path is typed through a link to the root; the
+    plan's own paths alone are the control."""
+    if sys.platform == "win32" and "LINK" in flags[1]:
+        pytest.skip("making a link needs a right the user may lack")
     root = _workspace(tmp_path)
     _do_task(root)
     plan = _plan_file(tmp_path, "src/app.py", "svc-a/src/app.py", "docs/")
     top = _git(root, "rev-parse", "--show-toplevel").strip()
-    flags = [flag.replace("ROOT", top) for flag in flags]
+    link = tmp_path / "link"
+    if "LINK" in flags[1]:
+        link.symlink_to(root)
+    flags = [flag.replace("ROOT", top).replace("LINK", str(link)) for flag in flags]
     run = _run(root, *(str(plan) if flag == "PLAN" else flag for flag in flags))
     assert run.result.returncode == 2, run.lines
     assert _told(run)[0] == "NOT CHECKED svc-a/", run.lines
     assert "svc-a/" not in "".join(_told(run)[1:]), "named once"
+    assert len(_not_checked(run)) == 1, run.lines
     own = _run(root, "--plan", str(_plan_file(tmp_path, "src/app.py", "docs/")))
     assert (own.result.returncode, _told(own)) == (0, []), "control: its own paths"
+
+
+def test_a_root_git_cannot_list_under_is_not_checked(tmp_path: Path) -> None:
+    """A path with `..` in it is not looked up, and git fails on this one: no traceback, no zero."""
+    root = _workspace(tmp_path)
+    _do_task(root)
+    run = _run(root, "--roots", "src/../svc-a/src/app.py")
+    assert run.result.returncode == 2, run.result.stderr
+    dependents = "\n".join(_section(run, 3))
+    assert "NOT CHECKED: dependents: the git-ignored files" in dependents, run.lines
+    assert "not searched: an unknown number of git-ignored" in dependents, run.lines
+    assert run.lines[-1].startswith("review_core: "), run.lines
 
 
 def test_a_repository_in_a_git_ignored_folder_is_named_as_not_read(
@@ -1180,7 +1330,9 @@ def test_a_repository_git_lists_as_one_changed_path_is_not_checked(
     assert (clean.result.returncode, _told(clean)) == (0, []), clean.lines
     _write(root / "sub" / "src" / "app.py", "x = 1\n")
     _base_repo(root / "other")
-    for flags in ([], ["--plan", str(_plan_file(tmp_path, "sub", "other/"))]):
+    inner = f"{root.as_posix()}/sub/tests/test_app.py"
+    plan = _plan_file(tmp_path, "sub", "other/", "sub/tests/test_app.py", inner)
+    for flags in ([], ["--plan", str(plan)]):
         run = _run(root, *flags)
         assert run.result.returncode == 2, run.result.stderr
         assert _told(run) == ["NOT CHECKED other/, sub/"], run.lines
@@ -1188,3 +1340,53 @@ def test_a_repository_git_lists_as_one_changed_path_is_not_checked(
         assert run.lines[-1].endswith(
             f" 1 NOT CHECKED; {int(not flags)} skipped (not asked)"
         )
+    planned = "\n".join([*_section(run, 2), *_section(run, 7)])
+    assert "in plan, not changed (0): none" in planned, "not read is not unchanged"
+    assert "planned test paths not changed (0): none" in planned, planned
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs a right there")
+def test_a_changed_link_is_read_as_the_text_git_stores_for_it(tmp_path: Path) -> None:
+    """Opened as a file, a link to a folder, to a clone or to nothing stops the script."""
+    root = _base_repo(tmp_path / "workspace")
+    (root / "folder").symlink_to("src")
+    _git(root, "add", "folder")
+    _git(root, "commit", "-q", "-m", "link")
+    (root / "clone").symlink_to(_base_repo(tmp_path / "lib"))
+    (root / "gone").symlink_to("nowhere")
+    (root / "file").symlink_to("src/app.py")
+    run = _run(root, "--base", "HEAD~1")
+    assert run.result.returncode == 0, run.result.stderr
+    for name in ("folder", "clone", "gone", "file"):
+        assert f"+1 -0\t{name}" in _section(run, 2), run.lines
+        assert f"{name}\tnone" in _section(run, 4), run.lines
+    assert _section(run, 5)[1].startswith("(none)\t4 file(s)\t"), run.lines
+    assert " 0 NOT CHECKED; " in run.lines[-1], run.lines
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a link needs a right there")
+def test_a_link_adds_no_definition_and_no_assertion(tmp_path: Path) -> None:
+    """The file it leads to did not change: read through the link, a removed assertion looks moved.
+    `held` is defined in that file alone, under a decorator on the line a link's text would be."""
+    root = _base_repo(tmp_path / "repo")
+    line = "    assert alpha(1) == 1\n"
+    _write(root / "tests" / "test_app.py", f"def test_it():\n    pass\n{line}")
+    _write(root / "tests" / "test_keep.py", f"@case\ndef held():\n{line}")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "tests")
+    _write(root / "tests" / "test_app.py", "def test_it():\n    pass\n")
+    new = root / "tests" / "test_link.py"
+    new.symlink_to("test_keep.py")
+    (root / "src" / "user.py").unlink()
+    (root / "src" / "user.py").symlink_to("../tests/test_keep.py")
+    run = _run(root)
+    assert run.result.returncode == 0, run.result.stderr
+    assert "held" not in "\n".join(_section(run, 3)), run.lines
+    kinds = [row.split("\t")[0] for row in _section(run, 7) if "\ttests/" in row]
+    assert kinds == ["REMOVED"], run.lines
+    new.unlink()
+    _write(new, f"@case\ndef held():\n{line}")
+    copied = _run(root)
+    assert "held (added): " in "\n".join(_section(copied, 3)), copied.lines
+    kinds = [row.split("\t")[0] for row in _section(copied, 7) if "\ttests/" in row]
+    assert kinds == ["MOVED?"], f"control: a copy does add the line: {copied.lines}"

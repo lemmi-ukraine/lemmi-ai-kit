@@ -112,11 +112,12 @@ a clone's state for the team's. A service whose clone's stamp (its source files 
 differs from the entry the last write recorded is held: its row and its entry are kept byte for
 byte, and the run lists, under `held, your clone differs from the last write's`, the files that
 differ, that this can mean the clone is at another commit than the last writer's or holds
-uncommitted edits, each cell accepting it would change (`<service>: <column> <old> -> <new>
-not applied` with the file and line read, an empty cell a source would now fill included, so
+uncommitted edits or a file git ignores, each cell accepting it would change
+(`<service>: <column> <old> -> <new> not applied` with the file and line read, an empty cell a source would now fill included, so
 `no value differs` means accepting changes no cell), and the flag that applies it,
 `--accept "<service>"`: the stamp is per service, so the flag names a service, never a column;
-every name a printed flag carries is in double quotes, so it runs as printed. An `--accept`
+every name a printed flag carries is in double quotes, so it runs as printed, and a name with a
+character some shell reads there gets no flag to paste (`SHELL_READS_RE`). An `--accept`
 that names no service of the map stops the run, nothing written, and one that names a service
 with nothing held gets a line saying so while the run goes on. Where the stamps are equal the
 merge runs as above, so a hand edit of a cell still takes over a value. A row whose
@@ -210,13 +211,15 @@ its only one, read from its `.git/config` in process and cleaned of user informa
 A row of an earlier map gains the cell after its last, its bytes kept only while the cell stays
 `-`: once the merge fills it, the row is written again from its cells, as any row whose cells
 change is, so the values the team wrote are kept, not the row's bytes. The team block
-(`team_block`), composed only from what the team project commits (the pointer's lines, the
-lookup, the `Team kit:` line of `.ai/team-kit.toml` once its values pass their checks, and
-`.ai/team-rules.md` verbatim), goes into the workspace folder's `CLAUDE.md`, beside its import,
-never through a link (a symlink, a junction or a hard link). In the specs layout, a `CLAUDE.md`
-the write creates also holds, above the team block, the `workspace-import` block that imports the
-specs repository's `AGENTS.md`; one that is there gets no import from this command, and
-`team-project parent-claude --write` adds a missing one. Over 40 lines or 4,000 bytes, the team
+(`team_block`), composed only from the team project's own files (the pointer's lines, the
+lookup, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:`
+line of `.ai/team-kit.toml` once its values pass their checks, and `.ai/team-rules.md` verbatim),
+goes into the workspace folder's `CLAUDE.md`, beside its import,
+never through a link (a symlink, a junction or a hard link), nor into the file that `AGENTS.md`
+is a link to (`_link_in_the_way`). A `CLAUDE.md` the write creates
+also holds, above the team block, the `workspace-import` block that imports the team project's
+`AGENTS.md`, the one beside it or the specs repository's; one that is there gets no import from
+this command, and in the specs layout `team-project parent-claude --write` adds a missing one. Over 40 lines or 4,000 bytes, the team
 block's `Services:` line first gives the count of services alone; still over, it stops the write,
 nothing written, the dry run too, naming the part that is over. A team kit file that is there
 and cannot be read stops the run too, so the `Team kit:` line it gave is never dropped. The old
@@ -225,19 +228,21 @@ takes out the one an earlier write left with the blank lines that write put besi
 other byte kept; a `CLAUDE.md` that is a link and still holds one is named as a link left as it
 is, with its block. The way back has two limits: where a blank line of the team's already stood
 beside the block, the write left the same bytes as when none did, so that one line may not come
-back; and a `CLAUDE.md` the write created comes back as its title line, in the specs layout with
-its `workspace-import` block, whose import still names the `AGENTS.md` that then holds the map.
+back; and a `CLAUDE.md` the write created comes back as its title line and its `workspace-import`
+block, whose import still names the `AGENTS.md` that then holds the map.
 The dry run shows that file's change as a diff
-with no line of context, names what this release adds that the team project lacks, and names a
-git repository one folder too deep to be a service. Every run that finds a usable tracked
+with no line of context, names what this release adds that the team project lacks, names the
+git repositories one folder too deep to be services and counts worktrees. Every run that finds a usable tracked
 location prints the release lines `team-project status` prints, a stopped one too, report-only.
 
-**A monorepo.** Where no repository sits directly inside the tracked location, that location is
-the workspace folder, and it names its service folders (`workspace.declares_service_folders`),
-the services are folders of the one repository (`service_scan`, which the freshness verdicts,
-the lookup and `spec-check` take too). They come from the lead's list,
-`.ai/service-folders.txt`, when it is there, the only source then, every declaration named as
-not read; else from the repository's workspace declarations, each read with a parser the kit
+**A monorepo.** Where the tracked location is the workspace folder and git tracks the lead's list
+in it, `.ai/service-folders.txt`, or no repository sits directly inside it and it names its
+service folders (`workspace.declares_service_folders`), the services are folders of the one
+repository (`service_scan`, which the freshness verdicts, the lookup and `spec-check` take too).
+With the list, a repository inside, such as a submodule, changes nothing; without it, one makes
+the run read the child repositories and name each declaration it left unread, with the list to
+commit. The folders come from that list when it is there, the only source then, every declaration
+named as not read; else from the repository's workspace declarations, each read with a parser the kit
 already has (`package.json` `workspaces`, `pnpm-workspace.yaml` `packages` as a block sequence,
 `lerna.json` `packages`, uv's and Cargo's `members` and `exclude`, `go.work` `use`), their own
 exclusions honoured. Only a list or a declaration git tracks is read: one a member keeps only in
@@ -253,8 +258,8 @@ refused pattern stops the run, nothing written, naming each; so does a pattern t
 than 20,000 folders or takes the folders found past 200, naming the pattern and the bound: a
 list is never cut short. A run with neither source stops naming the list file. Each folder
 becomes a row named by its path (`apps/web`), Clone URL `-`, its walk skipping the service
-folders inside it, and its `scripts.test` run by the lock file of the repository's top folder
-when it has none of its own, the command naming the folder it runs from; that lock file lies
+folders inside it, and its `scripts.test` run by the lock file git tracks in the repository's top
+folder when it has none of its own, the command naming the folder it runs from; that lock file lies
 outside the folder, which no stamp sees (`provenance.BLIND_SPOT`). The team block goes into the
 repository's own `CLAUDE.md`, and every run lists the service folders with how each was found.
 
@@ -280,6 +285,7 @@ import stat
 import string
 import subprocess
 import tomllib
+from collections import Counter
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path, PurePosixPath
@@ -1134,8 +1140,8 @@ class _Reader:
     def _package_test(self) -> bool:
         """`scripts.test` of the root `package.json`, run by the one manager a lock file
         names; True when the file declares one, written or listed. A monorepo's service folder
-        with no lock file of its own reads the lock files of the repository's top folder, and
-        its command names the folder it runs from."""
+        with no lock file of its own reads the lock files git tracks in the repository's top
+        folder, never a member's own, and its command names the folder it runs from."""
         path = self._root_file(PACKAGE_JSON)
         package = None if path is None or path in self.refused else self._package(path)
         if path is None or package is None or _test_script(package) is None:
@@ -1149,7 +1155,9 @@ class _Reader:
         top = self.repository.top
         if not managers and top is not None:
             managers = [
-                manager for lock, manager in LOCK_FILES if self._top_file(top / lock)
+                manager
+                for lock, manager in LOCK_FILES
+                if lock in self.repository.top_locks and self._top_file(top / lock)
             ]
         if len(managers) == 1:
             command = f"`{managers[0]} test`"
@@ -1427,17 +1435,39 @@ def with_clone_url(index: RepositoryIndex, taken: Collection[str]) -> Repository
     return replace(index, found=(*index.found, found))
 
 
-# The line naming a git repository one folder too deep to be a service, with its fix.
+# The line naming the git repositories one folder too deep to be services, with the fix. One may
+# be none: a submodule or a dependency's checkout is named too.
 NESTED = "not indexed: nested"
-NESTED_FIX = "move it directly into the team folder"
+NESTED_FIX = "a service, clone it directly into the team folder"
+
+
+def _nested_lines(child: str, names: Sequence[str], copies: Counter[str]) -> list[str]:
+    """The lines on what the folder `child` holds: the repositories `names`, each named, since
+    one may be a service, and the count of worktrees of each repository in `copies`."""
+    lines: list[str] = []
+    if len(names) == 1:
+        lines.append(f"{NESTED} ({child}/{names[0]}): if it is {NESTED_FIX}")
+    elif names:
+        lines.append(
+            f"{NESTED} ({child}): {len(names)} repositories: {', '.join(names)}: if one is "
+            f"{NESTED_FIX}"
+        )
+    if copies:
+        counted = ", ".join(f"{copies[name]} of {name}" for name in sorted(copies))
+        lines.append(f"{NESTED} ({child}): worktrees: {counted}")
+    return lines
 
 
 def nested_repositories(workspace_folder: Path) -> list[str]:
-    """A line for each git repository one level below a folder of the workspace that is no
+    """The lines on the git repositories one level below a folder of the workspace that is no
     repository, no link and no dot-folder: `workspace._children` reads one level only, so such
-    a repository is no service and would otherwise go unnamed. It lists folders and opens no
-    file; a folder it may not list is named, never read as holding nothing."""
+    a repository is no service and would otherwise go unnamed. A linked worktree of a repository
+    directly inside the workspace is a copy of it and never a service left out, so it is counted
+    and not named. It lists folders, runs no git, and opens only the files that lead from a
+    worktree to its main folder (`workspace.main_worktree`); a folder it may not list is named,
+    never read as holding nothing."""
     lines: list[str] = []
+    top = Path(os.path.realpath(workspace_folder))
     try:
         children = sorted(os.scandir(workspace_folder), key=lambda entry: entry.name)
     except OSError:
@@ -1455,6 +1485,8 @@ def nested_repositories(workspace_folder: Path) -> list[str]:
         except (OSError, CouldNotMeasure) as error:
             lines.append(f"not looked into: {child.name} ({type(error).__name__})")
             continue
+        names: list[str] = []
+        copies: Counter[str] = Counter()
         for entry in inner:
             nested = Path(entry.path)
             try:
@@ -1470,7 +1502,12 @@ def nested_repositories(workspace_folder: Path) -> list[str]:
                     f"not looked into: {child.name}/{entry.name} ({type(error).__name__})"
                 )
                 continue
-            lines.append(f"{NESTED} ({child.name}/{entry.name}): {NESTED_FIX}")
+            main = workspace.main_worktree(nested)
+            if main is not None and main.parent == top:
+                copies[main.name] += 1
+            else:
+                names.append(entry.name)
+        lines += _nested_lines(child.name, names, copies)
     return lines
 
 
@@ -1488,8 +1525,12 @@ FOLDER_MANIFESTS: dict[str, str] = {
 }
 NO_SERVICE = (
     "the workspace holds no service repository: no folder directly inside it holds .git, "
-    "apart from the specs repository; and as a monorepo it lists no service folder: write "
-    f"them into {workspace.SERVICE_FOLDERS_FILE}, one path or pattern per line"
+    "apart from the specs repository"
+)
+NONE_CLONED = "none of the team map's services is cloned here: `team-project status` prints the clone plan"
+NO_SERVICE_FOLDER = (
+    "as a monorepo it lists no service folder: write them into "
+    f"{workspace.SERVICE_FOLDERS_FILE}, one path or pattern per line"
 )
 TOP_FOLDER = "the repository's top folder, which is the team project and never a row"
 # The run's section of a monorepo's service folders: each with how it was found, then the notes.
@@ -1865,8 +1906,8 @@ def discover_service_folders(
     the repository, and a folder counts only when it holds the tool's manifest as a regular file
     git tracks. Could not measure, naming each, for a declaration it cannot read, a refused
     pattern, and either bound reached; nothing is ever cut short. Each folder carries the other
-    folders found inside it, which its walk skips, and the top folder, whose lock files its test
-    command reads."""
+    folders found inside it, which its walk skips, and the top folder with the lock files git
+    tracks there, which its test command reads."""
     tracked = _tracked_files(root) if tracked is None else tracked
     untracked = [
         name
@@ -1910,12 +1951,14 @@ def discover_service_folders(
     if found.refused:
         raise _one_refusal(found.refused, root)
     names = sorted(found.found)
+    locks = tuple(lock for lock, _ in LOCK_FILES if lock in tracked)
     repositories = tuple(
         workspace.Repository(
             name,
             root / name,
             tuple(root / other for other in names if other.startswith(f"{name}/")),
             root,
+            locks,
         )
         for name in names
     )
@@ -1927,11 +1970,14 @@ def service_scan(
     workspace_folder: Path, tracked_location: Path | None = None
 ) -> workspace.WorkspaceScan:
     """The workspace's services, as every reader takes them: its child repositories
-    (`workspace.scan_workspace`), or, where none sits directly inside the tracked location and
-    that location is the workspace folder and holds a file that may name its service folders
-    (`workspace.declares_service_folders`), a monorepo's service folders
-    (`discover_service_folders`), which reads only such files as git tracks and names the
-    others. Could not measure as either is.
+    (`workspace.scan_workspace`), or a monorepo's service folders (`discover_service_folders`,
+    which reads only such files as git tracks and names the others) where the tracked location
+    is the workspace folder and either git tracks the lead's list there
+    (`team_project.service_list_tracked`), whatever repository sits inside it, or none sits
+    directly inside it and it holds a file that may name its service folders
+    (`workspace.declares_service_folders`). A declaration left unread because a repository sits
+    inside and no such list is there is named by the run (`team_project.declaration_not_read`).
+    Could not measure as either is.
 
     Known limit: a parent-layout team project whose own root declares service folders (a
     `workspaces` key in a `package.json` it commits, say) reads as a monorepo while no service
@@ -1939,10 +1985,13 @@ def service_scan(
     are told apart by the child repositories alone."""
     scan = workspace.scan_workspace(workspace_folder, tracked_location)
     if (
-        scan.repositories
-        or tracked_location is None
+        tracked_location is None
         or not workspace.same_path(tracked_location, workspace_folder)
         or not workspace.declares_service_folders(workspace_folder)
+        or (
+            scan.repositories
+            and not team_project.service_list_tracked(workspace_folder)
+        )
     ):
         return scan
     repositories, lines = discover_service_folders(workspace_folder)
@@ -3904,11 +3953,11 @@ def services_line(services: Sequence[str]) -> str:
 # --- the team block --------------------------------------------------------------------------
 
 # The block service-index writes into the parent `CLAUDE.md`, which every session started at or
-# below the workspace folder loads with no import to approve. It is composed only from what the
-# team project commits, so two members writing from the same commits write the same bytes.
+# below the workspace folder loads with no import to approve. It is composed only from the team
+# project's own files, so two members writing from the same commits write the same bytes.
 TEAM_BLOCK_BEGIN = (
     f"<!-- lemmi-ai-kit:begin {scaffold.TEAM_BLOCK} (service-index writes this block from "
-    "the team project's committed files; edits are overwritten) -->"
+    "the team project's files; edits are overwritten) -->"
 )
 TEAM_BLOCK_END = f"<!-- lemmi-ai-kit:end {scaffold.TEAM_BLOCK} -->"
 # The block's limit, begin marker to end marker, each line ended by a line feed: it is loaded
@@ -3936,6 +3985,14 @@ UPDATE_LINE = (
     "When a task changes a service's API document, test command, owner, events or the services it "
     "calls, its row of the map may be out of date: say so before you call the task done, and offer "
     "to update it with kit-setup's workspace mode."
+)
+# Where a session started in a service keeps the kit's files. The kit's checks take the nearest
+# `.ai/` folder for the project, so one a skill's step makes in a service would keep that
+# service's later lessons and usage from the team.
+AI_FOLDER_LINE = (
+    "In a service that has no `.ai/` folder of its own, never create one: read and write every "
+    "`.ai/` path the kit's skills name in the team project's `.ai/`, the folder that holds the "
+    "map file."
 )
 # A parent `CLAUDE.md` the run creates; the team's own text, and the import kit-setup's
 # workspace mode puts there, stay as they are when there is one.
@@ -4045,23 +4102,28 @@ INDENTED_RE = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])?[ \t]")
 
 
 def team_kit_line(kit: team_project.TeamKit) -> str | None:
-    """`Team kit: <release>, packs <list>`, from the team kit file's values once both passed
-    their checks; None otherwise, and no value that failed is ever copied."""
+    """`Team kit: <release>, packs <list>`, then `, other plugins <list>` when the file names
+    some, from the team kit file's values once both passed their checks; None otherwise, and no
+    value that failed is ever copied."""
     if kit.release is None or kit.packs is None:
         return None
-    return f"Team kit: {kit.release}, packs {', '.join(kit.packs) or 'none'}"
+    line = f"Team kit: {kit.release}, packs {', '.join(kit.packs) or 'none'}"
+    if kit.others:
+        line += f", other plugins {', '.join(kit.others)}"
+    return line
 
 
 def measured_team_kit(tracked: Path) -> team_project.TeamKit:
     """The team kit file of the team project `tracked`, as `team_project.read_team_kit` reads
     it. Could not measure for a file that is there and cannot be read (a folder at its path, a
-    read the system refuses): composed without its values, the team block and the pointer would
-    lose the `Team kit:` line an earlier write gave them. A file that is not there gives no
-    values and stops nothing."""
+    read the system refuses, text that is not TOML, as in the middle of a merge): composed
+    without its values, the team block and the pointer would lose the `Team kit:` line an
+    earlier write gave them. A file that is not there gives no values and stops nothing."""
     kit = team_project.read_team_kit(tracked)
-    if not kit.measured:
+    path = tracked / team_project.TEAM_KIT_FILE
+    if not kit.measured or (kit.problem and workspace.present(path)):
         raise CouldNotMeasure(
-            tracked / team_project.TEAM_KIT_FILE,
+            path,
             None,
             f"the team kit file cannot be read ({kit.problem}), so the Team kit: line of the "
             f"{scaffold.TEAM_BLOCK} block and of the pointer cannot be composed",
@@ -4072,17 +4134,27 @@ def measured_team_kit(tracked: Path) -> team_project.TeamKit:
 def team_rules(folder: Path, tracked: Path) -> list[str]:
     """The lines of the team project's `TEAM_RULES_FILE`, verbatim; none when there is no such
     file. Could not measure, as `read_document` reads a Markdown file (not UTF-8, a code fence
-    that never closes), for a path that is no file, and for a kit marker outside a fence, which
-    would end or nest a block inside the one that quotes it."""
+    that never closes), for a path that is no file, for a link, which could name a private file
+    of this machine and copy its lines into a shared one, for a git merge conflict, whose
+    markers every session would load, and for a kit marker outside a fence, which would end or
+    nest a block inside the one that quotes it."""
     path = tracked / TEAM_RULES_FILE
     if not workspace.present(path):
         return []
+    if workspace.is_link(path):
+        raise CouldNotMeasure(
+            path, None, "it is a link; replace it with a file of its own"
+        )
     opened = workspace.guard(folder, path).path
     if opened is None:
         raise CouldNotMeasure(path, None, workspace.NOT_OPENED)
     if not workspace.is_file(opened, path):
         raise CouldNotMeasure(path, None, "it is not a file")
     document = read_document(path, opened)
+    for first, last in workspace.conflict_hunks(document):
+        raise CouldNotMeasure(
+            path, first, f"a git merge conflict, lines {first} to {last}"
+        )
     for line in document.lines:
         if not line.fenced and workspace.MARKER_RE.fullmatch(line.text):
             raise CouldNotMeasure(
@@ -4099,9 +4171,11 @@ def team_block(
 ) -> list[str]:
     """The team block, begin marker to end marker: the lines `pointer` holds between its
     markers (a pointer composed with no `Team kit:` line), the lookup command, when a row needs
-    an update, the `Team kit:` line when there is one, and the team's rules, each part a
-    paragraph of its own."""
-    lines = [TEAM_BLOCK_BEGIN, *pointer[1:-1], "", LOOKUP_LINE, "", UPDATE_LINE]
+    an update, which `.ai/` folder a service's session uses, the `Team kit:` line when there is
+    one, and the team's rules, each part a paragraph of its own."""
+    lines = [TEAM_BLOCK_BEGIN, *pointer[1:-1]]
+    for line in (LOOKUP_LINE, UPDATE_LINE, AI_FOLDER_LINE):
+        lines += ["", line]
     if team_kit is not None:
         lines += ["", team_kit]
     if rules:
@@ -4189,6 +4263,17 @@ def _linked_file(path: Path) -> bool:
     return stat.S_ISREG(status.st_mode) and status.st_nlink > 1
 
 
+def _link_in_the_way(path: Path, tracked: Path) -> Path | None:
+    """The link that keeps the team block out of the `CLAUDE.md` at `path`: that file itself
+    (`_linked_file`), or the `AGENTS.md` of the team project `tracked` where it is a link to that
+    file, since the two are then one file and the write of one would undo the other's; None when
+    there is none. Could not measure as `_linked_file` is."""
+    if _linked_file(path):
+        return path
+    rules = tracked / RULES_FILE
+    return rules if _same_folder(str(path), rules) else None
+
+
 def _claude_document(path: Path, data: bytes) -> Document | None:
     """The `CLAUDE.md` whose bytes are `data`; None when it is not UTF-8 text or holds a code
     fence that never closes, which `workspace.placed_blocks`, reading the file again, names."""
@@ -4217,7 +4302,8 @@ def rules_import_line(folder: Path, tracked: Path) -> str | None:
     the team project `tracked`, a specs repository inside it: `@<specs folder>/AGENTS.md`, each
     space of the name written as `\\ `, and `./` before a name Claude Code reads only so
     (`BARE_NAME_RE`). None where the two are one folder (the parent layout and a monorepo),
-    whose `CLAUDE.md` is the team project's own and imports the `AGENTS.md` beside it."""
+    whose `CLAUDE.md` is the team project's own: one a write creates imports the `AGENTS.md`
+    beside it (`_with_import`), and in one the team wrote the import is the team's to add."""
     if workspace.same_path(folder, tracked):
         return None
     return f"@{_needed_prefix(tracked)}{_import_name(tracked)}/{RULES_FILE}"
@@ -4393,10 +4479,13 @@ def _with_import(
     """`beside`, the workspace-import block of the `CLAUDE.md` of the workspace folder `folder`
     (None when there is none), with the import of the specs repository `tracked` in it: a new
     block of that one line, or the line and a blank line added first in the block that is there,
-    so that none of its own lines, which stay, can hide it. `beside` itself in the other layouts,
-    and for a name no import can hold (`UNIMPORTABLE`)."""
+    so that none of its own lines, which stay, can hide it. In the other layouts the line imports
+    the `AGENTS.md` beside that `CLAUDE.md`. `beside` itself for a name no import can hold
+    (`UNIMPORTABLE`)."""
     line = rules_import_line(folder, tracked)
-    if line is None or _name_refusal(tracked):
+    if line is None:
+        line = f"@{RULES_FILE}"
+    elif _name_refusal(tracked):
         return beside
     if beside is None:
         return [WORKSPACE_IMPORT_BEGIN, line, WORKSPACE_IMPORT_END]
@@ -4406,8 +4495,8 @@ def _with_import(
 def _file_diff(shown_path: str, before: bytes | None, after: bytes) -> list[str]:
     """A unified diff of a file's text before and after, line endings and a byte order mark
     aside, the file's absence being no lines. It shows no line of context: the lines it adds or
-    takes out are the team block's, composed from committed files, and the title and the import
-    the kit writes, and a line of the team's own text beside them is never printed."""
+    takes out are the team block's, composed from the team project's files, and the title and the
+    import the kit writes, and a line of the team's own text beside them is never printed."""
     old = (
         [] if before is None else split_lines(before.decode("utf-8", errors="replace"))
     )
@@ -4426,9 +4515,9 @@ def placed_team_block(
     `block` in place: a block it holds is replaced where it stands, else the block goes right
     after its workspace-import block, else under its title, beside the import a seeded file
     holds on its next line; every other byte is kept. A new file is `CLAUDE_HEADER` and the
-    block. With `add_import`, in the specs layout, a file with no import of the rules of the team
-    project `tracked` gets it, in the workspace-import block above the team block
-    (`_with_import`). Could not measure as
+    block. With `add_import` it gets the import of the rules of the team project `tracked`, in
+    the workspace-import block above the team block (`_with_import`); whether it needs one is
+    the caller's to say. Could not measure as
     `workspace.placed_blocks` is, so for a broken or a second workspace-import block too when
     the import has to go in."""
     path = folder / CLAUDE_FILE
@@ -4436,7 +4525,7 @@ def placed_team_block(
     blocks: list[tuple[str, Sequence[str]]] = [(scaffold.TEAM_BLOCK, block)]
     document = None if before is None else _claude_document(path, before)
     beside = None if document is None else _import_block(document)
-    if add_import and (before is None or not _imports_rules(path, before, tracked)):
+    if add_import:
         beside = _with_import(folder, tracked, beside)
     if beside is not None:
         blocks.insert(0, (WORKSPACE_IMPORT, beside))
@@ -4566,8 +4655,9 @@ def parent_claude(
     """`team_project.ComposeParentClaude`: the workspace folder's `CLAUDE.md` with the team block
     of the team project `tracked` in place, composed as a write of the map composes it, and in
     the specs layout with the import of its rules, added when the file has none. A
-    `CLAUDE.md` that is a link, a hard link included (`_linked_file`), is never written
-    through: it comes back marked `link`, with no bytes. Could not measure when the block cannot
+    `CLAUDE.md` that is a link, a hard link included, or one file with the `AGENTS.md` linked to
+    it, is never written: the link (`_link_in_the_way`) comes back marked `link`, with no bytes.
+    Could not measure when the block cannot
     be composed (the team kit file, as `measured_team_kit` reads it, included), and when it is
     over its limit. An import that would load nothing (`_no_import_reason`), or that would not be
     read where the file's own kit blocks stand (`NO_READABLE_PLACE`, `NAME_MAY_BE_A_LINK`), is not
@@ -4578,8 +4668,9 @@ def parent_claude(
     if block.over is not None:
         raise CouldNotMeasure(tracked / TEAM_RULES_FILE, None, block.over)
     path = workspace_folder / CLAUDE_FILE
-    if _linked_file(path):
-        return team_project.ParentClaude(path, False, b"", (), link=True)
+    link = _link_in_the_way(path, tracked)
+    if link is not None:
+        return team_project.ParentClaude(link, False, b"", (), link=True)
     before, alone = placed_team_block(
         workspace_folder, block.lines, tracked, add_import=False
     )
@@ -4590,21 +4681,26 @@ def parent_claude(
         present = False
         if not refusal:
             present = before is not None and _imports_rules(path, before, tracked)
+        # Judged with the new block in place too: the one it replaces may hold the only import.
+        if not refusal and not (present and _imports_rules(path, alone, tracked)):
             _, after = placed_team_block(
                 workspace_folder, block.lines, tracked, add_import=True
             )
             if not _imports_rules(path, after, tracked):
                 linked = _may_be_a_link(after, tracked)
                 refusal = NAME_MAY_BE_A_LINK if linked else NO_READABLE_PLACE
-                after = alone
+                present, after = False, alone
         rules = team_project.RulesImport(line, present, refusal)
     diff = _file_diff(shown(path, workspace_folder), before, after)
+    document = None if before is None else _claude_document(path, before)
     return team_project.ParentClaude(
         path,
         before == after,
         after,
         tuple(diff),
         absent=before is None,
+        block_there=document is not None
+        and bool(workspace.blocks_in(document, scaffold.TEAM_BLOCK)),
         block_current=before == alone,
         rules_import=rules,
     )
@@ -4876,6 +4972,27 @@ def _located(
     return _Located(folder, tracked, found)
 
 
+def _no_services(
+    folder: Path,
+    tracked: Path,
+    rows: Sequence[TeamMapRow],
+    scan: workspace.WorkspaceScan,
+) -> str:
+    """The stop for a workspace with no service to index, with the way out that fits it: with a
+    team map, to clone a service of it; where the tracked location is the workspace folder and
+    no row holds a clone URL, so it can be a monorepo, to write its list of service folders. A
+    monorepo whose lists name nothing says why, an untracked declaration among them."""
+    cloned = any(
+        dict(row.cells).get(CLONE_URL, EMPTY) not in ("", EMPTY) for row in rows
+    )
+    said = [NO_SERVICE]
+    if rows and (cloned or scan.service_folders is None):
+        said.append(NONE_CLONED)
+    if not cloned and workspace.same_path(tracked, folder):
+        said.append(NO_SERVICE_FOLDER)
+    return "; ".join([*said, *(scan.service_folders or ())])
+
+
 def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
     folder, tracked, found = located.workspace, located.tracked, located.found
     existing = found.block
@@ -4913,16 +5030,14 @@ def _prepare(located: _Located, in_agents_md: bool) -> _Prepared:
             )
     recorded = {} if in_agents_md else _recorded(folder, map_file)
     scan = service_scan(folder, tracked)
-    if not scan.repositories:
-        # A monorepo whose lists name nothing says why, an untracked declaration among them.
-        said = "; ".join(scan.service_folders or ())
-        raise _Stop(f"{NO_SERVICE}; {said}" if said else NO_SERVICE)
     rows: tuple[TeamMapRow, ...] = ()
     columns: tuple[str, ...] = TEAM_MAP_COLUMNS
     if existing is not None:
         columns, rows = read_team_map_table(
             existing.path, existing.body, existing.begin_line
         )
+    if not scan.repositories:
+        raise _Stop(_no_services(folder, tracked, rows, scan))
     return _Prepared(
         folder,
         tracked,
@@ -5321,7 +5436,7 @@ def _changed_file(service: str, path: str, change: str) -> str:
 def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
     """Per held service: why it is held, with each file whose record differs and the
     clone-state sentence; each value accepting it would change, with the file and line read;
-    and the flag that applies it."""
+    and the flag that applies it, for a name no shell reads (`SHELL_READS_RE`)."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
@@ -5362,7 +5477,9 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
         if not any(changes):
             lines.append(f"{name}: no value differs; only the stamp would change")
         lines.append(
-            f"{name}: to apply this and record your clone's stamp, write again with "
+            f"{name}: {SHELL_READS}"
+            if SHELL_READS_RE.search(name)
+            else f"{name}: to apply this and record your clone's stamp, write again with "
             f"{_flag('--accept', name)}"
         )
     return lines
@@ -5377,6 +5494,16 @@ def _filled_line(service: str, item: _Filled, root: Path) -> str:
         for found in item.at
     )
     return f"{said}; {read}" if read else said
+
+
+# A character that some shell reads inside double quotes, and why no flag to paste is then
+# printed: `$`, a backtick, a double quote and a backslash, `!` in bash and zsh, `%` in cmd. No
+# one escape holds in all of them: PowerShell runs `$(...)` after a backslash.
+SHELL_READS_RE = re.compile(r'["$`\\!%]')
+SHELL_READS = (
+    "its name holds a character that a shell reads inside double quotes, so no flag to paste is "
+    "printed; rename the folder"
+)
 
 
 def _flag(option: str, name: str) -> str:
@@ -5405,11 +5532,21 @@ def _kept_lines(prepared: _Prepared, merged: Merge) -> list[str]:
 
 
 def _not_in_map(strays: Sequence[str]) -> list[str]:
-    return [
-        f"{NOT_IN_MAP}: {name}: it gets a row only when a write names it: "
-        f"{_flag('--add', name)}"
-        for name in strays
-    ]
+    """Per folder with no row: the flag that gives it one, or why none is printed: a name no
+    table cell can hold gets no row by any flag, and one a shell reads is not one to paste."""
+    lines: list[str] = []
+    for name in strays:
+        if not _cell_safe(name):
+            what = (
+                "its folder name cannot be written into a table cell, so it can get no row; "
+                "rename the folder"
+            )
+        elif SHELL_READS_RE.search(name):
+            what = SHELL_READS
+        else:
+            what = "it gets a row only when a write names it: " + _flag("--add", name)
+        lines.append(f"{NOT_IN_MAP}: {name}: {what}")
+    return lines
 
 
 def _no_service(name: str) -> str:
@@ -5596,13 +5733,15 @@ def run(
         lines += _section("child links not entered", list(prepared.scan.links_skipped))
     if prepared.scan.service_folders is not None:
         lines += _section(SERVICE_FOLDERS, list(prepared.scan.service_folders))
-    nested = nested_repositories(root)
+    # In a monorepo the services are the folders its list or declarations name, wherever a
+    # repository, such as a submodule, sits.
+    nested = nested_repositories(root) if prepared.scan.service_folders is None else []
     if nested:
         lines += _section("nested repositories", nested)
     added = _release_adds(prepared, composed, kit_line)
     if added:
         lines += _section(RELEASE_ADDS, added)
-    lines += _warnings(prepared)
+    lines += _warnings(prepared, composed)
     lines += release
     lines += _surface(indexes, not in_agents_md)
     if in_agents_md:
@@ -5683,19 +5822,19 @@ def _with_claude(
     kit: team_project.TeamKit | None,
 ) -> _Composed:
     """`composed` with the parent `CLAUDE.md`'s change: the team block of `services` and `kit`
-    in place, below the import of the rules in a file the write creates in the specs layout
+    in place, below the import of the rules in a file the write creates
     (`placed_team_block`; an existing file's imports stay as they are); or, in the old layout
     (`kit` None), the team block an earlier write left there taken out, and no change when it
-    holds none. A `CLAUDE.md` that is a link (`_linked_file`: a symlink, a junction or a hard
-    link), as one to `AGENTS.md` is, is never written through:
-    a write would land in the file it links to, so the run goes on without it. In the old
+    holds none. A `CLAUDE.md` that is a link (a symlink, a junction or a hard link), as one to
+    `AGENTS.md` is, or that `AGENTS.md` is a link to (`_link_in_the_way`), is never written: a
+    write would land in the other file, or be undone by it, so the run goes on without it. In the old
     layout such a file is read through the guard only to say whether it still holds a team
     block, which stays (`linked_block`); one the guard refuses or that cannot be read never
     stops the run. Could not measure as `composed_team_block`, `placed_team_block` and
     `taken_out_team_block` are."""
     root = prepared.workspace
     path = root / CLAUDE_FILE
-    if _linked_file(path):
+    if _link_in_the_way(path, prepared.tracked) is not None:
         if kit is None and _holds_block(
             path, _bytes_now(root, path), scaffold.TEAM_BLOCK
         ):
@@ -5724,18 +5863,21 @@ def _with_claude(
 
 def _old_layout(prepared: _Prepared, composed: _Composed) -> str:
     """The old layout's line on the parent `CLAUDE.md`: it gets no team block, and the one an
-    earlier write left there is taken out; or, when the file is a link that still holds one,
-    that it is left as it is with its block, since no write goes through a link."""
+    earlier write left there is taken out; or, when a link is in the way (`_link_in_the_way`) and
+    the file still holds one, that it is left as it is with its block."""
     root = prepared.workspace
     claude = shown(root / CLAUDE_FILE, root)
     said = f"{claude}: no {scaffold.TEAM_BLOCK} block: the old layout (--in-agents-md) gets none"
     if composed.team_block_removed:
         return f"{said}, so the one an earlier write left there is taken out"
-    if composed.linked_block:
+    link = _link_in_the_way(root / CLAUDE_FILE, prepared.tracked)
+    if composed.linked_block and link is not None:
+        name = shown(link, root)
+        left = "left" if name == claude else f"so {claude} is left"
         return (
-            f"{said}; {claude} is a link, left as it is with the {scaffold.TEAM_BLOCK} block "
-            "an earlier write left there: no write goes through a link, so take that block "
-            "out by hand"
+            f"{said}; {name} is a link, {left} as it is with the {scaffold.TEAM_BLOCK} block "
+            "an earlier write left there: no write takes it out of such a file, so take that "
+            "block out by hand"
         )
     return said
 
@@ -5772,8 +5914,7 @@ def _release_adds(
 ) -> list[str]:
     """What this release adds that the team project does not hold yet, each named before any
     write: the Clone URL column, the team block in the parent `CLAUDE.md`, the
-    `workspace-import` block of one the write creates in the specs layout, the `Team kit:` line
-    in the pointer, and the team kit file, which kit-setup's team setup seeds."""
+    `workspace-import` block of one the write creates, the `Team kit:` line in the pointer, and the team kit file, which kit-setup's team setup seeds."""
     root = prepared.workspace
     table = prepared.map_file if composed.map_file is not None else prepared.agents
     lines: list[str] = []
@@ -5792,10 +5933,11 @@ def _release_adds(
             f"{shown(claude, root)}: the {WORKSPACE_IMPORT} block, which imports "
             f"{shown(rules, root)}"
         )
-    if composed.map_file is not None and composed.claude is None:
+    link = _link_in_the_way(claude, prepared.tracked)
+    if composed.map_file is not None and link is not None:
         lines.append(
             f"{shown(claude, root)}: the {scaffold.TEAM_BLOCK} block, which is not written: "
-            "the file is a link; make it a file of its own to take the block"
+            f"{shown(link, root)} is a link; make it a file of its own to take the block"
         )
     pointer = prepared.found.pointer
     body = () if pointer is None else pointer.body
@@ -6116,7 +6258,31 @@ def _evidence_order(item: Evidence, root: Path) -> tuple[str, int]:
     return (shown(item.path, root), -1 if item.line is None else item.line)
 
 
-def _warnings(prepared: _Prepared) -> list[str]:
+def _ignored_claude(tracked: Path) -> str | None:
+    """The line saying that the team project `tracked` ignores its own `CLAUDE.md`, which holds
+    the team block, so no other member gets it, or that git could not say; None when the file is
+    shared, a tracked one that a rule names included. No hook of the repository runs."""
+    ignored = _git(
+        tracked, "-c", "core.fsmonitor=false", "check-ignore", "-q", CLAUDE_FILE
+    )
+    if ignored.returncode == 1:
+        return None
+    if ignored.returncode != 0:
+        return f"git could not say whether this repository ignores {CLAUDE_FILE}"
+    return (
+        f"warning: this repository ignores {CLAUDE_FILE}, so the {scaffold.TEAM_BLOCK} block "
+        "and the team's rules in it stay on this machine and reach no other member; re-include "
+        f"it with a line !/{CLAUDE_FILE} in .gitignore"
+    )
+
+
+def _warnings(prepared: _Prepared, composed: _Composed) -> list[str]:
+    if workspace.same_path(prepared.tracked, prepared.workspace):
+        said = [team_project.declaration_not_read(prepared.tracked)]
+        # The specs layout's `CLAUDE.md` is in no repository by design.
+        if composed.team_block:
+            said.append(_ignored_claude(prepared.tracked))
+        return [line for line in said if line is not None]
     specs = prepared.scan.specs_repository
     source = None if specs is None else _language_source(specs.path)
     if specs is None or source is None:
