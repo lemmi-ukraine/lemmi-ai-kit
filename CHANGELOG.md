@@ -54,8 +54,11 @@ blocks.
   Core's two `plugin.json` stamps
 - **Affected workflows:** joining a team project and its later checks, the check before a push, kit-setup,
   `learning-consolidator`
-- **Adopter action:** run kit-setup again for the new ignore file. A team with a specs repository whose list held a
-  plugin name or a `name@marketplace` runs `team-project parent-claude --write` once on each machine
+- **Adopter action:** run kit-setup again for the new ignore file. When the `packs` of `.ai/team-kit.toml` hold a plugin
+  name such as `lemmi-ai-kit-python`, or a `name@marketplace` beside other packs, the team block in `CLAUDE.md` now gets
+  another text. A team with a specs repository runs `team-project parent-claude --write` once on each machine. Where the
+  team files lie around the services, the check names the block `with another text than the installed kit writes`, still
+  `ready`, until the lead runs `service-index --write` and commits it
 
 ### INFRA-MODIFIED: Given the specs repository, the map lookup and the spec check name the folder above; a lookup that finds no row says when your copy of the map is behind
 - **What:** where the map stands in a specs repository and the services lie beside it, `team-map` and `spec-check` given
