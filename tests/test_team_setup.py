@@ -32,7 +32,15 @@ from test_team_project import (
 )
 from test_team_project_where import KIT, LAYOUTS, Team, made
 
-from lemmi_ai_kit import checks, cli, service_index, team_project, team_setup
+from lemmi_ai_kit import (
+    checks,
+    cli,
+    progress_page,
+    service_index,
+    task_files,
+    team_project,
+    team_setup,
+)
 from lemmi_ai_kit.cli import main
 from lemmi_ai_kit.manifest import assets_root, skills_root
 from lemmi_ai_kit.spec_tables import parse_document
@@ -200,6 +208,7 @@ def test_a_second_run_gives_nothing_again_and_keeps_what_the_team_wrote(
     assert scaffolded(capsys, project, "--docs-home", "docs").code == 0
     (project / "docs" / "journeys" / ".gitkeep").unlink()
     (project / "docs" / "journeys").rmdir()
+    write(project / "docs" / "flows" / "pay.md", "# How a payment runs\n")
     (project / "tasks" / ".gitkeep").unlink()
     write(project / "tasks" / "FEATURE-online-payment.md", "# Online payment\n")
     write(project / PAGE, (project / PAGE).read_text(encoding="utf-8") + "\nOurs.\n")
@@ -240,7 +249,97 @@ def test_a_teams_own_page_is_kept_wherever_a_git_host_reads_it(
         if path.name.casefold() == PAGE.casefold()
     ]
     assert pages == [own]
-    assert paths_of(run, cli.KEPT_SEEDS_HEADING) == [own]
+    assert paths_of(run, cli.KEPT_SEEDS_HEADING) == []
+
+
+FLAGS = [(), ("--force",), ("--reseed",), ("--force", "--reseed")]
+OWN_PAGES = [
+    PAGE,
+    f".github/{PAGE}",
+    "docs/contributing.rst",
+    "Contributing",
+    "CONTRIBUTING.txt",
+]
+
+
+@pytest.mark.parametrize("flags", FLAGS, ids=" ".join)
+@pytest.mark.parametrize("own", OWN_PAGES)
+@pytest.mark.parametrize("text", ["own", "own with the kit's text below"])
+def test_no_flag_writes_a_page_the_team_wrote(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    own: str,
+    text: str,
+    flags: Sequence[str],
+) -> None:
+    """The report names no flag for it either. A page with the kit's text below the team's own, as
+    the dry run proposes it, is still the team's."""
+    project = new_project(root, "monorepo")
+    held = OWN_PAGE if text == "own" else OWN_PAGE + "\n" + "\n".join(KIT_LINES)
+    write(project / own, held)
+    write(project / "tasks" / "BUG-a.md", "# A\n")
+    before = snapshot(project)
+    run = scaffolded(capsys, project, "--docs-home", "handbook", *flags)
+    assert run.code == 0, run.out
+    after = snapshot(project)
+    assert {path: after[path] for path in before} == before
+    assert [name for name in os.listdir(project) if "contributing" in name.lower()] == (
+        [own] if "/" not in own else []
+    )
+    assert own not in run.out
+
+
+@pytest.mark.parametrize("flags", FLAGS, ids=" ".join)
+def test_the_kits_own_page_is_a_seed_like_the_others(
+    root: Path, capsys: pytest.CaptureFixture[str], flags: Sequence[str]
+) -> None:
+    project = new_project(root, "monorepo")
+    assert scaffolded(capsys, project, "--docs-home", "docs").code == 0
+    kit = (project / PAGE).read_bytes()
+    (project / PAGE).write_bytes(kit + b"\nOurs.\n")
+    run = scaffolded(capsys, project, "--docs-home", "docs", *flags)
+    replaced = "--reseed" in flags
+    assert ((project / PAGE).read_bytes() == kit) == replaced
+    heading = cli.OVERWRITTEN_OWNED_HEADING if replaced else cli.KEPT_SEEDS_HEADING
+    assert PAGE in paths_of(run, heading)
+
+
+@pytest.mark.parametrize(
+    "home", ["docs", "guides/team", 'the "docs"', "\u0434\u043e\u043a\u0438"]
+)
+def test_the_team_kit_file_that_the_scaffold_writes_names_the_docs_home(
+    root: Path, capsys: pytest.CaptureFixture[str], home: str
+) -> None:
+    project = new_project(root, "monorepo")
+    asked = ("--team-pack", "core", "--docs-home", home)
+    assert scaffolded(capsys, project, *asked).code == 0
+    written = (project / KIT).read_bytes()
+    kit = team_project.read_team_kit(project)
+    assert (kit.docs_home, kit.packs, kit.problem) == (home, ("core",), "")
+    write(project / KIT, 'release = "1.0.0"\npacks = ["core"]\ndocs-home = "wiki"\n')
+    assert scaffolded(capsys, project, *asked, "--reseed").code == 0
+    assert (project / KIT).read_bytes() == written
+
+
+@pytest.mark.parametrize("options", [(), ("--team-pack", "core"), ("--reseed",)])
+@pytest.mark.parametrize(
+    "line", ['docs-home = "handbook"', 'docs-home = "../handbook"', "docs-home ="]
+)
+def test_a_docs_home_other_than_the_recorded_one_stops_the_scaffold(
+    root: Path, capsys: pytest.CaptureFixture[str], line: str, options: Sequence[str]
+) -> None:
+    """The control records the same folder, and one records none."""
+    project = new_project(root, "monorepo")
+    write(project / KIT, f'release = "1.0.0"\npacks = ["core"]\n{line}\n')
+    before = snapshot(project)
+    run = scaffolded(capsys, project, "--docs-home", "wiki", *options)
+    assert run.code == 2 and snapshot(project) == before, run.out
+    if line.endswith('"handbook"'):
+        assert "handbook" in run.lines[-1] and "wiki" in run.lines[-1]
+    for same in ('docs-home = "./wiki/"\n', ""):
+        write(project / KIT, f'release = "1.0.0"\npacks = ["core"]\n{same}')
+        run = scaffolded(capsys, project, "--docs-home", "wiki", *options)
+        assert run.code == 0, run.out
 
 
 def _a_file(project: Path) -> None:
@@ -269,8 +368,44 @@ def _tasks_is_a_service(project: Path) -> None:
     write(repository(project / "tasks") / "src" / "app.py", "print()\n")
 
 
+def _the_page_is_a_folder(project: Path) -> None:
+    write(project / PAGE / "index.md", "# Contributing\n")
+
+
+def _the_page_leads_to_nothing(project: Path) -> None:
+    (project / ".github").mkdir()
+    (project / ".github" / PAGE).symlink_to(project / "gone.md")
+
+
+def _the_page_is_a_pipe(project: Path) -> None:
+    """Whoever opens it waits for ever."""
+    os.mkfifo(project / PAGE)
+
+
 def _nothing(project: Path) -> None:
     assert project.is_dir()
+
+
+NO_FILE = [
+    _the_page_is_a_folder,
+    _the_page_leads_to_nothing,
+    pytest.param(
+        _the_page_is_a_pipe,
+        marks=pytest.mark.skipif(
+            sys.platform == "win32", reason="Windows has no pipes"
+        ),
+    ),
+]
+# What the set-up, the page of tasks and the page for members have a place for already.
+TAKEN = [
+    "tasks",
+    "Tasks",
+    "tasks/docs",
+    "PROGRESS.md",
+    "progress.md/x",
+    PAGE,
+    "contributing.md",
+]
 
 
 @pytest.mark.parametrize(
@@ -291,6 +426,11 @@ def _nothing(project: Path) -> None:
         (_nothing, ".git/docs"),
         (_nothing, ".ai/handoffs"),
         (_nothing, "do\ncs"),
+        *((_nothing, name) for name in TAKEN),
+        *(
+            (plant, "docs")
+            for plant in (_the_page_is_a_folder, _the_page_leads_to_nothing)
+        ),
     ],
 )
 def test_a_place_that_cannot_be_made_stops_the_scaffold_before_any_write(
@@ -322,6 +462,119 @@ def test_a_folder_in_another_letter_case_stops_the_scaffold_and_is_named(
     run = scaffolded(capsys, project, "--docs-home", docs_home)
     assert run.code == 2 and there in run.lines[-1], run.out
     assert snapshot(project) == before
+
+
+@pytest.mark.parametrize("name", TAKEN)
+def test_a_name_with_a_place_of_its_own_is_no_docs_home_in_the_team_kit_file_either(
+    root: Path, name: str
+) -> None:
+    project = repository(root / "team")
+    write(project / KIT, f'docs-home = "{name}"\n')
+    assert team_project.read_team_kit(project).docs_home is None
+    write(project / KIT, 'docs-home = "tasks and docs"\n')
+    assert team_project.read_team_kit(project).docs_home == "tasks and docs"
+
+
+def test_the_names_with_a_place_of_their_own_are_those_the_kit_uses() -> None:
+    kit = (task_files.TASKS, progress_page.PAGE, team_setup.CONTRIBUTING)
+    assert {name.casefold() for name in kit} == team_project.NO_DOCS_HOME
+
+
+def _a_service_repository(project: Path) -> str:
+    write(repository(project / "docs") / PAGE, OWN_PAGE)
+    return "docs"
+
+
+def _a_service_folder(project: Path) -> str:
+    """A service of a monorepo is a folder of the project, so only the map says that it is one."""
+    write(project / "docs" / PAGE, OWN_PAGE)
+    rows = [("api", "-"), ("docs", "-")]
+    write(project / ".ai" / "team-map.md", map_text(rows, PARENT_LOCATION))
+    return "docs"
+
+
+def _a_link_that_leads_out(project: Path) -> str:
+    write(project.parent / "elsewhere" / PAGE, OWN_PAGE)
+    (project / ".github").symlink_to(project.parent / "elsewhere")
+    return ".github"
+
+
+@pytest.mark.parametrize("flags", [(), ("--reseed",)], ids=" ".join)
+@pytest.mark.parametrize(
+    ("layout", "plant"),
+    [
+        ("parent", _a_service_repository),
+        ("monorepo", _a_service_folder),
+        ("specs", _a_link_that_leads_out),
+        ("monorepo", _a_link_that_leads_out),
+    ],
+)
+def test_a_page_in_a_service_or_elsewhere_is_not_the_teams_page(
+    root: Path,
+    capsys: pytest.CaptureFixture[str],
+    layout: str,
+    plant: Callable[[Path], str],
+    flags: Sequence[str],
+) -> None:
+    team = made(root, layout, 'docs-home = "handbook"\n')
+    folder = plant(team.project)
+    text = map_text([("api", "-"), ("docs", "-")], PARENT_LOCATION)
+    if plant is _a_service_repository:
+        write(team.project / ".ai" / "team-map.md", text)
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    assert named(run, team) == ["handbook/", "tasks/", PAGE]
+    assert section(run, KIT_PAGE) == []
+    assert not [line for line in ignore_lines(run, team) if folder in line]
+    before = snapshot(team.project / folder)
+    asked = ("--docs-home", "handbook", *flags)
+    assert scaffolded(capsys, team.project, *asked).code == 0
+    assert (team.project / PAGE).read_text("utf-8").splitlines() == KIT_LINES
+    assert snapshot(team.project / folder) == before
+
+
+def test_a_folder_about_contributing_is_no_contribution_page(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = new_project(root, "monorepo")
+    write(project / "docs" / "contributing" / "index.md", "# Contributing\n")
+    run = scaffolded(capsys, project, "--docs-home", "docs")
+    assert run.code == 0 and PAGE in placed(run), run.out
+
+
+@pytest.mark.parametrize("home", ["docs", "handbook"])
+@pytest.mark.parametrize("done", [("flows",), ("flows", "journeys", "reference")])
+def test_a_run_that_was_cut_off_is_completed(
+    root: Path, capsys: pytest.CaptureFixture[str], home: str, done: Sequence[str]
+) -> None:
+    team = made(root, "monorepo", "" if home == "docs" else f'docs-home = "{home}"\n')
+    for folder in done:
+        write(team.project / home / folder / ".gitkeep", "")
+    (team.project / home / "journeys").mkdir(exist_ok=True)  # made, and not filled yet
+    run = dry_run(capsys, team)
+    assert named(run, team) == [f"{home}/", "tasks/", PAGE]
+    ((_, said),) = [entry for entry in offers(run, team) if entry[0] == f"{home}/"]
+    assert [folder for folder in FOLDERS if folder in said] == [
+        folder for folder in FOLDERS if folder not in done
+    ]
+    assert scaffolded(capsys, team.project, "--docs-home", home).code == 0
+    kept = {path.parent.name for path in (team.project / home).rglob(".gitkeep")}
+    assert kept == set(FOLDERS)
+    assert named(dry_run(capsys, team), team) == []
+
+
+@pytest.mark.parametrize("own", ["flows/pay.md", "index.md", "api/.gitkeep"])
+def test_a_docs_home_with_a_file_of_the_teams_own_is_not_filled_up(
+    root: Path, capsys: pytest.CaptureFixture[str], own: str
+) -> None:
+    """A folder the team took away stays away."""
+    team = made(root, "monorepo", 'docs-home = "docs"\n')
+    write(team.project / "docs" / "flows" / ".gitkeep", "")
+    write(team.project / "docs" / own, "x\n")
+    assert named(dry_run(capsys, team), team) == ["tasks/", PAGE]
+    before = snapshot(team.project / "docs")
+    assert scaffolded(capsys, team.project, "--docs-home", "docs").code == 0
+    assert snapshot(team.project / "docs") == before
 
 
 def test_a_docs_home_that_is_a_link_inside_the_project_exists_already(
@@ -431,9 +684,9 @@ def named(run: Run, team: Team) -> list[str]:
     return [place for place, _ in offers(run, team) if place not in earlier]
 
 
-def ready(root: Path, layout: str, kit: str = "") -> Team:
+def ready(root: Path, layout: str) -> Team:
     """A team project of this release: it holds the places, and git sees them."""
-    team = made(root, layout, kit)
+    team = made(root, layout)
     if layout == "parent":
         write(team.project / ".gitignore", PARENT_IGNORE)
     assert main(["scaffold", str(team.project), "--docs-home", "docs"]) == 0
@@ -841,10 +1094,9 @@ def test_the_questions_to_git_start_no_program_that_the_repository_names(
 def test_a_docs_home_behind_a_link_is_judged_where_its_files_are(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    team = ready(root, "monorepo", 'docs-home = "handbook"\n')
+    team = made(root, "monorepo", 'docs-home = "handbook"\n')
     write(team.project / "guides" / "index.md", "# Guides\n")
     (team.project / "handbook").symlink_to("guides")
-    capsys.readouterr()
     assert ignore_lines(dry_run(capsys, team), team) == []
     write(team.project / ".gitignore", "guides/\n")
     assert ignore_lines(dry_run(capsys, team), team) == ["!/guides/"]
@@ -903,10 +1155,39 @@ def test_a_place_that_cannot_be_made_is_named_and_stops_nothing(
 ) -> None:
     """No line for `.gitignore` is given for it: the line would show git a service's files."""
     team = made(root, "parent")
+    free = dict(offers(dry_run(capsys, team), team))
     plant(team.project)
     run = dry_run(capsys, team)
     assert (run.code, named(run, team)) == (0, ["docs/", "tasks/", PAGE])
     assert ignore_lines(run, team) == ["!/docs/"]
+    told = dict(offers(run, team))
+    for place in ("docs/", PAGE):
+        assert told[place].removeprefix(free[place]).endswith("tasks/"), told[place]
+
+
+@pytest.mark.parametrize("plant", NO_FILE)
+def test_a_contribution_page_that_is_no_file_is_named_and_never_opened(
+    root: Path, capsys: pytest.CaptureFixture[str], plant: Callable[[Path], None]
+) -> None:
+    """The scaffold stops before its first write, and the dry run goes on."""
+    team = made(root, "monorepo")
+    plant(team.project)
+    page = PAGE if os.path.lexists(team.project / PAGE) else f".github/{PAGE}"
+    before = [
+        path for path in sorted(team.project.rglob("*")) if ".git/" not in str(path)
+    ]
+    run = dry_run(capsys, team)
+    assert (run.code, named(run, team)) == (0, ["docs/", "tasks/", page])
+    assert section(run, KIT_PAGE) == []
+    assert all(
+        dict(offers(run, team))[name].endswith(page) for name in ("docs/", "tasks/")
+    )
+    stopped = scaffolded(capsys, team.project, "--docs-home", "docs")
+    assert stopped.code == 2 and page in stopped.lines[-1], stopped.out
+    after = [
+        path for path in sorted(team.project.rglob("*")) if ".git/" not in str(path)
+    ]
+    assert after == before
 
 
 @pytest.mark.parametrize("own", ["Contributing.md", f".github/{PAGE}"])

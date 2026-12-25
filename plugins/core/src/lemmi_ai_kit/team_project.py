@@ -157,6 +157,10 @@ TEAM_RULES_FILE = ".ai/team-rules.md"
 DOCS_HOME_KEY = "docs-home"
 DOCS_HOME = "docs"
 CLONE_URL_COLUMN = "Clone URL"
+# The team project has a use for these names at its top: `task_files.TASKS`, `progress_page.PAGE` and
+# `team_setup.CONTRIBUTING`, letter case folded. Those modules import this one.
+NO_DOCS_HOME = frozenset(("tasks", "progress.md", "contributing.md"))
+
 _DOCS = f"{DOCS_HOME_KEY}, which is {DOCS_HOME} without a line of its own,"
 _DOCS_OUTSIDE = (
     f"{_DOCS} names no folder inside the team project; write its path from the project's top "
@@ -695,6 +699,11 @@ def _checked_docs_home(team_project: Path, value: object) -> tuple[str | None, s
     parts = inside.relative_to(team_project.resolve()).parts
     if not parts:
         return None, _DOCS_OUTSIDE
+    if {parts[0].casefold(), PurePosixPath(home).parts[0].casefold()} & NO_DOCS_HOME:
+        return None, (
+            f"{_DOCS} is a name that the team project uses for its tasks or for a page; name "
+            "another folder"
+        )
     if workspace.GIT_ENTRY in (part.casefold() for part in parts):
         return None, f"{_DOCS} lies in git's own folder; name another folder"
     if _local_only((*parts, "page.md")) is not None:

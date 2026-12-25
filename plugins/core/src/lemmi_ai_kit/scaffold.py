@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import difflib
 import errno
+import json
 import os
 import re
 from collections.abc import Sequence
@@ -422,24 +423,32 @@ def _kind_inside_ai(rel_inside: str) -> Kind:
     return "managed"
 
 
-def team_kit_text(release: str, packs: Sequence[str]) -> bytes:
+def team_kit_text(
+    release: str, packs: Sequence[str], docs_home: str | None = None
+) -> bytes:
     """The team kit file a team setup seeds: `release`, the release part of the installed kit's
-    version, never the build stamp after a `+`, and each pack the lead chose, once, in the order
-    given. team-project status and service-index check every value before they use it."""
+    version, never the build stamp after a `+`, each pack the lead chose, once, in the order
+    given, and the docs home when one is given. team-project status and service-index check every
+    value before they use it."""
     listed = ", ".join(f'"{pack}"' for pack in dict.fromkeys(packs))
+    # A name that JSON quotes reads the same as TOML.
+    home = "" if docs_home is None else json.dumps(docs_home, ensure_ascii=False)
     return (
         "# The team's kit release and packs. kit-setup wrote them at team setup; the lead edits\n"
         "# release to move the team, and every member's kit is checked against it.\n"
         f'release = "{release}"\n'
-        f"packs = [{listed}]\n"
+        f"packs = [{listed}]\n" + (home and f"{team_project.DOCS_HOME_KEY} = {home}\n")
     ).encode()
 
 
 def plan(
-    manifest: Manifest, team_packs: Sequence[str] = (), ai_folder: bool = True
+    manifest: Manifest,
+    team_packs: Sequence[str] = (),
+    ai_folder: bool = True,
+    docs_home: str | None = None,
 ) -> list[PlannedFile]:
     """Compute every project-owned file a scaffold would place: with `team_packs`, a team
-    setup's, the team kit file too; without `ai_folder`, the folder-only seed of a monorepo's
+    setup's, the team kit file too, which names `docs_home`; without `ai_folder`, the folder-only seed of a monorepo's
     service folder, `AGENTS.md` and `CLAUDE.md` alone, so no `.ai/` there moves the kit project
     off the repository's top folder. Raises `ValueError` for a team setup when the installed kit
     cannot read its own release, which the file must hold, and for a team setup with no `.ai/`
@@ -478,28 +487,39 @@ def plan(
                 f"the installed kit cannot read its own release, so "
                 f"{team_project.TEAM_KIT_FILE} cannot be seeded"
             )
-        kit = team_kit_text(release, team_packs)
+        kit = team_kit_text(release, team_packs, docs_home)
         planned.append(PlannedFile(team_project.TEAM_KIT_FILE, kit, "seed"))
 
     return planned
 
 
-def _team_places(target: Path, docs_home: str) -> list[PlannedFile]:
-    """What the team project `target` still needs for its tasks and docs, and its contribution page,
-    which is kept where the team has one. Raises `ValueError` when a place cannot be used, so the
-    run stops before its first write."""
-    home, refused = _checked_docs_home(target, docs_home)
+def _docs_home_of(target: Path, given: str, kit_file_stays: bool) -> str:
+    """The docs home `given` on the command line, checked as the team kit file's is. Raises
+    `ValueError` when it cannot be used, or when that file stays and names another one."""
+    home, refused = _checked_docs_home(target, given)
     if home is None:
         raise ValueError(refused)
+    other = team_setup.other_docs_home(target, home) if kit_file_stays else ""
+    if other:
+        raise ValueError(other)
+    return home
+
+
+def _team_places(target: Path, home: str) -> list[PlannedFile]:
+    """What the team project `target` still needs for its tasks and docs, `home` its docs home, and
+    its contribution page. A page of the team's own is no file of the plan, so no flag writes it.
+    Raises `ValueError` when a place cannot be used, so the run stops before its first write."""
     try:
         folders = team_setup.new_folders(target, home)
+        pages = team_setup.contributing_pages(target)
     except CouldNotMeasure as problem:
         where = shown(problem.path, target)
         raise ValueError(f"{where}: {problem.what}") from None
-    page, *_ = team_setup.contributing_pages(target) or [team_setup.CONTRIBUTING]
+    kits = [page for page in pages if team_setup.is_the_kits(target, page)]
+    page = kits[:1] if pages else [team_setup.CONTRIBUTING]
     return [
         *(PlannedFile(f"{name}/{team_setup.HOLDER}", b"", "seed") for name in folders),
-        PlannedFile(page, team_setup.contributing_text(), "seed"),
+        *(PlannedFile(name, team_setup.contributing_text(), "seed") for name in page),
     ]
 
 
@@ -846,9 +866,12 @@ def scaffold(
     and a linked file has none.
     """
     report = Report()
-    planned = plan(manifest, team_packs, ai_folder)
+    home: str | None = None
     if docs_home is not None:
-        planned += _team_places(target, docs_home)
+        home = _docs_home_of(target, docs_home, not (team_packs and reseed))
+    planned = plan(manifest, team_packs, ai_folder, home)
+    if home is not None:
+        planned += _team_places(target, home)
     for item in planned:
         action = _decide(target, item, force=force, reseed=reseed)
         diagnosis = _diagnose(target, item, action)

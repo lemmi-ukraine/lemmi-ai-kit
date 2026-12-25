@@ -25,7 +25,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from lemmi_ai_kit import progress_page, workspace
+from lemmi_ai_kit import progress_page, team_project, workspace
 from lemmi_ai_kit.git_objects import (
     _git,  # pyright: ignore[reportPrivateUsage]
     _GitFailed,  # pyright: ignore[reportPrivateUsage]
@@ -48,8 +48,10 @@ MARK = "<!-- lemmi-ai-kit:contributing -->"
 DOCS_FOLDERS = ("flows", "journeys", "reference", "decisions")
 # git holds no empty folder.
 HOLDER = ".gitkeep"
-# Where a git host reads a contribution page, the project's top folder first.
+# Where a git host reads a contribution page, the project's top folder first, and its name without
+# the ending, letter case folded.
 _PAGE_FOLDERS = ("", ".github", "docs")
+_PAGE_STEM = "contributing"
 _IGNORE_FILE = ".gitignore"
 _MY_IGNORE_FILE = "core.excludesFile"
 # In an ignore file these are signs of a pattern, and a backslash before one makes it the sign itself.
@@ -84,32 +86,125 @@ def _there(project: Path, folder: str) -> bool:
     return True
 
 
+def _services_in(project: Path) -> set[str]:
+    """The names, letter case folded, of the services that lie in the team project, as its map gives
+    them; none without a map. Could not measure when the map cannot be read."""
+    block = team_project.own_team_map(project)
+    if block is None:
+        return set()
+    if not workspace.same_path(team_project.services_folder(block), project):
+        return set()
+    return {name.casefold() for name in team_project.map_services(block)}
+
+
 def contributing_pages(project: Path) -> list[str]:
-    """The contribution pages the project has, wherever a git host reads one and in any letter case,
-    the top folder's first."""
+    """The team's contribution pages, wherever a git host reads one, in any letter case and with any
+    ending, the top folder's first. A folder that is a service or a repository of its own, or that a
+    link leads out of the project, is not looked into. Could not measure when a page is no plain
+    file, which is never opened, and when the team map cannot be read."""
+    services = _services_in(project)
     pages: list[str] = []
     for folder in _PAGE_FOLDERS:
+        inside = workspace.guard(project, folder).path is not None
+        own_repository = folder and workspace.present(
+            project / folder / workspace.GIT_ENTRY
+        )
+        if not inside or own_repository or folder in services:
+            continue
         try:
             names = sorted(os.listdir(project / folder))
         except OSError:  # no such folder
             continue
-        pages += [
-            (PurePosixPath(folder) / name).as_posix()
-            for name in names
-            if name.casefold() == CONTRIBUTING.casefold()
-        ]
+        for name in names:
+            page = project / folder / name
+            if PurePosixPath(name).stem.casefold() != _PAGE_STEM:
+                continue
+            if page.is_dir() and name.casefold() != CONTRIBUTING.casefold():
+                continue  # a folder about contributing
+            if not page.is_file():
+                raise CouldNotMeasure(
+                    page, None, "it is no plain file; move it or take it away"
+                )
+            pages.append((PurePosixPath(folder) / name).as_posix())
     return pages
+
+
+def _lines_of(project: Path, page: str) -> list[str]:
+    opened = workspace.guard(project, page).path
+    try:
+        text = "" if opened is None else opened.read_text("utf-8-sig", errors="replace")
+    except OSError:
+        return []
+    return [line.strip() for line in text.splitlines()]
+
+
+def is_the_kits(project: Path, page: str) -> bool:
+    """Whether the contribution page `page` is the one the kit made: its first line is the mark. Below
+    a text of the team's own, the mark says only that the kit's rules are there."""
+    return _lines_of(project, page)[:1] == [MARK]
 
 
 def contributing_text() -> bytes:
     return (assets_root() / "team" / CONTRIBUTING).read_bytes()
 
 
+def _cut_off(home: Path) -> bool:
+    """Whether the docs home `home` is what a set-up left that was cut off: it holds some of the
+    kit's folders, with nothing but the kit's `.gitkeep` in them, and nothing else."""
+    try:
+        return bool(os.listdir(home)) and all(
+            folder.name in DOCS_FOLDERS
+            and not workspace.is_link(folder)
+            and set(os.listdir(folder)) <= {HOLDER}
+            for folder in home.iterdir()
+        )
+    except OSError:  # a file, or a folder that cannot be listed
+        return False
+
+
+def _new_kinds(project: Path, home: str) -> list[str]:
+    """The folders the scaffold makes in the docs home `home`: all four when it is not there, the
+    rest of them when a run was cut off, none in a folder of the team's own. Could not measure as
+    `_there` is."""
+    if not _there(project, home):
+        return list(DOCS_FOLDERS)
+    if not _cut_off(project / home):
+        return []
+    return [
+        name for name in DOCS_FOLDERS if not (project / home / name / HOLDER).exists()
+    ]
+
+
 def new_folders(project: Path, home: str) -> list[str]:
-    """The folders the project still needs, `home` its docs home: the four of a docs home that is not
-    there yet, and `tasks`. Could not measure as `_there` is."""
-    new = [] if _there(project, home) else [f"{home}/{name}" for name in DOCS_FOLDERS]
+    """The folders the project still needs: those of its docs home `home`, and `tasks`. Could not
+    measure as `_there` is."""
+    new = [f"{home}/{name}" for name in _new_kinds(project, home)]
     return new if _there(project, TASKS) else [*new, TASKS]
+
+
+def _names_docs_home(project: Path) -> bool:
+    """Whether the team kit file, which reads, has a line for the docs home."""
+    try:
+        text = (project / TEAM_KIT_FILE).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return False
+    return DOCS_HOME_KEY in tomllib.loads(text)
+
+
+def other_docs_home(project: Path, home: str) -> str:
+    """Why the team kit file, as it is, does not go with the docs home `home`: it cannot be read, or
+    names another; empty when it goes with it."""
+    kit = team_project.read_team_kit(project)
+    if kit.problem and workspace.present(project / TEAM_KIT_FILE):
+        return f"{TEAM_KIT_FILE}: {kit.problem}"
+    if not _names_docs_home(project) or kit.docs_home == home:
+        return ""
+    if kit.docs_home is None:
+        return f"{TEAM_KIT_FILE}: {kit.docs_home_problem}"
+    return (
+        f"{TEAM_KIT_FILE} names {kit.docs_home} as the docs home, and --docs-home names {home}; "
+        "give the same folder, or change that line first"
+    )
 
 
 # --- what the dry run says --------------------------------------------------------------------
@@ -121,28 +216,12 @@ class Offers:
     page: tuple[str, ...] = ()  # the kit's page, when the team has one of its own
 
 
-def _asks_for_docs_home(project: Path, home: str | None) -> bool:
+def _asks_for_docs_home(project: Path) -> bool:
     """Whether nobody said yet that the folder `docs`, which is there, is the docs home: the team kit
-    file has no line for it, and the folder does not hold the kit's four."""
-    try:
-        kit = tomllib.loads((project / TEAM_KIT_FILE).read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        kit = {}
-    return (
-        home is not None
-        and DOCS_HOME_KEY not in kit
-        and (project / DOCS_HOME).is_dir()
-        and not all((project / DOCS_HOME / name).is_dir() for name in DOCS_FOLDERS)
-    )
-
-
-def _has_mark(project: Path, page: str) -> bool:
-    opened = workspace.guard(project, page).path
-    try:
-        text = "" if opened is None else opened.read_text("utf-8-sig", errors="replace")
-    except OSError:
-        return False
-    return any(line.strip() == MARK for line in text.splitlines())
+    file has no line for it, and the folder is not the kit's, whole or cut off."""
+    docs = project / DOCS_HOME
+    kits = all((docs / name).is_dir() for name in DOCS_FOLDERS) or _cut_off(docs)
+    return docs.is_dir() and not kits and not _names_docs_home(project)
 
 
 def _ignored_by(
@@ -287,16 +366,18 @@ def _places(project: Path, home: str | None, pages: Sequence[str]) -> Iterator[_
             continue
         try:
             new = not _there(project, folder)
+            made = _new_kinds(project, folder) if folder == home else []
         except CouldNotMeasure:
             continue
         inside = (project / folder).resolve().relative_to(project.resolve()).as_posix()
         kinds = [f"{inside}/{name}" for name in DOCS_FOLDERS] if folder == home else []
+        keepers = [f"{inside}/{name}" for name in made] or ([inside] if new else [])
         yield _Place(
             f"{inside}/",
             tuple(f"{kind}/" for kind in kinds),
             (
                 *(f"{at}/{_NEW_FILE}" for at in (inside, *kinds)),
-                *(f"{at}/{HOLDER}" for at in kinds or [inside] if new),
+                *(f"{at}/{HOLDER}" for at in keepers),
             ),
         )
     for page in (progress_page.PAGE, *pages[:1]):
@@ -306,53 +387,76 @@ def _places(project: Path, home: str | None, pages: Sequence[str]) -> Iterator[_
 def offers(project: Path, root: Path, kit: TeamKit) -> Offers:
     """What the dry run says of the team project `project`, whose team kit file reads `kit`: a line
     for each place it lacks and each it hides, paths as seen from `root`, and the kit's page to show
-    beside one of the team's own."""
-    lines: list[str] = []
+    beside one of the team's own. One place that cannot be made stops the scaffold, so the offer of
+    each other one says what it waits for."""
     home = kit.docs_home
     kit_file = shown(project / TEAM_KIT_FILE, root)
+    said: dict[str, str] = {}
+    makes: list[str] = []
+    stops: list[str] = []
+    asks = home is not None and _asks_for_docs_home(project)
     if home is None:
-        lines.append(f"{kit_file}: no docs home: {kit.docs_home_problem}")
-    asks = _asks_for_docs_home(project, home)
-    if asks:
-        lines.append(
-            f"{shown(project / DOCS_HOME, root)}/: the team's own folder; ask which folder is the "
-            f'docs home, and write the answer as a line {DOCS_HOME_KEY} = "<folder>" into '
-            f"{kit_file}"
-        )
+        stops.append(kit_file)
+        said[kit_file] = f"no docs home: {kit.docs_home_problem}"
     for folder in (home, TASKS):
         if folder is None:
             continue
         name = f"{shown(project / folder, root)}/"
         try:
-            if not _there(project, folder):
-                kinds = f", with {', '.join(DOCS_FOLDERS)}" if folder == home else ""
-                lines.append(f"{name}: none yet; scaffold --docs-home makes it{kinds}")
+            there = _there(project, folder)
+            kinds = _new_kinds(project, folder) if folder == home else []
         except CouldNotMeasure as problem:
-            lines.append(f"{name}: scaffold cannot make it: {problem.what}")
-    pages = contributing_pages(project)
-    marked = any(_has_mark(project, page) for page in pages)
-    if not pages:
-        page = shown(project / CONTRIBUTING, root)
-        lines.append(
-            f"{page}: none yet; scaffold --docs-home makes it, the page for a member without the "
-            "kit"
+            stops.append(name)
+            said[name] = f"scaffold cannot make it: {problem.what}"
+            continue
+        if asks and folder == home:
+            said[name] = (
+                "the team's own folder; ask which folder is the docs home, and write the answer as "
+                f'a line {DOCS_HOME_KEY} = "<folder>" into {kit_file}'
+            )
+        elif kinds or not there:
+            makes.append(name)
+            said[name] = (
+                "a set-up was cut off here; scaffold --docs-home makes the rest"
+                if there
+                else "none yet; scaffold --docs-home makes it"
+            ) + (f": {', '.join(kinds)}" if kinds else "")
+    pages: list[str] = []
+    own = False
+    page = shown(project / CONTRIBUTING, root)
+    try:
+        pages = contributing_pages(project)
+    except CouldNotMeasure as problem:
+        stops.append(shown(problem.path, root))
+        said[stops[-1]] = f"scaffold stops at it: {problem.what}"
+    else:
+        own = bool(pages) and not any(
+            MARK in _lines_of(project, page) for page in pages
         )
-    elif not marked:
-        lines.append(
-            f"{shown(project / pages[0], root)}: the team's own page, kept as it is; the kit's text "
-            "is below. Add what helps a member without the kit, with its first line, which ends "
-            "this note"
-        )
+        if own:
+            said[shown(project / pages[0], root)] = (
+                "the team's own page, kept as it is; the kit's text is below. Add what helps a "
+                "member without the kit below your own text, with its first line, which ends this "
+                "note"
+            )
+        elif not pages:
+            pages = [CONTRIBUTING]
+            makes.append(page)
+            said[page] = (
+                "none yet; scaffold --docs-home makes it, the page for a member without the kit"
+            )
+    for name in makes if stops else ():
+        said[name] += f"; it waits for {', '.join(stops)}"
     if asks:
-        # Until the answer is there, no line shows git what the team keeps in `docs/`.
-        home = None
+        home = None  # until the answer is there, no line shows git what the team keeps in it
     hidden: dict[str, str] = {}
-    for place in _places(project, home, pages or [CONTRIBUTING]):
+    for place in _places(project, home, pages):
         if asks and place.name.startswith(f"{DOCS_HOME}/"):
             continue
-        for line, said in _hidden(project, root, place).items():
-            hidden.setdefault(line, said)
+        for line, sentence in _hidden(project, root, place).items():
+            hidden.setdefault(line, sentence)
     text = contributing_text().decode("utf-8").splitlines()
     return Offers(
-        (*lines, *hidden.values()), tuple(text) if pages and not marked else ()
+        (*(f"{name}: {what}" for name, what in said.items()), *hidden.values()),
+        tuple(text) if own else (),
     )
