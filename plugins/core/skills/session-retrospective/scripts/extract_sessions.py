@@ -59,7 +59,7 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 # --- schema contract (machine source of truth; mirrored in extractor-output-schema.md) ---
 # v4 is ADDITIVE-ONLY over v3: existing keys/shapes unchanged (other consumers — the SKILL.md
@@ -106,6 +106,10 @@ SCHEMA_VERSION = 13
 # v13 renames, adds and removes no key. It MOVES counts: the records a fork's folder holds as copies
 # in the source's helper transcripts are left out as v12 leaves out the main transcript's, and out
 # of kitUsage in every run (copied_helper_record).
+# v14 renames and removes no key and moves no count. It adds sessions[].cutReplies, the replies the
+# harness says were cut off while they were written, with what the transcript kept of each and the
+# nearest record of a cause, main thread and sub-agents apart, and stats.cutReplies, their totals
+# (see the comment above CUT_REPLY_OPENING).
 SCHEMA_KEYS = {
     "top": [
         "schemaVersion",
@@ -143,6 +147,7 @@ SCHEMA_KEYS = {
         "knowledgeUse",  # v7: home reads, main thread and sub-agents apart
         "transcriptOmittedBytes",  # v8: bytes the 120 KB cap left out of the digest
         "kitUsage",  # v10: kit use by registry id, tools by thread, not-counted figures
+        "cutReplies",  # v14: replies cut off while written, main thread and sub-agents apart
     ],
 }
 
@@ -1000,6 +1005,188 @@ def tool_input_summary(name, inp):
     return redact(_LINE_BREAK_RE.sub(" ", str(s)))[:cap]
 
 
+# --- replies cut off (v14) -------------------------------------------------------------------
+# When the stream of a reply ends before the reply does, the harness writes a user record of its own
+# (isMeta) that opens with CUT_REPLY_OPENING and goes on in one of two wordings, and the model starts
+# again. sessions[].cutReplies counts those records and stats.cutReplies totals them. It is
+# report-only, counts beside the classes, and holds no text of a reply or a person.
+#   * A record is judged by its own type and marks and by the start of its text. The same sentences
+#     stand in tool results, notifications, request blobs and prose, and none of those is a cut.
+#   * The reply is the last assistant record before the cut on the same thread. API errors are
+#     passed over, since the harness writes those, and one reply is taken by one cut. `kept` is what
+#     the transcript holds of it, over every record of its message id. It is never the reply's
+#     length: what was lost is in no record. A thinking block is often signed and without its text,
+#     so nothing readable was kept.
+#   * A cause is a usage-limit stop, a sleep of the computer or a refused access on the same thread,
+#     before or after the cut. Next to is a distance in time and proves no cause.
+CUT_REPLY_OPENING = "Your response above was cut off mid-stream"
+SLEEP_SENTENCE = "Your computer went to sleep"
+# The harness's error codes for a refused sign-in, organisation, account or cloud credential: the
+# list of SDKAssistantMessageError in the Agent SDK reference (code.claude.com).
+ACCESS_ERROR_CODES = frozenset(
+    (
+        "authentication_failed",
+        "oauth_org_not_allowed",
+        "account_on_hold",
+        "cloud_credential_error",
+    )
+)
+# A session that another sign-in began is refused under the general code invalid_request, so its
+# text tells it.
+SIGN_IN_REFUSAL_RE = re.compile(r"Nothing was sent: [^.]*\bsign-in\b")
+CUT_CAUSES = ("usage-limit", "sleep", "access-error")
+# The largest distance in seconds between a cut and a cause that counts as next to it. The cut record
+# comes late: in one transcript store (334 cuts, 2026-12-25) up to 20 minutes after the last record
+# of its reply, two in three of them 15 to 18, and what ended the stream can stand anywhere in
+# between. A starting value, not calibrated.
+CUT_CAUSE_NEAR_S = 1200
+# The blocks of a reply that can be read back, by the name `kept` gives each.
+KEPT_KINDS = {"thinking": "thinking", "text": "text", "tool_use": "toolCall"}
+
+
+def is_cut_reply(obj):
+    """True for the harness's record of a reply that was cut off while it was written."""
+    if obj.get("type") != "user" or obj.get("isMeta") is not True:
+        return False
+    text = result_text(_message_content(obj))
+    return text.lstrip().startswith(CUT_REPLY_OPENING)
+
+
+def cut_cause(obj):
+    """Which of CUT_CAUSES an API error is, or None. The caller has read the harness's mark of one
+    (isApiErrorMessage): prose that quotes a cause carries no mark and never gets here."""
+    if is_usage_limit_stop(obj):
+        return "usage-limit"
+    text = result_text(_message_content(obj)).lstrip()
+    if SLEEP_SENTENCE in text:
+        return "sleep"
+    code = obj.get("error")
+    if isinstance(code, str) and code in ACCESS_ERROR_CODES:
+        return "access-error"
+    return "access-error" if SIGN_IN_REFUSAL_RE.match(text) else None
+
+
+def _kept_of(block):
+    """What one block of a reply keeps, as (kind of KEPT_KINDS, characters), or None when nothing
+    of it can be read. A tool call's characters are those of its input as JSON."""
+    kind = block.get("type") if isinstance(block, dict) else None
+    if kind == "tool_use":
+        kept = json.dumps(block.get("input") or {}, ensure_ascii=False)
+    else:
+        kept = block.get(kind) if kind in ("thinking", "text") else None
+    return (KEPT_KINDS[kind], len(kept)) if isinstance(kept, str) and kept else None
+
+
+class _CutReplies:
+    """The cut replies of one thread: `note` takes each record in order, `close` adds the thread's
+    figures to a tally (new_cut_tally)."""
+
+    def __init__(self):
+        self.cuts = []  # (timestamp, reply or None) per cut
+        self.causes = []  # (kind, seconds since the epoch)
+        self.sleeps = 0
+        self.replies = {}  # message id -> {"model", "kept"}
+        self.reply = None  # the last reply, until a cut takes it
+
+    def note(self, obj, copied=False):
+        """`copied` marks a record another session counts (leave_copy_out): it is no cut and no
+        sleep of this thread, but it can be the reply or the cause beside a cut that is."""
+        if is_cut_reply(obj):
+            if not copied:
+                self.cuts.append((obj.get("timestamp"), self.reply))
+            self.reply = None
+        elif obj.get("type") != "assistant":
+            return
+        elif obj.get("isApiErrorMessage") is True:
+            kind = cut_cause(obj)
+            when = _kit_time(obj.get("timestamp"))
+            if kind and when is not None:
+                self.causes.append((kind, when))
+            if kind == "sleep" and not copied:
+                self.sleeps += 1
+        else:
+            self._note_reply(obj)
+
+    def _note_reply(self, obj):
+        message = obj.get("message")
+        message = message if isinstance(message, dict) else {}
+        model, name = message.get("model"), message.get("id")
+        new = {"model": model if isinstance(model, str) and model else None, "kept": {}}
+        named = isinstance(name, str) and name
+        self.reply = self.replies.setdefault(name, new) if named else new
+        kept = self.reply["kept"]
+        for block in _record_blocks(message.get("content")):
+            found = _kept_of(block)
+            if found:
+                kept[found[0]] = kept.get(found[0], 0) + found[1]
+
+    def _nearest(self, when):
+        """The cause nearest to `when`, with its distance in whole seconds: below 0 when the cause
+        stands before the cut. None when the thread has none, or the cut no time."""
+        if when is None or not self.causes:
+            return None
+        kind, at = min(self.causes, key=lambda cause: abs(cause[1] - when))
+        return {"kind": kind, "seconds": round(at - when)}
+
+    def close(self, tally):
+        tally["cuts"] += len(self.cuts)
+        tally["sleeps"] += self.sleeps
+        for stamp, reply in self.cuts:
+            when = _kit_time(stamp)
+            tally["replies"].append(
+                {
+                    "time": stamp if when is not None else None,
+                    "model": reply["model"] if reply else None,
+                    "kept": reply["kept"] if reply else {},
+                    "nearestCause": self._nearest(when),
+                }
+            )
+
+
+def new_cut_tally():
+    """The cut replies of one side of a session, the main thread or its sub-agents."""
+    return {"cuts": 0, "sleeps": 0, "replies": []}
+
+
+def _cut_group(reply):
+    """The group of stats.cutReplies' `nextTo` one cut counts in. A cut without a time has no
+    distance, so it is not one that stands next to nothing."""
+    if reply["time"] is None:
+        return "noTime"
+    cause = reply["nearestCause"]
+    near = cause is not None and abs(cause["seconds"]) <= CUT_CAUSE_NEAR_S
+    return cause["kind"] if near else "none"
+
+
+def _cut_totals(tallies):
+    """The totals of stats.cutReplies over `tallies` (new_cut_tally); no cut has no shares."""
+    replies = [reply for tally in tallies for reply in tally["replies"]]
+    near = dict.fromkeys((*CUT_CAUSES, "none", "noTime"), 0)
+    for reply in replies:
+        near[_cut_group(reply)] += 1
+    cuts = sum(tally["cuts"] for tally in tallies)
+    shares = {group: round(n / cuts, 3) for group, n in near.items()} if cuts else None
+    return {
+        "cuts": cuts,
+        "sleeps": sum(tally["sleeps"] for tally in tallies),
+        "keptNothing": sum(not reply["kept"] for reply in replies),
+        "nextTo": near,
+        "shares": shares,
+    }
+
+
+def cut_reply_stats(sessions):
+    """stats.cutReplies: the totals of the main threads, of the sub-agents and of all."""
+    main = [s["cutReplies"]["main"] for s in sessions]
+    sub = [s["cutReplies"]["subAgents"] for s in sessions]
+    return {
+        "nextToSeconds": CUT_CAUSE_NEAR_S,
+        "main": _cut_totals(main),
+        "subAgents": _cut_totals(sub),
+        "all": _cut_totals([*main, *sub]),
+    }
+
+
 # --- per-session processing ------------------------------------------------------------------
 def iter_jsonl(path, left_out=None, unreadable=None):
     """Yield parsed objects from a JSONL file; skip malformed lines without aborting.
@@ -1159,6 +1346,7 @@ def process_session(
         "userRejected": 0,  # every user-rejected result; `user_rejected` below is a capped sample
         "hookDenials": 0,  # every hook-blocked result; `hook_denials` below is a capped sample
         "environmentShapes": {},  # v5: environment shape -> count; the category holds the total
+        "cutReplies": {"main": new_cut_tally(), "subAgents": new_cut_tally()},  # v14
     }
     # cross-session error samples collected by the caller; here we collect locally then return
     local_errors = defaultdict(list)  # category -> [redacted sample]
@@ -1204,6 +1392,7 @@ def process_session(
         if not emit(line, operator=True):
             operator_tail.append(_lf(line))
 
+    cut_replies = _CutReplies()
     copied = {"left out": 0, "kept": 0, "origins": set()}
     for obj in iter_jsonl(jsonl_path, left_out):
         note_cwd(uses, obj)  # a copied record too: the first folder is the one the session began in
@@ -1213,7 +1402,9 @@ def process_session(
             # The fork's own result may answer a call it copied: a question that was open.
             if obj.get("type") == "assistant":
                 _learn_tool_names(obj, id_to_tool)
+            cut_replies.note(obj, copied=True)
             continue
+        cut_replies.note(obj)
         otype = obj.get("type")
         ts = obj.get("timestamp")
         if ts:
@@ -1382,6 +1573,8 @@ def process_session(
         # other entry types (last-prompt, queue-operation, file-history-snapshot, mode) are
         # intentionally ignored for behavioral analysis.
 
+    cut_replies.close(sess["cutReplies"]["main"])
+
     # behavioral aggregates
     sess["behavior"]["reReads"] = [
         {"file": redact(f), "count": n}
@@ -1455,7 +1648,14 @@ def process_session(
 
 
 def render_subagent(
-    jf, left_out=None, shapes=None, hooks=None, skills=None, uses=None, fork=None
+    jf,
+    left_out=None,
+    shapes=None,
+    hooks=None,
+    skills=None,
+    uses=None,
+    fork=None,
+    cuts=None,
 ):
     """Parse one sub-agent transcript .jsonl → (redacted_text, msgs, errorsByCategory, samples).
 
@@ -1473,6 +1673,7 @@ def render_subagent(
     walk fills its own. `fork`, when given, is {"sid", "run", "copied"}: a record a fork
     copied here (copied_helper_record for the session `sid`) is counted in `copied` and left out
     or kept by the rule of the main walk (leave_copy_out, with process_session's `run`).
+    `cuts`, when given, is a tally (new_cut_tally) that receives this thread's cut replies.
     """
     id_to_tool = {}
     skill_ids = {}  # tool_use_id -> skill name
@@ -1496,6 +1697,7 @@ def render_subagent(
         lines.append(line)
         nbytes += b
 
+    cut_replies = _CutReplies()
     for obj in iter_jsonl(jf, left_out):
         otype = obj.get("type")
         if (
@@ -1506,7 +1708,9 @@ def render_subagent(
             # The helper's own result may answer a call it copied, as on the main thread.
             if otype == "assistant":
                 _learn_tool_names(obj, id_to_tool)
+            cut_replies.note(obj, copied=True)
             continue
+        cut_replies.note(obj)
         if otype in ("user", "assistant"):
             msgs += 1
         content = (obj.get("message") or {}).get("content")
@@ -1582,6 +1786,8 @@ def render_subagent(
                         )
                     status = "ok" if not cat else f"ERROR({cat}): {redact(txt)[:120]}"
                     emit(f"    -> {status}")
+    if cuts is not None:
+        cut_replies.close(cuts)
     return "\n".join(lines), msgs, dict(errs), samples
 
 
@@ -1604,10 +1810,11 @@ def walk_subagents(session_dir, sess, sessions_dir, left_out=None, uses=None, fo
     hooks = {}  # {"hookDenials": count}, over every helper of the session
     # the session's list of the helpers' Skill-tool loads, filled by every helper in turn
     skills = sess["subAgents"]["skillInvocations"]
+    cuts = sess["cutReplies"]["subAgents"]  # filled by every helper in turn too
     for jf in sorted(sub_root.rglob(SUBAGENT_GLOB)):
         left = fork["copied"]["left out"] if fork else 0
         text, msgs, errs, samples = render_subagent(
-            jf, left_out, shapes, hooks, skills, uses, fork
+            jf, left_out, shapes, hooks, skills, uses, fork, cuts
         )
         if not msgs and fork and fork["copied"]["left out"] > left:
             continue  # copies and no message of its own: the helper is the source session's
@@ -6599,6 +6806,7 @@ def main():
         # v6: the Skill tool inside sub-agent transcripts; the three keys above stay main-thread
         "subAgentSkillInvocations": _subagent_skill_invocations(sessions),
         "allToolsUsed": _merge_tools(sessions),
+        "cutReplies": cut_reply_stats(sessions),  # v14
     }
 
     deep_dive = select_deep_dive(sessions)
