@@ -2615,6 +2615,22 @@ def test_lint_exits_one_and_says_failed_on_findings(
     assert "LINT FAILED (1 finding(s))" in capsys.readouterr().out
 
 
+def test_the_changelog_lint_names_the_file_it_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A project keeps two logs, and a pass must not read as if it had covered both. The
+    `CHANGELOG.md` planted here would fail this lint, and the run over the good log passes."""
+    root = _project(tmp_path, changelog=_GOOD_CHANGELOG)
+    _write(root / "CHANGELOG.md", _GOOD_CHANGELOG.replace("SKILL-ADDED:", "NOPE:"))
+
+    assert main(["lint", "changelog", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        ".ai/ai-changelog.md:1: this lint reads this file only, never CHANGELOG.md",
+        "--- changelog: 0 finding(s) ---",
+        "LINT PASSED (0 finding(s))",
+    ]
+
+
 def test_lint_all_skips_a_missing_file_without_failing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

@@ -3689,11 +3689,19 @@ _FILE_LINTS = {
 def lint_file(
     target: str, text: str, where: str, since: date | None
 ) -> list[LintFinding]:
-    """Dispatch one of the three data files to its lint. Raises on any other target."""
+    """Dispatch one of the three data files to its lint. Raises on any other target.
+
+    The changelog's findings begin with a note that names the file read: a project also keeps
+    a `CHANGELOG.md`, and a pass would else read as if it covered that one.
+    """
     lint = _FILE_LINTS.get(target)
     if lint is None:
         raise ValueError(f"not a data-file lint target: {target!r}")
-    return lint(text, where, since)
+    findings = lint(text, where, since)
+    if target == "changelog":
+        only = "this lint reads this file only, never CHANGELOG.md"
+        findings.insert(0, LintFinding(where, 1, only, note=True))
+    return findings
 
 
 def handoff_files(root: Path) -> list[Path]:
