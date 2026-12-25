@@ -3607,6 +3607,13 @@ _MISREAD_ROWS: list[Row] = [
         "allow",
         "",
     ),
+    (
+        "a heredoc in a group in a group",
+        "((make; ls) | tee f; cat <<'EOF'\ngit show $ref:tests/x\nEOF\n)",
+        "allow",
+        "allow",
+        "",
+    ),
     ("a quote that never closes", "echo it's $ref:tests/x", "allow", "allow", ""),
     ("a string that never closes", 'echo $ref:tests/x "a', "allow", "allow", ""),
     # `$?` straight after a pipeline
@@ -3756,6 +3763,13 @@ _MISREAD_ROWS: list[Row] = [
         "",
     ),
     ("the exit in backticks", "echo `make | tail; echo $?`", "status", "status", ""),
+    (
+        "the exit read in backticks",
+        "make | tail; echo `echo $?`",
+        "status",
+        "status",
+        "",
+    ),
     ("printf before the pipe", "printf x | tee f; echo $?", "allow", "allow", ""),
     (
         "echo before the pipe",
@@ -3933,9 +3947,9 @@ def test_the_misread_table_states_its_surface() -> None:
     names = [row[0] for row in _MISREAD_ROWS]
     assert len(set(names)) == len(names)
     assert dict(Counter(row[2] for row in _MISREAD_ROWS)) == {
-        "allow": 63,
+        "allow": 64,
         "modifier": 21,
-        "status": 29,
+        "status": 30,
         "pipestatus": 3,
         "move": 1,
     }

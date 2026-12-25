@@ -997,12 +997,14 @@ class _MisreadScanner:
         ):
             self.found = kind
 
-    def _open(self, token: str) -> None:
+    def _open(self, token: str, end: int) -> None:
         outer = self._statements_level()
         outer.pieces.append(token)
         depth = token.count("(")
+        # `((` can also open a group in a group, where a heredoc is no shift: only `$((` counts
+        dollar = end > depth and self.text[end - depth - 1] == "$"
+        arithmetic = outer.arithmetic or (depth >= 2 and dollar)
         for _ in range(depth):
-            arithmetic = depth >= 2 or outer.arithmetic
             self.levels.append(_Level(arithmetic=arithmetic, passed=outer.passed))
 
     def _close(self) -> None:
@@ -1020,9 +1022,10 @@ class _MisreadScanner:
         inside = _BACKTICKS_ESCAPE.sub(r"\1", match.group(1))
         inner = _MisreadScanner(inside, self.zsh_modifiers)
         inner.zsh_pipestatus, inner.status = self.zsh_pipestatus, self.status
+        level = self._statements_level()
+        inner.levels[0].passed = level.passed
         found = inner.run()
         self.found = self.found or found
-        level = self._statements_level()
         level.pieces.append("`")
         level.passed = False
         return match.end()
@@ -1034,7 +1037,7 @@ class _MisreadScanner:
         if match.lastgroup == "close":
             self.levels.pop()
         elif match.lastgroup == "open":
-            self._open(match.group())
+            self._open(match.group(), match.end())
         else:
             self._read(match.lastgroup)
         return match.end()
@@ -1053,7 +1056,7 @@ class _MisreadScanner:
                     self._read(read.lastgroup)
             level.pieces.append(_unquote(str(kind), piece, powershell=False))
         elif kind == "open":
-            self._open(piece)
+            self._open(piece, match.end())
         elif kind == "close":
             self._close()
             return match.start() + 1  # the next `)` can be text of the string around
