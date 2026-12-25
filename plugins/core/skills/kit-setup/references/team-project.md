@@ -155,11 +155,11 @@ git ls-remote origin                                             # run on GitHub
 - The commit is made with exactly the message in the table. A trailer the agent's tool adds, such as
   `Co-Authored-By`, is part of that message: show it in the table first.
 - **`preflight` finds only the secrets it names:** its `looked for:` and `refused by name:` lines give
-  each form of key and each file name. A password in plain words, a key of another form, and one in an
-  archive, an office document or base64 pass it. Before you show the table, read the names of the files
-  it will send for one that often holds a secret and is not in those lines, such as a certificate file
-  or a copy of a database. Name each one right under the table; with none, say that you looked at the
-  names only. The lead decides what is left out.
+  each form of key and each file name, and the lines below them what it does not find, such as a key in
+  an archive. A password in plain words passes it too. Before you show the table, read the names of the
+  files it will send for one that often holds a secret and is not in those lines, such as a certificate
+  file or a copy of a database. Name each one right under the table; with none, say that you looked at
+  the names only. The lead decides what is left out.
 - **When the repository already has a commit,** in any layout, do not use `git add -A`: take the list
   and stage by path as A2 does, because `preflight` lists every tracked file and does not mark the
   ones that hold unfinished edits.
