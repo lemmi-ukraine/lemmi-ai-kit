@@ -18,6 +18,7 @@ repository, so no case contacts a remote.
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import os
 import shlex
@@ -31,10 +32,14 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from test_secret_forms import (  # a made-up value of each form
+    _ONE_EACH,  # pyright: ignore[reportPrivateUsage]
+)
 
 import lemmi_ai_kit
 from lemmi_ai_kit import (
     git_objects,
+    leak_check,
     scaffold,
     service_index,
     spec_tables,
@@ -42,6 +47,7 @@ from lemmi_ai_kit import (
     workspace,
 )
 from lemmi_ai_kit.cli import main
+from lemmi_ai_kit.secret_forms import EXAMPLE_ENDINGS, FORMS, LIMITS, REFUSED_NAMES
 
 TEAM_URL = "https://example.test/team/"
 SERVICES = ("orders", "billing")
@@ -1025,7 +1031,9 @@ def test_preflight_refuses_a_committed_home_path(
     git(project, "add", "paths.md")
     git(project, "commit", "-q", "-m", "paths")
     run = cli(capsys, "preflight", project)
-    assert refused(run) == ["refused: paths.md: holds an absolute home path"], run.out
+    assert refused(run) == [holds_a_home("paths.md", place=sent_by(project, "HEAD"))], (
+        run.out
+    )
     assert run.code == 1, run.out
 
 
@@ -1098,7 +1106,7 @@ def test_preflight_takes_no_folder_named_home_for_a_home_path(
     run = cli(capsys, "preflight", project)
     assert set(free) | set(held) <= set(listed(run)), run.out
     assert refused(run) == [
-        f"refused: {name}: holds an absolute home path" for name in held
+        holds_a_home(name, 3 if name == "later.md" else 1) for name in held
     ], run.out
 
 
@@ -1196,9 +1204,9 @@ def test_preflight_after_a_push_reads_what_head_would_send_and_no_other_branch(
     git(member, "commit", "-q", "-m", "mine dropped")
     git(member, "switch", "-q", "-c", "above-main")
     below = cli(capsys, "preflight", member)
-    assert refused(below) == ["refused: mine.md: holds an absolute home path"], (
-        below.out
-    )
+    assert refused(below) == [
+        holds_a_home("mine.md", place=sent_by(member, "HEAD~1"))
+    ], below.out
     assert below.code == 1, below.out
 
 
@@ -1252,7 +1260,8 @@ def test_preflight_after_a_push_refuses_a_detached_head_and_reads_its_commits(
     git(member, "commit", "-q", "-m", "mine dropped")
     detached = cli(capsys, "preflight", member)
     home, head = refused(detached)
-    assert home == "refused: mine.md: holds an absolute home path", detached.out
+    held = sent_by(member, "HEAD~1")
+    assert home == holds_a_home("mine.md", place=held), detached.out
     assert "detached" in head and "; run git switch -c <branch>" in head, head
     assert detached.code == 1, detached.out
     git(member, "switch", "-q", "-c", "team-files")
@@ -1283,7 +1292,7 @@ def test_preflight_reads_what_only_another_remote_holds(
     git(tmp_path, "init", "-q", "--bare", str(backup))
     git(member, "remote", "add", "backup", str(backup))
     git(member, "push", "-q", "backup", "team-files")
-    home = "refused: mine.md: holds an absolute home path"
+    home = holds_a_home("mine.md", place=sent_by(member, "HEAD~1"))
     unread = cli(capsys, "preflight", member)
     assert refused(unread) == [home], unread.out
     assert unread.code == 1, unread.out
@@ -1367,9 +1376,12 @@ def test_preflight_after_a_push_judges_a_pushed_file_only_when_it_is_sent_again(
     change_old_file(member, state)
     run = cli(capsys, "preflight", member)
     sent = OLD_FILE_STATES[state]
-    assert refused(run) == (
-        ["refused: old.md: holds an absolute home path"] if sent else []
-    ), run.out
+    place = STAGED if state in ("staged", "made executable") else ""
+    if state == "not pushed yet":
+        place = sent_by(member, "HEAD")
+    assert refused(run) == ([holds_a_home("old.md", place=place)] if sent else []), (
+        run.out
+    )
     assert run.code == (1 if sent else 0), run.out
     assert "old.md" in listed(run), run.out
     if not sent:
@@ -1383,11 +1395,26 @@ def test_preflight_after_a_push_judges_a_pushed_file_only_when_it_is_sent_again(
 SECRET_LINE = "clone https://u:p@example.test/x.git\n"
 
 
-def holds_a_url(path: str) -> str:
+def holds_a_url(path: str, line: int = 1, place: str = "") -> str:
     return (
-        f"refused: {path}: holds an http or https URL with user information, or a URL with "
-        "a password"
+        f"refused: {path}:{line}: holds an http or https URL with user information, or a URL "
+        f"with a password{place}"
     )
+
+
+def holds_a_home(path: str, line: int = 1, place: str = "") -> str:
+    return f"refused: {path}:{line}: holds an absolute home path{place}"
+
+
+# What follows a reason that only the copy in the index gives.
+STAGED = " (the staged copy only)"
+
+
+def sent_by(folder: Path, commit: str, later: int = 0) -> str:
+    """What follows a reason that `commit`, and `later` versions after it, give."""
+    short = git(folder, "rev-parse", "--short", commit).strip()
+    versions = f" and {later} later version{'' if later == 1 else 's'}" if later else ""
+    return f" (commit {short}{versions})"
 
 
 def committed(folder: Path, files: Mapping[str, str | None]) -> str:
@@ -1410,6 +1437,14 @@ sys.stdout.write(f"oid sha256:{hashlib.sha256(data).hexdigest()}\\nsize {len(dat
 """
 
 
+def not_here(path: str, place: str = "") -> str:
+    """What `preflight` says of a git-lfs pointer whose content is not on this machine."""
+    return (
+        f"{path}: could not measure: the content git-lfs keeps for it is not on this "
+        f"machine{place}"
+    )
+
+
 def use_lfs(member: Path) -> None:
     """The clean filter `lfs` in the clone `member`, its script beside it."""
     script = member.parent / "clean.py"
@@ -1425,17 +1460,18 @@ def test_preflight_reads_the_content_git_lfs_would_upload(
     """team-project-collaboration#TC-191, a file kept with git-lfs, for which git holds a pointer
     only (a clean filter writes it here, since git-lfs may not be installed). Its content is read
     from the working copy, unchanged as git sees it, and, once that holds another version, from
-    git-lfs's store, in UTF-16 here. The controls: content in neither place, a pointer whose id is
-    no SHA-256 and would lead elsewhere, and a file already pushed are not refused."""
+    git-lfs's store, in UTF-16 here. Content in neither place is could not measure
+    (team-progress-and-docs#TC-62). The controls, not refused: a pointer whose id is no SHA-256 and
+    would lead elsewhere, and a file already pushed."""
     member = pushed_member(tmp_path, {".gitattributes": "*.sql filter=lfs\n"})
     use_lfs(member)
     if push == "first":
         git(member, "remote", "remove", "origin")
-    committed(member, {"seed.sql": SECRET_LINE})
+    held = sent_by(member, committed(member, {"seed.sql": SECRET_LINE}))
     pointer = git(member, "show", "HEAD:seed.sql").splitlines()
     assert pointer[0].startswith("version https://git-lfs"), pointer  # precondition
     unchanged = cli(capsys, "preflight", member)
-    assert refused(unchanged) == [holds_a_url("seed.sql")], unchanged.out
+    assert refused(unchanged) == [holds_a_url("seed.sql", place=held)], unchanged.out
     committed(
         member,
         {"seed.sql": "select 1;\n", "id.txt": f"{pointer[0]}\noid sha256:abcde\n"},
@@ -1443,18 +1479,24 @@ def test_preflight_reads_the_content_git_lfs_would_upload(
     store = member / ".git" / "lfs" / "objects"
     write(store / "ab" / "cd" / "abcde", SECRET_LINE)
     nowhere = cli(capsys, "preflight", member)
-    assert (nowhere.code, refused(nowhere)) == (0, []), nowhere.out
+    assert nowhere.code == 2, nowhere.out
+    assert [line for line in nowhere.lines if "could not measure" in line] == [
+        not_here("seed.sql", held),
+        "preflight: could not measure",
+    ], nowhere.out
     content = pointer[1].removeprefix("oid sha256:")
     write(store / content[:2] / content[2:4] / content, "")
     (store / content[:2] / content[2:4] / content).write_bytes(
         SECRET_LINE.encode("utf-16")
     )
     stored = cli(capsys, "preflight", member)
-    assert refused(stored) == [holds_a_url("seed.sql")], stored.out
+    assert refused(stored) == [holds_a_url("seed.sql", place=held)], stored.out
     if push == "later":
+        # The worktree's own copy of the file is the pointer, so its content must be in the store.
+        store_content(store.parent, b"select 1;\n")
         git(member, "worktree", "add", "-q", "-b", "beside", str(tmp_path / "beside"))
         beside = cli(capsys, "preflight", tmp_path / "beside")
-        assert refused(beside) == [holds_a_url("seed.sql")], beside.out
+        assert refused(beside) == [holds_a_url("seed.sql", place=held)], beside.out
         git(member, "push", "-q", "origin", "main")
         pushed = cli(capsys, "preflight", member)
         assert (pushed.code, refused(pushed)) == (0, []), pushed.out
@@ -1494,13 +1536,13 @@ def test_preflight_does_not_take_chance_bytes_of_a_binary_for_a_home_path(
     git(member, "commit", "-q", "-m", "binaries")
     (member / "untracked.dat").write_bytes(chance)
     run = cli(capsys, "preflight", member)
-    path = "holds an absolute home path"
+    held = sent_by(member, "HEAD")
     assert sorted(refused(run)) == [
-        f"refused: drive.bin: {path}",
-        f"refused: home.bin: {path}",
-        f"refused: length.bin: {path}",
-        f"refused: row.bin: {path}",
-        holds_a_url("url.bin"),
+        holds_a_home("drive.bin", 2, held),
+        holds_a_home("home.bin", 2, held),
+        holds_a_home("length.bin", 1, held),
+        holds_a_home("row.bin", 1, held),
+        holds_a_url("url.bin", 2, held),
     ], run.out
 
 
@@ -1515,8 +1557,7 @@ def test_preflight_refuses_a_drive_path_in_text_as_before(
     (member / "utf-16.txt").write_bytes(f"\ufeff{line}".encode("utf-16-le"))
     (member / "utf-8.txt").write_bytes(f"\ufeff\0{line}".encode())
     assert refused(cli(capsys, "preflight", member)) == [
-        f"refused: {name}: holds an absolute home path"
-        for name in ("plain.txt", "utf-16.txt", "utf-8.txt")
+        holds_a_home(name) for name in ("plain.txt", "utf-16.txt", "utf-8.txt")
     ]
 
 
@@ -1526,11 +1567,14 @@ def test_preflight_misses_nothing_where_it_cuts_a_long_file(
     """team-project-collaboration#TC-97, a file read in pieces: a URL with a password that lies
     across the size a piece is cut from, and one in the last piece."""
     member = pushed_member(tmp_path)
-    cut = team_project._PIECE  # pyright: ignore[reportPrivateUsage]
+    cut = leak_check._PIECE  # pyright: ignore[reportPrivateUsage]
     write(member / "across.txt", "a" * (cut - 12) + f" {SECRET_LINE}more\n")
     write(member / "last.txt", "a line\n" * (cut // 3) + SECRET_LINE)
     run = cli(capsys, "preflight", member)
-    assert refused(run) == [holds_a_url(name) for name in ("across.txt", "last.txt")]
+    assert refused(run) == [
+        holds_a_url("across.txt"),
+        holds_a_url("last.txt", cut // 3 + 1),
+    ], run.out
 
 
 def test_preflight_misses_nothing_where_it_reads_the_objects_in_slices(
@@ -1547,9 +1591,7 @@ def test_preflight_misses_nothing_where_it_reads_the_objects_in_slices(
     for name in names:
         (member / name).unlink()  # the index copy alone is left
     run = cli(capsys, "preflight", member)
-    assert refused(run) == [
-        f"refused: {name}: holds an absolute home path" for name in names
-    ], run.out
+    assert refused(run) == [holds_a_home(name, 2, STAGED) for name in names], run.out
 
 
 def test_preflight_reads_git_lfs_content_for_a_pointer_alone(
@@ -1576,9 +1618,9 @@ def test_preflight_reads_git_lfs_content_for_a_pointer_alone(
         (member / name).unlink()  # the index copy alone is left
     run = cli(capsys, "preflight", member)
     assert refused(run) == [
-        holds_a_url("crlf.txt"),
-        holds_a_url("own.txt"),
-        "refused: own.txt: holds an absolute home path",
+        holds_a_url("crlf.txt", 1, STAGED),
+        holds_a_url("own.txt", 4, STAGED),
+        holds_a_home("own.txt", 3, STAGED),
     ], run.out
 
 
@@ -1597,7 +1639,9 @@ def test_preflight_reads_the_commits_a_merge_in_progress_brings_in(
     git(member, "switch", "-q", "--detach")
     one = committed(member, {"one.md": "one\n"})
     git(member, "switch", "-q", "--detach", "HEAD~1")
-    committed(member, {"two.md": "two\n", "key.md": SECRET_LINE})
+    held = sent_by(
+        member, committed(member, {"two.md": "two\n", "key.md": SECRET_LINE})
+    )
     two = committed(member, {"key.md": None})
     git(member, "switch", "-q", "beside" if where == "linked worktree" else "main")
     committed(member, {"mine.md": "mine\n"})
@@ -1607,9 +1651,10 @@ def test_preflight_reads_the_commits_a_merge_in_progress_brings_in(
     assert (before.code, refused(before)) == (0, []), before.out
     git(member, "merge", "-q", "--no-commit", "--no-ff", one, two)
     during = cli(capsys, "preflight", member)
-    assert refused(during) == [holds_a_url("key.md")], during.out
+    assert refused(during) == [holds_a_url("key.md", place=held)], during.out
     git(member, "commit", "-q", "-m", "merged")
-    assert refused(cli(capsys, "preflight", member)) == [holds_a_url("key.md")]
+    after = cli(capsys, "preflight", member)
+    assert refused(after) == [holds_a_url("key.md", place=held)], after.out
 
 
 # How a member's branch took in `origin/main`, which holds `old.md` with a home path, and the
@@ -1636,8 +1681,9 @@ def test_preflight_after_a_merge_of_origin_judges_no_file_origin_holds(
     git(member, "push", "-q", "origin", "theirs:main")
     git(member, "switch", "-q", "-c", "side", "main")
     committed(member, {"side.md": "side\n"})
+    held = ""
     if kind == "a credential a side branch added and deleted":
-        committed(member, {"key.md": SECRET_LINE})
+        held = sent_by(member, committed(member, {"key.md": SECRET_LINE}))
         committed(member, {"key.md": None})
     git(member, "switch", "-q", "main")
     committed(member, {"mine.md": "mine\n"})
@@ -1650,7 +1696,10 @@ def test_preflight_after_a_merge_of_origin_judges_no_file_origin_holds(
         assert len(git(member, "log", "-1", "--format=%P").split()) == 3  # precondition
     path = MERGES[kind]
     run = cli(capsys, "preflight", member)
-    assert refused(run) == ([] if path is None else [holds_a_url(path)]), run.out
+    held = held or sent_by(member, "HEAD")
+    assert refused(run) == ([] if path is None else [holds_a_url(path, place=held)]), (
+        run.out
+    )
     assert run.code == (0 if path is None else 1), run.out
     assert "old.md" in listed(run), run.out
 
@@ -1679,8 +1728,12 @@ def test_preflight_reads_utf_16_and_utf_32_after_a_byte_order_mark(
     )
     (member / "bare.txt").write_bytes(text)
     run = cli(capsys, "preflight", member)
-    names = ("index.txt", "file.txt", "mixed.txt", "commit.txt")
-    assert refused(run) == [holds_a_url(name) for name in names], run.out
+    assert refused(run) == [
+        holds_a_url("index.txt", place=STAGED),
+        holds_a_url("file.txt"),
+        holds_a_url("mixed.txt", 2),
+        holds_a_url("commit.txt", place=sent_by(member, "HEAD~1")),
+    ], run.out
 
 
 # Each operation that stops at a conflict on a detached `HEAD`: its command, and the one that
@@ -1747,8 +1800,9 @@ def test_preflight_reads_the_object_a_push_sends_and_not_its_replacement(
     committed(member, {"key.md": real})
     git(member, "replace", git(member, "rev-parse", "HEAD:key.md").strip(), other)
     run = cli(capsys, "preflight", member)
+    held = sent_by(member, "HEAD")
     assert refused(run) == (
-        [holds_a_url("key.md")] if shown == "another text" else []
+        [holds_a_url("key.md", place=held)] if shown == "another text" else []
     ), run.out
 
 
@@ -1792,12 +1846,17 @@ RUNNERS = frozenset({"run", "Popen", "call", "check_call", "check_output", "_git
 # many as the module held when its number was written, so a scan that goes blind turns red.
 SCANNED = {
     "team_project.py": 8,
-    "git_objects.py": 5,
+    "git_objects.py": 8,
     "whole_file.py": 0,
     "task_header.py": 0,
     "task_files.py": 3,
     "progress_page.py": 0,
     "task_compare.py": 0,
+    "secret_forms.py": 0,
+    "leak_check.py": 0,
+    "doc_header.py": 0,
+    "doc_paths.py": 4,
+    "team_docs.py": 0,
 }
 # The arguments of each call planted in a copy of a module, with the word the scan must find.
 PLANTED = (
@@ -1997,10 +2056,8 @@ def test_preflight_reads_both_copies_of_each_index_entry(
         staged = git(project, "show", ":notes.md")
         assert ("https://u:p@example.test" in staged) == index_holds, staged
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [
-        "refused: notes.md: holds an http or https URL with user information, or a URL "
-        "with a password"
-    ], run.out
+    place = STAGED if variant == "the index copy holds it" else ""
+    assert refused(run) == [holds_a_url("notes.md", place=place)], run.out
     assert run.code == 1, run.out
 
 
@@ -2043,7 +2100,7 @@ def plant_history(project: Path, variant: str) -> str:
     else:
         (project / "paths.md").unlink()
     assert home in git(project, "show", "HEAD:paths.md")
-    return "refused: paths.md: holds an absolute home path"
+    return holds_a_home("paths.md", place=sent_by(project, "HEAD"))
 
 
 @pytest.mark.parametrize("variant", HISTORY_VARIANTS)
@@ -2232,10 +2289,7 @@ def test_preflight_refuses_user_information_without_a_password(
     write(project / "remote.md", "clone https://tok123@example.test/x.git\n")
     git(project, "add", "remote.md")
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [
-        "refused: remote.md: holds an http or https URL with user information, or a URL "
-        "with a password"
-    ], run.out
+    assert refused(run) == [holds_a_url("remote.md")], run.out
     assert "tok123" not in run.out + run.err
     assert run.code == 1, run.out
 
@@ -2560,10 +2614,7 @@ def test_preflight_reads_a_file_that_stands_where_a_gitlink_was(
     shutil.rmtree(project / "tools")
     write(project / "tools", "clone https://u:p@example.test/x.git\n")
     run = cli(capsys, "preflight", project)
-    assert refused(run) == [
-        "refused: tools: holds an http or https URL with user information, or a URL "
-        "with a password"
-    ], run.out
+    assert refused(run) == [holds_a_url("tools")], run.out
     assert run.code == 1, run.out
 
 
@@ -2620,7 +2671,7 @@ def test_preflight_judges_a_link_by_its_text_and_never_follows_it(
     shutil.rmtree(project / "docs")
     if target == "a home path":
         (project / "docs").symlink_to("/" + "Users" + "/someone/outside")
-        expected = ["refused: docs: holds an absolute home path"]
+        expected = [holds_a_home("docs")]
     else:
         write(tmp_path / "outside" / "a.md", "clone https://u:p@example.test/x.git\n")
         (project / "docs").symlink_to(Path("..") / "outside")
@@ -2658,7 +2709,8 @@ def test_preflight_judges_only_what_the_push_would_send(
     git(project, "add", "new.md")
     git(project, "commit", "-q", "-m", "new file")
     after = cli(capsys, "preflight", project)
-    assert refused(after) == ["refused: new.md: holds an absolute home path"], after.out
+    held = sent_by(project, "HEAD")
+    assert refused(after) == [holds_a_home("new.md", place=held)], after.out
     assert after.code == 1, after.out
 
 
@@ -3814,6 +3866,878 @@ def test_status_lists_only_the_other_repository_of_a_monorepo_whose_map_names_on
         cloned.out
     )
     assert unread in cli(capsys, "preflight", shop).lines
+
+
+# --- preflight: keys, tokens and names (team-progress-and-docs, Task 6) ----------------------
+
+# A made-up value of each form, one of `test_secret_forms.py`, joined there from parts at run time.
+TOKEN = _ONE_EACH["GitHub token"]
+HOLDS_A_TOKEN = "holds a GitHub token"
+# What a refusal for a form adds: nothing skips a finding, so a text says it another way.
+HINT = "; a placeholder is written <your token>, which passes"
+# What `preflight` must refuse a content for: the value, and the reason with its article.
+VALUES = {
+    **{
+        f"holds {'an' if form[0] in 'An' else 'a'} {form}": value
+        for form, value in _ONE_EACH.items()
+    },
+    "holds an http or https URL with user information, or a URL with a password": (
+        "https://u:pw-of-no-use@example.test/x.git"
+    ),
+    # Built from parts: the repository's hygiene scan refuses a home path in a tracked file.
+    "holds an absolute home path": "/" + "Users" + "/some-person/repo",
+}
+# The two reasons that are no form.
+OTHER_REASONS = [reason for reason in VALUES if not reason.endswith(tuple(_ONE_EACH))]
+
+
+def hint(reason: str) -> str:
+    return "" if reason in OTHER_REASONS else HINT
+
+
+def holds_a_token(path: str, line: int = 1, place: str = "") -> str:
+    return f"refused: {path}:{line}: {HOLDS_A_TOKEN}{place}{HINT}"
+
+
+def page(line_7: str) -> str:
+    """A doc whose line 7 is `line_7`."""
+    return f"# Payments\n\nWho calls it.\n\n## Settings\n\n{line_7}\n\nThe end.\n"
+
+
+def check(capsys: pytest.CaptureFixture[str], project: Path, *more: str | Path) -> Run:
+    """`team-project preflight` on `project` with the further words `more`."""
+    words = ("team-project", "preflight", "--project", str(project))
+    return run_cli(capsys, *words, *(str(word) for word in more))
+
+
+def shows(run: Run, value: str) -> bool:
+    """Whether the output of `run` shows `value` or the ten characters in its middle."""
+    at = len(value) // 2 - 5
+    said = run.out + run.err
+    return value in said or value[at : at + 10] in said
+
+
+@pytest.mark.parametrize("reason", list(VALUES))
+def test_preflight_names_file_and_line_of_each_kind_of_value_and_never_shows_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], reason: str
+) -> None:
+    """team-progress-and-docs#TC-55, first as a draft and then in a commit. The control: a harmless
+    word in the same place is ready."""
+    member = pushed_member(tmp_path)
+    write(member / "docs" / "payments.md", page("the value is payments, keep it"))
+    clean = check(capsys, member)
+    assert (clean.code, refused(clean)) == (0, []), clean.out
+    value = VALUES[reason]
+    text = page(f"the value is {value} , keep it")
+    write(member / "docs" / "payments.md", text)
+    draft = check(capsys, member)
+    held = f"refused: docs/payments.md:7: {reason}"
+    assert (draft.code, refused(draft)) == (1, [held + hint(reason)]), draft.out
+    assert not shows(draft, value)
+    commit = committed(member, {"docs/payments.md": text})
+    run = check(capsys, member)
+    held += sent_by(member, commit) + hint(reason)
+    assert (run.code, refused(run)) == (1, [held]), run.out
+    assert not shows(run, value)
+
+
+def test_the_values_of_this_file_hold_every_form() -> None:
+    """The surface of the case above in numbers: each form of the kit's list, and two more reasons."""
+    assert {form.name for form in FORMS} == set(_ONE_EACH)
+    assert len(VALUES) == len(FORMS) + 2 and len(OTHER_REASONS) == 2
+
+
+def test_preflight_names_the_commit_whose_value_a_later_one_took_out(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-57: no file holds the value now, and the push would send it. The two
+    commits replaced by one without it, the project is ready."""
+    member = pushed_member(tmp_path)
+    first = committed(member, {"docs/a.md": page(TOKEN)})
+    committed(member, {"docs/a.md": page("no value")})
+    before = check(capsys, member)
+    held = holds_a_token("docs/a.md", 7, sent_by(member, first))
+    assert (before.code, refused(before)) == (1, [held]), before.out
+    assert any(line.startswith("way out: ") for line in before.lines), before.out
+    git(member, "reset", "-q", "--soft", "origin/main")
+    git(member, "commit", "-q", "-m", "one change")
+    after = check(capsys, member)
+    assert (after.code, refused(after)) == (0, []), after.out
+    assert not any(line.startswith("way out: ") for line in after.lines), after.out
+
+
+def test_one_value_in_many_versions_of_a_file_is_one_refusal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The oldest commit that holds it is named, with the line in that version, and the later versions
+    that hold it are counted: not the one without it, nor a commit that leaves the file alone. A
+    second reason in the same file is a refusal of its own, and so is another file."""
+    member = pushed_member(tmp_path)
+    committed(member, {"a.md": "nothing yet\n"})
+    oldest = committed(member, {"a.md": f"one\n{TOKEN}\n"})
+    for number in range(3):
+        committed(member, {"a.md": f"{number}\n" * 9 + TOKEN})
+    committed(member, {"a.md": "taken out\n", "b.md": "another file\n"})
+    second = committed(member, {"a.md": f"\n\n{HOME_LINE}{TOKEN}\n"})
+    other = committed(member, {"b.md": f"{TOKEN}\n"})
+    committed(member, {"c.md": "a third file\n"})
+    run = check(capsys, member)
+    assert sorted(refused(run)) == [
+        holds_a_token("a.md", 2, sent_by(member, oldest, 4)),
+        holds_a_home("a.md", 3, sent_by(member, second)),
+        holds_a_token("b.md", 1, sent_by(member, other)),
+    ], run.out
+    committed(member, {"a.md": f"\n{HOME_LINE}"})
+    again = refused(check(capsys, member))
+    assert holds_a_home("a.md", 3, sent_by(member, second, 1)) in again, again
+
+
+def test_the_oldest_commit_is_the_one_below_the_others_whatever_its_date(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A clock that was set back: the commit below has the later date. git lists commits by date where
+    nothing else is asked for, here those of two branches that a merge joins."""
+    member = pushed_member(tmp_path)
+    # Process state: git takes a commit's dates from these variables.
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "2026-12-20T10:00:00Z")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-12-20T10:00:00Z")
+    oldest = committed(member, {"a.md": f"{TOKEN}\n"})
+    git(member, "switch", "-q", "-c", "side")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-12-01T10:00:00Z")
+    committed(member, {"a.md": f"side\n{TOKEN}\n"})
+    git(member, "switch", "-q", "main")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-12-21T10:00:00Z")
+    committed(member, {"b.md": "b\n"})
+    git(member, "merge", "-q", "--no-edit", "side")
+    run = check(capsys, member)
+    held = holds_a_token("a.md", 1, sent_by(member, oldest, 1))
+    assert refused(run) == [held], run.out
+
+
+@pytest.mark.parametrize(
+    "copy", ["staged", "not compared", "working", "both", "one content"]
+)
+def test_a_value_no_commit_holds_names_no_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], copy: str
+) -> None:
+    """In the index and not in the working copy, the file a person opens shows nothing, so the refusal
+    says which copy it is. Where both hold it, the line is that of the working copy. An untouched
+    working copy, whose content is the staged one, is not read, and is no reason to say so. One that
+    git was told not to compare is read."""
+    member = pushed_member(tmp_path)
+    write(member / "a.md", f"one\n{TOKEN}\n" if copy != "working" else "clean\n")
+    git(member, "add", "a.md")
+    if copy == "not compared":
+        git(member, "update-index", "--assume-unchanged", "a.md")
+    if copy != "one content":
+        kept = copy in ("working", "both")
+        write(member / "a.md", f"one\ntwo\n{TOKEN}\n" if kept else "clean\n")
+    run = check(capsys, member)
+    line = 3 if copy in ("working", "both") else 2
+    place = STAGED if copy in ("staged", "not compared") else ""
+    assert refused(run) == [holds_a_token("a.md", line, place)], run.out
+
+
+def test_a_value_that_a_merge_or_a_rename_sends_names_that_commit(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A merge commit with a value that neither parent holds, and a commit that renames a file with one:
+    the push sends it under both names."""
+    member = pushed_member(tmp_path)
+    git(member, "switch", "-q", "-c", "side")
+    committed(member, {"side.md": "side\n"})
+    git(member, "switch", "-q", "main")
+    committed(member, {"mine.md": "mine\n"})
+    git(member, "merge", "-q", "--no-commit", "--no-ff", "side")
+    write(member / "mine.md", f"mine\n{TOKEN}\n")
+    git(member, "add", "mine.md")
+    git(member, "commit", "-q", "-m", "merged")
+    git(member, "mv", "mine.md", "ours.md")
+    git(member, "commit", "-q", "-m", "renamed")
+    run = check(capsys, member)
+    assert refused(run) == [
+        holds_a_token("ours.md", 2, sent_by(member, "HEAD")),
+        holds_a_token("mine.md", 2, sent_by(member, "HEAD~1")),
+    ], run.out
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16", "utf-32"])
+def test_the_line_is_the_one_an_editor_shows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], encoding: str
+) -> None:
+    """Lines that end in CR LF, below letters whose UTF-16 holds the byte of a line end, and in UTF-8
+    behind the place where a long file is cut."""
+    member = pushed_member(tmp_path)
+    above = "\u010a\u0a0a\u043a\r\n" * 5
+    if encoding == "utf-8":
+        above += "a line\r\n" * (leak_check._PIECE // 4)  # pyright: ignore[reportPrivateUsage]
+    line = above.count("\n") + 1
+    text = f"{above}{TOKEN}\r\n{SECRET_LINE}{HOME_LINE}"
+    (member / "a.txt").write_bytes(text.encode(encoding))
+    assert refused(check(capsys, member)) == [
+        holds_a_url("a.txt", line + 1),
+        holds_a_home("a.txt", line + 2),
+        holds_a_token("a.txt", line),
+    ]
+
+
+def test_the_first_line_of_a_reason_is_named_whatever_pattern_finds_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two patterns find a URL here, and two a machine path. All of it stands there again behind the
+    place where a long file is cut."""
+    member = pushed_member(tmp_path)
+    drive = "D:" + "\\work\\repo\n"
+    held = f"a note\nftp://u:p@example.test/x\n{SECRET_LINE}{drive}{HOME_LINE}{TOKEN}\n{TOKEN}\n"
+    long = "a line\n" * (leak_check._PIECE // 4)  # pyright: ignore[reportPrivateUsage]
+    write(member / "a.txt", held + long + held)
+    assert refused(check(capsys, member)) == [
+        holds_a_url("a.txt", 2),
+        holds_a_home("a.txt", 4),
+        holds_a_token("a.txt", 6),
+    ]
+
+
+# --- a name on the list (team-progress-and-docs#TC-156, team-progress-and-docs#TC-157) ---
+
+# A file name for each entry of the kit's list, with its form of upper-case letters.
+REFUSED_FILES = [shape.replace("*", "x") for shape in REFUSED_NAMES]
+
+
+def refused_names(run: Run) -> list[str]:
+    """The path of each `refused:` line."""
+    return [line.split(": ")[1] for line in refused(run)]
+
+
+def test_a_file_on_the_list_of_names_is_refused_in_any_commit_until_the_way_out_is_taken(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-156: one file of each name, in the root and in a folder, with harmless
+    text, added in commit 1 and deleted in commit 2. Each refusal names the file, commit 1 and an
+    example name. Then the two commits are replaced by one that holds the example names instead."""
+    member = pushed_member(tmp_path)
+    names = [
+        f"{folder}{name}" for name in REFUSED_FILES for folder in ("", "apps/web/")
+    ]
+    first = committed(member, dict.fromkeys(names, "harmless\n"))
+    committed(member, dict.fromkeys(names))
+    run = check(capsys, member)
+    assert run.code == 1, run.out
+    assert sorted(refused_names(run)) == sorted(names), run.out
+    place = sent_by(member, first)
+    for name, line in zip(refused_names(run), refused(run), strict=True):
+        assert f"{place}; " in line, line
+        assert line.endswith(f" {name.split('/')[-1]}.example"), line
+    git(member, "reset", "-q", "--soft", "origin/main")
+    committed(member, {f"{name}.example": "harmless\n" for name in names})
+    after = check(capsys, member)
+    assert (after.code, refused(after)) == (0, []), after.out
+
+
+def test_an_example_file_and_a_commit_that_only_deletes_pass(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-157. The control: the same `.env`, changed instead of deleted, is
+    sent again and refused."""
+    files = {f".env.{ending}": "KEY=\n" for ending in EXAMPLE_ENDINGS}
+    member = pushed_member(tmp_path, {".env": "KEY=\n"})
+    unchanged = check(capsys, member)
+    assert (unchanged.code, refused(unchanged)) == (0, []), unchanged.out
+    committed(member, {**files, "site.crt": "a certificate\n"})
+    committed(member, {".env": None})
+    run = check(capsys, member)
+    assert (run.code, refused(run)) == (0, []), run.out
+    git(member, "reset", "-q", "--hard", "HEAD~1")
+    committed(member, {".env": "KEY=no\n"})
+    assert refused_names(check(capsys, member)) == [".env"]
+
+
+@pytest.mark.skipif(
+    os.name == "nt", reason="a link needs a right Windows may not grant"
+)
+def test_only_a_path_with_a_content_is_refused_for_its_name(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A link is sent with its text and is refused as a file is. A folder and a submodule have no
+    content of their own."""
+    member = pushed_member(tmp_path)
+    committed(member, {".env.d/note.md": "a note\n", "keys/id_rsa/note.md": "a note\n"})
+    repository(member / "x.p12", commit=True)
+    write(member / ".gitmodules", '[submodule "x"]\n\tpath = x.p12\n\turl = ../x\n')
+    git(member, "add", "-A")
+    git(member, "commit", "-q", "-m", "a submodule")
+    for _ in ("a later push", "a first push, which reads every working copy"):
+        clean = check(capsys, member)
+        assert (clean.code, refused(clean)) == (0, []), clean.out
+        if git(member, "remote"):
+            git(member, "remote", "remove", "origin")
+    (member / ".env").symlink_to("settings.txt")
+    assert refused_names(check(capsys, member)) == [".env"]
+    git(member, "add", ".env")
+    (member / ".env").unlink()
+    (gone,) = refused(check(capsys, member))
+    assert f"{STAGED}; " in gone, "a file that is gone has no content"
+
+
+def test_a_file_refused_for_its_folder_is_refused_for_nothing_else(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It must not be sent whatever it holds and is called."""
+    member = pushed_member(tmp_path)
+    committed(member, {"online/.ai/tmp/.env": f"{TOKEN}\n"})
+    (line,) = refused(check(capsys, member))
+    assert "local-only folder" in line
+
+
+# --- the messages, the branch and the text of the pull request ---
+
+
+@pytest.mark.parametrize("reason", [HOLDS_A_TOKEN, *OTHER_REASONS])
+@pytest.mark.parametrize("place", ["message", "title", "text"])
+def test_a_message_and_a_pull_request_text_are_judged_as_a_file_is(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], place: str, reason: str
+) -> None:
+    """team-progress-and-docs#TC-56. The control: the same run with a harmless word."""
+    member = pushed_member(tmp_path)
+    beside = tmp_path / "beside"
+    texts = {name: beside / f"{name}.txt" for name in ("title", "text")}
+    value = VALUES[reason]
+    for word in ("payments", value):
+        for name, path in texts.items():
+            write(path, f"one\ntwo\n{word if name == place else 'three'}\n")
+        committed(member, {"a.md": f"{'x' * len(word)}\n"})
+        if place == "message":
+            git(member, "commit", "-q", "--amend", "-m", "a change", "-m", word)
+        run = check(capsys, member, "--text", texts["title"], "--text", texts["text"])
+        if word != value:
+            assert (run.code, refused(run)) == (0, []), run.out
+    where = f"--text {place}.txt:3:"
+    if place == "message":
+        short = git(member, "rev-parse", "--short", "HEAD").strip()
+        where = f"commit {short}: its message"
+    assert (run.code, refused(run)) == (
+        1,
+        [f"refused: {where} {reason}{hint(reason)}"],
+    ), run.out
+    assert not shows(run, value)
+
+
+@pytest.mark.parametrize("encoding", ["ISO-8859-1", "UTF-7", "UTF-16"])
+def test_a_message_in_another_encoding_is_read(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    encoding: str,
+) -> None:
+    """`i18n.commitEncoding`: git keeps the bytes and names the encoding in the commit. UTF-7 writes
+    the underscore of a token in another way. A message in UTF-16 cannot be, since git takes no zero
+    byte in one, so there the name is wrong, and git reads the bytes as other letters."""
+    member = pushed_member(tmp_path)
+    git(member, "config", "i18n.commitEncoding", encoding)
+    message = tmp_path / "message.txt"
+    text = f"caf\u00e9\n\n{TOKEN}\n"
+    held = text.encode("utf-8" if encoding == "UTF-16" else encoding)
+    if encoding == "UTF-7":
+        held = held.replace(b"_", b"+AF8-")
+        # Git reads the whole commit in the encoding, and the `+` of a zone would be no UTF-7. The date
+        # of a commit is process state, for git alone.
+        for role in ("AUTHOR", "COMMITTER"):
+            monkeypatch.setenv(f"GIT_{role}_DATE", "2026-12-20T10:00:00-0500")
+    message.write_bytes(held)
+    git(member, "commit", "-q", "--allow-empty", "-F", str(message))
+    if encoding == "UTF-16":
+        assert TOKEN not in git(member, "log", "-1", "--format=%B")  # precondition
+    run = check(capsys, member)
+    short = git(member, "rev-parse", "--short", "HEAD").strip()
+    assert refused(run) == [
+        f"refused: commit {short}: its message {HOLDS_A_TOKEN}{HINT}"
+    ], run.out
+
+
+@pytest.mark.parametrize("push", ["later", "first", "before the first commit"])
+def test_the_name_of_the_branch_on_the_host_is_judged_and_never_shown(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], push: str
+) -> None:
+    """team-progress-and-docs#TC-147, team-progress-and-docs#TC-56: `--branch` is the name the push
+    gives the branch, and without it the local name is. The local one is not sent when `--branch`
+    names another."""
+    if push == "before the first commit":
+        member = team(tmp_path, [("orders", url("orders"))])
+    else:
+        member = pushed_member(tmp_path)
+    if push == "first":
+        git(member, "remote", "remove", "origin")
+    named = f"feature/{TOKEN}"
+    for harmless in ("feature/online-payment", "sk-learn-2-migration-plan"):
+        run = check(capsys, member, "--branch", harmless)
+        assert (run.code, refused(run)) == (0, []), run.out
+        assert ", the name of the branch on the host, " in run.out
+    host = check(capsys, member, "--branch", named)
+    (line,) = refused(host)
+    assert line.startswith(
+        f"refused: the name of the branch on the host {HOLDS_A_TOKEN}"
+    ), line
+    assert host.code == 1 and not shows(host, TOKEN)
+    git(member, "branch", "-m", named)
+    local = check(capsys, member)
+    (line,) = refused(local)
+    assert line.startswith(f"refused: the name of the local branch {HOLDS_A_TOKEN}")
+    assert local.code == 1 and not shows(local, TOKEN)
+    run = check(capsys, member, "--branch", "feature/online-payment")
+    assert (run.code, refused(run)) == (0, []), run.out
+    if push == "later":
+        # A new branch without a commit, in a project whose other branches were pushed.
+        git(member, "checkout", "-q", "--orphan", f"other/{TOKEN}")
+        (line,) = refused(check(capsys, member))
+        assert line.startswith(f"refused: the name of the local branch {HOLDS_A_TOKEN}")
+
+
+@pytest.mark.parametrize("name", ["", " \n"])
+def test_a_branch_name_that_is_empty_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    """A shell variable that is not set would else be a check of nothing that reads as ready."""
+    run = check(capsys, pushed_member(tmp_path), "--branch", name)
+    assert run.code == 2 and "--branch" in run.lines[0], run.out
+
+
+@pytest.mark.parametrize("name", ["-{}", "a\n{}\nb", "\u043a{}"])
+def test_an_odd_branch_name_is_judged_and_breaks_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    member = pushed_member(tmp_path)
+    run = check(capsys, member, f"--branch={name.format(TOKEN)}")
+    assert run.code == 1 and len(refused(run)) == 1, run.out
+    assert not shows(run, TOKEN) and run.err == "", run.err
+    free = check(capsys, member, f"--branch={name.format('payments')}")
+    assert free.code == 0, free.out
+
+
+UNREADABLE = ["absent", "a folder", "a FIFO", "not UTF-8", "UTF-16", "a zero byte"]
+
+
+@pytest.mark.parametrize("kind", UNREADABLE)
+def test_a_text_that_cannot_be_read_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], kind: str
+) -> None:
+    """team-progress-and-docs#TC-63, with a value in the project's own file: could not measure wins."""
+    member = pushed_member(tmp_path)
+    write(member / "a.md", f"{TOKEN}\n")
+    path = tmp_path / "title.txt"
+    contents = {
+        "not UTF-8": b"caf\xe9\n",
+        "UTF-16": "a title\n".encode("utf-16"),
+        "a zero byte": "a title\n".encode("utf-16-le"),
+    }
+    if kind == "a folder":
+        path.mkdir()
+    elif kind == "a FIFO":
+        if os.name == "nt":
+            pytest.skip("Windows has no FIFO")
+        os.mkfifo(path)
+    elif kind in contents:
+        path.write_bytes(contents[kind])
+    run = check(capsys, member, "--text", path)
+    assert run.code == 2, run.out
+    assert run.lines[0].startswith("title.txt: could not measure: "), run.out
+    assert run.lines[1:] == ["preflight: could not measure"], run.out
+
+
+def test_a_relative_text_path_is_could_not_measure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """As a relative `--project` is: which folder it starts at is not known here."""
+    run = check(capsys, pushed_member(tmp_path), "--text", "title.txt")
+    assert run.code == 2 and "--text title.txt is a relative path" in run.out, run.out
+
+
+def test_a_text_may_be_empty_named_twice_and_lie_in_the_project(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """An empty one holds nothing. A file of the project is judged as one and as the text, and a file
+    named twice is judged once."""
+    member = pushed_member(tmp_path)
+    write(tmp_path / "empty.txt", "")
+    empty = check(capsys, member, "--text", tmp_path / "empty.txt")
+    assert (empty.code, refused(empty)) == (0, []), empty.out
+    inside = member / "docs" / "title.txt"
+    write(inside, f"{TOKEN}\n")
+    run = check(capsys, member, "--text", inside, "--text", inside)
+    assert refused(run) == [
+        holds_a_token("docs/title.txt"),
+        holds_a_token("--text docs/title.txt"),
+    ], run.out
+
+
+@pytest.mark.parametrize("flag", ["--branch", "--text"])
+@pytest.mark.parametrize("action", ["status", "parent-claude", "where"])
+def test_the_flags_of_preflight_are_refused_elsewhere(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], action: str, flag: str
+) -> None:
+    """As `--write` is for an action that writes nothing."""
+    project = ready_team(tmp_path)
+    folder = "--from" if action == "where" else "--project"
+    run = run_cli(capsys, "team-project", action, folder, str(project), flag, TOKEN)
+    assert run.code == 2, run.out
+    assert f"{flag} applies to preflight only" in run.out, run.out
+    assert not shows(run, TOKEN)
+
+
+# --- what the forms let pass, and what the run says of itself ---
+
+
+def test_a_name_that_begins_like_a_key_passes_and_a_key_after_it_does_not(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#TC-58, and the placeholder that a refusal names."""
+    member = pushed_member(tmp_path)
+    slug = "sk-learn-2-migration-plan"
+    texts = [
+        slug,
+        "a key begins with `sk-` or `ghp_`",
+        "xoxb-your-" + "bot-token-here",
+        "pypi-" + "publish-" * 6 + "package",
+        "ASIA" + "PACIFICREGIONCODES",
+        "TOKEN=<your token>",
+    ]
+    git(member, "switch", "-q", "-c", slug)
+    committed(member, {f"tasks/FEATURE-{slug}.md": "".join(f"{x}\n" for x in texts)})
+    title = tmp_path / "title.txt"
+    write(title, f"{slug}\n")
+    run = check(capsys, member, "--text", title)
+    assert (run.code, refused(run)) == (0, []), run.out
+    assert f"tasks/FEATURE-{slug}.md" in listed(run), run.out  # shown as it is
+    mixed = ("Qz7" + "Wm4") * 4
+    write(member / "a.md", f"one\nsk-{mixed}\n")
+    write(member / "b.md", f"sk-learn-2-{mixed}\n")
+    refusing = check(capsys, member)
+    assert (refusing.code, refused(refusing)) == (
+        1,
+        [
+            f"refused: a.md:2: holds a key that begins with sk-{HINT}",
+            f"refused: b.md:1: holds a key that begins with sk-{HINT}",
+        ],
+    ), refusing.out
+
+
+@pytest.mark.parametrize("answer", ["ready", "refused"])
+def test_each_run_says_what_it_looks_for(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], answer: str
+) -> None:
+    """team-progress-and-docs#TC-60: every form and every refused name of the kit's lists, the endings
+    that pass, and that nothing else is looked for. A run that could not measure says none of it."""
+    member = pushed_member(tmp_path)
+    if answer == "refused":
+        write(member / "a.md", f"{TOKEN}\n")
+    run = check(capsys, member)
+    assert run.lines[-1] == f"preflight: {'1 ' if answer == 'refused' else ''}{answer}"
+    (forms,) = (x for x in run.lines if x.startswith("looked for: "))
+    (names,) = (x for x in run.lines if x.startswith("refused by name: "))
+    assert forms.split(": ")[-1].split(", ") == [form.name for form in FORMS], forms
+    listed_names, _, endings = names.removeprefix("refused by name: ").partition("; ")
+    assert tuple(listed_names.split(", ")) == REFUSED_NAMES, names
+    assert [f".{x}" for x in EXAMPLE_ENDINGS] == [
+        word.strip(",")
+        for word in endings.split()
+        if word.strip(",")[1:] in EXAMPLE_ENDINGS
+    ], names
+    at = run.lines.index("nothing else is looked for:") + 1
+    assert run.lines[at : at + len(LIMITS)] == [f"- {x}" for x in LIMITS], run.out
+    unread = check(capsys, member, "--text", tmp_path / "absent.txt")
+    assert not any(x.startswith("looked for: ") for x in unread.lines), unread.out
+
+
+def test_a_changed_sentence_on_what_is_not_found_changes_the_run(
+    tmp_path: Path,
+) -> None:
+    """The sentences stand in `secret_forms.py` alone. In a copy of the package one of them is another,
+    and the run prints that one."""
+    member = pushed_member(tmp_path)
+    package = Path(lemmi_ai_kit.__file__).parent
+    copy = tmp_path / "copy" / package.name
+    shutil.copytree(package, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    forms = copy / "secret_forms.py"
+    text = forms.read_text(encoding="utf-8")
+    old, new = LIMITS[1], "Another sentence stands here."
+    assert text.count(old) == 1
+    forms.write_text(text.replace(old, new), encoding="utf-8")
+    run = subprocess.run(
+        [sys.executable, "-B", "-m", package.name, "team-project", "preflight"]
+        + ["--project", str(member)],
+        cwd=tmp_path,
+        env={**c_locale(), "PYTHONPATH": str(copy.parent)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    lines = run.stdout.splitlines()
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert f"- {new}" in lines and f"- {old}" not in lines, run.stdout
+
+
+def test_the_run_counts_the_messages_and_texts_it_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-progress-and-docs#NFR-05: the texts beside the files, counted, and whose name was read. A
+    content that a commit brings back at the same path is one of the paths with the first."""
+    member = pushed_member(tmp_path)
+    for text in ("a\n", "b\n", "a\n"):
+        committed(member, {"a.md": text})
+    write(tmp_path / "title.txt", "a title\n")
+    run = check(capsys, member, "--text", tmp_path / "title.txt")
+    said = [
+        "read: 0 index copies, 0 working copies, 2 paths the unpushed commits of HEAD add or "
+        "change",
+        "also read: 3 commit messages, the name of the local branch, 1 text files",
+    ]
+    assert run.lines[run.lines.index(said[0]) :][:2] == said, run.out
+    git(member, "switch", "-q", "--detach")
+    run = check(capsys, member)
+    assert "also read: 3 commit messages, no branch name, 0 text files" in run.lines
+
+
+# --- a git-lfs file whose content is not here (team-progress-and-docs#TC-62) ---
+
+
+def pointer_to(content: bytes) -> str:
+    """The text git keeps for a file with `content` that git-lfs manages."""
+    digest = hashlib.sha256(content).hexdigest()
+    head = "version https://git-lfs.github.com/spec/v1"
+    return f"{head}\noid sha256:{digest}\nsize {len(content)}\n"
+
+
+def store_content(store: Path, content: bytes) -> None:
+    """Put `content` where git-lfs keeps it in the folder `store`."""
+    digest = hashlib.sha256(content).hexdigest()
+    path = store / "objects" / digest[:2] / digest[2:4] / digest
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+
+
+def test_every_git_lfs_file_without_its_content_is_named_and_nothing_is_ready(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One whose older version is missing, one that is only staged and one that is not tracked yet, with
+    a value in a file beside them: could not measure wins. Once the contents are in the store, that
+    value and the one that a content holds are refused."""
+    member = pushed_member(tmp_path)
+    contents = {name: f"{name}\n".encode() for name in ("old", "new", "index", "draft")}
+    contents["old"] += TOKEN.encode()
+    old = committed(member, {"a.bin": pointer_to(contents["old"])})
+    committed(member, {"a.bin": pointer_to(contents["new"])})
+    store = member / ".git" / "lfs"
+    store_content(store, contents["new"])
+    write(member / "b.bin", pointer_to(contents["index"]))
+    git(member, "add", "b.bin")
+    (member / "b.bin").unlink()
+    write(member / "c.bin", pointer_to(contents["draft"]))
+    write(member / "a.md", f"{TOKEN}\n")
+    run = check(capsys, member)
+    assert run.code == 2, run.out
+    assert run.lines[:3] == [
+        not_here("b.bin", STAGED),
+        not_here("c.bin"),
+        not_here("a.bin", sent_by(member, old)),
+    ], run.out
+    assert "git lfs fetch" in run.lines[3], run.out
+    assert run.lines[4:] == ["preflight: could not measure"], run.out
+    for content in contents.values():
+        store_content(store, content)
+    after = check(capsys, member)
+    assert (after.code, refused(after)) == (
+        1,
+        [
+            holds_a_token("a.md"),
+            holds_a_token("a.bin", 2, sent_by(member, old)),
+        ],
+    ), after.out
+
+
+def test_a_git_lfs_pointer_is_judged_with_the_content_it_names(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The push sends both: here a value in a line below the pointer, and one in the content."""
+    member = pushed_member(tmp_path)
+    store_content(member / ".git" / "lfs", SECRET_LINE.encode())
+    write(member / "a.bin", f"{pointer_to(SECRET_LINE.encode())}{TOKEN}\n")
+    assert refused(check(capsys, member)) == [
+        holds_a_url("a.bin"),
+        holds_a_token("a.bin", 4),
+    ]
+
+
+def test_a_git_lfs_file_the_host_already_has_stops_nothing(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A clone without the contents (`GIT_LFS_SKIP_SMUDGE`): the pointer is the working copy, and the
+    push of another file does not send it. The control: a new version of it is sent."""
+    member = pushed_member(tmp_path, {"a.bin": pointer_to(b"one")})
+    committed(member, {"b.md": "b\n"})
+    run = check(capsys, member)
+    assert (run.code, refused(run)) == (0, []), run.out
+    committed(member, {"a.bin": pointer_to(b"two")})
+    assert check(capsys, member).code == 2
+
+
+@pytest.mark.parametrize("where", ["outside", "inside", "in a worktree", "empty"])
+def test_the_git_lfs_store_is_read_where_lfs_storage_puts_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], where: str
+) -> None:
+    """`lfs.storage`: an absolute folder, or one that starts at the git folder, which a worktree shares.
+    The control: a store in another place than the one it names is not read."""
+    member = pushed_member(tmp_path)
+    commit = committed(member, {"a.bin": pointer_to(TOKEN.encode())})
+    held = holds_a_token("a.bin", 1, sent_by(member, commit))
+    stores = {
+        "outside": (tmp_path / "big files", str(tmp_path / "big files")),
+        "inside": (member / ".git" / "big" / "files", "big/files"),
+        "in a worktree": (member / ".git" / "big", "big"),
+        "empty": (member / ".git" / "lfs", ""),
+    }
+    store, setting = stores[where]
+    if where == "in a worktree":
+        git(member, "worktree", "add", "-q", "-b", "beside", str(tmp_path / "beside"))
+    git(member, "config", "lfs.storage", setting)
+    asked = tmp_path / "beside" if where == "in a worktree" else member
+    store_content(tmp_path / "elsewhere", TOKEN.encode())
+    if where != "empty":
+        store_content(member / ".git" / "lfs", TOKEN.encode())
+    assert check(capsys, asked).code == 2
+    store_content(store, TOKEN.encode())
+    run = check(capsys, asked)
+    assert (run.code, refused(run)) == (1, [held]), run.out
+
+
+# --- where the check runs, and what it prints ---
+
+
+@pytest.mark.parametrize("layout", ["parent", "specs", "monorepo"])
+def test_preflight_in_a_worktree_judges_the_change_and_not_the_checkout(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """team-progress-and-docs#TC-64: the checkout holds a file with a token that is not committed, the
+    worktree one clean commit. The control: the checkout itself is refused."""
+    if layout == "parent":
+        project = ready_team(tmp_path)
+    elif layout == "specs":
+        _, project = specs_team(tmp_path)
+    else:
+        project = written_shop(tmp_path, capsys)
+    git(project, "add", "-A")
+    git(project, "commit", "-q", "--allow-empty", "-m", "team files")
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    git(project, "remote", "add", "origin", str(remote))
+    git(project, "push", "-q", "origin", "main")
+    beside = tmp_path / "beside"
+    git(project, "worktree", "add", "-q", "-b", "change", str(beside))
+    committed(beside, {"online-payment.md": "# Online payment\n"})
+    write(project / "draft.md", f"{TOKEN}\n")
+    run = check(capsys, beside)
+    assert (run.code, refused(run)) == (0, []), run.out
+    control = check(capsys, project)
+    assert (control.code, refused(control)) == (
+        1,
+        [holds_a_token("draft.md")],
+    ), control.out
+
+
+@pytest.mark.parametrize("form", sorted(_ONE_EACH))
+def test_a_file_name_that_holds_a_value_is_refused_and_shown_without_it(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], form: str
+) -> None:
+    """Rule 4 of the spec: a name is sent too. It stands in the list of files, in a refusal of its own
+    and in one for its content, each time with the form's name in the value's place."""
+    value = _ONE_EACH[form]
+    member = pushed_member(tmp_path)
+    commit = committed(member, {f"docs/{value}/x-{value}.md": HOME_LINE})
+    git(member, "mv", f"docs/{value}/x-{value}.md", "docs/plain.md")
+    git(member, "commit", "-q", "-m", "renamed")
+    write(member / f"{value}.txt", "a draft\n")
+    run = check(capsys, member)
+    assert not shows(run, value), "the output shows the value"
+    assert f"[{form}].txt" in listed(run), run.out
+    (reason,) = (x for x, held in VALUES.items() if held == value)
+    named = [x for x in refused(run) if f": the name of this file {reason}" in x]
+    assert [x.split(": ")[1] for x in named] == [
+        f"[{form}].txt",
+        f"docs/[{form}]/x-[{form}].md",
+    ], run.out
+    assert sent_by(member, commit) in named[1], named
+    held = f"docs/[{form}]/x-[{form}].md"
+    assert holds_a_home(held, 1, sent_by(member, commit)) in refused(run), run.out
+
+
+@pytest.mark.parametrize(
+    "printed",
+    ["two branches", "a file that cannot be read", "a git-lfs file", "a text"],
+)
+def test_a_name_with_a_value_is_shown_without_it_wherever_it_is_printed(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], printed: str
+) -> None:
+    member = pushed_member(tmp_path)
+    more: list[str | Path] = []
+    code = 2
+    if printed == "two branches":
+        git(member, "remote", "remove", "origin")
+        git(member, "branch", f"feature/{TOKEN}")
+        code = 1
+    elif printed == "a file that cannot be read":
+        write(member / f"{TOKEN}.md", "closed\n")
+        (member / f"{TOKEN}.md").chmod(0)
+    elif printed == "a git-lfs file":
+        write(member / f"{TOKEN}.bin", pointer_to(b"one"))
+    else:
+        write(tmp_path / f"{TOKEN}.txt", f"{TOKEN}\n")
+        more = ["--text", tmp_path / f"{TOKEN}.txt"]
+        code = 1
+    run = check(capsys, member, *more)
+    assert run.code == code, run.out
+    assert "[GitHub token]" in run.out and not shows(run, TOKEN), run.out
+
+
+def test_a_value_that_shows_once_its_neighbour_is_taken_out_is_taken_out_too(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Two values with nothing between them. The second one follows a capital letter, so it is no value
+    until the first one's place is taken by its name."""
+    member = pushed_member(tmp_path)
+    first = "AKIA" + "Q7Z2" * 3
+    write(member / f"{first}{TOKEN}.md", "a note\n")
+    run = check(capsys, member)
+    assert "[AWS access key][GitHub token].md" in listed(run), (
+        "the output shows a value"
+    )
+    assert not shows(run, TOKEN)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows allows no line break in a name")
+def test_a_file_name_with_a_line_break_makes_no_line_of_its_own(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A name that spells an answer of the check, and one whose letters are not ASCII."""
+    member = pushed_member(tmp_path)
+    for name in ("a\npreflight: ready\n.md", "\u043a\u043b\u044e\u0447.md"):
+        write(member / name, f"{TOKEN}\n")
+    run = check(capsys, member)
+    assert run.code == 1 and len(refused(run)) == 2, run.out
+    assert "preflight: ready" not in run.lines, run.out
+
+
+def test_two_names_that_differ_in_letter_case_are_two_files(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Staged by their content, since a disk of macOS or Windows holds one of the two only."""
+    member = pushed_member(tmp_path)
+    write(tmp_path / "value.txt", f"{TOKEN}\n")
+    blob = git(member, "hash-object", "-w", str(tmp_path / "value.txt")).strip()
+    for name in ("Notes.md", "notes.md"):
+        git(member, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
+    git(member, "commit", "-q", "-m", "two files")
+    place = sent_by(member, "HEAD")
+    assert refused(check(capsys, member)) == [
+        holds_a_token(name, 1, place) for name in ("Notes.md", "notes.md")
+    ]
 
 
 def test_status_judges_the_team_block_of_a_monorepo_whose_map_names_another_repository(

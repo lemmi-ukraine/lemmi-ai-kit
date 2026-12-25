@@ -773,7 +773,7 @@ and `loadVersions` are written as with the registry read, and each `skillsByName
 
 - Every emitted **content** string is redacted: `sk-`/`sk-ant-` keys, JWTs, `Authorization: Bearer`,
   GCP `private_key`/service-account JSON, PEM blocks, Google/AWS key prefixes, GitHub tokens
-  (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`), generic
+  (`ghp_`/`gho_`/`ghu_`/`ghs_`/`ghr_`/`github_pat_`), GitLab/Slack/npm/Hugging Face/PyPI tokens, generic
   `*(KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)* = value`, long hex/base64, and home-dir paths → `~`.
 - `transcriptPath` is the one intentionally **unredacted absolute path** (sub-agents need it). It
   lives only in `aggregate.json` under the gitignored temp dir and never enters the report.
