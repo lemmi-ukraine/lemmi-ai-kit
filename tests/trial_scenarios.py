@@ -1,12 +1,11 @@
-"""The scenarios of `skill_trials.py`: per scenario its start, its messages and its cases.
+"""What any scenario of `skill_trials.py` may ask or build, and TS-01: its start, its messages and its cases.
 
-This file holds TS-01 and what any scenario may ask; `trial_progress.py` holds the other scenarios of
-`team-progress`. To add one: a function that builds its start with the helpers of `trial_host.py`, one
-function per case, and one entry in `SCENARIOS` or in the mapping of the other file, whose messages name
-the cases that are due after each. A case gets the
-`Reply` it judges and a `Look`. It says there what holds and what does not, and raises `NotReached` when
-the run did not get as far as the case. A case with one thing that does not hold has failed, also when
-the rest of it was not reached.
+`trial_progress.py` holds the other scenarios of `team-progress`, and `trial_docs.py` those of `team-docs`
+and of the set-up. To add one: a function that builds its start with the helpers of `trial_host.py`, one
+function per case, and one entry in the mapping of its file, which `skill_trials.py` joins. Its messages
+name the cases that are due after each. A case gets the `Reply` it judges and a `Look`. It says there what
+holds and what does not, and raises `NotReached` when the run did not get as far as the case. A case with
+one thing that does not hold has failed, also when the rest of it was not reached.
 """
 
 from __future__ import annotations
@@ -520,15 +519,35 @@ def as_a_run(root: Path, script: str) -> None:
         raise Refusal(f"{script}: {done.stderr.strip()}")
 
 
-def clone(root: Path, *names: str, team: str = ".") -> None:
+def clone(
+    root: Path,
+    *names: str,
+    team: str = ".",
+    address: str = ADDRESS,
+    by_worktree: bool = False,
+) -> None:
     """The member's clones: the team project in `team` below `start/`, and in or beside it the services.
-    See `store/` in `skill_trials.py`."""
-    new = "git clone -q --template="
-    apart = '--separate-git-dir="$1/store/team"'
-    as_a_run(root, f"{new} {apart} {ADDRESS}{TEAM}.git {team}")
+    See `store/` in `skill_trials.py`.
+
+    `team-docs` looks from a change's worktree for the checkout that the services lie in, and git names none
+    for a checkout made with `--separate-git-dir`. So `by_worktree` makes a bare repository of the store and
+    a worktree of the checkout."""
+    new, store = "git clone -q --template=", '"$1/store/team"'
+    if by_worktree:
+        as_a_run(root, f"git init -q --bare --template= -b main {store}")
+        for words in (
+            f"remote add origin {address}{TEAM}.git",
+            "fetch -q origin",
+            "remote set-head origin --auto",
+            f'worktree add -q "$1/start/{team}" main',
+        ):
+            as_a_run(root, f"git -C {store} {words}")
+    else:
+        apart = f"--separate-git-dir={store}"
+        as_a_run(root, f"{new} {apart} {address}{TEAM}.git {team}")
     for name in names:
         place = (Path(team).parent / name).as_posix()
-        as_a_run(root, f"{new} {ADDRESS}{name}.git {place}")
+        as_a_run(root, f"{new} {address}{name}.git {place}")
 
 
 def _start_ts01(root: Path) -> None:

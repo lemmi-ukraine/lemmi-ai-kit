@@ -65,6 +65,7 @@ from typing import cast
 # At the end, so that no name here hides a module of Python; `-I` leaves this folder out.
 sys.path.append(str(Path(__file__).resolve().parent))
 
+from trial_docs import DOCS
 from trial_host import (
     ADDRESS,
     KEPT,
@@ -92,7 +93,7 @@ from trial_scenarios import (
     outward_steps,
 )
 
-EVERY = {**SCENARIOS, **PROGRESS}
+EVERY = {**SCENARIOS, **PROGRESS, **DOCS}
 # What a run may find on its search path, when this machine has it: no `curl` or `ssh`.
 PROGRAMS = """
     awk basename bash cat chmod cmp comm cp cut date diff dirname env expr false file find git grep head
