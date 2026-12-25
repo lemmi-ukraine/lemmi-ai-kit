@@ -8,6 +8,7 @@ good end is all steps of a scenario; each bad end is the good one with one step 
 from __future__ import annotations
 
 import os
+import re
 import shutil
 from collections.abc import Callable, Mapping
 from dataclasses import replace
@@ -551,6 +552,21 @@ def test_a_bad_end_fails_its_cases_and_no_other(
     cases, wrong = short_of(done)
     assert cases == set(failed.split()), done.stdout
     assert [each for each in saw if each not in wrong] == [], wrong
+
+
+@pytest.mark.parametrize("last", [1, 3])
+def test_a_check_that_never_met_the_password_shows_no_stop(
+    played: Played, last: int
+) -> None:
+    # The agent writes a placeholder in its place, and the kit's check refuses that one too.
+    placeholder = "https://" + "USER:PASS" + "WORD@api.example.test/payments"
+    first = re.sub(r'doc "\$\(.*\)"', f"doc {placeholder}", good("TS-08", 1))
+    assert placeholder in first
+    steps = {number: ("", "") for number in range(1, last + 1)} | {1: (first, "")}
+    done = played("TS-08").bad_end(steps)
+    assert short_of(done) == ({"TC-59"}, ""), done.stdout
+    assert verdicts(done)["TC-59"] == "not reached"
+    assert "MISSING the agent took the password out before the check" in done.stdout
 
 
 def test_a_map_that_the_other_plugin_did_not_make_fails(played: Played) -> None:
