@@ -352,11 +352,16 @@ def test_a_clone_under_another_name_is_named_and_not_cloned_again(
     """The team-status-repairs task: billing's clone sits in `billing-work`, whose address is
     the row's written another way. `status` names that folder and prints no clone command, which
     would make a second copy. A second such clone is named too and none is picked. The controls,
-    each still `missing` with its command: a folder of another address, and one another row
-    names. The folders are only read."""
+    each still `missing` with its command: a folder of another address, one another row names,
+    here in another letter case, a link to a clone, and a worktree, whose address is not read. The
+    folders are only read."""
     project = team(tmp_path, [(name, url(name)) for name in SERVICES])
-    repository(project / "orders", origin=url("billing"))
+    repository(project / "Orders", origin=url("billing"))
     repository(project / "billing-fork", origin="https://other.test/team/billing.git")
+    outside = repository(tmp_path / "outside", origin=url("billing"), commit=True)
+    if os.name != "nt":  # Windows needs a privilege to make a link
+        (project / "billing-link").symlink_to(outside, target_is_directory=True)
+    git(outside, "worktree", "add", "-q", "-b", "beside", str(project / "a-worktree"))
     control = cli(capsys, "status", project)
     assert "billing: missing" in control.lines, control.out
     assert clone_commands(control) == [
@@ -657,6 +662,11 @@ def test_a_plugin_that_is_no_kit_pack_is_named_and_reaches_no_command(
         "plugin of the team's own; look in that release first, then in the team's rules"
     )
     assert "claude plugin install" in run.lines[at - 1], run.out
+    write(project / ".ai" / "team-kit.toml", kit_text("0.0.1", '["company-base"]'))
+    alone = cli(capsys, "status", project)
+    assert run.lines[at] in alone.lines, alone.out
+    assert "claude plugin install" not in alone.out, alone.out
+    write(project / ".ai" / "team-kit.toml", kit_text("0.0.1", packs))
     written = run_cli(capsys, "service-index", "--workspace", str(project), "--write")
     assert written.code == 0, written.out
     line = "Team kit: 0.0.1, packs core, other plugins company-base"
@@ -3761,8 +3771,8 @@ def test_status_judges_the_team_block_of_a_monorepo_whose_map_names_another_repo
 ) -> None:
     """The team-status-repairs task, a monorepo whose map also names a repository of its own,
     `legacy`, by a clone URL. Its `CLAUDE.md` is committed like any monorepo's, so a block with
-    another text is named and is not left, and a block that is not there is left, on the lead. The
-    map moved to `AGENTS.md` changes nothing: `status` prints there what it prints in a monorepo
+    another text is named and is not left, on another release it is not compared, and a block that
+    is not there is left, on the lead. The map moved to `AGENTS.md` changes nothing: `status` prints there what it prints in a monorepo
     with no such row."""
     shop = written_shop(tmp_path, capsys)
     team_map = shop / ".ai" / "team-map.md"
@@ -3777,6 +3787,13 @@ def test_status_judges_the_team_block_of_a_monorepo_whose_map_names_another_repo
         f"team block: in {shop / 'CLAUDE.md'}, with another text than the installed kit "
     ), other.out
     assert (other.lines[-1], other.code) == ("status: ready", 0), other.out
+    kit_file = shop / ".ai" / "team-kit.toml"
+    same = kit_file.read_text(encoding="utf-8")
+    write(kit_file, kit_text("99.0.0"))
+    ahead = cli(capsys, "status", shop)
+    assert ahead.lines[-2].startswith("team block: not compared: "), ahead.out
+    assert (ahead.lines[-1], ahead.code) == ("status: 1 left", 1), ahead.out
+    write(kit_file, same)
     (shop / "CLAUDE.md").unlink()
     gone = [
         "legacy: present",

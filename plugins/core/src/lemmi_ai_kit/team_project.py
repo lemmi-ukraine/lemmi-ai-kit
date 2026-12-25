@@ -19,9 +19,9 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   the current team block, which `parent-claude --write` writes in the specs layout, where no
   commit carries the file, and `service-index --write` elsewhere, where the file is committed:
   there a block with another text than this kit writes is named and does not count as left, since
-  another build or another release may have written it; a map in `AGENTS.md`, the old layout, has
-  no such block and gets no line outside the specs layout. A `CLAUDE.md` that is a link never
-  holds it, and is named with its fix. In the specs layout a second line, `rules import:`, says
+  another build or another release may have written it. A map in `AGENTS.md`, the old layout, has
+  no such block: the parent layout then prints no line, while the specs layout and a monorepo print
+  that it is not current. A `CLAUDE.md` that is a link never holds it, and is named with its fix. In the specs layout a second line, `rules import:`, says
   whether that `CLAUDE.md`
   imports the specs repository's `AGENTS.md`, without which a session at the workspace folder
   loads none of the team's rules, or why no line can import it (that `AGENTS.md` not there
@@ -705,10 +705,11 @@ def _move_lines(
     Claude Code's are the steps of the adoption guide's "Stay on a numbered release"; Codex's
     pin, `--ref`, is from its documentation and was never run. `others`, the names the installed
     kit has no pack for, get no command: one can be a pack of the team's newer release, so the
-    line that names them says where to look."""
-    plugins = (
-        [_PLUGIN_NAMES[pack] for pack in packs] if packs else ["<plugin of each pack>"]
-    )
+    line that names them says where to look. With such names alone no command is printed, since
+    its placeholder would invite one of them."""
+    plugins = [_PLUGIN_NAMES[pack] for pack in packs or ()]
+    if not plugins and not others:
+        plugins = ["<plugin of each pack>"]
     reinstall = [
         f"release:     claude plugin install {plugin}@{MARKETPLACE} --scope <the scope it had>"
         for plugin in plugins
@@ -1183,8 +1184,8 @@ def _services_of(rows: Sequence[spec_tables.TeamMapRow]) -> list[str]:
 
 def status(project: Path, compose: ComposeParentClaude) -> Outcome:
     """`team-project status` on the absolute folder `project`: see the module docstring.
-    `compose` gives the current team block, read in every layout but the old one: a map in
-    `AGENTS.md` has no team block."""
+    `compose` gives the current team block, read in every layout but the parent layout with its
+    map in `AGENTS.md`, which has none."""
     try:
         block = workspace.find_team_map(project)
         _, rows = spec_tables.read_team_map_table(

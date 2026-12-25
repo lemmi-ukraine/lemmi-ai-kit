@@ -41,7 +41,8 @@ blocks.
 - **What:** `team-project status` now looks at the team block in the parent layout too. With no block it says so and
   counts it as left. A block with another text than the installed kit writes is named, in a monorepo too, and does not
   count as left: another build may have written it, and only the team lead writes it. When the block cannot be composed
-  (a kit file that is no TOML, team rules over the limit) `status` ends with exit 2. A plugin in `.ai/team-kit.toml`
+  (a kit file that is no TOML, team rules over the limit, a `CLAUDE.md` that cannot be read or whose kit markers are
+  broken) `status` ends with exit 2. A plugin in `.ai/team-kit.toml`
   that is no pack of this kit is named beside the packs, in `status` and in the `Team kit:` line, and reaches no install
   command; when the releases differ, a line says where to look for it. A service whose clone sits in a folder of another
   name reads `present, other folder` with that name and gets no clone command. The lookup and the workspace scan print

@@ -492,6 +492,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
     does not count as left. The member pulls; if the line stays, the lead runs `status`, and writes
     the map again only when it says the same there.
   - `team block: not compared ...`: the block is there and the installed release is not the team's.
+  - `team block: could not measure: ...`: that `CLAUDE.md`, or a file the block is made from, cannot be
+    read, and the line names it. `status` ends with exit 2. The lead repairs the file and commits; on a
+    file only this machine cannot open, the member does.
 - **Specs layout, on the workspace folder's `CLAUDE.md`:** `team block: current` or
   `team block: not current ...; parent-claude --write writes it`. Then
   `rules import: present in <path>` or
@@ -536,10 +539,10 @@ The question, and the team block loading after a No, were measured in a terminal
 asked once per repository, and what Yes adds, come from Claude Code's documentation and were not run.
 
 **A1, monorepo.** Step 2 is the only clone. `status` lists no services and no clone plan, so steps 4
-to 7 are skipped. It also prints the `team block` line. A block that is not there or has another
-text is the lead's to fix, with the `service-index` write of workspace mode and a commit, since that
-`CLAUDE.md` comes with the clone. Where a repository, such as a submodule or one of the member's
-own, sits directly inside and the team committed no list of service folders, `status` starts with a
+to 7 are skipped. It also prints the `team block` line, whose forms, and who acts on each, are in
+the list above (parent and monorepo layouts): the member never writes that `CLAUDE.md`, since it
+comes with the clone. Where a repository, such as a submodule or one of the member's own, sits
+directly inside and the team committed no list of service folders, `status` starts with a
 `not read:` line and lists the map's services as if each were a repository of its own, `refused` or
 `present, not a repository` most often. Clone nothing and report the line: the lead commits the
 `.ai/service-folders.txt` it asks for. Where the map also names a service kept in a repository of
