@@ -709,7 +709,7 @@ def test_a_project_whose_path_holds_a_dot_is_found_in_the_folder_the_host_names(
     both folders exist, that one is read."""
     world = _World(short_tmp / "dotted.v2")
     kept = world.folder
-    dashed = kept.with_name(kept.name.replace(".", "-"))
+    dashed = kept.with_name(re.sub(r"[^A-Za-z0-9]", "-", kept.name))
     kept.rename(dashed)
     world.folder, world.memory = dashed, dashed / "memory"
     records = [
@@ -760,7 +760,7 @@ def test_a_dotted_twin_is_not_checked_when_its_dashed_name_finds_another_directo
     directory's folder is the same case, as this script has no rule of its own for the home
     directory. The neighbour's folder, named as the host names it, is read from the neighbour."""
     world = _World(short_tmp / "x.y" / "a-b")
-    named = world.folder.with_name(world.folder.name.replace(".", "-"))
+    named = world.folder.with_name(re.sub(r"[^A-Za-z0-9]", "-", world.folder.name))
     world.folder.rename(named)
     world.folder, world.memory = named, named / "memory"
     world.transcript(
@@ -785,7 +785,7 @@ def test_a_dotted_twin_is_not_checked_when_its_dashed_name_finds_another_directo
 
 def _named_as_the_host_names_it(world: _World) -> _World:
     """`world` with its folder renamed as the host names a path that holds a dot."""
-    named = world.folder.with_name(world.folder.name.replace(".", "-"))
+    named = world.folder.with_name(re.sub(r"[^A-Za-z0-9]", "-", world.folder.name))
     world.folder.rename(named)
     world.folder, world.memory = named, named / "memory"
     return world
@@ -794,6 +794,30 @@ def _named_as_the_host_names_it(world: _World) -> _World:
 def _started(world: _World, directory: object) -> dict:
     """A record on the hook's build that carries `directory` as its working directory."""
     return {**world.cite(_HOOK_BUILD), "cwd": str(directory)}
+
+
+def test_a_path_with_a_space_an_underscore_and_an_accent_is_found_as_the_host_names_it(
+    short_tmp: Path,
+) -> None:
+    """The host names such a path's folder with a "-" for each of them, as for a dot. The folder is
+    read when a session in it started here, and NOT CHECKED when each started elsewhere."""
+    world = _named_as_the_host_names_it(_World(short_tmp / "a b_c \u00e9.d"))
+    assert "-a-b-c---d-" in world.folder.name
+    write = world.note_write(world.note("alpha.md"), "call-alpha", line=True)
+    world.transcript("session-one", [_started(world, world.project), *write])
+
+    done = world.run()
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    counts = _counts(done.stdout)
+    assert counts["note-write calls in the window, all sessions"] == "1", done.stdout
+
+    world.transcript("session-one", [_started(world, short_tmp / "a-b-c---d"), *write])
+
+    done = world.run()
+
+    assert done.returncode == 2, done.stdout + done.stderr
+    assert "started in another one" in done.stdout, done.stdout
 
 
 def test_a_dotted_folder_is_asked_through_each_main_session_where_it_started(

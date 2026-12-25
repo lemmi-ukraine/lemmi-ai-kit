@@ -181,6 +181,11 @@ that rule had them in `test-failure` or `runtime-exit`, so its counts move again
 earlier build counted a shell result that only quoted "exit code N" (a search of a test file, a
 digest) as an error, so its shell error counts read higher, and a report that compares says so.}
 
+{Since v12 a run over several sessions counts what a fork's main transcript copied once, in the
+session it came from, and a digest marks text the host put into a session `HOST:`, not `USER:`.
+A window built by an earlier version reads higher in calls, errors, messages and correction
+candidates: do not compare the two.}
+
 {Since v5, results the harness or a hook refused or stopped count as `environment`, and `user` in
 `stats.skillInvocationModes` no longer counts harness-typed commands; a report that compares with a
 window built by the v4 extractor says so, because that window's counts move against this one.
