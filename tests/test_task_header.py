@@ -349,13 +349,15 @@ def _retyped(line: str, change: Callable[[str], str]) -> str:
 @pytest.mark.parametrize(
     ("header", "refused"),
     [
-        (tuple(_retyped(line, str.upper) for line in _SIX), [2, 3]),
-        (tuple(_retyped(line, str.capitalize) for line in _SIX), [2, 3]),
-        (tuple(_retyped(line, str.title) for line in _SIX), [2, 3]),
+        (tuple(_retyped(line, str.upper) for line in _SIX), [2, 3, 4, 5, 6, 7]),
+        (tuple(_retyped(line, str.capitalize) for line in _SIX), [2, 3, 4, 5, 6, 7]),
+        (tuple(_retyped(line, str.title) for line in _SIX), [2, 3, 4, 5, 6, 7]),
         (("Status: ready", "services: [api]"), [2]),
         (("status: ready", "  Services : [api]"), [3]),
         (("status: in-progress", "services: [api]", "Owner: octocat"), [4]),
         (("status: dropped", "services: [api]", "Closed:2026-12-24"), [4]),
+        (("status: ready", "services: [api]", f"Pull-Requests: [{_PULL}]"), [4]),
+        (("status: ready", "services:", "  Owner: octocat"), [4]),
     ],
     ids=[
         "all in capitals",
@@ -365,6 +367,8 @@ def _retyped(line: str, change: Callable[[str], str]) -> str:
         "only the services",
         "only the owner a status needs",
         "only the day a status needs",
+        "only a field nothing needs",
+        "deeper than an empty field",
     ],
 )
 def test_a_field_name_with_a_capital_is_named_with_its_spelling(
@@ -373,30 +377,29 @@ def test_a_field_name_with_a_capital_is_named_with_its_spelling(
     """team-progress-and-docs#TC-155: a phone types them so. Doing what each message says, in its
     line and nowhere else, gives a header that reads."""
     read = _refused(_write(tmp_path, header))
-    assert [problem.line for problem in read.problems] == refused
+    assert ([problem.line for problem in read.problems], read.notes) == (refused, ())
     fixed = list(header)
-    for found in (*read.problems, *read.notes):
+    for found in read.problems:
         typed = header[found.line - 2].partition(":")[0].strip()
-        assert f"`{typed}`" in found.text and typed != typed.lower()
         what, _, fix = found.text.partition("; to fix, ")
-        assert (f"`{typed.lower()}`" in what) is (found in read.problems)
+        assert f"`{typed}`" in what and typed != typed.lower()
         assert re.findall("`([^`]+)`", fix) == [typed.lower()]
         fixed[found.line - 2] = _retyped(header[found.line - 2], str.lower)
     assert _task(_write(tmp_path, fixed)).notes == ()
 
 
-def test_a_name_in_small_letters_goes_before_the_same_one_with_a_capital(
+def test_a_name_with_a_capital_is_refused_beside_the_same_one_in_small_letters(
     tmp_path: Path,
 ) -> None:
-    """The one with a capital is an unknown field, as any other, wherever it stands."""
-    task = _task(_write(tmp_path, ("Status: done", *_READY)))
-    assert (task.status, [note.line for note in task.notes]) == ("ready", [2])
-    # An empty field is there, so what is missing is its value.
-    read = _refused(_write(tmp_path, ("status:", "services: [api]", "Status: done")))
-    assert [problem.line for problem in read.problems] == [2]
-    # Of two such lines the first is named.
-    header = ("Status: done", "STATUS: idea", "services: [api]")
-    _refused_once(_write(tmp_path, header), 2, "`Status`")
+    """Which of the two was meant is the author's to say."""
+    _refused_once(_write(tmp_path, ("Status: done", *_READY)), 2, "`Status`")
+    # Each such line is named, and an empty field is still told that it lacks its value.
+    for header, lines in (
+        (("status:", "services: [api]", "Status: done"), [2, 4]),
+        (("Status: done", "STATUS: idea", "services: [api]"), [2, 3]),
+    ):
+        read = _refused(_write(tmp_path, header))
+        assert [problem.line for problem in read.problems] == lines
 
 
 # --- what is refused ------------------------------------------------------------------------

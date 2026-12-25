@@ -203,14 +203,20 @@ def default_branch(repository: Path) -> DefaultBranch:
 
 
 def branch_not_known(repository: Path) -> str:
-    """What to print for `BranchState.NOT_KNOWN`, with the way out, on one line and in the order to
-    run it. It names the folder, so that nobody runs the commands in another repository. A clone that
-    follows one branch fetches no other until it is told to; its `*` stands in double quotes, the only
-    ones the Windows command prompt takes off. The fetch comes before the last command, because git
-    sets only a branch that was fetched, and it names the remote, because a plain `git fetch` asks the
-    one the current branch follows."""
+    """What to print for `BranchState.NOT_KNOWN`, with the way out."""
+    return f"the default branch of origin is not known; {way_to_the_branch(repository)}"
+
+
+def way_to_the_branch(repository: Path) -> str:
+    """How to make the default branch known, on one line and in the order to run it. It names the
+    folder, so that nobody runs the commands in another repository. A clone that follows one branch,
+    or a bare one, which follows none, fetches no other until it is told to; without `--add` git
+    refuses that in a bare one. The `*` stands in double quotes, the only ones the Windows command
+    prompt takes off. The fetch comes before the last command, because git sets only a branch that was
+    fetched, and it names the remote, because a plain `git fetch` asks the one the current branch
+    follows."""
     return (
-        f"the default branch of origin is not known; in the folder {repository} run "
-        'git remote set-branches origin "*" (only if the clone follows one branch), '
+        f"in the folder {repository} run "
+        'git remote set-branches --add origin "*" (only if the clone is bare or follows one branch), '
         "then git fetch origin, then git remote set-head origin --auto"
     )

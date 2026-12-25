@@ -110,6 +110,7 @@ from lemmi_ai_kit.git_objects import (
     _tree_entries,  # pyright: ignore[reportPrivateUsage]
     branch_not_known,
     default_branch,
+    way_to_the_branch,
 )
 from lemmi_ai_kit.manifest import PACK_PLUGIN_NAMES, PACKS
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
@@ -2344,9 +2345,8 @@ def project_branch(project: Path) -> str:
         what = f"{project} has no remote origin; publish the team project first"
     elif not fetched:
         what = (
-            f"nothing of origin is in the folder {project} yet; if it was never pushed, publish "
-            "the team project first; if it was, run git fetch origin there, then git remote "
-            "set-head origin --auto"
+            "nothing of origin was fetched here yet; if it was never pushed, publish "
+            f"the team project first; if it was, {way_to_the_branch(project)}"
         )
     else:
         what = branch_not_known(project)

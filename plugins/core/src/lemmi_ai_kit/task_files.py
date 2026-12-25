@@ -24,7 +24,7 @@ import re
 import stat
 import tempfile
 import unicodedata
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -97,6 +97,10 @@ def code(text: str) -> str:
     fence = "`" * (max(runs, default=0) + 1)
     pad = " " if text.startswith("`") or text.endswith("`") else ""
     return f"{fence}{pad}{text}{pad}{fence}"
+
+
+def codes(texts: Iterable[str]) -> str:
+    return ", ".join(code(text) for text in texts)
 
 
 def placed(file: str, line: int | None, text: str) -> str:
@@ -429,7 +433,9 @@ def differs(project: Path, files: Files) -> bool:
 
 def _map_of(project: Path, entries: Collection[_Entry], folder: Path) -> str:
     """The file of a commit that holds its team map, as `own_team_map` finds it on disk. Could not
-    measure when it is a link, or lies behind one."""
+    measure when it is a link, or lies behind one. What a submodule at `.ai`, or a link out of the
+    project, leads to is in no commit of the project, so a map there is not seen and `AGENTS.md` is
+    taken, where the disk may have that other map."""
     held = {entry.path: entry.mode for entry in entries}
     links = {entry.path: entry.object_id for entry in entries if entry.mode == _LINK}
     in_map_file = workspace.MAP_FILE in held

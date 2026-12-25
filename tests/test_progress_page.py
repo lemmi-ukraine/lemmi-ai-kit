@@ -2346,6 +2346,13 @@ def test_a_state_for_an_address_that_no_task_names_is_said(
     (note,) = notes(*named, *((address, "MERGED") for address in renamed))
     assert re.findall("`([^`]+)`", note) == renamed
     assert notes(*named) == []  # the control
+    # One that `gh` would not print may hold a password: it is counted, and not shown.
+    secret = "https://octocat:hunter2@git.example.test/a/b/pull/1?token=abc"
+    (note,) = notes(*named, (renamed[0], "OPEN"), (secret, "OPEN"))
+    assert (
+        re.findall("`([^`]+)`", note) == [renamed[0]] and "1 that is not shown" in note
+    )
+    assert "hunter2" not in note and "abc" not in note
 
 
 def test_nothing_in_the_comparison_becomes_a_link_a_mention_or_html(

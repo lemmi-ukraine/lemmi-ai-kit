@@ -25,8 +25,8 @@ from pathlib import Path
 from typing import cast
 
 from lemmi_ai_kit.spec_tables import BYTE_ORDER_MARK, CouldNotMeasure
-from lemmi_ai_kit.task_files import TASKS, Files, code
-from lemmi_ai_kit.task_header import PullRequest, Status, TeamTask
+from lemmi_ai_kit.task_files import TASKS, Files, code, codes
+from lemmi_ai_kit.task_header import PullRequest, Status, TeamTask, may_go_to_gh
 
 # For each address, as `_key` spells it, every state that the states file gives it, each with the
 # address as the file has it.
@@ -113,24 +113,24 @@ def _state(pull_request: PullRequest, states: States) -> str | None:
     return next(iter(given)) if len(given) == 1 and _KNOWN.issuperset(given) else None
 
 
-def _codes(texts: Iterable[str]) -> str:
-    return ", ".join(code(text) for text in texts)
-
-
 def not_used(files: Files, states: States) -> list[str]:
-    """What to say of the addresses in `states` that no task of `files` names, when there are any."""
+    """What to say of the addresses in `states` that no task of `files` names, when there are any. Only
+    the form that `gh` prints is shown: another may hold a password."""
     named = {
         _key(each.address)
         for task in files.tasks.values()
         for each in task.pull_requests
     }
-    others = [
+    given = [
         next(iter(each.values())) for key, each in states.items() if key not in named
     ]
-    if not others:
+    if not given:
         return []
+    shown = [code(address) for address in given if may_go_to_gh(address)]
+    if hidden := len(given) - len(shown):
+        shown.append(f"{hidden} that is not shown, being no plain pull request address")
     return [
-        f"no task that could be read names {_codes(others)}, for which the states file holds a state. "
+        f"no task that could be read names {', '.join(shown)}, for which the states file holds a state. "
         "A host answers with the new address of a repository that was renamed: to fix, write that "
         "address in the task, in place of the old one"
     ]
@@ -150,8 +150,8 @@ def _not_known(unknown: Iterable[PullRequest], states: States) -> list[str]:
             form = code("https://github.com/<owner>/<repository>/pull/<number>")
             others.append(f"- {code(address)}: only the form {form} is read")
         elif key in states:
-            given = _codes(sorted(states[key]))
-            one = _codes(sorted(_KNOWN))
+            given = codes(sorted(states[key]))
+            one = codes(sorted(_KNOWN))
             others.append(f"- {code(address)}: given as {given}, not as one of {one}")
         else:
             to_read.append(f"- {code(address)}")
@@ -167,10 +167,10 @@ def _difference(task: TeamTask, known: Mapping[str, str]) -> str:
     """Why `task` does not fit its pull requests, whose states `known` holds by address; empty when
     it does."""
     if task.status != "done" and set(known.values()) == {_MERGED}:
-        return f"every pull request of it is merged: {_codes(known)}"
+        return f"every pull request of it is merged: {codes(known)}"
     still_open = [address for address, state in known.items() if state == _OPEN]
     if still_open and task.status in _NONE_OPEN:
-        return f"it has an open pull request: {_codes(still_open)}"
+        return f"it has an open pull request: {codes(still_open)}"
     return ""
 
 
@@ -200,7 +200,7 @@ def render(files: Files, commit: str, states: States) -> str:
         else:
             agrees.append(name)
     tasks, are = ("1 task", "is") if merged == 1 else (f"{merged} tasks", "are")
-    agreeing = f" ({_codes(agrees)})" if agrees else ""
+    agreeing = f" ({codes(agrees)})" if agrees else ""
     lines = [
         "## Tasks and their pull requests",
         "",
@@ -210,13 +210,13 @@ def render(files: Files, commit: str, states: States) -> str:
     ]
     if bad := len(files.unreadable):
         what = f"files in `{TASKS}/` that are not readable, so not compared: {bad} "
-        what += f"({_codes(files.unreadable)})."
+        what += f"({codes(files.unreadable)})."
         lines += [f"**This comparison is incomplete**: {what}", ""]
     lines += [f"### Differs: {len(differs)}", "", *differs, *([""] if differs else [])]
     lines += [f"### Not checked: {len(not_checked)}", ""]
     if not_checked:
         lines += [
-            f"{_codes(not_checked)}: the state of a pull request is not known, so none of these "
+            f"{codes(not_checked)}: the state of a pull request is not known, so none of these "
             "tasks is in the numbers below.",
             "",
             *_not_known(unknown, states),

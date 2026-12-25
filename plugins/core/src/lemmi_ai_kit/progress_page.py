@@ -41,7 +41,7 @@ from lemmi_ai_kit import (
     workspace,
 )
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
-from lemmi_ai_kit.task_files import TASKS, Files, code, placed
+from lemmi_ai_kit.task_files import TASKS, Files, code, codes, placed
 from lemmi_ai_kit.task_header import Finding, Status, TeamTask
 
 PAGE = "PROGRESS.md"
@@ -89,10 +89,6 @@ class _Row:
     figure: str
 
 
-def _codes(texts: Iterable[str]) -> str:
-    return ", ".join(code(text) for text in texts)
-
-
 def _files(count: int) -> str:
     return "1 file" if count == 1 else f"{count} files"
 
@@ -130,9 +126,9 @@ def _cells(row: _Row) -> dict[str, str]:
         "Title": code(task.title),
         "Status": _LABELS[task.status],
         "Closed": "" if task.closed is None else task.closed.isoformat(),
-        "Services": _codes(task.services) or "team project",
+        "Services": codes(task.services) or "team project",
         "Owner": "" if task.owner is None else code(task.owner),
-        "Waits for": _codes(waits),
+        "Waits for": codes(waits),
         "Spec tasks closed": row.figure,
     }
 

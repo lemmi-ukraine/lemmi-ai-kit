@@ -30,9 +30,8 @@ with its line and how to fix it. Three rules hold, because the page counts what 
    names, in small or capital letters, outside a code block, is a header, and then a missing closing
    line or a file name of another kind makes the file not readable, as does a byte that is not UTF-8
    text or a NUL. Every other file is without a header.
-   A name with a capital letter is still no field: `Status`, as a phone types it, is an unknown one.
-   Where `status` is missing then, the problem names that line and the spelling, because its author
-   sees the field filled in.
+   One of the six names with a capital letter, as a phone types `Status`, is still not read, and the
+   file is not readable: its author sees the field filled in, so the line and the spelling are named.
    Not seen: a `---` block below an empty line.
 
 What needs another file is not checked here: whether the team map has a service, whether a task has
@@ -207,8 +206,9 @@ class _Header:
         self.file = file
         self.slug = slug_of(file)
         self.fields: dict[str, _Field] = {}
-        # For each field, the first line that has its name with a capital letter, and that name.
-        self.with_capitals: dict[str, tuple[int, str]] = {}
+        self.with_capitals: set[str] = (
+            set()
+        )  # the fields refused for a capital in their name
         self.problems: list[Finding] = []
         self.notes: list[Finding] = []
 
@@ -216,13 +216,10 @@ class _Header:
         self.problems.append(Finding(self.file, line, f"{what}; to fix, {fix}"))
 
     def refuse_missing(self, name: str, line: int, what: str, fix: str) -> None:
-        """Refuses the header for the field `name`, which is not there or empty. When only a line that
-        has the name with a capital letter is there, that line is named and the spelling to write."""
-        if name not in self.fields and name in self.with_capitals:
-            line, typed = self.with_capitals[name]
-            what = f"there is no `{name}`, because `{typed}` has a capital letter"
-            fix = f"write `{name}`"
-        self.refuse(line, what, fix)
+        """Refuses the header for the field `name`, which is not there or empty, unless a line that has
+        the name with a capital letter is refused already: with the spelling of that one it is there."""
+        if name in self.fields or name not in self.with_capitals:
+            self.refuse(line, what, fix)
 
     def unreadable(self) -> Unreadable:
         problems = sorted(self.problems, key=lambda problem: problem.line)
@@ -254,10 +251,8 @@ class _Header:
         stray = False
         for line in lines:
             known = _KNOWN_FIELD_RE.fullmatch(line.text)
-            unknown = None if known else _UNKNOWN_FIELD_RE.fullmatch(line.text)
-            if not known and (typed := _NAME_IN_ANY_CASE_RE.fullmatch(line.text)):
-                name = str(typed["name"])
-                self.with_capitals.setdefault(name.lower(), (line.number, name))
+            typed = None if known else _NAME_IN_ANY_CASE_RE.fullmatch(line.text)
+            unknown = None if known or typed else _UNKNOWN_FIELD_RE.fullmatch(line.text)
             as_a_field = ""
             if unknown is not None and waiting is not None:
                 deeper = len(unknown["indent"]) > waiting
@@ -271,6 +266,10 @@ class _Header:
                 value = str(known["value"]).strip()
                 waiting = None if value else len(known["indent"])
                 self._keep(line.number, above, value)
+            elif typed is not None:
+                above = waiting = None
+                stray = False
+                self._refuse_capital(line.number, str(typed["name"]))
             elif unknown is not None:
                 above = waiting = None
                 stray = False
@@ -309,12 +308,16 @@ class _Header:
         if name is not None:
             self.fields[name] = replace(self.fields[name], value=None)
 
+    def _refuse_capital(self, line: int, name: str) -> None:
+        self.with_capitals.add(name.lower())
+        what = f"`{name}` has a capital letter, so it is not read"
+        fix = f"write `{name.lower()}`, or take the line out if the field is there already"
+        self.refuse(line, what, fix)
+
     def _note_unknown(self, line: int, name: str) -> None:
-        small = name.lower()
-        right = f"`{small}`" if small in FIELDS else f"one of {', '.join(FIELDS)}"
         text = (
             f"`{_shown(name)}` is no field of a task header and is not read; to fix, spell it as "
-            f"{right}, or take the line out"
+            f"one of {', '.join(FIELDS)}, or take the line out"
         )
         self.notes.append(Finding(self.file, line, text))
 

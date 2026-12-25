@@ -154,12 +154,18 @@ def following_one_other_branch(root: Path) -> Path:
     return root / "clone"
 
 
+def in_a_plain_bare_clone(root: Path) -> Path:
+    """It follows no branch: `git clone --bare` writes no rule for what a fetch brings."""
+    git(root, "clone", "-q", "--bare", "--no-local", str(host(root, "trunk")), "clone")
+    return root / "clone"
+
+
 # --- the answers ----------------------------------------------------------------------------
 
 
 def way_out(folder: Path) -> list[str]:
     """The commands the text for `folder` names, in the order it prints them: the one only a clone
-    that follows one branch needs, the fetch, and the one that sets the branch."""
+    that follows one branch, or none, needs, the fetch, and the one that sets the branch."""
     text = git_objects.branch_not_known(folder)
     assert str(folder) in text and "\n" not in text, text
     found = re.findall(r"\b(git [^,;(]+)(?:\(([^)]*)\))?", text)
@@ -249,10 +255,11 @@ def test_the_way_out_asks_origin_on_a_branch_that_follows_another_remote(
     assert default_branch(clone) == on_the_host(tmp_path)
 
 
+@pytest.mark.parametrize("state", [following_one_other_branch, in_a_plain_bare_clone])
 def test_the_way_out_of_a_clone_that_follows_one_branch_begins_with_every_branch(
-    tmp_path: Path,
+    tmp_path: Path, state: Callable[[Path], Path]
 ) -> None:
-    clone = following_one_other_branch(tmp_path)
+    clone = state(tmp_path)
     assert default_branch(clone) == DefaultBranch(BranchState.NOT_KNOWN)
     commands = way_out(clone)
     assert run(clone, *commands[1:]) != 0

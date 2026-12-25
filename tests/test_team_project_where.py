@@ -1775,6 +1775,23 @@ def test_an_origin_of_which_nothing_is_here_gets_both_ways_out(
     assert_found(where(capsys, team.project), answer(team))
 
 
+def test_a_worktree_of_a_plain_bare_clone_gets_a_way_out_that_works(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A bare clone follows no branch, so a fetch alone brings nothing of origin."""
+    team = made(root, "specs")
+    git(root, "clone", "-q", "--bare", "--no-local", str(team.host), "store.git")
+    change = team.services / "change"
+    git(root / "store.git", "worktree", "add", "-q", "-b", "change", str(change))
+    run = where(capsys, change)
+    assert_not_measured(run, str(change))
+    commands = re.findall(r"\b(git [^,;(]+)", run.lines[2])
+    assert len(commands) == 3, run.out
+    for command in commands:
+        git(change, *shlex.split(command)[1:])
+    assert_found(where(capsys, change), answer(team, change))
+
+
 def test_a_team_folder_that_is_no_repository_yet_is_could_not_measure(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
