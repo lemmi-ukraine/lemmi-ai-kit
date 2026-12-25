@@ -1301,6 +1301,35 @@ def test_preflight_after_a_push_refuses_a_detached_head_and_reads_its_commits(
     assert unborn.code == 0, unborn.out
 
 
+def test_a_first_push_from_a_detached_head_is_refused_and_its_commits_are_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """team-project-collaboration#TC-99, as on a later push: `git push origin HEAD:refs/heads/main`
+    would send commits that no branch holds. Here one adds a home path and the next takes it out. The
+    way out is taken as it is printed, first for the detached `HEAD`, then for the two branches that
+    are there now, and what is left is the home path."""
+    member = pushed_member(tmp_path)
+    git(member, "remote", "remove", "origin")
+    git(member, "switch", "-q", "--detach")
+    first = committed(member, {"mine.md": HOME_LINE})
+    committed(member, {"mine.md": None})
+    home = holds_a_home("mine.md", place=sent_by(member, first))
+    run = cli(capsys, "preflight", member)
+    held, head = refused(run)
+    assert held == home and run.code == 1, run.out
+    assert "detached" in head and "; run git switch -c <branch>" in head, head
+    git(member, "branch", "mine")
+    several = refused(cli(capsys, "preflight", member))
+    assert several == [home, head, f"refused: {two_branches('main, mine')}"], several
+    git(member, "branch", "-D", "mine")
+    git(member, "switch", "-q", "-c", "team-files")
+    two = refused(cli(capsys, "preflight", member))
+    assert two == [home, f"refused: {two_branches('main, team-files')}"], two
+    git(member, "tag", "kept", "main")
+    git(member, "branch", "-D", "main")
+    assert refused(cli(capsys, "preflight", member)) == [home]
+
+
 def test_preflight_reads_what_only_another_remote_holds(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
