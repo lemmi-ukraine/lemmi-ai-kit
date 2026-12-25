@@ -34,6 +34,9 @@ Write each value itself into a command, no shell variable and no `$PWD`: a host 
 such a command is for, so it asks the member about it or refuses it. Run each block as it stands, and read what it printed
 before the next one.
 
+**Run status.** The `gh` commands of steps 1 and 2 were run on GitHub as printed, on 2026-12-25 with `gh` 2.106.1. `gh pr create` ran there
+too, but with `--repo <owner>/<repository>`, without `github.com/` in front, and not from this skill. What says "unverified" was not run there.
+
 ## 1. Where the change goes
 
 ```bash
@@ -290,7 +293,7 @@ else. Before you run the row, look with the list of step 2 whether the pull requ
 
 ## 8. Ask for a review
 
-Only with its row in the table. `<number>` is the last part of the pull request's address:
+Only with its row in the table. `<number>` is the last part of the pull request's address (unverified: not run on GitHub):
 
 ```bash
 gh api --hostname github.com -X POST "repos/<owner>/<repository>/pulls/<number>/requested_reviewers" \
@@ -410,7 +413,7 @@ sign-in the login is not known: ask for it where the header needs one.
 ## When a command fails
 
 Give the tool's own line word for word, say what was done and what was not, and stop unless a row says more. The
-first row that fits counts.
+first row that fits counts. The errors in both tables are unverified: not run on GitHub.
 
 | `gh` says | It means | You |
 |---|---|---|
