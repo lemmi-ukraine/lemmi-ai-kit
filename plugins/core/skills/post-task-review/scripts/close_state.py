@@ -38,8 +38,12 @@ retrospective 213 of 281 runs passed the legacy buffer, and 98 of 115 `no` lines
 
 A task path is decided by git's own spelling of it. A disk that ignores letter case opens `Task.py`
 as the `task.py` git holds, while git, which compares letter by letter, lists nothing for `Task.py`.
-So the path is first spelled as the index holds it, or as its folder lists it when git does not
-track it, and the line names it so; where the index and the folder differ, both are measured.
+So git is asked about the path as given and in every spelling of what it opens: the index's, the last
+commit's, which alone holds a file whose removal is staged, and the folder's own. A pattern is asked
+about in the same way, the parts git spells otherwise replaced: `Src/*.py` as `src/*.py` too. A path
+that git holds letter for letter is that file alone, whatever else git holds in other letters. A
+deleted file given in other letters still matches nothing, and with no `--repo` so does such a
+pattern when git matches nothing for it as given.
 
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
@@ -136,31 +140,32 @@ a pattern, is not measured, because git reads that folder as empty: exit 2, or w
 
 A pattern, or a path through a link, is not measured when it can reach another repository, because
 a pattern matched on disk misses a deleted file: the run is refused (exit 2), or with groups the
-line is `no` with "<name>: could not measure: <why>". So is a pattern that matches on disk a name
-git spells in other letters. Name the files or folders themselves. A deleted file whose own name
-holds one of `*?[:` is read as a pattern: name its folder.
+line is `no` with "<name>: could not measure: <why>". Name the files or folders themselves. A
+deleted file whose own name holds one of `*?[:` is read as a pattern: name its folder.
 
 Not seen: a link inside a given folder to a place within another repository or to a folder of
 repositories; a repository past the first 20,000 folders that a pattern or a link reaches; an
 uncommitted file behind a link that stays in its repository, because git reads the link alone; a
-folder that cannot be listed inside one that a pattern matches; and a submodule's new commit that
-the root has not recorded, unless the submodule's folder is the path.
+folder that cannot be listed inside one that a pattern matches; a file in other letters than a
+pattern's that lies deeper than the pattern has parts; and a submodule's new commit that the root has
+not recorded, unless the submodule's folder is the path.
 
 EXIT CODES
     0  the line was printed
     2  could not measure: not a git repository, no --paths, --slug or --paths given twice, a task
        path that matches nothing, is outside the repository, or is or lies in a folder that cannot
-       be listed, a pattern that matches a name git spells in other letters, a pattern or a link
-       that can reach another repository, git missing, failing or slower than its limit (nothing is
-       printed); in a team usage folder's repository, git failing or passing its limit is a reason
-       on the line instead; with --repo groups, only git missing, or options or groups given
-       wrongly, and every repository's own failure is a reason on the line
+       be listed, a pattern or a link that can reach another repository, git missing, failing or
+       slower than its limit (nothing is printed); in a team usage folder's repository, git failing
+       or passing its limit is a reason on the line instead; with --repo groups, only git missing,
+       or options or groups given wrongly, and every repository's own failure is a reason on the
+       line
 """
 
 from __future__ import annotations
 
 import argparse
 import errno
+import fnmatch
 import glob
 import ntpath
 import os
@@ -1391,41 +1396,60 @@ def same_entry(first: Path, second: Path) -> bool:
         return False
 
 
-def index_paths(
+def held_paths(
     folder: str, ceiling: str | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """`git ls-files -z` in `folder`: every tracked path as git spells it. It writes nothing."""
-    listing = ("--no-optional-locks", "ls-files", "-z")
-    return git(Path.cwd(), "-C", folder, *listing, ceiling=ceiling)
+    """`git ls-files -z` in `folder`: every path of the index and of the last commit, as git spells
+    it. With no commit yet the index alone holds one. It writes nothing."""
+    listing = ("-C", folder, "--no-optional-locks", "ls-files", "-z")
+    held = git(Path.cwd(), *listing, "--with-tree=HEAD", ceiling=ceiling)
+    return held if held.returncode == 0 else git(Path.cwd(), *listing, ceiling=ceiling)
+
+
+def opens(given: str, held: str) -> bool:
+    """Whether a disk that ignores letter case opens the path `held` for the one given: a part may
+    differ in letter case, and a part that is a pattern matches as it stands."""
+    parts, wanted = held.split("/"), given.split("/")
+    return len(parts) == len(wanted) and all(
+        fnmatch.fnmatchcase(part, want) or folded(part) == folded(want)
+        for part, want in zip(parts, wanted, strict=True)
+    )
+
+
+def respelled(given: str, held: str) -> str:
+    """The path given, each part that does not match `held` replaced by the one of `held`."""
+    return "/".join(
+        want if fnmatch.fnmatchcase(part, want) else part
+        for part, want in zip(held.split("/"), given.split("/"), strict=True)
+    )
 
 
 class Spelling:
-    """How git spells the task paths of the repository at `root`.
+    """How git spells the task paths of the repository at `root`, which holds the files `held`.
 
     Git compares a path letter by letter, also on a disk that ignores letter case: `Task.py` opens
-    the `task.py` git holds, and git, asked for `Task.py`, lists nothing, which read as clean. A
-    tracked path is spelled as the index holds it, any other as its folder lists it."""
+    the `task.py` git holds, and git, asked for `Task.py`, lists nothing, which read as clean."""
 
-    def __init__(self, root: Path, tracked: list[str]) -> None:
+    def __init__(self, root: Path, held: list[str]) -> None:
         self.root = root
-        self.tracked = frozenset(tracked)
+        self.held = frozenset(held)
+        self.ignores_case = same_entry(root / ".git", root / ".GIT")
         self.listings: dict[Path, frozenset[str]] = {}
-        # Every tracked path and every folder above one, under its folded form.
+        # Every file git holds and every folder above one, under its folded form.
         self.alike: dict[str, set[str]] = {}
-        for path in tracked:
+        for path in held:
             while path and path not in self.alike.setdefault(folded(path), set()):
                 self.alike[folded(path)].add(path)
                 path = path.rpartition("/")[0]
 
-    def of(self, path: str) -> list[str]:
-        """The task path as given when git spells it so, when it lies outside the root or when it is
-        not on disk; else git's spelling, and both where the index and the folder differ, as after
-        a rename in letter case alone. Raises `Unmeasured` for a path that is, or lies in, a folder
-        that cannot be listed, because git reads such a folder as empty and exits 0; and for a
-        pattern that matches on disk what git spells otherwise, because git does not match it."""
+    def of(self, path: str) -> tuple[str, list[str]]:
+        """The task path's name in the line, as its folder lists it, and what git is asked about for
+        it: the path as given, and that in each spelling of what it opens. A file git holds letter
+        for letter as given is that one alone. Raises `Unmeasured` for a path that is, or lies in,
+        a folder that cannot be listed, because git reads such a folder as empty and exits 0."""
         inside = from_root(self.root, path)
         if inside is None:
-            return [path]
+            return path, [path]
         for each in (*reversed(inside.parents), inside):
             locked = [
                 f"{match.as_posix()} is a folder that cannot be listed"
@@ -1435,17 +1459,15 @@ class Spelling:
             ]
             if locked:
                 raise Unmeasured("; ".join(locked))
-        if os.path.lexists(self.root / inside):
-            spelled = self.spelled(inside)
-            return [path] if spelled == [inside.as_posix()] else spelled
-        for match in self.matches(inside):
-            spelled = self.spelled(match)
-            if spelled != [match.as_posix()]:
-                raise Unmeasured(
-                    f"{path} is a pattern that matches {match.as_posix()}, which git spells "
-                    f"{listed(spelled)} (name the file or folder itself)"
-                )
-        return [path]
+        given = inside.as_posix()
+        if given in self.held:
+            return path, [path]
+        found = [self.as_listed(match) for match in self.matches(inside)]
+        name = path
+        if os.path.lexists(self.root / inside) and found != [given]:
+            name = found[0]
+        opened = [*found, *self.opened(given, found)]
+        return name, [path, *(respelled(given, each) for each in opened)]
 
     def matches(self, inside: Path) -> list[Path]:
         """What the path names on disk: itself, or what its pattern matches."""
@@ -1454,28 +1476,29 @@ class Spelling:
         found = glob.glob(str(inside), root_dir=self.root, include_hidden=True)
         return [Path(each) for each in found]
 
-    def spelled(self, inside: Path) -> list[str]:
-        """Git's spelling of a path that is on disk, most often one. A path the index holds letter
-        for letter is that file, whatever else it holds in other letters. The part inside a
-        repository below the root stays as given: that repository spells it."""
-        given = inside.as_posix()
-        if given in self.tracked:
-            return [given]
-        on_disk = Path()
-        for depth, name in enumerate(inside.parts, start=1):
-            on_disk /= self.name_in(on_disk, name)
-            if os.path.lexists(self.root / on_disk / ".git"):
-                on_disk = on_disk.joinpath(*inside.parts[depth:])
-                break
-        others = self.alike.get(folded(given), set()) - {on_disk.as_posix()}
-        return [
-            on_disk.as_posix(),
-            *(
-                each
-                for each in sorted(others)
-                if same_entry(self.root / each, self.root / on_disk)
-            ),
+    def opened(self, given: str, found: list[str]) -> list[str]:
+        """What git holds under the names `found` on disk, and, gone from the disk or not, what a
+        disk that ignores letter case opens for the path as given."""
+        same = [
+            held
+            for each in found
+            for held in self.alike.get(folded(each), ())
+            if same_entry(self.root / held, self.root / each)
         ]
+        if not self.ignores_case:
+            return same
+        every = (held for names in self.alike.values() for held in names)
+        return same + [held for held in every if opens(given, held)]
+
+    def as_listed(self, inside: Path) -> str:
+        """A path that is on disk, each part as its folder lists it. The part inside a repository
+        below the root stays as given: that repository spells it."""
+        listed_so = Path()
+        for depth, name in enumerate(inside.parts, start=1):
+            listed_so /= self.name_in(listed_so, name)
+            if os.path.lexists(self.root / listed_so / ".git"):
+                return listed_so.joinpath(*inside.parts[depth:]).as_posix()
+        return listed_so.as_posix()
 
     def name_in(self, folder: Path, name: str) -> str:
         """The name `folder` lists for the entry that `name` opens in it."""
@@ -1495,17 +1518,22 @@ class Spelling:
 
 
 def spelled_task_paths(
-    root: Path, paths: list[str], index: str
+    root: Path, paths: list[str], held: str
 ) -> tuple[list[str], list[str]]:
-    """The task's paths as git spells them, `index` being the output of `index_paths`, and what
-    status is asked about: those and the paths as given, because the last commit may still hold
-    the given spelling of a file whose removal is staged. A lessons path is left out in any
-    spelling, before its folder is read too: one that cannot be read is the lessons note's to say."""
-    spelling = Spelling(root, index.split("\0"))
-    given = [path for path in paths if not is_lessons_path(root, path)]
-    every = dict.fromkeys(each for path in given for each in spelling.of(path))
-    spelled = [path for path in every if not is_lessons_path(root, path)]
-    return spelled, list(dict.fromkeys([*spelled, *given]))
+    """The task's paths, one name for each, and what status is asked about for them, `held` being
+    the output of `held_paths`. A lessons path is left out in any spelling, and before its folder is
+    read: one that cannot be read is the lessons note's to say."""
+    spelling = Spelling(root, held.split("\0"))
+    names: list[str] = []
+    asked: list[str] = []
+    for path in paths:
+        if is_lessons_path(root, path):
+            continue
+        name, spellings = spelling.of(path)
+        if not is_lessons_path(root, name):
+            names.append(name)
+            asked += spellings
+    return list(dict.fromkeys(names)), list(dict.fromkeys(asked))
 
 
 def nested_repository(root: Path, path: str) -> tuple[Path, str] | None:
@@ -1636,8 +1664,11 @@ def nested_states(
 
 def measured_inside(root: Path, line: str, nested: dict[Path, list[str]]) -> bool:
     """Whether a status line of the root only says that a repository below it, measured on its
-    own, is untracked there: the root's git has nothing else to say about it."""
-    return line.startswith("?? ") and root / line[3:] in nested
+    own, is untracked there: the root's git has nothing else to say about it. Git may write the
+    folder's name in other letters, or its accent in another way, than the folder above lists it."""
+    return line.startswith("?? ") and any(
+        same_entry(root / line[3:], repository) for repository in nested
+    )
 
 
 def group_state(
@@ -1655,13 +1686,13 @@ def group_state(
     real = os.path.realpath(folder)
     ceiling = os.path.dirname(real)
     try:
-        index = index_paths(folder, ceiling)
+        held = held_paths(folder, ceiling)
     except subprocess.TimeoutExpired:
         return [f"{name}: state unknown: git ls-files passed its limit"], []
-    if index.returncode != 0:
-        return [f"{name}: state unknown: {first_error_line(index)}"], []
+    if held.returncode != 0:
+        return [f"{name}: state unknown: {first_error_line(held)}"], []
     try:
-        task_paths, asked = spelled_task_paths(Path(real), paths, index.stdout)
+        task_paths, asked = spelled_task_paths(Path(real), paths, held.stdout)
         nested, unread = nested_groups(Path(real), task_paths, measure=not below)
     except Unmeasured as exc:
         return [f"{name}: could not measure: {exc}"], []
@@ -1827,10 +1858,10 @@ def report(args: argparse.Namespace) -> int:
     if top.returncode != 0:
         raise Unmeasured("not a git repository")
     root = Path(top.stdout.strip())
-    index = index_paths(str(root))
-    if index.returncode != 0:
-        raise Unmeasured(f"git ls-files failed: {first_error_line(index)}")
-    task_paths, asked = spelled_task_paths(root, args.paths, index.stdout)
+    held = held_paths(str(root))
+    if held.returncode != 0:
+        raise Unmeasured(f"git ls-files failed: {first_error_line(held)}")
+    task_paths, asked = spelled_task_paths(root, args.paths, held.stdout)
     nested, unread = nested_groups(root, task_paths)
     missing, ignored, measurable = classify_paths(root, task_paths)
     missing = [path for path in missing if nested_repository(root, path) is None]

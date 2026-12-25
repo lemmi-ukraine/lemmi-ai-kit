@@ -2429,26 +2429,174 @@ def test_a_path_in_another_letter_case_reaches_a_repository_below_the_root(
 
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
+@pytest.mark.parametrize("gone", [False, True], ids=["changed", "deleted"])
 @pytest.mark.parametrize(
     ("pattern", "tracked"), [("Src/*.py", "Src/c.py"), ("s*/A.py", "sub/A.py")]
 )
-def test_a_pattern_that_matches_what_git_spells_otherwise_is_refused(
-    tmp_path: Path, form: str, pattern: str, tracked: str
+def test_a_pattern_in_another_letter_case_is_measured_as_git_spells_it(
+    tmp_path: Path, form: str, pattern: str, tracked: str, gone: bool
 ) -> None:
-    """The disk finds `src/a.py` for such a pattern and git does not, so what git lists says
-    nothing about that file. `tracked`, which git does match, is clean: one match alone does not
-    make the pattern a good one. Control: the pattern in git's own letters names the file."""
+    """The disk opens `src/a.py` for such a pattern and git does not, so the change was a `yes`.
+    `tracked`, which git does match, is clean: one match alone does not make the pattern a good
+    one. Control: with everything committed, the same words are `yes`."""
     root = _spelled_repo(tmp_path)
     if not _ignores_case(tmp_path):
         pytest.skip("this disk tells letter case apart, so the pattern misses the file")
     (root / tracked).parent.mkdir(exist_ok=True)
     (root / tracked).write_text("1\n", encoding="utf-8", newline="\n")
     _track(root, tracked, "1\n")
-    _assert_refused(
-        _close_of(root, form, pattern), form, f"{pattern} is a pattern that matches "
-    )
-    done = _close_of(root, form, "src/a*.py")
+    if gone:
+        (root / "src" / "a.py").unlink()
+    done = _close_of(root, form, pattern)
+    assert done.stdout.startswith("Safe to close: no - "), done
     assert "1 uncommitted task path(s): src/a.py; " in done.stdout, done
+
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "done")
+    done = _close_of(root, form, pattern)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize(
+    ("pattern", "changed"),
+    [("src/*.py", "src/a.py"), ("*.md", "new.md")],
+    ids=["letter-case", "accent"],
+)
+def test_a_correct_pattern_is_measured_though_the_folder_spells_a_file_otherwise(
+    tmp_path: Path, form: str, pattern: str, changed: str
+) -> None:
+    """Git matches the pattern in its own spelling. The folder lists `src/B.py` for its `src/b.py`
+    and a decomposed accent for its composed one, which refuses no pattern: not beside a change, and
+    not with everything committed."""
+    root = _spelled_repo(tmp_path)
+    (root / "src" / "b.py").rename(root / "src" / "B.py")
+    accent = unicodedata.normalize("NFD", "\u0439.md")
+    (root / accent).write_text("1\n", encoding="utf-8", newline="\n")
+    _track(root, "\u0439.md", "1\n")
+    done = _close_of(root, form, pattern)
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert changed in done.stdout, done
+
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "done")
+    done = _close_of(root, form, pattern)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_pattern_that_only_the_disks_spelling_fits_measures_the_file(
+    tmp_path: Path, form: str
+) -> None:
+    """The folder lists `src/B.py` and the index holds `src/b.py`: `src/[A-Z]*.py` fits the one
+    and git compares it with the other. `src/C.py`, which git does match, is clean."""
+    root = _spelled_repo(tmp_path)
+    if not _ignores_case(tmp_path):
+        pytest.skip("this disk tells letter case apart, so these are two files")
+    (root / "src" / "C.py").write_text("1\n", encoding="utf-8", newline="\n")
+    _track(root, "src/C.py", "1\n")
+    (root / "src" / "b.py").rename(root / "src" / "B.py")
+    done = _close_of(root, form, "src/[A-Z]*.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    (root / "src" / "B.py").write_text("2\n", encoding="utf-8", newline="\n")
+    done = _close_of(root, form, "src/[A-Z]*.py")
+    assert "1 uncommitted task path(s): src/b.py; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize(
+    ("typed", "count"),
+    [
+        ("Docs", 2),
+        ("docs", 2),
+        ("DOCS", 2),
+        ("docs/*.md", 1),
+        ("docs/n.log", 1),
+        ("docs/N.LOG", 1),
+    ],
+)
+def test_a_staged_removal_is_measured_by_the_last_commits_spelling(
+    tmp_path: Path, form: str, typed: str, count: int
+) -> None:
+    """The last commit holds `Docs/z.md` and `Docs/n.log`, the folder is `docs` by now, and both
+    left the index, the second one staying on disk, ignored: neither the index nor the folder
+    spells them as git still lists them. Control: with the removal committed, `yes`."""
+    root = _spelled_repo(tmp_path)
+    if not _ignores_case(tmp_path):
+        pytest.skip("this disk tells letter case apart, so the path names nothing")
+    (root / "docs").mkdir()
+    for name in ("Docs/z.md", "Docs/n.log", "docs/kept.md"):
+        (root / name).write_text("1\n", encoding="utf-8", newline="\n")
+        _track(root, name, "1\n")
+    (root / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    _git(root, "rm", "-q", "--cached", "--", "Docs/z.md", "Docs/n.log")
+    (root / "docs" / "z.md").unlink()
+    done = _close_of(root, form, typed)
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert f"{count} uncommitted task path(s): Docs/" in done.stdout, done
+
+    _git(root, "commit", "-q", "-m", "removed")
+    done = _close_of(root, form, typed)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_repository_with_no_commit_yet_is_measured(tmp_path: Path, form: str) -> None:
+    """There is no last commit to take a spelling from: the index alone holds the names."""
+    root = tmp_path / "fresh"
+    root.mkdir()
+    _git(root, "init", "-q")
+    (root / "new.md").write_text("n\n", encoding="utf-8", newline="\n")
+    _git(root, "add", "new.md")
+    typed = "New.md" if _ignores_case(root) else "new.md"
+    done = _close_of(root, form, typed)
+    assert "1 uncommitted task path(s): new.md; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_clean_repository_whose_name_the_disk_spells_otherwise_is_a_yes(
+    tmp_path: Path, form: str
+) -> None:
+    """Git prints the accent of an untracked repository's name composed and the folder lists it
+    decomposed, so the repository measured on its own was counted as an untracked path too."""
+    root = _spelled_repo(tmp_path)
+    inner = _team_repo(root / unicodedata.normalize("NFD", "\u0439\u043e\u0434"))
+    _commit_team_files(inner, "x.md")
+    composed = unicodedata.normalize("NFC", inner.name)
+    if not (root / composed).exists():
+        pytest.skip("this disk tells the two ways apart, so the path names nothing")
+    done = _close_of(root, form, composed)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    (inner / "x.md").write_text("changed\n", encoding="utf-8", newline="\n")
+    done = _close_of(root, form, composed)
+    assert "1 uncommitted task path(s): x.md; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_repository_in_a_folder_renamed_in_letter_case_is_named_once(
+    tmp_path: Path, form: str
+) -> None:
+    """The index still holds `services/r.md` and the folder is now `Services`: one repository in
+    it is one reason, under the name on disk."""
+    root = _spelled_repo(tmp_path)
+    (root / "services").mkdir()
+    (root / "services" / "r.md").write_text("1\n", encoding="utf-8", newline="\n")
+    _track(root, "services/r.md", "1\n")
+    (root / "services").rename(root / "Services")
+    inner = _team_repo(root / "Services" / "billing")
+    _commit_team_files(inner, "y.md")
+    (inner / "y.md").write_text("changed\n", encoding="utf-8", newline="\n")
+    done = _close_of(root, form, "Services")
+    assert (
+        done.stdout.lower().count("billing: 1 uncommitted task path(s): y.md") == 1
+    ), done
+    assert done.stdout.lower().count("commit(s) not pushed") <= 2, done
 
 
 @pytest.mark.usefixtures("isolated_git")
