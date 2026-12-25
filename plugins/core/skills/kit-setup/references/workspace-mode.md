@@ -678,9 +678,12 @@ writer's. So a write never takes one member's clone state for the team's:
   its row and recorded values stay byte for byte. The dry run lists it under
   `held, your clone differs from the last write's`, with each value accepting it would change
   (`<service>: <column> <old> -> <new> not applied` and the file and line read), or
-  `no value differs`, and the flag that applies it. Show those lines, then ask one yes per
-  service that quotes every held value, and only then write with `--accept "<service>"`. The flag
-  names a service, never a column; a name that is no service of the map is refused with exit 2.
+  `no value differs`, and the flag that applies it, with a lookup to run first. Run `team-map` for
+  that service and take the steps its line names: while it says `only your clone differs`, accept
+  nothing, unless the branch you are on is the one the whole team merges into. Else show the held
+  lines, ask one yes per service that quotes every held value, and only then write with
+  `--accept "<service>"`. The flag names a service, never a column; a name that is no service of the
+  map is refused with exit 2.
 - **Kept.** A service with no folder on this machine keeps its row and its recorded values:
   `<service>: no <service> folder in this workspace; its row and its <n> recorded values and stamp
   are kept; clone it to check them`.

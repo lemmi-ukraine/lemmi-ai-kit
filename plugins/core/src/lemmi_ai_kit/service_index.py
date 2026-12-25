@@ -116,7 +116,8 @@ differ, that this can mean the clone is at another commit than the last writer's
 uncommitted edits or a file git ignores, each cell accepting it would change
 (`<service>: <column> <old> -> <new> not applied` with the file and line read, an empty cell a source would now fill included, so
 `no value differs` means accepting changes no cell), and the flag that applies it,
-`--accept "<service>"`: the stamp is per service, so the flag names a service, never a column;
+`--accept "<service>"`, behind the lookup that says whether only this clone differs: the stamp is
+per service, so the flag names a service, never a column;
 every name a printed flag carries is in double quotes, so it runs as printed, and a name with a
 character some shell reads there gets no flag to paste (`SHELL_READS_RE`). An `--accept`
 that names no service of the map stops the run, nothing written, and one that names a service
@@ -5679,7 +5680,9 @@ def _changed_file(service: str, path: str, change: str) -> str:
 def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
     """Per held service: why it is held, with each file whose record differs and the
     clone-state sentence; each value accepting it would change, with the file and line read;
-    and the flag that applies it, for a name no shell reads (`SHELL_READS_RE`)."""
+    and the flag that applies it, for a name no shell reads (`SHELL_READS_RE`). The writer runs
+    no git in a service, so only the lookup knows whether the shared branch matches the map, as
+    it does for a member on a feature branch: the line sends the reader there first."""
     lines: list[str] = []
     for name, hold in holds.items():
         files = ", ".join(
@@ -5722,8 +5725,11 @@ def _held_lines(holds: Mapping[str, _Hold], root: Path) -> list[str]:
         lines.append(
             f"{name}: {SHELL_READS}"
             if SHELL_READS_RE.search(name)
-            else f"{name}: to apply this and record your clone's stamp, write again with "
-            f"{_flag('--accept', name)}"
+            else f"{name}: first run the kit's `team-map` with {_flag('--service', name)}, and "
+            "take the steps it names: while it says "
+            f"{provenance.State.ONLY_CLONE.value}, accept nothing, unless the branch you are on is "
+            "the one your whole team merges into; else, to apply "
+            f"this and record your clone's stamp, write again with {_flag('--accept', name)}"
         )
     return lines
 
