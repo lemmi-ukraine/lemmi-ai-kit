@@ -28,7 +28,7 @@ separated (`-z`), so a name holding a quote, a backslash or a control character 
 folder holds it, never as git would quote it. Fill each placeholder so that it reaches the shell
 quoted: <snapshot-dir>, which stands bare, with a shell-quoted path to a folder that does not
 exist yet, and <restore-commit>, which the block already holds in double quotes, with the commit
-id alone. From the project root:
+id alone, or the name of the restore point's own local branch. From the project root:
 
     (
       set -e
@@ -104,8 +104,9 @@ Exit codes, as in the lint:
        headings it hides) remains. Exit 1 means rows to adjudicate; it is not an error, and it is
        not a verdict either.
     2  usage or error: no ref (and no --current-contents), a snapshot that is missing, unreadable
-       or holds no entry, a snapshot of one file in a project with a store, or a diff that could
-       not be taken. A part of a directory snapshot that cannot be read (a folder where a file
+       or holds no entry, a snapshot of one file when the base ref (under --current-contents,
+       the live folder) holds a store file, or a diff that could not be taken.
+       A part of a directory snapshot that cannot be read (a folder where a file
        should be, a store folder that cannot be listed or a file where it should be) makes the
        snapshot unreadable, never skipped. A run that could not measure never exits 0.
 

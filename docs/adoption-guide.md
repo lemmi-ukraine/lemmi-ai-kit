@@ -455,8 +455,8 @@ The skill asks before it writes, in this order:
    URL, holds each service's clone address, read from the service's `.git/config` with no git
    run. A user name or password in an https address is never written, and an ssh address keeps
    its user but loses any password. A service with no remote, a local path, or an address that
-   fails the kit's checks gets `-` and is listed. It also names a git repository one folder too
-   deep to be a service (`not indexed: nested`), and lists what this release would add to a
+   fails the kit's checks gets `-` and is listed. It also names the git repositories one folder too
+   deep to be services (`not indexed: nested`), and lists what this release would add to a
    map an earlier release wrote.
 3. **One question about `CLAUDE.md`.** Once the parent folder has a `CLAUDE.md`, Claude Code
    stops reading each service's own `AGENTS.md` by default. The skill lists the services that
@@ -1406,9 +1406,10 @@ the contradiction out of the text. How often a session then follows your rule wa
 
 #### What the kit does not know about it
 
-`.ai/team-kit.toml` cannot name a company plugin: its `packs` list takes this kit's packs only. So
-neither the release check nor a member's join mentions the base plugin, and the lead tells the
-members to install it. [Working as a team](working-as-a-team.md#set-up-the-lead) says how.
+`.ai/team-kit.toml` can name a company plugin in its `packs` list, but the kit does not know where
+the plugin comes from. The release check and a member's join name it apart from the kit's packs and
+print no command that installs it, so the lead tells the members to install it.
+[Working as a team](working-as-a-team.md#set-up-the-lead) says how.
 
 ### Names
 
@@ -1430,7 +1431,7 @@ wastes your afternoon.
 |---|---|
 | **Pack authoring assumes a clone** | The template, the `new-pack` command and [the authoring document](authoring-a-pack.md) all exist. What the document does not carry is the contents of the files it asks you to create, so it reads as a checklist next to a checkout rather than a standalone spec. The assumption is hard: `new-pack` exits non-zero outside a git checkout. Fine if you are working from a clone; a wall if you are not |
 | **A pack served from a private repository is untested** | [Section 8](#a-plugin-of-your-own) walks through a plugin of your own from a local folder on Claude Code, and [a plugin for the whole company](#a-plugin-for-the-whole-company) from a git address that led to a repository on the same machine. Serving either from a private git host should work, because both hosts document it, but nobody has run it here |
-| **The team's release file cannot name a company plugin** | `packs` in `.ai/team-kit.toml` takes this kit's packs only, so neither the release check nor a member's join mentions your company's base plugin. The lead tells members to install it: see [Working as a team](working-as-a-team.md#set-up-the-lead) |
+| **The kit does not install a company plugin** | `packs` in `.ai/team-kit.toml` can name your company's base plugin, and the release check and a member's join print the name, but no command that installs it. The lead tells members to install it: see [Working as a team](working-as-a-team.md#set-up-the-lead) |
 | **No Go, TypeScript or Rust conventions pack** | Those languages use project rules or a contributed language pack. See [C](#c-your-language-has-no-pack) |
 | **No pre-merge review of contributed packs** | The path itself is now documented — see [CONTRIBUTING.md](../CONTRIBUTING.md) for where a pack goes, how first-party packs are named, and what to do about a merged pack that turns out to be harmful. What does **not** exist is a review bar: **merged does not mean vetted.** Since a skill is instructions an agent follows — and can direct shell commands inside whoever installs it — read a third-party pack before you install it, exactly as you would a dependency |
 | **No guided onboarding interview** | `kit-setup` does the *detection* half well — it reads your manifests, lockfiles and CI. It does not yet do the *interview* half: asking you about your project, your existing conventions, and your architecture, then producing a project map and derived conventions from your actual code. Today you get detection plus whatever you write into `### Project rules` yourself |

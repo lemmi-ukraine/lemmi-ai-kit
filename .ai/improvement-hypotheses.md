@@ -27,6 +27,32 @@
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-25 — the seeded AGENTS.md says that an approval passed on by a note is no approval
 
+## 2026-12-24
+
+### [SKILL-MODIFIED] a run that was never graded, or whose plugin never loaded, is no longer read as a score
+- **Category:** Quality
+- **Hypothesis:** By having the reader count ungraded runs, read which plugins loaded and write "isolated" or "not isolated", we expect no later record of an eval run or a plugin trial to give a score or a verdict from a run that was not graded or whose plugin did not load, where the first suite's result did (a gain of 0.67, 2026-12-02) and a later run was saved only by its own script (2026-12-23), because each case leaves a mark that the texts now name.
+- **Signal:** The first 3 records of a `claude plugin eval` run or of a plugin trial written after this change, or those up to 2027-02-24, whichever comes first. Confirm when each record of an eval run names the plugins that loaded, each record of a trial started by hand holds "isolated" or "not isolated", and none counts an ungraded run in a score. Refute when a record lacks its own mark or counts one. No record by the date is inconclusive.
+- **Risk:** The rules are prose that a person or a session must follow, and such runs are rare.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-24 — a run that was never graded, or whose plugin never loaded, is no longer read as a score
+
+### [SKILL-MODIFIED] briefs name the test files a worker may run, and a slow suite is checked for a sleeping machine
+- **Category:** Speed
+- **Hypothesis:** By having a builder's or reviewer's brief name its test files and bar the whole suite, we expect no worker to run the whole suite outside the coordinator's gate run, where two did between 2026-11-10 and 2026-12-22 (about 17 minutes over two exports, and about 62 minutes stopped at 83%), because neither brief barred it: one said which failures to expect, the other asked for the plan's checks.
+- **Signal:** The next session retrospective, or 2027-02-24, whichever comes first: among sub-agents and headless sessions whose brief carries the bar, count whole-suite runs. Confirm at 0 over at least 5 such briefs; refute at 1; fewer than 5 briefs is inconclusive.
+- **Risk:** The exception for a suite that takes "seconds" gives no limit, so a brief may use it for a slow one.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-24 — briefs name the test files a worker may run, and a slow suite is checked for a sleeping machine
+
+### [SKILL-MODIFIED] a clean-up of the lessons store reads every promotion beside its lesson, and keeps its restore point out of a public branch
+- **Category:** Knowledge Retention
+- **Hypothesis:** By sizing the fidelity read at one fresh reader per about 70 entries, we expect a drain to read every promotion beside its lesson, where the drain of 2026-12-15 made that read only after its removals and first on a sample of 50, because a drain of 296 promotions now needs five readers, not 74.
+- **Signal:** The first drain of this repository's store with more than 40 promotions whose session follows this text, or the drains up to 2027-02-28, whichever comes first. Instrument: the critic's Fidelity read line, copied into the drain's `CONSOLIDATION` entry in `.ai/ai-changelog.md`. Confirm if its count equals the lessons the entry reports as promoted and the planted claim was rejected; refute if it says `not run` or `partial`. No such drain by the date is inconclusive.
+- **Risk:** A reader of 70 entries may miss more than a reader of four paragraphs. The drain of 2026-12-04, at the small size, marked 54 of its 98 paragraphs (48 minor, 6 changed); the one of 2026-12-15, at the large size, marked 48 of 279 entries. The two scales differ, so neither settles it.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-24 — a clean-up of the lessons store reads every promotion beside its lesson, and keeps its restore point out of a public branch
+
 ## 2026-12-23
 
 ### [SKILL-MODIFIED] prior-art-review asks for the command beside a count in an onboarding run's scope file

@@ -173,11 +173,40 @@ def _starts_table(lines: Sequence[str], index: int) -> bool:
     )
 
 
+# What decides how the text after it reads: a comment's opener, or a run of backticks.
+_COMMENT_OR_TICKS_RE = re.compile(r"<!--|`+")
+# Inline code ends with its paragraph: at a blank line, or at a line that opens a comment.
+_PARAGRAPH_END_RE = re.compile(r"\n[ \t>]*(?=\n|<!--)")
+
+
+def _without_comments(text: str) -> str:
+    """`text` as `checks.blank_html_comments` returns it, except that a comment opener inside
+    inline code is text. Read by that function, such an opener takes every line up to the next
+    closer out of the document without a word, and the run passes on what it did not read."""
+    parts: list[str] = []
+    kept = place = 0
+    while (mark := _COMMENT_OR_TICKS_RE.search(text, place)) is not None:
+        place = mark.end()
+        if mark[0] != "<!--":
+            closing = re.compile(rf"(?<!`){mark[0]}(?!`)").search(text, place)
+            if closing and not _PARAGRAPH_END_RE.search(text, place, closing.start()):
+                place = closing.end()
+            continue
+        closer = text.find("-->", place)
+        if closer == -1:
+            break
+        parts.append(text[kept : mark.start()])
+        parts.append("\n" * text.count("\n", place, closer))
+        kept = place = closer + 3
+    parts.append(text[kept:])
+    return "".join(parts)
+
+
 def _content_lines(document: Document) -> list[str]:
     """One string per line of `document`: a fenced line is empty and an HTML comment is blanked
     with its line breaks kept, so the line a string sits at is the line it came from."""
     text = "\n".join("" if line.fenced else line.text for line in document.lines)
-    return checks.blank_html_comments(text).split("\n")[: len(document.lines)]
+    return _without_comments(text).split("\n")[: len(document.lines)]
 
 
 def _blocks(lines: Sequence[str]) -> list[_Block]:

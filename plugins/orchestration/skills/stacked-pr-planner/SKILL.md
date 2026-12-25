@@ -339,7 +339,7 @@ echo "TOOLING   $(git diff --name-only <base>...<layer> | grep -cE '^(\.claude|\
 
 > **S-rows (siblings) are not in `gh stack`.** A `gh stack` chain is strictly linear — each branch is
 > based on the previous one, with no fork or sibling flag. Siblings are ordinary PRs against trunk;
-> check them with `gh pr list --base dev`, and scope the drift check to L-rows or it fires every time.
+> check them with `gh pr list --base dev --limit 1000`, and scope the drift check to L-rows or it fires every time.
 
 > **Never order siblings by ancestry.** Siblings are not ancestors of each other until a rebase or
 > merge brings one into the other, so `git merge-base --is-ancestor` between them fails at every

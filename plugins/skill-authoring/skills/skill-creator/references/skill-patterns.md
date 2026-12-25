@@ -236,7 +236,11 @@ behavioural case, an `assertions` entry or a fixture only after one run has show
 skill from the model alone, and seed files only through what the runner delivers: a script that a case's
 `case.yaml` names in `context.scaffold_script`, run only with `--scaffold`
 (<https://code.claude.com/docs/en/plugin-evals>), which the converter does not write yet. Before trusting any score, plant a case
-the skill must fail and check that it fails.
+the skill must fail and check that it fails. Then count the runs that were not fully graded: every run of
+`aggregate-result.json` that lists no grader, and every run where one of the case's `llm` graders (the case gives the
+type, a run only the name) holds no `judgeVotes`. A judge call that failed at a usage limit scored its run 0 with a
+null `error`, and two such runs made a gain of 0.67 that was gone when the case ran again (2026-12-02); a run that the
+limit stopped lists no grader. Report each as not graded, with what it did show, and rerun its case before you read a gain.
 
 **Build eval content only for a run that will consume it.** Before writing eval data, run one case
 through the eval runner with a planted failure and build only what that run reads; when a task asks

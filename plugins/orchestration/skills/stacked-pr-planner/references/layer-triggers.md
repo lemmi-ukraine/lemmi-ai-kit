@@ -44,13 +44,15 @@ that holds the project's branch and testing rules (a replaced rule can invalidat
 never touches):
 
 ```bash
-git diff --name-status <pin> origin/<target> -- $(git diff --name-only <base>...<layer>)
+git diff --name-only -z --no-renames <base>...<layer> | xargs -0 -r git diff --name-status <pin> origin/<target> --
 git diff <pin> origin/<target> -- <rules file>
 ```
 
-Output of the first command re-opens that layer (a `D` row first); a layer with no changed path gives
-an empty pathspec and prints the whole delta, so skip it. Both compare endpoints, so a rebase of the
-target does not inflate them the way it inflates a commit count.
+Output of the first command re-opens that layer (a `D` row first); a layer with no changed path prints
+nothing. Run it from the repository's root and read its errors: from a subfolder it can miss a row or
+print another file's, and with a base or layer git does not know it prints none, each time with exit 0.
+Both commands compare endpoints, so a rebase of the target does not inflate them the way it inflates a
+commit count.
 
 ## A claim that the target did not move lists every path class
 

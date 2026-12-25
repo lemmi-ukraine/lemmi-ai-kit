@@ -342,12 +342,12 @@ After all promotions are executed, remove only the entries the approved plan lis
 > keeps byte copies (for example `.ai/learnings-pre-drain-<date>.md`) that are never committed: the
 > project's ignore file lists them and the gate-record folder. Step 6's landing audit takes the
 > pre-drain snapshot, the store at that commit exported into a snapshot directory; cite the commit id in the
-> changelog entry. Rationale, and where its commands are: [§ Pre-Drain Snapshot](references/consolidation-actions.md#pre-drain-snapshot-phase-5).
+> changelog entry, or, where people outside the team can read the repository, keep the commit on a local branch that is never pushed and cite its name. Rationale, and where its commands are: [§ Pre-Drain Snapshot](references/consolidation-actions.md#pre-drain-snapshot-phase-5).
 
 1. **Remove archived entries** — entries marked `ARCHIVE` are deleted entirely.
 2. **Remove promoted entries** — entries whose knowledge is now fully captured in
    rules/skills are deleted entirely. No tombstones — the rule/skill is the authoritative
-   source now, and the git history preserves the original entry.
+   source now, and the restore point above keeps the original entry.
 3. **Replace merged entries** — remove source entries, insert the merged entry in the file of its newest source entry.
 4. **Keep entries** — leave unchanged. The dwell limit (an entry that survived the TWO previous runs as
    KEEP: its date predates the two most recent `CONSOLIDATION` entries whose `**Drained:**` count is

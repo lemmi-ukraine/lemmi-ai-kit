@@ -222,7 +222,8 @@ that hit a signal.
   share, or one that differs by arm, is a finding about the judge, stated before any verdict on
   its score. A judge whose findings never cite a quote, or that gives only a score or a label,
   cannot be checked this way: drop and recompute nothing, say so beside its verdict, and test its
-  score as given.
+  score as given. One kind of row is no score: a 0 written where the judge never answered (a
+  timeout, a crash, a usage limit). Leave those rows out and print how many there were in each arm.
 - **A verdict is withdrawn or replaced by a mark, never by deletion.** Mark one withdrawn
   `RETRACTED` and one a later run replaced `SUPERSEDED`, each with its date and reason, and a
   replaced one with where its successor is: a deleted verdict leaves every document built on it

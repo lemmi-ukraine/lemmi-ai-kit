@@ -44,6 +44,27 @@ blocks.
 - **Affected workflows:** `session-retrospective`; `task-learnings`, in its task digest over several sessions and in the counts it appends at a hand-off and a close; `usage sweep` and `usage table`
 - **Adopter action:** do not compare sub-agent or token figures made before with ones made after (`schemaVersion` 12 or lower against 13); a usage record written before keeps the copies until its session is measured and appended again
 
+### INFRA-MODIFIED: The team check says when the shared block is missing or has another text, keeps a team's packs beside a plugin of its own, and offers no second copy of a service
+- **What:** `team-project status` now looks at the team block in the parent layout too. With no block it says so and
+  counts it as left. A block with another text than the installed kit writes is named, in a monorepo too, and does not
+  count as left: another build may have written it, and only the team lead writes it. When the block cannot be composed
+  (a kit file that is no TOML, team rules over the limit, a `CLAUDE.md` that cannot be read or whose kit markers are
+  broken) `status` ends with exit 2. A plugin in `.ai/team-kit.toml`
+  that is no pack of this kit is named beside the packs, in `status` and in the `Team kit:` line, and reaches no install
+  command; when the releases differ, a line says where to look for it. A service whose clone sits in a folder of another
+  name reads `present, other folder` with that name and gets no clone command. The lookup and the workspace scan print
+  one line per folder for repositories one folder too deep, and only count the worktrees of a repository in the team
+  folder.
+- **Why:** each was reproduced: `status: ready` with no block at all, the packs and the release lost from the block over
+  one unknown name, a printed command that made a second clone, and 51 near-equal lines on one workspace. This closes
+  the known gap of the entry of 2026-12-24 about a company's plugin.
+- **Files:** `plugins/core/src/lemmi_ai_kit/team_project.py`, `service_index.py` and `cli.py`, their tests,
+  `docs/working-as-a-team.md`, `docs/adoption-guide.md`, `docs/working-on-the-kit.md`, kit-setup's
+  `references/team-project.md` and `references/workspace-mode.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** joining a team project, `team-project status`, `team-map`, workspace mode
+- **Adopter action:** the team lead runs workspace mode once after moving the team to this release, and commits the new
+  block
+
 ### SKILL-MODIFIED: the session report counts a forked session's copies once and marks the host's text
 - **What:** a run of `session-retrospective`'s extractor over more than one session leaves out of a forked session's counts and digest the records its transcript copied from the session it came from; a run over one session keeps them, and both print how many. A session that is not in the report, for having no user message or for its dates, leaves no digest of its own or of its helpers. A fork's folder also holds copies of its source's sub-agent transcripts, and those still count in both sessions, in the sub-agent figures and in the kit usage and its tokens; three references say so now. Text the host put into a session (a scheduled prompt, a skill's text) is a `HOST:` line in the digest, not `USER:`, and the search for corrections ends a block there. The digests, the aggregate and the search's result are written for their owner alone. A project whose path holds a space, an underscore or an accented letter is found, by the extractor and by `memory_routing_join.py`. The extractor stops with exit 2 when its output folder holds transcripts, which is what the two folders given the other way round look like. `schemaVersion` is 12.
 - **Why:** over the sessions of nine days the old counts read 522 errors where there were 356 and 31,010 tool calls where there were 23,087; 413 of 2,068 `USER:` lines were the operator's own once copies and host text were out, and the correction candidates went from 102 to 52. The host keeps transcripts in a closed folder, and every file that quotes them was readable by other accounts. The host was measured to put a dash for each of the three characters. A run with the folders swapped cleared `sessions/` inside the session folder.
@@ -101,6 +122,49 @@ blocks.
 - **Adopter action:** if a script runs `lint all` in a folder before `scaffold` has seeded it, run `scaffold` first: the lint now exits 2 there. If one passes `review_core.py` a fixed list of `--roots` or `--tests` folders, take out those that are gone
 
 ## 2026-12-24
+
+### SKILL-MODIFIED: a run that was never graded, or whose plugin never loaded, is no longer read as a score
+- **What:** `skill-creator`'s `references/skill-patterns.md` has the reader count every run that lists no grader or where one of the case's `llm` graders holds no `judgeVotes`, report it as not graded and run the case again before a gain is read. `metric-validity-check`'s `references/join-diagnostics.md` leaves out a 0 written where a judge never answered, and prints how many there were in each arm. For maintainers, `docs/working-on-the-kit.md`: every skill's own `evals` folder is deleted from the export before a suite runs; a run counts only when its trace lists the plugin under test as loaded; a trial started by hand gets its own home and configuration folders, and the record says "isolated" or "not isolated"; and a run that looks hung is first checked against the machine's sleep.
+- **Why:** on 2026-12-02 two runs whose judge call had failed scored 0 with a null `error`, and the case showed a gain of 0.67 that was 0 when it ran again. On 2026-12-23 a pack that depends on Core never loaded, and its run scored 0.5. On 2026-12-16 an install in a scratch project wrote the real global git ignore file. Four Core skills ship their expected answers inside the plugin under test, and the runner hides only the suite's own folder.
+- **Files:** `plugins/skill-authoring/skills/skill-creator/references/skill-patterns.md`, `plugins/core/skills/metric-validity-check/references/join-diagnostics.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, the two `plugin.json`s of Core and of Skill Authoring
+- **Affected workflows:** `skill-creator` and `skill-creation-workflow` (reading an eval run), `metric-validity-check` (a judge's score), the kit's own eval runs and plugin trials
+- **Adopter action:** none
+
+### SKILL-MODIFIED: briefs name the test files a worker may run, and a slow suite is checked for a sleeping machine
+- **What:** `orchestrate`'s brief template: a builder's or reviewer's brief names the test files the worker may run and bars the whole suite, unless it gives that worker the gate run or the suite takes seconds, and a trial by a native sub-agent is recorded as "not isolated". Its section 2a: the ten-minute cut inside a `-p` run reaches background commands too, and the call's `timeout` raises it, up to 2 hours (a subagent's own command needs the subagents' variable too). `parallel-session-safety`'s `references/suite-verdicts.md`: a suite far over its usual time from start to end was competing for the machine or ran while the machine slept, and the power log tells which; `orchestrate`'s `references/limit-recovery.md` names the phrase to look for on macOS.
+- **Why:** the whole suite, run in two exports, failed the same 61 tests with the patch and without it, and a reviewer's run of it was stopped after about 62 minutes at 83%. Two gate runs were stopped by a ten-minute limit that the text named for sub-agents only. A gate run took 10,465 s from start to end and 438 s by pytest's own timer, because the machine slept, and `suite-verdicts.md` named load as the only cause.
+- **Files:** `plugins/orchestration/skills/orchestrate/SKILL.md` (no line added), `plugins/orchestration/skills/orchestrate/references/brief-template.md`, `plugins/orchestration/skills/orchestrate/references/limit-recovery.md`, `plugins/orchestration/skills/parallel-session-safety/references/suite-verdicts.md`, `docs/upstream-sync.toml`, Orchestration's two `plugin.json`s
+- **Affected workflows:** `orchestrate` and `agent-delegate` (each brief that lets a worker run tests, each headless launch), `parallel-session-safety` (the verdict of a slow suite)
+- **Adopter action:** none
+
+### SECURITY: the README reminder hook no longer starts a program that a project's git settings name
+- **What:** the one `git ls-files` call of Core's README reminder hook runs with `-c core.fsmonitor=`,
+  `GIT_NO_LAZY_FETCH=1` and, for a git older than 2.45, an empty `GIT_ALLOW_PROTOCOL`, so that neither a file monitor nor a fetch program that a project's own git settings name is
+  started at a prompt. `SECURITY.md` now says that a plain `git status` starts such programs whoever runs it, and how to
+  open an unpacked project: which git is new enough, two commands that clone it first, what the clone leaves behind and
+  what it still carries.
+- **Why:** a `.git` folder that came in an archive can name programs that git starts, and the hook, where a project
+  switched it on, started one at each prompt with nobody asking for git. No case in use is known. The kit's other scripts
+  are unchanged, because the agent's own `git status` starts the same program in the same session.
+- **Files:** `plugins/core/hooks/remind_readme_reads.py`, `tests/test_remind_readme_reads.py`, `SECURITY.md`,
+  `plugins/core/README.md`, Core's two `plugin.json` stamps
+- **Affected workflows:** each prompt in Claude Code in a project that switched the README reminder on
+- **Adopter action:** none
+
+### INFRA-MODIFIED: the kit's pull-request lists read every page, two git calls read names with blanks or accents, and `cite-check` reads past a comment mark in quoted code
+- **What:** `pr-comment-resolver` reads the three comment lists and the review threads with `--paginate --slurp`, all pages in one JSON document; `stacked-pr-planner` and the hand-off template give `gh pr list` the option `--limit 1000`. `stacked-pr-planner`'s check of what the target changed in a layer's files passes the names through `xargs -0 -r` and lists them with `--no-renames`, so a name with a blank or an accent, or the old name of a file the layer moved, is no longer dropped, and a layer with no changed file prints nothing instead of the whole delta. `initiative-cleanup`'s census asks git for names as they are, so a folder that holds a name beyond ASCII can pass. `cite-check` reads a `<!--` inside inline code as text; until now it skipped everything up to the next `-->` without saying so.
+- **Why:** a hand-off counted 30 open pull requests where 41 were open, because `gh pr list` stops at 30, and that read as 11 merges. Of four planted file names the git command found two. `cite-check` printed PASSED on a document it had read in part; of this repository's 152 local spec documents two now read more citations, and no verdict changed.
+- **Files:** `plugins/orchestration/skills/pr-comment-resolver/SKILL.md`, `plugins/orchestration/skills/stacked-pr-planner/SKILL.md`, `plugins/orchestration/skills/stacked-pr-planner/references/layer-triggers.md`, `plugins/orchestration/skills/initiative-cleanup/scripts/audit_cleanup_targets.py`, `plugins/core/src/lemmi_ai_kit/assets/ai/templates/handoff.md`, `.ai/templates/handoff.md`, `plugins/core/src/lemmi_ai_kit/cite_check.py`, `tests/test_cite_check.py`, `tests/test_audit_cleanup_targets.py`, `tests/test_stacked_pr_planner_layer_wording.py`, `docs/upstream-sync.toml`, the `plugin.json` stamps of Core and Orchestration
+- **Affected workflows:** `pr-comment-resolver`, `stacked-pr-planner`, `initiative-cleanup`, every hand-off written from the template, and `cite-check` where `plan-critic` and `branch-diff-review` run it
+- **Adopter action:** a document that passed `cite-check` can now fail on a citation that was never read: fix the citation. A project seeded earlier adds `--limit 1000` to the `gh pr list` line of its own `.ai/templates/handoff.md`
+
+### SKILL-MODIFIED: a clean-up of the lessons store reads every promotion beside its lesson, and keeps its restore point out of a public branch
+- **What:** the fidelity read of `consolidation-critic` (C6) and of delegated promotions in `learning-consolidator` takes one fresh reader per about 70 entries, who checks every clause of each entry's Finding and Impact, in place of one reader per four paragraphs; each brief still carries one planted false claim, and the result line counts promoted entries. Where people outside the team can read the repository, the restore-point commit goes on a local branch `local/restore-point-<date>` that is never pushed, made with a printed block that moves neither HEAD nor a file; the changelog entry gives the number of entries and that name, and no id; the branch to push takes the store in one commit, after the last removal; and a second command shows whether an unpushed commit of the branch already holds lessons. The next clean-up leaves that branch out of its intake once a merged changelog entry names it. In any other repository the restore point stays where it was. Three sentences that said git history keeps a removed lesson now name the restore point; the text of the Orchestration pack that tells a session to commit the store before a clean-up now names the local branch as well; and the texts on the landing audit say when a snapshot of one file is refused.
+- **Why:** at four paragraphs a reader a drain of 296 promotions needed 74 readers; its read was made after the removals and found 49 promotions that had dropped a clause. The restore-point commit went on the branch that is pushed: twice, private machine details were found in it before the push, and once the branch had to be rebuilt without it.
+- **Known gap:** the restore point then exists in one clone only, and is lost with it. Only the text keeps its branch out of a push: `git push --all` sends it. While the store is only on that branch, the landing audit against a base ref cannot refuse a snapshot of one file, so only the text asks for the whole folder. How many defects a reader of 70 entries misses is not measured.
+- **Files:** `plugins/core/skills/learning-consolidator/SKILL.md`, `plugins/core/skills/learning-consolidator/references/consolidation-actions.md`, `plugins/core/skills/consolidation-critic/SKILL.md`, `plugins/core/skills/ai-changelog/SKILL.md`, `plugins/core/skills/learning-consolidator/scripts/drain_audit.py` (its docstring), `plugins/core/skills/task-learnings/references/learnings-format.md`, `plugins/orchestration/skills/parallel-session-safety/SKILL.md`, `docs/upstream-sync.toml`, `CHANGELOG.md`, `.ai/ai-changelog.md`, `.ai/improvement-hypotheses.md`, the two `plugin.json`s of Core and of Orchestration
+- **Affected workflows:** `learning-consolidator` (Phases 1, 4, 5 and 7), `consolidation-critic` (C6), `ai-changelog` (Step 3b on a `CONSOLIDATION` entry), `task-learnings` and `parallel-session-safety` (one sentence each)
+- **Adopter action:** none
 
 ### INFRA-MODIFIED: The docs say what belongs to the whole company, to one team and to one service, and how to set the three up
 - **What:** the README gains two parts. "A company with several teams", last in the install step, gives the order: the
