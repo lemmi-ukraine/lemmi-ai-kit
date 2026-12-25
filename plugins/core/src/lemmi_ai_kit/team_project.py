@@ -1906,8 +1906,9 @@ def _next_push(project: Path) -> _Push:
         if len(branches) > 1:
             refusals += (
                 f"more than one branch to push ({', '.join(branches)}); the first push sends "
-                "exactly one: keep each other branch as a tag (git tag <tag> <branch>) and delete "
-                "it (git branch -D <branch>), which loses no commit",
+                # In one line, so that a tag that was not made deletes no branch.
+                "exactly one: for each branch that is not pushed run git tag --no-sign <tag> "
+                "<branch> && git branch -D <branch>, which keeps its commits",
             )
         return _Push(
             # A detached `HEAD` can hold commits that no branch does.
