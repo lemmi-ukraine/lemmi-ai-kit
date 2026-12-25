@@ -5026,7 +5026,8 @@ def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
     installed Core cannot see which other packs are enabled; so the message puts the
     condition on the advice: without that pack the project's copy is the only one. Enabled,
     not installed: `claude plugin list` also shows a pack that is off in this project, and
-    it shows nothing of a teammate's set-up. A project may also keep a skill of its own
+    it shows nothing of a teammate's set-up. It shows nothing of Codex either, which reads
+    `.agents/skills` and has a list of its own. A project may also keep a skill of its own
     under a kit name on purpose, so this is a NOTE: it never fails `--fail-on`. The caller
     runs it only for a project's folder: the kit's pack folders hold the shipped skills
     themselves and reach the audit with `claude_md=None`. The kit's name is printed without a slash, because a person cannot
@@ -5058,7 +5059,9 @@ def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
             "copy of a kit skill only where that pack is enabled for everyone who works "
             "in this project (`claude plugin list`, run at its root, must say enabled for "
             "each of them: it shows only the set-up of the person who runs it) and no "
-            "edit of yours is in the copy; elsewhere it is the only copy. For a "
+            "edit of yours is in the copy; elsewhere it is the only copy. Where Codex uses "
+            "the copy (`.agents/skills`), `codex plugin list` must say enabled for each of "
+            "them too, because Claude Code's list says nothing of Codex. For a "
             "link, delete the folder it points to only if nothing else reads it (Codex, "
             "another project). A skill of your own may keep the name. Shared names: "
             + named,

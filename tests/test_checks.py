@@ -3937,6 +3937,25 @@ def test_a_project_skill_named_like_a_kit_skill_is_one_note(tmp_path: Path) -> N
     assert "own-skill" not in note.message
 
 
+def test_the_kit_name_note_asks_codex_too_before_a_copy_is_deleted(
+    tmp_path: Path,
+) -> None:
+    """Claude Code's plugin list says nothing of Codex, which reads `.agents/skills`: a copy
+    deleted on that list alone may be the only one Codex has."""
+    kit_skill = manifest_module.load_manifest().registry.skills[0]
+    skills = tmp_path / ".agents" / "skills"
+    _skill(skills, kit_skill.name)
+    findings = checks.audit_skills(
+        skills, claude_md=_claude_md(tmp_path, kit_skill.name), shipped=frozenset()
+    )
+
+    (note,) = [f for f in findings if f.severity != "INFO"]
+    assert (
+        "Where Codex uses the copy (`.agents/skills`), `codex plugin list` must say "
+        "enabled for each of them too"
+    ) in note.message
+
+
 def test_a_project_with_no_claude_md_is_still_checked_for_kit_names(
     tmp_path: Path,
 ) -> None:
