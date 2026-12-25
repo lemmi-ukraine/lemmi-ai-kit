@@ -269,11 +269,11 @@ steps open no pull request: the lead opens it on the git host, and Share, step 7
   is never staged. Step 3's table lists as the first commit the files workspace mode wrote,
   taken from its own reports: each file a scaffold run listed as written or seeded (a service
   folder's run lists its files relative to that folder, so put the folder's path in front), each
-  file a `service-index` write named in a `<file>: <n> bytes after writing` line, the parent
-  layout's `.gitignore`, and the team files the lead wrote, such as `.ai/service-folders.txt`. In the
-  specs layout the `service-index` lines count from the workspace folder: take the specs folder's name
-  off the front, and leave out the line without it, the workspace folder's own `CLAUDE.md`. Stage
-  exactly those paths, each in double quotes: `git add -- "<path>" "<path>"`. Name no path that does
+  file a `service-index` write named in a `<file>: <n> bytes after writing` line, the team project's
+  `.gitignore` when step 1 or step 2 of workspace mode changed it, in every layout, and the team files
+  the lead wrote, such as `.ai/service-folders.txt`. In the specs layout the `service-index` lines
+  count from the workspace folder: take the specs folder's name off the front, and leave out the line
+  without it, the workspace folder's own `CLAUDE.md`. Stage exactly those paths, each in double quotes: `git add -- "<path>" "<path>"`. Name no path that does
   not exist: one such path stops the whole `git add` (exit 128) and stages nothing.
 - **In a new session those reports are gone.** List the changed team files with this command instead,
   naming the docs home (`docs` without a `docs-home` line in `.ai/team-kit.toml`) and in a monorepo the

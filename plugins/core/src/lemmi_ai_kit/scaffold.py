@@ -26,11 +26,11 @@ the plugin cache. This module places only the files a project owns and edits:
   the stateful `.ai/*.md` logs (changelog, hypotheses), the learnings store's
   `.ai/learnings/README.md` and the registers a project fills in
   (`_SEED_REGISTER_FILES`), and at a team setup, which names the team's packs, the team
-  kit file `.ai/team-kit.toml`: the release part of the installed kit's version and those
-  packs (`team_kit_text`). With a docs home named, also the places of a team project
-  (`team_setup`): a `.gitkeep` in each folder it still needs, and `CONTRIBUTING.md`. Never
-  touched on re-scaffold unless `reseed` is passed
-  explicitly. A seed that `reseed` replaces is reported as `overwritten`, as a managed
+  kit file `.ai/team-kit.toml`: the release part of the installed kit's version, those
+  packs and the docs home when one is named (`team_kit_text`). With a docs home named, also the
+  places of a team project (`team_setup`): a `.gitkeep` in each folder it still needs, and
+  `CONTRIBUTING.md`, which is never planned where the team has a page of its own. Never
+  touched on re-scaffold unless `reseed` is passed explicitly. A seed that `reseed` replaces is reported as `overwritten`, as a managed
   file `force` replaces is; `seeded` names a seed that was absent.
 
 A monorepo's service folder takes the folder-only seed (`ai_folder` False): `AGENTS.md` and

@@ -234,7 +234,7 @@ The dry run shows that file's change as a diff
 with no line of context, names what this release adds that the team project lacks, the places for
 its tasks and docs once it has a map among them (`team_setup.offers`), and names a
 git repository one folder too deep to be a service. With a draft of team rules it also lists the
-draft's lines that the team does not have, and measures the team block as a write would compose it
+draft's points that the team does not have (`rule_points`), and measures the team block as a write would compose it
 once `.ai/team-rules.md` held them; over the limit, exit 2. Every run that finds a usable tracked
 location prints the release lines `team-project status` prints, a stopped one too, report-only.
 
@@ -5624,7 +5624,7 @@ def run(
     changed` section, nothing held, no team block and a line saying so, and with `write` a map
     file removed once `AGENTS.md` is written (the way back) and the team block an earlier write
     left in `CLAUDE.md` taken out. With `rules_draft`, a file with rules a lead may add, a dry
-    run also lists the lines of it that the team does not have, and says whether the team block
+    run also lists the points of it that the team does not have, and says whether the team block
     fits its limit with them (`_draft_lines`). Every run whose tracked location is usable prints the release
     lines, a stopped one too. Every path must be absolute."""
     try:

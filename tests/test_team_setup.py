@@ -1138,6 +1138,23 @@ def test_no_line_shows_the_teams_own_docs_while_the_question_is_open(
     assert ignore_lines(answered, team) == [*home, "!/tasks/"]
 
 
+@pytest.mark.parametrize("layout", ["parent", "monorepo"])
+def test_a_project_without_a_team_kit_file_gets_the_answer_from_the_scaffold(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str
+) -> None:
+    """A file with the answer alone would keep the scaffold from writing the release into it."""
+    team = made(root, layout)
+    (team.project / KIT).unlink()
+    write(team.project / "docs" / "index.md", "# Docs\n")
+    assert "scaffold --docs-home" in dict(offers(dry_run(capsys, team), team))["docs/"]
+    folder = str(team.project)
+    options = ("--team-pack", "core", "--docs-home", "docs")
+    assert main(["scaffold", folder, *options]) == 0
+    kit = team_project.read_team_kit(team.project)
+    assert (kit.docs_home, kit.packs, bool(kit.release)) == ("docs", ("core",), True)
+    assert named(dry_run(capsys, team), team) == []
+
+
 @pytest.mark.parametrize("home", ["../elsewhere", ".ai/handoffs"])
 def test_a_recorded_docs_home_that_cannot_be_used_is_named_and_stops_nothing(
     root: Path, capsys: pytest.CaptureFixture[str], home: str

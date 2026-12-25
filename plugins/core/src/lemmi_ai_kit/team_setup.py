@@ -3,13 +3,15 @@
 The places are the docs home with its four folders, `tasks/`, and `CONTRIBUTING.md`, the page for a
 member without the kit. `new_folders` and `contributing_pages` say what a project still needs, so the
 scaffold writes exactly what the dry run of `service-index` offers. A docs home or a `tasks/` that is
-there gets nothing: its structure is the team's.
+there gets nothing: its structure is the team's. A docs home that holds nothing but some of the kit's
+folders, empty, is a set-up that was cut off, and gets the rest.
 
 `offers` is what that dry run says of a team project: the places it lacks, each place that git
-ignores with the line that undoes it, the question which folder is the docs home, and a contribution
-page of the team's own. It is an offer: nothing here writes to the project, and nothing stops the
-run. A line for `.gitignore` is given only after git, asked in a temporary folder with that line
-added, ignored the place no more; it is never worked out from the rule.
+ignores, the question which folder is the docs home, and a contribution page of the team's own. It is
+an offer: nothing here writes to the project, and nothing stops the run. A line for `.gitignore` names
+one folder or one file, so it shows git nothing that another rule hides, and it is given only after
+git, asked in a temporary folder with that line added, ignored the place no more. Where no such line
+helps, the rule is named instead.
 
 It is a module of its own because the scaffold and `service-index` both read it, and the scaffold
 cannot import `service-index`.
@@ -411,8 +413,12 @@ def offers(project: Path, root: Path, kit: TeamKit) -> Offers:
             continue
         if asks and folder == home:
             said[name] = (
-                "the team's own folder; ask which folder is the docs home, and write the answer as "
-                f'a line {DOCS_HOME_KEY} = "<folder>" into {kit_file}'
+                "the team's own folder; ask which folder is the docs home, and "
+                + (
+                    f'write the answer as a line {DOCS_HOME_KEY} = "<folder>" into {kit_file}'
+                    if workspace.present(project / TEAM_KIT_FILE)
+                    else f"give the answer to scaffold --docs-home, which writes it into {kit_file}"
+                )
             )
         elif kinds or not there:
             makes.append(name)

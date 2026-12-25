@@ -116,12 +116,22 @@ The proposal also shows what a team project needs; show each line to the team le
 - **What this release adds** to a map an earlier release wrote, under `this release adds:`: the
   Clone URL column, the team block, the `Team kit:` line, and `.ai/team-kit.toml` when it is
   missing. Every value the team wrote is kept.
-- **The places for tasks and docs,** in the same section, once a team map exists: each one missing,
-  each one git ignores with the line for `.gitignore` that undoes it, a `docs/` that nobody named the
-  docs home yet, and a `CONTRIBUTING.md` of the team's own, which is kept, with the kit's text below
-  to take from by hand. None of them stops the run. On the lead's yes, in this order: the docs home
-  (step 4), the lines at the end of `.gitignore`, step 4's scaffold with `--docs-home`, which adds only
-  what is missing, and this dry run again, which then names only what the lead did not want.
+- **The places for tasks and docs,** in the same section, once a team map exists (on a first setup, run
+  this dry run once more after step 5's write): each one missing, a `docs/` that nobody named the docs
+  home yet, a `CONTRIBUTING.md` of the team's own, which is kept, with the kit's text below to take from
+  by hand, and each one git ignores. For that one the run gives the line for `.gitignore` that shows git
+  this one folder or file, and nothing in it that another rule hides. A line for a folder around the
+  place says that it shows the rest of that folder too: look with the lead at what is in it first.
+  Where no line does it, the run names the rule, for the lead to take out or make narrower by hand.
+  None of these stops the run. On the lead's yes, in this order:
+  1. **The docs home,** when the run asks for it (step 4). While that is open, the run gives no line for
+     `docs/`.
+  2. **Step 4's scaffold with `--docs-home`,** its dry run first: it also writes each of the kit's own
+     files the project does not have, such as the templates, which this run does not name.
+  3. **This dry run again.** Take the lines for `.gitignore` from it, never from the run before the
+     answer, and put them at the end of that file.
+  4. **The team's rules** that the kit proposes (step 4). This run does not name them.
+  5. **This dry run once more:** of the places, it names only what the lead did not want.
 - **The release line** that the `status` action of `team-project` prints: the installed kit against the team
   release (step 4). A difference is reported, never blocked.
 - **`not indexed: nested (<path>)`**: a git repository one folder too deep to be a service. If it is
@@ -149,8 +159,9 @@ and Steps 3 and 4 write there. Do not invoke the skill again: a workflow skill i
 folder of that name. Where it has one of the team's own, ask the lead which folder holds the docs that
 several services share: that one or a new one, `handbook` say. What is in a folder that exists stays
 as it is, and none of it counts as a team doc until someone gives it the header lines that
-`CONTRIBUTING.md` shows. Once the answer is given, write it into `.ai/team-kit.toml` as
-`docs-home = "<folder>"`, after the run below when that run makes the file.
+`CONTRIBUTING.md` shows. When the run below makes `.ai/team-kit.toml`, it writes the answer into it as
+`docs-home = "<folder>"`. When that file is there already, write this line into it before the run,
+which stops when the file names another folder.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit scaffold "<absolute tracked location>" --team-pack core --docs-home "<docs home>" --dry-run
@@ -159,8 +170,10 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 
 Show the lead the files the first command lists, and run the second on their yes. `--docs-home` makes
 a new docs home with `flows/`, `journeys/`, `reference/` and `decisions/`, then `tasks/`, and
-`CONTRIBUTING.md`, the page for a member without the kit. A folder or a page that is there gets
-nothing. It stops with exit 2, nothing written, when a place cannot be made, and says why.
+`CONTRIBUTING.md`, the page for a member without the kit. A folder or a contribution page of the team's
+own gets nothing, whatever the flags; a docs home that an earlier run left half made gets the rest. It
+stops with exit 2, nothing written, when a place cannot be made, and says why. A service named `tasks`
+is such a case: then leave `--docs-home` out of both commands, which place the kit's own files only.
 
 Give one `--team-pack` for each pack the team lead chose in Step 2 (`core`, `python`, `research`,
 `orchestration`, `skill-authoring`, `prior-art`). The scaffold then also seeds the team kit file,
@@ -176,10 +189,13 @@ docs. Measure it, or any other draft, before a line of it is written:
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>" --rules-draft "${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/team/team-rules.md"
 ```
 
-Under `team rules to add:` it lists the lines the team does not have yet, and below them the size the
-team block would have. Show the lead both. Exit 2 with `refused` means the block would be over its
-limit: shorten a copy of the draft with the lead and measure that. On the lead's yes, add the listed
-lines to the end of `.ai/team-rules.md`, copied from the draft.
+Under `team rules to add:` it lists each point the team does not have yet, whole and with the heading it
+stands below: a list item with everything under it, a paragraph or a code block. Below them it says the
+size the team block would have and how many points the team has already. Show the lead both. Exit 2
+with `refused` means the block would be over its limit: shorten a copy of the draft with the lead and
+measure that. On the lead's yes, add the listed lines to the end of `.ai/team-rules.md`, copied from the
+draft, after an empty line when the run says so. When that file ends with a list of another kind, such
+as what never to do, put a heading between.
 
 The tracked location becomes a full kit project: the kit's `AGENTS.md` rules, a `CLAUDE.md` whose
 `@AGENTS.md` import loads them, and `.ai/` with the spec templates and the learnings. The parent

@@ -310,9 +310,9 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="NAME",
         help=(
             "team setup in workspace mode: also make NAME, the folder of the team's docs, with "
-            "its four folders, tasks/ and CONTRIBUTING.md; a folder or a page that is there is "
-            "kept as it is. NAME is what docs-home in .ai/team-kit.toml says, docs without such "
-            "a line"
+            "its four folders, tasks/ and CONTRIBUTING.md; a folder or a page of the team's own is "
+            "kept as it is, whatever the flags. The .ai/team-kit.toml that --team-pack makes "
+            "records NAME as docs-home; one that is there and names another folder stops the run"
         ),
     )
     scaffold_p.add_argument(
