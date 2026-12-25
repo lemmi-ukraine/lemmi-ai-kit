@@ -508,6 +508,16 @@ TAKEN = [
 ]
 
 
+def test_a_service_tasks_beside_the_team_project_takes_no_place_in_it(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = new_project(root, "specs")
+    rows = [("api", "-"), ("tasks", "-")]
+    write(project / ".ai" / "team-map.md", map_text(rows, SPECS_LOCATION))
+    run = scaffolded(capsys, project, "--docs-home", "docs")
+    assert (run.code, new_places("docs") <= set(placed(run))) == (0, True), run.out
+
+
 @pytest.mark.parametrize(
     ("plant", "docs_home"),
     [
@@ -685,9 +695,12 @@ def test_a_docs_home_with_a_link_among_the_kits_folders_is_not_filled_up(
 def test_a_folder_that_the_team_took_away_after_a_whole_run_stays_away(
     root: Path, capsys: pytest.CaptureFixture[str], layout: str, record: str
 ) -> None:
-    """A whole run made `tasks/`, which comes after the folders of the docs home."""
+    """A whole run made `tasks/`, which comes after the folders of the docs home. The team has a task
+    there by now, and not the file that kept the empty folder."""
     team = made(root, layout, record)
     assert scaffolded(capsys, team.project, "--docs-home", "docs").code == 0
+    (team.project / "tasks" / ".gitkeep").unlink()
+    write(team.project / "tasks" / "FEATURE-pay.md", "# Pay\n")
     for folder in ("journeys", "decisions"):
         (team.project / "docs" / folder / ".gitkeep").unlink()
         (team.project / "docs" / folder).rmdir()
