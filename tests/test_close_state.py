@@ -15,6 +15,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -1249,8 +1250,9 @@ def test_a_close_in_a_worktree_of_a_listed_service_looks_in_the_team_project(
 # --- Several repositories: one `--repo <dir> --paths ...` group each ------------------------------
 #
 # A task that changed the team project and two services closes with one line naming each
-# repository. No fetch runs for a group, and in a group's folder git runs only as
-# `git --no-optional-locks status` and `git rev-list`: a service's refs and index stay as they were.
+# repository. No fetch runs for a group, and in a group's folder git runs only as `status` and
+# `ls-files`, both with `--no-optional-locks`, and `rev-list`: a service's refs and index stay as
+# they were.
 
 _TEAM_SLUG = "demo-task"
 
@@ -1667,12 +1669,16 @@ def _in_process(
 
 @pytest.mark.skipif(sys.platform == "win32", reason="the slow git is a shell script")
 @pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize("command", ["status", "ls-files"])
 def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    command: str,
 ) -> None:
     """team-project-collaboration#TC-59, a repository too slow to answer: the `git` found first on
-    PATH sleeps past the limit on `status` and is the real one for the rest. Control: with the real
-    `git` first, the same group says `yes`."""
+    PATH sleeps past the limit on `status`, or on the `ls-files` before it, and is the real one for
+    the rest. Control: with the real `git` first, the same group says `yes`."""
     team = _three_repositories(tmp_path)
     billing = ["--repo", str(team / "billing"), "--paths", "y.py"]
     module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
@@ -1684,7 +1690,7 @@ def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
     slow = tmp_path / "slow"
     slow.mkdir()
     (slow / "git").write_text(
-        '#!/bin/sh\ncase " $* " in *" status "*) exec sleep 60 ;; esac\n'
+        f'#!/bin/sh\ncase " $* " in *" {command} "*) exec sleep 60 ;; esac\n'
         f'exec "{real}" "$@"\n',
         encoding="utf-8",
         newline="\n",
@@ -1695,7 +1701,7 @@ def test_tc59_a_status_past_its_limit_is_state_unknown_and_never_yes(
     monkeypatch.setitem(module.git.__kwdefaults__, "timeout", 1)
 
     assert _in_process(module, capsys, *billing) == (
-        "Safe to close: no - billing: state unknown: git status passed its limit; "
+        f"Safe to close: no - billing: state unknown: git {command} passed its limit; "
         f"{_lessons_of(team)}\n"
     )
 
@@ -2165,3 +2171,441 @@ def test_tc199_a_repository_deeper_in_a_folder_is_named_and_not_measured(
     assert "billing: pushed" not in done.stdout and "billing: 1 " not in done.stdout, (
         done
     )
+
+
+# --- How a task path is spelled, and what cannot be read on the way to it --------------------------
+#
+# Git compares a task path letter by letter. A disk that ignores letter case opens `src/A.py` as
+# the `src/a.py` git holds, so the file was found, git listed nothing for that spelling, and the
+# line was `yes` over a changed file. On a disk that tells the two apart, the wrong spelling names
+# nothing and is refused; a case that only one kind of disk can show is skipped on the other.
+
+_FORMS = pytest.mark.parametrize("form", ["alone", "group"])
+
+
+def _ignores_case(folder: Path) -> bool:
+    """Whether the disk under `folder` opens a name typed in another letter case."""
+    probe = folder / "case-probe"
+    probe.touch()
+    try:
+        return (folder / "CASE-PROBE").exists()
+    finally:
+        probe.unlink()
+
+
+def _close_of(root: Path, form: str, *paths: str) -> subprocess.CompletedProcess[str]:
+    """The close over `paths` with no `--repo`, or as the one group of its folder."""
+    if form == "group":
+        return _run(root, "--repo", ".", "--paths", *paths)
+    return _run(root, "--paths", *paths, "--no-fetch")
+
+
+def _assert_refused(
+    done: subprocess.CompletedProcess[str], form: str, why: str
+) -> None:
+    """Exit 2 with nothing on stdout, or in a group the reason of a `no`: never a yes, and never
+    Python's own error."""
+    if form == "group":
+        assert (done.returncode, done.stderr) == (0, ""), done
+        assert done.stdout.startswith("Safe to close: no - "), done
+        assert why in done.stdout, done
+    else:
+        assert (done.returncode, done.stdout) == (2, ""), done
+        assert done.stderr.startswith("close_state: could not measure: "), done
+        assert why in done.stderr, done
+
+
+# A name whose letters have two cases outside ASCII.
+_NOT_ASCII = "\u0437\u0432\u0456\u0442.md"
+
+
+def _spelled_repo(tmp_path: Path) -> Path:
+    """One commit, then one change of each kind: `src/a.py` and `_NOT_ASCII` edited, `old/gone.py`
+    deleted beside a file that stays, and `new.md` never added."""
+    root = _team_repo(tmp_path / "repo")
+    for name in ("src/a.py", "src/b.py", "old/gone.py", "old/kept.py", _NOT_ASCII):
+        (root / name).parent.mkdir(exist_ok=True)
+        (root / name).write_text("1\n", encoding="utf-8", newline="\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "files")
+    for name in ("src/a.py", _NOT_ASCII, "new.md"):
+        (root / name).write_text("2\n", encoding="utf-8", newline="\n")
+    (root / "old" / "gone.py").unlink()
+    return root
+
+
+def _track(root: Path, name: str, text: str) -> None:
+    """Commit `text` under exactly `name`, whatever the disk calls the file: `git add` would take
+    the disk's spelling."""
+    blob = subprocess.run(
+        ["git", "hash-object", "-w", "--stdin"],
+        cwd=root,
+        input=text.encode("utf-8"),
+        capture_output=True,
+        check=True,
+    ).stdout.decode("ascii")
+    _git(root, "update-index", "--add", "--cacheinfo", f"100644,{blob.strip()},{name}")
+    _git(root, "commit", "-q", "-m", f"track {name}")
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize(
+    ("typed", "spelled"),
+    [
+        ("src/A.py", "src/a.py"),
+        ("SRC/a.py", "src/a.py"),
+        ("Src", "src/a.py"),
+        ("Old", "old/gone.py"),
+        ("New.md", "new.md"),
+        (_NOT_ASCII.upper(), _NOT_ASCII),
+    ],
+    ids=["file", "folder-above", "folder", "deleted-inside", "untracked", "not-ascii"],
+)
+def test_a_task_path_in_another_letter_case_is_measured_as_git_spells_it(
+    tmp_path: Path, form: str, typed: str, spelled: str
+) -> None:
+    """The line is `no` and names the file as git does. Control: with everything committed, the
+    same words are `yes`, so the other spelling alone is no reason."""
+    root = _spelled_repo(tmp_path)
+    if not _ignores_case(root):
+        _assert_refused(_close_of(root, form, typed), form, f"matches nothing: {typed}")
+        return
+
+    done = _close_of(root, form, typed)
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert f"1 uncommitted task path(s): {spelled}; " in done.stdout, done
+
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "done")
+    done = _close_of(root, form, typed)
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("composed", ["true", "false"])
+def test_a_task_path_with_its_accent_written_another_way_is_measured(
+    tmp_path: Path, form: str, composed: str
+) -> None:
+    """A macOS disk opens a name whichever way its accent is written, and git compares the bytes
+    when `core.precomposeunicode` is off: the changed file was a `yes`. The git-ignored file beside
+    it is still named in the note, with either setting."""
+    root = _spelled_repo(tmp_path)
+    _git(root, "config", "core.precomposeunicode", composed)
+    (root / ".git" / "info" / "exclude").write_text("*.log\n", encoding="utf-8")
+    for name in ("\u0439.md", "\u0439.log"):
+        (root / unicodedata.normalize("NFD", name)).write_text("n\n", encoding="utf-8")
+    if not (root / "\u0439.md").exists():
+        pytest.skip("this disk tells the two ways apart, so the path names nothing")
+    done = _close_of(root, form, "\u0439.md", "\u0439.log")
+    line = unicodedata.normalize("NFC", done.stdout)
+    assert line.startswith("Safe to close: no - "), done
+    assert "1 uncommitted task path(s): \u0439.md; " in line, done
+    assert "1 task path(s) git-ignored" in line and ": \u0439.log; " in line, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_file_renamed_only_in_letter_case_is_measured_under_both_names(
+    tmp_path: Path, form: str
+) -> None:
+    """The folder lists `src/B.py` and the index still holds `src/b.py`: where the disk ignores
+    letter case git calls that one file, and lists its change under the index's name alone."""
+    root = _spelled_repo(tmp_path)
+    (root / "src" / "b.py").rename(root / "src" / "B.py")
+    (root / "src" / "B.py").write_text("2\n", encoding="utf-8", newline="\n")
+    listed = "src/b.py" if _ignores_case(root) else "src/B.py"
+    done = _close_of(root, form, "src/B.py")
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert f"1 uncommitted task path(s): {listed}; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_task_path_the_index_holds_as_typed_is_not_read_as_its_twin(
+    tmp_path: Path, form: str
+) -> None:
+    """Two tracked names that differ only in letter case share one file on a disk that ignores it,
+    so git always lists one of them as changed. The one it calls clean, typed as git holds it, is
+    `yes`; the other is `no`."""
+    root = _spelled_repo(tmp_path)
+    _track(root, "src/B.py", "another text\n")
+    done = _close_of(root, form, "src/b.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    done = _close_of(root, form, "src/B.py")
+    assert "1 uncommitted task path(s): src/B.py; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("folder", ["", "billing/"], ids=["root", "service"])
+def test_the_removal_of_one_of_two_twin_names_is_never_a_yes(
+    tmp_path: Path, form: str, folder: str
+) -> None:
+    """The last commit holds `y.py` and `Y.py`, and `Y.py` is removed in the index alone, as a clean
+    up of two such names starts: neither the index nor the folder spells it so any more, and git
+    still lists it. On a disk that ignores letter case the name opens `y.py`, which is clean."""
+    team = _services_inside(tmp_path)
+    repository = team / folder
+    if not folder:
+        (team / "y.py").write_text("y = 1\n", encoding="utf-8", newline="\n")
+        _git(team, "add", "--", "y.py")
+    _track(repository, "Y.py", "another text\n")
+    _git(repository, "rm", "-q", "--cached", "--", "Y.py")
+    done = _close_of(team, form, f"{folder}Y.py")
+    if form == "group" or _ignores_case(tmp_path) or folder:
+        assert done.stdout.startswith("Safe to close: no - "), done
+        assert "1 uncommitted task path(s): Y.py; " in done.stdout, done
+    else:
+        _assert_refused(done, form, "matches nothing: Y.py")
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_two_folders_that_differ_in_letter_case_are_two_task_paths(
+    tmp_path: Path, form: str
+) -> None:
+    """On a disk that tells them apart, `Src` is not `src`: the clean folder is `yes` beside the
+    changed one, and only the changed one, typed itself, is `no`."""
+    root = _spelled_repo(tmp_path)
+    if _ignores_case(tmp_path):
+        pytest.skip("this disk ignores letter case, so it cannot hold both folders")
+    (root / "Src").mkdir()
+    (root / "Src" / "b.py").write_text("1\n", encoding="utf-8", newline="\n")
+    _track(root, "Src/b.py", "1\n")
+    done = _close_of(root, form, "Src")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+    done = _close_of(root, form, "src")
+    assert "1 uncommitted task path(s): src/a.py; " in done.stdout, done
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the failing git is a shell script")
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_an_index_git_cannot_list_is_never_a_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    """With no tracked names there is no spelling to go by: the `git` found first on PATH fails on
+    `ls-files` alone and is the real one for the rest. Control: with the real `git`, `yes`."""
+    root = _spelled_repo(tmp_path)
+    done = _close_of(root, form, "src/b.py")
+    assert done.stdout.startswith("Safe to close: yes - "), done
+
+    real = shutil.which("git")
+    assert real is not None
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "git").write_text(
+        '#!/bin/sh\ncase " $* " in\n'
+        '*" ls-files "*) echo "fatal: no names" >&2; exit 128 ;;\nesac\n'
+        f'exec "{real}" "$@"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (broken / "git").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{broken}{os.pathsep}{os.environ['PATH']}")
+    _assert_refused(_close_of(root, form, "src/b.py"), form, "fatal: no names")
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_path_in_another_letter_case_reaches_a_repository_below_the_root(
+    tmp_path: Path, form: str
+) -> None:
+    """Every part is spelled as git does: the service's folder, which names it in the line, and
+    the file in it."""
+    team = _services_inside(tmp_path)
+    if not _ignores_case(tmp_path):
+        pytest.skip("this disk tells letter case apart, so the path names nothing")
+    (team / "billing" / "y.py").write_text("y = 2\n", encoding="utf-8", newline="\n")
+    label = "team/billing" if form == "group" else "billing"
+    for typed in ("Billing/Y.py", "BILLING"):
+        done = _close_of(team, form, typed)
+        assert done.stdout.startswith(
+            f"Safe to close: no - {label}: 1 uncommitted task path(s): y.py; "
+        ), (typed, done)
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize(
+    ("pattern", "tracked"), [("Src/*.py", "Src/c.py"), ("s*/A.py", "sub/A.py")]
+)
+def test_a_pattern_that_matches_what_git_spells_otherwise_is_refused(
+    tmp_path: Path, form: str, pattern: str, tracked: str
+) -> None:
+    """The disk finds `src/a.py` for such a pattern and git does not, so what git lists says
+    nothing about that file. `tracked`, which git does match, is clean: one match alone does not
+    make the pattern a good one. Control: the pattern in git's own letters names the file."""
+    root = _spelled_repo(tmp_path)
+    if not _ignores_case(tmp_path):
+        pytest.skip("this disk tells letter case apart, so the pattern misses the file")
+    (root / tracked).parent.mkdir(exist_ok=True)
+    (root / tracked).write_text("1\n", encoding="utf-8", newline="\n")
+    _track(root, tracked, "1\n")
+    _assert_refused(
+        _close_of(root, form, pattern), form, f"{pattern} is a pattern that matches "
+    )
+    done = _close_of(root, form, "src/a*.py")
+    assert "1 uncommitted task path(s): src/a.py; " in done.stdout, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_lessons_path_in_another_letter_case_is_still_no_task_path(
+    tmp_path: Path,
+) -> None:
+    """Left out as the plain spelling is, so not named as git-ignored either, which the store is
+    here."""
+    root = _repo(tmp_path)
+    if not _ignores_case(tmp_path):
+        pytest.skip("this disk tells letter case apart, so the path names nothing")
+    _uncommitted_lessons(root)
+    (root / ".git" / "info" / "exclude").write_text(
+        ".ai/learnings/\n", encoding="utf-8"
+    )
+    _assert_line(
+        _run(root, "--paths", ".ai/Learnings.md", ".AI/learnings", "--no-fetch"),
+        f"Safe to close: yes - {_THREE_LESSONS}\n",
+    )
+
+
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("mode", [0, 0o111, 0o444], ids=["none", "enter", "list"])
+@pytest.mark.parametrize(
+    "path", ["out/new.md", "out/in/deep.md", "out/*.md", "o*/new.md"]
+)
+def test_a_task_path_inside_a_folder_that_cannot_be_listed_cannot_be_measured(
+    tmp_path: Path, form: str, mode: int, path: str
+) -> None:
+    """The folder above the path, where the tests above take the folder itself. One that may not
+    be entered ended in Python's PermissionError, exit 1; one that may be entered and not listed
+    was a `yes` over a new file, because git lists nothing in it and exits 0. Control: with the
+    mode restored, the file is named."""
+    root = _spelled_repo(tmp_path)
+    (root / "out" / "in").mkdir(parents=True)
+    for name in ("new.md", "in/deep.md"):
+        (root / "out" / name).write_text("n\n", encoding="utf-8", newline="\n")
+    (root / "out").chmod(mode)
+    try:
+        done = _close_of(root, form, "src/b.py", path)
+    finally:
+        (root / "out").chmod(0o755)
+    _assert_refused(
+        done, form, "could not measure: out is a folder that cannot be listed"
+    )
+    if "*" not in path:
+        done = _close_of(root, form, "src/b.py", path)
+        assert f"1 uncommitted task path(s): {path}; " in done.stdout, done
+
+
+@_NOT_ROOT
+@pytest.mark.usefixtures("isolated_git")
+def test_a_folder_that_only_its_listing_shows_to_be_locked_is_never_a_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The system may answer that a folder can be read and then refuse to list it."""
+    root = _spelled_repo(tmp_path)
+    (root / "out").mkdir()
+    (root / "out" / "new.md").write_text("n\n", encoding="utf-8", newline="\n")
+    module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
+    monkeypatch.chdir(root)  # process state the script reads: the session's folder
+
+    def says_yes(path: str, mode: int) -> bool:
+        return True
+
+    # Stands in for such a system, which no fixture can make: the listing below is the real one.
+    monkeypatch.setattr(os, "access", says_yes)
+    (root / "out").chmod(0o111)
+    try:
+        line = _in_process(module, capsys, "--repo", ".", "--paths", "out/new.md")
+    finally:
+        (root / "out").chmod(0o755)
+    assert line.startswith(
+        "Safe to close: no - repo: could not measure: out is a folder that cannot be listed; "
+    ), line
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_a_name_that_opens_a_file_and_is_not_listed_is_never_a_yes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A disk may open a file by a name that no rule here derives, as Windows does by a short
+    name: git holds the file under another, so its state is not known."""
+    root = _spelled_repo(tmp_path)
+    if not _ignores_case(tmp_path):
+        pytest.skip("this disk opens no file by a name it does not list")
+    module = load_copy(_SCRIPT.relative_to(_REPO_ROOT).as_posix())
+    monkeypatch.chdir(root)  # process state the script reads: the session's folder
+
+    def as_written(path: str) -> str:
+        return path
+
+    # Proves the refusal bites: without the rule for letter case, `A.py` is such a name.
+    monkeypatch.setattr(module, "folded", as_written)
+    line = _in_process(module, capsys, "--repo", ".", "--paths", "src/A.py")
+    assert line.startswith(
+        "Safe to close: no - repo: could not measure: src/A.py is not a name its folder lists; "
+    ), line
+
+
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("path", ["../outside.txt", "../shut/x.md", "../gone.txt"])
+def test_a_task_path_outside_the_root_cannot_be_measured(
+    tmp_path: Path, form: str, path: str
+) -> None:
+    """A file beside the repository, one in a folder there that may not be entered, and one that
+    is not there: git in the repository answers for none of them, and the clean path given beside
+    it does not make the line a `yes`."""
+    root = _spelled_repo(tmp_path)
+    (tmp_path / "outside.txt").write_text("o\n", encoding="utf-8", newline="\n")
+    shut = tmp_path / "shut"
+    shut.mkdir()
+    (shut / "x.md").write_text("x\n", encoding="utf-8", newline="\n")
+    shut.chmod(0)
+    try:
+        done = _close_of(root, form, "src/b.py", path)
+    finally:
+        shut.chmod(0o755)
+    _assert_refused(done, form, path)
+
+
+# --- An option given twice ------------------------------------------------------------------------
+#
+# argparse keeps the last value and drops the first without a word: a second `--paths` took the
+# place of the first, whose changed file was then never measured, and the lessons were counted for
+# the second `--slug`.
+
+
+@pytest.mark.usefixtures("isolated_git")
+@pytest.mark.parametrize(
+    ("flags", "message"),
+    [
+        (["--paths", "src/a.py", "--paths", "src/b.py"], "--paths is given twice"),
+        (["--paths", "src/b.py", "--slug", "other"], "argument --slug: given twice"),
+        (
+            ["--repo", ".", "--paths", "src/b.py", "--slug", "other"],
+            "argument --slug: given twice",
+        ),
+    ],
+    ids=["paths", "slug", "slug-with-a-group"],
+)
+def test_an_option_that_takes_one_value_is_refused_when_given_twice(
+    tmp_path: Path, flags: list[str], message: str
+) -> None:
+    done = _run(_spelled_repo(tmp_path), "--no-fetch", *flags)
+    assert (done.returncode, done.stdout) == (2, ""), done
+    assert message in done.stderr, done
+
+
+@pytest.mark.usefixtures("isolated_git")
+def test_running_work_is_named_once_for_each_time_it_is_given(tmp_path: Path) -> None:
+    """The control of the refusals above: `--running` repeats by design, as `--repo` does."""
+    running = ["--running", "one", "--running", "two"]
+    done = _run(_spelled_repo(tmp_path), *running, "--paths", "src/b.py", "--no-fetch")
+    assert done.stdout.startswith(
+        "Safe to close: no - still running: one; still running: two; "
+    ), done
