@@ -966,16 +966,17 @@ DOT_FILES = ".*\n!.gitignore\n!/.ai/\n!/.specs/\n"
 def test_the_empty_folders_reach_every_clone_when_a_rule_hides_what_keeps_them(
     root: Path, capsys: pytest.CaptureFixture[str], layout: str, rules: str, home: str
 ) -> None:
-    """The way of the page: the scaffold, the dry run after it, its lines, `git add -A`."""
+    """The way of the page: the scaffold, the dry run after it, its lines, `git add -A`. A folder
+    that also holds a file git ignores, as a file manager leaves one, is still an empty one."""
     team = made(root, layout, f'docs-home = "{home}"\n')
     held = PARENT_IGNORE if layout == "parent" else ""
     write(team.project / ".gitignore", f"{held}{rules}.env\n")
     asked = ("--team-pack", "core", "--docs-home", home)
     assert scaffolded(capsys, team.project, *asked).code == 0
-    add_lines(team.project, ignore_lines(dry_run(capsys, team), team))
     private = [".env", f"{home}/.env", f"{home}/flows/.env", "tasks/.env"]
     for name in private:
         write(team.project / name, "x\n")
+    add_lines(team.project, ignore_lines(dry_run(capsys, team), team))
     git(team.project, "add", "-A")
     taken = set(git(team.project, "ls-files", "-z").split("\0"))
     assert new_places(home) <= taken and not taken & set(private)

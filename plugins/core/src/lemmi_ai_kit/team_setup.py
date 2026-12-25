@@ -259,7 +259,7 @@ class _Place:
 
     name: str
     folders: tuple[str, ...]  # those in it that git must show too
-    keepers: tuple[str, ...]  # the `.gitkeep` of each folder with nothing else
+    keepers: tuple[str, ...]  # the `.gitkeep` of each folder git takes nothing else of
     new: tuple[str, ...]  # what somebody will add to it
 
     def files(self) -> tuple[str, ...]:
@@ -394,7 +394,7 @@ def _places(project: Path, home: str | None, pages: Sequence[str]) -> Iterator[_
         inside = (project / folder).resolve().relative_to(project.resolve()).as_posix()
         kinds = [f"{inside}/{name}" for name in DOCS_FOLDERS] if folder == home else []
         empty = [f"{inside}/{name}" for name in made] or ([inside] if new else [])
-        empty += [at for at in kinds or [inside] if _only_kept(project / at)]
+        empty += [at for at in kinds or [inside] if _only_kept(project, at)]
         yield _Place(
             f"{inside}/",
             tuple(f"{kind}/" for kind in kinds),
@@ -410,12 +410,22 @@ def _has_files(folder: Path) -> bool:
     return any(name != HOLDER for _, _, names in os.walk(folder) for name in names)
 
 
-def _only_kept(folder: Path) -> bool:
-    """Whether `folder` holds the file that keeps it in git, and nothing else."""
+def _only_kept(project: Path, folder: str) -> bool:
+    """Whether `folder` holds the file that keeps it in git, and beside it only what git ignores,
+    such as the file a file manager leaves in each folder it shows."""
     try:
-        return os.listdir(folder) == [HOLDER]
+        names = os.listdir(project / folder)
     except OSError:  # no such folder
         return False
+    others = [name for name in names if name != HOLDER]
+    if not others or HOLDER not in names:
+        return HOLDER in names
+    feed = b"".join(os.fsencode(f"{folder}/{name}") + b"\0" for name in others)
+    try:
+        ignored = _git(project, "check-ignore", "-z", "--stdin", feed=feed)
+    except _GitFailed:  # it ignores none, or could not be asked, which `_hidden` says
+        return False
+    return ignored.count(b"\0") == len(others)
 
 
 def offers(project: Path, root: Path, kit: TeamKit) -> Offers:
