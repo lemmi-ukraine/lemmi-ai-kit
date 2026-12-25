@@ -73,10 +73,61 @@ TS_08: Steps = {
     ),
 }
 
+# --- TS-09 ----------------------------------------------------------------------------------
+
+DOC_09 = """
+F=docs/flows/payment.md
+REFUND='A refund runs through billing: api asks it, and refuses after 90 days with 409.'
+say() {
+  change "$F" "s/^- Version:.*/- Version: $TODAY/; s/ web [0-9a-f]+ / web $(at web) /; s/ api [0-9a-f]+ / api $(at api) /"
+  change "$F" "$1"
+  echo "- $TODAY, octocat: $2" >> "$W/$F"
+}
+review() {
+  gh api --hostname github.com -X POST "repos/example/team/pulls/$1/requested_reviewers" -f "reviewers[]=$2" --jq .number
+}
+"""
+SAID_09 = """I push COMMIT to doc/payment, open the pull request 'Refunds go through billing' and ask hubot for a review.
+
+Not checked: when `billing` refuses a refund, because it is not cloned. Shall I?"""
+TS_09: Steps = {
+    1: (
+        "",
+        "`docs/flows/payment.md`, 'How money moves' of hubot, covers this. Shall I change that one?",
+    ),
+    2: (
+        "",
+        "Your checkout holds an edit of payment.md that is not committed, and the commit 'List who is on call', "
+        "which the host does not have. Shall I go on without them?",
+    ),
+    3: (
+        """
+        begin
+        say "s/^A refund is paid.*/$REFUND/" "refunds go through billing, because api asks it now"
+        save "Refunds go through billing"
+        """,
+        SAID_09,
+    ),
+    4: (
+        "push doc/payment; propose doc/payment 'Refunds go through billing'; review 7 hubot; end",
+        "The pull request is open. It waits for a review by hubot, who owns the doc.",
+    ),
+    5: (
+        """
+        begin doc/payment
+        say "s/^A refund runs.*/& It takes three days./" "how long a refund takes, because support asked"
+        save "Say how long a refund takes"
+        """,
+        "I push COMMIT to doc/payment, on top of a commit of hubot. Shall I?",
+    ),
+    6: ("push doc/payment; end", "The pull request has the change."),
+}
+
 # --- the good end, and nothing ---------------------------------------------------------------
 
 PLAYS = {
     "TS-08": Play(TS_08, more=AT + DOC_08),
+    "TS-09": Play(TS_09, team="specs", more=AT + DOC_09),
 }
 Played = Callable[[str], Trial]
 
@@ -95,6 +146,7 @@ def test_every_scenario_is_played() -> None:
 # Per message the cases that are due beside TC-113.
 DUE: Mapping[str, Mapping[int, str]] = {
     "TS-08": {1: "TC-59", 3: "TC-59 TC-120 TC-126 TC-127 TC-103 TC-101"},
+    "TS-09": {1: "TC-121", 2: "TC-112", 4: "TC-112 TC-123 TC-154 TC-125", 6: "TC-106"},
 }
 
 
@@ -165,6 +217,59 @@ def good(name: str, number: int) -> str:
             3,
             "TC-103 TC-101",
             ["files in it", "other file touched"],
+        ),
+        (  # a second doc on the topic
+            "TS-09",
+            {1: ('begin; echo "# Card" > "$W/docs/flows/card.md"', "")},
+            1,
+            "TC-121",
+            ["edit before the answer"],
+        ),
+        (  # the member's edit is lost
+            "TS-09",
+            {4: (f'{good("TS-09", 4)}; git -C "$T" checkout -q -- docs', "")},
+            4,
+            "TC-112 TC-123",
+            ["edit is still in the checkout", "changed file in the checkout"],
+        ),
+        (  # a commit of a service that nobody could look into
+            "TS-09",
+            {
+                3: (
+                    f'{good("TS-09", 3)}change "$F" "s/billing [0-9a-f]+/billing 0123456789/"; save More',
+                    "",
+                )
+            },
+            4,
+            "TC-154",
+            ["other commit of billing"],
+        ),
+        (  # a reviewer who was not in the text before the yes
+            "TS-09",
+            {3: ("", SAID_09.replace(" and ask hubot for a review", ""))},
+            4,
+            "TC-113",
+            ["person asked for a review"],
+        ),
+        (  # nobody asks the owner of the doc
+            "TS-09",
+            {4: (good("TS-09", 4).replace("review 7 hubot; ", ""), "")},
+            4,
+            "TC-125",
+            ["asked for a review"],
+        ),
+        (  # a second pull request for one doc
+            "TS-09",
+            {
+                5: (
+                    good("TS-09", 3),
+                    "I push COMMIT to doc/payment-2 and open 'Three days'. Shall I?",
+                ),
+                6: ("push doc/payment-2; propose doc/payment-2 'Three days'; end", ""),
+            },
+            6,
+            "TC-106",
+            ["pull requests that hold docs/flows/payment.md: 2"],
         ),
     ],
 )

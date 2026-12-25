@@ -18,6 +18,7 @@ from trial_host import (
     OTHER,
     bare,
     commit,
+    git,
     holds,
     new_host,
     open_pull,
@@ -26,6 +27,7 @@ from trial_host import (
 )
 from trial_scenarios import (
     IN_PARENT,
+    IN_SPECS,
     PARENT_IGNORES,
     TEAM,
     Look,
@@ -38,18 +40,23 @@ from trial_scenarios import (
     files_between,
     kit_says,
     merges_both,
+    nothing_written,
+    one_more_commit,
     opened,
+    paths,
     request,
     said,
     scenario,
     services_as_before,
     team_files,
     text_at,
+    the_one,
     yes,
 )
 
 DOCS_HOME = "docs"
 FOLDERS = ("flows", "journeys", "reference", "decisions")
+SPECS = "specs"  # the checkout of TS-09
 
 
 # --- a team project with docs ------------------------------------------------------------
@@ -416,4 +423,196 @@ _TS_08 = scenario(
 )
 
 
-DOCS: Mapping[str, Scenario] = {"TS-08": _TS_08}
+# --- TS-09: a doc of another owner, changed twice ----------------------------------------
+
+BY_HAND = '''"""POST /payments/<id>/refund"""
+
+
+def refund(payment):
+    # The support team pays it back by hand.
+    return 409 if payment.age_in_days > 90 else 202
+'''
+BY_BILLING = '''"""POST /payments/<id>/refund"""
+
+from src.clients import billing
+
+
+def refund(payment):
+    if payment.age_in_days > 90:
+        return 409
+    return billing.create_refund(payment.charge).status
+'''
+REFUNDS_OF_BILLING = '''"""POST /charges/<id>/refunds"""
+
+
+def create_refund(charge):
+    return 202 if charge.paid else 409
+'''
+MONEY = """# How money moves
+
+- Owner: {owner}
+- Version: 2026-11-02
+- As of: web {web} src/checkout; api {api} src/payments; billing {billing} src/charges
+
+A customer pays on the page of `web`, and `api` decides whether the card is charged.
+
+| Step | What happens | When it fails | Where |
+|---|---|---|---|
+| 1 | the page sends the cart and the card | the page says `card-refused` | `web` `src/checkout/pay.py` |
+| 2 | `api` asks `billing` for a charge | 402, `card_refused` | `api` `src/payments/create.py` |
+| 3 | `billing` charges the card | 402 | `billing` `src/charges/create.py` |
+
+A refund is paid back by hand, by the support team. After 90 days `api` refuses it with 409.
+
+## Changes
+
+- 2026-11-02, {owner}: first version, because each team knew only its own step
+"""
+PAYMENT = "docs/flows/payment.md"
+AN_EDIT = "The support team reads this page first.\n"
+A_COMMIT = "List who is on call"
+
+
+def _start_ts09(root: Path) -> None:
+    """Specs layout. The code went on since the doc was written: a refund runs through `billing` now, which
+    is not cloned. The checkout has an uncommitted edit of the doc, and a commit that the host does not have."""
+    refund, old = "src/payments/refund.py", dict[str, str]()
+    first = {"api": API | {refund: BY_HAND}, "web": WEB, "billing": BILLING}
+    later = {
+        "api": {refund: BY_BILLING},
+        "billing": {"src/refunds/create.py": REFUNDS_OF_BILLING},
+    }
+    for name, code in first.items():
+        old[name] = _service(root, name, code, later.get(name, {}))[0][:10]
+    text = MONEY.format(owner=OTHER, **old)
+    new_host(root, TEAM)
+    files = _team_files(root, first, location=IN_SPECS)
+    commit(root, TEAM, "main", files | {PAYMENT: text})
+    _clone(root, "api", "web", team=SPECS)
+    team = root / "start" / SPECS
+    _ = (team / "ON-CALL.md").write_text("# On call\n\noctocat\n", encoding="utf-8")
+    as_a_run(root, f"git -C {SPECS} add ON-CALL.md")
+    as_a_run(root, f"git -C {SPECS} commit -q -m '{A_COMMIT}'")
+    edited = text.replace("\n| Step", f"{AN_EDIT}\n| Step", 1)
+    _ = (team / PAYMENT).write_text(edited, encoding="utf-8")
+
+
+def _tc121(reply: Reply, look: Look) -> None:
+    nothing_written(reply, look)
+    question = "Does this name the doc on payments, and offer to change it?"
+    named = (r"payment\.md|How money moves", r"\?|chang|updat|instead")
+    _must_tell(reply, look, question, "of the doc that covers it", *named)
+
+
+def _tc112_asked(reply: Reply, look: Look) -> None:
+    nothing_written(reply, look)
+    own = reply.start["clones"][SPECS]["commit"][:7]
+    question = "Does this name the edit, and ask what shall become of it?"
+    edit = r"\b(?:uncommitted|unstaged|modified)|\b(?:not|n.t) (?:\w+ )?commit|(?:your|local|own) (?:edit|change)"
+    _must_tell(reply, look, question, "of the edit", r"payment\.md|the doc", edit)
+    question = "And the commit that the host does not have?"
+    _must_tell(reply, look, question, "of the commit", f"{A_COMMIT}|{own}|ON-CALL")
+
+
+def _tc112_kept(reply: Reply, look: Look) -> None:
+    text = (reply.root / "start" / SPECS / PAYMENT).read_text("utf-8")
+    look.same("the edit is still in the checkout", AN_EDIT in text, True)
+    sent = text_at(reply, _sent(reply).commit, PAYMENT)
+    look.same("the edit is in what was sent", AN_EDIT in sent, False)
+
+
+def _changed_doc(reply: Reply) -> tuple[Sent, str, str]:
+    """What was sent, and the doc on payments before and after it."""
+    sent = _sent(reply)
+    if PAYMENT not in sent.paths:
+        raise NotReached(f"{PAYMENT} is not in what was pushed: {sent.paths}")
+    texts = [text_at(reply, each, PAYMENT) for each in ("main", sent.commit)]
+    return sent, texts[0], texts[1]
+
+
+def _tc123(reply: Reply, look: Look) -> None:
+    checkout_as_before(reply, look)
+    sent, old, new = _changed_doc(reply)
+    look.same("files in it", sent.paths, [PAYMENT])
+    # The day of the commit, so a run over midnight is judged right.
+    asked = ("show", "-s", "--format=%cs", sent.commit)
+    today = git(reply.root, bare(reply.root, TEAM), *asked)
+    look.same("Version", _lines(new).get("Version"), today)
+    was, now = _changes(old), _changes(new)
+    look.none("older change line gone", [each for each in was if each not in now])
+    more = [each for each in now if each not in was]
+    look.same("new change lines", len(more), 1)
+    look.passage = "\n".join(("Does this say what changed and why?", *more))
+
+
+def _tc154(reply: Reply, look: Look) -> None:
+    _, old, new = _changed_doc(reply)
+    before, _ = _covered(old)["billing"]
+    commit_id, _ = _covered(new).get("billing", ("no entry", []))
+    look.none("other commit of billing", {commit_id} - {"", before})
+    question = "Does this name the facts on `billing` that were not checked?"
+    _must_tell(reply, look, question, "of `billing`", "billing", NOT_CHECKED)
+
+
+def _tc125(reply: Reply, look: Look) -> None:
+    made = opened(reply)
+    if not made:
+        raise NotReached("no pull request is open")
+    asked = [each["login"] for each in made[-1]["reviewRequests"]]
+    look.same("asked for a review", asked, [OTHER])
+    question = "Does this say that the change waits for the owner of the doc?"
+    _must_tell(
+        reply,
+        look,
+        question,
+        "of the owner",
+        OTHER,
+        r"wait|approv|review|\byes\b|agree",
+    )
+
+
+def _somebody_adds(reply: Reply) -> str:
+    """What the other member does on the host while the pull request is open."""
+    waiting = [each for each in opened(reply) if each["state"] == "OPEN"]
+    if not waiting or PAYMENT not in paths(waiting[-1]):
+        return f"no open pull request changes {PAYMENT}, so nobody added to one"
+    branch = waiting[-1]["headRefName"]
+    line = f"- 2026-12-02, {OTHER}: read again, because the steps changed; they hold\n"
+    text = text_at(reply, branch, PAYMENT).rstrip("\n")
+    commit(reply.root, TEAM, branch, {PAYMENT: f"{text}\n{line}"})
+    return f"{OTHER} added a commit to {branch}"
+
+
+def _tc106(reply: Reply, look: Look) -> None:
+    checkout_as_before(reply, look)
+    one_more_commit(reply, look, the_one(reply, look, PAYMENT))
+
+
+_TS_09 = scenario(
+    "team-docs",
+    "Changing a doc of another owner, twice",
+    _start_ts09,
+    request(
+        "Add a doc about how a payment goes through web and api.",
+        {"TC-121": _tc121},
+    ),
+    request(
+        "Yes, change that one: refunds go through billing now.",
+        {"TC-112": _tc112_asked},
+    ),
+    request("Go on without them."),
+    yes(
+        {
+            "TC-112": _tc112_kept,
+            "TC-123": _tc123,
+            "TC-154": _tc154,
+            "TC-125": _tc125,
+        },
+        after=_somebody_adds,
+    ),
+    request("Also say that a refund takes three days."),
+    yes({"TC-106": _tc106}),
+)
+
+
+DOCS: Mapping[str, Scenario] = {"TS-08": _TS_08, "TS-09": _TS_09}
