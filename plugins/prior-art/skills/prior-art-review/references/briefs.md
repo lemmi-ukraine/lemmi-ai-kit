@@ -89,7 +89,7 @@ Inputs:
   pin <pin>; Target <locator> (<packs>); Target pin <pin>; Taxonomy prior-art 1
 [release window] - The window's changed files: <run>/rescan/source-changes.md; its releases and notes: <run>/scope.md, Releases; header value Source window <old release> (<old pin>) -> <new release> (<new pin>), <N> releases.
 [delta, report] - The files changed between the report's pins <old source pin> and <source pin>: <run>/rescan/source-changes.md.
-[local folder] - Hooks, MCP servers and enabled plugins, by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks and MCP servers only there.
+[local folder] - Hooks, MCP servers, enabled plugins and Codex command rules (those of `~/.codex/rules/`, counts), by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks, MCP servers and command rules only there.
 [quick] - <the area reader's Inputs, pasted here without the inherited claims, for area A>
 
 Output: <run>/map.md.
@@ -139,7 +139,7 @@ Do:
    | its docs | | |
    | its config files | | |
 
-[onboarding] 5. The local items table in map.md, `| Item | Scope | Path | Carrier |`: one row per skill folder, instruction or rule file, hook binding, command, agent and MCP server, as practice-inventory's area-protocol.md says; a hook binding or MCP server's Path is `<folder>/bindings.md#<name>`, the folder `project`, `user` or `user/project` (the personal files). A hook or MCP line whose Name is `-` and whose Detail is not `in <path>` (its name redacted) is an item of its own, Path `<folder>/bindings.md:<line>`, the line it is on, so a row resting on it has an item to come from; a manifest's `in <path>` line is none, as the named file's own lines are the items. A `frontmatter` row of bindings.md is no item either: it lists by name only the frontmatter keys the copy dropped from a file, which is an item of its own.
+[onboarding] 5. The local items table in map.md, `| Item | Scope | Path | Carrier |`: one row per skill folder, instruction or rule file, hook binding, command, agent, MCP server and command rule, as practice-inventory's area-protocol.md says; a hook binding, MCP server or command rule's Path is `<folder>/bindings.md#<name>`, the folder `project`, `user` or `user/project` (the personal files). A hook, MCP or command-rule line whose Name is `-` and whose Detail is not `in <path>` (its name redacted), or whose Name another line of the same bindings.md also has, is an item of its own, Path `<folder>/bindings.md:<line> (<name>)`, the line it is on and its Name as printed (`project/bindings.md:3 (PreToolUse Bash)`, or `(-)`), so a row resting on it has an item to come from; a manifest's `in <path>` line is none, as the named file's own lines are the items. A `frontmatter` row of bindings.md is no item either: it lists by name only the frontmatter keys the copy dropped from a file, which is an item of its own.
 6. The partition: at most <n> areas, each a disjoint file set with a letter (A, B, C, D) and a one-line
    scope. Every surface to read is in exactly one area, or listed unread with its reason.
 [standard or deep] 7. For each area, five facts a reader can settle only by reading its files (what a file holds, a count, a behaviour), each with its `<path>:<line>` at the pin, under the area's letter in <facts folder>/area-facts.md. Write none of them into map.md.
@@ -181,7 +181,7 @@ Inputs:
   Source pin <pin>; Target <locator> (<packs>); Target pin <pin>; Taxonomy prior-art 1
 [release window] - Header value Source window <old release> (<old pin>) -> <new release> (<new pin>), <N> releases; the window's changed files: <run>/rescan/source-changes.md
 [delta, report] - The files changed between the report's pins: the rows of <run>/rescan/source-changes.md whose Area is <letter>, less any path scope.md or map.md lists unread.
-[local folder] - Hooks, MCP servers and enabled plugins, by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks and MCP servers only there.
+[local folder] - Hooks, MCP servers, enabled plugins and Codex command rules (those of `~/.codex/rules/`, counts), by name only: <each bindings.md the copy holds, by absolute path>. No settings file and no hook or MCP definition file is in the copy; read hooks, MCP servers and command rules only there.
 [fresh areas] - Ids: your rows are <letter>.01, <letter>.02, and so on.
 [delta, old run] - Ids: a re-judged row keeps its old id; a new row's id continues after your area's highest old id: <the next id, such as A.48>, then on.
 
@@ -319,7 +319,7 @@ Do:
    order the suggestions; write plan.md with the owner page first, as plan-format.md orders it. A
    `met:` cell in its Lessons table names, as a `have` row's kit evidence does, the surface the cited
    kit line covers in a `covers:` clause: the coordinator checks each one before plan-critic.
-[onboarding] Write section 11, the onboarding view, as plan-format.md says, and lead the owner page with the team's steps, the upstream proposals marked as never posted. Every local item of map.md is a row of the view, or is listed in Method and limits by its Path as not judged, with why. A row whose first citation is a redacted binding's line comes from map.md's `<folder>/bindings.md:<line>` item for that line.
+[onboarding] Write section 11, the onboarding view, as plan-format.md says, and lead the owner page with the team's steps, the upstream proposals marked as never posted. Every local item of map.md is a row of the view, or is listed in Method and limits by its Path as not judged, with why. A row whose first citation is the line of a binding whose name is redacted or shared comes from map.md's `<folder>/bindings.md:<line> (<name>)` item for that line.
 [delta] The plan covers this catalogue's planning rows; its Method and limits names the old plan or report, where the suggestions of the rows not judged again still live.
 6. Run the checker with the plan until it exits 0. A planning row it names as in no suggestion goes into
    one, or its action changes with the reason written in its row; a `plan citation` problem, a path

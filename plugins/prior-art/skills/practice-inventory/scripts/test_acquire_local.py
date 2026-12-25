@@ -13,8 +13,9 @@ synthetic and built at run time (`_plant`), so this file holds none.
 
 Two tests load the program by path and run its main() in this process, once as it runs here
 and once with `FD_SAFE` set false, to run the path-checked walk a platform without
-descriptor-relative opening gets. The shell-free command runs everywhere; tests that make a
-FIFO, a link or a name Windows refuses skip there.
+descriptor-relative opening gets. A third runs it there with Windows' own lookup of the home
+folder. The shell-free command runs everywhere; tests that make a FIFO, a link or a name Windows
+refuses skip there.
 
 Run from the kit's repository root:
 
@@ -27,6 +28,7 @@ import ast
 import contextlib
 import importlib.util
 import json
+import ntpath
 import os
 import re
 import shlex
@@ -34,6 +36,7 @@ import shutil
 import subprocess
 import sys
 import time
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -608,6 +611,7 @@ _ALLOWED_IMPORTS = frozenset(
     {
         "__future__",
         "argparse",
+        "ast",
         "collections.abc",
         "contextlib",
         "dataclasses",
@@ -623,6 +627,7 @@ _ALLOWED_IMPORTS = frozenset(
         "tomllib",
         "typing",
         "unicodedata",
+        "warnings",
     }
 )
 _STARTS = re.compile(
@@ -965,6 +970,352 @@ def test_the_user_file_prints_the_servers_of_the_analysed_project_only(
     ]
 
 
+# --- Codex command rules ------------------------------------------------------------------------
+
+# The largest rules file the program reads, spelled here so a test never takes it from the program.
+_RULES_CAP = 32 * 1024
+
+
+def _own_home(monkeypatch: pytest.MonkeyPatch, home: Path | str) -> None:
+    """The home folder the program asks for the person's own rules, never this machine's: in `HOME`
+    alone, as the printed line passes it on, so Windows' own variables are not there either."""
+    monkeypatch.setenv("HOME", str(home))
+    for name in ("USERPROFILE", "HOMEDRIVE", "HOMEPATH"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def test_a_projects_command_rules_give_words_and_decisions_and_are_never_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _own_home(monkeypatch, tmp_path / "home")
+    project = tmp_path / "team"
+    path = ".codex/rules/default.rules"
+    # A key behind a flag's dashes, and one behind a short flag's letter, as `-p<password>` is;
+    # then a token of a known shape that holds no digit, bare and behind a short flag's letter.
+    dashed = ["--" + "sk-" + "FAKEword", "-p" + "ghp_" + "FAKEword"]
+    dashed += ["hf_" + "FAKEword" * 4, "-p" + "hf_" + "FAKEword" * 4]
+    # A run of letters and digits behind, before and between the marks a plain word may hold.
+    run_of = "deadbeef" + "01234567"
+    pieces = [f"zz{mark}{run_of}" for mark in "._+-"]
+    pieces += [f"--zz.{run_of}", f"{run_of}.zz", f"zz.{run_of}.zz"]
+    pieces += ["zz." + "hf_" + "FAKEword" * 4]
+    # A credential word with a value behind it, as a file's name is refused for one.
+    valued = ["deploy-" + "token-" + "a1b2c3", "password-" + "hunter22"]
+    bad = [_plant(973), "zz;qq", "w" * 41, "zz/qq", "zz=qq", *dashed, *pieces, *valued]
+    # Each the second element of a rule of its own, a word or a union, so the rule's Name is `-`.
+    refused = [f'"{word}"' for word in bad]
+    refused += [f'["view", "{word}"]' for word in (_plant(974), "zz;qq")]
+    # Each a call of an unknown shape: neither its word nor its decision is printed.
+    unknown = [
+        'pattern = ["zz-call"], **MORE',
+        '["zz-call"], pattern = ["zz-call"]',
+        'pattern = ["zz-call"], decison = "forbidden"',
+        'pattern = ["zz-call"], decision = "forbidden", decision = "allow"',
+    ]
+    _put(
+        project / path,
+        f"""prefix_rule(
+    pattern = ["gh", "pr", ["view", "list"]],
+    decision = "prompt",
+    justification = "Ask first {_plant(970)}",
+    match = ["gh pr view {_plant(971)}"],
+    not_match = ["gh pr merge {_plant(972)}"],
+)
+prefix_rule(pattern = ["git", "push", "--force"], decision = "forbidden")
+prefix_rule(pattern = ["codex", "--ask-for-approval", "-rf", "python3.11"])
+prefix_rule(pattern = ["curl"], decision = "deny")
+LIMIT = 3
+"""
+        + "".join(f'prefix_rule(pattern = ["tool", {each}])\n' for each in refused)
+        + "".join(f"prefix_rule({each})\n" for each in unknown),
+    )
+    # Controls: two files another row copies, one of them beside the rules file, and the settings
+    # file row 10 already took.
+    copied = {".claude/rules/style.md": "05", ".codex/rules/AGENTS.md": "04"}
+    for file in copied:
+        _put(project / file, "# Style\n\nShort names.\n")
+    # A server's name is checked whole, never by its pieces as a rule's word is.
+    server = "docs.build20261223"
+    _put(project / ".codex/config.toml", f'[mcp_servers."{server}"]\ncommand = "npx"\n')
+    _git("init", "-q", str(project))
+
+    run = _acquire("project", project, tmp_path / "t")
+
+    _ok(run)
+    assert path in run.lines("listed.txt")
+    assert {path, ".codex/config.toml"} <= run.lines("settings.txt")
+    assert run.lines("copy.txt") == set(copied)
+    assert _files(run.copy) == {*copied, "bindings.md"}
+    # The census takes the first row that matches, in the reference table's order.
+    census = {
+        file: next(n for n, pattern in _rows().items() if re.search(pattern, file))
+        for file in (path, *copied)
+    }
+    assert census == {path: "10", **copied}
+    rows = [
+        ("command rule", "gh pr view\\|list", "prompt"),
+        ("command rule", "git push --force", "forbidden"),
+        ("command rule", "codex --ask-for-approval -rf python3.11", "allow"),
+        ("command rule", "curl", "-"),
+        *[("command rule", "-", "allow")] * len(refused),
+        *[("unread", "-", "prefix_rule call of an unknown shape")] * len(unknown),
+        ("unread", "-", "1 statement other than a prefix_rule call"),
+    ]
+    assert [line for line in run.bindings.splitlines() if path in line] == [
+        f"| {kind} | {name} | {path} | {detail} |" for kind, name, detail in rows
+    ]
+    assert ("mcp", server, ".codex/config.toml", "stdio, program npx") in run.rows
+    assert _leaks(run) == []
+    for word in (*bad, "zz-call"):
+        assert not [text for text in _written(run) if word in text], word
+    _assert_partition(run)
+
+
+def test_the_users_command_rules_are_counted_and_no_word_is_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = ".codex/rules/default.rules"
+    # One folder below the rules folder, so the walk and the pattern are both held below the first.
+    package = "codex/.codex/rules/team/default.rules"
+    home, team, dots = (tmp_path / name for name in ("home", "team", "dots"))
+    # Each file, by its folder's name and its path there, with a word and a host name of its own.
+    beasts = {
+        ("home", path): "zebra",
+        ("home", package): "kudu",
+        ("team", path): "okapi",
+        ("dots", path): "ibex",
+        ("dots", package): "tapir",
+    }
+    for (where, name), beast in beasts.items():
+        rules = f"""prefix_rule(pattern = ["rm", "-rf"], decision = "forbidden")
+prefix_rule(pattern = ["ssh", "{beast}-01.internal.example"], decision = "prompt")
+prefix_rule(pattern = ["{beast}-tool"])
+prefix_rule(pattern = ["curl"], decision = "deny")
+LIMIT = 3
+"""
+        _put(tmp_path / where / name, rules)
+    # Codex reads no such file there, so the user scope does not list it.
+    _put(home / ".codex/rules/AGENTS.md", "# Notes\n")
+    _put(tmp_path / "other/.Codex/rules/default.rules", "")
+    # Home folders whose rules live in the dotfiles repository: the host's folder is a link, or the
+    # rules folder into a package, or one file alone, beside links that lead back or nowhere.
+    _link(tmp_path / "whole/.codex", dots / ".codex")
+    _link(tmp_path / "stowed/.codex/rules", dots / "codex/.codex/rules")
+    _link(tmp_path / "single/.codex/rules/team/default.rules", dots / package)
+    for name in ("back", "again"):
+        _link(tmp_path / "single/.codex/rules" / name, tmp_path / "single/.codex/rules")
+    for number in range(6):
+        _link(
+            tmp_path / f"single/.codex/rules/team/gone-{number}", tmp_path / "nowhere"
+        )
+    for repository in (home, team, dots):
+        _git("init", "-q", str(repository))
+    # The scope, its folder, the home folder the system names and the one file there that is the
+    # person's own; the user scope counts whatever that home folder holds.
+    ways = [
+        ("user", home, team, path),
+        ("project", home, home, path),
+        ("harness", dots, tmp_path / "whole", path),
+        ("harness", dots, tmp_path / "stowed", package),
+        ("project", dots, tmp_path / "stowed", package),
+        ("harness", dots, tmp_path / "single", package),
+        ("project", dots, tmp_path / "single", package),
+        ("project", team, home, None),
+    ]
+    if (tmp_path / "HOME").exists():  # a disk blind to letter case
+        ways.append(("project", tmp_path / "HOME", home, path))
+
+    counts = "4 rules: 1 allow, 1 prompt, 1 forbidden, 1 other"
+    for number, (scope, folder, system, own) in enumerate(ways):
+        _own_home(monkeypatch, system)
+        run = _acquire(scope, folder, tmp_path / f"t{number}")
+
+        _ok(run)
+        _assert_partition(run)
+        shown = {
+            f"{folder.name}/{name}" if scope == "harness" else name: (name, beast)
+            for (where, name), beast in beasts.items()
+            if where == folder.name.lower() and (scope, name) != ("user", package)
+        }
+        assert shown.keys() == run.lines("settings.txt")
+        for file, (name, beast) in shown.items():
+            at = f"way {number}, {file}"
+            rows = {(kind, word, d) for kind, word, f, d in run.rows if f == file}
+            if name == own:
+                assert rows == {
+                    ("command rules", "-", counts),
+                    ("unread", "-", "1 statement other than a prefix_rule call"),
+                }, at
+                assert not [text for text in _written(run) if beast in text], at
+            else:
+                # The same rules in a file that is not the person's own print their words.
+                assert ("command rule", f"{beast}-tool", "allow") in rows, at
+        if scope == "user":
+            assert run.lines("listed.txt") == {path}
+
+    _own_home(monkeypatch, home)
+    refused = _acquire("harness", tmp_path / "other/.Codex", tmp_path / "refused")
+    assert refused.done.returncode == 2
+    assert ".Codex is a host's user-level folder" in refused.done.stderr
+
+
+# The printed line passes an empty `HOME` when the shell has none, which Python reads as `/`.
+@pytest.mark.parametrize("home", ["~", ""])
+def test_a_home_folder_that_cannot_be_found_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home: str
+) -> None:
+    dots, plain = tmp_path / "dots", tmp_path / "plain"
+    _put(dots / ".codex/rules/default.rules", 'prefix_rule(pattern = ["okapi-tool"])\n')
+    _put(plain / "skills/s/SKILL.md", "okapi\n")
+    _git("init", "-q", str(dots))
+    # Whether these rules are the person's own, and whether a harness is their home folder, cannot
+    # be told, so no word may print. The second harness has no rules file: only the check that a
+    # harness is not the home folder can stop it.
+    _own_home(monkeypatch, home)
+    for number, (scope, folder) in enumerate(
+        [("project", dots), ("harness", dots), ("harness", plain)]
+    ):
+        run = _acquire(scope, folder, tmp_path / f"t{number}")
+
+        at = f"{scope} {folder.name}"
+        assert run.done.returncode == 2, at
+        assert run.done.stderr.startswith("stopped: the home folder"), run.done.stderr
+        assert not [text for text in _written(run) if "okapi" in text], at
+
+
+def test_the_home_folder_comes_from_home_where_pythons_own_lookup_does_not_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    _put(home / ".codex/rules/default.rules", 'prefix_rule(pattern = ["okapi-tool"])\n')
+    _put(tmp_path / "h/skills/s/SKILL.md", "x\n")
+    _own_home(monkeypatch, home)
+    # Windows' own lookup, on every system: with `HOME` alone, as the printed line passes it on, it
+    # gives `~` back, and only the Windows runs would show that.
+    monkeypatch.setattr(os.path, "expanduser", ntpath.expanduser)
+    assert os.path.expanduser("~") == "~"
+    main = cast("Callable[[list[str]], int]", _MODULE.main)
+    codes: list[int] = []
+    for name in ("h", "home"):
+        tmp = tmp_path / f"t-{name}"
+        tmp.mkdir()
+        codes.append(main(["harness", str(tmp_path / name), str(tmp)]))
+
+    errors = capsys.readouterr().err
+    assert codes == [0, 2], errors
+    assert "a harness is never the home folder" in errors
+
+
+@_POSIX_ONLY
+def test_a_link_in_the_users_rules_folder_is_listed_and_skipped_with_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    _own_home(monkeypatch, home)
+    rules, linked = ".codex/rules/default.rules", ".codex/rules/team"
+    _put(home / rules, 'prefix_rule(pattern = ["make"])\n')
+    _put(tmp_path / "dots/default.rules", 'prefix_rule(pattern = ["okapi"])\n')
+    _link(home / linked, tmp_path / "dots")
+
+    run = _acquire("user", home, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    # The link's own name ends in no `.rules`: a list of rules files alone would drop it unseen.
+    assert run.lines("listed.txt") == {rules, linked}
+    assert run.skipped() == {linked: "symlink, not followed"}
+
+
+def test_a_rules_file_that_cannot_be_read_is_unread_and_the_next_one_is_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _own_home(monkeypatch, tmp_path / "home")
+
+    def padded(rule: str, size: int) -> bytes:
+        return (rule + "#" * (size - len(rule))).encode("ascii")
+
+    over = padded(
+        'prefix_rule(pattern = ["make", "over"], decision = "prompt")\n', _RULES_CAP + 1
+    )
+    exact = padded('prefix_rule(pattern = ["make"], decision = "prompt")\n', _RULES_CAP)
+    assert (len(over), len(exact)) == (_RULES_CAP + 1, _RULES_CAP)
+    unread = {
+        "a.rules": b"[" * 30_000,
+        "b.rules": b"x = " + b"+".join([b"1"] * 15_000) + b"\n",
+        "c.rules": b"-" * 30_000 + b"1\n",
+        "d.rules": b"prefix_rule(pattern =",
+        "e.rules": b"\xff\xfe",
+        "f.rules": b"prefix_rule(pattern = WORDS)\n",
+        "g.rules": over,
+        "h.rules": b"prefix_rule(pattern = [])\n",
+    }
+    read = {
+        "cap.rules": exact,
+        # An escape Python's parser warns about, on standard error from Python 3.12 on.
+        "w.rules": b'prefix_rule(pattern = ["make", "lint"], justification = "\\In \\Go")\n',
+        "y.rules.bak": b'prefix_rule(pattern = ["make", "old"])\n',
+        "z.rules": b'prefix_rule(pattern = ["make", "test"], decision = "allow")\n',
+        # Codex reads neither of these there: each keeps the reading it has in any folder.
+        "hooks.json": _hook_file("run.sh").encode("ascii"),
+        "mcp.json": b'{"mcpServers": {"docs": {"command": "npx"}}}\n',
+    }
+    # Nor these: each keeps its copy.
+    copied = dict.fromkeys(("AGENTS.md", "README.md", "x/SKILL.md"), b"# Notes\n")
+    rules = tmp_path / "h/.codex/rules"
+    (rules / "x").mkdir(parents=True)
+    for name, data in {**unread, **read, **copied}.items():
+        (rules / name).write_bytes(data)
+
+    run = _acquire("harness", tmp_path / "h", tmp_path / "t")
+
+    _ok(run)
+    assert run.lines("copy.txt") == {f"h/.codex/rules/{name}" for name in copied}
+    found: dict[str, set[tuple[str, ...]]] = {
+        name: set() for name in {**unread, **read}
+    }
+    for kind, name, file, detail in run.rows:
+        found[file.removeprefix("h/.codex/rules/")].add((kind, name, detail))
+    for name in unread:
+        assert {row[:2] for row in found[name]} == {("unread", "-")}, name
+    # The error's type alone, never its message, which quotes the file.
+    details = {
+        "a.rules": "SyntaxError",
+        "b.rules": "RecursionError",
+        "c.rules": "MemoryError",
+        "d.rules": "SyntaxError",
+        "g.rules": "larger than 32768 bytes",
+    }
+    if sys.version_info >= (3, 14):
+        # Its parser takes a chain of this length: a statement that is no rule.
+        del details["b.rules"]
+    for name, detail in details.items():
+        assert found[name] == {("unread", "-", detail)}, name
+    assert {name: found[name] for name in read} == {
+        "cap.rules": {("command rule", "make", "prompt")},
+        "w.rules": {("command rule", "make lint", "allow")},
+        "y.rules.bak": {("command rule", "make old", "allow")},
+        "z.rules": {("command rule", "make test", "allow")},
+        "hooks.json": {("hook", "PreToolUse Bash", "command")},
+        "mcp.json": {("mcp", "docs", "stdio, program npx")},
+    }
+    _assert_partition(run)
+
+
+def test_a_rules_file_that_makes_the_parser_warn_shows_no_warning() -> None:
+    data = b'prefix_rule(pattern = ["make"], justification = "\\In")\n'
+    with warnings.catch_warnings(record=True) as control:
+        warnings.simplefilter("always")
+        ast.parse(data.decode("utf-8"))
+    assert control, "the text no longer makes this Python's parser warn"
+
+    with warnings.catch_warnings(record=True) as shown:
+        warnings.simplefilter("always")
+        rows = _MODULE.command_rules(data)
+
+    assert shown == []
+    assert rows == [("command rule", "make", "allow")]
+
+
 # --- the copies --------------------------------------------------------------------------------
 
 
@@ -1205,10 +1556,17 @@ def test_a_user_level_folder_is_copied_by_allowlist_only(tmp_path: Path) -> None
 
 
 def test_onboarding_lists_copies_and_binds_every_definition_file_of_the_project(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _own_home(monkeypatch, tmp_path / "home")
     project = tmp_path / "team"
-    settings_files = [*_team(project), *_other_hosts(project)]
+    # One rule the program reads beside one statement it does not: the file has both kinds of row.
+    mixed = ".codex/rules/mixed.rules"
+    settings_files = [*_team(project), *_other_hosts(project), mixed]
+    _put(
+        project / mixed,
+        'prefix_rule(pattern = ["make"])\nhost_executable(name = "make", paths = [])\n',
+    )
     _put(project / ".gitignore", ".env\n")
     _put(project / ".claude/hooks/.env", f"SECRET={_plant(30)}\n")
     _git("init", "-q", str(project))
@@ -1255,11 +1613,14 @@ def test_onboarding_lists_copies_and_binds_every_definition_file_of_the_project(
     left = (run.tmp / "census" / "all.txt").read_text(encoding="utf-8").splitlines()
     total = len(left)
     assert total == len(listed)
-    unread_files = {row[2] for row in run.rows if row[0] == "unread"}
+    read_files = {row[2] for row in run.rows if row[0] != "unread"}
+    unread_files = {row[2] for row in run.rows} - read_files
     copied = run.lines("copy.txt") - set(run.skipped())
     to_read = copied | (run.lines("settings.txt") - unread_files)
     unread = run.lines("left-out.txt") | set(run.skipped()) | unread_files
     assert not to_read & unread and len(to_read) + len(unread) == total
+    assert {row[0] for row in run.rows if row[2] == mixed} == {"command rule", "unread"}
+    assert mixed in to_read
 
 
 def test_the_personal_files_go_under_the_user_scope_only(tmp_path: Path) -> None:
@@ -1991,20 +2352,41 @@ def test_a_link_in_the_temporary_folder_is_never_followed(
     assert not (tmp / "src/h/skills").exists()
 
 
-def test_the_home_folder_is_never_a_harness(tmp_path: Path) -> None:
+def test_the_home_folder_is_never_a_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     home = tmp_path / "home"
+    _own_home(monkeypatch, home)
     _put(home / "skills/s/SKILL.md", "x\n")
     tmp = tmp_path / "t"
     tmp.mkdir()
     command = _command("harness", {"<harness folder>": str(home), "<tmp>": str(tmp)})
-    environment = {**os.environ, "HOME": str(home)}
 
-    done = subprocess.run(
-        command, cwd=tmp, env=environment, capture_output=True, text=True, check=False
-    )
+    done = subprocess.run(command, cwd=tmp, capture_output=True, text=True, check=False)
 
     assert done.returncode == 2 and "home folder" in done.stderr
     assert not (tmp / "src").exists()
+
+
+@_POSIX_ONLY
+def test_a_link_in_place_of_a_configuration_folder_is_listed_and_not_followed(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "team"
+    _put(project / "shared/okapi.md", "Notes.\n")
+    # git lists each link as one path, which no census row matches: its rows name the files below.
+    linked = {".codex/rules", ".claude/skills", "agents"}
+    for name in (*linked, "notes"):  # the last is no configuration folder's name
+        _link(project / name, project / "shared")
+    _git("init", "-q", str(project))
+
+    run = _acquire("project", project, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    assert run.lines("listed.txt") == linked
+    assert run.skipped() == dict.fromkeys(linked, "symlink, not followed")
+    assert not [text for text in _written(run) if "okapi" in text]
 
 
 def test_an_untracked_nested_repository_is_named_as_such(tmp_path: Path) -> None:

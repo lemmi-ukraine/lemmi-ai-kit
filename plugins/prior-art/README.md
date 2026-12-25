@@ -181,7 +181,9 @@ depth's 0.6M.
 - **A local folder or a team's configuration is read by allowlist.** One tested program copies only UTF-8 Markdown and
   plain text, and of a frontmatter only its name and description. Settings files and hook and MCP definition files
   are never copied and never given to an agent: the run reads from them only the names of the hooks, MCP servers,
-  environment variables and plugins they hold, never a value. Credential files, keys, transcripts, histories,
+  environment variables and plugins they hold and, from a project's or a harness's Codex command rules, each
+  rule's command words and decision, and from the user level's only their counts, never another value. Credential
+  files, keys, transcripts, histories,
   caches and links are skipped, and so is a file or a file name that holds a credential of a known shape. A line in a
   copied file that only looks like a credential is listed by path and line in `warnings.txt`, never quoted.
 - **Ideas, not wording.** A private harness or a team's configuration gives the plan ideas only, never its text and

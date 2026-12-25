@@ -150,7 +150,8 @@ user folders. One program, `scripts/acquire_local.py`, acquires each such folder
 of a team's configuration, with one command, and no list of paths passes between tools that
 split a line differently. It copies by allowlist only, never by stripping: Markdown and plain
 text, and of a frontmatter only its name and description. No value from the folder's
-configuration reaches a file a reader or the model sees: the copy holds no `.git`, no link, no
+configuration reaches a file a reader or the model sees but a project's or a harness's Codex command
+rule's words, each a plain word (item 5): the copy holds no `.git`, no link, no
 script, code or structured file, no settings or definition file and no credential, transcript,
 history or cache, and git never runs in the folder or in the copy (the one listing of
 onboarding's own repository aside, section 5).
@@ -182,8 +183,8 @@ each folder it:
    never a `.git` at any depth. A harness's paths start with its own name (`kit/skills/...`),
    so the census patterns of `host-surfaces.md` match; its scope label is `harness-<name>`, so a
    second harness keeps its own lists. A host's user-level folder (`.claude`, `.codex`,
-   `.gemini`, `.kiro`), the home folder and every folder above it are refused: list them as the
-   user scope below, the home folder as `<home folder>`.
+   `.gemini`, `.kiro`, in any letter case), the home folder and every folder above it are refused:
+   list them as the user scope below, the home folder as `<home folder>`.
 2. **Skips a name it cannot write one to a line:** a control character, a line break (U+2028
    and U+2029 too), a backslash, bytes that are not UTF-8, or a quote, a dollar sign or a
    backtick, which a printed line could read as shell syntax. Such a file or folder is never
@@ -194,7 +195,8 @@ each folder it:
    listed with that part (for a credential word, from the word to the end of that name, its
    extension included), or the whole name, written `[redacted N]`, so no list, census or pin
    holds any of it.
-3. **Sorts** each listed path once. A settings file (census rows 09 and 10), a hook or MCP
+3. **Sorts** each listed path once. A settings file (census rows 09 and 10; row 10 holds Codex's
+   command rules, the `.rules` files under `.codex/rules/`), a hook or MCP
    definition file under any name (any `*hooks*.json`; a JSON, YAML or TOML file under any
    `hooks/` folder; every `*.hook` and all of `.kiro/hooks/`; any `*mcp*` JSON, YAML or TOML
    file; `gemini-extension.json`), each of them also under a backup or example suffix (`.bak`,
@@ -244,22 +246,52 @@ each folder it:
    whole, with one row. Every file lands in a copy folder that was empty, and one whose real
    path would leave that folder is refused; every folder and list below `<tmp>` is made without
    following a link.
-5. **Reads the settings and definition files by name only** into the bindings file, the only
-   place the readers see hooks and MCP servers. Per hook it prints the event, the matcher and
-   `command`, never which program: a command's words are whatever its author wrote. It reads
-   Claude Code's matcher groups, an entry that carries its own `command` (or `bash`,
+5. **Reads the settings and definition files by name only** into the bindings file, the
+   only place the readers see hooks, MCP servers and Codex command rules. Per hook it
+   prints the event, the matcher and
+   `command`, never which program: a command's words are whatever its author wrote. A Codex
+   command rule's words are printed (each a plain word, else `-`): they name the command the rule
+   governs, as a matcher names a tool, where a hook's command is the program it runs. A word holds
+   no path or URL, but a host name still passes, and so can a password that is short, lacks letters
+   or digits, or is broken up by marks such as dots or dashes (the exact rule is at the end of this
+   item). The person's own rules (the
+   user scope's, and in any scope a file that is the same file as one below `~/.codex/rules`, links
+   followed) are only counted; a dotfiles repository the home folder does not link to, one it
+   holds copies of among them, prints the words of the rules it keeps, because the engineer named
+   that folder. So does a repository that holds the person's own rules where the program cannot find
+   them below `~/.codex/rules`: Codex's home moved with `CODEX_HOME`, or a folder it may not list.
+   It reads Claude Code's matcher groups, an entry that carries its own `command` (or `bash`,
    `powershell`), and a hook file of `when` and `then`. Per MCP server it prints the name, the
    transport, the program only when it is a known launcher (`npx`, `uvx`, `node`, `docker` and
    the like; else `-`), and the names of its environment variables; per settings file the names
-   of its `env` entries and its `enabledPlugins` keys with true or false; for a manifest that
+   of its `env` entries and its `enabledPlugins` keys with true or false; per Codex command rule,
+   each `prefix_rule()` call of a `.rules` file under `.codex/rules/`, parsed as text with its
+   warnings silenced and never run, its command words (each a plain word of at most 40 characters
+   after its dashes, or `-`, and the whole name `-` when any word or alternative is) and its
+   decision, `allow` when it names none, never its justification or its examples (`match`,
+   `not_match`); of the person's own rules, per rules file, only the count of its rules and of their
+   decisions by kind, never a word, with the Name `-`; for a manifest that
    names its hooks or servers by path, `in <path>` when that file is on the list. From
    `~/.claude.json` it prints the user's servers and the analysed project's (`--project`, the
-   repository root in onboarding), never another project's; a line on standard error, `left out:
-   ...`, gives their count for `scope.md`. Never a value, an argument, a URL, a header or a link's
-   target: a name that is not a plain string, or looks like a key (a known key prefix, a JSON web
-   token, a run of 12 or more letters and digits), prints `-`. A file it cannot open or parse
-   (YAML included), an entry of a shape it does not know, and a file it finds nothing in are
-   printed `unread` with the reason, listed unread in `scope.md` and counted Unread in the census.
+   repository root in onboarding), never another project's; a line on standard error,
+   `left out: ...`, gives their count for `scope.md`. Never a value, an argument (a command rule's
+   words aside), a URL, a header or a link's
+   target: a name that is not a plain string, or looks like a key, prints `-`. A name looks like a
+   key when it starts with a known key prefix or as a JSON web token does, when it is one run of 12
+   or more letters and digits, both in it (a script's extension aside), or when it is 20 or more
+   characters with a digit and no dot. A command rule's word is checked further: without its
+   dashes, without a short flag's letter (`-p<password>`), in each piece between `.`, `_`, `+` and
+   `-`, and for a token of a known shape, so such a run prints `-` wherever it stands in the word (a
+   token straight behind another letter or digit can still print, a short flag's letter aside). A
+   word that holds a credential word with a value, as item 2 refuses a file's name
+   (`deploy-token-a1b2c3`), prints `-` too, and so does a flag of that shape (`--key-sha256`). In
+   any other name a run behind a dot or a dash can still print. A file it cannot open or parse (YAML
+   included), an entry of a shape it does
+   not know (a `prefix_rule()` call with an argument the rules page does not name, or with one given
+   twice), a file it finds nothing in, a rules file over 32 KiB and a statement in one that is no
+   `prefix_rule()` call are printed `unread` with the reason and listed unread in `scope.md`. The
+   census counts such a file Unread only when every line of it is `unread`: the rules or hooks printed
+   beside one are read (`host-surfaces.md`, section 5).
 
 | Writes | What |
 |---|---|
@@ -276,7 +308,8 @@ skipped listed with its reason, which `scope.md` lists unread, with the row it f
 engineer may name a left-out or skipped file to copy after reading it, and `scope.md` says so.
 Exit 2: stopped, with `stopped: <why>` on standard error (Python older than 3.11, a folder given
 as a relative path, a source or temporary folder that is missing, cannot be listed or overlaps
-the other, a refused harness, a link or a file where a folder goes below `<tmp>`, a copy or
+the other, a refused harness, a harness or a rules file read while `HOME` holds no absolute path (it
+cannot tell the person's own), a link or a file where a folder goes below `<tmp>`, a copy or
 lists folder that already holds files, no git listing beside it);
 nothing was acquired for the scope, so fix the cause and run it again into a fresh `<tmp>` (for
 the interpreter, install Python 3.11 or later; if the same stop prints again, put
@@ -290,7 +323,8 @@ quote it. Those warnings are best-effort, a known limit: no keyword list finds e
 team pasted into its own text, so the run's output (the copy, the lists, the run folder) stays on
 this machine.
 
-The pilot and the readers read hooks and MCP servers only in the bindings files, and a hook's
+The pilot and the readers read hooks, MCP servers and command rules only in the
+bindings files, and a hook's
 script, code and structured files only by name in the lists: they are never in the copy. A
 credential written into a skill or rule is read as data, and never quoted.
 
@@ -340,7 +374,14 @@ the host's session history, transcripts, caches, credential stores or installed 
   outside a clone (section 5); the program reads that list, deletes it (it holds every name raw)
   and starts no program, so a line whose check fails writes nothing. In a folder that is not a git
   repository git fails and the program does not run: acquire such a folder as a harness. A folder
-  git lists whole (an untracked nested repository) is skipped with that reason:
+  git lists whole (an untracked nested repository) is skipped with that reason. A link where those
+  rows name a folder's files (`.claude/skills`, `.codex/rules`) is listed and skipped, `symlink, not
+  followed`. On no list are a link at a folder above such a one (a host's own folder, `.agents`,
+  `.claude`, `.codex`, `.cursor`, `.gemini`, `.github` or `.kiro`, or one higher up), a submodule in
+  place of either, and a link in place of either that git wrote as a small text file (a checkout with
+  `core.symlinks=false`, as some on Windows are), so check for each before you report a zero. In such
+  a checkout a linked Markdown file is listed and copied, and its text is only the path it leads to; a
+  linked settings, hook, MCP or rules file is listed, never copied, and gives an `unread` row:
 
 ```sh
 # acquire the project scope
