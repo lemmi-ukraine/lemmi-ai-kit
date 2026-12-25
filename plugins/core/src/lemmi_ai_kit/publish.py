@@ -578,8 +578,9 @@ def _pack_drift(root: Path, spec: str) -> VersionDrift:
 
     # Against the WORKING TREE, which is what an install copies: in a fresh clone that is
     # the commit being pushed, in the real checkout it includes uncommitted edits.
-    # The manifests are excluded because a restamp changes them; they were read above.
-    excludes = tuple(f":(exclude){manifest}" for manifest in manifests)
+    # A manifest read above is excluded because a restamp changes it. One that is gone was
+    # not read, so it stays in, and git names it if a commit in `set_at` still held it.
+    excludes = tuple(f":(exclude){manifest}" for manifest, _ in measured)
     for sha in set_at:
         changed.update(
             _records(
@@ -612,6 +613,8 @@ def version_drift(root: Path, payload: tuple[str, ...]) -> tuple[VersionDrift, .
     themselves, since a restamp is a change to exactly those. A manifest is compared
     field by field instead, all but its version, with the commits that set that version:
     it holds hooks, server entries and a description, which ship like any payload file.
+    A deleted manifest has no version left, so it stays in the diff like any deleted file,
+    held to the version in the other one.
     A version in no commit yet has nothing to compare against; the working-tree probe
     blocks on it instead.
 
@@ -643,6 +646,7 @@ def drift_remedy(drifted: tuple[VersionDrift, ...]) -> tuple[str, ...]:
         f"write one new version into {HOST_MANIFESTS[0]} and {HOST_MANIFESTS[1]};",
         "a new build suffix keeps the release (this kit: <release>+codex.<UTC time>).",
         "Each host reads only its own manifest, so restamping one is not enough.",
+        "If one of the two was deleted: restore that one, or restamp the one that is left.",
     )
 
 

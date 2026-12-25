@@ -873,6 +873,55 @@ def test_a_host_manifest_is_held_to_its_own_version_only(tmp_path: Path) -> None
     assert _demo_drift(repo).paths == ()
 
 
+def _drop_manifest(tmp_path: Path, host: str) -> tuple[Path, str]:
+    """A stamped repo whose next commit deletes one host manifest and nothing else."""
+    repo, stamped = _stamped_repo(tmp_path)
+    (repo / "plugins" / "demo" / host).unlink()
+    _commit_all(repo, "drop one host manifest, keep the version in the other")
+    return repo, stamped
+
+
+@pytest.mark.parametrize("host", _HOST_MANIFESTS)
+def test_a_deleted_host_manifest_blocks(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], host: str
+) -> None:
+    """It takes a host's hooks, servers and description out of the payload with it.
+
+    It has no version of its own left, so like any other deleted payload file it is held
+    to the version in the manifest that stays.
+    """
+    repo, stamped = _drop_manifest(tmp_path, host)
+
+    record = _demo_drift(repo)
+    assert record.set_at == (stamped,)
+    assert record.paths == (f"plugins/demo/{host}",)
+
+    assert main(["publish-check", "--repo", str(repo)]) == 1
+    out = capsys.readouterr().out
+    assert f"BLOCKED {_DRIFT} (1)" in out
+    assert f"- plugins/demo/{host}" in out
+    assert "restamp the one that is left" in out
+
+
+@pytest.mark.parametrize("host", _HOST_MANIFESTS)
+@pytest.mark.parametrize("remedy", ["restore", "restamp-the-one-left"])
+def test_either_remedy_for_a_deleted_host_manifest_clears_it(
+    tmp_path: Path, host: str, remedy: str
+) -> None:
+    """The control for the test above: a pack may keep one manifest, once restamped."""
+    repo, _ = _drop_manifest(tmp_path, host)
+    (left,) = (other for other in _HOST_MANIFESTS if other != host)
+    pack = repo / "plugins" / "demo"
+    if remedy == "restore":
+        _write_manifests(pack, _STAMP, host)
+    else:
+        _write_manifests(pack, _RESTAMP, left)
+    _commit_all(repo, remedy)
+
+    assert _demo_drift(repo).paths == ()
+    assert main(["publish-check", "--repo", str(repo)]) == 0
+
+
 def test_a_reused_version_string_is_measured_from_every_time_it_was_set(
     tmp_path: Path,
 ) -> None:
