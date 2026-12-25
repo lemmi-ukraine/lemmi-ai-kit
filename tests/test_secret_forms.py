@@ -3,8 +3,8 @@
 The module is what stands between a key and a push, and nobody can switch it off, so it can be wrong in
 two ways, and each case is fired at one of them:
 
-- a key that is there passes: every form in every kind it documents, in every encoding, beside every
-  character it can stand next to, and in a file that is no text;
+- a key that is there passes: every form in every kind it documents, in every encoding, after the
+  signs and escape sequences that text puts before a value, and in a file that is no text;
 - a harmless text is refused: names and placeholders that begin like a key, and values that are one
   character short of one.
 
@@ -17,10 +17,13 @@ on). They are tried here on the module alone, without git and without the comman
 import base64
 import codecs
 import importlib.util
+import io
 import random
 import re
 import sys
 import time
+import uuid
+import zipfile
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from types import ModuleType
@@ -31,6 +34,7 @@ import pytest
 from lemmi_ai_kit.secret_forms import (
     EXAMPLE_ENDINGS,
     FORMS,
+    LIMITS,
     REFUSED_NAMES,
     Finding,
     refused_name,
@@ -76,7 +80,7 @@ _SLACK = (
     "xoxs-",
 )
 
-# For each form the kinds it documents, each with a value of the least length that is a key.
+# For each form the kinds it documents. The first value of each form has the least length of a key.
 _KINDS: Mapping[str, Mapping[str, str]] = {
     "GitHub token": {f"gh{kind}_": f"gh{kind}_" + _run(36) for kind in "pousr"},
     "GitHub fine-grained token": {
@@ -86,6 +90,7 @@ _KINDS: Mapping[str, Mapping[str, str]] = {
     "GitLab token": {
         **{f"gl{kind}": f"gl{kind}-" + _run(20, "Qz7-m_") for kind in _GITLAB},
         "glimt": "glimt" + "-" + _run(20, "q7z"),
+        "glimt with letters only": "glimt" + "-" + _run(20, "qwz"),
         "with a payload, a version and a checksum": "gl"
         + f"pat-{_run(27)}.01.{_run(9, 'a7')}",
     },
@@ -104,16 +109,26 @@ _KINDS: Mapping[str, Mapping[str, str]] = {
         prefix: prefix + _run(16)
         for prefix in ("sk_live_", "sk_test_", "rk_live_", "rk_test_", "whsec_")
     },
-    "AWS access key": {"AKIA": "AKIA" + _run(16, "Q7Z2")},
+    "AWS access key": {
+        "least": "AKIA" + _run(12, "Q7Z2"),
+        "as AWS gives it": "AKIA" + _run(16, "Q7Z2"),
+    },
     "temporary AWS access key": {"ASIA": "ASIA" + _run(16, "Q7Z2")},
-    "Google API key": {"AIza": "AIza" + _run(35)},
+    "Google API key": {
+        "AIza": "AIza" + _run(35),
+        "with a hyphen and an underscore": "AIza" + _run(35, "Qz7-m_"),
+    },
     "Google client secret": {"GOCSPX": "GOCSPX" + "-" + _run(24, "Qz7-m_")},
     "private key block": {
         kind or "plain": _PEM.format(kind)
         for kind in ("", "RSA ", "EC ", "OPENSSH ", "ENCRYPTED ")
     },
-    "JSON web token": {"three segments": _JWT},
+    "JSON web token": {
+        "least": "eyJ" + ".".join((_run(8), _run(6), _run(6))),
+        "three segments": _JWT,
+    },
     "key that begins with sk-": {
+        "least": "sk" + "-" + _run(16),
         "plain": "sk" + "-" + _run(24),
         "of a project": "sk" + "-proj-" + _run(40),
         "of small letters and digits": "sk" + "-" + _run(32, "a7c3"),
@@ -128,6 +143,12 @@ _ONE_EACH = {form: next(iter(kinds.values())) for form, kinds in _KINDS.items()}
 _NEW = (  # the forms of CH-10
     *("GitLab token", "Slack token", "npm token", "Hugging Face token"),
     *("PyPI token", "temporary AWS access key", "Google client secret"),
+)
+# The forms whose key is none right after a letter or digit. The other four stand anywhere.
+_GUARDED = (
+    *_NEW,
+    *("GitHub token", "GitHub fine-grained token", "Stripe key", "AWS access key"),
+    "key that begins with sk-",
 )
 
 
@@ -152,9 +173,10 @@ def test_the_tables_of_this_file_hold_every_form_and_every_kind() -> None:
     assert len(names) == len(set(names)) == 16
     assert set(_KINDS) == set(names)
     assert set(_NEW) < set(names) and len(_NEW) == 7
+    assert set(_GUARDED) < set(names) and len(set(_GUARDED)) == 12
     assert (
         len(_EVERY_KIND)
-        == 5 + 2 + 16 + 11 + 1 + 2 + 1 + 5 + 1 + 1 + 1 + 1 + 5 + 1 + 3 + 2
+        == 5 + 2 + 17 + 11 + 1 + 2 + 1 + 5 + 2 + 1 + 2 + 1 + 5 + 2 + 4 + 2
     )
     assert all(name.isprintable() and name.strip() == name != "" for name in names)
 
@@ -242,6 +264,14 @@ def test_two_values_that_only_stand_side_by_side_are_two_findings() -> None:
     assert len(secrets_in(text.encode())) == len(sides) == 16
 
 
+def test_two_values_of_different_forms_that_touch_are_two_findings() -> None:
+    touching = _ONE_EACH["npm token"] + _ONE_EACH["private key block"]
+    assert secrets_in(touching.encode()) == (
+        Finding("npm token", 1),
+        Finding("private key block", 1),
+    )
+
+
 def test_a_field_that_goes_on_over_lines_hides_no_other_value() -> None:
     npm = _ONE_EACH["npm token"]
     text = f'{_FIELD}: "not closed\n\n{npm}\n\n" and {npm}\n'
@@ -254,8 +284,38 @@ def test_a_field_that_goes_on_over_lines_hides_no_other_value() -> None:
 # --- what is no key -------------------------------------------------------------------------------
 
 _SLUG = "sk-learn-2-" + "migration-plan"
+# Names that begin with `sk-`, without that beginning: of tasks and branches, of a kind of SSH key, of a
+# voice, of classes on a web page, and of the variable that a placeholder names.
+_AFTER_SK = (
+    *("learn-2-migration-plan--close", "learn-v2-migration-plan"),
+    *("learn-python3-upgrade", "learn-py312-upgrade", "learn_migration_plan"),
+    *("ecdsa-sha2-nistp256", "SK-ViktoriaNeural", "toggleable__content"),
+    *("cubeGridScaleDelay", "YOUR_OPENAI_API_KEY", "learn-migration-plan-"),
+)
 _HARMLESS: Mapping[str, str] = {
     "slug": _SLUG,
+    **{f"name sk + {name}": "sk" + "-" + name for name in _AFTER_SK},
+    "words after glpat-": "glpat" + "-your-gitlab-access-token",
+    "words after GOCSPX-": "GOCSPX" + "-your-google-client-secret",
+    "placeholder of GitHub": "ghp" + "_" + "x" * 36,
+    "placeholder of GitHub, fine-grained": "github" + "_pat_" + "X" * 60,
+    "placeholder of GitLab": "glpat" + "-" + "x" * 20,
+    "placeholder of Slack with a number": "xoxb" + "-" + "1" * 20,
+    "placeholder of npm": "npm" + "_" + "0" * 36,
+    "placeholder of Hugging Face": "hf" + "_oauth_" + "x" * 34,
+    "placeholder of PyPI": "pypi" + "-AgE" + "x" * 90,
+    "placeholder of Stripe": "sk" + "_live_" + "x" * 24,
+    "placeholder of AWS": "AKIA" + "X" * 16,
+    "placeholder of AWS, temporary": "ASIA" + "X" * 16,
+    "placeholder of Google, API key": "AIzaSy" + "X" * 33,
+    "placeholder of Google, client secret": "GOCSPX" + "-" + "x" * 28,
+    "placeholder of sk-": "sk" + "-ant-api03-" + "x" * 40,
+    "placeholder in the field": f'{_FIELD}: "{"x" * 40}"',
+    "token's placeholder in the field": f'{_FIELD}: "ghp{"_" + "x" * 36}"',
+    "example key of AWS": "AKIA" + "IOSFODNN7" + "EXAMPLE",
+    "example key of AWS, temporary": "ASIA" + "IOSFODNN7" + "EXAMPLE",
+    "country in capitals": "export/SLOV" + "AKIA20261225120000.csv",
+    "longer text after AIza": "AIza" + _run(36),
     "slug in a file name": f"tasks/FEATURE-{_SLUG}.md",
     "prefixes only": "A key begins with `sk-`, `ghp_`, `glpat-`, `npm_`, `hf_` or `pypi-`.",
     "placeholder of Slack": "xoxb-your-" + "bot-token-here",
@@ -294,24 +354,132 @@ def test_a_name_and_the_same_beginning_with_a_key_after_it_are_told_apart() -> N
         assert secrets_in_name(value) == (sk[0].form,)
 
 
-# What stands before the last character of the shortest value: without it no form is complete.
-_CUT = {form: value[:-1] for form, value in _ONE_EACH.items() if form in _NEW}
+# The least value without its last character is not complete; the field needs its end, so there the value
+# inside is one shorter.
+_CUT = {
+    **{form: value[:-1] for form, value in _ONE_EACH.items()},
+    "private_key field in JSON": f'{_FIELD}:"{_run(7)}"',
+}
 
 
 @pytest.mark.parametrize("form", sorted(_CUT))
 def test_a_value_one_character_short_is_no_key_and_whole_it_is(form: str) -> None:
     whole = _ONE_EACH[form]
+    assert len(whole) == len(_CUT[form]) + 1
     assert secrets_in(_CUT[form].encode()) == ()
     assert secrets_in(whole.encode()) == (Finding(form, 1),)
 
 
-@pytest.mark.parametrize("form", _NEW)
+@pytest.mark.parametrize("form", _GUARDED)
 def test_a_letter_or_digit_before_the_prefix_is_the_tail_of_a_word(form: str) -> None:
     value = _ONE_EACH[form]
-    for before in "xX7":
+    for before in ("x", "X", "7", "n", "t", "u003d", "\\x", "/m", " am"):
         assert secrets_in((before + value).encode()) == (), before
     for before in "_-=/.:\"'` \t(":
         assert secrets_in((before + value).encode()) == (Finding(form, 1),), before
+
+
+# What a program writes for a line end, a tab, a sign or a colour. Each ends in a letter or digit.
+_ESCAPES = (
+    *("\\n", "\\r", "\\t", "\\b", "\\f", "\\u003d", "\\u003D", "\\u0447"),
+    *("\x1b[0m", "\x1b[1;31m", "\x1b[m", "\\x1b[32m", "[;m"),
+)
+
+
+@pytest.mark.parametrize("form", sorted(_ONE_EACH))
+def test_a_key_after_an_escape_sequence_or_a_colour_code_is_found(form: str) -> None:
+    """As in a JSON file, in the text of a program and in a log with colours."""
+    for before in _ESCAPES:
+        text = f'{{"log": "the value:{before}{_ONE_EACH[form]}"}}'
+        assert secrets_in(_page(text).encode()) == (Finding(form, 7),), before
+
+
+# --- where a name ends and a key begins -------------------------------------------------------------
+
+
+def _is_key(value: str) -> bool:
+    found = secrets_in(value.encode())
+    assert len(found) <= 1
+    return bool(found)
+
+
+def test_a_word_after_sk_has_at_most_20_letters_and_3_digits() -> None:
+    """So a run of 24 letters and digits, the shortest key in use, is never a word."""
+    letters = _run(21, "qwz")
+    sk = "sk" + "-"
+    assert not _is_key(sk + letters[:20] + "123")
+    assert _is_key(sk + letters)
+    assert _is_key(sk + letters[:16] + "1234")
+    assert _is_key(sk + letters[:10] + "7" + letters[:10])
+
+
+def test_made_up_keys_of_each_usual_shape_are_found() -> None:
+    """2,000 of each. Measured on a million of each: at most 2 are taken for words, all of them UUIDs."""
+    drawn = random.Random(20261225)
+    small, mixed = "0123456789abcdef", "abcdefghijklmnopqrstuvwxyz0123456789"
+    mixed += mixed[:26].upper()
+    shapes: Mapping[str, Callable[[], str]] = {
+        "24": lambda: "".join(drawn.choices(mixed, k=24)),
+        "32": lambda: "".join(drawn.choices(mixed, k=32)),
+        "48": lambda: "".join(drawn.choices(mixed, k=48)),
+        "32 hex": lambda: "".join(drawn.choices(small, k=32)),
+        "uuid": lambda: str(uuid.UUID(int=drawn.getrandbits(128), version=4)),
+        "proj-": lambda: "proj-" + "".join(drawn.choices(mixed + "-_", k=48)),
+        "ant-": lambda: "ant-api03-" + "".join(drawn.choices(mixed + "-_", k=95)),
+        "or-v1-": lambda: "or-v1-" + "".join(drawn.choices(small, k=64)),
+    }
+    for shape, value in shapes.items():
+        missed = sum(not _is_key("sk" + "-" + value()) for _ in range(2000))
+        assert missed == 0, shape
+
+
+def test_a_placeholder_is_one_repeated_character_to_the_end() -> None:
+    """At least 12 of it, after at most 14 characters; and an example key of AWS has its exact length."""
+    beginning = "sk" + "-" + _run(12)
+    assert len(beginning) == 15
+    assert not _is_key(beginning[:14] + "x" * 12)
+    assert _is_key(beginning[:14] + "x" * 11)
+    assert _is_key(beginning + "x" * 12)
+    assert _is_key(beginning[:14] + "x" * 12 + "y")
+    assert _is_key("AKIA" + _run(16, "Q7Z2") + "EXAMPLE")
+    assert _is_key("AKIA" + _run(8, "Q7Z2") + "EXAMPLE")
+
+
+# For each of `LIMITS` contents that hold a key and pass.
+_ZIPPED = io.BytesIO()
+with zipfile.ZipFile(_ZIPPED, "w", zipfile.ZIP_DEFLATED) as _archive:
+    _archive.writestr("notes.md", _page(_ONE_EACH["npm token"]))
+_MISSED: tuple[tuple[bytes, ...], ...] = (
+    (("-----BEGIN PGP " + "PRIVATE KEY BLOCK-----").encode(),),
+    ((_ONE_EACH["npm token"][:20] + "\n" + _ONE_EACH["npm token"][20:]).encode(),),
+    (_ZIPPED.getvalue(), base64.b64encode(_ONE_EACH["npm token"].encode())),
+    (
+        ("payments" + _ONE_EACH["npm token"]).encode(),
+        *(
+            sign.encode(encoding) + _ONE_EACH["npm token"].encode()
+            for sign, encoding in (
+                ("\u30a2", "shift_jis"),
+                ("\u4e04", "gbk"),
+                ("\u4e59", "big5"),
+            )
+        ),
+    ),
+    (
+        (_ONE_EACH["temporary AWS access key"] * 2).encode(),
+        (_ONE_EACH["Google API key"] + "7").encode(),
+        (_ONE_EACH["Google API key"] + "_").encode(),
+    ),
+    (_ONE_EACH["npm token"].encode("utf-32-le"),),
+)
+
+
+def test_each_limit_that_is_printed_is_true() -> None:
+    assert len(LIMITS) == len(_MISSED) == 6
+    for limit, contents in zip(LIMITS, _MISSED, strict=True):
+        for content in contents:
+            assert secrets_in(content) == (), limit
+        assert limit.isprintable() and limit.endswith(".") and len(limit) < 200
+        assert secrets_in(limit.encode()) == ()
 
 
 # --- encodings, and files that are no text ----------------------------------------------------------
@@ -437,7 +605,7 @@ def test_the_two_patterns_tried_once_in_a_run_find_what_finditer_finds() -> None
     pieces = {
         "JSON web token": ("eyJ", *("aB3_-aaaaa",) * 3, ".", ".", "a", " "),
         "GitHub fine-grained token": (
-            *("github" + "_pat_", "_", "a" * 12, "a" * 24, "B", " ", "-", "7"),
+            *("github" + "_pat_", "_", "ab" * 6, "ab" * 12, "B", " ", "-", "7"),
         ),
     }
     drawn = random.Random(20261225)
@@ -568,3 +736,23 @@ def test_the_forms_are_those_of_the_session_report(tmp_path: Path) -> None:
         copy = tmp_path / f"extract_sessions_{number}.py"
         copy.write_text(source.replace(old, new), encoding="utf-8")
         assert len(_differences(copy, copy.stem)) == only
+
+
+@pytest.mark.parametrize("before", ["", *_ESCAPES])
+@pytest.mark.parametrize("form", sorted(_ONE_EACH))
+def test_the_session_report_masks_what_its_leak_list_finds(
+    form: str, before: str
+) -> None:
+    """Its masking list holds most forms a third time, so a copy that asks for one character more would
+    let a key through. The masking wants a private key whole, with its end."""
+    script = _load(_EXTRACTOR, "extract_sessions_masking")
+    leaks = cast("list[re.Pattern[str]]", script.LEAK_PATTERNS)
+    redact = cast("Callable[[str], str]", script.redact)
+    value = _ONE_EACH[form]
+    if form == "private key block":
+        value += f"\n{_run(64)}\n" + value.replace("BEGIN", "END")
+    text = f"see {before}{value} here"
+    assert any(pattern.search(text) for pattern in leaks), "the control"
+    masked = redact(text)
+    assert not any(pattern.search(masked) for pattern in leaks)
+    assert not _shows(masked, value)

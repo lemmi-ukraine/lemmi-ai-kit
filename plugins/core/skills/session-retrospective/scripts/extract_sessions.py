@@ -298,14 +298,19 @@ TIMESTAMP_RE = re.compile(r'"timestamp"\s*:\s*"(\d{4}-\d{2}-\d{2}[^"]*)"')
 #     name never has and a random 36-character base62 body lacks about 3 times in a billion.
 #   * The stateless ghs_ token (a ghs_-prefixed JWT) needs no pattern: the JWT pattern runs before
 #     these and masks it.
-# Same left-boundary guard as the sk- patterns below: a letter or digit before the prefix means
-# the tail of a word.
-GITHUB_PREFIXED_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36,}")
-GITHUB_FINE_GRAINED_PAT_RE = re.compile(
-    r"(?<![A-Za-z0-9])github_pat_(?=[A-Za-z0-9_]*[A-Z])[A-Za-z0-9_]{36,}"
+# What stands before most prefixes, here and in both lists: no letter or digit, because after one the
+# prefix is the tail of a word (measured on the sk- patterns, see below). Three texts end in one and
+# still stand right before a value: a written escape sequence such as "\n", one such as "\u003d",
+# and a colour code of a terminal, which ends in "m".
+_KEY_START = (
+    r"(?:(?<![A-Za-z0-9])|(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4})|(?<=[0-9;\[]m))"
 )
-# Seven more kinds, in both lists like the GitHub tokens and with the same left-boundary guard. The
-# pages were read on 2026-12-25. `secret_forms.py` of the support CLI (the leak check before a push)
+GITHUB_PREFIXED_TOKEN_RE = re.compile(_KEY_START + r"gh[pousr]_[A-Za-z0-9]{36,}")
+GITHUB_FINE_GRAINED_PAT_RE = re.compile(
+    _KEY_START + r"github_pat_(?=[A-Za-z0-9_]*[A-Z])[A-Za-z0-9_]{36,}"
+)
+# Seven more kinds, in both lists like the GitHub tokens and with the same `_KEY_START`. The pages
+# were read on 2026-12-25. `secret_forms.py` of the support CLI (the leak check before a push)
 # holds a second copy of every LEAK_PATTERNS entry, because this script runs alone; its comments say
 # more, and tests/test_secret_forms.py fails when the two copies differ.
 PROVIDER_TOKEN_REDACTIONS = [
@@ -313,7 +318,7 @@ PROVIDER_TOKEN_REDACTIONS = [
     # GitLab's own secret detection rules.
     (
         re.compile(
-            r"(?<![A-Za-z0-9])gl(?:(?:pat|oas|dt|rtr?|cbt|jsrt|ptt|ft|agent|wt|soat|ffct|hcat)"
+            _KEY_START + r"gl(?:(?:pat|oas|dt|rtr?|cbt|jsrt|ptt|ft|agent|wt|soat|ffct|hcat)"
             r"-[A-Za-z0-9_\-]{20,}|imt-[a-z0-9]{20,})"
         ),
         "[REDACTED_KEY]",
@@ -322,30 +327,30 @@ PROVIDER_TOKEN_REDACTIONS = [
     # placeholder such as "xoxb-your-bot-token" has none.
     (
         re.compile(
-            r"(?<![A-Za-z0-9])(?:xox[abceprs]|xapp|xwfp)-[0-9][A-Za-z0-9\-]{16,}"
+            _KEY_START + r"(?:xox[abceprs]|xapp|xwfp)-[0-9][A-Za-z0-9\-]{16,}"
         ),
         "[REDACTED_KEY]",
     ),
     # npm, "Announcing npm's new access token format" (github.blog).
-    (re.compile(r"(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36,}"), "[REDACTED_KEY]"),
+    (re.compile(_KEY_START + r"npm_[A-Za-z0-9]{36,}"), "[REDACTED_KEY]"),
     # Hugging Face, "User access tokens" (huggingface.co/docs/hub/security-tokens); no length there.
     (
-        re.compile(r"(?<![A-Za-z0-9])hf_(?:oauth_)?[A-Za-z0-9]{30,}"),
+        re.compile(_KEY_START + r"hf_(?:oauth_)?[A-Za-z0-9]{30,}"),
         "[REDACTED_KEY]",
     ),
     # PyPI, "Detecting the PyPI secret format" (docs.pypi.org/api/secrets): 85 characters or more.
     # "AgE" is how the format it uses begins; without it a long package name would be a token.
-    (re.compile(r"(?<![A-Za-z0-9])pypi-AgE[A-Za-z0-9_\-]{82,}"), "[REDACTED_KEY]"),
+    (re.compile(_KEY_START + r"pypi-AgE[A-Za-z0-9_\-]{82,}"), "[REDACTED_KEY]"),
     # A temporary AWS key, "Understanding unique ID prefixes" (IAM user guide). Exactly 16 characters
     # after the prefix, as in its examples; else a word in capitals would be a key.
     (
-        re.compile(r"(?<![A-Za-z0-9])ASIA[A-Z0-9]{16}(?![A-Za-z0-9])"),
+        re.compile(_KEY_START + r"ASIA[A-Z0-9]{16}(?![A-Za-z0-9])"),
         "[REDACTED_AWS_KEY]",
     ),
     # A Google client secret, as a codelab of Google shows it
     # (codelabs.developers.google.com/generate_creatives_google_ads); no page gives a length.
     (
-        re.compile(r"(?<![A-Za-z0-9])GOCSPX-[A-Za-z0-9_\-]{24,}"),
+        re.compile(_KEY_START + r"GOCSPX-[A-Za-z0-9_\-]{24,}"),
         "[REDACTED_GOOGLE_KEY]",
     ),
 ]
@@ -365,24 +370,25 @@ REDACTIONS = [
     # corpus: all 28 substitutions were false positives (20 preceded by "ta", 1 by "subta", 6 by
     # "a"), and ZERO were real keys.
     #
-    # Why `(?<![A-Za-z0-9])` and not a plain `\b` — measured, not reasoned: `\b` also rejects the
-    # "task-" case, but it rejects a REAL key prefixed by an underscore too ("KEY_sk-<key>" ->
-    # no match), because `_` is a word character. The explicit class refuses letters and digits
-    # while still redacting after `_`, `=`, `"` and friends. Fixtures for both live in
-    # test_extract_sessions.py; keep the underscore-prefixed positive case if this is ever retuned.
+    # Why `_KEY_START` begins with `(?<![A-Za-z0-9])` and not with a plain `\b` — measured, not
+    # reasoned: `\b` also rejects the "task-" case, but it rejects a REAL key prefixed by an
+    # underscore too ("KEY_sk-<key>" -> no match), because `_` is a word character. The explicit
+    # class refuses letters and digits while still redacting after `_`, `=`, `"` and friends.
+    # Fixtures for both live in test_extract_sessions.py; keep the underscore-prefixed positive case
+    # if this is ever retuned.
     #
     # NOTE: neither form can fix a key-SHAPED string sitting in ordinary prose (preceded by a
     # space) — e.g. documentation quoting an example. That class is handled by DOC_EXAMPLE_ALLOWLIST
     # below, deliberately as an exact-literal allow-list rather than a further regex relaxation.
-    (re.compile(r"(?<![A-Za-z0-9])sk-ant-[A-Za-z0-9_\-]{12,}"), "[REDACTED_KEY]"),
-    (re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-]{16,}"), "[REDACTED_KEY]"),
+    (re.compile(_KEY_START + r"sk-ant-[A-Za-z0-9_\-]{12,}"), "[REDACTED_KEY]"),
+    (re.compile(_KEY_START + r"sk-[A-Za-z0-9_\-]{16,}"), "[REDACTED_KEY]"),
     # Stripe: secret and restricted API keys (sk_ or rk_, then test or live) and webhook signing
     # secrets (whsec_), then a run of letters and digits. Stripe keys hold nothing else, so the
     # class is narrower than the sk- one: with `_` in it, an identifier such as
     # `sk_live_flag_enabled_in_checkout` would be redacted whole. Same left-boundary guard as the
     # sk- patterns, for the same reason: "ta|sk_test_..." is the tail of a word, not a key.
     (
-        re.compile(r"(?<![A-Za-z0-9])(?:[sr]k_(?:test|live)|whsec)_[A-Za-z0-9]{16,}"),
+        re.compile(_KEY_START + r"(?:[sr]k_(?:test|live)|whsec)_[A-Za-z0-9]{16,}"),
         "[REDACTED_KEY]",
     ),
     (
@@ -395,7 +401,7 @@ REDACTIONS = [
     ),
     (re.compile(r"(?i)\bbearer\s+[A-Za-z0-9_\-\.]{12,}"), "Bearer [REDACTED]"),
     (re.compile(r"AIza[A-Za-z0-9_\-]{20,}"), "[REDACTED_GOOGLE_KEY]"),
-    (re.compile(r"AKIA[A-Z0-9]{12,}"), "[REDACTED_AWS_KEY]"),
+    (re.compile(_KEY_START + r"AKIA[A-Z0-9]{12,}"), "[REDACTED_AWS_KEY]"),
     (GITHUB_PREFIXED_TOKEN_RE, "[REDACTED_GITHUB_TOKEN]"),
     (GITHUB_FINE_GRAINED_PAT_RE, "[REDACTED_GITHUB_TOKEN]"),
     *PROVIDER_TOKEN_REDACTIONS,
@@ -425,11 +431,13 @@ REDACTIONS = [
 ]
 # High-confidence shapes whose presence in OUTPUT means a redaction miss (used by --self-check).
 LEAK_PATTERNS = [
-    re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-]{16,}"),
-    re.compile(r"(?<![A-Za-z0-9])(?:[sr]k_(?:test|live)|whsec)_[A-Za-z0-9]{16,}"),
+    re.compile(_KEY_START + r"sk-[A-Za-z0-9_\-]{16,}"),
+    re.compile(_KEY_START + r"(?:[sr]k_(?:test|live)|whsec)_[A-Za-z0-9]{16,}"),
     re.compile(r"eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{6,}\.[A-Za-z0-9_\-]{6,}"),
-    re.compile(r"AIza[A-Za-z0-9_\-]{20,}"),
-    re.compile(r"AKIA[A-Z0-9]{12,}"),
+    # Exactly the length that Google gives a key: base64 text holds "AIza" and 20 more by chance. The
+    # masking above stays wider, because masking too much harms nobody.
+    re.compile(r"AIza[A-Za-z0-9_\-]{35}(?![A-Za-z0-9_\-])"),
+    re.compile(_KEY_START + r"AKIA[A-Z0-9]{12,}"),
     GITHUB_PREFIXED_TOKEN_RE,
     GITHUB_FINE_GRAINED_PAT_RE,
     *(pattern for pattern, _ in PROVIDER_TOKEN_REDACTIONS),

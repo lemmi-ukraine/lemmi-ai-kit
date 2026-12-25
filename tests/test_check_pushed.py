@@ -1035,7 +1035,7 @@ def test_every_credential_shape_refuses_in_a_file_and_in_a_message(
         "sk" + "-" + body,
         "sk" + "_live_" + body,
         "ey" + "J" + ".".join((body, body, body)),
-        "AI" + "za" + body,
+        "AI" + "za" + (body * 2)[:35],
         "AK" + "IA" + body.upper(),
         _a_token(),
         "github" + "_pat_" + "A" + body * 2,

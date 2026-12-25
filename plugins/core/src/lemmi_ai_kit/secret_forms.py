@@ -8,15 +8,16 @@ opens nothing and runs nothing: it judges the bytes and names it is given. Four 
    or error made from it can show a value or a part of one.
 2. **The patterns are those of the session report's script**, `LEAK_PATTERNS` in `extract_sessions.py`.
    That script runs alone and cannot import this module, so there are two copies, and
-   tests/test_secret_forms.py compares them. Not taken over is what the script masks and what is no
-   key: home folders, long hexadecimal texts, `Bearer` lines.
+   tests/test_secret_forms.py compares them. Not taken over is what the script masks by the words
+   around it: a value after `Bearer`, and one after a name with KEY, TOKEN, SECRET or PASSWORD in it and
+   a `=` or `:`. Such a value can be a key, but its form is not known. Nor are home folders and long
+   hexadecimal texts, which are masked too.
 3. **The time grows with the length of the content, whatever it holds.** Two patterns would not keep
    to that by themselves: see `SecretForm.starts`.
 4. **A content is searched whatever its encoding, and also when it is no text.** See `secrets_in`.
 
-Not found: a key of any other form, one that is split over two lines, and one inside a compressed file
-(an archive, an office document) or in base64. So a caller prints the names of `FORMS` and
-`REFUSED_NAMES`, and that nothing else is looked for.
+What is not found stands in `LIMITS`, and only there. So a caller prints the names of `FORMS`,
+`REFUSED_NAMES` and `LIMITS`, and that nothing else is looked for.
 """
 
 from __future__ import annotations
@@ -33,10 +34,11 @@ from fnmatch import fnmatchcase
 class SecretForm:
     """One kind of key or token: the name to print, and the pattern of its text.
 
-    `harmless` is what fits the pattern and is no key. `starts` and `run` are for a pattern that reads
+    `harmless` is what fits the pattern and is no key; for every form a placeholder is none either, see
+    `_PLACEHOLDER`. `starts` and `run` are for a pattern that reads
     a whole run of characters before it can fail: where a match can start, and the run after it. When
     such a pattern fails, it fails from each later start in the same run too, so it is tried once in a
-    run. Tried from every start, one line of a million characters would take hours."""
+    run. Tried from every start, one line of a million characters would take minutes."""
 
     name: str
     pattern: re.Pattern[str]
@@ -45,34 +47,63 @@ class SecretForm:
     run: re.Pattern[str] | None = None
 
 
+# What is not found, for a caller to print, one sentence on a line. None of them holds a value.
+LIMITS: tuple[str, ...] = (
+    "A key of a form that is not in the list is not found.",
+    "A key that is split over two lines is not found.",
+    "A key in a compressed file (an archive, an office document) or in base64 is not found.",
+    "Most keys right after another letter or digit are not found, as in a column of a database file or"
+    " after a double-byte character of Shift-JIS, GBK or Big5.",
+    "A Google API key or a temporary AWS key is not found when more characters of its kind follow it"
+    " directly, such as those of a second key.",
+    "A key in a UTF-32 text without a byte order mark is not found.",
+)
+
+# What stands before most prefixes. After a letter or digit the prefix is as a rule the tail of a word,
+# so no key begins there. The three exceptions are texts that end in a letter or digit and stand right
+# before a value: a written escape sequence such as `\n`, one such as `\u003d`, and a colour code of a
+# terminal, which ends in `m`.
+_START = r"(?:(?<![A-Za-z0-9])|(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4})|(?<=[0-9;\[]m))"
+# A value that is, after at most 14 characters, one repeated character to its end, at least 12 times.
+_PLACEHOLDER = re.compile(r"(?s).{0,14}?(.)\1{11,}+")
+# The example keys in the pages of AWS (the IAM user guide, the STS API reference) end so.
+_AWS_EXAMPLE = re.compile(r"A[KS]IA[A-Z0-9]{9}EXAMPLE")
+# A word of a name: at most 20 letters, small, in capitals, with one capital at the start or in camel
+# case, and up to 3 digits after them; or a whole number. So a run of 24 letters and digits, the
+# shortest `sk-` key in use, is a word only when it holds nothing but digits. Of a million made-up keys
+# of each usual shape at most 2 read as such words, all of them UUIDs.
+_WORD = (
+    r"(?:(?=[A-Za-z]{1,20}(?![A-Za-z]))(?:[A-Z]?[a-z]++(?:[A-Z][a-z]++)*+|[A-Z]++)"
+    r"[0-9]{0,3}+(?![0-9])|[0-9]++)"
+)
+
 # The more exact a name is, the earlier its form stands: a value that two forms match gets the first
-# name. A letter or digit before most prefixes means the tail of a word, so it is no key.
+# name.
 #
 # Where a comment says "read on", that page was read on 2026-12-25. GitHub's list of the secrets it
 # scans for (docs.github.com, "Supported secret scanning patterns") names each of those seven kinds
 # too, but gives no prefix and no length.
 FORMS: tuple[SecretForm, ...] = (
-    SecretForm(
-        "GitHub token", re.compile(r"(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36,}")
-    ),
+    SecretForm("GitHub token", re.compile(_START + r"gh[pousr]_[A-Za-z0-9]{36,}")),
     SecretForm(
         "GitHub fine-grained token",
-        re.compile(
-            r"(?<![A-Za-z0-9])github_pat_(?=[A-Za-z0-9_]*[A-Z])[A-Za-z0-9_]{36,}"
-        ),
-        starts=re.compile(r"(?<![A-Za-z0-9])github_pat_"),
+        re.compile(_START + r"github_pat_(?=[A-Za-z0-9_]*[A-Z])[A-Za-z0-9_]{36,}"),
+        starts=re.compile(_START + r"github_pat_"),
         run=re.compile(r"[A-Za-z0-9_]*"),
     ),
-    # Read on docs.gitlab.com/security/tokens, "Token prefixes": every prefix it lists. The least
-    # length is that of GitLab's own rules for secret detection (on gitlab.com, the project
-    # secret-detection-rules). `glimt` is a word in some languages, so its value holds no hyphen, as
-    # in those rules. A prefix that an administrator chose is not known here.
+    # Read on docs.gitlab.com/security/tokens, "Token prefixes": every prefix it lists but
+    # `_gitlab_session=`, the cookie of a signed-in browser. The least length is that of GitLab's own
+    # rules for secret detection (on gitlab.com, the project secret-detection-rules). `glimt` is a word
+    # in some languages, so its value holds no hyphen, as in those rules. After the other prefixes small
+    # words with single hyphens are a placeholder. A prefix that an administrator chose is not known
+    # here.
     SecretForm(
         "GitLab token",
         re.compile(
-            r"(?<![A-Za-z0-9])gl(?:(?:pat|oas|dt|rtr?|cbt|jsrt|ptt|ft|agent|wt|soat|ffct|hcat)"
+            _START + r"gl(?:(?:pat|oas|dt|rtr?|cbt|jsrt|ptt|ft|agent|wt|soat|ffct|hcat)"
             r"-[A-Za-z0-9_\-]{20,}|imt-[a-z0-9]{20,})"
         ),
+        harmless=re.compile(r"gl(?!imt)[a-z]++(?:-[a-z]++)++"),
     ),
     # Read on docs.slack.dev, "Tokens" and "Using token rotation": xoxb, xoxp, xoxe, xapp and xwfp;
     # xoxa, xoxc, xoxr and xoxs are kinds that those pages do not name. In each example a number
@@ -80,42 +111,52 @@ FORMS: tuple[SecretForm, ...] = (
     # has 18 characters after the prefix.
     SecretForm(
         "Slack token",
-        re.compile(
-            r"(?<![A-Za-z0-9])(?:xox[abceprs]|xapp|xwfp)-[0-9][A-Za-z0-9\-]{16,}"
-        ),
+        re.compile(_START + r"(?:xox[abceprs]|xapp|xwfp)-[0-9][A-Za-z0-9\-]{16,}"),
     ),
     # Read on github.blog, "Announcing npm's new access token format": `npm`, an underscore, and then
     # as in a GitHub token letters and digits, the last six a checksum.
-    SecretForm("npm token", re.compile(r"(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36,}")),
+    SecretForm("npm token", re.compile(_START + r"npm_[A-Za-z0-9]{36,}")),
     # Read on huggingface.co/docs/hub/security-tokens: `hf_` and `hf_oauth_`. No page gives a length;
     # 34 characters are usual, and a snake_case name has no run of 30.
     SecretForm(
         "Hugging Face token",
-        re.compile(r"(?<![A-Za-z0-9])hf_(?:oauth_)?[A-Za-z0-9]{30,}"),
+        re.compile(_START + r"hf_(?:oauth_)?[A-Za-z0-9]{30,}"),
     ),
     # Read on docs.pypi.org/api/secrets: `pypi-` and at least 85 characters, a macaroon in base64.
     # PyPI's source (pypi/warehouse, macaroons/services.py) writes version 2 of that format, which
     # begins with `AgE`; a long name that begins with `pypi-` does not.
-    SecretForm(
-        "PyPI token", re.compile(r"(?<![A-Za-z0-9])pypi-AgE[A-Za-z0-9_\-]{82,}")
-    ),
+    SecretForm("PyPI token", re.compile(_START + r"pypi-AgE[A-Za-z0-9_\-]{82,}")),
     SecretForm(
         "Stripe key",
-        re.compile(r"(?<![A-Za-z0-9])(?:[sr]k_(?:test|live)|whsec)_[A-Za-z0-9]{16,}"),
+        re.compile(_START + r"(?:[sr]k_(?:test|live)|whsec)_[A-Za-z0-9]{16,}"),
     ),
-    SecretForm("AWS access key", re.compile(r"AKIA[A-Z0-9]{12,}")),
+    SecretForm(
+        "AWS access key",
+        re.compile(_START + r"AKIA[A-Z0-9]{12,}"),
+        harmless=_AWS_EXAMPLE,
+    ),
     # Read in the IAM user guide (docs.aws.amazon.com), "Understanding unique ID prefixes": `ASIA`. The
     # guide's examples have 16 characters after it. Exactly 16, else a word in capitals would be a key.
     SecretForm(
         "temporary AWS access key",
-        re.compile(r"(?<![A-Za-z0-9])ASIA[A-Z0-9]{16}(?![A-Za-z0-9])"),
+        re.compile(_START + r"ASIA[A-Z0-9]{16}(?![A-Za-z0-9])"),
+        harmless=_AWS_EXAMPLE,
     ),
-    SecretForm("Google API key", re.compile(r"AIza[A-Za-z0-9_\-]{20,}")),
+    # Read on docs.cloud.google.com/docs/authentication/api-keys: the example has 35 characters after
+    # `AIza`, and the scanner gitleaks asks for the same number (github.com/gitleaks/gitleaks,
+    # config/gitleaks.toml, `gcp-api-key`). Exactly 35, because the base64 text of a picture holds
+    # `AIza` by chance. The session report's masking takes 20 and more: masking too much harms nobody.
+    SecretForm(
+        "Google API key",
+        re.compile(r"AIza[A-Za-z0-9_\-]{35}(?![A-Za-z0-9_\-])"),
+    ),
     # Read on codelabs.developers.google.com/generate_creatives_google_ads: `GOCSPX-` and a made-up
-    # value of 26 characters. No page of Google gives a length; 28 are usual.
+    # value of 26 characters. No page of Google gives a length; 28 are usual. Small words with single
+    # hyphens are a placeholder.
     SecretForm(
         "Google client secret",
-        re.compile(r"(?<![A-Za-z0-9])GOCSPX-[A-Za-z0-9_\-]{24,}"),
+        re.compile(_START + r"GOCSPX-[A-Za-z0-9_\-]{24,}"),
+        harmless=re.compile(r"GOCSPX(?:-[a-z]++)++"),
     ),
     SecretForm("private key block", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")),
     SecretForm(
@@ -124,16 +165,19 @@ FORMS: tuple[SecretForm, ...] = (
         starts=re.compile(r"eyJ"),
         run=re.compile(r"[A-Za-z0-9_\-]*"),
     ),
-    # Lower-case words and whole numbers with hyphens between them are a name, such as that of a task
-    # about `sk-learn`.
+    # Words and whole numbers with hyphens or underscores between them are a name, such as that of a
+    # task about `sk-learn`.
     SecretForm(
         "key that begins with sk-",
-        re.compile(r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_\-]{16,}"),
-        harmless=re.compile(r"sk-(?:[a-z]++|[0-9]++)(?:-(?:[a-z]++|[0-9]++))*+"),
+        re.compile(_START + r"sk-[A-Za-z0-9_\-]{16,}"),
+        harmless=re.compile(rf"sk-{_WORD}(?:[-_]++{_WORD})*+[-_]*+"),
     ),
     # Last, because it knows a value only by the name of its field.
     SecretForm(
-        "private_key field in JSON", re.compile(r'"private_key"\s*:\s*"[^"\]]{8,}"')
+        "private_key field in JSON",
+        re.compile(r'"private_key"\s*:\s*"[^"\]]{8,}"'),
+        # The placeholder of the other forms, inside the quotes.
+        harmless=re.compile(r'"private_key"\s*:\s*"[^"]{0,14}?([^"])\1{11,}+"'),
     ),
 )
 
@@ -195,15 +239,17 @@ def secrets_in_name(name: str) -> tuple[str, ...]:
 
 
 def secrets_in(content: bytes) -> tuple[Finding, ...]:
-    """Each form that `content` holds, with its line, in the order of the lines. Two values of one form
-    on one line are one finding.
+    """The keys that `content` holds, each with its form and line, in the order of the lines. Two values
+    of one form on one line are one finding. A line ends at a line feed, so a file with only carriage
+    returns has one line.
 
     A form is made of ASCII characters only, and UTF-8 and the older encodings write each of those as
-    its one byte. So the bytes are searched as they are, also in a file that is no text: a program or a
-    database can hold a key. UTF-16 puts a zero byte beside each such character. So a content with a
-    zero byte is read as UTF-16 too, whether or not a byte order mark says that it is, in both byte
-    orders and from an even and an odd position, because such a text can lie anywhere in a file. UTF-32
-    is read only after its byte order mark: without the mark its forms are not found.
+    its one byte. So the bytes are searched as they are, also in a file that is no text, such as a
+    program or a database; what is missed there stands in `LIMITS`. UTF-16 puts a zero byte beside each
+    such character. So a content with a zero byte is read as UTF-16 too, whether or not a byte order
+    mark says that it is, in both byte orders and from an even and an odd position, because such a text
+    can lie anywhere in a file. Of these readings only the first with a finding counts: a key that only
+    a later one shows is found when the others are gone. UTF-32 is read only after its byte order mark.
     """
     found = _findings(content.decode("latin-1"))
     if b"\0" in content:
@@ -257,10 +303,14 @@ def _overlaps(span: tuple[int, int], taken: list[list[tuple[int, int]]]) -> bool
 
 
 def _matches(form: SecretForm, text: str) -> Iterator[re.Match[str]]:
-    """The matches of `form` in `text`, as `finditer` finds them, but for the harmless ones."""
+    """The matches of `form` in `text`, as `finditer` finds them, but for what is no key."""
     for match in _tried(form, text):
-        if form.harmless is None or not form.harmless.fullmatch(match[0]):
-            yield match
+        value = match[0]
+        if _PLACEHOLDER.fullmatch(value) or (
+            form.harmless and form.harmless.fullmatch(value)
+        ):
+            continue
+        yield match
 
 
 def _tried(form: SecretForm, text: str) -> Iterator[re.Match[str]]:
