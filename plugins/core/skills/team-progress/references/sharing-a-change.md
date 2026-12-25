@@ -66,7 +66,7 @@ gh api --hostname github.com user --jq .login
 gh pr list -R "github.com/<owner>/<repository>" --state open --limit 200 \
   --json url,title,author,headRefName,baseRefName,isCrossRepository,changedFiles,files \
   --jq '{read: length, cut: (length >= 200), found: (map({url, title, by: .author.login, head: .headRefName, base: .baseRefName,
-    fork: .isCrossRepository, files: .changedFiles, files_cut: (.changedFiles != (.files | length) or any(.files[]; .changeType == "RENAMED")),
+    fork: .isCrossRepository, files: .changedFiles, files_cut: (.changedFiles != (.files | length) or any(.files[]; (.changeType // "RENAMED") == "RENAMED")),
     holds: (.files | map(.path) | map(select(IN("<file>"))))}) | map(select(.files_cut or (.holds | length > 0))))}'
 ```
 
@@ -76,8 +76,11 @@ Several files: `IN("<file>", "<another file>")`. **For a task that is not on the
 The answer is complete only when the command ended with 0 and nothing was cut:
 
 - `cut: true`: run it again with 1000 in both places. Still cut: the list was not read.
-- `files_cut: true` and your file not in `holds`: the host names at most 100 files here, and a renamed file by its new name only. Read them all with
-  `gh api --hostname github.com --paginate "repos/<owner>/<repository>/pulls/<number>/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty'`
+- `files_cut: true` and your file not in `holds`: the host names at most 100 files here, and a renamed file by its new name only
+  (a `gh` before 2.88 does not say which files were renamed, so there every pull request is marked). Read them all with
+  `gh api --hostname github.com --paginate "repos/<owner>/<repository>/pulls/<number>/files?per_page=100" --jq '.[] | .filename, .previous_filename // empty'`.
+  Your file is not in that list either: leave that pull request out, and it no longer counts as cut. A renamed file's old name
+  stands right under its new one: when yours is that old name, the pull request moves it, so read and change it there under the new name.
 
 First leave out each one with `fork: false` whose `head` is `<default>`: it carries the default branch elsewhere and is no change
 of this file. Then the first row that fits what is left counts:

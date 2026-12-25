@@ -116,7 +116,8 @@ then stop:
 3. **Changes that are not merged yet:** the list in step 2 of sharing-a-change.md, without its table, and with `startswith("<docs>/")` in
    place of `IN("<file>")`. Without that list: the loop at the end of that page, with `<docs>` as `<file>`, and for each branch it names
    `git -C "<team>" diff --name-only --no-renames "origin/<default>...origin/<head>" -- "<docs>"`. Read a candidate with
-   `git -C "<team>" show "origin/<head>:<its path>"`.
+   `git -C "<team>" show "origin/<head>:<its path>"`. A path that is not there was moved or deleted by that branch: for a moved
+   doc, read the new name in the same list.
 
 Exit 1 of `git grep` means that nothing was found; above 1 means that it did not search. A git before 2.38 does not know `--max-count`:
 leave it out.

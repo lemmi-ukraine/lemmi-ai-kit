@@ -68,7 +68,8 @@ Open pull requests are the other delta. List their files with
 `gh pr list --limit 1000 --json number,changedFiles,files` and compare the length of `files` with
 `changedFiles`: `gh pr diff` refuses a pull request above 20,000 changed lines, so a loop that hid its
 errors skipped exactly the largest. List a pull request whose `files` is shorter, or holds a
-`changeType` of `RENAMED` (its `path` is the new name only), with
+`changeType` of `RENAMED` (its `path` is the new name only), or prints no `changeType` (`gh` before
+2.88), with
 `gh api --paginate repos/<owner>/<repo>/pulls/<n>/files --jq '.[] | .filename, .previous_filename // empty'`,
 and count the answers
 against the pull requests you asked about. On an Enterprise host add `--hostname <host>`, the host in
