@@ -64,11 +64,13 @@ _FETCHED = "FETCH_HEAD"  # git's file about the last fetch
 
 
 class _GitFailed(Exception):
-    """git could not be run, or refused: `line` is the first line it gave, or the reason."""
+    """git could not be run, or refused: `line` is the first line it gave, or the reason, and `code`
+    its exit code, None when it gave none."""
 
-    def __init__(self, line: str) -> None:
+    def __init__(self, line: str, code: int | None = None) -> None:
         super().__init__(line)
         self.line = line
+        self.code = code
 
 
 def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
@@ -111,7 +113,8 @@ def _git(project: Path, *args: str, feed: bytes = b"") -> bytes:
     if done.returncode != 0:
         said = done.stderr.decode("utf-8", errors="replace").splitlines()
         first = next((line.strip() for line in said if line.strip()), "")
-        raise _GitFailed(f"git {args[0]}: {first or f'exit {done.returncode}'}")
+        said_why = f"git {args[0]}: {first or f'exit {done.returncode}'}"
+        raise _GitFailed(said_why, done.returncode)
     return done.stdout
 
 

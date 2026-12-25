@@ -147,8 +147,8 @@ def _ignored_by(tree: Path, paths: Sequence[str], *options: str) -> tuple[str, s
     try:
         said = os.fsdecode(_git(tree, *options, *asked, feed=feed)).split("\0")
     except _GitFailed as failed:
-        # With this exit code and not a word, git says that it ignores none.
-        if failed.line.endswith(": exit 1"):
+        # With this exit code git says that it ignores none, whatever it warned of.
+        if failed.code == 1:
             return "", ""
         raise
     for source, line, rule in zip(said[::4], said[1::4], said[2::4], strict=False):

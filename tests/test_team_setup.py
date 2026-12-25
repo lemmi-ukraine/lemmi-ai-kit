@@ -613,6 +613,31 @@ def test_a_place_git_cannot_answer_for_is_named_and_stops_nothing(
     assert refused == ["docs/"], run.out
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32" or os.geteuid() == 0, reason="mode bits do not hold here"
+)
+@pytest.mark.parametrize("unread", ["my ignore file", "the team's .gitignore"])
+def test_a_warning_of_git_is_no_failure(
+    root: Path, capsys: pytest.CaptureFixture[str], git_config: Path, unread: str
+) -> None:
+    """git warns of an ignore file it cannot read and answers without it."""
+    team = ready(root, "monorepo")
+    if unread == "my ignore file":
+        rules = root / "my-ignore"
+        write(rules, "*.log\n")
+        rules.chmod(0o000)
+        with git_config.open("a", encoding="utf-8") as config:
+            config.write(f'[core]\n\texcludesFile = "{rules}"\n')
+    else:
+        write(root / "rules", "docs/\n")
+        (team.project / ".gitignore").symlink_to(root / "rules")
+    capsys.readouterr()
+    assert git(team.project, "status", "--porcelain")  # the control: git goes on
+    run = dry_run(capsys, team)
+    assert run.code == 0, run.out
+    assert (named(run, team), ignore_lines(run, team)) == ([], [])
+
+
 def test_a_deep_docs_home_gets_one_line_when_one_is_enough(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
