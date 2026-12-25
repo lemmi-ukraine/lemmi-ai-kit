@@ -287,7 +287,8 @@ Remove the entry from its store file entirely.
 - Stale entries: delete entirely (no tombstone)
 - Superseded entries: delete entirely (the newer entry remains)
 - Fully covered entries: delete entirely (the rule/skill is the authoritative source)
-- Git history preserves the original entry for audit purposes
+- The restore point ([§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5)) keeps the original entry for
+  audit purposes
 
 ## Category-Specific Verification Strategies
 
@@ -480,8 +481,9 @@ bound, never a clean audit). 1 is rows to adjudicate — a `[LOSS?]` row, a no-p
 file whose code fence never closes, with the headings it hides) remains —
 and **exit 1 means rows to adjudicate**: it is neither a crash nor a pass, and a caller that gates
 on the code must read it as "a human has work to do". 2 is a usage error or a run that could not
-measure (no ref, an unreadable snapshot or one with no entry, a snapshot of one file in a project
-with a store, a diff that could not be taken; a part of a snapshot directory that cannot be read
+measure (no ref, an unreadable snapshot or one with no entry, a snapshot of one file when the base
+ref, or the live folder under `--current-contents`, holds a store file, a diff that could not be
+taken; a part of a snapshot directory that cannot be read
 makes the snapshot unreadable): never read it as clean.
 
 **Reconcile the report's coverage before trusting it.** The entry splitter matches only
@@ -608,9 +610,29 @@ It should be PROMOTE_TO_RULE or KEEP until 2+ related entries form a cluster.
 made once `git status` shows what the store holds now: an earlier commit is never reused, because a
 lesson a peer wrote after it would be in no snapshot. That commit is the
 **restore point**: the recovery path if the drain goes wrong, the input of Step 6, and what the
-changelog entry cites, by commit id. The **pre-drain snapshot** (the term the consolidation critic and
-the audit script's help use) is the store as committed at the restore point, exported into a new
-folder, the **snapshot directory**, which lays the files out under it as the project does.
+changelog entry cites, by commit id (one exception, below). The **pre-drain snapshot** (the term the
+consolidation critic and the audit script's help use) is the store as committed at the restore point,
+exported into a new folder, the **snapshot directory**, which lays the files out under it as the
+project does.
+
+**Where people outside the team can read the repository** (it is public, or the operator cannot say
+who reads it), the branch to push never holds this commit: it would publish the lessons the drain is
+about to remove, machine details included. The operator puts it on a local branch, from the project
+root (`<store files>`: the paths above that exist; `<date>`: the day). HEAD and the files stay as they
+are, so the drain goes on in the same checkout:
+
+```bash
+git add -f -- <store files> &&
+  git branch local/restore-point-<date> "$(git commit-tree -p HEAD -m "restore point" "$(git write-tree)")"
+git reset -q -- <store files>
+```
+
+A `fatal:` line means that no restore point was made; a second one on a day takes another name, such as
+`local/restore-point-<date>-2`. That branch is never pushed, so push by branch name in this clone:
+`git push --all` and `git push --mirror` send it too. Its name stands wherever a command takes
+the commit id, and the changelog entry gives the entry count and this name, no id. It exists in this
+clone only: lose it, and the removed lessons are gone. The branch to push takes the store files in one
+commit, after the last removal: an earlier commit would publish the lessons still to be removed.
 
 **The commit and the copies are operator steps** ([§ Operator Steps](#operator-steps)): in their own
 terminal the operator commits the store, makes a byte copy of each store file the drain will write
@@ -632,8 +654,15 @@ be rebuilt from the commit id whenever the audit has to be re-run. In a project 
 buffer the snapshot may stay one file, the buffer as committed at the restore point written to a
 scratch file (`git show <commit>:<path>` redirected to that file); in a project with a store the
 audit refuses a snapshot of one file with exit 2, since it would leave the store's entries
-unaudited. You then confirm with Grep in count mode that each byte copy holds as many entries as its
-store file, and cite the commit id in the changelog entry.
+unaudited; it looks for the store at the base ref, so it cannot refuse while the store is only on the
+restore point's own branch: export the directory there. You then confirm with Grep in count mode that each byte copy holds as many entries as its
+store file, and cite the restore point in the changelog entry as said above. Where it has a branch of
+its own, the operator then runs, from the project root,
+`git log --oneline --full-history HEAD --not --remotes=<remote> -- <both paths>` (`<remote>`: the one
+the push goes to; `<both paths>`: the legacy buffer and the store's folder, each named even when it no
+longer exists), which prints nothing: a commit it lists is not on that remote yet, and the push would
+publish every lesson it holds, so the operator decides before the first removal whether to take the
+lessons out of that commit or to let them become public.
 
 **The byte copies are a local safety net and are never committed.** Keep them until Step 6's audit
 is clean, each under a name that starts `learnings-pre-drain-`, which the landing audit never counts
@@ -793,7 +822,9 @@ holds into the one intake, so the plan covers it. A dry run lists the copies and
   read each and count its entries.
 - **Branches ahead of the trunk.** `git branch --no-merged <trunk>` names the branches that carry
   commits the trunk lacks, and any of them can carry another copy of a store file, or a store file
-  the checkout lacks: read each and count its entries.
+  the checkout lacks: read each and count its entries. Leave out a `local/restore-point-*` branch
+  that a `CONSOLIDATION` entry of the checked-out changelog names: that drain decided every entry
+  there, and what it kept is in the checkout.
 - **Backups and snapshots.** Any other copy the project keeps, an earlier drain's byte copies among
   them. The byte copies stay the operator's ([§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5)):
   this section reads copies and never makes or moves one.
@@ -834,7 +865,8 @@ approves the plan.
 Before calling an entry unique, match its heading against every version of the buffer on all refs
 (`git log --all -- <buffer>`), not the trunk's tip: a drain's restore point holds entries the tip no
 longer has, and one count against the tip called 41 drained entries additions that existed nowhere
-else. Compare a drained entry's body with the restore point too, since entries grow sentences
+else. A restore point on a local branch is only in the clone that made it, so run the match there.
+Compare a drained entry's body with the restore point too, since entries grow sentences
 after a drain (6 of 115 had).
 
 ## Verifying Parked Patterns
@@ -956,7 +988,7 @@ them, and **Edit appending under the entry's own category header** to add one.
 |---|---|---|
 | Previous drain's count (Phase 1, step 0) | reads the store's `### ` heading count at the drain's commit, every store file together | compares it with the post-drain count the drain reported |
 | Copies of the store (Phase 1, step 1) | writes each copy of a store file to its own scratch file outside the store's folder, with the command in [§ Buffer Copies and Parked Lessons](#buffer-copies-and-parked-lessons) | reads each scratch file, then appends the entries only the copy holds under their own category sections |
-| Restore point and byte copies (Phase 5) | commits the store as it stands in its own commit, copies each store file the drain will write to its byte copy's path, confirms each copy is byte-identical, and exports the store at that commit into the snapshot directory for Step 6 with the block of `drain_audit.py`'s module docstring ([§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5)) | confirms with Grep in count mode that each byte copy holds as many entries as its store file, then cites the commit id |
+| Restore point and byte copies (Phase 5) | commits the store as it stands in its own commit, on a local branch where that section says so, copies each store file the drain will write to its byte copy's path, confirms each copy is byte-identical, and exports the store at that commit into the snapshot directory for Step 6 with the block of `drain_audit.py`'s module docstring ([§ Pre-Drain Snapshot](#pre-drain-snapshot-phase-5)) | confirms with Grep in count mode that each byte copy holds as many entries as its store file, then cites the restore point as that section says |
 | Deleting an emptied file (Phase 5) | runs, for each file the session names after its last fresh Read, the command in [§ Draining the Store](#draining-the-store), which deletes the file only when no line in it starts with `### ` at that moment (a line start as the lint reads one: after a lone carriage return, or behind an opening byte-order mark, too; the one limit is stated there), on the day of the gate record | Reads each named file: one that still stands keeps its new lesson for the next drain. Then re-counts the store with Grep in count mode against the count the plan leaves (more is a peer's new entries, fewer is a loss in a file that stays); the re-count cannot see a lesson deleted with its file, which only the command's own check guards. Then names each file the command deleted in the changelog entry |
 | Recovery read (C1, no snapshot exists) | exports the store's last committed contents into a new scratch folder with that same block, the last commit as `<restore-commit>`, never over a byte copy's path | audits against it and states the coverage as partial: a reconstruction is not evidence |
 
@@ -1015,12 +1047,12 @@ removes on a later day first writes a fresh gate record, after the operator appr
 
 When editing agents write the promotions in batches, a batch is accepted only after fresh readers,
 none of them its editor, have read each promoted paragraph beside its source entry: the critic's
-C6 read, with its reader contract (`post-task-review`, fix-rounds reference, section 2), one reader
-per four paragraphs and a planted false claim in each brief; a long-line file's change reaches the
-reader as its changed words, in the form the critic's C2 prints. The acceptance line names each
-reader's report and its finding count, and a batch with findings goes back to its editor before the
-next batch builds on it. The coordinator's own edits to landed text are paragraphs like any other
-and go to a reader too.
+C6 read, with its reader contract (`post-task-review`, fix-rounds reference, section 2) and its own
+size, one reader per about 70 entries, and a planted false claim in each brief; a long-line file's
+change reaches the reader as its changed words, in the form the critic's C2 prints. The acceptance
+line names each reader's report and its finding count, and a batch with findings goes back to its
+editor before the next batch builds on it. The coordinator's own edits to landed text are paragraphs
+like any other and go to a reader too.
 
 The editor's brief carries two rules:
 
