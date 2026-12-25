@@ -973,7 +973,7 @@ def services_folder(block: workspace.MarkedBlock) -> Path:
 def _place_of_services(block: workspace.MarkedBlock) -> tuple[Path, Path]:
     """The folder the services of the map `block` sit in, and the main checkout of its team project
     (`_checkout_for`), in or beside which that folder is: a linked worktree has no service in it or
-    beside it. Could not measure as `services_folder` is."""
+    beside it. Could not measure as `services_folder` is, and when a call of git failed."""
     tracked = block.tracked_location
     beside = not workspace.same_path(services_folder(block), tracked)
     checkout = _checkout_for(tracked)
@@ -982,10 +982,11 @@ def _place_of_services(block: workspace.MarkedBlock) -> tuple[Path, Path]:
 
 def _checkout_for(tracked: Path) -> Path:
     """The main checkout of the team project `tracked`, or `tracked` itself where git names none, as
-    for a worktree whose git folder is kept apart or is that of a submodule."""
+    for a worktree whose git folder is kept apart or is that of a submodule. Could not measure when
+    git gave no answer."""
     try:
         return _main_checkout(tracked)
-    except CouldNotMeasure:
+    except _NoMainCheckout:
         return tracked
 
 
@@ -2481,12 +2482,17 @@ def _repository_around(folder: Path) -> Path | None:
     return next((up for up in (folder, *folder.parents) if _is_checkout(up)), None)
 
 
+class _NoMainCheckout(CouldNotMeasure):
+    """Git answered, and named no main checkout for a worktree (`_main_checkout`)."""
+
+
 def _main_checkout(top: Path) -> Path:
     """The main checkout of the repository that has a checkout or a worktree at `top`: for a
     linked worktree the first entry of `git worktree list`, else `top`. A bare repository has none:
     there it is the outermost worktree of the list that `top` lies in, else `top`. Git is run only
-    where `.git` is a file, as a worktree's or a submodule's is. Could not measure when git names no
-    checkout that is there, as when the git folder is kept apart from it."""
+    where `.git` is a file, as a worktree's or a submodule's is. Could not measure when a call of git
+    failed, and, as `_NoMainCheckout`, when git names no checkout that is there, as when the git
+    folder is kept apart from it."""
     if not workspace.is_file(top / ".git"):
         return top
     try:
@@ -2513,7 +2519,7 @@ def _main_checkout(top: Path) -> Path:
         return around[-1] if around else top
     main = Path(os.fsdecode(first[0].removeprefix(b"worktree ")))
     if not _is_checkout(main):
-        raise CouldNotMeasure(
+        raise _NoMainCheckout(
             top, None, "it is a worktree, and git names no main checkout for it"
         )
     return main.resolve()

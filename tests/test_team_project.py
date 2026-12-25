@@ -3981,6 +3981,26 @@ def test_a_worktree_without_a_main_checkout_that_git_names_stands_for_itself(
     assert f"team block: current in {around / 'CLAUDE.md'}" in run.lines, run.out
 
 
+def test_a_worktree_whose_repository_was_moved_could_not_be_measured(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """git fails there, which says nothing about a main checkout: no folder is guessed for the
+    services, and no file is written beside the worktree."""
+    root = tmp_path.resolve()
+    folder, specs = specs_team(root)
+    beside = root / "changes"
+    beside.mkdir()
+    change = worktree_of(specs, beside / "change")
+    assert cli(capsys, "status", change).code == 1  # positive precondition
+    folder.rename(root / "ws renamed")
+    run = cli(capsys, "status", change)
+    assert (run.code, run.lines[-1]) == (2, "status: could not measure"), run.out
+    assert "missing" not in run.out and "git clone" not in run.out, run.out
+    run = parent_claude(capsys, change, "--write")
+    assert run.code == 2 and "could not measure; nothing written" in run.out, run.out
+    assert [path.name for path in beside.iterdir()] == ["change"]
+
+
 def test_a_root_that_declares_folders_is_no_monorepo_for_status_from_a_worktree_either(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
