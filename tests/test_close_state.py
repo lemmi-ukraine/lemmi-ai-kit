@@ -2305,6 +2305,95 @@ def test_a_file_typed_with_a_slash_at_its_end_is_measured(
         assert done.stdout.startswith("Safe to close: yes - "), done
 
 
+_COLON_NAMES = pytest.mark.skipif(
+    sys.platform == "win32", reason="Windows takes no `:` in a file's name"
+)
+
+
+@_COLON_NAMES
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize("change", ["edited", "deleted", "untracked", "ignored"])
+@pytest.mark.parametrize("typed", ["from-the-root", "absolute", "bare"])
+@pytest.mark.parametrize("name", [":x.txt", ":(x).md"])
+def test_a_file_in_the_root_whose_name_starts_with_a_colon_is_measured(
+    tmp_path: Path, form: str, change: str, typed: str, name: str
+) -> None:
+    """Git reads a `:` at the start of a path as its own sign: `:x.txt` as `x.txt`, a clean file
+    here, so a changed `:x.txt` was a `yes`, and `:(x).md` as a form it does not know, so a file
+    that is there was refused. Control: with everything committed, the same words are `yes`."""
+    root = _team_repo(tmp_path / "repo")
+    (root / "x.txt").write_text("1\n", encoding="utf-8", newline="\n")
+    if change in ("edited", "deleted"):
+        (root / name).write_text("1\n", encoding="utf-8", newline="\n")
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "files")
+    if change == "deleted":
+        (root / name).unlink()
+    else:
+        (root / name).write_text("2\n", encoding="utf-8", newline="\n")
+    path = {"from-the-root": f"./{name}", "absolute": str(root / name), "bare": name}
+    if change == "ignored":
+        exclude = root / ".git" / "info" / "exclude"
+        exclude.write_text(f"{name}\n", encoding="utf-8", newline="\n")
+        words = [path[typed]]
+        if typed == "from-the-root" and _ignores_case(root):
+            words.append(f"./{name.upper()}")
+        for word in words:
+            done = _close_of(root, form, word)
+            assert done.stdout.startswith("Safe to close: yes - "), done
+            if typed != "absolute":  # a group has no such note for an absolute path
+                note = "1 task path(s) git-ignored (kept on disk, never committed)"
+                assert f"{note}: ./{name}; " in done.stdout, done
+        return
+
+    done = _close_of(root, form, path[typed])
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert f"1 uncommitted task path(s): {name}; " in done.stdout, done
+    assert "matches nothing" not in done.stdout, done
+
+    _git(root, "add", "-A")
+    _git(root, "commit", "-q", "-m", "done")
+    if change != "deleted":
+        done = _close_of(root, form, path[typed])
+        assert done.stdout.startswith("Safe to close: yes - "), done
+
+
+@_COLON_NAMES
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+@pytest.mark.parametrize(
+    ("path", "named"),
+    [
+        (":d", "1 uncommitted task path(s): :d/f.md; "),
+        (":d/*.md", "1 uncommitted task path(s): :d/f.md; "),
+        ("billing/:x.txt", "billing: 1 uncommitted task path(s): :x.txt; "),
+        (":(glob):x*", "1 uncommitted task path(s): :x.txt; "),
+    ],
+    ids=["deleted-folder", "deleted-match", "below-the-root", "gits-own-form"],
+)
+def test_a_colon_name_is_measured_for_a_deleted_folder_and_below_the_root(
+    tmp_path: Path, form: str, path: str, named: str
+) -> None:
+    """The case above for a folder that is gone, itself and a pattern in it, beside a clean one that
+    the misread name fits, and for a file of a repository below the root, whose own path starts
+    where that folder ends. Control: where nothing has the name, one of git's own forms still
+    works."""
+    root = _team_repo(tmp_path / "repo")
+    (root / ".git" / "info" / "exclude").write_text("billing/\n", encoding="utf-8")
+    home = _team_repo(root / "billing") if path.startswith("billing/") else root
+    for name in ("x.txt", ":x.txt", "d/f.md", ":d/f.md"):
+        (home / name).parent.mkdir(exist_ok=True)
+        (home / name).write_text("1\n", encoding="utf-8", newline="\n")
+    _git(home, "add", "-A")
+    _git(home, "commit", "-q", "-m", "files")
+    (home / ":x.txt").write_text("2\n", encoding="utf-8", newline="\n")
+    shutil.rmtree(home / ":d")
+    done = _close_of(root, form, path)
+    assert done.stdout.startswith("Safe to close: no - "), done
+    assert named in done.stdout, done
+
+
 @pytest.mark.usefixtures("isolated_git")
 @_FORMS
 @pytest.mark.parametrize("composed", ["true", "false"])
@@ -2688,6 +2777,7 @@ def test_a_task_path_inside_a_folder_that_cannot_be_listed_cannot_be_measured(
     [
         ("ignored", "*/a.py"),
         ("ignored", "*"),
+        ("ignored-colon", "*/a.py"),
         ("in-ignored", "*/*/a.py"),
         ("link", "*/a.py"),
         ("behind-link", "*/*/a.py"),
@@ -2700,8 +2790,10 @@ def test_a_pattern_passes_over_a_locked_folder_git_never_looks_into(
     folder that cannot be listed, a container's data for example, refused every pattern whose
     wildcard matched it, and no commit cleared that."""
     root = _spelled_repo(tmp_path)
-    (root / ".git" / "info" / "exclude").write_text("shut/\n", encoding="utf-8")
+    (root / ".git" / "info" / "exclude").write_text("shut/\n:shut/\n", encoding="utf-8")
     shut = (root if "ignored" in kind else tmp_path) / "shut"
+    if kind == "ignored-colon":  # git reads `:shut` as `shut`
+        shut = root / ":shut"
     if "link" in kind:
         (root / "link").symlink_to(shut)
     locked = shut / "in" if pattern.startswith("*/*/") else shut

@@ -43,7 +43,9 @@ commit's, which alone holds a file whose removal is staged, and the folder's own
 about in the same way, the parts git spells otherwise replaced: `Src/*.py` as `src/*.py` too. A path
 that git holds letter for letter is that file alone, whatever else git holds in other letters. A
 deleted file given in other letters still matches nothing, and with no `--repo` so does such a
-pattern when git matches nothing for it as given.
+pattern when git matches nothing for it as given. A path whose name in the root starts with `:` is
+asked about as `./:x.txt`, however it is typed, because git reads `:x.txt` as `x.txt`; where nothing
+on disk has that name, one of git's own forms, such as `:(glob)src/**`, still works.
 
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
@@ -138,7 +140,8 @@ note also counts the folders inside it that cannot be listed, and says when the 
 a pattern, is not measured, because git reads that folder as empty: exit 2, or with groups `no` with
 "<name>: could not measure: <why>". A pattern passes over one that git never looks into, because no
 file there can be uncommitted: a link, a folder behind a link, or an ignored folder that holds
-nothing tracked.
+nothing tracked. A folder ignored only by a rule for what is in it (`data/*`), or matched in other
+letters than its own, still refuses the pattern.
 
 A pattern, or a path through a link, is not measured when it can reach another repository, because
 a pattern matched on disk misses a deleted file: the run is refused (exit 2), or with groups the
@@ -1415,6 +1418,12 @@ def same_entry(first: Path, second: Path) -> bool:
         return False
 
 
+def pathspec(path: str) -> str:
+    """A path as git takes it for a name: a `:` at its very start is git's sign for one of its own
+    forms, so `:x.txt` alone is read as `x.txt`."""
+    return f"./{path}" if path.startswith(":") else path
+
+
 def held_paths(
     folder: str, ceiling: str | None = None
 ) -> subprocess.CompletedProcess[str]:
@@ -1463,10 +1472,10 @@ class Spelling:
 
     def of(self, path: str) -> tuple[str, list[str]]:
         """The task path's name in the line, as its folder lists it, and what git is asked about for
-        it: the path as given, and that in each spelling of what it opens. A file git holds letter
-        for letter as given is that one alone, a slash typed at its end left out: to git it says
-        "a folder". Raises `Unmeasured` for a path that is, or lies in, a folder that cannot be
-        listed, because git reads such a folder as empty and exits 0."""
+        it: the path as given and from the root, and that in each spelling of what it opens. A file
+        git holds letter for letter as given is that one alone, a slash typed at its end left out:
+        to git it says "a folder". Raises `Unmeasured` for a path that is, or lies in, a folder that
+        cannot be listed, because git reads such a folder as empty and exits 0."""
         inside = from_root(self.root, path)
         if inside is None:
             return path, [path]
@@ -1488,7 +1497,9 @@ class Spelling:
                 )
         given = inside.as_posix()
         if given in self.held:
-            return given, [given]
+            return pathspec(given), [pathspec(given)]
+        if os.path.lexists(self.root / inside):
+            path = pathspec(path)  # the name of what is there, so none of git's `:` forms
         found = [
             self.as_listed(match)
             for match in self.matches(inside)
@@ -1496,9 +1507,9 @@ class Spelling:
         ]
         name = path
         if os.path.lexists(self.root / inside) and found != [given]:
-            name = found[0]
-        opened = [*found, *self.opened(given, found)]
-        return name, [path, *(respelled(given, each) for each in opened)]
+            name = pathspec(found[0])
+        opened = [given, *found, *self.opened(given, found)]
+        return name, [path, *(pathspec(respelled(given, each)) for each in opened)]
 
     def matches(self, inside: Path) -> list[Path]:
         """What the path names on disk: itself, or what its pattern matches."""
@@ -1513,7 +1524,7 @@ class Spelling:
         steps = (self.root / each for each in (folder, *folder.parents))
         if any(_kp_is_link(str(step)) for step in steps):
             return True
-        named = folder.as_posix()
+        named = pathspec(folder.as_posix())
         status = group_status(str(self.root), str(self.root.parent), [named])
         return any(
             entry.startswith("!! ") and ignored_by(entry[3:], named)
