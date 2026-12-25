@@ -304,6 +304,51 @@ GITHUB_PREFIXED_TOKEN_RE = re.compile(r"(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{36
 GITHUB_FINE_GRAINED_PAT_RE = re.compile(
     r"(?<![A-Za-z0-9])github_pat_(?=[A-Za-z0-9_]*[A-Z])[A-Za-z0-9_]{36,}"
 )
+# Seven more kinds, in both lists like the GitHub tokens and with the same left-boundary guard. The
+# pages were read on 2026-12-25. `secret_forms.py` of the support CLI (the leak check before a push)
+# holds a second copy of every LEAK_PATTERNS entry, because this script runs alone; its comments say
+# more, and tests/test_secret_forms.py fails when the two copies differ.
+PROVIDER_TOKEN_REDACTIONS = [
+    # GitLab, "Token prefixes" (docs.gitlab.com/security/tokens); at least 20 characters, as in
+    # GitLab's own secret detection rules.
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9])gl(?:(?:pat|oas|dt|rtr?|cbt|jsrt|ptt|ft|agent|wt|soat|ffct|hcat)"
+            r"-[A-Za-z0-9_\-]{20,}|imt-[a-z0-9]{20,})"
+        ),
+        "[REDACTED_KEY]",
+    ),
+    # Slack, "Tokens" and "Using token rotation" (docs.slack.dev). A number follows the prefix; a
+    # placeholder such as "xoxb-your-bot-token" has none.
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9])(?:xox[abceprs]|xapp|xwfp)-[0-9][A-Za-z0-9\-]{16,}"
+        ),
+        "[REDACTED_KEY]",
+    ),
+    # npm, "Announcing npm's new access token format" (github.blog).
+    (re.compile(r"(?<![A-Za-z0-9])npm_[A-Za-z0-9]{36,}"), "[REDACTED_KEY]"),
+    # Hugging Face, "User access tokens" (huggingface.co/docs/hub/security-tokens); no length there.
+    (
+        re.compile(r"(?<![A-Za-z0-9])hf_(?:oauth_)?[A-Za-z0-9]{30,}"),
+        "[REDACTED_KEY]",
+    ),
+    # PyPI, "Detecting the PyPI secret format" (docs.pypi.org/api/secrets): 85 characters or more.
+    # "AgE" is how the format it uses begins; without it a long package name would be a token.
+    (re.compile(r"(?<![A-Za-z0-9])pypi-AgE[A-Za-z0-9_\-]{82,}"), "[REDACTED_KEY]"),
+    # A temporary AWS key, "Understanding unique ID prefixes" (IAM user guide). Exactly 16 characters
+    # after the prefix, as in its examples; else a word in capitals would be a key.
+    (
+        re.compile(r"(?<![A-Za-z0-9])ASIA[A-Z0-9]{16}(?![A-Za-z0-9])"),
+        "[REDACTED_AWS_KEY]",
+    ),
+    # A Google client secret, as a codelab of Google shows it
+    # (codelabs.developers.google.com/generate_creatives_google_ads); no page gives a length.
+    (
+        re.compile(r"(?<![A-Za-z0-9])GOCSPX-[A-Za-z0-9_\-]{24,}"),
+        "[REDACTED_GOOGLE_KEY]",
+    ),
+]
 
 REDACTIONS = [
     (
@@ -353,6 +398,7 @@ REDACTIONS = [
     (re.compile(r"AKIA[A-Z0-9]{12,}"), "[REDACTED_AWS_KEY]"),
     (GITHUB_PREFIXED_TOKEN_RE, "[REDACTED_GITHUB_TOKEN]"),
     (GITHUB_FINE_GRAINED_PAT_RE, "[REDACTED_GITHUB_TOKEN]"),
+    *PROVIDER_TOKEN_REDACTIONS,
     (
         re.compile(
             r"(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PWD|CRED)[A-Z0-9_]*)\s*[=:]\s*([^\s,;\"']{4,})"
@@ -386,6 +432,7 @@ LEAK_PATTERNS = [
     re.compile(r"AKIA[A-Z0-9]{12,}"),
     GITHUB_PREFIXED_TOKEN_RE,
     GITHUB_FINE_GRAINED_PAT_RE,
+    *(pattern for pattern, _ in PROVIDER_TOKEN_REDACTIONS),
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r'"private_key"\s*:\s*"[^"\]]{8,}"'),
 ]

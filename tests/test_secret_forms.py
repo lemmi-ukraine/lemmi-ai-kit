@@ -16,9 +16,15 @@ on). They are tried here on the module alone, without git and without the comman
 
 import base64
 import codecs
+import importlib.util
 import random
+import re
+import sys
 import time
 from collections.abc import Callable, Mapping
+from pathlib import Path
+from types import ModuleType
+from typing import cast
 
 import pytest
 
@@ -30,6 +36,11 @@ from lemmi_ai_kit.secret_forms import (
     refused_name,
     secrets_in,
     secrets_in_name,
+)
+
+_EXTRACTOR = (
+    Path(__file__).resolve().parents[1]
+    / "plugins/core/skills/session-retrospective/scripts/extract_sessions.py"
 )
 
 # --- the made-up values ---------------------------------------------------------------------------
@@ -513,3 +524,47 @@ def test_a_file_with_another_name_passes(path: str) -> None:
     """team-progress-and-docs#TC-157, without git"""
     assert refused_name(path) is None
     assert refused_name(f"docs/{path}") is None
+
+
+# --- the twin in the session report's script -----------------------------------------------------------
+
+
+def _load(script: Path, name: str) -> ModuleType:
+    """Import a script by path, without leaving bytecode inside the pack payload."""
+    spec = importlib.util.spec_from_file_location(name, script)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = previous
+    return module
+
+
+def _differences(script: Path, name: str) -> list[str]:
+    """Each pattern that only one of the two lists has, with the list that has it."""
+    twin = cast("list[re.Pattern[str]]", _load(script, name).LEAK_PATTERNS)
+    here = sorted((form.pattern.pattern, form.pattern.flags) for form in FORMS)
+    there = sorted((pattern.pattern, pattern.flags) for pattern in twin)
+    return [f"only here: {each}" for each in here if each not in there] + [
+        f"only in the script: {each}" for each in there if each not in here
+    ]
+
+
+def test_the_forms_are_those_of_the_session_report(tmp_path: Path) -> None:
+    """team-progress-and-docs#TC-61: equal as they are; in a copy of the script one form is changed,
+    then one is taken out, and each time the comparison names it."""
+    assert _differences(_EXTRACTOR, "extract_sessions_forms") == []
+    source = _EXTRACTOR.read_text(encoding="utf-8")
+    for number, (old, new, only) in enumerate(
+        (
+            ("npm_[A-Za-z0-9]{36,}", "npm_[A-Za-z0-9]{35,}", 2),
+            ("    GITHUB_FINE_GRAINED_PAT_RE,\n", "", 1),
+        )
+    ):
+        assert source.count(old) == 1, old
+        copy = tmp_path / f"extract_sessions_{number}.py"
+        copy.write_text(source.replace(old, new), encoding="utf-8")
+        assert len(_differences(copy, copy.stem)) == only

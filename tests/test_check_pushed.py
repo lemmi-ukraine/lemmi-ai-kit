@@ -1039,6 +1039,13 @@ def test_every_credential_shape_refuses_in_a_file_and_in_a_message(
         "AK" + "IA" + body.upper(),
         _a_token(),
         "github" + "_pat_" + "A" + body * 2,
+        "gl" + "pat-" + body,
+        "xox" + "b-1234567890-" + body,
+        "np" + "m_" + body * 2,
+        "h" + "f_" + body * 2,
+        "pypi" + "-AgE" + body * 4,
+        "AS" + "IA" + body[:16].upper(),
+        "GOC" + "SPX-" + body,
         "-----BEGIN " + "RSA PRIVATE KEY-----",
         '"private' + '_key": "' + body + '"',
     )
