@@ -47,7 +47,8 @@ layout when all your services already live in one repository.
 
 **A service you set up on its own stays its own kit project.** If you say yes when workspace mode
 offers to set up one service with the kit, that service gets its own `.ai/` folder. Lessons, usage
-and close lines of sessions started there then stay in that service, not in the team project.
+and close lines of sessions started there then stay in that service, not in the team project. The
+kit's check names each such service, as it does one whose `.ai/` folder came another way.
 
 ## Set up, publish, share and join
 

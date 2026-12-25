@@ -503,7 +503,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
   their marketplace in the team's rules, else tell the member to ask the lead.
 - **One line per service:** `present`, `present, other folder: <folder>: ...`,
   `present, other remote`, `present, no remote`,
-  `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`.
+  `present, not a repository`, `missing`, `refused: <reason>` or `no clone URL`. After `present`, a
+  service whose sessions use its own `.ai/` folder for lessons and usage, not the team project's, is named
+  so, not counted as left: tell the member, and leave the folder.
 - **The clone plan:** `clone plan, to run in <folder>:`, then one `git clone -- <url> <folder>`
   for each missing service whose values passed the checks. When that folder is the one above the folder
   the member named, the team project is a specs repository cloned one level too high: stop, clone

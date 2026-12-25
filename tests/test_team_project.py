@@ -419,6 +419,33 @@ def test_a_folder_name_that_does_not_print_says_so(
     assert "billing-2, ??? (" in line, run.out
 
 
+def test_status_names_the_services_whose_lessons_stay_in_them(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The team-status-blind-spots task: `status` names a service exactly when `learnings-file`,
+    run there, picks a file inside it: an `.ai/` with one empty folder, and one git ignores. It
+    counts neither as left. The control has no `.ai/`."""
+    names = ("plain", "empty", "ignored")
+    project = team(tmp_path, [(name, url(name)) for name in names])
+    for name in names:
+        repository(project / name, origin=url(name), commit=True)
+    (project / "empty" / ".ai" / "tasks").mkdir(parents=True)
+    write(project / "ignored" / ".gitignore", ".ai/\n")
+    write(project / "ignored" / ".ai" / "note.md", "a note\n")
+    with_team_block(project, *names)
+    run = cli(capsys, "status", project)
+    said = {x.split(":")[0] for x in run.lines if ".ai/ folder" in x}
+    assert "plain: present" in run.lines, run.out
+    assert (run.lines[-1], run.code) == ("status: ready", 0), run.out
+    kept: set[str] = set()
+    for name in names:
+        where = ("--task", "a-made-task", "--project", str(project / name))
+        assert run_cli(capsys, "learnings-file", *where).code == 0
+        if (project / name / ".ai" / "learnings").exists():
+            kept.add(name)
+    assert said == kept == {"empty", "ignored"}, run.out
+
+
 def test_status_says_in_the_parent_layout_that_the_team_block_is_not_current(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

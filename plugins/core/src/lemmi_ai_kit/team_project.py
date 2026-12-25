@@ -34,6 +34,7 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   lists the rows that name none of the project's own folders (`_without_own`). Where a repository
   sits directly inside and git tracks no list of service folders, a first line, `not read:`, names
   each declaration left unread and the list to commit.
+  A present service whose sessions use its own `.ai/` for lessons and usage is named so, not left.
   Exit 0 when nothing is left, 1 when anything is (a release other than a match, a team block
   that is not current and a missing rules import count), 2 when it cannot measure (a team kit
   file, a service or a team block it cannot read included).
@@ -1055,6 +1056,25 @@ def judge_services(
     return judged
 
 
+def _with_own_folder(folder: Path, service: Service) -> Service:
+    """`service` of the services folder `folder`, its line saying so when the place for a
+    session's lessons and usage is in it, by the rule those writes follow."""
+    path = folder / service.name
+    try:
+        if (
+            service.state is not ServiceState.PRESENT
+            or workspace.resolve_kit_project(path).path != path.resolve()
+        ):
+            return service
+    except CouldNotMeasure:
+        return service  # The writes stop there, so nothing is kept.
+    return replace(
+        service,
+        detail="sessions there use its own .ai/ folder for lessons and usage, not the team "
+        "project's (not counted as left)",
+    )
+
+
 def _service_line(service: Service) -> str:
     line = f"{service.name}: {service.state.value}"
     if service.detail:
@@ -1356,7 +1376,7 @@ def status(project: Path, compose: ComposeParentClaude) -> Outcome:
         ):
             return _monorepo_status(release, tracked, _services_of(rows), compose)
         judged, unread = _judged_rows(tracked, rows) if same else (rows, None)
-        services = judge_services(folder, judged)
+        services = [_with_own_folder(folder, x) for x in judge_services(folder, judged)]
     except CouldNotMeasure as problem:
         release = release_check(project)
         return Outcome(
