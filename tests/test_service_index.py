@@ -14152,10 +14152,9 @@ NOT_IN_MAP = "not in the team map"
 # The last line of a held orders: the lookup to run first, then the flag.
 APPLY_ORDERS = (
     'orders: first run the kit\'s `team-map` with --service "orders", and take the steps it '
-    "names: while it says only your clone differs, accept nothing, unless your whole team merges "
-    "into another branch than the one it says matches the map, and your clone stands on that other "
-    "branch, pulled and with no edit or commit of your own; "
-    'else, to apply this and record your clone\'s stamp, write again with --accept "orders"'
+    "names; then accept only if your clone stands on the branch your whole team merges into, pulled, "
+    "with no edit or commit of your own, and git ignores none of the files named above; else accept "
+    'nothing. To apply this and record your clone\'s stamp, write again with --accept "orders"'
 )
 
 

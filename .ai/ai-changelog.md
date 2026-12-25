@@ -13,7 +13,7 @@
 ## 2026-12-25
 
 ### INFRA-MODIFIED: `service-index` no longer advises a member to write their own branch or an unread file into the team map
-- **What:** the line of a held service names the `team-map` lookup to run before `--accept`, and says when to accept nothing: while the lookup reads `only your clone differs`, unless the whole team merges into another branch than the remote's default and the clone holds that branch as the team has it. A file or folder that cannot be read now is named as unread, not as edited or gone, and its service gets no `--accept` until it can be read. The writer still runs no git in a service, so only the lookup knows whether the shared branch matches the map
+- **What:** the line of a held service names the `team-map` lookup to run before `--accept`, and says who may accept: only a clone that stands on the branch the whole team merges into, pulled, with no edit or commit of its own and no git-ignored file among those named. A file or folder that cannot be read now is named as unread, not as edited or gone, and its service gets no `--accept` until it can be read. The writer still runs no git in a service, so only the lookup knows whether the shared branch matches the map
 - **Why:** following the printed line put a feature branch's values into the team's map, or made a service `unknown` for every member.
 - **Files:** `plugins/core/src/lemmi_ai_kit/service_index.py`, `plugins/core/skills/kit-setup/references/workspace-mode.md`, `docs/working-as-a-team.md`, `docs/adoption-guide.md`, `tests/test_service_index.py`, `tests/test_writer_advice.py`, `CHANGELOG.md`, the `plugin.json` stamps
 - **Affected workflows:** kit-setup's workspace mode

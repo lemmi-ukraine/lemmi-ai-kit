@@ -7,6 +7,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -20,6 +21,7 @@ from test_service_index import (
 from test_shared_branch import (
     FILES,
     Service,
+    cloned,
     git,
     map_from_a_colleague,
     put,
@@ -58,9 +60,9 @@ def test_the_line_of_a_held_service_sends_a_feature_branch_to_the_lookup_first(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """The member's clone stands on a feature branch. The line with `--accept` names a lookup
-    before it, that lookup runs with the flag as printed, and the words the line waits for are the
-    ones it prints. A held line that a teammate's push caused leads to the same lookup, which says other
-    words there, and the accept then settles the map."""
+    before it, and that lookup runs with the flag as printed and says that only this clone differs. A
+    held line that a teammate's push caused leads to the same lookup, which says other words there,
+    and the accept then settles the map."""
     made = service(tmp_path, capsys)
     made.feature({OPENAPI: API.format("feature-api")})
     line = held_lines(si(capsys, made.ws))[-1]
@@ -72,7 +74,6 @@ def test_the_line_of_a_held_service_sends_a_feature_branch_to_the_lookup_first(
     assert main([command, "--workspace", str(made.ws), *flags[1:]]) == 0
     only_clone = provenance.State.ONLY_CLONE.value
     assert only_clone in capsys.readouterr().out
-    assert only_clone in line
     # The other cause: the shared branch moved, and the clone stands on it.
     git(made.clone, "switch", "-q", "main")
     made.push({OPENAPI: API.format("orders-api")})
@@ -83,35 +84,28 @@ def test_the_line_of_a_held_service_sends_a_feature_branch_to_the_lookup_first(
     assert held_lines(si(capsys, made.ws)) == []
 
 
-def accepts(advice: str, seen: str, clone: Path, merges_into: str) -> bool:
-    """Whether `advice` sends a member to `--accept` whose lookup printed `seen` and whose whole team
-    merges into the branch `merges_into`. It is read as a person reads it: each condition it names is
-    looked up in the lookup's line or in the clone. One that this reader does not know stops the
-    case."""
-    said_so = re.search(
-        rf"while (?:it|that) says {provenance.State.ONLY_CLONE.value}[^.;]*?, accept nothing"
-        r"(?:, unless (.+?))?(?:; else,|\. Else)",
-        " ".join(advice.replace("`", "").split()),
+def accepts(advice: str, made: Service, merges_into: str) -> bool:
+    """Whether `advice` lets the member accept whose whole team merges into the branch `merges_into`.
+    It is read as a person reads it: each condition it names is looked up in the clone. One that
+    this reader does not know stops the case."""
+    one_rule = re.search(
+        r"[Tt]hen accept only if (.+?); else accept nothing\.", " ".join(advice.split())
     )
-    assert said_so, advice
-    if provenance.State.ONLY_CLONE.value not in seen:
-        return True
-    if said_so[1] is None:
-        return False
-    matching = re.search(r"origin/(\S+) \(last fetched: [^)]+\) matches the map", seen)
-    assert matching, seen
-    there = git(clone, "branch", "--show-current").strip() == merges_into
+    assert one_rule, advice
+    clone = made.clone
     both = f"origin/{merges_into}...HEAD"
     behind, ahead = git(clone, "rev-list", "--left-right", "--count", both).split()
-    own = ahead != "0" or bool(git(clone, "status", "--porcelain"))
-    other = "your whole team merges into another branch than the one it"
+    edits = git(clone, "status", "--porcelain", "--untracked-files=no")
+    ignored = git(clone, "status", "--porcelain", "--ignored", "--", "*openapi.yaml")
+    branch = git(clone, "branch", "--show-current").strip()
     holds = {
-        f"{other} says matches the map": merges_into != matching[1],
-        "your clone stands on that other branch": there,
+        "your clone stands on the branch your whole team merges into": branch
+        == merges_into,
         "pulled": behind == "0",
-        "with no edit or commit of your own": not own,
+        "with no edit or commit of your own": ahead == "0" and not edits,
+        "git ignores none of the files named above": "!! " not in ignored,
     }
-    return all(holds[one] for one in re.split(r", and |, | and ", said_so[1]))
+    return all(holds[one] for one in re.split(r", (?:and )?", one_rule[1]))
 
 
 def on_a_feature_branch(made: Service) -> None:
@@ -119,16 +113,28 @@ def on_a_feature_branch(made: Service) -> None:
 
 
 def not_pulled(made: Service) -> None:
-    """The map on this machine is newer than the clone, which stands on `main`."""
+    """The clone stands on `main` as it was before the last pushes."""
+
+
+def pulled(made: Service) -> None:
+    git(made.clone, "pull", "-q", "origin", "main")
+
+
+def generated(made: Service) -> None:
+    """A document that a tool made in this clone alone, which git ignores."""
+    pulled(made)
+    exclude = made.clone / ".git" / "info" / "exclude"
+    exclude.write_text("generated.openapi.yaml\n", encoding="utf-8")
+    put(made.clone, {"generated.openapi.yaml": API.format("generated-api")})
 
 
 def edited(made: Service) -> None:
-    git(made.clone, "pull", "-q", "origin", "main")
+    pulled(made)
     put(made.clone, {OPENAPI: API.format("edited-api")})
 
 
 def not_pushed(made: Service) -> None:
-    git(made.clone, "pull", "-q", "origin", "main")
+    pulled(made)
     put(made.clone, {OPENAPI: API.format("unpushed-api")})
     git(made.clone, "commit", "-q", "-am", "unpushed")
 
@@ -143,6 +149,12 @@ def on_develop_not_pulled(made: Service) -> None:
     made.fetch()
 
 
+def on_develop_before_the_map(made: Service) -> None:
+    """The clone stands on `develop` as it was before the push that the map was written from."""
+    on_develop(made)
+    git(made.clone, "reset", "-q", "--hard", "HEAD~1")
+
+
 def on_develop_edited(made: Service) -> None:
     on_develop(made)
     put(made.clone, {OPENAPI: API.format("edited-api")})
@@ -153,47 +165,73 @@ def on_develop_not_pushed(made: Service) -> None:
     git(made.clone, "commit", "-q", "-am", "unpushed")
 
 
+ONLY_CLONE = provenance.State.ONLY_CLONE
+CHANGED = provenance.State.CHANGED
+
+
 @pytest.mark.parametrize(
-    ("merges_into", "stands", "may"),
+    ("merges_into", "map_holds", "stands", "says", "may"),
     [
-        ("main", on_a_feature_branch, False),
-        ("main", not_pulled, False),
-        ("main", edited, False),
-        ("main", not_pushed, False),
-        ("develop", on_a_feature_branch, False),
-        ("develop", on_develop, True),
-        ("develop", on_develop_not_pulled, False),
-        ("develop", on_develop_edited, False),
-        ("develop", on_develop_not_pushed, False),
+        # The map holds what `main`, the remote's default branch, holds.
+        ("main", "main", on_a_feature_branch, ONLY_CLONE, False),
+        ("main", "main", not_pulled, ONLY_CLONE, False),
+        ("main", "main", edited, ONLY_CLONE, False),
+        ("main", "main", not_pushed, ONLY_CLONE, False),
+        ("main", "main", generated, ONLY_CLONE, False),
+        ("develop", "main", on_a_feature_branch, ONLY_CLONE, False),
+        ("develop", "main", on_develop, ONLY_CLONE, True),
+        ("develop", "main", on_develop_not_pulled, ONLY_CLONE, False),
+        ("develop", "main", on_develop_edited, ONLY_CLONE, False),
+        ("develop", "main", on_develop_not_pushed, ONLY_CLONE, False),
+        # `main` went on after the map was written.
+        ("main", "older main", on_a_feature_branch, CHANGED, False),
+        ("main", "older main", not_pulled, CHANGED, False),
+        ("main", "older main", pulled, CHANGED, True),
+        ("main", "older main", not_pushed, CHANGED, False),
+        # The map holds what `develop` held when a colleague wrote it.
+        ("develop", "develop", on_a_feature_branch, CHANGED, False),
+        ("develop", "develop", on_develop_before_the_map, CHANGED, False),
+        ("develop", "develop", on_develop_edited, CHANGED, False),
+        ("develop", "develop", on_develop_not_pushed, CHANGED, False),
     ],
 )
 def test_the_advice_lets_only_a_clone_that_holds_the_teams_own_branch_accept(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
     merges_into: str,
+    map_holds: str,
     stands: Callable[[Service], None],
+    says: provenance.State,
     may: bool,
 ) -> None:
-    """The remote calls `main` its default, a colleague's map matches it, and the member's clone reads
-    otherwise. Accepting is right only where the whole team merges into another branch and the clone
-    holds that branch as the team has it: anywhere else it would put an old or a private value over
-    the team's. The printed line and each page that gives the same advice say so."""
+    """A colleague's map and a clone that reads otherwise, in each state a member can be in, whatever
+    the lookup calls it. Accepting is right only where the clone holds the branch the whole team
+    merges into as the team has it: anywhere else it would put an old or a private value over the
+    team's. The printed line and each page that gives the same advice say so."""
     made = service(tmp_path, capsys)
     made.push({OPENAPI: API.format("main-api")})
-    map_from_a_colleague(capsys, made)
     if merges_into == "develop":
         made.push({OPENAPI: API.format("develop-api")}, "develop")
+    if map_holds == "develop":
+        cloned(made, "-b", "develop", into=made.root / "colleague")
+        written(capsys, made.root / "colleague")
+        shutil.copyfile(map_of(made.root / "colleague"), map_of(made.ws))
+    else:
+        map_from_a_colleague(capsys, made)
+    if map_holds == "older main":
+        made.push({OPENAPI: API.format("newer-api")})
     made.fetch()
     stands(made)
     seen = said(capsys, made.ws)
-    assert seen.startswith(provenance.State.ONLY_CLONE.value), seen
+    assert seen.startswith(says.value), seen
     line = held_lines(si(capsys, made.ws))[-1]
     pages = [(ROOT / page).read_text(encoding="utf-8") for page in PAGES]
-    advised = [accepts(one, seen, made.clone, merges_into) for one in (line, *pages)]
+    advised = [accepts(one, made, merges_into) for one in (line, *pages)]
     assert advised == [may] * 4
     if may:
         written(capsys, made.ws, *shlex.split(line[line.index("--accept") :]))
-        assert "develop-api" in map_of(made.ws).read_text(encoding="utf-8")
+        team_has = "newer-api" if map_holds == "older main" else "develop-api"
+        assert team_has in map_of(made.ws).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("what", ["file", "folder"])
