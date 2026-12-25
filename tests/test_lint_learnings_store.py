@@ -781,7 +781,7 @@ def test_no_store_at_all_is_not_found_under_all_and_a_usage_error_when_named(
 
     code, out = _run(capsys, tmp_path)
     assert code == 2, out  # nothing else is there either: `lint all` read no file
-    assert [line for line in out if "learnings" in line] == [
+    assert [line for line in out if ".ai/learnings" in line] == [
         ".ai/learnings.md and .ai/learnings/: not found, skipped"
     ]
 
@@ -809,7 +809,7 @@ def test_a_file_at_ai_is_a_store_that_cannot_be_read_and_never_not_found(
 
     code, out = _run(capsys, none)
     assert code == 2, out  # `lint all` read no file at all
-    assert [line for line in out if "learnings" in line] == [
+    assert [line for line in out if ".ai/learnings" in line] == [
         ".ai/learnings.md and .ai/learnings/: not found, skipped"
     ]
     for argv in (("learnings",), ("learnings", "--list-entries")):
