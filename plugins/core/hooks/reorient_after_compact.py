@@ -8,9 +8,11 @@ maintainer of this file.
   the git folder that one names, and the main worktree's switch file. Git is never started: those
   two files name the main worktree, which alone holds what a project keeps out of git, such as
   its notes and records. Outside a linked worktree the switch file is the one in the kit project
-  of `CLAUDE_PROJECT_DIR` (`kit_folder`): where no folder from it up to its git top holds `.ai/`,
-  finding it lists the folder above the git top and reads the team map files there (and that
-  folder's `CLAUDE.md` when an entry there cannot be read).
+  of `CLAUDE_PROJECT_DIR` (`kit_folder`), and a linked worktree whose main worktree holds no `.ai/`
+  reads that one last: where no folder from it up to its git top holds `.ai/`, finding it lists
+  the folder above the git top, for a linked worktree also the one above the main worktree, and
+  reads the team map files there (and that folder's `CLAUDE.md` when an entry there cannot be
+  read).
 - Every file is read through `read_capped`: a regular file within a cap, opened without waiting,
   so a named pipe or a large file cannot hold the hook past the registration's timeout.
 - Every line taken from a note starts with `> ` and passes through `clean`, so a note can neither
@@ -320,7 +322,8 @@ def _note_card(
 ) -> tuple[list[str], list[str], str] | None:
     """The head and quoted lines of the newest note whose `Written:` line names `session` and no
     other id of its `Sessions:` line, else of the newest whose `Sessions:` line lists it, and the
-    slug on its `Task:` line. The project folder's notes come before the main worktree's."""
+    slug on its `Task:` line. The project folder's notes come before the main worktree's, and those
+    before the team project's."""
     listed: tuple[str, list[str]] | None = None
     for folder in folders:
         for path in notes(folder):
@@ -1026,7 +1029,12 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
         return ""
     main = main_worktree(project)
     launched = environ.get("CLAUDE_PROJECT_DIR")
-    folders = [kit_folder(project, launched)] if main is None else [project, main]
+    if main is None:
+        folders = [kit_folder(project, launched)]
+    elif _kp_marks(main, ".ai"):  # the main worktree is a kit project of its own
+        folders = [project, main]
+    else:  # one of a listed service: its notes and records go to the team project
+        folders = list(dict.fromkeys([project, main, kit_folder(project, launched)]))
     enabled: bool | None = None
     problems: list[str] = []
     for folder in folders:

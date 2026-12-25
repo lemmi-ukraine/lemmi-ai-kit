@@ -27,7 +27,7 @@ import shutil
 import subprocess
 import sys
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -75,10 +75,12 @@ BESIDE_A_TEAM_FOLDER = (
 GIT_FILE_SERVICE = "a listed service whose .git is a file, specs layout"
 WORKTREE_INSIDE = "a linked worktree inside a listed service, specs layout"
 WORKTREE_BESIDE = "a linked worktree beside its listed service, specs layout"
+WORKTREE_RELATIVE = "a linked worktree whose .git file names a relative path"
 WORKTREE_OWN_KIT = "a linked worktree beside a listed service with its own .ai/"
 WORKTREE_IN_OWN_KIT = "a linked worktree inside a listed service with its own .ai/"
 WORKTREE_OF_GIT_FILE = "a linked worktree of a service whose .git is a file"
 WORKTREE_OF_BARE = "a linked worktree of a bare repository"
+WORKTREE_OF_INNER_BARE = "a linked worktree of a bare repository in a listed service"
 WORKTREE_MAIN_GONE = "a linked worktree whose main folder is gone"
 GIT_FILE_JUNK = "a repository whose .git file names no path"
 
@@ -208,11 +210,13 @@ def plant_worktrees(root: Path) -> dict[str, Planted]:
     - `shipping`, its git folder moved out of it, so that its `.git` is a file as a submodule's
       is: `specs` (rule 2 takes a repository of either kind); a worktree of it answers itself,
       since its git folder names no main folder;
-    - `orders`: a worktree inside it and one beside it both answer `specs`, as `orders` does;
+    - `orders`: a worktree inside it and one beside it both answer `specs`, as `orders` does, and
+      so does one whose `.git` file names its git folder by a relative path, as
+      `git worktree add --relative-paths` writes it;
     - `billing`, which holds an uncommitted `.ai/` and so is its own kit project: a worktree
       beside it answers itself and one inside it answers `billing` (rule 3), never `specs`;
-    - a worktree of a bare repository, and one of `payments`, whose main folder was then renamed:
-      each answers itself;
+    - a worktree of a bare repository, one of a bare repository inside `orders`, a listed service,
+      and one of `payments`, whose main folder was then renamed: each answers itself;
     - a repository whose `.git` file holds bytes that are no path: itself, with nothing raised.
     """
     ws = specs_team_layout(root)
@@ -225,6 +229,16 @@ def plant_worktrees(root: Path) -> dict[str, Planted]:
     (billing / ".ai").mkdir()
     bare = ws / "bare.git"
     _git(ws, "clone", "-q", "--bare", str(orders), str(bare))
+    inner = orders / ".bare"
+    _git(ws, "clone", "-q", "--bare", str(orders), str(inner))
+    relative = linked_worktree(orders, ws / "orders-relative")
+    pointer = relative / ".git"
+    admin = pointer.read_text(encoding="utf-8").removeprefix("gitdir: ").rstrip("\n")
+    pointer.write_text(
+        f"gitdir: {Path(os.path.relpath(admin, relative)).as_posix()}\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     gone = linked_worktree(payments, ws / "payments-fix")
     payments.rename(ws / "payments-moved")
     junk = ws / "junk"
@@ -234,6 +248,7 @@ def plant_worktrees(root: Path) -> dict[str, Planted]:
         WORKTREE_OWN_KIT: linked_worktree(billing, ws / "billing-fix"),
         WORKTREE_OF_GIT_FILE: linked_worktree(shipping, ws / "shipping-fix"),
         WORKTREE_OF_BARE: linked_worktree(bare, ws / "bare-fix"),
+        WORKTREE_OF_INNER_BARE: linked_worktree(inner, orders / "main"),
         WORKTREE_MAIN_GONE: gone,
         GIT_FILE_JUNK: junk,
     }
@@ -246,6 +261,7 @@ def plant_worktrees(root: Path) -> dict[str, Planted]:
         WORKTREE_BESIDE: Planted(
             linked_worktree(orders, ws / "orders-fix"), ws / "specs"
         ),
+        WORKTREE_RELATIVE: Planted(relative, ws / "specs"),
         WORKTREE_IN_OWN_KIT: Planted(
             linked_worktree(billing, billing / inside), billing
         ),
@@ -306,6 +322,19 @@ def plant_kit_projects(root: Path) -> dict[str, Planted]:
         BESIDE_A_TEAM_FOLDER: Planted(namesake, find_project_root(namesake)),
         **plant_worktrees(root / "worktrees"),
     }
+
+
+@pytest.fixture(scope="module", autouse=True)
+def no_ambient_git() -> Iterator[None]:
+    """Process state git reads, for the whole module and before any folder is planted: no global or
+    system configuration and none of the developer's own git variables, so a setting such as
+    `safe.bareRepository`, a hooks folder or an exported `GIT_DIR` decides no case."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name in [name for name in os.environ if name.startswith("GIT_")]:
+            patch.delenv(name)
+        patch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+        patch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+        yield
 
 
 @pytest.fixture(scope="module")
@@ -480,10 +509,10 @@ def test_a_linked_worktree_of_a_listed_service_resolves_to_the_services_team_pro
     planted: Mapping[str, Planted],
 ) -> None:
     """The specs layout, where only the team map leads from a service to `specs`: a session in a
-    linked worktree of `orders`, inside it or beside it, belongs to the project a session in
-    `orders` does, and the answer names `orders` as the service. Control: `find_project_root`
-    alone answers the worktree."""
-    for name in (WORKTREE_INSIDE, WORKTREE_BESIDE):
+    linked worktree of `orders`, inside it or beside it, its git folder named by an absolute or a
+    relative path, belongs to the project a session in `orders` does, and the answer names
+    `orders` as the service. Control: `find_project_root` alone answers the worktree."""
+    for name in (WORKTREE_INSIDE, WORKTREE_BESIDE, WORKTREE_RELATIVE):
         case = planted[name]
         assert case.answer is not None and case.answer.name == "specs"
         assert find_project_root(case.asked) == case.asked
@@ -495,14 +524,16 @@ def test_a_worktree_that_leads_to_no_listed_main_folder_answers_as_before(
     planted: Mapping[str, Planted],
 ) -> None:
     """Beside the worktrees that lead to `specs`: one of a service that is its own kit project, one
-    of a repository whose git folder is not a `.git` in its main folder (moved out, or bare), one
-    whose main folder is gone, and a `.git` file that names no path. Each answers what
+    of a repository whose git folder is not a `.git` in its main folder (moved out, or bare, a bare
+    one that a listed service's folder holds included), one whose main folder is gone, and a
+    `.git` file that names no path. Each answers what
     `checks.find_project_root` does, and none raises."""
     names = (
         WORKTREE_OWN_KIT,
         WORKTREE_IN_OWN_KIT,
         WORKTREE_OF_GIT_FILE,
         WORKTREE_OF_BARE,
+        WORKTREE_OF_INNER_BARE,
         WORKTREE_MAIN_GONE,
         GIT_FILE_JUNK,
     )
@@ -975,7 +1006,8 @@ def test_each_hook_reads_the_kit_project_of_the_folder_its_session_started_in(
     `<team>/orders`. With `CLAUDE_PROJECT_DIR=<team>/orders` the hook reads the team's file;
     with only a payload `cwd`, it reads the folder as before and resolves nothing; with
     `<team>/.ai/team-map.md` not UTF-8 it falls back to `<team>/orders`, as before. A hook that
-    reads `orders`' own `.ai/` finds no switch (prints nothing) and no gate record (denies)."""
+    reads `orders`' own `.ai/` finds no switch (prints nothing) and no gate record (denies). All
+    three runs give the same in a linked worktree of `orders` that lies outside the team folder."""
     case = HOOK_CASES[script]
     team = team_layout(tmp_path / "layout")
     orders = team / "orders"
@@ -988,16 +1020,16 @@ def test_each_hook_reads_the_kit_project_of_the_folder_its_session_started_in(
     else:
         (team / ".ai" / case.switch).write_text(_BAD_SWITCH, encoding="utf-8")
 
-    launched = _hook_reply(case, orders, config, launched=True)
-    payload_cwd = _hook_reply(case, orders, config, launched=False)
-    refuse(team / MAP_FILE, "bytes not UTF-8")
-    fallen_back = _hook_reply(case, orders, config, launched=True)
+    _git(orders, "commit", "-q", "--allow-empty", "-m", "first")
+    folders = (orders, linked_worktree(orders, tmp_path / "orders-fix"))
 
-    assert _read_the_team_projects(case, launched), launched
-    assert not _read_the_team_projects(case, payload_cwd), payload_cwd
-    assert not _read_the_team_projects(case, fallen_back), fallen_back
-    if case.switch is None:
-        assert '"deny"' in payload_cwd and '"deny"' in fallen_back
-    else:
-        assert (payload_cwd, fallen_back) == ("", "")
-    assert not (orders / ".ai").exists()
+    launched = [_hook_reply(case, each, config, launched=True) for each in folders]
+    payload_cwd = [_hook_reply(case, each, config, launched=False) for each in folders]
+    refuse(team / MAP_FILE, "bytes not UTF-8")
+    fallen_back = [_hook_reply(case, each, config, launched=True) for each in folders]
+
+    assert [_read_the_team_projects(case, reply) for reply in launched] == [True, True]
+    for reply in (*payload_cwd, *fallen_back):
+        assert not _read_the_team_projects(case, reply), reply
+        assert '"deny"' in reply if case.switch is None else reply == ""
+    assert not any((each / ".ai").exists() for each in folders)

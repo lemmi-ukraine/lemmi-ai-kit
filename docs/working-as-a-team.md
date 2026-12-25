@@ -101,11 +101,16 @@ pushes with force, tags or a mirror.
 - **Parent layout.** The team folder is pushed as the new repository's default branch.
 - **Specs layout.** The specs repository is pushed. The team folder's `CLAUDE.md` is not in it.
 - **When the repository is on your git host already,** as a monorepo usually is and a specs repository or
-  a team folder in use may be, the agent creates none. It reads the repository's visibility and asks you
-  for the name of a new branch, then shows its table with both filled in. It pushes to a repository that
-  is not private, an internal one included, only on a yes that names that visibility. The team files go
-  on that branch, never on the default branch, and the pull request is yours to open. **Merge it before
-  members join:** until then their clone holds no team map.
+  a team folder in use may be, the agent creates none. It looks whether the repository holds a branch
+  and reads its visibility. It pushes to a repository that is not private, an internal one included,
+  only on a yes that names that visibility.
+  - **It is empty,** as one you created yourself and added as the remote is: the agent shows its table
+    and, on your yes, pushes the default branch, as to a repository it had created.
+  - **It holds a branch:** the agent also asks you for the name of a new branch, then shows its table
+    with both filled in. The team files go on that branch, never on the default branch, and the pull
+    request is yours to open. **Merge it before members join:** until then their clone holds no team map.
+    A repository you created with a README shares no history with a folder that already has commits, so
+    the agent stops there: create it empty instead.
 - **A run that stopped part-way** is safe to start again. The agent reads what is done, shows the
   table again with those steps marked, and resumes. It never creates a second repository.
 
@@ -180,7 +185,8 @@ rest comes from Claude Code's documentation.
 - **Lessons and usage** from a session started in a service, or in a linked worktree of one,
   land in the team project's `.ai/learnings/` and its usage ledger, not in the service. A
   service the kit was not set up in has no `.ai/` folder; one you set up on its own keeps its
-  own (see [Choose a layout](#choose-a-layout)).
+  own (see [Choose a layout](#choose-a-layout)). So does a linked worktree of a bare repository, of
+  a submodule or of a repository whose git folder lies elsewhere.
 - **In a monorepo, read a file in a service folder before you create one there.** Claude Code loads
   a subfolder's `CLAUDE.md` once the session reads, writes or edits a file in that folder
   ([its documentation](https://code.claude.com/docs/en/memory)), so a session started at the root

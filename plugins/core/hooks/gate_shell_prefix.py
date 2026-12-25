@@ -859,13 +859,20 @@ def judge(
 # ----------------------------------------------------------------------------------- the reply
 
 
-def _forms_sentence(config: Config, tool: str, project_dir: str) -> str:
+def _forms_sentence(
+    config: Config, tool: str, project_dir: str, session_dir: str
+) -> str:
+    """The forms `tool` may use. A form's folder lies under `project_dir`: a session that started in
+    another folder cannot reach it by its relative path, so it is offered the absolute one alone,
+    quoted, since that path can hold a space."""
     forms = [form for form in config.allowed_forms if form.tool == tool]
     if not forms:
         return ""
     root = project_dir.rstrip("/\\")
     allowed = "; ".join(
-        f"cd {form.folder} && {' or '.join(form.then)} ... (the folder spelled {form.folder} or {root}/{form.folder})"
+        f'cd "{root}/{form.folder}" && {" or ".join(form.then)} ...'
+        if project_dir != session_dir
+        else f"cd {form.folder} && {' or '.join(form.then)} ... (the folder spelled {form.folder} or {root}/{form.folder})"
         for form in forms
     )
     return f" This project allows only: {allowed}."
@@ -1517,7 +1524,7 @@ def decide(raw: bytes, environ: Mapping[str, str]) -> str:
         return ""
     family = found[0]
     reason = _TEXTS[family] + (
-        _forms_sentence(config, tool, root) if family == MOVE else ""
+        _forms_sentence(config, tool, root, project) if family == MOVE else ""
     )
     return json.dumps(
         {

@@ -122,8 +122,9 @@ too. Any other is only named, "N repository(ies) inside <folder> not measured: <
 scratch and fixture repositories lie there: one further down, one inside a measured repository, one
 that a link stands for. The root's git still counts one it does not ignore as an untracked path. A
 note also counts the folders inside it that cannot be listed, and says when the search stopped, after
-20,000 folders. A task folder that cannot itself be listed is not measured, because git reads it as
-empty: exit 2, or with groups `no` with "<name>: could not measure: <why>".
+20,000 folders. A task folder that cannot itself be listed, given or matched by a pattern, is not
+measured, because git reads it as empty: exit 2, or with groups `no` with "<name>: could not measure:
+<why>".
 
 A pattern, or a path through a link, is not measured when it can reach another repository, because
 a pattern matched on disk misses a deleted file: the run is refused (exit 2), or with groups the
@@ -133,8 +134,9 @@ deleted file whose own name holds one of `*?[:` is read as a pattern: name its f
 Not seen: a link inside a given folder to a place within another repository or to a folder of
 repositories; a repository past the first 20,000 folders that a pattern or a link reaches; an
 uncommitted file behind a link that stays in its repository, because git reads the link alone; a
-path spelled in another letter case than git's, where the file system ignores case; and a
-submodule's new commit that the root has not recorded, unless the submodule's folder is the path.
+folder that cannot be listed inside one that a pattern matches; a path spelled in another letter
+case than git's, where the file system ignores case; and a submodule's new commit that the root has
+not recorded, unless the submodule's folder is the path.
 
 EXIT CODES
     0  the line was printed
@@ -1408,7 +1410,7 @@ def nested_groups(
     """The task paths of each repository below `root`, relative to it, and the notes on what was not
     measured. With `measure` off, for a root that is itself below another, the repositories inside
     a given folder are only named. Raises `Unmeasured` for a path that is no plain one and can
-    reach another repository, and for a folder that cannot be listed."""
+    reach another repository, and for a folder that cannot be listed, given or matched by a pattern."""
     nested: dict[Path, list[str]] = {}
     notes: list[str] = []
     refused: list[str] = []
@@ -1430,10 +1432,21 @@ def nested_groups(
             nested.setdefault(held[0], []).append(held[1])
             continue
         folder = root / inside
-        if not os.path.isdir(folder):
+        matched = (
+            [path]
+            if os.path.lexists(folder)
+            else glob.glob(path, root_dir=root, include_hidden=True)
+        )
+        locked = [  # git lists nothing in such a folder and exits 0
+            each
+            for each in matched
+            if os.path.isdir(root / each)
+            and not os.access(root / each, os.R_OK | os.X_OK)
+        ]
+        if locked:
+            refused += [f"{each} is a folder that cannot be listed" for each in locked]
             continue
-        if not os.access(folder, os.R_OK | os.X_OK):  # git lists nothing in it and exits 0
-            refused.append(f"{path} is a folder that cannot be listed")
+        if not os.path.isdir(folder):
             continue
         found, unseen = repositories_inside(folder)
         named: list[str] = []
