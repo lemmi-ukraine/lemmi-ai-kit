@@ -4637,20 +4637,24 @@ def ends_section(line: SourceLine) -> bool:
     return not line.fenced and line.text.startswith(_SECTION_ENDS)
 
 
-def _may_hold_a_heading(document: Document, first: int, last: int) -> bool:
-    """Whether the closed code block at lines `first` to `last` holds a line that may be a
-    heading which a missing closing fence pulled into it.
+def _heading_may_be_hidden(document: Document, first: int, last: int) -> bool:
+    """Whether the heading of the lines below the closed code block at lines `first` to `last`
+    may stand inside a block, because this block's closing fence or an earlier one's is missing.
 
-    Such a line stands above the last opening fence in the block. A `# ` line below that
-    fence is a comment in the block that is shown.
+    Read upwards from the closing fence, as far as the last heading outside a block. A `# `
+    line below the block's last opening fence is a comment in the block that is shown.
     """
-    opening, *body, closing = (n.text for n in document.lines[first - 1 : last])
+    opening, closing = (document.lines[n - 1].text for n in (first, last))
     above_a_fence = False
-    for text in reversed(body):
-        if above_a_fence and text.startswith(_SECTION_ENDS):
-            return True
-        alone = parse_document(document.path, f"{opening}\n{text}\n{closing}")
-        above_a_fence = above_a_fence or not readable_lines(alone)
+    for line in reversed(document.lines[: last - 1]):
+        if ends_section(line):
+            break
+        if above_a_fence:
+            if line.text.startswith(_SECTION_ENDS):
+                return True
+            continue
+        alone = parse_document(document.path, f"{opening}\n{line.text}\n{closing}")
+        above_a_fence = not readable_lines(alone)
     return False
 
 
@@ -4661,9 +4665,9 @@ def _unjudged_lines(document: Document) -> tuple[frozenset[int], list[str]]:
     A block that never closes hides every line below it. A block that shows the opening fence
     of another one closes where Markdown closes it, and what stands below it is judged. The
     block itself is not, because a block whose own closing fence is missing reads the same: it
-    runs on to the next block's. When it holds a line that may be the heading of the lines
-    below it, they are not judged either, up to the next heading. A closed block that shows
-    such a line reads the same; a longer fence around it settles which of the two it is.
+    runs on to the next block's. When the heading of the lines below it may be hidden in a
+    block, they are not judged either, up to the next heading. A closed block that shows such
+    a line reads the same; a longer fence around it settles which of the two it is.
     """
     total = len(document.lines)
     unjudged: set[int] = set()
@@ -4678,7 +4682,7 @@ def _unjudged_lines(document: Document) -> tuple[frozenset[int], list[str]]:
         if fence.close_line is None:
             why = f"{where} is not closed, so no skill named from there on is judged"
         else:
-            if _may_hold_a_heading(document, first, last):
+            if _heading_may_be_hidden(document, first, last):
                 below = (n.number for n in document.lines[last:] if ends_section(n))
                 last = next(below, total + 1) - 1
             why = (

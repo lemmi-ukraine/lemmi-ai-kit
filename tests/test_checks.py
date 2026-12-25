@@ -3735,6 +3735,13 @@ _OPEN = "```sh\nmake\n"
             id="a-comment-in-a-later-block-ends-nothing",
         ),
         pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_OPEN}\n```\nx\n```\n\n## Setup\n\n```\ny\n```\n\n"
+            f"{_OPEN}```\n\n- run it\n",
+            18,
+            [],
+            id="an-earlier-block-hides-the-heading",
+        ),
+        pytest.param(
             f"## Skills\n\n- long-gone\n\n{_OPEN}\n- own-skill\n\n## Notes\n\n- a-note\n",
             7,
             ["long-gone"],
@@ -3755,7 +3762,7 @@ def test_nothing_below_a_code_block_that_never_closes_is_judged(
     skill on disk that the file names nowhere; a name below the block is neither a ghost nor
     "NOT listed". A missing closing fence lets the block run on to the next block's: a list
     below that one is not judged either while the heading above it, of level 1 or 2, is
-    inside the block. Only a heading outside every block ends that range."""
+    inside the block or an earlier one. Only a heading outside every block ends that range."""
     skills = tmp_path / ".claude" / "skills"
     _skill(skills, "own-skill")
     claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
