@@ -47,7 +47,7 @@ from lemmi_ai_kit import (
     workspace,
 )
 from lemmi_ai_kit.cli import main
-from lemmi_ai_kit.secret_forms import EXAMPLE_ENDINGS, FORMS, REFUSED_NAMES
+from lemmi_ai_kit.secret_forms import EXAMPLE_ENDINGS, FORMS, LIMITS, REFUSED_NAMES
 
 TEAM_URL = "https://example.test/team/"
 SERVICES = ("orders", "billing")
@@ -4237,8 +4237,7 @@ def test_a_name_that_begins_like_a_key_passes_and_a_key_after_it_does_not(
     run = check(capsys, member, "--text", title)
     assert (run.code, refused(run)) == (0, []), run.out
     assert f"tasks/FEATURE-{slug}.md" in listed(run), run.out  # shown as it is
-    mixed = _ONE_EACH["key that begins with sk-"].removeprefix("sk-")
-    assert len(mixed) == 24
+    mixed = ("Qz7" + "Wm4") * 4
     write(member / "a.md", f"one\nsk-{mixed}\n")
     write(member / "b.md", f"sk-learn-2-{mixed}\n")
     refusing = check(capsys, member)
@@ -4272,10 +4271,38 @@ def test_each_run_says_what_it_looks_for(
         for word in endings.split()
         if word.strip(",")[1:] in EXAMPLE_ENDINGS
     ], names
-    (limits,) = (x for x in run.lines if x.startswith("nothing else is looked for"))
-    assert "not unpacked" in limits, limits
+    at = run.lines.index("nothing else is looked for:") + 1
+    assert run.lines[at : at + len(LIMITS)] == [f"- {x}" for x in LIMITS], run.out
     unread = check(capsys, member, "--text", tmp_path / "absent.txt")
     assert not any(x.startswith("looked for: ") for x in unread.lines), unread.out
+
+
+def test_a_changed_sentence_on_what_is_not_found_changes_the_run(
+    tmp_path: Path,
+) -> None:
+    """The sentences stand in `secret_forms.py` alone. In a copy of the package one of them is another,
+    and the run prints that one."""
+    member = pushed_member(tmp_path)
+    package = Path(lemmi_ai_kit.__file__).parent
+    copy = tmp_path / "copy" / package.name
+    shutil.copytree(package, copy, ignore=shutil.ignore_patterns("__pycache__"))
+    forms = copy / "secret_forms.py"
+    text = forms.read_text(encoding="utf-8")
+    old, new = LIMITS[1], "Another sentence stands here."
+    assert text.count(old) == 1
+    forms.write_text(text.replace(old, new), encoding="utf-8")
+    run = subprocess.run(
+        [sys.executable, "-B", "-m", package.name, "team-project", "preflight"]
+        + ["--project", str(member)],
+        cwd=tmp_path,
+        env={**c_locale(), "PYTHONPATH": str(copy.parent)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    lines = run.stdout.splitlines()
+    assert run.returncode == 0, run.stdout + run.stderr
+    assert f"- {new}" in lines and f"- {old}" not in lines, run.stdout
 
 
 def test_the_run_counts_the_messages_and_texts_it_read(

@@ -18,8 +18,9 @@ from lemmi_ai_kit import checks
 from lemmi_ai_kit.secret_forms import (
     EXAMPLE_ENDINGS,
     FORMS,
+    LIMITS,
     REFUSED_NAMES,
-    SecretForm,
+    _matches,  # pyright: ignore[reportPrivateUsage]
     secrets_in,
     secrets_in_name,
 )
@@ -187,33 +188,23 @@ def masked(line: str) -> str:
     while line != before:
         before = line
         for form in FORMS:
-            line = form.pattern.sub(
-                lambda match, form=form: _shown(form, match[0]), line
-            )
+            shown, at = "", 0
+            for match in _matches(form, line):
+                shown += f"{line[at : match.start()]}[{form.name}]"
+                at = match.end()
+            line = shown + line[at:]
     return line
 
 
-def _shown(form: SecretForm, text: str) -> str:
-    """What `masked` prints for `text`, which fits the pattern of `form`."""
-    harmless = form.harmless is not None and form.harmless.fullmatch(text)
-    return text if harmless else f"[{form.name}]"
-
-
-# What the check cannot find, said in each run.
-_LIMITS = (
-    "nothing else is looked for; archives and office documents are searched as they are, "
-    "not unpacked"
-)
-
-
 def looked_for() -> tuple[str, ...]:
-    """The lines that say what the check finds, and that it finds nothing else."""
+    """The lines that say what the check finds, and what it does not (`secret_forms.LIMITS`)."""
     *endings, last = (f".{ending}" for ending in EXAMPLE_ENDINGS)
     return (
         "looked for: an http or https URL with user information, a URL with a password, an "
         "absolute home path, and a key or token of these forms: "
         + ", ".join(form.name for form in FORMS),
-        f"refused by name: {', '.join(REFUSED_NAMES)}; a name after .env. passes when it ends in "
-        f"{', '.join(endings)} or {last}",
-        _LIMITS,
+        f"refused by name: {', '.join(REFUSED_NAMES)}; a name that ends in "
+        f"{', '.join(endings)} or {last} passes",
+        "nothing else is looked for:",
+        *(f"- {sentence}" for sentence in LIMITS),
     )
