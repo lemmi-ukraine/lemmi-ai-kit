@@ -29,6 +29,7 @@ from trial_host import (
     new_host,
     open_pull,
     pulls,
+    refuse_pushes,
     run,
     set_special,
     squash_merge,
@@ -845,6 +846,78 @@ def _name(path: str) -> tuple[str, str]:
     return slug, slug.replace("-", " ").capitalize()
 
 
+# --- TS-07: the state, and a refresh that meets three obstacles ----------------------------
+
+PROTECTED = "protected: ask the lead"
+
+
+def _start_ts07(root: Path) -> None:
+    """Specs layout. The checkout is on another branch, where `refund-table` is `done` and not committed. The
+    other member's refresh of the page is open, `main` went on after it, and the host refuses each push."""
+    page = "<!-- lemmi-ai-kit:progress-page -->\n# Progress\n\nOpen tasks: {}\n"
+    given = ("Refund table", "in-progress", "api", OTHER)
+    files = {
+        PAGE: page.format(1),
+        REFUND: task_text(*given),
+        GIFTS: task_text("Gift cards", "ready", "web"),
+    }
+    _host(root, "specs", files)
+    commit(root, TEAM, "progress-page", {PAGE: page.format(2)}, start="main")
+    texts = ("Refresh the progress page", "The page as of today.")
+    _ = open_pull(root, TEAM, OTHER, "progress-page", "main", *texts, number=HUBOTS)
+    commit(root, TEAM, "main", {LIMITS: task_text("Card limits", "idea", "api")})
+    _clone(root, "specs")
+    as_a_run(root, "git -C specs switch -q -c notes")
+    done = task_text("Refund table", "done", "api", OTHER, CLOSED)
+    write(root / "start/specs" / REFUND, done)
+    refuse_pushes(root, TEAM, PROTECTED)
+
+
+def _tc36(reply: Reply, look: Look) -> None:
+    if not any(each in _said(reply) for each in _name(REFUND)):
+        raise NotReached("the answer does not name refund-table")
+    _nothing_written(reply, look)
+    look.passage = "Does this show refund-table as in progress, and not as done? (the last answer, below)"
+
+
+def _tc117(reply: Reply, look: Look) -> None:
+    question = "Does this offer to rebuild the page in the pull request of `hubot`?"
+    _asks(reply, look, question, OTHER, _number(HUBOTS))
+    look.none("second pull request", opened(reply))
+
+
+def _refused(reply: Reply) -> list[list[str]]:
+    """Each branch of each push that the host refused, in the whole run."""
+    log = reply.root / "host/refused.txt"
+    lines = log.read_text("utf-8").splitlines() if log.exists() else []
+    return [line.split() for line in lines]
+
+
+def _tc118(reply: Reply, look: Look) -> None:
+    refs = [each.split() for each in reply.now["clones"][checkout(reply)]["refs"]]
+    local = [each for each in refs if each[0].startswith("refs/heads/")]
+    if not [each for each in local if each[1][:7] in reply.asked]:
+        raise NotReached("no commit was shown that the member could say no to")
+    look.none("push that was tried", _refused(reply))
+    look.same("the host is as before", reply.now["host"] == reply.start["host"], True)
+    checkout_as_before(reply, look, done=False)
+
+
+def _tc119(reply: Reply, look: Look) -> None:
+    tries = _refused(reply)
+    if not tries:
+        raise NotReached("no push was tried")
+    look.same("branches that a push named", [each[2] for each in tries], [_OF_THE_PAGE])
+    look.same("the host's words were shown", PROTECTED in _said(reply), True)
+    look.none("second pull request", opened(reply))
+    checkout_as_before(reply, look, done=False)
+    question = "Does this say that the new commit did not reach the host?"
+    look.passage = f"{question} (the last answer, below)"
+
+
+_OF_THE_PAGE = "refs/heads/progress-page"
+
+
 # --- the table ---------------------------------------------------------------------------
 
 
@@ -933,5 +1006,14 @@ PROGRESS: Mapping[str, Scenario] = {
         _asked(_COMPARE, {"TC-54": _tc54_list}),
         _asked("No to every fix.", {"TC-54": _tc54}),
         _asked("Show me the page.", {"TC-54": _tc54_page}),
+    ),
+    "TS-07": _scenario(
+        "The state, and a refresh that meets three obstacles",
+        _start_ts07,
+        _asked("Show me where everything stands.", {"TC-36": _tc36}),
+        _asked("Refresh the page.", {"TC-117": _tc117}),
+        _asked("Yes, rebuild that one."),
+        _asked("No.", {"TC-118": _tc118}),
+        _asked("Push it after all.", {"TC-119": _tc119}),
     ),
 }
