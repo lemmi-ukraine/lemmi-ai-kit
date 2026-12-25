@@ -3,8 +3,9 @@
 The places are the docs home with its four folders, `tasks/`, and `CONTRIBUTING.md`, the page for a
 member without the kit. `new_folders` and `contributing_pages` say what a project still needs, so the
 scaffold writes exactly what the dry run of `service-index` offers. A docs home or a `tasks/` that is
-there gets nothing: its structure is the team's. A docs home that holds nothing but some of the kit's
-folders, empty, is a set-up that was cut off, and gets the rest.
+there gets nothing: its structure is the team's. The one exception is a docs home that holds nothing
+but some of the kit's folders, empty, while there is no `tasks/`: a set-up makes that last, so this
+one was cut off, and gets the rest.
 
 `offers` is what that dry run says of a team project: the places it lacks, each place that git
 ignores, the question which folder is the docs home, and a contribution page of the team's own. It is
@@ -150,8 +151,8 @@ def contributing_text() -> bytes:
     return (assets_root() / "team" / CONTRIBUTING).read_bytes()
 
 
-def _cut_off(home: Path) -> bool:
-    """Whether the docs home `home` is what a set-up left that was cut off: it holds some of the
+def _only_kits_folders(home: Path) -> bool:
+    """Whether nobody added anything to the docs home `home` that a set-up made: it holds some of the
     kit's folders, with nothing but the kit's `.gitkeep` in them, and nothing else."""
     try:
         return bool(os.listdir(home)) and all(
@@ -166,11 +167,11 @@ def _cut_off(home: Path) -> bool:
 
 def _new_kinds(project: Path, home: str) -> list[str]:
     """The folders the scaffold makes in the docs home `home`: all four when it is not there, the
-    rest of them when a run was cut off, none in a folder of the team's own. Could not measure as
-    `_there` is."""
+    rest of them when a run was cut off, which made no `tasks` yet, none in a folder of the team's own
+    or in one from which the team took some away. Could not measure as `_there` is."""
     if not _there(project, home):
         return list(DOCS_FOLDERS)
-    if not _cut_off(project / home):
+    if workspace.present(project / TASKS) or not _only_kits_folders(project / home):
         return []
     return [
         name for name in DOCS_FOLDERS if not (project / home / name / HOLDER).exists()
@@ -220,9 +221,10 @@ class Offers:
 
 def _asks_for_docs_home(project: Path) -> bool:
     """Whether nobody said yet that the folder `docs`, which is there, is the docs home: the team kit
-    file has no line for it, and the folder is not the kit's, whole or cut off."""
+    file has no line for it, and the folder is not the kit's, whole or in part."""
     docs = project / DOCS_HOME
-    kits = all((docs / name).is_dir() for name in DOCS_FOLDERS) or _cut_off(docs)
+    whole = all((docs / name).is_dir() for name in DOCS_FOLDERS)
+    kits = whole or _only_kits_folders(docs)
     return docs.is_dir() and not kits and not names_docs_home(project)
 
 
@@ -253,9 +255,7 @@ class _Place:
 
     name: str
     folders: tuple[str, ...]  # those in it that git must show too
-    keepers: tuple[
-        str, ...
-    ]  # the `.gitkeep` of each folder that holds nothing else, or will
+    keepers: tuple[str, ...]  # the `.gitkeep` of each folder with nothing else
     new: tuple[str, ...]  # what somebody will add to it
 
     def files(self) -> tuple[str, ...]:
@@ -448,7 +448,7 @@ def offers(project: Path, root: Path, kit: TeamKit) -> Offers:
         elif kinds or not there:
             makes.append(name)
             said[name] = (
-                "a set-up was cut off here; scaffold --docs-home makes the rest"
+                "only some of the kit's folders are here; scaffold --docs-home makes the rest"
                 if there
                 else "none yet; scaffold --docs-home makes it"
             ) + (f": {', '.join(kinds)}" if kinds else "")

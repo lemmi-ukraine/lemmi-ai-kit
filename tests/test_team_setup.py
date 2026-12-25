@@ -618,6 +618,7 @@ def test_a_run_that_was_cut_off_is_completed(
     run = dry_run(capsys, team)
     assert named(run, team) == [f"{home}/", "tasks/", PAGE]
     ((_, said),) = [entry for entry in offers(run, team) if entry[0] == f"{home}/"]
+    assert said.startswith("only some of the kit's folders are here; ")
     assert [folder for folder in FOLDERS if folder in said] == [
         folder for folder in FOLDERS if folder not in done
     ]
@@ -625,6 +626,25 @@ def test_a_run_that_was_cut_off_is_completed(
     kept = {path.parent.name for path in (team.project / home).rglob(".gitkeep")}
     assert kept == set(FOLDERS)
     assert named(dry_run(capsys, team), team) == []
+
+
+@pytest.mark.parametrize(
+    "record", ['docs-home = "docs"\n', ""], ids=["recorded", "not"]
+)
+@pytest.mark.parametrize("layout", ["parent", "monorepo"])
+def test_a_folder_that_the_team_took_away_after_a_whole_run_stays_away(
+    root: Path, capsys: pytest.CaptureFixture[str], layout: str, record: str
+) -> None:
+    """A whole run made `tasks/`, which comes after the folders of the docs home."""
+    team = made(root, layout, record)
+    assert scaffolded(capsys, team.project, "--docs-home", "docs").code == 0
+    for folder in ("journeys", "decisions"):
+        (team.project / "docs" / folder / ".gitkeep").unlink()
+        (team.project / "docs" / folder).rmdir()
+    assert named(dry_run(capsys, team), team) == []
+    before = snapshot(team.project / "docs")
+    assert scaffolded(capsys, team.project, "--docs-home", "docs").code == 0
+    assert snapshot(team.project / "docs") == before
 
 
 @pytest.mark.parametrize("own", ["flows/pay.md", "index.md", "api/.gitkeep"])
