@@ -10,6 +10,7 @@
 - **Enforce-via**: script
 - **Verify-at**: plugins/prior-art/skills/prior-art-review/references/run-protocol.md section "Resuming a stopped run"
 - **Scope**: durable
+- **Update 2026-12-25**: "an empty status" is too strict, because some whole clones always print some lines. Require exit 0 from both commands, and a status that prints nothing or exactly the lines recorded when the clone was finished.
 
 ### [2026-12-23] On a case-insensitive disk a whole clone of a repository with two names that differ only in case never reads clean
 - **Context**: unattended-run-protocol-fixes, the second plan review: an empty `git status --porcelain` was chosen as the sign of a complete checkout.

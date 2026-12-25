@@ -619,7 +619,7 @@ def clone_state(service: str) -> str:
     service name is masked (`masked`)."""
     return (
         f"this can mean your {masked(service)} clone is at another commit than the last "
-        "writer's, or holds uncommitted edits"
+        "writer's, or holds uncommitted edits or a file git ignores there, such as a generated one"
     )
 
 

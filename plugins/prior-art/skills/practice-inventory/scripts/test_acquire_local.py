@@ -13,8 +13,9 @@ synthetic and built at run time (`_plant`), so this file holds none.
 
 Two tests load the program by path and run its main() in this process, once as it runs here
 and once with `FD_SAFE` set false, to run the path-checked walk a platform without
-descriptor-relative opening gets. The shell-free command runs everywhere; tests that make a
-FIFO, a link or a name Windows refuses skip there.
+descriptor-relative opening gets. A third runs it there with Windows' own lookup of the home
+folder. The shell-free command runs everywhere; tests that make a FIFO, a link or a name Windows
+refuses skip there.
 
 Run from the kit's repository root:
 
@@ -27,6 +28,7 @@ import ast
 import contextlib
 import importlib.util
 import json
+import ntpath
 import os
 import re
 import shlex
@@ -974,10 +976,12 @@ def test_the_user_file_prints_the_servers_of_the_analysed_project_only(
 _RULES_CAP = 32 * 1024
 
 
-def _own_home(monkeypatch: pytest.MonkeyPatch, home: Path) -> None:
-    """The home folder the program asks for the person's own rules, never this machine's."""
-    for name in ("HOME", "USERPROFILE"):
-        monkeypatch.setenv(name, str(home))
+def _own_home(monkeypatch: pytest.MonkeyPatch, home: Path | str) -> None:
+    """The home folder the program asks for the person's own rules, never this machine's: in `HOME`
+    alone, as the printed line passes it on, so Windows' own variables are not there either."""
+    monkeypatch.setenv("HOME", str(home))
+    for name in ("USERPROFILE", "HOMEDRIVE", "HOMEPATH"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_a_projects_command_rules_give_words_and_decisions_and_are_never_copied(
@@ -995,7 +999,9 @@ def test_a_projects_command_rules_give_words_and_decisions_and_are_never_copied(
     pieces = [f"zz{mark}{run_of}" for mark in "._+-"]
     pieces += [f"--zz.{run_of}", f"{run_of}.zz", f"zz.{run_of}.zz"]
     pieces += ["zz." + "hf_" + "FAKEword" * 4]
-    bad = [_plant(973), "zz;qq", "w" * 41, "zz/qq", "zz=qq", *dashed, *pieces]
+    # A credential word with a value behind it, as a file's name is refused for one.
+    valued = ["deploy-" + "token-" + "a1b2c3", "password-" + "hunter22"]
+    bad = [_plant(973), "zz;qq", "w" * 41, "zz/qq", "zz=qq", *dashed, *pieces, *valued]
     # Each the second element of a rule of its own, a word or a union, so the rule's Name is `-`.
     refused = [f'"{word}"' for word in bad]
     refused += [f'["view", "{word}"]' for word in (_plant(974), "zz;qq")]
@@ -1151,6 +1157,73 @@ LIMIT = 3
     refused = _acquire("harness", tmp_path / "other/.Codex", tmp_path / "refused")
     assert refused.done.returncode == 2
     assert ".Codex is a host's user-level folder" in refused.done.stderr
+
+
+# The printed line passes an empty `HOME` when the shell has none, which Python reads as `/`.
+@pytest.mark.parametrize("home", ["~", ""])
+def test_a_home_folder_that_cannot_be_found_stops_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, home: str
+) -> None:
+    dots, plain = tmp_path / "dots", tmp_path / "plain"
+    _put(dots / ".codex/rules/default.rules", 'prefix_rule(pattern = ["okapi-tool"])\n')
+    _put(plain / "skills/s/SKILL.md", "okapi\n")
+    _git("init", "-q", str(dots))
+    # Whether these rules are the person's own, and whether a harness is their home folder, cannot
+    # be told, so no word may print. The second harness has no rules file: only the check that a
+    # harness is not the home folder can stop it.
+    _own_home(monkeypatch, home)
+    for number, (scope, folder) in enumerate(
+        [("project", dots), ("harness", dots), ("harness", plain)]
+    ):
+        run = _acquire(scope, folder, tmp_path / f"t{number}")
+
+        at = f"{scope} {folder.name}"
+        assert run.done.returncode == 2, at
+        assert run.done.stderr.startswith("stopped: the home folder"), run.done.stderr
+        assert not [text for text in _written(run) if "okapi" in text], at
+
+
+def test_the_home_folder_comes_from_home_where_pythons_own_lookup_does_not_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    _put(home / ".codex/rules/default.rules", 'prefix_rule(pattern = ["okapi-tool"])\n')
+    _put(tmp_path / "h/skills/s/SKILL.md", "x\n")
+    _own_home(monkeypatch, home)
+    # Windows' own lookup, on every system: with `HOME` alone, as the printed line passes it on, it
+    # gives `~` back, and only the Windows runs would show that.
+    monkeypatch.setattr(os.path, "expanduser", ntpath.expanduser)
+    assert os.path.expanduser("~") == "~"
+    main = cast("Callable[[list[str]], int]", _MODULE.main)
+    codes: list[int] = []
+    for name in ("h", "home"):
+        tmp = tmp_path / f"t-{name}"
+        tmp.mkdir()
+        codes.append(main(["harness", str(tmp_path / name), str(tmp)]))
+
+    errors = capsys.readouterr().err
+    assert codes == [0, 2], errors
+    assert "a harness is never the home folder" in errors
+
+
+@_POSIX_ONLY
+def test_a_link_in_the_users_rules_folder_is_listed_and_skipped_with_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    _own_home(monkeypatch, home)
+    rules, linked = ".codex/rules/default.rules", ".codex/rules/team"
+    _put(home / rules, 'prefix_rule(pattern = ["make"])\n')
+    _put(tmp_path / "dots/default.rules", 'prefix_rule(pattern = ["okapi"])\n')
+    _link(home / linked, tmp_path / "dots")
+
+    run = _acquire("user", home, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    # The link's own name ends in no `.rules`: a list of rules files alone would drop it unseen.
+    assert run.lines("listed.txt") == {rules, linked}
+    assert run.skipped() == {linked: "symlink, not followed"}
 
 
 def test_a_rules_file_that_cannot_be_read_is_unread_and_the_next_one_is_read(
@@ -1483,10 +1556,17 @@ def test_a_user_level_folder_is_copied_by_allowlist_only(tmp_path: Path) -> None
 
 
 def test_onboarding_lists_copies_and_binds_every_definition_file_of_the_project(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    _own_home(monkeypatch, tmp_path / "home")
     project = tmp_path / "team"
-    settings_files = [*_team(project), *_other_hosts(project)]
+    # One rule the program reads beside one statement it does not: the file has both kinds of row.
+    mixed = ".codex/rules/mixed.rules"
+    settings_files = [*_team(project), *_other_hosts(project), mixed]
+    _put(
+        project / mixed,
+        'prefix_rule(pattern = ["make"])\nhost_executable(name = "make", paths = [])\n',
+    )
     _put(project / ".gitignore", ".env\n")
     _put(project / ".claude/hooks/.env", f"SECRET={_plant(30)}\n")
     _git("init", "-q", str(project))
@@ -1533,11 +1613,14 @@ def test_onboarding_lists_copies_and_binds_every_definition_file_of_the_project(
     left = (run.tmp / "census" / "all.txt").read_text(encoding="utf-8").splitlines()
     total = len(left)
     assert total == len(listed)
-    unread_files = {row[2] for row in run.rows if row[0] == "unread"}
+    read_files = {row[2] for row in run.rows if row[0] != "unread"}
+    unread_files = {row[2] for row in run.rows} - read_files
     copied = run.lines("copy.txt") - set(run.skipped())
     to_read = copied | (run.lines("settings.txt") - unread_files)
     unread = run.lines("left-out.txt") | set(run.skipped()) | unread_files
     assert not to_read & unread and len(to_read) + len(unread) == total
+    assert {row[0] for row in run.rows if row[2] == mixed} == {"command rule", "unread"}
+    assert mixed in to_read
 
 
 def test_the_personal_files_go_under_the_user_scope_only(tmp_path: Path) -> None:
@@ -2269,20 +2352,41 @@ def test_a_link_in_the_temporary_folder_is_never_followed(
     assert not (tmp / "src/h/skills").exists()
 
 
-def test_the_home_folder_is_never_a_harness(tmp_path: Path) -> None:
+def test_the_home_folder_is_never_a_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     home = tmp_path / "home"
+    _own_home(monkeypatch, home)
     _put(home / "skills/s/SKILL.md", "x\n")
     tmp = tmp_path / "t"
     tmp.mkdir()
     command = _command("harness", {"<harness folder>": str(home), "<tmp>": str(tmp)})
-    environment = {**os.environ, "HOME": str(home)}
 
-    done = subprocess.run(
-        command, cwd=tmp, env=environment, capture_output=True, text=True, check=False
-    )
+    done = subprocess.run(command, cwd=tmp, capture_output=True, text=True, check=False)
 
     assert done.returncode == 2 and "home folder" in done.stderr
     assert not (tmp / "src").exists()
+
+
+@_POSIX_ONLY
+def test_a_link_in_place_of_a_configuration_folder_is_listed_and_not_followed(
+    tmp_path: Path,
+) -> None:
+    project = tmp_path / "team"
+    _put(project / "shared/okapi.md", "Notes.\n")
+    # git lists each link as one path, which no census row matches: its rows name the files below.
+    linked = {".codex/rules", ".claude/skills", "agents"}
+    for name in (*linked, "notes"):  # the last is no configuration folder's name
+        _link(project / name, project / "shared")
+    _git("init", "-q", str(project))
+
+    run = _acquire("project", project, tmp_path / "t")
+
+    _ok(run)
+    _assert_partition(run)
+    assert run.lines("listed.txt") == linked
+    assert run.skipped() == dict.fromkeys(linked, "symlink, not followed")
+    assert not [text for text in _written(run) if "okapi" in text]
 
 
 def test_an_untracked_nested_repository_is_named_as_such(tmp_path: Path) -> None:
