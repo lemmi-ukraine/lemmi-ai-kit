@@ -360,7 +360,7 @@ Classify the skill into one of these types:
 ### Step 3: Identify Pipeline Position
 
 Map the skill to the project's AI development lifecycle. The lifecycle's source of truth is the
-**Pipeline Overview diagram in AGENTS.md (§ AI Development Workflows)** — read it there; do NOT
+**Pipeline Overview in AGENTS.md (§ AI Development Workflows)** — read it there; do NOT
 maintain a copy here (a copy goes stale as the fleet changes).
 
 Place the skill by answering:
@@ -401,8 +401,8 @@ For the reviewed skill, recommend:
 1. {specific recommendation with rationale}
 2. {specific recommendation}
 
-### Workflow Diagram Update
-{Updated ASCII diagram showing where the new skill fits}
+### Pipeline Overview Update
+{The line of AGENTS.md's Pipeline Overview that changes, as it will read with the new skill, in that overview's own form}
 ```
 
 ## Additional Resources
