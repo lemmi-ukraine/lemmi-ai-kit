@@ -233,7 +233,8 @@ def _git(root: Path, argv: tuple[str, ...], *, stdin: bytes | None = None) -> by
     A hook's `GIT_DIR` does not choose the repository (`git_environment`). For a checkout that
     only `GIT_DIR` leads to, the repository around it answers, or none: a refusal then names
     the variable, and where the one around it tracks the payload too, that one is measured
-    without a word.
+    without a word. The check can then pass on a file that the checkout's own repository does
+    not track, when the one around it does.
     """
     try:
         completed = subprocess.run(
