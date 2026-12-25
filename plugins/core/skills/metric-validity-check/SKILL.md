@@ -15,7 +15,7 @@ when_to_use: >
   an outcome is in scope), and NOT for checking that a checker can see at all (`probe_checker.py` in
   `post-task-review`).
 argument-hint: "<metric or harness> <outcome label source>"
-allowed-tools: Read, Grep, Glob, Bash, Write
+allowed-tools: Read, Grep, Glob, Write
 metadata:
   type: task
   author: extracted from one five-day metric-validity audit of a single product. Every number

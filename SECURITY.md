@@ -91,7 +91,8 @@ Worth knowing, none of it a vulnerability report:
    entry, so a `uv` that the analysed repository holds is not found through
    either. The skill scripts, the hooks and the support CLI start `git` the same
    way, by the path found in those folders and never by a bare name, so a `git`
-   that the analysed repository holds is not started. The Bruno steps of
+   that the analysed repository holds is not started, unless a folder of that
+   repository is itself on your PATH, as with its activated environment. The Bruno steps of
    `spec-driven-dev` download as well: each runs `npx --yes @usebruno/cli@4.4.0`,
    which fetches that CLI from npm on its first run. The pin covers the CLI only,
    not the packages npm resolves for it.
@@ -114,7 +115,17 @@ Worth knowing, none of it a vulnerability report:
    shipped beside it, an integrity check rather than a signature
    ([FFF file search](plugins/core/README.md#fff-file-search)). Orchestration's
    delegation skills start other agent command-line tools, such as a headless
-   `claude -p` session, when you ask them to delegate.
+   `claude -p` session, when you ask them to delegate. Some skills also use the
+   network by design. The research and documentation look-up skills use your
+   agent's own web search and fetch. The skills that work with branches, pull
+   requests, releases or a team's repositories run the GitHub CLI, `gh`, and git
+   commands that reach your project's own remotes, such as `git fetch`,
+   `git ls-remote`, `git clone` and `git push`. The Google Cloud examples of
+   `analyze-logs` run `gcloud` on the project you name. The skills that review
+   requirements, test cases or a release, and the one that plans tests, can read
+   a ticket or a page through a connector your session already has. The close check of
+   `post-task-review` runs `git fetch` by itself; its option `--no-fetch` skips
+   that.
 5. **A project does not choose the Python that runs the kit's own code.** The
    kit starts its hooks, its file-search server and its skill scripts with
    `uv tool run`, which ignores a `.venv`, a `.python-version`, a `uv.toml` and
@@ -135,8 +146,9 @@ Worth knowing, none of it a vulnerability report:
      then start instead of yours, and when uv has installed no Python of its
      own, so can a `python`, `python3` or `python3.N` in the project.
    - **The project's virtual environment, activated** before you start your
-     agent. The support CLI's commands then run its Python; everything else
-     does too when uv has installed no Python of its own. An activated conda
+     agent. Its folder of programs is then on your PATH, so a `git` or a `uv`
+     in it is started too. The support CLI's commands then run its Python;
+     everything else does too when uv has installed no Python of its own. An activated conda
      environment runs everything else even then. The Prior Art pack's script
      lines pass uv only `PATH` and `HOME`, so for them the Pythons uv keeps in
      a folder that `UV_PYTHON_INSTALL_DIR` or `XDG_DATA_HOME` names count as

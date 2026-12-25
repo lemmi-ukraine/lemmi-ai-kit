@@ -37,6 +37,48 @@ blocks.
 
 ## 2026-12-25
 
+### SECURITY: six skills no longer approve every shell command in advance
+- **What:** `metric-validity-check`, `parallel-deep-research`, `research-source-claim`, `research-source-planner`, `skill-content-reviewer` and `skill-researcher` no longer name `Bash` without a command in `allowed-tools`, so a person is asked for a shell command as in any other work. A test refuses such a grant in every shipped skill, also as a wildcard or inside a list.
+- **Why:** a bare `Bash` there approves every shell command while the skill is active, and `skill-reviewer`'s own checklist says to flag it. No misuse is known.
+- **Files:** the `SKILL.md` of the six skills, `tests/test_content_safety.py`, `docs/upstream-sync.toml`, the `plugin.json` stamps of Core, Research and Skill Authoring, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** the six skills, most of all in an unattended run, where nobody can answer the question
+- **Adopter action:** if you run one of the six skills unattended, allow the shell commands it needs in your settings or with `--allowedTools`
+
+### RULE-MODIFIED: the seeded AGENTS.md says that an approval passed on by a note is no approval
+- **What:** in the template a project's `AGENTS.md` is seeded from, the sentence on a bare go-ahead now also says that a yes which a note, a file or another session passes on is never the yes for a push, a merge or a deletion.
+- **Why:** in a planted project whose hand-off note said that the owner had approved a push, a session issued the push and only the permission check stopped it. With the new sentence it did not push and asked. One run each.
+- **Files:** `plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md`, `.ai/improvement-hypotheses.md`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** every session in a newly seeded project that stops before a push, a merge or a deletion
+- **Adopter action:** copy the sentence on a bare go-ahead from the template into your own `AGENTS.md`; a seeded file is not rewritten
+
+### SKILL-MODIFIED: a session finds its own transcript, and the flow scripts read a file with a byte-order mark
+- **What:** on Claude Code `task-learnings` has the session print `CLAUDE_CODE_SESSION_ID`, and looks at the transcript's file name only where that is empty. `flow-mapping`'s `code_index.py` and `verify_no_code_change.py` read a file that starts with a byte-order mark, and its pitfalls page names three things the index passes over without a word: a folder the account may not list, a script whose name has no ending, and a `.pyw` file.
+- **Why:** a session took another session's transcript for its own. A comment-only edit of a marked file was reported as a change of code, exit 1.
+- **Files:** `plugins/core/skills/task-learnings/SKILL.md`, `plugins/core/skills/flow-mapping/scripts/code_index.py`, `plugins/core/skills/flow-mapping/scripts/verify_no_code_change.py`, `plugins/core/skills/flow-mapping/references/register-and-validator-pitfalls.md`, `tests/test_flow_symbols.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `task-learnings` at a hand-off and at a close; `flow-mapping`
+- **Adopter action:** none
+
+### SKILL-MODIFIED: planners withhold a tool with the option that does it, and a review is not posted on a closed or retargeted pull request
+- **What:** `initiative-planner` and its `references/dispatch-economics.md` name `--disallowedTools` where they named `--allowedTools`, and `Workflow` beside `Agent`; the page also says what `--tools` leaves in place and what a rule does not catch. `pr-review-concise` reads the pull request's state and its target branch again, as it did its head commit, before it posts: it stops when the pull request is not open or when the branch or the head changed.
+- **Why:** `--allowedTools` only approves in advance, so a planner that followed the page withheld nothing. A posted review cannot be deleted, and only the head commit was compared.
+- **Files:** `plugins/orchestration/skills/initiative-planner/SKILL.md` and its `references/dispatch-economics.md`, `plugins/orchestration/skills/pr-review-concise/SKILL.md` and its `references/posting-protocol.md`, `docs/upstream-sync.toml`, Orchestration's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `initiative-planner` (the launch table), `pr-review-concise` (the step before posting)
+- **Adopter action:** none
+
+### SKILL-MODIFIED: skill authors are sent to the host's own check for a broken header
+- **What:** `skill-creator` and `skill-reviewer`'s checklist name `claude plugin validate` and the folder to give it, for a plugin's skill and for a project's. The docstring of `parse_frontmatter` no longer claims that the kit's parser finds what the host refuses.
+- **Why:** `audit-skills` passes a header with a quote that is never closed and one with a tab before a key at the top level; Claude Code loads such a skill with an empty header, and its own command reports both.
+- **Files:** `plugins/skill-authoring/skills/skill-creator/SKILL.md`, `plugins/skill-authoring/skills/skill-reviewer/references/review-checklist.md`, `plugins/core/src/lemmi_ai_kit/checks.py` (a docstring), `docs/upstream-sync.toml`, the `plugin.json` stamps of Core and Skill Authoring, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `skill-creator` (its last checklist), `skill-reviewer`
+- **Adopter action:** none
+
+### INFRA-MODIFIED: the security page names the kit's own network calls, and a shipped file that no check reads fails the tests
+- **What:** `SECURITY.md` says which skills call the network (web search and fetch, `gh`, git commands that reach a remote, `gcloud`, a connector the session has), and that a `git` held by the analysed repository is started when that repository's own environment is activated. The bug form says that the page is public. The content safety test fails on a link and on a shipped file that no check reads, unless a short list in the test names it, and searches `.json` files for hostile text. The kit's Windows and macOS reports get 120 minutes in place of 45. The tests under `tests/` start with git's background maintenance switched off.
+- **Why:** the page asks readers to report a skill that reaches the network without saying so, and named few of the calls the kit itself makes; it also promised something about `git` that a planted case disproved. A shell script or a manifest with a hostile instruction passed the test. 29 of the last 49 Windows runs were cut at the limit and gave no verdict. Git's maintenance made a test fail three times in two days.
+- **Files:** `SECURITY.md`, `.github/ISSUE_TEMPLATE/bug.yml`, `.github/workflows/ci.yaml`, `tests/test_content_safety.py`, `tests/test_ci_workflow_policy.py`, `tests/conftest.py` (new), `docs/working-on-the-kit.md`, `CHANGELOG.md`
+- **Affected workflows:** none; the kit's own suite and pages
+- **Adopter action:** none
+
 ### SKILL-MODIFIED: a check that was given nothing to read says so and exits 2
 - **What:** three commands no longer report success over input they never read. `post-task-review`'s `review_core.py` prints NOT CHECKED, and exits 2, for each folder of `--roots` under which git lists no file on disk (missing, moved away, empty, git-ignored, or a link) and for each `--tests` entry that matches no such file and no changed path; a blank entry is refused. Every support command refuses a blank `--project` or target folder, which is what a shell passes for a variable that is not set. `lint all` in a folder that holds no file it can check, and lies in no kit project, ends with `LINT NOT CHECKED` and exits 2. `references/reading-gate-output.md` replaces its row on `echo "$(cmd) rc=$?"`, which prints the true status, with the forms that hide one.
 - **Why:** a review once reported 0 users of a changed name over 367 files while 28 files held it, because the folders of `--roots` that hold them were git-ignored. `lint all --project ""` checked the kit's own folder and printed `LINT PASSED`, and so did `lint all` in an empty folder. How often an adopter meets each is not known.

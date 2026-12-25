@@ -299,6 +299,10 @@ Traps met in this repository's own suite; each cost a red run or a false green.
 - Set `GIT_OPTIONAL_LOCKS=0` only around commands that must not write a shared checkout, never for a
   test run: a control in `tests/test_close_state.py` needs git to rewrite the index. Run pytest with
   `env -u GIT_OPTIONAL_LOCKS`.
+- `tests/conftest.py` starts every test under `tests/` with git's setting `maintenance.auto` off,
+  because git runs its own maintenance in the background after a commit and the lock file of that run
+  appears between two snapshots of a test; the setting does not reach a test that drops the `GIT_*`
+  variables, nor the repository that receives a push.
 
 ## Mutants and planted controls
 
@@ -525,8 +529,8 @@ trap test`, with a 10-minute limit. That test starts the hooks, the search serve
 print for their scripts and the flow check's helper in front of files a project could plant to choose
 the Python that runs the kit's own code, and the last two also with a `PYTHONPATH` set that names a
 module. Inside the suite its result would be easy to miss, since the Windows suite has known failures
-and runs close to its time limit, so it gets its own step; the suite step still runs after it,
-whatever it shows. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
+and a long log, so it gets its own step; the suite step still runs after it, whatever it shows, with
+a limit of 120 minutes. Like the rest of the job it blocks nothing; in `checks` the same test runs inside
 the suite and blocks. Before merging a change to how the kit starts Python (the hook commands, the
 server's declaration in `plugins/core/.mcp.json`, `helper_command` and `_bounded_run` in flow-mapping's
 `scripts/code_index.py`, the probe starts of `validate_flow_map.py` and `validate_register.py` there, or
