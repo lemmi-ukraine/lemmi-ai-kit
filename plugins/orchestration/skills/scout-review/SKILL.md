@@ -62,16 +62,17 @@ placeholders; do not improvise leaner prompts — the guardrails in them are the
 ### 0. Scope + review profile (you, inline)
 
 - For a pull request, settle its host and repository before the first read. This skill reads
-  pull requests from GitHub only (github.com or a GitHub Enterprise host): take the host from
-  the link, and on another one, such as GitLab or Bitbucket, say so and stop. When the name
-  does not show which it is, go on if `gh pr view <link> --json url` answers, else ask.
-  Compare the link's owner and repository with the checkout's, which
-  `gh api repos/{owner}/{repo} --jq .html_url` prints (on an Enterprise host, add
-  `--hostname <host>` to every `gh api` call). When they differ, or that call fails, say so,
-  write the link's in place of `{owner}/{repo}` in any `gh api` call, and go on only in a
-  clone of the link's repository or of a fork of it: the reviewers read callers, siblings
-  and tests there. Give `gh pr` the link, never a bare number, which it looks up in the
-  checkout's repository.
+  pull requests from GitHub only (github.com or a GitHub Enterprise host): on another host,
+  such as GitLab or Bitbucket, say so and stop. When the name does not show which it is, go
+  on if `gh pr view <n or link> --json url` answers, else ask. Take host, owner and repository
+  from the link that call prints, also when you were given only a number: it carries a renamed
+  repository's current name. Compare all three with the checkout's, which
+  `gh repo view --json url` prints. When they differ, that call fails, or `GH_REPO` is set,
+  say so, and go on only in a clone of the link's repository or of a fork of it: the reviewers
+  read callers, siblings and tests there. Give every later `gh pr` call the link, never the
+  number, which `gh` looks up in the checkout's repository or in `GH_REPO`'s, and every
+  `gh api` call `--hostname <host>` and the link's owner and repository instead of
+  `{owner}/{repo}`.
 - Resolve the diff: working tree vs `HEAD`, branch vs `base=<ref>`, or `gh pr diff <link>`.
   If the diff is empty, say so and stop. Note its base revision for the deep
   reviewers' brief: `HEAD` for the working tree, `git rev-parse <ref>` for a branch,
