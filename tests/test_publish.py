@@ -91,13 +91,9 @@ _RESTAMP = "0.2.0+codex.20260102000000"
 _HOST_MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json")
 
 
-def _write_manifests(
-    pack: Path, version: str, *hosts: str, description: str | None = None
-) -> None:
-    """Both host manifests at `version`, or only the `hosts` named."""
-    data: dict[str, str] = {"name": pack.name, "version": version}
-    if description is not None:
-        data["description"] = description
+def _write_manifests(pack: Path, version: str, *hosts: str, **fields: object) -> None:
+    """Both host manifests at `version`, or only the `hosts` named, with extra `fields`."""
+    data: dict[str, object] = {"name": pack.name, "version": version, **fields}
     for host in hosts or _HOST_MANIFESTS:
         _write(pack / host, json.dumps(data, indent=2) + "\n")
 
@@ -537,6 +533,7 @@ def test_checkout_root_outside_a_checkout_raises(tmp_path: Path) -> None:
 
 _DRIFT = "payload changed since its version was set"
 _DEMO_SKILL = "plugins/demo/skills/x/SKILL.md"
+_DEMO_MANIFESTS = tuple(f"plugins/demo/{host}" for host in _HOST_MANIFESTS)
 
 
 def _rev(repo: Path) -> str:
@@ -754,7 +751,7 @@ def test_a_manifest_edit_that_keeps_the_version_does_not_move_the_stamp(
     """The version was set where it CHANGED, not at the newest commit touching a manifest.
 
     The skill edit rides in the same commit as a description added to both manifests.
-    Measured from that commit the edit would vanish; measured from the stamp it blocks.
+    Measured from that commit both edits would vanish; measured from the stamp they block.
     """
     repo, stamped = _stamped_repo(tmp_path)
     _write_manifests(repo / "plugins" / "demo", _STAMP, description="now described")
@@ -763,7 +760,117 @@ def test_a_manifest_edit_that_keeps_the_version_does_not_move_the_stamp(
 
     record = _demo_drift(repo)
     assert record.set_at == (stamped,)
-    assert record.paths == (_DEMO_SKILL,)
+    assert record.paths == (*_DEMO_MANIFESTS, _DEMO_SKILL)
+
+
+@pytest.mark.parametrize("host", _HOST_MANIFESTS)
+@pytest.mark.parametrize(
+    ("field", "before", "after"),
+    [
+        pytest.param(
+            "hooks",
+            {"Stop": [{"hooks": [{"type": "command", "command": "demo-check"}]}]},
+            {"Stop": [{"hooks": [{"type": "command", "command": "demo-check -q"}]}]},
+            id="hook-registration",
+        ),
+        pytest.param(
+            "mcpServers",
+            {"demo": {"command": "demo-server", "args": ["serve"]}},
+            {"demo": {"command": "demo-server", "args": ["serve", "--stdio"]}},
+            id="server-entry",
+        ),
+        pytest.param(
+            "description", "Does one thing.", "Does two things.", id="description"
+        ),
+        # Only the pack's own version is left out: this one is a field like any other.
+        pytest.param(
+            "dependencies",
+            [{"name": "other", "version": "^1.0.0"}],
+            [{"name": "other", "version": "^2.0.0"}],
+            id="version-of-a-dependency",
+        ),
+        # Python calls these two equal, and a host reading the JSON need not.
+        pytest.param("strict", True, 1, id="true-to-1"),
+    ],
+)
+def test_a_change_only_in_a_host_manifest_blocks(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    host: str,
+    field: str,
+    before: object,
+    after: object,
+) -> None:
+    """A host reads its hooks, servers and description out of the manifest itself.
+
+    So an edit there ships like any payload file, and under an unchanged version it
+    reaches no installed copy.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    pack = repo / "plugins" / "demo"
+    _write_manifests(pack, _RESTAMP, **{field: before})
+    stamped = _commit_all(repo, "stamp with the field in place")
+    assert _demo_drift(repo).paths == (), "precondition: nothing changed yet"
+
+    _write_manifests(pack, _RESTAMP, host, **{field: after})
+    _commit_all(repo, "change the field in one manifest, keep the version")
+
+    record = _demo_drift(repo)
+    assert record.set_at == (stamped,)
+    assert record.paths == (f"plugins/demo/{host}",)
+
+    assert main(["publish-check", "--repo", str(repo)]) == 1
+    out = capsys.readouterr().out
+    assert f"BLOCKED {_DRIFT} (1)" in out
+    assert f"- plugins/demo/{host}" in out
+
+
+@pytest.mark.parametrize(
+    "restamped",
+    [_HOST_MANIFESTS, _HOST_MANIFESTS[:1], _HOST_MANIFESTS[1:]],
+    ids=["both", "claude-only", "codex-only"],
+)
+def test_a_manifest_whose_version_alone_changed_is_not_drift(
+    tmp_path: Path, restamped: tuple[str, ...]
+) -> None:
+    """The control for the test above: a restamp is a change to exactly these files."""
+    repo, _ = _stamped_repo(tmp_path)
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP, *restamped)
+    _commit_all(repo, "restamp, change nothing else")
+
+    assert _demo_drift(repo).paths == ()
+    assert main(["publish-check", "--repo", str(repo)]) == 0
+
+
+def test_a_reformatted_manifest_is_not_drift(tmp_path: Path) -> None:
+    """The fields are compared, not the bytes: no host reads indentation or key order.
+
+    The two manifests differ here, as a real pack's do, so each must meet its own history.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    for host in _HOST_MANIFESTS:
+        _write_manifests(repo / "plugins" / "demo", _RESTAMP, host, description=host)
+    _commit_all(repo, "restamp, with a description of its own in each manifest")
+    for path in _DEMO_MANIFESTS:
+        fields = json.loads((repo / path).read_text(encoding="utf-8"))
+        _write(repo / path, json.dumps(dict(reversed(fields.items()))))
+    _commit_all(repo, "reformat both manifests, keep every value")
+
+    assert _demo_drift(repo).paths == ()
+
+
+def test_a_host_manifest_is_held_to_its_own_version_only(tmp_path: Path) -> None:
+    """Codex keeps its version here, and never reads the manifest that Claude reads.
+
+    The edited manifest carries a new version, so every copy that reads it is updated.
+    """
+    repo, _ = _stamped_repo(tmp_path)
+    _write_manifests(
+        repo / "plugins" / "demo", _RESTAMP, _HOST_MANIFESTS[0], description="New."
+    )
+    _commit_all(repo, "describe and restamp the Claude manifest only")
+
+    assert _demo_drift(repo).paths == ()
 
 
 def test_a_reused_version_string_is_measured_from_every_time_it_was_set(
@@ -771,20 +878,20 @@ def test_a_reused_version_string_is_measured_from_every_time_it_was_set(
 ) -> None:
     """Stamp, then edit and restamp, then back to the first stamp: a reverted restamp.
 
-    A copy installed at the first stamp holds the unedited skill and is told it is
-    current, so the drift is measured from every commit that set the string, not only
-    from the newest run of it.
+    A copy installed at the first stamp holds the unedited skill and manifests and is
+    told it is current, so the drift is measured from every commit that set the string,
+    not only from the newest run of it.
     """
     repo, stamped = _stamped_repo(tmp_path)
     _edit_skill(repo)
-    _write_manifests(repo / "plugins" / "demo", _RESTAMP)
+    _write_manifests(repo / "plugins" / "demo", _RESTAMP, description="New.")
     _commit_all(repo, "edit and restamp")
-    _write_manifests(repo / "plugins" / "demo", _STAMP)
+    _write_manifests(repo / "plugins" / "demo", _STAMP, description="New.")
     reverted = _commit_all(repo, "back to the first stamp")
 
     record = _demo_drift(repo)
     assert set(record.set_at) == {reverted, stamped}
-    assert record.paths == (_DEMO_SKILL,)
+    assert record.paths == (*_DEMO_MANIFESTS, _DEMO_SKILL)
 
 
 def test_a_pack_with_no_host_manifest_cannot_measure(
