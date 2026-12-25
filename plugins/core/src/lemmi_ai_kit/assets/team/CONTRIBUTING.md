@@ -29,7 +29,8 @@ pull-requests: [https://github.com/example/api/pull/12]
 | `blocked` | waits for something | `depends-on`: the short name of a task, or words in double quotes |
 | `done`, `dropped` | over | `closed: 2026-12-31`, and for `done` the `owner` |
 
-Every task names its `services`, as `.ai/team-map.md` spells them. `owner` is one login of the git host.
+Every task names its `services`, as `.ai/team-map.md` spells them; work on this project itself has
+`services: []`. `owner` is one login of the git host.
 
 **Never edit `PROGRESS.md`.** It is built from these lines, and the next build overwrites what somebody wrote there.
 

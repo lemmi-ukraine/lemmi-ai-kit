@@ -110,9 +110,10 @@ another text than the installed kit writes, or, in the specs layout, `team block
 Say: **"Publish the team project."** The agent checks the files of the first commit before it makes
 it, and the files and the message of each commit you already made that the push would send too: no file
 from a service folder or a local-only folder, no URL with a password, no http or https URL with a user
-name, no absolute home path, and, on a first push, one branch only. **It finds no other secret:** a
-token or a key in a file passes, so read the table's list of files before you say yes. It names those
-commits, and each team file that git ignores, which no member would get. After your yes it creates the
+name, no absolute home path, no key or token of a form it knows, no file whose name says that it holds
+keys, such as `.env`, and, on a first push, one branch only. **It finds no other secret:** a password in
+plain words or a key in an archive passes, so read the table's list of files before you say yes. It names
+those commits, and each team file that git ignores, which no member would get. After your yes it creates the
 repository as private, reads its visibility back, and pushes only when that reads private. It never
 pushes with force, tags or a mirror.
 

@@ -128,8 +128,8 @@ pull-requests: [https://github.com/example/api/pull/12]
 ```
 
 - One `field: value` a line, names in small letters, lists in square brackets. A field with nothing in it
-  may be left out. `services` holds names of the team map, and is empty for work on the team project
-  itself.
+  may be left out, but `status` and `services` never. `services` holds names of the team map; work on the
+  team project itself has `services: []`.
 - In `depends-on` a bare word is the slug of a task on the default branch. Every other wait stands in double
   quotes, in the member's words, also one for a task that is not merged yet.
 - `closed` is a day, `2026-12-31`, and stands there only for `done` and `dropped`.
@@ -171,23 +171,22 @@ The states file is `<team>/.ai/tmp/changes/states.json`. Read the addresses it l
 two in this loop (for "finish": those of the task). An address on another host than `github.com` stays "not checked".
 
 ```bash
-mkdir -p "<team>/.ai/tmp/changes" && cd "<team>/.ai/tmp/changes" || exit 1
-: > states.jsonl
+: > "<team>/.ai/tmp/changes/states.jsonl"
 for url in \
   "https://github.com/example/api/pull/12" \
   "https://github.com/example/web/pull/7"
 do
-  if line="$(gh pr view "$url" --json url,state 2> states.err)"; then
-    printf '%s\n' "$line" >> states.jsonl
+  if line="$(gh pr view "$url" --json url,state 2> "<team>/.ai/tmp/changes/states.err")"; then
+    printf '%s\n' "$line" >> "<team>/.ai/tmp/changes/states.jsonl"
   else
-    printf 'not read: %s: %s\n' "$url" "$(tr '\n' ' ' < states.err)"
-    if grep -qiE 'rate limit|HTTP 429|HTTP 401|HTTP 5[0-9][0-9]|error connecting|gh auth login' states.err; then
+    printf 'not read: %s: %s\n' "$url" "$(tr '\n' ' ' < "<team>/.ai/tmp/changes/states.err")"
+    if grep -qiE 'rate limit|HTTP 429|HTTP 401|HTTP 5[0-9][0-9]|error connecting|gh auth login' "<team>/.ai/tmp/changes/states.err"; then
       echo "stopped here"; break
     fi
   fi
 done
-printf '[%s]\n' "$(paste -sd , states.jsonl)" > states.json
-cat states.json
+printf '[%s]\n' "$(paste -sd , "<team>/.ai/tmp/changes/states.jsonl")" > "<team>/.ai/tmp/changes/states.json"
+cat "<team>/.ai/tmp/changes/states.json"
 ```
 
 After `stopped here` read no more of these addresses. After a limit (`rate limit`, `HTTP 429`) there is no further `gh` call at all in this
