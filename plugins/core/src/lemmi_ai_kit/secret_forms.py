@@ -77,10 +77,23 @@ _AWS_EXAMPLE = re.compile(r"A[KS]IA[A-Z0-9]{9}EXAMPLE")
 # A word of a name: at most 20 letters, small, in capitals, with one capital at the start or in camel
 # case, and up to 3 digits after them; or a whole number. So a run of 24 letters and digits, the
 # shortest `sk-` key in use, is a word only when it holds nothing but digits. Of a million made-up keys
-# of each usual shape at most 2 read as such words, all of them UUIDs.
+# of each usual shape a few read as such words, those that are UUIDs.
 _WORD = (
     r"(?:(?=[A-Za-z]{1,20}(?![A-Za-z]))(?:[A-Z]?[a-z]++(?:[A-Z][a-z]++)*+|[A-Z]++)"
     r"[0-9]{0,3}+(?![0-9])|[0-9]++)"
+)
+# What the field `private_key` can hold and is no key: a value in `<...>` or `${...}`, and one without
+# 20 characters of base64 or hexadecimal in a row, as a sentence is. The same signs write a path, so a
+# run of words, or of parts with at most 5 letters and digits such as `k8s`, with `/`, `-` or `_`
+# between them does not count, however long it is. JSON may write a `/` as `\/`. Of a million made-up
+# keys of 32 bytes none reads as such a path.
+_KEY_SIGN = r"(?:[A-Za-z0-9+/_-]|\\/)"
+_PART = rf"(?:{_WORD}|[A-Za-z0-9]{{1,5}})(?![A-Za-z0-9])"
+_GAP = r"(?:[-_/]|\\/)"
+_PATH = rf"{_GAP}*+{_PART}(?:{_GAP}++{_PART})*+{_GAP}*+(?!{_KEY_SIGN})"
+_NO_KEY = (
+    r"(?:<[^<>\"]*>|\$\{[^{}\"]*\}"
+    rf"|(?:[^\"\\A-Za-z0-9+/_-]++|\\(?!/)|{_PATH}|{_KEY_SIGN}{{1,19}}+(?!{_KEY_SIGN}))*+)"
 )
 
 # The more exact a name is, the earlier its form stands: a value that two forms match gets the first
@@ -211,8 +224,10 @@ FORMS: tuple[SecretForm, ...] = (
         "private_key field in JSON",
         re.compile(r'"private_key"\s*:\s*"[^"\]]{8,}"'),
         letters=('"private_key"',),
-        # The placeholder of the other forms, inside the quotes.
-        harmless=re.compile(r'"private_key"\s*:\s*"[^"]{0,14}?([^"])\1{11,}+"'),
+        # `_NO_KEY`, and the placeholder of the other forms, inside the quotes.
+        harmless=re.compile(
+            rf'"private_key"\s*:\s*"(?:{_NO_KEY}|[^"]{{0,14}}?([^"])\1{{11,}}+)"'
+        ),
     ),
 )
 
