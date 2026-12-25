@@ -1,17 +1,28 @@
-"""What the bytes of a file or of a message that a push would send are refused for.
+"""What a content or a name that a push would send is refused for.
 
-`reasons` judges one content: an http or https URL with user information, any URL with a password,
-and an absolute home path. Which contents a push sends is read in `team_project.py`; this module
-opens nothing and runs nothing.
+`reasons` judges the bytes of a file, a message or a text: a key or a token of a known form
+(`secret_forms.py`), an http or https URL with user information, any URL with a password, and an
+absolute home path. `name_reasons` judges a name, such as a branch's, and `masked` takes each value
+out of a line before it is printed. `looked_for` says what all of this finds, and that it finds
+nothing else. Which contents a push sends is read in `team_project.py`; this module opens nothing
+and runs nothing.
 """
 
 from __future__ import annotations
 
 import codecs
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 from lemmi_ai_kit import checks
+from lemmi_ai_kit.secret_forms import (
+    EXAMPLE_ENDINGS,
+    FORMS,
+    REFUSED_NAMES,
+    SecretForm,
+    secrets_in,
+    secrets_in_name,
+)
 
 # The text checks of `preflight`: an http or https URL with user information, and any URL with a
 # password. `git@host:path` and `ssh://git@host/path` hold neither, and neither does a regular
@@ -36,7 +47,7 @@ _RAW_PASSWORD_RE = re.compile(
 )
 _URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)
 
-# What a file's content is refused for, in the order it is printed.
+# What a content is refused for beside the forms of `secret_forms.py`.
 HOLDS_A_URL = (
     "holds an http or https URL with user information, or a URL with a password"
 )
@@ -88,52 +99,121 @@ _ENCODINGS = (
 )
 
 
-def _texts(data: bytes) -> Iterator[str]:
-    """`data` as text: read as UTF-8, an undecodable byte replaced, in pieces that end at a line
-    end, which no match crosses, so that a large file is never decoded whole; then, after a byte
-    order mark of UTF-16 or UTF-32, in that encoding too: a file with such a mark can hold lines
-    another program added in UTF-8."""
-    at = 0
+def _texts(data: bytes) -> Iterator[tuple[int, str]]:
+    """`data` as text, each part with the number of its first line: read as UTF-8, an undecodable
+    byte replaced, in pieces that end at a line end, which no match crosses, so that a large file
+    is never decoded whole; then, after a byte order mark of UTF-16 or UTF-32, in that encoding
+    too, whole and so from line 1: a file with such a mark can hold lines another program added in
+    UTF-8."""
+    at, line = 0, 1
     while at < len(data):
         end = data.find(b"\n", at + _PIECE) + 1 or len(data)
-        yield data[at:end].decode("utf-8", errors="replace")
+        yield line, data[at:end].decode("utf-8", errors="replace")
+        line += data.count(b"\n", at, end)
         at = end
     for mark, encoding in _ENCODINGS:
         if data.startswith(mark):
-            yield data.decode(encoding, errors="replace")
+            yield 1, data.decode(encoding, errors="replace")
 
 
-def _holds_home_path(text: str) -> bool:
-    """Whether an absolute path of `text`, read as `_PATH_WORDS`, passes through a home folder. Only
-    a line that holds the name of one is read so."""
+def _first(text: str, patterns: Sequence[re.Pattern[str]]) -> int | None:
+    """Where the first match of any of `patterns` in `text` starts."""
+    found = (pattern.search(text) for pattern in patterns)
+    return min((match.start() for match in found if match is not None), default=None)
+
+
+def _first_home_path(text: str) -> int | None:
+    """Where the first absolute path of `text`, read as `_PATH_WORDS`, that passes through a home
+    folder starts. Only a line that holds the name of one is read so."""
     at = 0
     while (found := _HOME_RE.search(text, at)) is not None:
         start = max(at, text.rfind("\n", at, found.start()) + 1)
         end = text.find("\n", found.end())
         at = len(text) if end < 0 else end
-        if any(
-            _HOME_RE.search(word["absolute"] or "")
-            for word in _PATH_WORDS.finditer(text, start, at)
-        ):
-            return True
-    return False
+        for word in _PATH_WORDS.finditer(text, start, at):
+            if _HOME_RE.search(word["absolute"] or ""):
+                return word.start()
+    return None
 
 
-def reasons(data: bytes) -> frozenset[str]:
-    """What a file with the content `data` is refused for. Content with a NUL byte and no byte
-    order mark is binary (`_BINARY_PATTERNS`): any path through a home folder counts there, since
-    the byte before a text is its length, or another text's last."""
+def reasons(data: bytes) -> dict[str, int]:
+    """What the content `data` is refused for, each reason once and with the first line that gives
+    it, counted from 1 in the whole content as an editor shows it. Content with a NUL byte and no
+    byte order mark is binary (`_BINARY_PATTERNS`): any path through a home folder counts there,
+    since the byte before a text is its length, or another text's last."""
     marks = (codecs.BOM_UTF8, *(mark for mark, _ in _ENCODINGS))
     binary = b"\0" in data and not data.startswith(marks)
     patterns = _BINARY_PATTERNS if binary else _PATH_PATTERNS
-    found: set[str] = set()
-    for text in _texts(data):
+    url = path = 0
+    for line, text in _texts(data):
         # JSON may escape each slash of a URL.
         plain = text.replace("\\/", "/")
-        if "://" in plain and any(pattern.search(plain) for pattern in _URL_PATTERNS):
-            found.add(HOLDS_A_URL)
-        if any(pattern.search(text) for pattern in patterns) or (
-            _HOME_RE.search(text) is not None if binary else _holds_home_path(text)
-        ):
-            found.add(HOLDS_A_PATH)
-    return frozenset(found)
+        if not url and "://" in plain:
+            at = _first(plain, _URL_PATTERNS)
+            url = 0 if at is None else line + plain.count("\n", 0, at)
+        if not path:
+            home = _first(text, (_HOME_RE,)) if binary else _first_home_path(text)
+            starts = (_first(text, patterns), home)
+            at = min((start for start in starts if start is not None), default=None)
+            path = 0 if at is None else line + text.count("\n", 0, at)
+    found = {HOLDS_A_URL: url, HOLDS_A_PATH: path}
+    for finding in secrets_in(data):
+        found.setdefault(_holds(finding.form), finding.line)
+    return {reason: line for reason, line in found.items() if line}
+
+
+def _holds(form: str) -> str:
+    """The reason that a value of `form` gives: an npm token, an AWS access key, a GitHub token."""
+    return f"holds {'an' if form[0] in 'An' else 'a'} {form}"
+
+
+def way_out(reason: str) -> str:
+    """What the refusal of a content for `reason` ends with. Nothing skips a finding, so for a
+    form it says how a text can show the place of a value."""
+    if reason in (HOLDS_A_URL, HOLDS_A_PATH):
+        return ""
+    return "; a placeholder is written <your token>, which passes"
+
+
+def name_reasons(name: str) -> tuple[str, ...]:
+    """What the name of a file or a branch is refused for: each known form it holds."""
+    return tuple(_holds(form) for form in secrets_in_name(name))
+
+
+def masked(line: str) -> str:
+    """`line` with the name of the form in brackets in the place of each value it holds. A value
+    that only shows once its neighbour is taken out is taken out too."""
+    before = ""
+    while line != before:
+        before = line
+        for form in FORMS:
+            line = form.pattern.sub(
+                lambda match, form=form: _shown(form, match[0]), line
+            )
+    return line
+
+
+def _shown(form: SecretForm, text: str) -> str:
+    """What `masked` prints for `text`, which fits the pattern of `form`."""
+    harmless = form.harmless is not None and form.harmless.fullmatch(text)
+    return text if harmless else f"[{form.name}]"
+
+
+# What the check cannot find, said in each run.
+_LIMITS = (
+    "nothing else is looked for; archives and office documents are searched as they are, "
+    "not unpacked"
+)
+
+
+def looked_for() -> tuple[str, ...]:
+    """The lines that say what the check finds, and that it finds nothing else."""
+    *endings, last = (f".{ending}" for ending in EXAMPLE_ENDINGS)
+    return (
+        "looked for: an http or https URL with user information, a URL with a password, an "
+        "absolute home path, and a key or token of these forms: "
+        + ", ".join(form.name for form in FORMS),
+        f"refused by name: {', '.join(REFUSED_NAMES)}; a name after .env. passes when it ends in "
+        f"{', '.join(endings)} or {last}",
+        _LIMITS,
+    )

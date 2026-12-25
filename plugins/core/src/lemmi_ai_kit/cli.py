@@ -88,7 +88,8 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
   `git clone -- <url> <folder>` for each missing one whose values pass the checks, and in the
   specs layout says whether the workspace folder's CLAUDE.md holds the current team block and
   imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
-  hold and refuses what must not be pushed;
+  hold and refuses what must not be pushed, the name of the branch (`--branch`) and the text of
+  the pull request (`--text`) included;
   `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
   team block and that import in the specs layout; `where` prints the team project that the folder
   of `--from` belongs to: its path, layout, default branch and docs home, and the folder of its
@@ -824,13 +825,16 @@ def _build_parser() -> argparse.ArgumentParser:
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
             "preflight lists the files a first commit of the team project would hold and "
             "refuses a file under a service folder (one the map names, or a repository at any "
-            "depth that the .gitmodules git tracks does not name) or a local-only folder, a URL "
-            "with user information or a password and an absolute home path, each in a file or in "
-            "the message of a commit the push would send, more than one branch where nothing was "
+            "depth that the .gitmodules git tracks does not name) or a local-only folder, a file "
+            "whose name says that it holds keys, such as .env, a key or a token of a known form, a "
+            "URL with user information or a password and an absolute home path, each in a file, in "
+            "the message of a commit the push would send or in a text that --text names, a file or "
+            "branch name that holds such a key, more than one branch where nothing was "
             "pushed to origin yet, and a detached HEAD where something was. There it "
             "reads what HEAD's unpushed commits, those of a merge in progress and the uncommitted "
-            "changes hold, and no more. It reads a git-lfs file's content where this clone has it, "
-            "and UTF-16 or UTF-32 text only after a byte order mark. A 'left out:' line names a "
+            "changes hold, and no more. A refusal names the line and the oldest commit, never the "
+            "value, and each run prints the forms and names it looks for. A git-lfs file whose "
+            "content is not on this machine is could not measure. A 'left out:' line names a "
             "team file git ignores and changes no exit code. "
             "In the specs layout status also says whether the workspace folder's CLAUDE.md holds "
             "the current team block and imports the specs repository's AGENTS.md. "
@@ -874,6 +878,24 @@ def _build_parser() -> argparse.ArgumentParser:
         "--write",
         action="store_true",
         help="parent-claude only: write the CLAUDE.md it shows",
+    )
+    team_project_p.add_argument(
+        "--branch",
+        metavar="NAME",
+        help=(
+            "preflight only: the name the branch gets on the host; without it the name of the local "
+            "branch is checked"
+        ),
+    )
+    team_project_p.add_argument(
+        "--text",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help=(
+            "preflight only, any number of times: a UTF-8 text that goes out beside the push, such as "
+            "the title or the text of a pull request, absolute"
+        ),
     )
 
     cite_check_p = sub.add_parser(
@@ -3261,6 +3283,8 @@ def _cmd_team_project(args: argparse.Namespace) -> int:
         Path(asked),
         service_index.parent_claude,
         write=cast(bool, args.write),
+        branch=cast("str | None", args.branch),
+        texts=cast("list[str]", args.text),
     )
     if action == team_project.WHERE:
         sys.stdout.flush()

@@ -973,7 +973,8 @@ def _value(action: argparse.Action) -> str:
 
 def _required_words(words: tuple[str, ...], skip: argparse.Action) -> list[str]:
     """What the command `words` requires besides `skip`: a value for each required positional,
-    then each required option with a value."""
+    then each required option with a value, then the first option of each group that requires one
+    (`team-project` takes `--project` or `--from`)."""
     command = dict(_commands(cli._build_parser()))[words]  # pyright: ignore[reportPrivateUsage]
     found: list[str] = []
     for action in command._actions:  # pyright: ignore[reportPrivateUsage]
@@ -983,6 +984,10 @@ def _required_words(words: tuple[str, ...], skip: argparse.Action) -> list[str]:
             found.append(_value(action))
         elif action.option_strings and action.required:
             found += [action.option_strings[0], _value(action)]
+    for group in command._mutually_exclusive_groups:  # pyright: ignore[reportPrivateUsage]
+        members = group._group_actions  # pyright: ignore[reportPrivateUsage]
+        if group.required and all(member.dest != skip.dest for member in members):
+            found += [members[0].option_strings[0], _value(members[0])]
     return found
 
 

@@ -38,37 +38,49 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   the team project's own, committed with the team block that service-index writes, and where
   that `CLAUDE.md` is a link, which it never writes through.
 - `preflight` lists the files a first commit of the team project would hold, the staged ones and
-  every file git does not ignore, and checks every copy that could be sent to `origin`: both
-  copies of each index entry (the index copy and the working copy `git add` would stage), the
-  working copy of an untracked file, and every path the push would send with each file's content
-  and each commit's message.
-  With no remote-tracking ref of `origin` this is its first push, which sends what the commits
-  on the local branches add or change, whatever another remote holds. With one it is a later
-  push: what the commits that `HEAD` holds and no such ref holds add or change, no other local
-  branch read. To either, a merge in progress adds the commits it brings in. On a later push an
-  index entry equal to `HEAD`'s, or to that of such a merge, and a working copy git finds
-  unchanged are not judged, since that push does not send them. A working copy is read
-  only when it is a regular file reached through no link inside the project; a link is judged by
-  its target text, never followed. A git-lfs pointer that would be sent is read with the content
-  it names, from the working copy and from git-lfs's store in the git folder; a store that
-  `lfs.storage` puts elsewhere is not read. Text is read as UTF-8 and, only after a byte order
-  mark, as UTF-16 or UTF-32. Its git never fetches: in a partial clone an object that is not
-  local is could not measure. It refuses with exit 1, naming each: a file under a service folder
-  (a folder with a `.git` of its own, at any depth, unless the `.gitmodules` that git tracks names
-  it, and one the map names, in a monorepo, whose service folders are part of it, only with a
-  clone URL); a file under a local-only folder, at any depth, other than that folder's own
-  `.gitignore`; a file or a commit message holding an http or https URL with user information or
-  any URL with a password (an ssh user such as `git@` is allowed, and each slash may be escaped,
-  as JSON can write it); one holding an absolute home path (`leak_check._PATH_PATTERNS` and
-  `_PATH_WORDS`: an absolute path that passes through a folder named `home` or `Users`, at any depth, on any host and
-  in a URL of any scheme but http and https; a relative path or an http or https address that does
-  so is none, though a value in the address's query is read by itself; in binary content a drive
-  letter counts only before `Users`, and a relative path counts as an absolute one); more than one local branch on a first push, since it sends
-  exactly one; and a detached `HEAD` on a later one. It names each of the team's own files
-  (`_TEAM_FILES`) that git ignores in a `left out:` line, which changes no exit code, since a team
-  may mean it. Before the refusals it prints the `not read:` line of `status`, where a repository
-  inside a monorepo makes each service folder of its map count as a repository. It runs git only in
-  the team project, read-only, and a git error is printed with exit 2.
+  every file git does not ignore, and checks every copy that could be sent to `origin`: both copies
+  of each index entry (the index copy and the working copy `git add` would stage), the working copy
+  of an untracked file, and every path the push would send with each file's content and each
+  commit's message.
+  With no remote-tracking ref of `origin` this is its first push, which sends what the commits on
+  the local branches add or change, whatever another remote holds. With one it is a later push:
+  what the commits that `HEAD` holds and no such ref holds add or change, no other local branch
+  read. To either, a merge in progress adds the commits it brings in. On a later push an index
+  entry equal to `HEAD`'s, or to that of such a merge, and a working copy git finds unchanged are
+  not judged, since that push does not send them. A working copy is read only when it is a regular
+  file reached through no link inside the project; a link is judged by its target text, never
+  followed. A git-lfs pointer that would be sent is read with the content it names, from git-lfs's
+  store, in the git folder or where `lfs.storage` puts it, or from the working copy; with neither
+  here it is could not measure, naming each such file. Text is read as UTF-8 and, only after a byte
+  order mark, as UTF-16 or UTF-32; a key or a token is found in UTF-16 without the mark too
+  (`secret_forms.secrets_in`). Its git never fetches: in a partial clone an object that is not
+  local is could not measure.
+  It refuses with exit 1, naming each: a file under a service folder (a folder with a `.git` of its
+  own, at any depth, unless the `.gitmodules` that git tracks names it, and one the map names, in a
+  monorepo, whose service folders are part of it, only with a clone URL); a file under a local-only
+  folder, at any depth, other than that folder's own `.gitignore`; a file that is refused for its
+  name (`secret_forms.refused_name`); a file, a commit message or a name of a file holding a key or
+  a token of a known form (`secret_forms.FORMS`); a file or a commit message holding an http or
+  https URL with user information or any URL with a password (an ssh user such as `git@` is
+  allowed, and each slash may be escaped, as JSON can write it); one holding an absolute home path
+  (`leak_check._PATH_PATTERNS` and `_PATH_WORDS`: an absolute path that passes through a folder
+  named `home` or `Users`, at any depth, on any host and in a URL of any scheme but http and https;
+  a relative path or an http or https address that does so is none, though a value in the address's
+  query is read by itself; in binary content a drive letter counts only before `Users`, and a
+  relative path counts as an absolute one); a branch
+  whose name holds a form, on the host (`--branch`) or without that the local one; a text that goes
+  out beside the push, such as that of a pull request (`--text`), for what a file's content is
+  refused for; more than one local branch on a first push, since it sends exactly one; and a
+  detached `HEAD` on a later one.
+  One file is refused once for one reason: with the line, and with the oldest unpushed commit that
+  holds it and how many later versions do, or none when only the index or the working tree does. No
+  line shows a value: where a name holds one, the form stands in its place (`leak_check.masked`).
+  Each run that ends in ready or refused says what it looks for (`leak_check.looked_for`). It names
+  each of the team's own files (`_TEAM_FILES`) that git ignores in a `left out:` line, which
+  changes no exit code, since a team may mean it. Before the refusals it prints the `not read:`
+  line of `status`, where a repository inside a monorepo makes each service folder of its map count
+  as a repository. It runs git only in the team project, read-only, and a git error is printed with
+  exit 2.
 - `where` prints the team project a folder belongs to, one line each: its path, its layout
   (`parent`, `specs` or `monorepo`), the default branch of its `origin`, its docs home (`docs`, or
   the `docs-home` of the team kit file; a path inside the project) and the folder its services lie
@@ -86,6 +98,7 @@ value: a clone URL can carry a token.
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shlex
@@ -94,7 +107,7 @@ import tomllib
 import unicodedata
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Protocol, cast
@@ -119,6 +132,7 @@ from lemmi_ai_kit.git_objects import (
     way_to_the_branch,
 )
 from lemmi_ai_kit.manifest import PACK_PLUGIN_NAMES, PACKS
+from lemmi_ai_kit.secret_forms import refused_name
 from lemmi_ai_kit.spec_tables import CouldNotMeasure
 from lemmi_ai_kit.workspace import (
     _has_repository,  # pyright: ignore[reportPrivateUsage]
@@ -127,6 +141,7 @@ from lemmi_ai_kit.workspace import (
 )
 
 ACTIONS = ("status", "preflight", "parent-claude", "where")
+PREFLIGHT = "preflight"
 PARENT_CLAUDE = "parent-claude"
 WHERE = "where"
 
@@ -1319,23 +1334,29 @@ def _require_top(project: Path) -> None:
 @dataclass(frozen=True)
 class _TreeEntry:
     """One path a commit adds or changes, as `git log --raw` gives it: `kind` is `blob` (a file
-    or a link), `tree` (a folder) or `commit` (a gitlink)."""
+    or a link), `tree` (a folder) or `commit` (a gitlink), and `commit` is that commit's id."""
 
     kind: str
     object_id: str
     path: str
+    commit: str
 
 
 @dataclass(frozen=True)
 class SentCopy:
-    """One copy a commit or a push could send: where it sits, and what its content is refused for
-    (`leak_check.reasons`); the content itself, which can be large, is not kept. A gitlink or a
-    folder has none and is judged by its path alone. A folder is not judged by the local-only rule:
-    such a folder is committed for its own `.gitignore`, and each file in it is judged."""
+    """One copy a commit or a push could send: where it sits, and what its content is refused for,
+    each reason with its line (`leak_check.reasons`); the content itself, which can be large, is
+    not kept. A gitlink or a folder has none, so `reasons` is None and it is judged by its path
+    alone. A folder is not judged by the local-only rule: such a folder is committed for its own
+    `.gitignore`, and each file in it is judged. `commit` is the id of the commit that sends the
+    copy, empty for one of the index or the working tree. `staged` marks an index copy whose
+    working copy is another one, or gone."""
 
     path: str
-    reasons: frozenset[str] = frozenset()
+    reasons: Mapping[str, int] | None = None
     folder: bool = False
+    commit: str = ""
+    staged: bool = False
 
 
 @dataclass(frozen=True)
@@ -1350,6 +1371,7 @@ class SentCopies:
     held: int
 
 
+_OBJECT_ID_RE = re.compile(rb"[0-9a-f]{40,64}")
 _GITLINK = "160000"
 _FOLDER = "040000"
 _GONE = "000000"
@@ -1387,6 +1409,13 @@ _TEAM_FILES = (
 # How a git-lfs pointer begins, and its line that names the content git-lfs keeps for it.
 _LFS_POINTER = b"version https://git-lfs"
 _LFS_CONTENT_RE = re.compile(rb"^oid sha256:([0-9a-f]{64})\r?$", re.MULTILINE)
+# A whole pointer. A text that only begins like one is a file to git-lfs, which keeps no content for
+# it.
+_LFS_WHOLE_RE = re.compile(
+    rb"version \S+\r?\n(?:ext-\S+ \S+\r?\n)*oid sha256:[0-9a-f]{64}\r?\nsize [0-9]+\s*"
+)
+# The one reason that makes a run could not measure: what git-lfs would upload was not read.
+_NOT_HERE = "the content git-lfs keeps for it is not on this machine"
 
 
 @dataclass(frozen=True)
@@ -1394,12 +1423,14 @@ class _Push:
     """The next push of the team project to `origin`: its commits as `git log` takes them, empty
     when there is none to send; the words that name the paths they hold; why it is refused, with
     the way out, or empty; and on a later push the parents of the next commit, `HEAD` and what a
-    merge in progress brings in, whose own files `origin` holds or `commits` send."""
+    merge in progress brings in, whose own files `origin` holds or `commits` send. `branch` is the
+    local name of the branch it sends, empty when that is not known."""
 
     commits: tuple[str, ...]
     paths: str
     refusal: str = ""
     parents: tuple[str, ...] = ()
+    branch: str = ""
 
 
 def _index_entries(project: Path) -> list[_Entry]:
@@ -1440,13 +1471,15 @@ def _unsent_entries(project: Path, commits: Sequence[str]) -> list[_TreeEntry]:
     changes, folders and gitlinks included. A root commit is read against nothing, and of a merge
     only what differs from every parent, all in one `git log --raw` call: what it took over from
     one is judged where that parent's commits are sent, and `origin` may hold them. A path a
-    commit deletes is left out: the commit that added it is judged where it is sent."""
+    commit deletes is left out: the commit that added it is judged where it is sent. The entries of
+    a commit stand before those of the commits below it, whatever their dates."""
     if not commits:
         return []
     out = _git(
         project,
         "log",
         *commits,
+        "--date-order",
         "--raw",
         "-t",
         "-z",
@@ -1457,17 +1490,23 @@ def _unsent_entries(project: Path, commits: Sequence[str]) -> list[_TreeEntry]:
         "--ignore-submodules=none",
         "--no-show-signature",
         "--no-color",
-        "--format=",
+        # Else git writes the commit's id in the encoding that `i18n.commitEncoding` names.
+        "--encoding=UTF-8",
+        "--format=%H",
         # Without it git refuses `HEAD` in a project that holds a file of that name.
         "--",
     )
     tokens = out.split(b"\0")
     entries: list[_TreeEntry] = []
+    commit = ""
     at = 0
     while at < len(tokens):
         record = tokens[at].strip(b"\n")
         at += 1
         if not record:
+            continue
+        if _OBJECT_ID_RE.fullmatch(record):
+            commit = record.decode("ascii")
             continue
         fields = record.decode("ascii", "replace").split(" ")
         # One colon, one mode and one object id for each parent, then the commit's own.
@@ -1480,15 +1519,19 @@ def _unsent_entries(project: Path, commits: Sequence[str]) -> list[_TreeEntry]:
         path = os.fsdecode(tokens[at])
         at += 1
         if mode != _GONE:
-            entries.append(_TreeEntry(_kind(mode), object_id, path))
+            entries.append(_TreeEntry(_kind(mode), object_id, path, commit))
     return entries
 
 
-def _message_refusals(project: Path, commits: Sequence[str]) -> list[str]:
-    """What the message of each commit of `commits` (`_Push.commits`) is refused for, by the
-    commit's short id: the push sends the message with the commit."""
+def _unsent_messages(
+    project: Path, commits: Sequence[str]
+) -> dict[str, tuple[str, bytes]]:
+    """The short id and the message of each commit of `commits` (`_Push.commits`), by its id: the
+    push sends the message with the commit. The message stands there twice, as git reads it in the
+    encoding the commit names (`i18n.commitEncoding`) and as the commit holds it: where that name
+    is wrong, the first is another text."""
     if not commits:
-        return []
+        return {}
     out = _git(
         project,
         "log",
@@ -1497,45 +1540,71 @@ def _message_refusals(project: Path, commits: Sequence[str]) -> list[str]:
         "--no-show-signature",
         "--no-color",
         "--encoding=UTF-8",
-        "--format=%h%n%B",
+        "--format=%H %h%n%B",
         # As in `_unsent_entries`: a file may be named `HEAD`.
         "--",
     )
-    refusals: list[str] = []
+    read: dict[str, tuple[str, bytes]] = {}
     for record in out.split(b"\0"):
-        commit, _, message = record.partition(b"\n")
-        reasons = leak_check.reasons(message)
-        refusals += [
-            f"commit {commit.decode('ascii', 'replace')}: its message {reason}"
-            for reason in (leak_check.HOLDS_A_URL, leak_check.HOLDS_A_PATH)
-            if reason in reasons
-        ]
-    return refusals
+        head, _, message = record.partition(b"\n")
+        commit, _, short = head.decode("ascii", "replace").partition(" ")
+        if commit:
+            read[commit] = (short, message)
+    held = _blobs(project, list(read))
+    return {
+        commit: (short, message + b"\n" + held[commit].partition(b"\n\n")[2])
+        for commit, (short, message) in read.items()
+    }
 
 
-def _read(path: Path) -> bytes:
-    """The bytes of the file at `path`, and none when nothing is there."""
+def _read(path: Path) -> bytes | None:
+    """The bytes of the file at `path`, or None when nothing is there."""
     try:
         return path.read_bytes()
     except (FileNotFoundError, NotADirectoryError):
-        return b""
+        return None
     except OSError as error:
         raise CouldNotMeasure(
             path, None, f"it could not be read ({type(error).__name__})"
         ) from None
 
 
-def _blob_reasons(git_folder: Path, blob: bytes) -> frozenset[str]:
-    """What `blob` is refused for and, when it is a git-lfs pointer, the content it names, which
-    git-lfs uploads with the push from its store in the common git folder `git_folder`. A store
-    that `lfs.storage` puts elsewhere is not read."""
-    named = _LFS_CONTENT_RE.search(blob) if blob.startswith(_LFS_POINTER) else None
+def _lfs_store(project: Path) -> Path:
+    """The folder in which git-lfs keeps its contents: `lfs/objects` in the common git folder, or
+    where `lfs.storage` puts it. As git-lfs's page on its settings says, a value that is no
+    absolute path starts at the git folder."""
+    named = _git(project, "config", "--default", "", "--get", "lfs.storage")
+    folder = os.fsdecode(named.rstrip(b"\n")) or "lfs"
+    return _git_folder(project, "--git-common-dir") / folder / "objects"
+
+
+def _content_reasons(
+    project: Path, store: Path, content: bytes, paths: Collection[str]
+) -> dict[str, int]:
+    """What `content`, that of a file at each of `paths`, is refused for. For a git-lfs pointer
+    that counts for the content it names too, which git-lfs uploads with the push: from `store`,
+    or else from a working copy at one of `paths` that holds it. In neither, it is `_NOT_HERE`."""
+    own = leak_check.reasons(content)
+    named = (
+        _LFS_CONTENT_RE.search(content) if content.startswith(_LFS_POINTER) else None
+    )
     if named is None:
-        return leak_check.reasons(blob)
-    content = named[1].decode("ascii")
-    store = git_folder / "lfs" / "objects"
-    stored = leak_check.reasons(_read(store / content[:2] / content[2:4] / content))
-    return leak_check.reasons(blob) | stored
+        return own
+    name = named[1].decode("ascii")
+    kept = _read(store / name[:2] / name[2:4] / name)
+    if kept is None:
+        copies = (_working_copy(project, path) for path in paths)
+        kept = next(
+            (
+                copy
+                for copy in copies
+                if copy is not None and hashlib.sha256(copy).hexdigest() == name
+            ),
+            None,
+        )
+    if kept is not None:
+        return {**leak_check.reasons(kept), **own}
+    return {**own, _NOT_HERE: 0} if _LFS_WHOLE_RE.fullmatch(content) else own
 
 
 def sent_copies(project: Path, push: _Push) -> SentCopies:
@@ -1547,7 +1616,8 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
       gives the same verdict.
     - The working copy of each untracked file.
     - Every path the push would send (`_unsent_entries`), folders and gitlinks included, and
-      the content of each file there, a git-lfs pointer's own content too (`_blob_reasons`).
+      the content of each file there, a git-lfs pointer's own content too (`_content_reasons`),
+      once for each commit that sends it, the newest first.
 
     On a later push an index entry that one of `_Push.parents` holds is left out: `origin` holds
     it, or a commit read here sends it. So is a working copy in which git, asked with `ls-files
@@ -1555,7 +1625,7 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
     and one that is gone. One git does not compare (`_Entry.compared`) is read, and so is one
     whose index entry is a git-lfs pointer sent here: git-lfs uploads its content.
 
-    Each is judged as it is read. A working copy is read as `_working_reasons` reads it, at a
+    Each is judged as it is read. A working copy is read as `_working_copy` reads it, at a
     gitlink's path too, where a file or a link may now stand.
     """
     every = _index_entries(project)
@@ -1564,21 +1634,26 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
         entry for commit in push.parents for entry in _tree_entries(project, commit)
     }
     index = [entry for entry in every if entry not in same]
-    held = list(dict.fromkeys(_unsent_entries(project, push.commits)))
-    wanted = {entry.object_id for entry in index if entry.mode != _GITLINK}
-    wanted |= {entry.object_id for entry in held if entry.kind == "blob"}
-    git_folder = _git_folder(project, "--git-common-dir")
-    judged: dict[str, frozenset[str]] = {}
+    held = _unsent_entries(project, push.commits)
+    paths: dict[str, set[str]] = {}
+    for entry in index:
+        if entry.mode != _GITLINK:
+            paths.setdefault(entry.object_id, set()).add(entry.path)
+    for entry in held:
+        if entry.kind == "blob":
+            paths.setdefault(entry.object_id, set()).add(entry.path)
+    store = _lfs_store(project)
+    judged: dict[str, dict[str, int]] = {}
     pointers: set[str] = set()
-    ordered = sorted(wanted)
+    ordered = sorted(paths)
     for at in range(0, len(ordered), _OBJECTS_AT_ONCE):
         for name, blob in _blobs(project, ordered[at : at + _OBJECTS_AT_ONCE]).items():
-            judged[name] = _blob_reasons(git_folder, blob)
+            judged[name] = _content_reasons(project, store, blob, paths[name])
             if blob.startswith(_LFS_POINTER):
                 pointers.add(name)
     tracked = [entry.path for entry in every]
+    changed = set(_listed(project, "-m"))
     if push.parents:
-        changed = set(_listed(project, "-m"))
         tracked = [
             entry.path
             for entry in every
@@ -1592,19 +1667,25 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
     staged = [
         SentCopy(
             entry.path,
-            frozenset() if entry.mode == _GITLINK else judged[entry.object_id],
+            None if entry.mode == _GITLINK else judged[entry.object_id],
+            staged=entry.path in changed or not entry.compared,
         )
         for entry in index
     ]
-    working = [
-        SentCopy(path, _working_reasons(project, path))
-        for path in (*tracked, *untracked)
-    ]
+    working: list[SentCopy] = []
+    for path in (*tracked, *untracked):
+        content = _working_copy(project, path)
+        working.append(
+            SentCopy(path)
+            if content is None
+            else SentCopy(path, _content_reasons(project, store, content, (path,)))
+        )
     history = [
         SentCopy(
             entry.path,
-            judged[entry.object_id] if entry.kind == "blob" else frozenset(),
+            judged[entry.object_id] if entry.kind == "blob" else None,
             folder=entry.kind == "tree",
+            commit=entry.commit,
         )
         for entry in held
     ]
@@ -1614,7 +1695,7 @@ def sent_copies(project: Path, push: _Push) -> SentCopies:
         (*staged, *working, *history),
         len(staged),
         len(working),
-        len(history),
+        len({(entry.kind, entry.object_id, entry.path) for entry in held}),
     )
 
 
@@ -1637,7 +1718,9 @@ def _next_push(project: Path) -> _Push:
     heads = "refs/heads/"
     git_folder = _git_folder(project, "--git-dir")
     # One line for each commit a merge in progress brings in.
-    merged = _read(git_folder / "MERGE_HEAD").decode("ascii", "replace").split()
+    merge_head = _read(git_folder / "MERGE_HEAD") or b""
+    merged = merge_head.decode("ascii", "replace").split()
+    current = os.fsdecode(_git(project, "branch", "--show-current").rstrip(b"\n"))
     if not _refs(project, "--count=1", _ORIGIN_REFS):
         branches = [name.removeprefix(heads) for name in _refs(project, heads)]
         return _Push(
@@ -1647,9 +1730,10 @@ def _next_push(project: Path) -> _Push:
             "exactly one"
             if len(branches) > 1
             else "",
+            # Before the first commit no branch is there yet, and `HEAD` names the one to come.
+            branch="" if len(branches) > 1 else "".join(branches) or current,
         )
     paths = "paths the unpushed commits of HEAD add or change"
-    current = os.fsdecode(_git(project, "branch", "--show-current").rstrip(b"\n"))
     refusal = ""
     if not current:
         first = (
@@ -1664,9 +1748,9 @@ def _next_push(project: Path) -> _Push:
             "<branch>, which keeps its commits and your changes"
         )
     elif f"{heads}{current}" not in _refs(project, f"{heads}{current}"):
-        return _Push((), paths)
+        return _Push((), paths, branch=current)
     parents = ("HEAD", *merged)
-    return _Push((*parents, *_NOT_HELD), paths, refusal, parents)
+    return _Push((*parents, *_NOT_HELD), paths, refusal, parents, current)
 
 
 def _mapped_services(project: Path) -> tuple[dict[str, str], str | None]:
@@ -1742,14 +1826,13 @@ def _local_only(parts: Sequence[str]) -> str | None:
     return None
 
 
-def _working_reasons(project: Path, relative: str) -> frozenset[str]:
-    """What the content `git add` would stage for the working entry at `relative`, read as git
-    reads it, is refused for.
+def _working_copy(project: Path, relative: str) -> bytes | None:
+    """The content `git add` would stage for the working entry at `relative`, read as git reads it.
 
     - A link: its target text, which is what git commits; the link is never followed.
     - A regular file: its bytes.
-    - Anything else is not there: a folder (a nested repository or a gitlink's checkout), a FIFO
-      or another special file, whose content git never stages and whose read could block, an
+    - Anything else is not there, None: a folder (a nested repository or a gitlink's checkout), a
+      FIFO or another special file, whose content git never stages and whose read could block, an
       entry reached through a link among its parent folders inside the project, which git does
       not follow either, and an entry no longer there.
     """
@@ -1760,58 +1843,187 @@ def _working_reasons(project: Path, relative: str) -> frozenset[str]:
             workspace.is_link(project.joinpath(*parts[:depth]))
             for depth in range(1, len(parts))
         ):
-            return frozenset()
+            return None
         if workspace.is_link(path):
-            return leak_check.reasons(os.fsencode(os.readlink(path)))
+            return os.fsencode(os.readlink(path))
         if not stat.S_ISREG(os.lstat(path).st_mode):
-            return frozenset()
-        return leak_check.reasons(path.read_bytes())
+            return None
+        return path.read_bytes()
     except (FileNotFoundError, NotADirectoryError):
-        return frozenset()
+        return None
     except OSError as error:
         raise CouldNotMeasure(
             path, None, f"it could not be read ({type(error).__name__})"
         ) from None
 
 
-def _copy_refusals(
+def _path_refusal(
     copy: SentCopy, services: Mapping[str, str], embedded: Collection[str]
-) -> list[str]:
-    """Why `copy` must not be sent: `services` is `_mapped_services`' answer, whose names hold a
-    `/` in a monorepo (`apps/web`), and `embedded` is `_embedded`'s."""
-    relative = copy.path
-    parts = PurePosixPath(relative).parts
+) -> str | None:
+    """Why `copy` must not be sent whatever it holds: `services` is `_mapped_services`' answer,
+    whose names hold a `/` in a monorepo (`apps/web`), and `embedded` is `_embedded`'s."""
+    parts = PurePosixPath(copy.path).parts
     for depth in range(1, len(parts) + 1):
         folder = "/".join(parts[:depth])
         why = services.get(folder.casefold())
         if why is not None or folder in embedded:
-            return [f"{relative}: a file under the service folder {folder}{why or ''}"]
+            return f"a file under the service folder {folder}{why or ''}"
     local = None if copy.folder else _local_only(parts)
-    if local is not None:
-        return [f"{relative}: a file under the local-only folder {local}"]
+    return None if local is None else f"a file under the local-only folder {local}"
+
+
+def _own_refusals(copy: SentCopy) -> dict[str, str]:
+    """What `copy` is refused for by its content and its name, each reason with the way out where
+    its words do not say it. A gitlink or a folder has no content, and the name of a folder stands
+    in the path of each file in it."""
+    if copy.reasons is None:
+        return {}
+    found = {
+        reason: "" if reason == _NOT_HERE else leak_check.way_out(reason)
+        for reason in copy.reasons
+    }
+    why = refused_name(copy.path)
+    if why is not None:
+        found[why] = (
+            "; take it out of the index and of the commits that were not pushed and name it in "
+            ".gitignore, or, when it holds nothing secret, keep it as an example file such as "
+            f"{PurePosixPath(copy.path).name}.example"
+        )
+    for reason in leak_check.name_reasons(copy.path):
+        found[f"the name of this file {reason}"] = (
+            "; give it another name, also in the commits that were not pushed"
+        )
+    return found
+
+
+@dataclass(frozen=True)
+class _Refusal:
+    """One line of what must not be sent. `in_commit` is whether a commit holds it, and `measured`
+    is False for a content that could not be read."""
+
+    said: str
+    in_commit: bool = False
+    measured: bool = True
+
+
+def _refusal(
+    path: str,
+    reason: str,
+    way: str,
+    copies: Sequence[SentCopy],
+    short: Mapping[str, str],
+) -> _Refusal:
+    """The refusal of the file `path` for `reason`, which each of `copies` gives, in the order of
+    `sent_copies`: with the oldest commit that holds it, the line there and how many later versions
+    hold it, or, when no commit does, with the line in the working copy, else in the index copy.
+    `short` holds the short id of each commit."""
+    sent = [copy for copy in copies if copy.commit]
+    copy, place = (sent or copies)[-1], ""
+    if sent:
+        later = len(sent) - 1
+        versions = f" and {later} later version{'' if later == 1 else 's'}"
+        place = f" (commit {short[copy.commit]}{versions if later else ''})"
+    elif all(copy.staged for copy in copies):
+        place = " (the staged copy only)"
+    line = (copy.reasons or {}).get(reason, 0)
+    measured = reason != _NOT_HERE
+    return _Refusal(
+        f"{path}{f':{line}' if line else ''}: {'' if measured else 'could not measure: '}"
+        f"{reason}{place}{way}",
+        bool(sent),
+        measured,
+    )
+
+
+def _file_refusals(
+    copies: Sequence[SentCopy],
+    short: Mapping[str, str],
+    services: Mapping[str, str],
+    embedded: Collection[str],
+) -> list[_Refusal]:
+    """The refusals of all `copies`, one for each file and reason however many copies give it, in
+    the order in which a copy first gives it."""
+    found: dict[tuple[str, str, str], list[SentCopy]] = {}
+    for copy in copies:
+        why = _path_refusal(copy, services, embedded)
+        if why is not None:
+            found[copy.path, why, ""] = []
+            continue
+        for reason, way in _own_refusals(copy).items():
+            found.setdefault((copy.path, reason, way), []).append(copy)
     return [
-        f"{relative}: {reason}"
-        for reason in (leak_check.HOLDS_A_URL, leak_check.HOLDS_A_PATH)
-        if reason in copy.reasons
+        _refusal(path, reason, way, held, short)
+        if held
+        else _Refusal(f"{path}: {reason}")
+        for (path, reason, way), held in found.items()
     ]
 
 
-def preflight(project: Path) -> Outcome:
-    """`team-project preflight` on the absolute folder `project`: see the module docstring."""
+def _branch_refusals(local: str, on_host: str | None) -> list[_Refusal]:
+    """What the name the branch gets on the host is refused for: `on_host`, or without it the
+    `local` one. The name itself is never printed."""
+    if on_host is None:
+        which, name = "local branch", local
+        way = "rename it with git branch -m <new name>, or name the branch on the host with --branch"
+    else:
+        which, name, way = "branch on the host", on_host, "give it another name there"
+    return [
+        _Refusal(f"the name of the {which} {reason}; {way}")
+        for reason in leak_check.name_reasons(name)
+    ]
+
+
+def _given_text(path: Path) -> bytes:
+    """The bytes of the text file `path` that `--text` names. Could not measure when no regular
+    file is there, whose read could block, and when it is not UTF-8 text, which holds no zero
+    byte."""
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            raise CouldNotMeasure(path, None, "what --text names is no file")
+        content = path.read_bytes()
+        content.decode("utf-8")
+    except FileNotFoundError:
+        raise CouldNotMeasure(path, None, "there is no such file") from None
+    except UnicodeDecodeError:
+        raise CouldNotMeasure(path, None, "it is not UTF-8 text") from None
+    except OSError as error:
+        raise CouldNotMeasure(
+            path, None, f"it could not be read ({type(error).__name__})"
+        ) from None
+    if b"\0" in content:
+        raise CouldNotMeasure(path, None, "it is not UTF-8 text: it holds a zero byte")
+    return content
+
+
+def _text_refusals(project: Path, texts: Collection[Path]) -> list[_Refusal]:
+    """What each file of `texts`, such as the title and the text of a pull request, is refused
+    for."""
+    return [
+        _Refusal(
+            f"--text {spec_tables.shown(path, project)}:{line}: {reason}"
+            f"{leak_check.way_out(reason)}"
+        )
+        for path in texts
+        for reason, line in leak_check.reasons(_given_text(path)).items()
+    ]
+
+
+def preflight(
+    project: Path, branch: str | None = None, texts: Sequence[Path] = ()
+) -> Outcome:
+    """`team-project preflight` on the absolute folder `project`: see the module docstring.
+    `branch` is the name the branch gets on the host, and each of `texts` the absolute path of a
+    text that goes out beside the push."""
     try:
         _require_top(project)
+        beside = _text_refusals(project, dict.fromkeys(texts))
         push = _next_push(project)
         sent = sent_copies(project, push)
+        messages = _unsent_messages(project, push.commits)
         services, unread = _mapped_services(project)
         embedded = _embedded(project, [copy.path for copy in sent.copies])
-        refusals = list(
-            dict.fromkeys(
-                refusal
-                for copy in sent.copies
-                for refusal in _copy_refusals(copy, services, embedded)
-            )
-        )
-        refusals += _message_refusals(project, push.commits)
+        short = {commit: name for commit, (name, _) in messages.items()}
+        refusals = _file_refusals(sent.copies, short, services, embedded)
         left_out = _left_out(project)
     except _GitFailed as failed:
         return Outcome(
@@ -1819,18 +2031,47 @@ def preflight(project: Path) -> Outcome:
         )
     except CouldNotMeasure as problem:
         return Outcome((problem.render(project), "preflight: could not measure"), 2)
+    if not_here := [refusal.said for refusal in refusals if not refusal.measured]:
+        way = (
+            "to have it here, run git lfs fetch --all <remote> with a remote that holds it; if none "
+            "does, take the file out of the index and of the commits that were not pushed"
+        )
+        return Outcome((*not_here, way, "preflight: could not measure"), 2)
+    refusals += [
+        _Refusal(
+            f"commit {name}: its message {reason}{leak_check.way_out(reason)}",
+            in_commit=True,
+        )
+        for name, message in messages.values()
+        for reason in leak_check.reasons(message)
+    ]
+    refusals += _branch_refusals(push.branch, branch)
+    refusals += beside
     if push.refusal:
-        refusals.append(push.refusal)
+        refusals.append(_Refusal(push.refusal))
     lines = [f"the first commit would hold {len(sent.files)} files:"]
     lines += [f"  {relative}" for relative in sent.files]
     lines.append(
         f"read: {sent.staged} index copies, {sent.working} working copies, "
         f"{sent.held} {push.paths}"
     )
+    named = "the name of the local branch" if push.branch else "no branch name"
+    if branch is not None:
+        named = "the name of the branch on the host"
+    lines.append(
+        f"also read: {len(messages)} commit messages, {named}, "
+        f"{len(dict.fromkeys(texts))} text files"
+    )
+    lines += leak_check.looked_for()
     lines += left_out
     if unread is not None:
         lines.append(unread)
-    lines += [f"refused: {refusal}" for refusal in refusals]
+    lines += [f"refused: {refusal.said}" for refusal in refusals]
+    if any(refusal.in_commit for refusal in refusals):
+        lines.append(
+            "way out: make each commit named here again without what it is refused for; a later "
+            "commit that takes it out still sends it"
+        )
     if refusals:
         return Outcome((*lines, f"preflight: {len(refusals)} refused"), 1)
     return Outcome((*lines, "preflight: ready"), 0)
@@ -2336,10 +2577,33 @@ def where(start: Path) -> Outcome:
 
 
 def run(
-    action: str, project: Path, compose: ComposeParentClaude, write: bool = False
+    action: str,
+    project: Path,
+    compose: ComposeParentClaude,
+    write: bool = False,
+    branch: str | None = None,
+    texts: Sequence[str] = (),
 ) -> Outcome:
     """The action named by `action` on the team project `project`, or for `where` on any folder,
-    which must be absolute; `write` applies to `parent-claude` alone."""
+    which must be absolute; `write` applies to `parent-claude` alone, `branch` and `texts` to
+    `preflight` alone. No line of `preflight` shows a value that it looks for: a path, a branch or
+    git's own words can hold one."""
+    outcome = _run(action, project, compose, write, branch, texts)
+    if action != PREFLIGHT:
+        return outcome
+    return replace(
+        outcome, lines=tuple(leak_check.masked(line) for line in outcome.lines)
+    )
+
+
+def _run(
+    action: str,
+    project: Path,
+    compose: ComposeParentClaude,
+    write: bool,
+    branch: str | None,
+    texts: Sequence[str],
+) -> Outcome:
     flag = "--from" if action == WHERE else "--project"
     if write and action != PARENT_CLAUDE:
         return Outcome(
@@ -2348,14 +2612,23 @@ def run(
             ),
             2,
         )
-    if not project.is_absolute():
-        return Outcome(
-            (
-                f"could not measure: {flag} {project.as_posix()} is a relative path; "
-                "every path argument is absolute",
-            ),
-            2,
-        )
+    for given, name in ((branch is not None, "--branch"), (texts, "--text")):
+        if given and action != PREFLIGHT:
+            return Outcome(
+                (f"could not measure: {name} applies to {PREFLIGHT} only",), 2
+            )
+    if branch is not None and not branch.strip():
+        return Outcome(("could not measure: --branch holds no name",), 2)
+    paths = ((flag, project), *(("--text", Path(text)) for text in texts))
+    for name, path in paths:
+        if not path.is_absolute():
+            return Outcome(
+                (
+                    f"could not measure: {name} {path.as_posix()} is a relative path; "
+                    "every path argument is absolute",
+                ),
+                2,
+            )
     folder = Path(os.path.normpath(project))
     try:
         if not workspace.is_folder(folder):
@@ -2371,4 +2644,6 @@ def run(
         return where(folder)
     if action == PARENT_CLAUDE:
         return parent_claude(folder, write, compose)
-    return status(folder, compose) if action == "status" else preflight(folder)
+    if action == PREFLIGHT:
+        return preflight(folder, branch, [Path(text) for text in texts])
+    return status(folder, compose)
