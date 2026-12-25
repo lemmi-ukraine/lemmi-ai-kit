@@ -12,6 +12,12 @@
 
 ## 2026-12-24
 
+### SKILL-MODIFIED: briefs name the test files a worker may run, and a slow suite is checked for a sleeping machine
+- **What:** `orchestrate`'s brief template: a builder's or reviewer's brief names the test files the worker may run and bars the whole suite, unless it gives that worker the gate run or the suite takes seconds, and a trial by a native sub-agent is recorded as "not isolated". Its section 2a: the ten-minute cut inside a `-p` run reaches background commands too, and the call's `timeout` raises it, up to 2 hours (a subagent's own command needs the subagents' variable too). `parallel-session-safety`'s `references/suite-verdicts.md`: a suite far over its usual time from start to end was competing for the machine or ran while the machine slept, and the power log tells which; `orchestrate`'s `references/limit-recovery.md` names the phrase to look for on macOS.
+- **Why:** the whole suite, run in two exports, failed the same 61 tests with the patch and without it, and a reviewer's run of it was stopped after about 62 minutes at 83%. Two gate runs were stopped by a ten-minute limit that the text named for sub-agents only. A gate run took 10,465 s from start to end and 438 s by pytest's own timer, because the machine slept, and `suite-verdicts.md` named load as the only cause.
+- **Files:** `plugins/orchestration/skills/orchestrate/SKILL.md` (no line added), `plugins/orchestration/skills/orchestrate/references/brief-template.md`, `plugins/orchestration/skills/orchestrate/references/limit-recovery.md`, `plugins/orchestration/skills/parallel-session-safety/references/suite-verdicts.md`, `docs/upstream-sync.toml`, Orchestration's two `plugin.json`s
+- **Affected workflows:** `orchestrate` and `agent-delegate` (each brief that lets a worker run tests, each headless launch), `parallel-session-safety` (the verdict of a slow suite)
+
 ### INFRA-MODIFIED: The README reminder hook starts git without the programs a project's git settings name
 - **What:** the hook's one git call passes `-c core.fsmonitor=` and sets `GIT_NO_LAZY_FETCH=1` and, for a git older than 2.45, an empty `GIT_ALLOW_PROTOCOL`; `SECURITY.md` says how to open an unpacked project by cloning it first.
 - **Why:** a project's own git settings could name the program that the hook started at each prompt, by two routes. No hypothesis: a test shows it.
