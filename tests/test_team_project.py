@@ -4283,6 +4283,24 @@ def test_the_text_of_a_merged_signed_tag_is_judged(
     assert (after.code, refused(after)) == (0, []), after.out
 
 
+def test_the_text_of_each_of_two_tags_merged_at_once_is_judged(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """One merge commit then holds the header twice, and here only the first text holds a value."""
+    member = pushed_member(tmp_path)
+    for name, word in (("v1", TOKEN), ("v2", "payments")):
+        git(member, "switch", "-q", "-c", f"side-{name}", "main")
+        committed(member, {f"{name}.md": "a file\n"})
+        write(tmp_path / "tag.txt", f"{name}\n\n{word}\n{SIGNED}")
+        git(member, "tag", "-a", name, "-F", str(tmp_path / "tag.txt"))
+    git(member, "switch", "-q", "main")
+    git(member, "merge", "-q", "--no-ff", "-m", "take both", "v1", "v2")
+    raw = git(member, "cat-file", "commit", "HEAD")
+    assert raw.count("\nmergetag ") == 2  # positive precondition
+    (said,) = refused(check(capsys, member))
+    assert f": its header mergetag {HOLDS_A_TOKEN}; " in said, said
+
+
 @pytest.mark.parametrize("where", ["first line", "further line", "name"])
 @pytest.mark.parametrize("push", ["later", "first"])
 def test_a_header_of_another_program_is_judged(
