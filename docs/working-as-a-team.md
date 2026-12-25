@@ -13,6 +13,10 @@ The steps, with every command, are in kit-setup's
 [workspace mode](../plugins/core/skills/kit-setup/references/workspace-mode.md). Words in **bold**
 on first use are in the [terms table](#terms).
 
+This page is about one team. Rules that several teams of a company share go into a plugin, and rules
+for one service go into that service's `AGENTS.md`: see the README's
+[Company, team and service](../README.md#company-team-and-service).
+
 ## Contents
 
 - [Choose a layout](#choose-a-layout)
@@ -55,6 +59,11 @@ on:** it is a second stop if an agent ever runs one without your yes.
 **Every machine of the team needs a kit release later than 1.4.0,** because the 1.4.0 tag has none of
 these steps. Set a team project up only once every member can install such a release.
 
+**If your company has a base plugin, install it first,** beside the kit's packs
+([the steps](adoption-guide.md#a-plugin-for-the-whole-company)). Keep the default scope: installed
+with `--scope project` in the team folder, it does not load in a session started in a service
+repository inside it (measured on Claude Code 2.1.357, in non-interactive sessions).
+
 Open the team folder (in the monorepo layout, the repository's root) and use the **team prompt** of
 the README's [Quick start](../README.md#a-team-with-several-repositories). Workspace mode proposes
 the team files and writes them on your yes:
@@ -63,7 +72,7 @@ the team files and writes them on your yes:
 |---|---|---|
 | `.ai/team-map.md` | one row per service, with its **clone URL** (the address a member clones it from) | all three |
 | `.ai/team-kit.toml` | the **team release** (the kit release the team works on) and its packs | all three |
-| `.ai/team-rules.md` | rules the team wants in every session; you write it, the kit copies it | all three, optional |
+| `.ai/team-rules.md` | rules the team wants in every session; you write it, the kit copies it into the team block, which holds at most 40 lines and 4,000 bytes in all | all three, optional |
 | `.ai/service-folders.txt` | your list of service folders, one per line; when it is there, it is the only source | monorepo only, optional unless a repository, such as a submodule, sits directly inside |
 | `CLAUDE.md` with the **team block** | the pointer to the map, the lookup command, when a row needs an update, which `.ai/` folder a service's session uses, the `Team kit:` line and your team rules, as text | the team project's own file; in the specs layout, the team folder's |
 
@@ -79,6 +88,20 @@ the team files and writes them on your yes:
   count. Each row is named by its path and has no clone URL, since one clone brings them all. A
   service folder set up with the kit gets its own `AGENTS.md` and `CLAUDE.md` and no `.ai/`, so the
   repository root stays the kit project.
+
+**The kit does not know a plugin of your company's or your team's own, so tell your members about
+it.** The `packs` list in `.ai/team-kit.toml` takes this kit's packs only. With such a plugin in it,
+here company-base, the release check reads `packs: unknown: pack company-base`, and the next write
+of the team map drops the `Team kit:` line from the team block and the pointer. Write a line in
+`.ai/team-rules.md` instead:
+
+```markdown
+- Our company's base plugin is company-base, from the marketplace your-company. If it is not installed, say so.
+```
+
+Then run `/lemmi-ai-kit-core:kit-setup workspace` again, before you publish. That run copies the line
+into the team block, which carries it to every Claude Code session in the team folder or below it.
+Until then the block does not hold the line, and in the parent layout the status check does not say so.
 
 ### Publish (the lead)
 
@@ -128,7 +151,9 @@ a pull request, only once that is merged):
 "Use lemmi-ai-kit's kit-setup to join the team project at `<address>`, in the folder `<folder>`."
 In the specs layout it ends instead with "at `<address>`: clone it as `<specs folder>` inside the
 folder `<folder>`." The agent fills in the address and the specs folder; each member puts in their own
-`<folder>`.
+`<folder>`. With that sentence, send the team release and the names of the packs the team uses, since a
+member installs them before joining. If members need a plugin of the company's or the team's own, send its
+install command too: the kit does not add it.
 
 - **Parent and specs layouts.** Share the team project, then give each member access to the services
   they work on, by your usual means.
@@ -141,6 +166,11 @@ folder `<folder>`." The agent fills in the address and the specs folder; each me
 know a team project's files, so it cannot check them (see
 [what it shows](#what-an-earlier-kit-release-shows)). The move uses your host's own commands, which
 the agent prints for you, and it changes the kit in all your projects.
+
+**Install the same plugins as your lead:** the kit's packs the team uses and any plugin of the
+company's or the team's own, with the commands the lead sent. The join checks your kit's release and prints
+the names of the team's packs. It does not check which packs you installed, and it does not mention
+a plugin that is not the kit's.
 
 Give your agent the sentence the lead sent you, word for word, with your own folder, a new or an empty
 one, in place of `<folder>`: **"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`,
@@ -171,6 +201,10 @@ rest comes from Claude Code's documentation.
 ## Everyday work
 
 - **Pull the team project before you start,** so your map, rules and specs are the team's latest.
+- **After a change to `.ai/team-rules.md`, the lead runs workspace mode again,** then commits and
+  pushes. That run copies the rules into the team block, which is what a session in a service
+  reads. In the specs layout a pull is not enough: each member's agent also rewrites the team
+  folder's `CLAUDE.md`, on their yes, when the check says its team block is not current.
 - **The team block reaches every Claude Code session** started in the team folder or below it,
   because it is text in a `CLAUDE.md` in or above the session's folder. The kit trusts the team
   block as any repository's `CLAUDE.md` is trusted: anyone who can push to the team project can change what

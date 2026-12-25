@@ -33,8 +33,8 @@ durable observations into your `AGENTS.md`, where every later task reads them. A
 prompt starts from nothing and ends where it ends.
 
 **Your conventions are not in competition with the kit's.** They attach at a
-documented seam in a file you own, and they come last, so they win. That is the
-reason nobody needs to fork this.
+documented seam in a file you own, and a rule there says which of the kit's it
+replaces. That is the reason nobody needs to fork this.
 
 ## Does it work with Codex?
 
@@ -86,16 +86,19 @@ Rust, TypeScript or C# conventions in the `### Project rules` section of your
 `AGENTS.md`. Every core skill except `vertical-slice`, which is about Python, works
 unchanged, and none of them will point you at a Python-pack skill.
 
-Author a pack only when a *second repository* needs the same conventions — one repo
-is a section in a file, several repos is a pack. See
+A second repository does not mean a pack either. One team's shared rules go in its team
+project, and a company's go in a plugin of its own. A pack is for a language's conventions
+that are neither. See
+[which place fits](adoption-guide.md#2-you-probably-do-not-need-to-author-a-pack) and
 [the adoption guide's walkthrough](adoption-guide.md#c-your-language-has-no-pack).
 
 ## Do I have to fork it to add my own rules?
 
 No, and this is the design decision the rest follows from. The `AGENTS.md` that
 `kit-setup` writes ends with a `### Project rules` section that exists purely for
-you. It sits last in the file, so where your rules and the kit's disagree, yours
-take precedence — with nothing to register and no schema to satisfy.
+you, with nothing to register and no schema to satisfy. Where one of your rules
+disagrees with the kit's, say in it which kit rule it replaces: a place later in the file
+[does not settle that](adoption-guide.md#which-rule-wins-when-two-levels-disagree).
 
 The [seam section](adoption-guide.md#5-the-seam--where-your-conventions-attach) of
 the adoption guide covers it, including what to do when you already have conventions
