@@ -72,7 +72,7 @@ The research question is `$ARGUMENTS` (if empty, ask the user for it before proc
 4. Fix the manifest path once — `.specs/<short-topic>/source-manifest.md` — and reuse the *identical*
    string in the planner prompt (Phase 2) and every owner prompt (Phase 3).
 5. Before Phase 2, except on an account with no usage window (an API key, a cloud provider), look for
-   another deep research run or large agent wave in this project: a `.specs/*/source-manifest.md` other
+   another deep research run or large agent wave in this project: a `.specs/**/source-manifest.md` other
    than step 4's whose `status` is not `done` is a sign to ask about, not proof of a run. Ask the operator
    about it and about runs you cannot see, in another session or project: two or three deep runs started
    together used up a 5-hour usage window within 6 to 44 minutes, twice, one pair 14 seconds apart in two
