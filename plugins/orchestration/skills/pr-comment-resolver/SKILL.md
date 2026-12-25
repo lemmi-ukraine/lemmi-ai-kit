@@ -100,13 +100,13 @@ Rules:
 inferring PR state from local refs.
 
 ```bash
-gh api repos/{owner}/{repo}/pulls/{n}/comments   # inline review comments (the diff-line threads)
-gh api repos/{owner}/{repo}/pulls/{n}/reviews    # review summary bodies — a SEPARATE endpoint
-gh api repos/{owner}/{repo}/issues/{n}/comments  # PR-level conversation — a THIRD endpoint
+gh api --paginate --slurp repos/{owner}/{repo}/pulls/{n}/comments   # inline review comments (the diff-line threads)
+gh api --paginate --slurp repos/{owner}/{repo}/pulls/{n}/reviews    # review summary bodies — a SEPARATE endpoint
+gh api --paginate --slurp repos/{owner}/{repo}/issues/{n}/comments  # PR-level conversation — a THIRD endpoint
 ```
 
 **All three, or the inventory silently drops comments.** A review built from two of them misses the
-summary bodies entirely.
+summary bodies entirely. Each prints one array of pages: count the entries inside, not the pages.
 
 **The GraphQL shortcut is the trap, and it caught a session building this very inventory.** Only
 GraphQL `reviewThreads` carries `isResolved` — REST does not — so the convenient move is to run one
@@ -403,9 +403,9 @@ from a count that could not distinguish the two.**
 same query that gives you `isResolved`:
 
 ```bash
-gh api graphql -f query='query { repository(owner:"<owner>", name:"<repo>") {
-  pullRequest(number:<n>) { reviewThreads(first:100) { nodes { id isResolved
-    comments(first:1){ nodes { path line } } } } } } }'
+gh api graphql --paginate --slurp -f query='query($endCursor:String) { repository(owner:"<owner>", name:"<repo>") {
+  pullRequest(number:<n>) { reviewThreads(first:100, after:$endCursor) { pageInfo { hasNextPage endCursor }
+    nodes { id isResolved comments(first:1){ nodes { path line } } } } } } }'
 
 gh api graphql -f query='mutation($t:ID!){ resolveReviewThread(input:{threadId:$t}) {
   thread { id isResolved } } }' -f t='<thread-node-id>'
