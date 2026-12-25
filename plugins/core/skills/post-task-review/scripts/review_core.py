@@ -153,6 +153,19 @@ _TOOLS: dict[str, frozenset[str]] = {
     "rubocop": frozenset({".rb"}),
     "ktlint": frozenset({".kt"}),
 }
+# A file with no extension whose first line starts a shell (sh, bash, dash, zsh or ksh, by path or
+# through env) gets a row of its own and no tool: a linter given `*.sh` never reads it, so crediting
+# the `.sh` tools would claim a lint the command may never run. `env -S -u NAME sh` stays `(none)`.
+_SHELL_LINE = re.compile(
+    rb"#!\s*(?:\S*/)?(?:env\s+(?:-\S+\s+)*(?:[^\s=]+=\S*\s+)*(?:[^\s=]*/)?)?"
+    rb"(?:ba|da|z|k)?sh(?:\s|$)"
+)
+_NO_EXTENSION = "(none)"
+_SHELL_ROW = "(none: shell script)"
+_SHELL_HINT = (
+    "NO TOOL credited: no tool's default extensions match a file with no extension; "
+    "check that a shell linter's command lists it"
+)
 
 _STYLE_ORDER = ("lf", "crlf", "mixed", "binary", "none", "empty")
 
@@ -632,6 +645,12 @@ def _scope(root: Path, pathspecs: list[str]) -> int:
         root, "ls-files", "-z", "-c", "-o", "--exclude-standard", "--", *pathspecs
     )
     return len(_split_nul(listed))
+
+
+def _no_extension_row(file: Path) -> str:
+    """A file with no extension: the shell row if its first line starts a shell. A link holds none."""
+    first = _stored(file)[:256].split(b"\n")[0]
+    return _SHELL_ROW if _SHELL_LINE.match(first) else _NO_EXTENSION
 
 
 def _commands(root: Path) -> tuple[str, list[str]] | None:
@@ -1473,15 +1492,19 @@ def main(argv: list[str] | None = None) -> int:
         )
         by_extension: dict[str, list[str]] = {}
         for path in present:
-            by_extension.setdefault(Path(path).suffix.lower() or "(none)", []).append(
-                path
-            )
+            row = Path(path).suffix.lower() or _no_extension_row(root / path)
+            by_extension.setdefault(row, []).append(path)
         covered = 0
         for extension in sorted(by_extension):
             tools = sorted(tool for tool, exts in named.items() if extension in exts)
             covered += len(by_extension[extension]) if tools else 0
+            none = (
+                _SHELL_HINT
+                if extension == _SHELL_ROW
+                else "NO TOOL named in the commands covers it"
+            )
             print(
-                f"{extension}\t{len(by_extension[extension])} file(s)\t{', '.join(tools) or 'NO TOOL named in the commands covers it'}"
+                f"{extension}\t{len(by_extension[extension])} file(s)\t{', '.join(tools) or none}"
             )
         print(
             f"lint scope: {covered} of {len(present)} changed file(s) have a named tool; {len(present) - covered} have none"

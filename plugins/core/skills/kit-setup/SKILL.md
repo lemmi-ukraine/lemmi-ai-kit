@@ -287,6 +287,12 @@ lock file names the manager and listed for the team otherwise, then a root
 `Makefile` `test` target, written `make test`. The first of these that holds an
 entry decides.
 
+On the line above every other command that only checks, write what it is, as in
+`# lint`, `# format check` or `# type check`: `post-task-review`'s Step 6 runs only
+the commands this section marks as checks and lists the rest as not run. When the
+test suite starts containers or reaches a network or a paid service, ask the user
+whether it is safe to run unattended, and write the answer on the line above it.
+
 **CLAUDE.md** and **`.ai/`** need no filling — the scaffold already rendered
 them. If the user had a pre-existing CLAUDE.md the scaffold kept, offer the kit's
 skill index as a marked `skills-index` block instead, unless that `CLAUDE.md` is the
