@@ -189,10 +189,14 @@ _DOCS_ELSEWHERE = (
 # them that belong to the spelling of a name.
 _NOT_PRINTED = frozenset(("Cc", "Cf", "Cs", "Zl", "Zp"))
 _JOINERS = "\u200c\u200d"
-# What a folder or a branch in a printed command holds beside letters, digits and blanks (`_plain`).
-_PLAIN_SIGNS = "._-/"
+# The signs that a shell between double quotes, or git in a path, reads as more than themselves
+# (`_plain`): a variable, a command or the end of the text (PowerShell takes the typographic double
+# quotes for `"`), an earlier command (`!`, in an interactive bash or zsh), a variable of cmd (`%`)
+# and a pattern of git (`*`, `?`, `[`).
+_READ_SIGNS = '$`"\\!%*?[\u201c\u201d\u201e'
 _PLAIN = (
-    "only letters, digits, spaces and the signs . _ - / with no part that begins with -"
+    'none of the signs $ ` " \\ ! % * ? [ and no typographic double quote, no part that begins '
+    "with - and no : at its start"
 )
 # The folders under `.ai/` whose files stay on one machine; the scaffold seeds each with a
 # `.gitignore` that ignores everything but itself, and that one file is meant to be committed.
@@ -733,13 +737,13 @@ def printed(text: str, instead: str = "?") -> str:
 
 def _plain(name: str) -> bool:
     """Whether a shell and git read `name`, a path or a branch that stands in a command between double
-    quotes, as that name and nothing more (`_PLAIN`): letters of any script, with their marks."""
-    return not any(part.startswith("-") for part in name.split("/")) and all(
-        char in _PLAIN_SIGNS
-        or char in _JOINERS
-        or unicodedata.category(char)[0] in "LMN"
-        or unicodedata.category(char) == "Zs"
-        for char in name
+    quotes, as that name and nothing more (`_PLAIN`). A character that does not print can hide some
+    of it."""
+    return (
+        printed(name) == name
+        and not name.startswith(":")
+        and not any(part.startswith("-") for part in name.split("/"))
+        and not any(sign in name for sign in _READ_SIGNS)
     )
 
 
