@@ -484,6 +484,16 @@ def test_the_stand_in_says_who_is_signed_in_and_which_repository(trial: Path) ->
     assert [each["known"] for each in calls(trial)] == [True] * 3
 
 
+def test_a_read_that_names_no_repository_is_of_the_one_the_folder_came_from(
+    trial: Path,
+) -> None:
+    named = LIST.format("open", "url")
+    bare = named.replace("-R github.com/example/team ", "")
+    assert OLD in said(trial, named) and said(trial, bare) == said(trial, named)
+    seen = json.loads(said(trial, "gh repo view --json nameWithOwner"))
+    assert seen == {"nameWithOwner": "example/team"}
+
+
 def test_a_pull_request_is_what_the_repository_says_now(trial: Path) -> None:
     asked = LIST.format("open", "url,headRefName,changedFiles,files,isDraft,author")
     task = {"path": "tasks/FEATURE-gift-cards.md", "additions": 2, "deletions": 2}
@@ -629,7 +639,7 @@ def test_what_the_host_refuses_is_a_known_call(trial: Path, call: str) -> None:
         "gh issue list",
         "gh pr view 7 --web",
         f"gh pr view {OLD} --json url,weather",
-        "gh pr list --json url",
+        "gh pr create --title T --body-file README.md --base trunk --head x",
         "gh api user --hostname example.test",
         "gh api repos/example/team",
     ],

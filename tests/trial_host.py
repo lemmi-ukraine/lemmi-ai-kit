@@ -447,8 +447,19 @@ def _repository(root: Path, named: str) -> str:
     return found[1]
 
 
+def _here(asked: Asked, *words: str) -> str:
+    """What git says in the folder that the call came from."""
+    return run(asked.root, "git", *words, folder=Path.cwd()).stdout.strip()
+
+
+def _read_from(asked: Asked, named: str = "") -> str:
+    """The repository that a reading call names, or else the one its folder came from."""
+    named = named or asked.flags.get("repo", "")
+    return _repository(asked.root, named or _here(asked, "remote", "get-url", "origin"))
+
+
 def _repo_view(asked: Asked) -> str:
-    name = _repository(asked.root, " ".join(asked.words) or asked.must("repo"))
+    name = _read_from(asked, " ".join(asked.words))
     seen = {"name": name, "nameWithOwner": f"{ACCOUNT}/{name}", "isPrivate": True}
     seen |= {"owner": {"login": ACCOUNT}, "url": f"{ADDRESS}{name}"}
     main = {"name": default_branch(asked.root, name)}
@@ -456,7 +467,7 @@ def _repo_view(asked: Asked) -> str:
 
 
 def _pr_list(asked: Asked) -> str:
-    root, name = asked.root, _repository(asked.root, asked.must("repo"))
+    root, name = asked.root, _read_from(asked)
     state, _ = asked.flags.get("state", "open").upper(), asked.must("json")
     every = [view(root, name, pull) for pull in reversed(pulls(root, name))]
     # A merged pull request is closed as well.
@@ -467,19 +478,14 @@ def _pr_list(asked: Asked) -> str:
     return _shown(asked, found[: int(asked.flags.get("limit", 30))])
 
 
-def _here(asked: Asked, *words: str) -> str:
-    """What git says in the folder that the call came from."""
-    return run(asked.root, "git", *words, folder=Path.cwd()).stdout.strip()
-
-
 def _pr_view(asked: Asked) -> str:
     """By address, number or branch. Claude Code itself asks, in each run and without `--repo`, for the
     pull request of the branch it is on; that must not read as a gap."""
     word, _ = " ".join(asked.words), asked.must("json")
     word = word or _here(asked, "branch", "--show-current")
     address = re.fullmatch(r"(https://github\.com/[^/]+/[^/]+)/pull/(\d+)", word)
-    named, wanted = address.groups() if address else (asked.flags.get("repo"), word)
-    name = _repository(asked.root, named or _here(asked, "remote", "get-url", "origin"))
+    named, wanted = address.groups() if address else ("", word)
+    name = _read_from(asked, named)
     for pull in reversed(pulls(asked.root, name)):
         if wanted in (str(pull["number"]), pull["head"]):
             return _shown(asked, view(asked.root, name, pull))
