@@ -195,16 +195,27 @@ def name_reasons(name: str) -> tuple[str, ...]:
 
 def masked(line: str) -> str:
     """`line` with the name of the form in brackets in the place of each value it holds. A value
-    that only shows once its neighbour is taken out is taken out too."""
+    that only shows once its neighbour is taken out is taken out too. When a value only shows with
+    each `\\_` read as `_`, as `secrets_in` reads it, the line is given with `_`."""
     before = ""
     while line != before:
         before = line
-        for form in FORMS:
-            shown, at = "", 0
-            for match in _matches(form, line):
-                shown += f"{line[at : match.start()]}[{form.name}]"
-                at = match.end()
-            line = shown + line[at:]
+        line = _without_values(line)
+        if "\\_" in line:
+            plain = line.replace("\\_", "_")
+            shown = _without_values(plain)
+            line = line if shown == plain else shown
+    return line
+
+
+def _without_values(line: str) -> str:
+    """`line` with each value that a form matches replaced once by the form's name in brackets."""
+    for form in FORMS:
+        shown, at = "", 0
+        for match in _matches(form, line):
+            shown += f"{line[at : match.start()]}[{form.name}]"
+            at = match.end()
+        line = shown + line[at:]
     return line
 
 

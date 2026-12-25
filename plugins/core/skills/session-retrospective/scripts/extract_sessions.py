@@ -305,11 +305,12 @@ TIMESTAMP_RE = re.compile(r'"timestamp"\s*:\s*"(\d{4}-\d{2}-\d{2}[^"]*)"')
 #   * The stateless ghs_ token (a ghs_-prefixed JWT) needs no pattern: the JWT pattern runs before
 #     these and masks it.
 # What stands before most prefixes, here and in both lists: no letter or digit, because after one the
-# prefix is the tail of a word (measured on the sk- patterns, see below). Three texts end in one and
-# still stand right before a value: a written escape sequence such as "\n", one such as "\u003d",
-# and a colour code of a terminal, which ends in "m".
+# prefix is the tail of a word (measured on the sk- patterns, see below). Four texts end in one and
+# still stand right before a value: a written escape sequence such as "\n", one such as "\u003d", a
+# sign in an address such as "%3D", and a colour code of a terminal, which ends in "m".
 _KEY_START = (
-    r"(?:(?<![A-Za-z0-9])|(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4})|(?<=[0-9;\[]m))"
+    r"(?:(?<![A-Za-z0-9])|(?<=\\[nrtbf])|(?<=\\u[0-9A-Fa-f]{4})|(?<=%[0-9A-Fa-f]{2})"
+    r"|(?<=[0-9;\[]m))"
 )
 GITHUB_PREFIXED_TOKEN_RE = re.compile(_KEY_START + r"gh[pousr]_[A-Za-z0-9]{36,}")
 GITHUB_FINE_GRAINED_PAT_RE = re.compile(
@@ -362,9 +363,15 @@ PROVIDER_TOKEN_REDACTIONS = [
 ]
 
 REDACTIONS = [
+    # A private key from its first to its last line: PEM and PGP, whose lines end in "BLOCK-----", then
+    # SSH2, then a key file of PuTTY. LEAK_PATTERNS looks for the first line of each.
     (
         re.compile(
-            r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----"
+            r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----[\s\S]*?"
+            r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+            r"|---- BEGIN SSH2 [A-Z0-9 ]*PRIVATE KEY ----[\s\S]*?"
+            r"---- END SSH2 [A-Z0-9 ]*PRIVATE KEY ----"
+            r"|PuTTY-User-Key-File-[0-9]+:[\s\S]*?Private-(?:MAC|Hash):\s*[0-9A-Fa-f]+"
         ),
         "[REDACTED_PEM]",
     ),
@@ -448,7 +455,11 @@ LEAK_PATTERNS = [
     GITHUB_PREFIXED_TOKEN_RE,
     GITHUB_FINE_GRAINED_PAT_RE,
     *(pattern for pattern, _ in PROVIDER_TOKEN_REDACTIONS),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----"
+        r"|---- BEGIN SSH2 [A-Z0-9 ]*PRIVATE KEY ----"
+        r"|PuTTY-User-Key-File-[0-9]+:"
+    ),
     re.compile(r'"private_key"\s*:\s*"[^"\]]{8,}"'),
 ]
 

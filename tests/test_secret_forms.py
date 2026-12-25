@@ -32,6 +32,7 @@ from typing import Any, cast
 
 import pytest
 
+from lemmi_ai_kit.leak_check import masked
 from lemmi_ai_kit.secret_forms import (
     EXAMPLE_ENDINGS,
     FORMS,
@@ -217,6 +218,72 @@ def test_each_kind_is_found_on_its_line_and_never_shown(form: str, kind: str) ->
         assert found == (Finding(form, 7),), around
         assert not _shows(found, value)
     assert secrets_in(_page("the value is payments, keep it").encode()) == ()
+
+
+# What a file with a private key is called, and its first and its last line. The first line alone is the
+# form. The lines of SSH2 are those of OpenSSH's source (ssh-keygen.c), those of PuTTY stand in appendix
+# C of its manual.
+_KEY_FILES: Mapping[str, tuple[str, str]] = {
+    **{
+        name: (_PEM.format(name + " "), _PEM.format(name + " ").replace("BEGIN", "END"))
+        for name in ("ED25519", "X25519", "SM2")
+    },
+    "PGP": (
+        "-----BEGIN PGP " + "PRIVATE KEY BLOCK-----",
+        "-----END PGP " + "PRIVATE KEY BLOCK-----",
+    ),
+    "SSH2": (
+        "---- BEGIN SSH2 ENCRYPTED " + "PRIVATE KEY ----",
+        "---- END SSH2 ENCRYPTED " + "PRIVATE KEY ----",
+    ),
+    "SSH2, not encrypted": (
+        "---- BEGIN SSH2 " + "PRIVATE KEY ----",
+        "---- END SSH2 " + "PRIVATE KEY ----",
+    ),
+    **{
+        f"PuTTY {version}": (
+            f"PuTTY-User-Key-File{'-'}{version}: ssh-ed25519",
+            f"Private-{last}: {'a7' * 20}",
+        )
+        for version, last in ((1, "Hash"), (2, "MAC"), (3, "MAC"))
+    },
+}
+
+
+@pytest.mark.parametrize("name", sorted(_KEY_FILES))
+def test_a_private_key_in_each_kind_of_key_file_is_found(name: str) -> None:
+    first, _ = _KEY_FILES[name]
+    for around in ("{}", "the value is {}, keep it", '  "key": "{}\\n",', "`{}`"):
+        text = _page(around.replace("{}", first))
+        assert secrets_in(text.encode()) == (Finding("private key block", 7),), around
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-----BEGIN PGP PUBLIC KEY BLOCK-----",
+        "-----BEGIN PGP MESSAGE-----",
+        "---- BEGIN SSH2 PUBLIC KEY ----",
+        "a PuTTY-User-Key-File, or PuTTY-User-Key-File-<version>: <algorithm>",
+        "a private key block, PRIVATE KEY BLOCK or -----BEGIN <kind> PRIVATE KEY-----",
+    ],
+)
+def test_a_public_key_and_a_text_about_key_files_pass(text: str) -> None:
+    assert secrets_in(_page(text).encode()) == ()
+
+
+@pytest.mark.parametrize("line_end", ["\n", "\\n"], ids=["key file", "JSON"])
+@pytest.mark.parametrize("name", sorted(_KEY_FILES))
+def test_the_session_report_masks_a_key_file_from_its_first_to_its_last_line(
+    name: str, line_end: str
+) -> None:
+    script = _load(_EXTRACTOR, "extract_sessions_key_files")
+    leaks = cast("list[re.Pattern[str]]", script.LEAK_PATTERNS)
+    redact = cast("Callable[[str], str]", script.redact)
+    first, last = _KEY_FILES[name]
+    text = f"see {line_end.join((first, _run(64), _run(20), last))}{line_end}the end"
+    assert any(pattern.search(text) for pattern in leaks), "the control"
+    assert redact(text) == f"see [REDACTED_PEM]{line_end}the end"
 
 
 @pytest.mark.parametrize("form", sorted(_ONE_EACH))
@@ -489,6 +556,55 @@ def test_a_key_after_an_escape_sequence_or_a_colour_code_is_found(form: str) -> 
         assert secrets_in(_page(text).encode()) == (Finding(form, 7),), before
 
 
+@pytest.mark.parametrize("form", sorted(_ONE_EACH))
+def test_a_key_after_a_sign_that_an_address_writes_with_a_percent_sign_is_found(
+    form: str,
+) -> None:
+    """The control: a letter or digit that no such sign ends in is the tail of a word as before."""
+    script = _load(_EXTRACTOR, "extract_sessions_percent")
+    leaks = cast("list[re.Pattern[str]]", script.LEAK_PATTERNS)
+    value = _ONE_EACH[form]
+    for before in ("%3D", "%3d", "%22", "%2F"):
+        text = f"https://example.test/a?b{before}{value}"
+        assert secrets_in(_page(text).encode()) == (Finding(form, 7),), before
+        assert any(pattern.search(text) for pattern in leaks), before
+    for before in ("3D", "%D", "%G3D"):
+        found = secrets_in(f"{before}{value}".encode())
+        assert found == (() if form in _GUARDED else (Finding(form, 1),)), before
+
+
+@pytest.mark.parametrize(
+    ("form", "kind"), [each for each in _EVERY_KIND if "_" in _KINDS[each[0]][each[1]]]
+)
+def test_a_key_in_markdown_with_its_underscores_escaped_is_found(
+    form: str, kind: str
+) -> None:
+    """The page shows the key as it is. No line that is printed shows it, a file's name with it too."""
+    value = _KINDS[form][kind].replace("_", "\\_")
+    for encoding in ("utf-8", "utf-16"):
+        found = secrets_in(_page(f"the value is {value}, keep it").encode(encoding))
+        assert Finding(form, 7) in found and not _shows(found, value)
+    assert form in secrets_in_name(f"docs/{value}.md")
+    shown = masked(f"refused: docs/a\\_b/{value}.md:1")
+    assert f"[{form}]" in shown and not _shows(shown, _KINDS[form][kind])
+    assert not _shows(shown, value)
+
+
+def test_an_escaped_underscore_makes_no_key_of_a_harmless_text() -> None:
+    script = "sk" + "-learn\\_2\\_migration\\_plan"
+    for text in (
+        script,
+        "gh" + "p\\_" + "x" * 36,
+        "npm\\_config\\_registry",
+        "\\_" * 40,
+    ):
+        assert secrets_in(_page(text).encode()) == (), text
+        assert masked(text) == text
+    # A key that ends before such an underscore is found in the text as it stands.
+    google = _ONE_EACH["Google API key"]
+    assert secrets_in(f"{google}\\_a".encode()) == (Finding("Google API key", 1),)
+
+
 # --- where a name ends and a key begins -------------------------------------------------------------
 
 
@@ -572,7 +688,7 @@ _ZIPPED = io.BytesIO()
 with zipfile.ZipFile(_ZIPPED, "w", zipfile.ZIP_DEFLATED) as _archive:
     _archive.writestr("notes.md", _page(_ONE_EACH["npm token"]))
 _MISSED: tuple[tuple[bytes, ...], ...] = (
-    (("-----BEGIN PGP " + "PRIVATE KEY BLOCK-----").encode(),),
+    (("AGE-SECRET" + "-KEY-1" + _run(58, "QZ7W")).encode(),),
     ((_ONE_EACH["npm token"][:20] + "\n" + _ONE_EACH["npm token"][20:]).encode(),),
     (_ZIPPED.getvalue(), base64.b64encode(_ONE_EACH["npm token"].encode())),
     (
@@ -749,6 +865,27 @@ def test_a_line_of_a_million_characters_takes_no_more_than_seconds(name: str) ->
         content += b'."'  # the field is complete, so what it holds is read to its end
     start = time.perf_counter()
     secrets_in(content)
+    assert time.perf_counter() - start < 10
+
+
+@pytest.mark.parametrize(
+    ("before", "unit"),
+    [
+        ("", "---- BEGIN SSH2 "),
+        ("---- BEGIN SSH2 ", "PRIVATE KEY "),
+        ("-----BEGIN ", "7"),
+        ("", "PuTTY-User-Key-File-"),
+        ("PuTTY-User-Key-File-", "7"),
+        ("", "gh" + "p\\_"),
+        ("", "%3Dsk-"),
+    ],
+)
+def test_a_long_line_of_a_beginning_takes_no_more_than_seconds(
+    before: str, unit: str
+) -> None:
+    content = (before + unit * (_MILLION // len(unit))).encode()
+    start = time.perf_counter()
+    assert secrets_in(content) == ()
     assert time.perf_counter() - start < 10
 
 
