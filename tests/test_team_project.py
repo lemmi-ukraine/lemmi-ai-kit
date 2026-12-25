@@ -123,7 +123,8 @@ def url(name: str) -> str:
 
 def write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    # The line ends of `text` on every system: Windows would write `\r\n` for each `\n`.
+    path.write_text(text, encoding="utf-8", newline="")
 
 
 def git(folder: Path, *args: str) -> str:
@@ -5260,8 +5261,12 @@ def test_a_file_name_that_holds_a_value_is_refused_and_shown_without_it(
 ) -> None:
     """Rule 4 of the spec: a name is sent too. It stands in the list of files, in a refusal of its own
     and in one for its content, each time with the form's name in the value's place."""
+    if sys.platform == "win32" and form == "private_key field in JSON":
+        pytest.skip("Windows forbids the quotes in this name")
     value = _ONE_EACH[form]
     member = pushed_member(tmp_path)
+    # Git for Windows refuses the long path of some forms without it; elsewhere it changes nothing.
+    git(member, "config", "core.longpaths", "true")
     commit = committed(member, {f"docs/{value}/x-{value}.md": HOME_LINE})
     git(member, "mv", f"docs/{value}/x-{value}.md", "docs/plain.md")
     git(member, "commit", "-q", "-m", "renamed")
@@ -5326,6 +5331,8 @@ def test_a_name_with_a_value_is_shown_without_it_wherever_it_is_printed(
         git(member, "branch", f"feature/{TOKEN}")
         code = 1
     elif printed == "a file that cannot be read":
+        if sys.platform == "win32":
+            pytest.skip("mode bits do not hold here")
         write(member / f"{TOKEN}.md", "closed\n")
         (member / f"{TOKEN}.md").chmod(0)
     elif printed == "a git-lfs file":
