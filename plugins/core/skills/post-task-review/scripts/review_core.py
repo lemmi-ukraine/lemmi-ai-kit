@@ -224,6 +224,8 @@ _NO_FILE = ":(exclude)*"
 # Python's parser takes about 280 MB of memory for each MB of dense code.
 _PARSE_LIMIT_MB = 2
 _LONE_RETURN = re.compile(rb"\r(?!\n)")
+# Git's own words in the C locale. The name can hold an apostrophe or a line break.
+_CLOSED_FOLDER = re.compile(r"could not open directory '(.*?/)': ", re.DOTALL)
 
 
 class _GitError(Exception):
@@ -278,7 +280,9 @@ def _git(
     ok: tuple[int, ...] = (0,),
     warned: list[bytes] | None = None,
 ) -> bytes:
-    """What git prints. What it says on stderr is added to `warned`, if one is given."""
+    """What git prints. What it says on stderr is added to `warned`, if one is given, and is in the
+    C locale's words then: a translation can put a name in quotes of its own."""
+    env = None if warned is None else {**os.environ, "LC_ALL": "C"}
     try:
         command = [
             find_program("git"),
@@ -287,7 +291,7 @@ def _git(
             "core.quotePath=false",
             *args,
         ]
-        proc = subprocess.run(command, cwd=root, capture_output=True, check=False)
+        proc = subprocess.run(command, cwd=root, capture_output=True, check=False, env=env)
     except OSError as exc:
         raise _GitError(f"git cannot run ({exc.strerror})") from exc
     if proc.returncode not in ok:
@@ -407,8 +411,17 @@ def _style(data: bytes) -> tuple[str, int, int]:
     return ("crlf" if crlf else "lf"), lf, crlf
 
 
+def _as_listed(root: Path, given: str) -> str:
+    """A --plan or --tests entry in the form git prints paths in: with forward slashes, and an
+    absolute one under the root made relative to it."""
+    path = given.replace("\\", "/").removeprefix("./")
+    inside = _from_root(root, Path(path))
+    if inside == Path(path):
+        return path
+    return inside.as_posix() + ("/" if path.endswith("/") else "")
+
+
 def _read_plan(path: Path, root: Path) -> list[str]:
-    """The plan's entries, an absolute one under the root made relative to it, as git prints paths."""
     entries: list[str] = []
     # utf-8-sig drops the byte-order mark that Windows editors and `Out-File -Encoding utf8` write:
     # kept, it glues itself to the first entry, which then matches nothing.
@@ -418,11 +431,11 @@ def _read_plan(path: Path, root: Path) -> list[str]:
             continue
         line = re.sub(r"^[-*+]\s+", "", line)
         ticked = re.search(r"`([^`]+)`", line)
-        token = ticked.group(1) if ticked else line.split()[0]
-        token = token.replace("\\", "/").removeprefix("./")
-        inside = _from_root(root, Path(token))
-        if inside != Path(token):
-            token = inside.as_posix() + ("/" if token.endswith("/") else "")
+        # The path ends at the first space, unless it is absolute and the root's own path holds one.
+        ends = [gap.start() for gap in re.finditer(r"\s|$", line)]
+        typed = [ticked.group(1)] if ticked else [line[:end] for end in ends]
+        paths = [_as_listed(root, text) for text in typed]
+        token = next((at for at in paths if not Path(at).is_absolute()), paths[0])
         if token:
             entries.append(token)
     return list(dict.fromkeys(entries))
@@ -542,18 +555,22 @@ def _changed_inside(path: str, data: bytes, numbers: set[int], old: bool) -> set
     lines = data.decode("utf-8", "replace").split("\n")
     numbers = {n for n in numbers if n <= len(lines) and lines[n - 1].strip()}
     if path.lower().endswith((".py", ".pyi")):
-        why = "does not parse"
+        why, left_out = "does not parse", ""
         if len(data) > _PARSE_LIMIT_MB * 1_000_000:
             why = f"is over {_PARSE_LIMIT_MB} MB"
         elif _LONE_RETURN.search(data):
             why = "holds a lone carriage return, a line end to Python and not to git"
+            left_out = (
+                "; a definition after such a return on one of git's lines is not named, and a "
+                "change in it goes to the one before"
+            )
         else:
             try:
                 return _inside_python(data, numbers, old)
             except (SyntaxError, ValueError, RecursionError, MemoryError):
                 pass
         print(
-            f"NOTE: {path} ({'base' if old else 'changed'} version) {why}, so it is read by indentation"
+            f"NOTE: {path} ({'base' if old else 'changed'} version) {why}, so it is read by indentation{left_out}"
         )
     names: set[str] = set()
     around: list[tuple[int, re.Match[str]]] = []
@@ -722,22 +739,10 @@ def _refused(file: Path) -> bool:
     return False
 
 
-def _closed_folders(root: Path, warned: list[bytes], differs: list[str]) -> list[str]:
-    """The folders git warned it could not open while it listed untracked files: it lists nothing in
-    them and exits 0. Each is asked again here, since the message is in the user's language. One that
-    closes a path of `differs` is left out: git lists that path, and the run names it by itself."""
-    found: list[str] = []
-    for line in b"".join(warned).decode("utf-8", "replace").splitlines():
-        end = line.rfind("/'")  # 'the folder/', maybe after a word with an apostrophe of its own
-        for quote in re.finditer("'", line[: max(end, 0)]):
-            folder = line[quote.end() : end + 1]
-            if (
-                os.path.isdir(root / folder)
-                and not os.access(root / folder, os.R_OK | os.X_OK)
-                and not any(p.startswith(folder) and _refused(root / p) for p in differs)
-            ):
-                found.append(folder)
-    return found
+def _closed_folders(warned: list[bytes]) -> set[str]:
+    """The folders git warned it could not open while it listed files: it lists nothing in them and
+    exits 0."""
+    return set(_CLOSED_FOLDER.findall(b"".join(warned).decode("utf-8", "replace")))
 
 
 def _scope(root: Path, pathspecs: list[str], *, code_only: bool = False) -> int:
@@ -1005,7 +1010,7 @@ def _test_changes(
     rule: list[str] | None = (
         None
         if args.tests is None
-        else [entry.replace("\\", "/").removeprefix("./") for entry in args.tests]
+        else [_as_listed(root, entry) for entry in args.tests]
     )
     tokens: list[str] = args.assertion
     print(
@@ -1018,7 +1023,11 @@ def _test_changes(
         given: list[str] = args.tests or []
         known = [*_files(root, []), *every, *(outside or [])]
         for raw, entry in zip(given, rule, strict=True):
-            if not _other_repository(root, raw) and not _in_any(entry, known):
+            if (
+                not _other_repository(root, raw)
+                and not _in_any(entry, known)
+                and not any(_meets(entry, path) for path in report.locked)
+            ):
                 report.fail(
                     f"test scope: no file git lists and no changed path matches --tests {raw} "
                     "(missing, empty, git-ignored, a link to a folder, or not written as in "
@@ -1266,7 +1275,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"review_core: base={args.base} ({sha[:7]})")
 
     tracked = [(status[i], status[i + 1]) for i in range(0, len(status) - 1, 2)]
-    closed = _closed_folders(root, warned, [path for _, path in tracked])
     entries: list[str] | None = None
     unreadable: OSError | None = None
     plan_name = ""
@@ -1306,6 +1314,7 @@ def main(argv: list[str] | None = None) -> int:
                     "--exclude-standard",
                     "--",
                     *local,
+                    warned=warned,
                 )
                 ignored = sorted(
                     path for path in _split_nul(listed) if _in_plan(entries, path)
@@ -1315,7 +1324,8 @@ def main(argv: list[str] | None = None) -> int:
         untracked = sorted(set(untracked) | set(ignored))
     changed = sorted({path for _, path in tracked} | set(untracked))
     deleted = {path for letter, path in tracked if letter == "D"}
-    locked = {path for path in changed if path not in deleted and _refused(root / path)}
+    # Git shows a tracked file in a folder this account may not enter as deleted, a guess.
+    locked = {path for path in changed if _refused(root / path)}
     # A submodule or a clone that git lists as one path: a folder, which no section can read.
     whole = {
         path
@@ -1335,13 +1345,12 @@ def main(argv: list[str] | None = None) -> int:
         _from_root(root, Path(at)).as_posix()
         for at in (["."] if entries is None else [*local, *args.roots])
     ]
-    report.locked = sorted(
-        locked.union(
-            folder
-            for folder in closed
-            if any(re.search(r"^\.$|[*?[:]", at) or _meets(at, folder) for at in looked)
-        )
-    )
+    closed = [
+        folder
+        for folder in _closed_folders(warned)
+        if any(re.search(r"^\.$|[*?[:]", at) or _meets(at, folder) for at in looked)
+    ]
+    report.locked = sorted({*closed, *(p for p in locked if not _in_plan(closed, p))})
     changed_set = set(changed)
     present = [path for path in changed if path not in deleted]
 
@@ -1667,11 +1676,14 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     report.open(5, "Lint and format scope")
-    commands = _commands(root)
+    commands = None
+    missing = "no AGENTS.md or CLAUDE.md with a Commands section at the repository root"
+    try:
+        commands = _commands(root)
+    except OSError as exc:
+        missing = f"{Path(str(exc.filename)).name} unreadable ({exc.strerror})"
     if commands is None:
-        report.fail(
-            "lint scope (no AGENTS.md or CLAUDE.md with a Commands section at the repository root)"
-        )
+        report.fail(f"lint scope ({missing})")
     else:
         source, lines = commands
         text = "\n".join(lines)
