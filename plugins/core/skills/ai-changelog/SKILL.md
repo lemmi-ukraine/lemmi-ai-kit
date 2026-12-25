@@ -122,7 +122,8 @@ failure this file is most exposed to.**
 **Verify that each file the entry names changed and holds the described change**, read where the
 change is when the check runs. `<base>` is the commit the change started from (when the entry and
 its change ride one commit, the `HEAD` before it), and for a consolidation the restore-point commit
-of `learning-consolidator` Phase 5, whose id the entry cites.
+of `learning-consolidator` Phase 5: the id the entry cites, or the local branch it names (against that
+branch, a kept store file that is not committed yet shows as `D`).
 
 ```bash
 # Paths: before the commit (the second line lists new files), then after it

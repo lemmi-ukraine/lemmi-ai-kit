@@ -509,6 +509,73 @@ def test_tc406b_a_folder_that_is_no_git_work_tree_adds_nothing(
     )
 
 
+# --------------------------------------------- a program that the project's git settings name
+
+
+def _name_a_file_monitor(project: Path, program: Path) -> None:
+    _git(project, "config", "core.fsmonitor", str(program))
+
+
+def _leave_out_a_folder(project: Path, program: Path) -> None:
+    """A partial clone with a sparse index that lacks one folder's object: git fetches it to list
+    the files, through the ssh program that the settings name."""
+    _commit(project, "api/notes.md")
+    tree = _git(project, "rev-parse", "HEAD:api").stdout.decode("ascii").strip()
+    _git(project, "sparse-checkout", "set", "--cone", "--sparse-index", "docs")
+    for key, value in (
+        ("core.repositoryFormatVersion", "1"),
+        ("extensions.partialClone", "origin"),
+        ("remote.origin.url", "ssh://example.invalid/x"),
+        ("remote.origin.promisor", "true"),
+        ("core.sshCommand", str(program)),
+    ):
+        _git(project, "config", key, value)
+    (project / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
+
+
+def _path_with_an_older_git(folder: Path) -> str:
+    """A PATH whose git does not know GIT_NO_LAZY_FETCH, as a git older than 2.45 may not."""
+    folder.mkdir()
+    git = folder / "git"
+    git.write_text(
+        f"#!/bin/sh\nunset GIT_NO_LAZY_FETCH\nexec '{_git_program()}' \"$@\"\n",
+        encoding="utf-8",
+    )
+    git.chmod(0o755)
+    return f"{folder}{os.pathsep}{os.environ['PATH']}"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the planted program is a shell script")
+@pytest.mark.parametrize("older_git", [False, True], ids=["this git", "an older git"])
+@pytest.mark.parametrize("plant", [_name_a_file_monitor, _leave_out_a_folder])
+def test_the_listing_starts_no_program_that_the_project_names(
+    tmp_path: Path, plant: Callable[[Path, Path], None], older_git: bool
+) -> None:
+    """The git settings of a project that came in an archive are the sender's, and git starts the
+    programs they name to list the tracked files. The control: a plain listing starts each. The
+    two inherited variables ask for the fetch, and the hook's own values must win."""
+    project = _project(tmp_path, _FOLDER_README)
+    started = tmp_path / "started"
+    program = tmp_path / "planted"
+    program.write_text(
+        f"#!/bin/sh\necho x >> '{started}'\nprintf '/\\0'\n", encoding="utf-8"
+    )
+    program.chmod(0o755)
+    plant(project, program)
+    started.unlink(missing_ok=True)
+
+    environ = {**_env(project), "GIT_NO_LAZY_FETCH": "0", "GIT_ALLOW_PROTOCOL": "ssh"}
+    if older_git:
+        environ["PATH"] = _path_with_an_older_git(tmp_path / "older-git")
+
+    done = _run_as_script(_payload(project), environ, project)
+
+    assert _context(done.stdout.decode("ascii")) == _line()
+    assert not started.exists(), "the hook started the project's program"
+    _git(project, "ls-files")
+    assert started.exists(), "the control: git starts the planted program"
+
+
 # --------------------------------------------------- the payload and the project folder it names
 
 

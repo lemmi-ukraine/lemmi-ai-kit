@@ -81,13 +81,13 @@ NOT a user-facing installer — it is the deterministic helper the plugin's
 - `team-map` — print a workspace's team map, or one service's row, and the file it was read
   from, found as the multi-service checks find it (`workspace.find_team_map`); then each
   printed service's freshness, one line per service, a `not indexed: nested (<path>)` line for
-  each git repository one folder too deep to be a service, and a sentence on what freshness
+  the git repositories one folder too deep to be services, and a sentence on what freshness
   cannot see. Read-only. Exit 0 printed, 1 no such service, 2 could not measure.
 - `team-project` — a team member's checks of a team project: `status` compares the installed
   kit's release with the team's, lists each service of the team map with its state and prints
-  `git clone -- <url> <folder>` for each missing one whose values pass the checks, and in the
-  specs layout says whether the workspace folder's CLAUDE.md holds the current team block and
-  imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
+  `git clone -- <url> <folder>` for each missing one whose values pass the checks, and says
+  whether the CLAUDE.md of the folder the services sit in holds the current team block, and in
+  the specs layout whether it imports the specs repository's AGENTS.md; `preflight` lists the files a first commit would
   hold and refuses what must not be pushed;
   `parent-claude` shows, and with `--write` writes, the workspace folder's CLAUDE.md with the
   team block and that import in the specs layout; `where` prints the team project that the folder
@@ -136,6 +136,7 @@ creates exclusively, so two sessions that run it at once never get the same new 
 
 Every option that takes one value is refused, exit 2, when it is given twice, before any command
 runs (`_GivenOnce`): argparse alone would keep the last value and drop the first without a word.
+A blank project or target folder is refused there too.
 """
 
 from __future__ import annotations
@@ -194,6 +195,11 @@ _KIT_FOLDER = ".ai"
 # The namespace attribute where `_GivenOnce` keeps, for one parse, the options it has stored.
 _GIVEN = "_options_given"
 
+# The options and the positional that name the folder a command reads. A blank value is what a shell
+# passes for a variable that is not set, and `Path("")` is the working directory: under `uv
+# --directory` that is the kit's own folder, which would be checked in the project's place.
+_FOLDERS = ("project", "target")
+
 
 class _GivenOnce(argparse.Action):
     """argparse's store action, except that an option given a second time is refused, exit 2,
@@ -217,6 +223,11 @@ class _GivenOnce(argparse.Action):
                     self, "given twice, but it takes one value: give it once"
                 )
             given.add(self.dest)
+        if self.dest in _FOLDERS and isinstance(values, str) and not values.strip():
+            raise argparse.ArgumentError(
+                self,
+                "is blank, as a variable that is not set gives it: name the folder",
+            )
         setattr(namespace, self.dest, values)
 
 
@@ -819,7 +830,8 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
         description=(
             "status compares the installed kit's release with the team's .ai/team-kit.toml, "
-            "then lists each service of the team map as present, present with another remote, "
+            "then lists each service of the team map as present, present in a folder of another "
+            "name, present with another remote, "
             "present but not a repository, missing, refused or with no clone URL, and prints "
             "git clone -- <url> <folder> for each missing service whose values pass the checks. "
             "preflight lists the files a first commit of the team project would hold and "
@@ -832,8 +844,9 @@ def _build_parser() -> argparse.ArgumentParser:
             "changes hold, and no more. It reads a git-lfs file's content where this clone has it, "
             "and UTF-16 or UTF-32 text only after a byte order mark. A 'left out:' line names a "
             "team file git ignores and changes no exit code. "
-            "In the specs layout status also says whether the workspace folder's CLAUDE.md holds "
-            "the current team block and imports the specs repository's AGENTS.md. "
+            "status also says whether the CLAUDE.md of the folder the services sit in holds the "
+            "current team block, and in the specs layout whether it imports the specs "
+            "repository's AGENTS.md. "
             "parent-claude shows that CLAUDE.md with the current team block, and with the import "
             "when it has none, and with --write writes it; it refuses in any other layout. "
             "Both say why where no line can import that file. "
@@ -1259,7 +1272,7 @@ def _project_root(raw: str | None) -> Path:
     """The project these checks run against: an explicit --project, or discovery from cwd.
 
     Discovery that finds no marker stops the run instead of guessing: measuring the
-    working directory would check the wrong folder, and `lint all` would pass over nothing.
+    working directory would check the wrong folder.
     """
     if raw is None:
         start = Path.cwd().resolve()
@@ -1345,6 +1358,8 @@ class _LintRun:
 
     failing: int
     not_checked: tuple[str, ...] = ()
+    # False when the target found no file at all, so that `lint all` can say it read nothing.
+    read: bool = True
 
 
 _ANCHORS_NOT_CHECKED = "anchor resolution did not run"
@@ -1367,8 +1382,8 @@ def _lint_handoffs(root: Path, named: str | None, resolve_anchors: bool) -> _Lin
         scanned = 1
     failing = _report_lint("handoffs", findings, note=f"{scanned} file(s)")
     if resolver is not None and _report_anchor_run(resolver):
-        return _LintRun(failing, (_ANCHORS_NOT_CHECKED,))
-    return _LintRun(failing)
+        return _LintRun(failing, (_ANCHORS_NOT_CHECKED,), read=scanned > 0)
+    return _LintRun(failing, read=scanned > 0)
 
 
 def _lint_learnings(
@@ -1393,7 +1408,7 @@ def _lint_learnings(
                 "the store)"
             )
         print(checks.ascii_safe(f"{legacy} and {folder}: not found, skipped"))
-        return _LintRun(0)
+        return _LintRun(0, read=False)
     failing = 0
     if inventory_only:
         for where, text in store.texts:
@@ -1409,7 +1424,7 @@ def _lint_learnings(
         listed = sum(len(checks.learning_entries(text)) for _, text in store.texts)
         print(f"--- learnings: {listed} entries in {len(store.texts)} file(s) ---")
     if not store.unreadable:
-        return _LintRun(failing)
+        return _LintRun(failing, read=bool(store.texts))
     parts = ", ".join(where for where, _ in store.unreadable)
     return _LintRun(failing, (f"the learnings store was not read in full ({parts})",))
 
@@ -1696,6 +1711,7 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             print(checks.ascii_safe(note), file=sys.stderr)
     total = 0
     not_checked: tuple[str, ...] = ()
+    read_any = False
     for name in targets:
         if name == "handoffs":
             if inventory_only:
@@ -1713,6 +1729,10 @@ def _cmd_lint(args: argparse.Namespace) -> int:
             run = _lint_data_file(root, name, target != "all", since, inventory_only)
         total += run.failing
         not_checked += run.not_checked
+        read_any = read_any or run.read
+    # An inventory leaves two targets out, so it cannot say that the project holds nothing.
+    if target == "all" and not read_any and not inventory_only:
+        not_checked += (f"no file to check in {root}",)
     return _lint_exit(total, not_checked, inventory_only)
 
 
@@ -1820,7 +1840,7 @@ def _lint_instructions(root: Path, named: bool) -> _LintRun:
         if named:
             raise _UsageError(f"no such file: {where} (run `scaffold` to create it)")
         print(checks.ascii_safe(f"{where}: not found, skipped"))
-        return _LintRun(0)
+        return _LintRun(0, read=False)
     budget = checks.codex_budget(root, service_index.SIZE_LIMIT)
     unreadable = list(files.unreadable)
     if budget.unreadable is not None:
@@ -1848,7 +1868,7 @@ def _lint_data_file(
         if named:
             raise _UsageError(f"no such file: {where} (run `scaffold` to create it)")
         print(checks.ascii_safe(f"{where}: not found, skipped"))
-        return _LintRun(0)
+        return _LintRun(0, read=False)
     text = checks.read_text(path)
     if inventory_only:
         for line in checks.heading_inventory(text, where):
@@ -3146,9 +3166,9 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
     row `service` names) as the file holds them, then the file read, then a tail a reader can
     drop: one `freshness` line per printed service, in the order of its first row and once
     however many rows name it (`service_index.verdicts`, a monorepo's service folders taken as
-    `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for each git
-    repository one folder too deep to be a service (`service_index.nested_repositories`, which
-    lists folders and opens no file; none in a monorepo, whose services are folders of the one
+    `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for the git
+    repositories one folder too deep to be services (`service_index.nested_repositories`, which
+    says what it opens; none in a monorepo, whose services are folders of the one
     repository), and the sentence on what freshness cannot see (`provenance.BLIND_SPOT`),
     whatever the verdicts; 1, one line, when no row names
     `service`; 2, one line, when the map cannot be read, its table has no row, or two rows name
@@ -3226,7 +3246,7 @@ def _team_map_lookup(given: Path, service: str | None) -> tuple[list[str], int]:
         reason = problem.what if whole else problem.render(folder)
         tail = [f"freshness {name}: unknown: {reason}" for name in printed]
     else:
-        # A git repository one folder too deep to be a service, named as the dry run names it.
+        # The git repositories one folder too deep to be services, as the dry run prints them.
         if scan.service_folders is None:
             tail += service_index.nested_repositories(folder)
     return [*lines, f"read from {where}", *tail, provenance.BLIND_SPOT], 0

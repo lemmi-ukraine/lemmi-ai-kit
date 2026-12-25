@@ -89,11 +89,11 @@ the team files and writes them on your yes:
   service folder set up with the kit gets its own `AGENTS.md` and `CLAUDE.md` and no `.ai/`, so the
   repository root stays the kit project.
 
-**The kit does not know a plugin of your company's or your team's own, so tell your members about
-it.** The `packs` list in `.ai/team-kit.toml` takes this kit's packs only. With such a plugin in it,
-here company-base, the release check reads `packs: unknown: pack company-base`, and the next write
-of the team map drops the `Team kit:` line from the team block and the pointer. Write a line in
-`.ai/team-rules.md` instead:
+**The kit names a plugin of your company's or your team's own, and does not know where it comes
+from.** With such a plugin in the `packs` list of `.ai/team-kit.toml`, here company-base, the release
+check reads `packs: core; other plugins, no packs of the installed kit: company-base`, and the `Team
+kit:` line that every session loads ends in `other plugins company-base`. No command the kit prints
+installs it, so write a line in `.ai/team-rules.md` too:
 
 ```markdown
 - Our company's base plugin is company-base, from the marketplace your-company. If it is not installed, say so.
@@ -101,7 +101,8 @@ of the team map drops the `Team kit:` line from the team block and the pointer. 
 
 Then run `/lemmi-ai-kit-core:kit-setup workspace` again, before you publish. That run copies the line
 into the team block, which carries it to every Claude Code session in the team folder or below it.
-Until then the block does not hold the line, and in the parent layout the status check does not say so.
+Until then the block does not hold the line, and the status check says that the team block has
+another text than the installed kit writes, or, in the specs layout, `team block: not current`.
 
 ### Publish (the lead)
 
@@ -169,14 +170,15 @@ the agent prints for you, and it changes the kit in all your projects.
 
 **Install the same plugins as your lead:** the kit's packs the team uses and any plugin of the
 company's or the team's own, with the commands the lead sent. The join checks your kit's release and prints
-the names of the team's packs. It does not check which packs you installed, and it does not mention
-a plugin that is not the kit's.
+the names of the team's packs and, apart from them, of any other plugin the team lists. It does not
+check which of them you installed.
 
 Give your agent the sentence the lead sent you, word for word, with your own folder, a new or an empty
 one, in place of `<folder>`: **"Use lemmi-ai-kit's kit-setup to join the team project at `<address>`,
 in the folder `<folder>`."** In the specs layout the lead's sentence also names the specs repository's
 folder: keep that part. On your yes the agent clones the team project, compares your kit with the team
-release, and lists each service as present, present with another remote, not a repository, missing, refused or with no clone URL.
+release, and lists each service as present, present in a folder of another name, present with another
+remote, not a repository, missing, refused or with no clone URL.
 It clones each missing one on a second yes, into the exact folder name the map uses, with
 `git clone -- <url> <folder>`. A clone URL or a folder name that fails the kit's checks is refused,
 never cloned. A folder already there is left as it is.

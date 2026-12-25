@@ -326,5 +326,5 @@ classification — verified, never followed blindly. Entries whose `Scope:` boun
 archive candidates without further analysis.
 
 **No tombstones:** promoted entries are deleted cleanly — never leave "Promoted to {file} on
-{date}" notes behind. The rule/skill/README/comment is the authoritative source now; git
-history preserves the original entry.
+{date}" notes behind. The rule/skill/README/comment is the authoritative source now; the drain's
+restore point, the commit of the store made before the first removal, keeps the original entry.

@@ -91,7 +91,8 @@ Worth knowing, none of it a vulnerability report:
    entry, so a `uv` that the analysed repository holds is not found through
    either. The skill scripts, the hooks and the support CLI start `git` the same
    way, by the path found in those folders and never by a bare name, so a `git`
-   that the analysed repository holds is not started. The Bruno steps of
+   that the analysed repository holds is not started, unless a folder of that
+   repository is itself on your PATH, as with its activated environment. The Bruno steps of
    `spec-driven-dev` download as well: each runs `npx --yes @usebruno/cli@4.4.0`,
    which fetches that CLI from npm on its first run. The pin covers the CLI only,
    not the packages npm resolves for it.
@@ -114,7 +115,17 @@ Worth knowing, none of it a vulnerability report:
    shipped beside it, an integrity check rather than a signature
    ([FFF file search](plugins/core/README.md#fff-file-search)). Orchestration's
    delegation skills start other agent command-line tools, such as a headless
-   `claude -p` session, when you ask them to delegate.
+   `claude -p` session, when you ask them to delegate. Some skills also use the
+   network by design. The research and documentation look-up skills use your
+   agent's own web search and fetch. The skills that work with branches, pull
+   requests, releases or a team's repositories run the GitHub CLI, `gh`, and git
+   commands that reach your project's own remotes, such as `git fetch`,
+   `git ls-remote`, `git clone` and `git push`. The Google Cloud examples of
+   `analyze-logs` run `gcloud` on the project you name. The skills that review
+   requirements, test cases or a release, and the one that plans tests, can read
+   a ticket or a page through a connector your session already has. The close check of
+   `post-task-review` runs `git fetch` by itself; its option `--no-fetch` skips
+   that.
 5. **A project does not choose the Python that runs the kit's own code.** The
    kit starts its hooks, its file-search server and its skill scripts with
    `uv tool run`, which ignores a `.venv`, a `.python-version`, a `uv.toml` and
@@ -135,8 +146,9 @@ Worth knowing, none of it a vulnerability report:
      then start instead of yours, and when uv has installed no Python of its
      own, so can a `python`, `python3` or `python3.N` in the project.
    - **The project's virtual environment, activated** before you start your
-     agent. The support CLI's commands then run its Python; everything else
-     does too when uv has installed no Python of its own. An activated conda
+     agent. Its folder of programs is then on your PATH, so a `git` or a `uv`
+     in it is started too. The support CLI's commands then run its Python;
+     everything else does too when uv has installed no Python of its own. An activated conda
      environment runs everything else even then. The Prior Art pack's script
      lines pass uv only `PATH` and `HOME`, so for them the Pythons uv keeps in
      a folder that `UV_PYTHON_INSTALL_DIR` or `XDG_DATA_HOME` names count as
@@ -144,13 +156,39 @@ Worth knowing, none of it a vulnerability report:
    - **Environment variables set by the project**, through your agent's
      settings or a tool such as direnv.
    - **Git settings inside the project.** A `.git` folder that came in an
-     archive, not through `git clone`, can name programs that git starts. The
-     kit's scripts run git, and so does the README-reminder hook, at each
-     prompt, in a project whose `.ai/readme-reminder-hook.json` switches it on.
-     A repository with no `.ai/` of its own follows another project's file, and
-     git then starts in that repository: a service that a team map lists, or a
-     linked worktree of one, follows its team project's, and any other the one
-     in the nearest folder above it that holds `.ai/`.
+     archive or a copied folder, not through `git clone`, can name programs that
+     git starts. A plain `git status` is enough, run by you, your agent, a shell
+     prompt or one of the kit's scripts. The README-reminder hook runs git at
+     each prompt, in a project whose `.ai/readme-reminder-hook.json` switches it
+     on. A repository with no `.ai/` of its own follows another project's file,
+     and git then starts in that repository: a service that a team map lists, or
+     a linked worktree of one, follows its team project's, and any other the one
+     in the nearest folder above it that holds `.ai/`. That one call switches off
+     the two ways we found for a program to start there, git's file monitor and
+     the fetch of a missing object.
+
+     Before you open such a project in a shell, an editor or an agent, clone it
+     and work in the clone. Look at `git --version` first: a git older than
+     2.45.1 can start such a program during the clone itself, unless it is a
+     patched release of an older line (from 2.39.4, 2.40.2, 2.41.1, 2.42.2,
+     2.43.4 or 2.44.1 on). Git's manual advises the clone too, and says that
+     some risk stays (`git help git`, under SECURITY). From the folder that
+     holds the unpacked one, here called `project`:
+
+     ```bash
+     git clone --no-local -o origin project project-clean &&
+       git -C project-clean remote remove origin
+     ```
+
+     The clone has neither the settings nor the git hooks of `project/.git`, and
+     the second command keeps a later `git push` from starting those hooks. It
+     holds the checked-out branch and the tags. Other branches, stashes, the
+     address of the project's own remote, uncommitted edits and files that git
+     does not track stay behind in `project`. It still carries the project's own
+     agent settings. A folder in it that is itself laid out as a git repository
+     keeps its settings, and a link in it can lead back into `project`: run no
+     git in either. If the clone fails, open neither `project` nor
+     `project-clean`.
    - **Commands that run the project's code on purpose**: its tests, its build,
      and the app import in the Bruno steps.
 6. **The Prior Art pack reads outside sources as data.** It fetches the named
