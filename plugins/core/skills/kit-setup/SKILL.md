@@ -466,7 +466,7 @@ print and what each host loads. In short:
   sources it could not read.
 - List the services whose `AGENTS.md` no `CLAUDE.md` of their own imports, and ask
   one yes to set the tracked location up with Steps 0 to 6 above, run inline with
-  it as the root of every step.
+  it as the root of every step; step 4 of the page settles the docs home first.
 - After that run, ask once whether the project's services use an API request collection,
   as the paragraph under step 4 of the workspace-mode page says.
 - On a yes, first tell the team lead to have every member update the kit before

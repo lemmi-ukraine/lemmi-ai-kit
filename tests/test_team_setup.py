@@ -9,9 +9,11 @@ one that sets them.
 
 from __future__ import annotations
 
+import importlib.util
 import io
 import os
 import re
+import shlex
 import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
@@ -22,7 +24,6 @@ from test_team_project import (
     NO_NETWORK,
     PARENT_LOCATION,
     SPECS_LOCATION,
-    WORKSPACE_IGNORE,
     Run,
     git,
     map_text,
@@ -34,7 +35,8 @@ from test_team_project_where import KIT, LAYOUTS, Team, made
 
 from lemmi_ai_kit import cli, service_index, team_project, team_setup
 from lemmi_ai_kit.cli import main
-from lemmi_ai_kit.manifest import assets_root
+from lemmi_ai_kit.manifest import assets_root, skills_root
+from lemmi_ai_kit.spec_tables import parse_document
 
 SERVICES = ("api", "web")
 FOLDERS = ("flows", "journeys", "reference", "decisions")
@@ -59,8 +61,33 @@ def root(tmp_path: Path) -> Path:
     return folder
 
 
-# The two lines the parent layout needs for the new places.
-PARENT_LINES = "!/docs/\n!/tasks/\n"
+PAGES = skills_root("core") / "kit-setup" / "references"
+
+
+def fences(text: str) -> list[str]:
+    """The text of each code block of a page, without its fence lines."""
+    document = parse_document(Path("page.md"), text)
+    blocks: list[list[str]] = []
+    before = False
+    for line in document.lines:
+        if line.fenced and not before:
+            blocks.append([])
+        if line.fenced:
+            blocks[-1].append(line.text)
+        before = line.fenced
+    return ["\n".join(block[1:-1]) + "\n" for block in blocks]
+
+
+def shipped(page: Path) -> str:
+    return page.read_text(encoding="utf-8")
+
+
+# The `.gitignore` of the parent layout, as the page gives it to a lead.
+(PARENT_IGNORE,) = (
+    block
+    for block in fences(shipped(PAGES / "workspace-mode.md"))
+    if block.startswith("/*/\n")
+)
 
 
 def new_project(root: Path, layout: str, ignore: str | None = None) -> Path:
@@ -80,7 +107,7 @@ def new_project(root: Path, layout: str, ignore: str | None = None) -> Path:
             address = f"https://example.test/team/{name}.git"
             write(repository(team / name, address) / "src" / "app.py", "print()\n")
     if layout == "parent" and ignore is None:
-        ignore = WORKSPACE_IGNORE + PARENT_LINES
+        ignore = PARENT_IGNORE
     if ignore is not None:
         write(project / ".gitignore", ignore)
     return project
@@ -131,6 +158,14 @@ def test_a_new_team_project_holds_the_places_and_git_sees_them(
     run = scaffolded(capsys, project, "--team-pack", "core", "--docs-home", "docs")
     assert run.code == 0, run.out
     if layout == "monorepo":
+        (line,) = (
+            line.strip()
+            for line in shipped(PAGES / "team-project.md").splitlines()
+            if line.strip().startswith("git status --porcelain -uall ")
+        )
+        asked = line.replace("<docs home>", "docs").replace("<service folder>", "api")
+        listed = git(project, *shlex.split(asked)[1:]).splitlines()
+        assert new_places("docs") <= {path[3:] for path in listed}
         git(project, "add", "--", *placed(run))
     else:
         git(project, "add", "-A")
@@ -401,7 +436,7 @@ def ready(root: Path, layout: str, kit: str = "") -> Team:
     """A team project of this release: it holds the places, and git sees them."""
     team = made(root, layout, kit)
     if layout == "parent":
-        write(team.project / ".gitignore", WORKSPACE_IGNORE + PARENT_LINES)
+        write(team.project / ".gitignore", PARENT_IGNORE)
     assert main(["scaffold", str(team.project), "--docs-home", "docs"]) == 0
     return team
 
@@ -486,7 +521,7 @@ def test_each_place_git_hides_is_named_with_a_line_that_shows_it(
 ) -> None:
     """TC-81. The lines are added and git is asked."""
     team = made(root, layout)
-    held = WORKSPACE_IGNORE + PARENT_LINES if layout == "parent" else ""
+    held = PARENT_IGNORE if layout == "parent" else ""
     write(team.project / ".gitignore", f"{held}{rule}\n")
     if there:
         scaffolded(capsys, team.project, "--docs-home", "docs")
@@ -935,3 +970,55 @@ def test_a_claude_md_that_is_a_link_hides_no_size(
     write(root / "draft.md", rules_of(LINES, LINES * 10))
     run = draft_run(capsys, team, root / "draft.md")
     assert run.code == 2 and stated_size(run)[0] > LINES
+
+
+# --- the page for a member without the kit (AC-27) ---------------------------------------------
+
+
+def example(first_line: str) -> str:
+    """The example on the shipped page whose first line is `first_line`."""
+    (found,) = (
+        block
+        for block in fences(shipped(assets_root() / "team" / PAGE))
+        if block.startswith(f"{first_line}\n")
+    )
+    return found
+
+
+def test_the_example_of_a_task_is_on_the_page_of_tasks_with_its_status(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-89, the task. The task it waits for is there, as it would be in a team."""
+    project = ready(root, "monorepo").project
+    task = example("---")
+    write(
+        project / "tasks" / "FEATURE-online-payment.md", f"{task}\n# Online payment\n"
+    )
+    other = "---\nstatus: ready\nservices: [api]\n---\n\n# Refund table\n"
+    write(project / "tasks" / "FEATURE-refund-table.md", other)
+    capsys.readouterr()
+    code = main(["board", "--page", "--project", str(project)])
+    said = capsys.readouterr()
+    assert code == 0, said.err
+    (row,) = (line for line in said.out.splitlines() if "online-payment" in line)
+    cells = [cell.strip() for cell in row.strip("|").split("|")]
+    assert "In progress" in cells and any("octocat" in cell for cell in cells), row
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("lemmi_ai_kit.team_docs") is None,
+    reason="waits for the command `team-docs changes`",
+)
+def test_the_example_of_a_doc_is_in_the_list_of_changes(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """TC-89, the doc"""
+    project = ready(root, "monorepo").project
+    doc = example("# How a payment runs")
+    write(project / "docs" / "flows" / "online-payment.md", doc)
+    capsys.readouterr()
+    asked = ("team-docs", "changes", "--project", str(project), "--since", "2026-12-24")
+    code = main(list(asked))
+    out = capsys.readouterr().out
+    change = doc.splitlines()[-1].partition("octocat: ")[2]
+    assert code == 0 and change and change in out, out

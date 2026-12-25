@@ -267,12 +267,13 @@ steps open no pull request: the lead opens it on the git host, and Share, step 7
   exactly those paths, each in double quotes: `git add -- "<path>" "<path>"`. Name no path that does
   not exist: one such path stops the whole `git add` (exit 128) and stages nothing.
 - **In a new session those reports are gone.** List the changed team files with this command instead,
-  in a monorepo naming the two files of each service folder, and have the lead confirm that each file
+  naming the docs home (`docs` without a `docs-home` line in `.ai/team-kit.toml`) and in a monorepo the
+  two files of each service folder, and have the lead confirm that each file
   listed is the team's (a path that does not exist is no error here, so a folder name with a space and
   no quotes leaves its files out without a word):
 
   ```sh
-  git status --porcelain -uall -- .ai .gitignore AGENTS.md CLAUDE.md "<service folder>/AGENTS.md" "<service folder>/CLAUDE.md"
+  git status --porcelain -uall -- .ai .gitignore AGENTS.md CLAUDE.md CONTRIBUTING.md tasks "<docs home>" "<service folder>/AGENTS.md" "<service folder>/CLAUDE.md"
   ```
 
 - **One path per line in the table, and each path by name in `git add`:** never a folder such as
