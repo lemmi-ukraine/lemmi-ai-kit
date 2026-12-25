@@ -799,11 +799,10 @@ wherever you run the command. In a clone without tags the command exits non-zero
 `git describe`'s error; without the `&&`, the empty tag would make `git log` read an empty range
 and exit 0, as if no skill had changed.
 
-- A pack's README is part of its payload: any change under `plugins/<pack>/`, docs included, needs
-  the pack's re-stamp in both host manifests, and `publish-check` before the first push.
-- `publish-check` leaves the host manifests out of the payload it compares, so after changing any
-  field of a pack's `plugin.json` other than `version` (a description, the keywords), set a new
-  build stamp in both host manifests yourself; its pass does not mean no stamp is needed.
+- A pack's README is part of its payload, and so is each field of its two `plugin.json` files but
+  `version` (a description, a hook, the keywords): any change under `plugins/<pack>/`, docs
+  included, needs the pack's re-stamp in both host manifests, and `publish-check` before the first
+  push.
 - `git tag -a -F` cleans the message in strip mode and drops every line that starts with `#`: write
   tag notes with bold labels, or pass `--cleanup=verbatim`, and compare `git cat-file -p <tag>` with
   the source file. After publishing, request every link in the release body.
