@@ -23,7 +23,7 @@ What is below is the mechanics both of those stand on. Read the section your wor
 | write or judge a test | [Writing tests here](#writing-tests-here), [Mutants and planted controls](#mutants-and-planted-controls) |
 | start a long run, or read a shell result that looks odd | [Load and disk](#load-and-disk), [The Mac agent shell](#the-mac-agent-shell), [Windows notes](#windows-notes) |
 | work in a clone, an export or a worktree | [Git refs and clones](#git-refs-and-clones) |
-| try a skill or a build | [Running a skill's eval prompts](#running-a-skills-eval-prompts) |
+| try a skill or a build | [Running a skill's eval prompts](#running-a-skills-eval-prompts); for a skill that needs a team project, git and several replies, the text at the top of `tests/skill_trials.py` |
 | land patches, bump the version or release | [Versioning and releasing](#versioning-and-releasing), [Scanning before a push](#scanning-before-a-push) |
 | read the portability report, audit a drain or sync from upstream | [The portability report](#the-portability-report), [Running the landing audit here](#running-the-landing-audit-here), [Syncing from upstream](#syncing-from-upstream) |
 
@@ -336,7 +336,7 @@ read files or a repository the package did not write.
   kept: the mode, the refusal of a read-only file, the owner, ACLs, extended attributes, hard links,
   a folder that refuses new files (it now stops a write that an in-place write made) and a Ctrl-C
   (`except BaseException` for the clean-up, because the temporary name holds the process id and no
-  later run removes it). `_write` in `scaffold.py` keeps the mode and the refusal, and cleans up.
+  later run removes it). `write_whole` in `whole_file.py` keeps the mode and the refusal, and cleans up.
 
 ## Tests that read every shipped file
 

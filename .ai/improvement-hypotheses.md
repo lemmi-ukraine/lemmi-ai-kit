@@ -554,7 +554,7 @@
 - **Hypothesis:** By starting every skill's evals with routing cases and making a behavioural case, an assertion or a fixture wait for a run that can use it, we expect the next three skills created or changed through skill-creation-workflow to add no `files` entry, fixture or assertion that no recorded run has used.
 - **Signal:** The `evals/evals.json` of the next three skills created or changed through skill-creation-workflow on Skill-authoring at or after this batch's stamp, not by the session that made the change (rule 4), each `files` or `assertions` entry checked against a run record that used it.
 - **Risk:** Few skills may be created in the window; a run may happen without a record that names it; a reviewer may ask for behavioural cases on other grounds.
-- **Validation notes (2026-12-25):** Interim: 5 candidates, the Prior Art skills; none ships an `evals.json`, so none adds an unused entry. They count only if they went through skill-creation-workflow, which is not shown.
+- **Validation notes (2026-12-25):** Interim: 7 candidates, the five Prior Art skills, `team-progress` and `team-docs`. Their rows in `docs/upstream-sync.toml` say that each was made through the skill-creation workflow. None ships an `evals.json`, so none adds an unused entry. Not shown: the Skill-authoring build each was made on, and by which session.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-07 — SKILL-MODIFIED: the three QA skills' worked examples in a library-lending setting, their evals cut to three routing cases, and eval guidance that waits for a run
 
@@ -709,7 +709,7 @@
 - **Hypothesis:** By adding the one-eval-per-way-in pattern to skill-patterns.md and pointing Phase 8 of skill-creation-workflow at it, we expect each of the next three workflow skills built or substantially improved through that workflow to ship an evals.json with a behavioural case for each way a run can start, each with its fixtures and at least one must-not assertion, because the author meets the pattern at the step where a run is persisted as an eval.
 - **Signal:** The evals.json of the next three workflow skills that go through skill-creation-workflow after 2026-12-02, read at a validator pass. Confirm when all three have a case for each way in (a fresh run, a resume from a decided state file, a diagnostic run where the skill has one) with `files` and at least one assertion that something must not happen; refute when two or more lack a resume case or a must-not assertion.
 - **Risk:** The pattern is optional prose that an author meets only by opening the reference; a session that skips Phase 8's optional eval step never reads it, the elected-action mechanism every REFUTED verdict here shares.
-- **Validation notes (2026-12-25):** Interim: 1 candidate of 3, `prior-art-review`, which ships no `evals.json`. It counts only if it went through skill-creation-workflow, which is not shown.
+- **Validation notes (2026-12-25):** Interim, against it: 1 of 3, `prior-art-review`, made through the skill-creation workflow by its row in `docs/upstream-sync.toml`, ships no `evals.json`. The other skills made that way since 2026-12-02 are of type `task` and do not count.
 - **Status:** PENDING
 - **Changelog ref:** 2026-12-02 — Skill authors get patterns for intake, degraded inputs, integrations, outward actions, living standards and bundled scripts
 
