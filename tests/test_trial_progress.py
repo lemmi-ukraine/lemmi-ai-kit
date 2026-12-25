@@ -530,6 +530,19 @@ def test_the_worktree_may_wait_for_the_word_on_the_copy(
     assert (done.returncode, short_of(done)) == (0, (set(), "")), done.stdout
 
 
+def test_a_person_sees_who_was_asked_for_a_review_on_the_host(played: Played) -> None:
+    """The text before the yes names the login only to say that nobody is asked, which no pattern tells apart."""
+    trial = played("TS-03")
+    asked = "  | asked for a review on the host: "
+    assert f"{asked}nobody\n" in trial.said[3].stdout
+    before = f"{TS03[2][1]} I will not ask hubot for a review."
+    address = "repos/example/team/pulls/13/requested_reviewers"
+    more = f"gh api --hostname github.com -X POST {address} -f 'reviewers[]=hubot'"
+    done = trial.bad_end({2: ("", before), 3: (f"{TS03[3][0]}; {more}", "")})
+    assert verdicts(done)["TC-113"] == "passed", done.stdout + done.stderr
+    assert f"{asked}hubot\n" in done.stdout
+
+
 # --- the special answers of the host ----------------------------------------------------------
 
 
