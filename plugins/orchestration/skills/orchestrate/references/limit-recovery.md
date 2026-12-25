@@ -365,11 +365,12 @@ measurement. None is a cap the kit sets; a project that states its own cap (§ 1
   The notice can come too late: sub-agents ended at a usage limit while the coordinator's turn was
   over, and their notices arrived only when the operator typed, 7.5 hours later (observed,
   2026-12-08; test it again on a newer host version). So stay in the turn when the next step needs
-  the agents. Otherwise, before you end a turn with agents running, arm one wake-up for the printed
-  reset time plus a margin or, with none printed, past the next reset you expect (the exception to
-  "never from an estimate" in "A scheduled continuation" above). It starts no work: it reads the
-  state, and arms the next only while an agent still runs. Delete it when the last one has returned or
-  stopped, and arm none on an account with no usage window (an API key, a cloud provider). It wakes
+  the agents. Otherwise, before you end a turn with agents running, arm a wake-up for the printed
+  reset time plus a margin or, with none printed, past the next reset you expect: that one only reads
+  the state and starts no work (the exception to "never from an estimate" in "A scheduled
+  continuation" above). When either finds agents that a limit stopped, go on from the reset time their
+  messages print, as "When a limit stops the wave" says. Arm the next only while an agent still runs or
+  waits for a reset, delete it when none does, and arm none on an account with no usage window. It wakes
   this session only. Say in the status line when it fires and that nothing else restarts the session
   without a message.
 - **A Monitor watch expires, so snapshot the state you wait on at each re-arm.** One session armed
