@@ -181,8 +181,8 @@ def tracks_folder_readme(project_dir: str) -> bool:
     """Whether git tracks a README.md below `project_dir`, at any depth and outside any `.ai/`
     folder: one `git ls-files` call. The project's own git settings can name programs: the empty
     `core.fsmonitor` keeps git from starting one as the file monitor, and GIT_NO_LAZY_FETCH from
-    starting one to fetch an object that a partial clone lacks; the empty GIT_ALLOW_PROTOCOL does
-    the second for a git that does not know GIT_NO_LAZY_FETCH. False when git cannot answer: not
+    starting one to fetch an object that a partial clone lacks; GIT_ALLOW_PROTOCOL does the second
+    for a git that does not know GIT_NO_LAZY_FETCH. False when git cannot answer: not
     installed, failing, too slow, or no work tree there."""
     try:
         done = subprocess.run(
@@ -191,6 +191,8 @@ def tracks_folder_readme(project_dir: str) -> bool:
                 "--no-optional-locks",
                 "-c",
                 "core.fsmonitor=",
+                "-c",
+                "help.autocorrect=0",
                 "-C",
                 project_dir,
                 "ls-files",
@@ -199,9 +201,11 @@ def tracks_folder_readme(project_dir: str) -> bool:
                 README_PATHSPEC,
                 AI_FOLDER_EXCLUDE,
             ],
-            # A git older than 2.45 can ignore the first variable. The second, set even empty,
-            # allows no transport, so such a git refuses the fetch instead of making it.
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""},
+            # A git older than 2.45 can ignore the first variable. The second allows only a
+            # transport named `_`: git has none, and no alias key of a git that old can spell
+            # `remote-_`. An empty list would allow an empty name, which `alias.remote-` defines.
+            # `help.autocorrect=0` keeps git from taking a near name, `alias.remote-a`, for it.
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "_"},
             stdin=subprocess.DEVNULL,
             capture_output=True,
             timeout=GIT_TIMEOUT_SECONDS,

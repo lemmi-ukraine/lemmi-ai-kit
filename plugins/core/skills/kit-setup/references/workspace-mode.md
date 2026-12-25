@@ -594,8 +594,9 @@ writer's. So a write never takes one member's clone state for the team's:
 - **New rows.** Once a map exists, a git folder with no row is listed as
   `not in the team map: <name>` and gets a row only when a write names it with `--add "<name>"`;
   a name that is no such folder is refused with exit 2. First look whether it is a clone of a
-  service the map has already, under another name (the `status` action of `team-project` says so):
-  rename that folder to the service's name, since `--add` would give one service two rows. Where the
+  service the map has already: compare its `origin` with the map's Clone URLs, since `status` names
+  such a folder only while the service's own is missing. `--add` would give one service two rows, so
+  rename the folder to the service's name, or leave a second clone out of the map. Where the
   name cannot stand in a table cell, or holds a character a shell reads inside double quotes, the run
   prints the reason in place of the flag, `--accept` too: rename the folder. The first write takes every child, a worktree
   of a listed service and a member's personal clone too: move those out before it, or delete their
