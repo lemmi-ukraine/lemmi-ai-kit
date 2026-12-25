@@ -194,7 +194,7 @@ Show the title, the text and this table, with every value and every command in f
 
 | Step | Target | Exactly |
 |---|---|---|
-| Push commit `1a2b3c4`, 1 file: `tasks/BUG-late-refund.md` | `github.com/example/team`, new branch `task/late-refund` | `git -C "/work/team/.ai/tmp/changes/late-refund" push --porcelain --no-follow-tags origin "HEAD:refs/heads/task/late-refund"` |
+| Push commit `1a2b3c4`, 1 file: `tasks/BUG-late-refund.md` | `github.com/example/team`, new branch `task/late-refund` | `git -C "/work/team/.ai/tmp/changes/late-refund" push --porcelain --no-follow-tags --no-recurse-submodules origin "HEAD:refs/heads/task/late-refund"` |
 | Open one pull request into `main` | the same, as `octocat` | the `gh pr create` line of step 7, filled in |
 | Ask `hubot` for a review: **this person gets a message** | the same | the line of step 8, filled in |
 
@@ -230,12 +230,13 @@ declined: ask first. Then `<start>` is `<default>` and `<branch>` the next free 
 change is a new one, and you go to the same place.
 
 ```bash
-git -C "<tree>" push --porcelain --no-follow-tags origin "HEAD:refs/heads/<branch>"
+git -C "<tree>" push --porcelain --no-follow-tags --no-recurse-submodules origin "HEAD:refs/heads/<branch>"
 git -C "<tree>" ls-remote --exit-code origin "refs/heads/<branch>"
 ```
 
-The push counts when the second line shows the commit of the table. An exit of 0 alone does not say so: a setting can
-send a push elsewhere. Then, for a **new** branch only:
+Keep both `--no-` options: a setting of the member's can send tags, or the commits of a submodule to its own host, and nobody
+was shown those. The push counts when the second line shows the commit of the table. An exit of 0 alone does not say so: a
+setting can send a push elsewhere. Then, for a **new** branch only:
 
 ```bash
 gh pr create -R "github.com/<owner>/<repository>" --base "<default>" --head "<branch>" \
