@@ -40,7 +40,7 @@ blocks.
 ### SKILL-MODIFIED: what the kit's own work taught since 15 December, written into its skills
 - **What:** 206 new or changed texts in 62 files. What an adopter meets first:
   - `post-task-review` has a new reference, `rule-text-review.md`, on how to read rule text before it ships; its pages on planted errors, fix rounds, claims and gate output gain rows;
-  - `plan-critic` reads the documents of a Large spec together once before the build starts, and gives the fresh reader of its second run a list of questions; `spec-driven-dev` waits for the reviewer's answer after that read;
+  - `plan-critic` reads the documents of a Large spec together once before the build starts, and gives the fresh reader of its second run a list of questions; `spec-driven-dev` waits for the reviewer's answer when that read changes the approved scope, or a part of the design the reviewer has not delegated;
   - `test-case-review` gives its report to one fresh reader who tries to refute the findings before a person sees them;
   - `test-planner` runs two implementations of one rule on the same inputs, and names who reads a CI job that cannot block the merge;
   - `orchestrate` and `agent-delegate` say what to do at a usage limit's reset, after an account switch and with a background job, and what a question to the operator must hold;
