@@ -196,7 +196,8 @@ holds. Where the scan is one test of a larger module, that test alone carries it
 in `tests/test_spec_check.py` that fails on a plan's id in that shipped Python. A new
 scanner joins the set by putting the line `pytestmark = pytest.mark.whole_surface` after its
 imports, or `@pytest.mark.whole_surface` above its one test, so the command below picks it up
-and no list here needs a new line.
+and no list here needs a new line. `tests/test_whole_surface_marks.py` fails on a scan it finds
+without the marker; its docstring says which scans it follows and names some it does not see.
 
 One of them, `tests/test_legacy_buffer_instructions.py`, reads every file git tracks under
 `plugins/`, and AGENTS.md, and fails on any line that names the legacy learnings buffer's
