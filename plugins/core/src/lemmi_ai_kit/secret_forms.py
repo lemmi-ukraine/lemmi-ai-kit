@@ -63,8 +63,10 @@ LIMITS: tuple[str, ...] = (
     "A Google API key or a temporary AWS key is not found when more characters of its kind follow it"
     " directly, such as those of a second key.",
     "A key in a UTF-32 text without a byte order mark is not found.",
-    "These pass on purpose: words or numbers after sk-, small words after glpat- or GOCSPX-, a value"
-    " that ends in 12 equal characters, and a private_key field with a path or a short value.",
+    "These pass on purpose: words or numbers after sk-, small words after glpat- or GOCSPX-, and a"
+    " value that ends in 12 equal characters.",
+    "In a private_key field these pass too: a value in <...> or ${...}, most paths, a short value, and"
+    " a key in short groups with a colon, a hyphen or a space between them, as hex can be written.",
 )
 
 # What stands before most prefixes. After a letter or digit the prefix is as a rule the tail of a word,
@@ -87,15 +89,18 @@ _WORD = (
 # What the field `private_key` can hold and is no key: a value in `<...>` or `${...}`, and one without
 # 20 characters of base64 or hexadecimal in a row, as a sentence is. The same signs write a path, so a
 # run of words, or of parts with at most 5 letters and digits such as `k8s`, with `/`, `-` or `_`
-# between them does not count, however long it is. JSON may write a `/` as `\/`. Of a million made-up
-# keys of 32 bytes none reads as such a path.
-_KEY_SIGN = r"(?:[A-Za-z0-9+/_-]|\\/)"
-_PART = rf"(?:{_WORD}|[A-Za-z0-9]{{1,5}})(?![A-Za-z0-9])"
+# between them does not count, however long it is; a whole number is a word here only up to 19 digits,
+# since a key can be written as one. JSON may write a `/` as `\/` and any character as `\u00` and two
+# digits, as some programs do a `+`: that is one character. Of a million made-up keys of 32 bytes in
+# base64 for URLs about one reads as such a path, and of those in the other spellings none.
+_ESCAPED = r"/|u00[0-9A-Fa-f]{2}"
+_KEY_SIGN = rf"(?:[A-Za-z0-9+/_-]|\\(?:{_ESCAPED}))"
+_PART = rf"(?:(?![0-9]{{20}}){_WORD}|[A-Za-z0-9]{{1,5}})(?![A-Za-z0-9])"
 _GAP = r"(?:[-_/]|\\/)"
 _PATH = rf"{_GAP}*+{_PART}(?:{_GAP}++{_PART})*+{_GAP}*+(?!{_KEY_SIGN})"
 _NO_KEY = (
     r"(?:<[^<>\"]*>|\$\{[^{}\"]*\}"
-    rf"|(?:[^\"\\A-Za-z0-9+/_-]++|\\(?!/)|{_PATH}|{_KEY_SIGN}{{1,19}}+(?!{_KEY_SIGN}))*+)"
+    rf"|(?:[^\"\\A-Za-z0-9+/_-]++|\\(?!{_ESCAPED})|{_PATH}|{_KEY_SIGN}{{1,19}}+(?!{_KEY_SIGN}))*+)"
 )
 
 # The more exact a name is, the earlier its form stands: a value that two forms match gets the first
