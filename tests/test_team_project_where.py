@@ -1933,13 +1933,16 @@ def test_the_default_branch_is_the_hosts_and_not_the_one_named_main(
 
 @pytest.mark.parametrize(
     "name",
-    ["x$(touch${IFS}pwned)", "a`id`", "a!b", "100%", "a\u201eb", "a/-b", "a\u200bb"],
+    [
+        *("x$(touch${IFS}pwned)", "a`id`", "a!b", "100%", "a/-b", "a\u200bb"),
+        *("a\u201eb", "it's", "l\u2019api"),
+    ],
 )
 def test_a_default_branch_that_a_shell_reads_as_more_is_not_shown_and_its_way_out_works(
     root: Path, capsys: pytest.CaptureFixture[str], name: str
 ) -> None:
     """The two skills put the printed name into their commands. The control, after the way out, has
-    letters outside ASCII and signs that mean nothing between double quotes."""
+    letters outside ASCII and signs that mean nothing between quotes."""
     team = made(root, "parent")
     git(team.host, "branch", "-m", "main", name)
     fetch_and_set_head(team.project)
@@ -1948,7 +1951,7 @@ def test_a_default_branch_that_a_shell_reads_as_more_is_not_shown_and_its_way_ou
         assert_branch_not_known(run, team)
         assert name not in run.out and "rename that branch" in run.lines[2], run.out
         assert SET_HEAD in run.lines[2], run.out
-    good = "\u0433\u0456\u043b\u043a\u0430/v1.2_x-y+R&D's;(#1),@x"
+    good = "\u0433\u0456\u043b\u043a\u0430/v1.2_x-y+R&D\u02bcs;(#1),@x"
     git(team.host, "branch", "-m", name, good)
     fetch_and_set_head(team.project)
     assert_found(where(capsys, team.project), answer(team, branch=good))
@@ -2139,6 +2142,9 @@ def test_a_docs_home_that_is_no_folder_inside_the_project_is_refused(
     [
         *("$(touch pwned)", "`touch pwned`", "${HOME}", 'the "docs"', "docs!"),
         *("\u201cdocs", "docs\u201d", "docs\u201e", "%PATH%"),
+        # The search for an open change holds the name between single quotes.
+        *("doc'; echo X; echo '", "it's", "l\u2019\u00e9quipe", "\u2018docs"),
+        *("docs\u201a", "docs\u201b"),
         *("-rf", "docs/-rf", ":(exclude)docs", "docs*", "docs?", "docs [a-z]"),
     ],
 )
@@ -2164,10 +2170,10 @@ def test_a_docs_home_that_a_shell_reads_as_more_than_a_folder_is_refused(
         "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
         "\u30c1\u30fc\u30e0\u3000\u8cc7\u6599",
         "2027/docs",
-        # Signs that mean nothing between double quotes, in no shell, and nothing to git.
-        *("R&D", "Docs (internal)", "docs+adr", "it's", "l\u2019\u00e9quipe", "a, b"),
+        # Signs that mean nothing between quotes, in no shell, and nothing to git.
+        *("R&D", "Docs (internal)", "docs+adr", "l\u02bc\u00e9quipe", "a, b"),
         *("docs#1", "docs@team", "docs;id", "docs|id", "docs>id", "~/docs", "{a,b}^=]"),
-        *("\U0001f4da docs", "\U0001f468\u200d\U0001f4bb docs", "\u2018docs\u2019"),
+        *("\U0001f4da docs", "\U0001f468\u200d\U0001f4bb docs"),
     ],
 )
 def test_a_docs_home_with_letters_of_any_language_and_harmless_signs_is_taken(

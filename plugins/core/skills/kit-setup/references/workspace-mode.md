@@ -164,7 +164,7 @@ and Steps 3 and 4 write there. Do not invoke the skill again: a workflow skill i
 **The docs home first.** It is `docs/`, and you ask nothing, while the tracked location has no
 folder of that name. Where it has one of the team's own, ask the lead which folder holds the docs that
 several services share: that one or a new one, `handbook` say. Its path holds none of the signs `$`,
-`` ` ``, `"`, `\`, `!`, `%`, `*`, `?` and `[` and no typographic double quote, which a shell or git reads
+`` ` ``, `\`, `!`, `%`, `*`, `?` and `[` and no quotation mark or apostrophe, which a shell or git reads
 as more than a sign, it begins with no `:` and no part of it with `-`, and it is no name that the team
 project uses itself, such as `tasks` or `AGENTS.md`. The commands below refuse any other: the lead
 renames the folder, or names another one. What is in a folder that exists stays as it is, and none of it
