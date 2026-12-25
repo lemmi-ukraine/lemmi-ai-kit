@@ -89,7 +89,10 @@ script through `uv`, which must be available to the agent client, as for the res
 `.ai/`; else, for a service a team map lists or a linked worktree of one, its team project; else the
 nearest folder above that holds `.ai/`. So a switch file in a parent folder also governs a repository
 below it that holds no `.ai/`. To keep a hook off there, give that repository its own switch file with
-`"enabled": false`; its lessons then stay in it too.
+`"enabled": false`; its lessons then stay in it too. A linked worktree of a bare repository, of a
+submodule or of a repository whose git folder lies elsewhere is not taken for a listed service's: it
+keeps its own records. In any linked worktree the compaction card hook looks in the worktree and its
+main worktree first ([its section](#the-compaction-card-hook)).
 
 ### Hooks per host
 

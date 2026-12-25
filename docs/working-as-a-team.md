@@ -180,7 +180,8 @@ rest comes from Claude Code's documentation.
 - **Lessons and usage** from a session started in a service, or in a linked worktree of one,
   land in the team project's `.ai/learnings/` and its usage ledger, not in the service. A
   service the kit was not set up in has no `.ai/` folder; one you set up on its own keeps its
-  own (see [Choose a layout](#choose-a-layout)).
+  own (see [Choose a layout](#choose-a-layout)). So does a linked worktree of a bare repository, of
+  a submodule or of a repository whose git folder lies elsewhere.
 - **In a monorepo, read a file in a service folder before you create one there.** Claude Code loads
   a subfolder's `CLAUDE.md` once the session reads, writes or edits a file in that folder
   ([its documentation](https://code.claude.com/docs/en/memory)), so a session started at the root
