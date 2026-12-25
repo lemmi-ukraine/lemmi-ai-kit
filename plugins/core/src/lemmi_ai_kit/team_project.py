@@ -59,8 +59,8 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   clone URL); a file under a local-only folder, at any depth, other than that folder's own
   `.gitignore`; a file or a commit message holding an http or https URL with user information or
   any URL with a password (an ssh user such as `git@` is allowed, and each slash may be escaped,
-  as JSON can write it); one holding an absolute home path (`_PATH_PATTERNS` and `_PATH_WORDS`: an
-  absolute path that passes through a folder named `home` or `Users`, at any depth, on any host and
+  as JSON can write it); one holding an absolute home path (`leak_check._PATH_PATTERNS` and
+  `_PATH_WORDS`: an absolute path that passes through a folder named `home` or `Users`, at any depth, on any host and
   in a URL of any scheme but http and https; a relative path or an http or https address that does
   so is none, though a value in the address's query is read by itself; in binary content a drive
   letter counts only before `Users`, and a relative path counts as an absolute one); more than one local branch on a first push, since it sends
@@ -86,7 +86,6 @@ value: a clone URL can carry a token.
 
 from __future__ import annotations
 
-import codecs
 import os
 import re
 import shlex
@@ -94,13 +93,20 @@ import stat
 import tomllib
 import unicodedata
 from collections import Counter
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Protocol, cast
 
-from lemmi_ai_kit import UNKNOWN_VERSION, __version__, checks, spec_tables, workspace
+from lemmi_ai_kit import (
+    UNKNOWN_VERSION,
+    __version__,
+    checks,
+    leak_check,
+    spec_tables,
+    workspace,
+)
 from lemmi_ai_kit.git_objects import (
     BranchState,
     _blobs,  # pyright: ignore[reportPrivateUsage]
@@ -196,29 +202,6 @@ _RESERVED = frozenset(
         *(f"LPT{digit}" for digit in "0123456789\u00b9\u00b2\u00b3"),
     )
 )
-
-# The text checks of `preflight`: an http or https URL with user information, and any URL with a
-# password. `git@host:path` and `ssh://git@host/path` hold neither, and neither does a regular
-# expression that masks them, whose user information is only `.*`, `[^@]+` and the like, in groups
-# or around a `:` (`_NOT_A_MASK`). The lengths are bounded only for the time a long line takes: a
-# scheme is matched from any word it holds.
-_SCHEME = r"[A-Za-z][A-Za-z0-9+.-]{0,40}://"
-_NOT_A_MASK = (
-    r"(?!(?:(?:\(\?:|[():])*(?:\.|\[[^\]\s]{1,40}\]|\\{1,2}[SDWsdw])[*+]\??)+\)*@)"
-)
-_USERINFO_RE = re.compile(rf"\bhttps?://{_NOT_A_MASK}[^\s/?#@]+@", re.IGNORECASE)
-_PASSWORD_RE = re.compile(rf"\b{_SCHEME}{_NOT_A_MASK}[^\s/?#@:]*:[^\s/?#@]*@")
-# A password with a `/`, `?` or `#` in it, which clients of other schemes than http take as it is.
-# Digits before the first of these are a port, alone or with more `host:port` after commas, so a
-# password that begins so is not found; nor is one that begins with a whole `${...}`, a port that a
-# program fills in.
-_RAW_PASSWORD_RE = re.compile(
-    rf"\b(?!https?:){_SCHEME}{_NOT_A_MASK}[^\s/?#@:]*:"
-    r"(?!(?:[0-9]+(?:,[^\s/?#@:,]+:[0-9]+)*|\$\{[^\s{}]*\})(?:[/?#]|$))"
-    r"[^\s\"'`<>@]{0,4096}@",
-    re.IGNORECASE,
-)
-_URL_PATTERNS = (_USERINFO_RE, _PASSWORD_RE, _RAW_PASSWORD_RE)
 
 # The team map's Spec location line, as service-index writes it: the parent layout names the
 # workspace folder, the specs layout a specs repository directly inside it.
@@ -1346,9 +1329,9 @@ class _TreeEntry:
 @dataclass(frozen=True)
 class SentCopy:
     """One copy a commit or a push could send: where it sits, and what its content is refused for
-    (`_reasons`); the content itself, which can be large, is not kept. A gitlink or a folder has
-    none and is judged by its path alone. A folder is not judged by the local-only rule: such a
-    folder is committed for its own `.gitignore`, and each file in it is judged."""
+    (`leak_check.reasons`); the content itself, which can be large, is not kept. A gitlink or a
+    folder has none and is judged by its path alone. A folder is not judged by the local-only rule:
+    such a folder is committed for its own `.gitignore`, and each file in it is judged."""
 
     path: str
     reasons: frozenset[str] = frozenset()
@@ -1388,47 +1371,6 @@ _IN_PROGRESS = (
     "rebase-apply",
     "sequencer",
 )
-# What a file's content is refused for, in the order it is printed.
-_HOLDS_A_URL = (
-    "holds an http or https URL with user information, or a URL with a password"
-)
-_HOLDS_A_PATH = "holds an absolute home path"
-# A path that passes through a folder in which a system keeps the home folders: a person's own,
-# when the path is absolute, and any folder named `home` when it is relative or a web address.
-_HOME_RE = checks.PATH_PATTERNS[1]
-
-
-# The words of a line of text, each from its first character, so that its first character says what
-# path it is. `absolute` is one that starts with `/`: a `//host` too, as after the colon of a URL,
-# and a volume of macOS, whose name can hold spaces, before a home folder.
-# A relative path starts with a name, `.` or `~`, or stands behind `)`, `]` or `}`, the end of a part
-# that is filled in or of a route's group; one that ends in `http` or `https` takes the web address
-# after it. `@/` and `#/` start one only right behind a quote, as a bundler's alias or a JSON
-# reference does: elsewhere an `@` names a file to import or to read, and the path is absolute.
-# What a path can follow with no space is no part of one: an escape sequence, a colour code, an
-# option of one letter, as in `-I/usr/include`, and Markdown's `_`. No repetition gives a character
-# back, so a line is read once.
-_PATH_WORDS = re.compile(
-    r"""
-        (?P<absolute>/
-            (?:/[^\s\x00-\x1f"'`<>|,;=&\\/]*+
-              |(?:System/)?Volumes/[^/\n]++(?=/(?:Users|home)/))?+
-            (?:\\\ |[^\s\x00-\x1f"'`<>|:,;=&\\])*+)
-        |\\++(?:x[0-9A-Fa-f]{2}|u[0-9A-Fa-f]{4}|[0-7]{1,3}|[^\s/])?+
-        |\[[0-9;]*+[mK](?=/)
-        |(?:-\w?|__?)(?=/)
-        |(?:[\w.~)\]}]|(?<=["'`])[@#])(?:\\\ |(?<=/)\*++|[\w.~@)\]}+/-])*+
-            (?:(?:(?<=(?i:http))|(?<=(?i:https)))://[^\s\x00-\x1f"'`<>|,;=&\\]*+)?+
-    """,
-    re.VERBOSE,
-)
-# The other machine paths. In binary content a letter, a colon and a slash turn up by chance, so a
-# drive letter counts there only before `Users`.
-_PATH_PATTERNS = (checks.PATH_PATTERNS[0], *checks.PATH_PATTERNS[2:])
-_BINARY_PATTERNS = (
-    re.compile(checks.PATH_PATTERNS[0].pattern + r"[\\/]?(?i:users)[\\/]"),
-    *_PATH_PATTERNS[1:],
-)
 # How many objects one `git cat-file` is asked for: their contents are held together until each
 # is judged, and a first push reads every version of every file.
 _OBJECTS_AT_ONCE = 64
@@ -1441,15 +1383,6 @@ _TEAM_FILES = (
     TEAM_KIT_FILE,
     TEAM_RULES_FILE,
     workspace.SERVICE_FOLDERS_FILE,
-)
-# The size in bytes from which a content is cut at its next line end (`_texts`).
-_PIECE = 1 << 20
-# The byte order marks after which a content is read in another encoding too.
-_ENCODINGS = (
-    (codecs.BOM_UTF16_LE, "utf-16"),
-    (codecs.BOM_UTF16_BE, "utf-16"),
-    (codecs.BOM_UTF32_LE, "utf-32"),
-    (codecs.BOM_UTF32_BE, "utf-32"),
 )
 # How a git-lfs pointer begins, and its line that names the content git-lfs keeps for it.
 _LFS_POINTER = b"version https://git-lfs"
@@ -1571,64 +1504,13 @@ def _message_refusals(project: Path, commits: Sequence[str]) -> list[str]:
     refusals: list[str] = []
     for record in out.split(b"\0"):
         commit, _, message = record.partition(b"\n")
-        reasons = _reasons(message)
+        reasons = leak_check.reasons(message)
         refusals += [
             f"commit {commit.decode('ascii', 'replace')}: its message {reason}"
-            for reason in (_HOLDS_A_URL, _HOLDS_A_PATH)
+            for reason in (leak_check.HOLDS_A_URL, leak_check.HOLDS_A_PATH)
             if reason in reasons
         ]
     return refusals
-
-
-def _texts(data: bytes) -> Iterator[str]:
-    """`data` as text: read as UTF-8, an undecodable byte replaced, in pieces that end at a line
-    end, which no match crosses, so that a large file is never decoded whole; then, after a byte
-    order mark of UTF-16 or UTF-32, in that encoding too: a file with such a mark can hold lines
-    another program added in UTF-8."""
-    at = 0
-    while at < len(data):
-        end = data.find(b"\n", at + _PIECE) + 1 or len(data)
-        yield data[at:end].decode("utf-8", errors="replace")
-        at = end
-    for mark, encoding in _ENCODINGS:
-        if data.startswith(mark):
-            yield data.decode(encoding, errors="replace")
-
-
-def _holds_home_path(text: str) -> bool:
-    """Whether an absolute path of `text`, read as `_PATH_WORDS`, passes through a home folder. Only
-    a line that holds the name of one is read so."""
-    at = 0
-    while (found := _HOME_RE.search(text, at)) is not None:
-        start = max(at, text.rfind("\n", at, found.start()) + 1)
-        end = text.find("\n", found.end())
-        at = len(text) if end < 0 else end
-        if any(
-            _HOME_RE.search(word["absolute"] or "")
-            for word in _PATH_WORDS.finditer(text, start, at)
-        ):
-            return True
-    return False
-
-
-def _reasons(data: bytes) -> frozenset[str]:
-    """What a file with the content `data` is refused for. Content with a NUL byte and no byte
-    order mark is binary (`_BINARY_PATTERNS`): any path through a home folder counts there, since
-    the byte before a text is its length, or another text's last."""
-    marks = (codecs.BOM_UTF8, *(mark for mark, _ in _ENCODINGS))
-    binary = b"\0" in data and not data.startswith(marks)
-    patterns = _BINARY_PATTERNS if binary else _PATH_PATTERNS
-    found: set[str] = set()
-    for text in _texts(data):
-        # JSON may escape each slash of a URL.
-        plain = text.replace("\\/", "/")
-        if "://" in plain and any(pattern.search(plain) for pattern in _URL_PATTERNS):
-            found.add(_HOLDS_A_URL)
-        if any(pattern.search(text) for pattern in patterns) or (
-            _HOME_RE.search(text) is not None if binary else _holds_home_path(text)
-        ):
-            found.add(_HOLDS_A_PATH)
-    return frozenset(found)
 
 
 def _read(path: Path) -> bytes:
@@ -1649,11 +1531,11 @@ def _blob_reasons(git_folder: Path, blob: bytes) -> frozenset[str]:
     that `lfs.storage` puts elsewhere is not read."""
     named = _LFS_CONTENT_RE.search(blob) if blob.startswith(_LFS_POINTER) else None
     if named is None:
-        return _reasons(blob)
+        return leak_check.reasons(blob)
     content = named[1].decode("ascii")
     store = git_folder / "lfs" / "objects"
-    stored = _reasons(_read(store / content[:2] / content[2:4] / content))
-    return _reasons(blob) | stored
+    stored = leak_check.reasons(_read(store / content[:2] / content[2:4] / content))
+    return leak_check.reasons(blob) | stored
 
 
 def sent_copies(project: Path, push: _Push) -> SentCopies:
@@ -1880,10 +1762,10 @@ def _working_reasons(project: Path, relative: str) -> frozenset[str]:
         ):
             return frozenset()
         if workspace.is_link(path):
-            return _reasons(os.fsencode(os.readlink(path)))
+            return leak_check.reasons(os.fsencode(os.readlink(path)))
         if not stat.S_ISREG(os.lstat(path).st_mode):
             return frozenset()
-        return _reasons(path.read_bytes())
+        return leak_check.reasons(path.read_bytes())
     except (FileNotFoundError, NotADirectoryError):
         return frozenset()
     except OSError as error:
@@ -1909,7 +1791,7 @@ def _copy_refusals(
         return [f"{relative}: a file under the local-only folder {local}"]
     return [
         f"{relative}: {reason}"
-        for reason in (_HOLDS_A_URL, _HOLDS_A_PATH)
+        for reason in (leak_check.HOLDS_A_URL, leak_check.HOLDS_A_PATH)
         if reason in copy.reasons
     ]
 

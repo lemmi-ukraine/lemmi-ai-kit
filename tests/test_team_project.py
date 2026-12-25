@@ -35,6 +35,7 @@ import pytest
 import lemmi_ai_kit
 from lemmi_ai_kit import (
     git_objects,
+    leak_check,
     scaffold,
     service_index,
     spec_tables,
@@ -1378,7 +1379,7 @@ def test_preflight_misses_nothing_where_it_cuts_a_long_file(
     """team-project-collaboration#TC-97, a file read in pieces: a URL with a password that lies
     across the size a piece is cut from, and one in the last piece."""
     member = pushed_member(tmp_path)
-    cut = team_project._PIECE  # pyright: ignore[reportPrivateUsage]
+    cut = leak_check._PIECE  # pyright: ignore[reportPrivateUsage]
     write(member / "across.txt", "a" * (cut - 12) + f" {SECRET_LINE}more\n")
     write(member / "last.txt", "a line\n" * (cut // 3) + SECRET_LINE)
     run = cli(capsys, "preflight", member)
@@ -1651,6 +1652,7 @@ SCANNED = {
     "progress_page.py": 0,
     "task_compare.py": 0,
     "secret_forms.py": 0,
+    "leak_check.py": 0,
 }
 # The arguments of each call planted in a copy of a module, with the word the scan must find.
 PLANTED = (
