@@ -136,11 +136,12 @@ repository root, with C1's base ref in place of `HEAD`. Fire it first at a plant
 
 ```bash
 { git diff -U0 HEAD; git ls-files -z --others --exclude-standard | xargs -0 -r -n 1 git diff -U0 --no-index /dev/null; } |
-  grep -i -E '^\+\+\+ |^\+.*([-_${](token|key|pass)|(token|key)[^a-z ]?[:=]|passw|secret|credential|bearer|api.?key|://[^/ ]+@|[a-z0-9_]{32})'
+  LC_ALL=C grep -i -E '^\+\+\+ |^\+.*(token|key|pass|secret|credential|bearer|://[^/ ]+@|[a-z0-9_]{32})'
 ```
 
-A changed file that no `+++` line names was not read. The search also misses a file git ignores,
-another repository, and a value or variable that fits none of its words and shapes, such as
+Read each line it prints: it matches plain words, so most hits are harmless. `LC_ALL=C` keeps in a
+line that is not UTF-8. A changed file that no `+++` line names was not read. The search also misses
+a file git ignores, another repository, and a line that holds none of its words and shapes, such as
 `-u "$WHO:$PW"`. Judge a command that takes a credential by what the process list (`ps`) shows while
 it runs, not by how the line looks: one promoted step moved a token from a configuration file into
 an argument, and its first repair, `--token "$VAR"`, still put the value itself in the list.

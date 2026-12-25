@@ -10,11 +10,15 @@ What each remaining test asserts:
 * `test_every_printed_landing_audit_command_passes_a_base_ref`: Red before the fix: C1 of the critic passed the snapshot alone.
 * `test_c1_prints_the_landing_audit_with_both_ref_cases`: Red before the fix. C1 takes the reference's two ref cases, and says what exit 1 is.
 * `test_every_printed_support_cli_command_has_the_one_canonical_form`: Red before the fix: four commands carried an environment assignment, two were the bare module form, and none passed `--project` (which `uv --directory` makes mandatory). This pins the printed FORM; `test_printed_commands.py` parses each with the CLI's own parser.
+* `test_the_printed_credential_search_prints_each_planted_line`: Red before the fix: C2 of the critic's search passed over an assignment with spaces, a variable whose name ends in the word, and a line that is not UTF-8.
 * `test_every_rule_sees_its_planted_positive`: A guard never shown to fail has not been shown to work.
 """
 
+import os
 import re
 import shlex
+import shutil
+import subprocess
 from pathlib import Path
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -396,6 +400,64 @@ def test_every_printed_support_cli_command_has_the_one_canonical_form() -> None:
         if (problems := _kit_command_problems(_text(p)))
     }
     assert not offenders, f"support-CLI commands off the canonical form: {offenders}"
+
+
+# Lines that hold an invented credential, or pass one, in the forms a rule or a README prints them.
+_PLANTED_CREDENTIALS: tuple[bytes, ...] = (
+    b'demo --token "$DEMO"',
+    b'token = "demo-value-1"',
+    b'"key" : "demo-value-1"',
+    b'accessToken = "demo-value-1"',
+    b'demo "$MYTOKEN"',
+    b"PASS=demo-value-1",
+    b"Authorization: Bearer demo-value-1",
+    b"https://demo:demo-value-1@example.invalid/",
+    b'caf\xe9 --token "$DEMO"',
+)
+
+
+def test_the_printed_credential_search_prints_each_planted_line(tmp_path: Path) -> None:
+    """Red before the fix: C2's search passed over an assignment with spaces, a variable whose
+    name ends in the word, and, in a UTF-8 locale, a line that is not UTF-8.
+
+    The block is run as it is printed, over a changed file and a new one."""
+    c2 = _section(_text(_CRITIC / "SKILL.md"), "### C2")
+    blocks = ["\n".join(b) for info, b in _fenced_blocks(c2) if info == "bash"]
+    assert len(blocks) == 1, (
+        f"C2 prints {len(blocks)} bash blocks, not the search alone"
+    )
+    shell = shutil.which("bash") or shutil.which("sh")
+    assert shell is not None, "the search runs in a POSIX shell, and none was found"
+
+    def run(*command: str) -> bytes:
+        done = subprocess.run(
+            command,
+            cwd=tmp_path,
+            env={**os.environ, "LC_ALL": "C.UTF-8"},
+            capture_output=True,
+            check=False,
+            timeout=60,
+        )
+        assert done.returncode == 0, (command, done.stdout, done.stderr)
+        return done.stdout
+
+    changed, added = tmp_path / "changed.md", tmp_path / "added.md"
+    changed.write_bytes(b"old line\n")
+    run("git", "init", "-q")
+    run("git", "add", "changed.md")
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+    run("git", *identity, "commit", "-q", "-m", "base")
+    planted = b"\n".join((b"a clean line", *_PLANTED_CREDENTIALS, b""))
+    changed.write_bytes(b"old line\n" + planted)
+    added.write_bytes(planted)
+
+    expected = [b"+" + line for line in _PLANTED_CREDENTIALS]
+    assert run(shell, "-c", blocks[0]).splitlines() == [
+        b"+++ b/changed.md",
+        *expected,
+        b"+++ b/added.md",
+        *expected,
+    ]
 
 
 def test_every_rule_sees_its_planted_positive() -> None:
