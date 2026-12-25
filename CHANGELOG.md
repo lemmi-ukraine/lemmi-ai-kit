@@ -54,9 +54,13 @@ blocks.
 - **Files:** `plugins/core/skills/team-progress/`, `plugins/core/skills/team-docs/`, new modules of the support CLI, the
   guides `docs/working-as-a-team.md` and `docs/adoption-guide.md`, kit-setup's `references/team-project.md`, the README, and
   the pipeline text of `AGENTS.md` and its template.
-- **Affected workflows:** kit-setup's workspace mode; no other skill changes.
-- **Adopter action:** none for a project without a team map. In a team project, run `team-project preflight` once before the
-  next push: it can now refuse a file that passed before, and says which line and what to do.
+- **Affected workflows:** kit-setup's workspace mode, whose set-up now makes the places for tasks and docs
+  (`scaffold --docs-home`) and measures a draft of team rules (`service-index --rules-draft`); `session-retrospective`, whose
+  report masks seven more forms of keys.
+- **Adopter action:** none for a project without a team map. A team project that an earlier release set up has no `tasks/`, no
+  docs home and no `CONTRIBUTING.md`, and until it has them `board --page` and `team-docs` say what is missing: the lead runs
+  `kit-setup workspace` once more, which shows what it would add before it writes. Before the next push run `team-project
+  preflight` once: it can now refuse a file that passed before, and says which line and what to do.
 
 ### SKILL-MODIFIED: for a Large task, a reader who never sees the test cases says what they leave out, before you approve them
 - **What:** `test-planner`, "Large — two documents": before the cases are written, one sub-agent gets the approved requirements alone, reads them twice, and saves a list of what must be proven, by the brief that `test-case-review` already uses and a line on what requirements imply and do not say. It gets a copy in a folder of its own, and until it has ended no condition or case goes into a file. When the cases are finished, and before `plan-critic` reads them, the session writes beside each condition the case that covers it, and gives each condition left over one outcome: a case, a Non-Coverage row or an Open Gaps row. One line under Coverage Summary, shown at the same approval stop as today, says how many conditions there were and what became of them. Medium and Small tasks and the ticket entry are unchanged. Which condition counts as covered is the rule of `test-case-review`, and that rule now names two cases it left open: a condition that names several roles, branches or sides of a limit is covered when each of them has a complete case, and a case run without the starting state that the condition names covers it only in part.

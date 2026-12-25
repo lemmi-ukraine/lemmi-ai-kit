@@ -19,6 +19,14 @@
 
 ## 2026-12-25
 
+### [SKILL-ADDED] A team keeps the status of its tasks and its shared docs by asking, each change through one pull request
+- **Category:** Coverage
+- **Hypothesis:** By letting a member change a task's status by asking, in the same place as every other member's, and by comparing the tasks with their pull requests, we expect a team's page to show where each task stands without a question to anybody, because a status had no common form before and nothing said when one was out of date.
+- **Signal:** The first team project whose members use `team-progress` for four weeks with at least 10 tasks, or 2027-03-31, whichever comes first. Instrument: `board --page --compare` on that day, and the project's history of `tasks/`. Confirm when at most one task in ten has a pull request that was merged more than 7 days before and still says that it is open, and at least two members changed a task. Refute at three in ten or more, or when one member made every change. Anything between, or no such project by the date, is inconclusive.
+- **Risk:** Every change is a pull request that a second person approves, so a member may put it off; the skill's own trials used a made-up host, and a real one can refuse steps that no trial met. A page can be up to date and still be read by nobody, which this signal does not see.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-25 — A team keeps the status of its tasks and its shared docs by asking, each change through one pull request
+
 ### [SKILL-MODIFIED] for a Large task, a reader who never sees the test cases says what they leave out, before you approve them
 - **Category:** Coverage
 - **Hypothesis:** By having a reader who sees only the requirements list what must be proven, and comparing that list with the finished cases before they are approved, we expect at least two cases or questions in a Large task's `test-cases.md` that its author had left out and its owner finds worth their cost, because the author reads a requirement through the cases already written, and the reader has none.

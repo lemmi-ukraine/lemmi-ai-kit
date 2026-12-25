@@ -108,7 +108,9 @@ The only files it ever puts in your repository are the ones listed in
 the kit manages. In [workspace mode](#several-service-repositories-workspace-mode),
 `service-index --write` also writes the team map, `.ai/team-map.md`, into the
 tracked location, with a short pointer to it in that location's `AGENTS.md`, and the team
-block into the `CLAUDE.md` of the folder that holds the services.
+block into the `CLAUDE.md` of the folder that holds the services. In a team project the set-up also adds
+`CONTRIBUTING.md`, when there is none, and the places for tasks and docs: `tasks/` and the folders of the
+docs home, a `.gitkeep` in each new one. `PROGRESS.md` comes later, when a member asks for the page.
 
 ---
 
