@@ -58,6 +58,11 @@ def _run(length: int, of: str = "Qz7Wm4") -> str:
     return (of * (length // len(of) + 1))[:length]
 
 
+def _in_groups(text: str) -> str:
+    """`text` in groups of four with a hyphen between them, as a key to type in is shown."""
+    return "-".join(text[at : at + 4] for at in range(0, len(text), 4))
+
+
 def _segment(text: str) -> str:
     return base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")
 
@@ -146,7 +151,11 @@ _KINDS: Mapping[str, Mapping[str, str]] = {
         "base64 with each slash escaped": f'{_FIELD}: "'
         + base64.b64encode(_BYTES).decode().replace("/", "\\/")
         + '"',
+        "base64 as .NET writes it": f'{_FIELD}: "'
+        + base64.b64encode(_BYTES).decode().replace("+", "\\u002B")
+        + '"',
         "hexadecimal": f'{_FIELD}: "{_BYTES.hex()}"',
+        "a whole number": f'{_FIELD}: "{int.from_bytes(_BYTES, "big")}"',
         "words before it": f'{_FIELD}: "the key is {_run(20)}, keep it"',
     },
 }
@@ -188,7 +197,7 @@ def test_the_tables_of_this_file_hold_every_form_and_every_kind() -> None:
     assert set(_GUARDED) < set(names) and len(set(_GUARDED)) == 12
     assert (
         len(_EVERY_KIND)
-        == 5 + 2 + 17 + 11 + 1 + 2 + 1 + 5 + 2 + 1 + 2 + 1 + 5 + 2 + 4 + 7
+        == 5 + 2 + 17 + 11 + 1 + 2 + 1 + 5 + 2 + 1 + 2 + 1 + 5 + 2 + 4 + 9
     )
     assert all(name.isprintable() and name.strip() == name != "" for name in names)
 
@@ -411,6 +420,21 @@ def test_a_value_of_the_field_is_a_key_only_with_20_of_its_characters_in_a_row()
         "${PAYMENTS_PRODUCTION_ED25519_KEY}",
     ):
         assert _is_key(f'{_FIELD}: "{signs.strip("<>${}")}"'), "the control"
+    # As .NET writes a plus. The six signs are one character, and other escapes are none.
+    for sign, one in (
+        ("\\u002B", True),
+        ("\\u002b", True),
+        ("\\n", False),
+        ("\\u0430", False),
+    ):
+        assert _is_key(f'{_FIELD}: "{_run(10)}{sign}{_run(9)}"') == one, sign
+        assert not _is_key(f'{_FIELD}: "{_run(9)}{sign}{_run(9)}"'), sign
+    # A whole number is a word of a path only up to 19 digits.
+    for around in ("{}", "vault/{}/key", "{}.pem"):
+        assert not _is_key(f'{_FIELD}: "{around.format("1234567890123456789")}"'), (
+            around
+        )
+        assert _is_key(f'{_FIELD}: "{around.format("1234567890" * 2)}"'), around
     for around in ("<{}", "{}>", "a <{}>", "<{}> a", "${{{}", "a ${{{}}}"):
         assert _is_key(f'{_FIELD}: "{around.format(_run(20))}"'), around
 
@@ -513,14 +537,18 @@ def test_made_up_keys_of_each_usual_shape_are_found() -> None:
 
 
 def test_made_up_keys_in_the_field_are_found() -> None:
-    """2,000 of each. Measured on two million of each: none is taken for a path. Of keys with 16 bytes
-    in base64 for URLs one in about a thousand is."""
+    """2,000 of each. Measured on three million of each: one is taken for a path, in base64 for URLs. Of
+    keys with 16 bytes in that spelling one in about a thousand is."""
     drawn = random.Random(20261225)
     shapes: Mapping[str, Callable[[bytes], str]] = {
         "base64": lambda key: base64.b64encode(key).decode(),
         "base64 for URLs": lambda key: base64.urlsafe_b64encode(key).decode(),
         "escaped": lambda key: base64.b64encode(key).decode().replace("/", "\\/"),
+        "as .NET writes it": lambda key: (
+            base64.b64encode(key).decode().replace("+", "\\u002B")
+        ),
         "hexadecimal": bytes.hex,
+        "a whole number": lambda key: str(int.from_bytes(key, "big")),
     }
     for shape, written in shapes.items():
         values = (written(drawn.randbytes(32)) for _ in range(2000))
@@ -573,15 +601,23 @@ _MISSED: tuple[tuple[bytes, ...], ...] = (
                 "GOCSPX" + "-correct-horse-battery-pin",
             ),
             "npm" + "_" + _run(6) + "x" * 30,
-            f'{_FIELD}: "correct-horse-battery-staple"',
-            f'{_FIELD}: "{_run(19)}"',
+        )
+    ),
+    tuple(
+        f'{_FIELD}: "{value}"'.encode()
+        for value in (
+            *(f"<{_run(40)}>", f"${{PRIVATE_KEY:-{_run(40)}}}"),
+            *("correct-horse-battery-staple", _run(19)),
+            *(_BYTES.hex(sign) for sign in ":- "),
+            *(_BYTES.hex(sign, 2) for sign in ":- "),
+            _in_groups(base64.b32encode(_BYTES).decode().rstrip("=")),
         )
     ),
 )
 
 
 def test_each_limit_that_is_printed_is_true() -> None:
-    assert len(LIMITS) == len(_MISSED) == 7
+    assert len(LIMITS) == len(_MISSED) == 8
     for limit, contents in zip(LIMITS, _MISSED, strict=True):
         for content in contents:
             assert secrets_in(content) == (), limit
@@ -693,7 +729,10 @@ _LONG_LINES: Mapping[str, tuple[str, str]] = {
     "a name that is a key in its last character": ("-a", "sk" + "-a"),
     **{
         f"{unit} again and again in the field": (unit, _FIELD + ': "')
-        for unit in ("a", "a/", "ab1-", "\\/", "\\", "<", "a ", "x1", "Qz7W")
+        for unit in (
+            *("a", "a/", "ab1-", "\\/", "\\", "<", "a ", "x1", "Qz7W"),
+            *("7", "7/", "\\u002B", "\\u00", "a\\u002B"),
+        )
     },
     "one letter": ("a", ""),
     "line ends": ("\n", ""),
