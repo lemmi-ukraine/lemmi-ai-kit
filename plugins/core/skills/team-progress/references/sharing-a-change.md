@@ -295,8 +295,9 @@ also in the checkout's index, and a pull stops there too: `git -C "<team>" resto
 
 ## 10. Clean up
 
-Only when `ls-remote` showed the commit **and** the pull request is open, or the member opens it in the browser. Git protects an
-edit in a worktree, but not a commit that was never pushed, and not a file that git ignores. So this is one command:
+Only when `ls-remote` showed the commit **and** the pull request is open. Where the member opens it in the browser, do not wait for
+that: the commit on the host is enough, and your answer holds the title and the text. Git protects an edit in a worktree, but not a
+commit that was never pushed, and not a file that git ignores. So this is one command:
 
 ```bash
 git -C "<tree>" status --porcelain --ignored > "<tree>.left" && [ ! -s "<tree>.left" ] && \
