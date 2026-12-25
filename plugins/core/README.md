@@ -170,7 +170,8 @@ variable assignment (`app-dir` and `build-tool` are placeholders):
 }
 ```
 
-The folder is spelled relative to the project root or by its absolute path; separators, a trailing
+The folder is spelled relative to the project root or by its absolute path; in a session started in a
+service, whose team project holds this file, only the absolute one leads there. Separators, a trailing
 slash and the case of a drive letter are normalised, `..` is never resolved, and the form must open
 the command (later statements are judged on their own). A file the hook cannot use never blocks a
 call and never passes in silence: the call is allowed and one warning message per call says what is

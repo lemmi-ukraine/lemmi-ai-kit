@@ -3446,20 +3446,26 @@ def test_a_form_of_the_team_projects_switch_file_is_spelled_from_the_team_projec
     tmp_path: Path,
 ) -> None:
     """The switch file is the team project's and the session started in `orders`, a service it lists:
-    a form's folder is a folder of the project whose file names it. The denial spells the folder
-    that is there, `<team>/orders`, not one below the service, and the form with that folder is
-    allowed."""
-    team = team_layout(tmp_path)
+    a form's folder is a folder of the project whose file names it. From `orders` a `cd orders`
+    fails, so the denial offers `<team>/orders` alone, quoted, since a path above it can hold a
+    space, and the command it prints is allowed. In the team project itself both spellings work,
+    and both are offered."""
+    team = team_layout(tmp_path / "a folder")
     _write_config(team, _form_file("orders"))
     service = team / "orders"
+    refused = f'cd "{service.as_posix()}" && other-tool'
 
-    out = _decide_in(service, "Bash", f"cd {service.as_posix()} && other-tool")
-    named = re.search(r"spelled orders or ([^)]+)\)", _reason(out))
+    out = _decide_in(service, "Bash", refused)
+    offered = re.findall(r'cd ("?)([^"&]+?)\1 && build-tool', _reason(out))
 
     assert _family(out) == "move"
-    assert named is not None and Path(named[1]) == service, _reason(out)
-    form = f"cd {Path(named[1]).as_posix()} && build-tool test"
+    assert [(quote, Path(folder)) for quote, folder in offered] == [('"', service)]
+    assert "spelled" not in _reason(out)
+    form = f'cd "{offered[0][1]}" && build-tool test'
     assert _decide_in(service, "Bash", form) == ""
+
+    at_home = _reason(_decide_in(team, "Bash", refused))
+    assert "cd orders && build-tool" in at_home and "spelled orders or " in at_home
 
 
 def test_a_target_with_dotdot_never_matches_even_when_the_project_path_has_one(
