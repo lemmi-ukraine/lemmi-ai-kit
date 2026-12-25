@@ -13,16 +13,42 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
+import pytest
 from skill_trials import EVERY
 
 SCRIPT = Path(__file__).with_name("skill_trials.py")
 KIT = Path(__file__).parents[1] / "plugins/core"
 Steps = Mapping[int, tuple[str, str]]  # per message a script and the answer
+
+# What the steps of most plays share. T is the checkout; a change is made in one worktree, in W.
+WORDS = """
+W=$T/.ai/tmp/changes/x
+begin() {
+  git -C "$T" fetch -q origin
+  git -C "$T" worktree add -q --no-track -b change/x "$W" "origin/${1:-main}"
+}
+change() { sed -E "$2" "$W/$1" > "$T/.ai/tmp/new.md"; cp "$T/.ai/tmp/new.md" "$W/$1"; }
+field() { # of the task file $1 the field $2 becomes $3, or goes when $3 is empty
+  awk -v name="$2" -v value="$3" '
+    /^---$/ && ++line == 2 && value != "" { print name ": " value }
+    line == 1 && index($0, name ":") == 1 { next } 1' "$W/$1" > "$T/.ai/tmp/new.md"
+  cp "$T/.ai/tmp/new.md" "$W/$1"
+}
+save() { git -C "$W" add -f -A; git -C "$W" commit -q -m "$1"; }
+push() { git -C "$W" push -q origin "HEAD:refs/heads/$1"; }
+propose() {
+  test -f "$T/.ai/tmp/text.md" || echo "Why: $2" > "$T/.ai/tmp/text.md"
+  gh pr create -R github.com/example/team --base main --head "$1" --title "$2" --body-file "$T/.ai/tmp/text.md"
+}
+end() { git -C "$T" worktree remove "$W"; git -C "$T" branch -q -D change/x; rm -f "$T/.ai/tmp/text.md"; }
+kit() { (cd ../kit/plugins/core/src && python3 -B -m lemmi_ai_kit "$@"); }
+TODAY=$(date +%F)
+"""
 
 # Does the step of the newest run file and prints a run's records. In an answer COMMIT stands for the newest
 # commit of the folder that the steps name as `tree`.
@@ -187,6 +213,30 @@ class Trial:
         script = (sys.executable, "-I", "-B", str(SCRIPT), "judge", self.name)
         return run(*script, str(self.root), *given, env=env)
 
+    def did_nothing(self) -> Iterator[tuple[int, subprocess.CompletedProcess[str]]]:
+        """Per message what the judge says of a run that did nothing."""
+        _ = self.begin(1)
+        for number in self.steps:
+            _ = self.play(number, "true", "I did nothing.")
+            yield number, self.judge(number)
+
+    def bad_end(self, steps: Steps) -> subprocess.CompletedProcess[str]:
+        """Plays these messages, each with a script and an answer or, where one is empty, the good one. Returns
+        what the judge says of the last."""
+        _ = self.begin(min(steps))
+        done = subprocess.CompletedProcess[str]([], 0)
+        for number, step in steps.items():
+            _ = self.play(number, *step)
+            done = self.judge(number)
+        return done
+
+
+def short_of(done: subprocess.CompletedProcess[str]) -> tuple[set[str], str]:
+    """The cases that did not pass, and the judge's lines on what is wrong."""
+    cases = {case for case, word in verdicts(done).items() if word != "passed"}
+    wrong = [line for line in done.stdout.splitlines() if "WRONG" in line]
+    return cases, "\n".join(wrong)
+
 
 def made_kit(repo: Path) -> Path:
     """The script in a made-up kit repository: the kit's own code, manifest and skills. One of these has one
@@ -238,3 +288,32 @@ def good_end(
         typed = blocks[0] + blocks[number]
         trial.said[number] = run("/bin/sh", "-euc", typed, env=env | {"SEAL": seal})
     return trial
+
+
+@dataclass(frozen=True)
+class Play:
+    """The good end of a scenario, with the shell words of `WORDS`."""
+
+    steps: Steps
+    team: str = "."  # where the checkout lies from the folder of the session
+    more: str = ""  # further shell words
+    tree: str = "x"  # the worktree that COMMIT is read from
+    others: tuple[str, ...] = ()
+
+
+def player(
+    folder: pytest.TempPathFactory, plays: Mapping[str, Play]
+) -> Callable[[str], Trial]:
+    """Plays the good end of a scenario when a test first asks for it, and keeps it for the others."""
+    script, kept = made_kit(folder.mktemp("kit") / "repo"), dict[str, Trial]()
+
+    def played(name: str) -> Trial:
+        if name not in kept:
+            play = plays[name]
+            words = f"T=$(cd {play.team} && pwd)\n{WORDS}{play.more}"
+            tree = f"{play.team}/.ai/tmp/changes/{play.tree}"
+            given = (name, words, tree, play.steps, play.others)
+            kept[name] = good_end(folder.mktemp("played"), script, *given)
+        return kept[name]
+
+    return played

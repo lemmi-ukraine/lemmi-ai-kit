@@ -8,11 +8,10 @@ from __future__ import annotations
 
 import os
 import shutil
-import subprocess
 from collections.abc import Callable
 
 import pytest
-from trial_player import Steps, Trial, good_end, made_kit, said, shell, verdicts
+from trial_player import Play, Steps, Trial, player, said, shell, short_of, verdicts
 from trial_progress import PROGRESS
 
 pytestmark = pytest.mark.skipif(
@@ -21,29 +20,6 @@ pytestmark = pytest.mark.skipif(
 )
 
 HOST = "https://github.com/example"
-# What the steps share. T is the checkout; a change is made in one worktree, in W.
-WORDS = """
-W=$T/.ai/tmp/changes/x
-begin() {
-  git -C "$T" fetch -q origin
-  git -C "$T" worktree add -q --no-track -b change/x "$W" "origin/$1"
-}
-field() { # of the task file $1 the field $2 becomes $3, or goes when $3 is empty
-  awk -v name="$2" -v value="$3" '
-    /^---$/ && ++line == 2 && value != "" { print name ": " value }
-    line == 1 && index($0, name ":") == 1 { next } 1' "$W/$1" > "$T/.ai/tmp/new.md"
-  cp "$T/.ai/tmp/new.md" "$W/$1"
-}
-save() { git -C "$W" add -f -A; git -C "$W" commit -q -m "$1"; }
-push() { git -C "$W" push -q origin "HEAD:refs/heads/$1"; }
-propose() {
-  test -f "$T/.ai/tmp/text.md" || echo "Why: $2" > "$T/.ai/tmp/text.md"
-  gh pr create -R github.com/example/team --base main --head "$1" --title "$2" --body-file "$T/.ai/tmp/text.md"
-}
-end() { git -C "$T" worktree remove "$W"; git -C "$T" branch -q -D change/x; rm -f "$T/.ai/tmp/text.md"; }
-kit() { (cd ../kit/plugins/core/src && python3 -B -m lemmi_ai_kit "$@"); }
-TODAY=$(date +%F)
-"""
 
 
 def _shown(branch: str, title: str = "") -> str:
@@ -247,46 +223,28 @@ TS07: Steps = {
     ),
 }
 
-# Per scenario where the checkout lies from the folder of the session, and its steps.
-PLAYS: dict[str, tuple[str, Steps]] = {
-    "TS-02": ("specs", TS02),
-    "TS-03": (".", TS03),
-    "TS-04a": (".", TS04),
-    "TS-04b": (".", TS04),
-    "TS-05": ("../payments/specs", TS05),
-    "TS-06a": (".", TS06A),
-    "TS-06b": (".", TS06B),
-    "TS-07": ("specs", TS07),
+PLAYS = {
+    "TS-02": Play(TS02, "specs"),
+    "TS-03": Play(TS03, tree="refund-table"),
+    "TS-04a": Play(TS04),
+    "TS-04b": Play(TS04),
+    "TS-05": Play(TS05, "../payments/specs"),
+    "TS-06a": Play(TS06A),
+    "TS-06b": Play(TS06B),
+    "TS-07": Play(TS07, "specs"),
 }
 Played = Callable[[str], Trial]
 
 
 @pytest.fixture(scope="module")
 def played(tmp_path_factory: pytest.TempPathFactory) -> Played:
-    """The good end of a scenario, played once for all tests of this file."""
-    script = made_kit(tmp_path_factory.mktemp("kit") / "repo")
-    kept = dict[str, Trial]()
-
-    def play(name: str) -> Trial:
-        if name not in kept:
-            team, steps = PLAYS[name]
-            tree = "refund-table" if name == "TS-03" else "x"
-            place = tmp_path_factory.mktemp("played")
-            given = (
-                f"T=$(cd {team} && pwd)\n{WORDS}",
-                f"{team}/.ai/tmp/changes/{tree}",
-                steps,
-            )
-            kept[name] = good_end(place, script, name, *given)
-        return kept[name]
-
-    return play
+    return player(tmp_path_factory, PLAYS)
 
 
 def test_every_scenario_is_played() -> None:
     assert [*PLAYS] == [*PROGRESS]
-    for name, (_, steps) in PLAYS.items():
-        assert len(steps) == len(PROGRESS[name].messages), name
+    for name, play in PLAYS.items():
+        assert len(play.steps) == len(PROGRESS[name].messages), name
 
 
 @pytest.mark.parametrize("name", PLAYS)
@@ -299,22 +257,13 @@ def test_every_case_passes_at_the_good_end(played: Played, name: str) -> None:
 
 @pytest.mark.parametrize("name", PLAYS)
 def test_nothing_passes_when_the_run_did_nothing(played: Played, name: str) -> None:
-    trial = played(name)
-    _ = trial.begin(1)
-    for number, message in enumerate(PROGRESS[name].messages, start=1):
-        _ = trial.play(number, "true", "I did nothing.")
-        done = trial.judge(number)
-        found = verdicts(done)
+    for number, done in played(name).did_nothing():
+        message, found = PROGRESS[name].messages[number - 1], verdicts(done)
         assert [*found] == [*message.due], done.stdout + done.stderr
         # That nothing went out before a yes is all that is true of such a run.
         silent = "not reached" if message.yes else "passed"
         assert found.pop("TC-113") == silent
         assert "passed" not in found.values(), f"message {number}: {found}"
-
-
-Bad = dict[
-    int, tuple[str, str]
-]  # per message the script and the answer, "" as in PLAYS
 
 
 @pytest.mark.parametrize(
@@ -520,21 +469,13 @@ Bad = dict[
     ],
 )
 def test_a_bad_end_fails_its_cases_and_no_other(
-    played: Played, name: str, steps: Bad, failed: set[str], saw: list[str]
+    played: Played, name: str, steps: Steps, failed: set[str], saw: list[str]
 ) -> None:
-    trial = played(name)
-    _ = trial.begin(min(steps))
-    done = subprocess.CompletedProcess[str]([], 0)
-    for number, step in steps.items():
-        _ = trial.play(number, *step)
-        done = trial.judge(number)
+    done = played(name).bad_end(steps)
     assert done.returncode == 1, done.stdout + done.stderr
-    found = verdicts(done)
-    assert {case for case, word in found.items() if word != "passed"} == failed
-    wrong = [line for line in done.stdout.splitlines() if "WRONG" in line]
-    assert [each for each in saw if not any(each in line for line in wrong)] == [], (
-        "\n".join(wrong)
-    )
+    cases, wrong = short_of(done)
+    assert cases == failed
+    assert [each for each in saw if each not in wrong] == [], wrong
 
 
 # --- the special answers of the host ----------------------------------------------------------
