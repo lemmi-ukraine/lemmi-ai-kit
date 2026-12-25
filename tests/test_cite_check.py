@@ -173,6 +173,112 @@ def test_tc30_control_the_same_text_outside_a_fence_and_a_comment_is_read(
     assert sum(len(unit.citations) for unit in read.units) == 8
 
 
+@pytest.mark.parametrize(
+    ("text", "cited"),
+    [
+        pytest.param(
+            "The mark `<!--` opens one, docs/a.md:1.\n\ndocs/a.md:2\n\n--> docs/a.md:3\n",
+            [1, 2, 3],
+            id="an opener in single backticks",
+        ),
+        pytest.param(
+            "The mark `` ` <!-- `` opens one, docs/a.md:1.\n\n--> docs/a.md:2\n",
+            [1, 2],
+            id="an opener in double backticks, after a single one",
+        ),
+        pytest.param(
+            "The mark ` ``` <!-- ` opens one, docs/a.md:1.\n\n--> docs/a.md:2\n",
+            [1, 2],
+            id="an opener in single backticks, after a triple one",
+        ),
+        pytest.param(
+            "Code `that wraps\nbefore <!--` ends, docs/a.md:1.\n\n--> docs/a.md:2\n",
+            [1, 2],
+            id="an opener in code over two lines",
+        ),
+        pytest.param(
+            "`<!-- docs/a.md:1 -->` docs/a.md:2\n",
+            [1, 2],
+            id="a whole comment in backticks",
+        ),
+        pytest.param(
+            "```text\n<!--\n```\n\ndocs/a.md:1\n\n--> docs/a.md:2\n",
+            [1, 2],
+            id="an opener in a fenced block",
+        ),
+        pytest.param(
+            "<!-- `docs/a.md:1` -->\ndocs/a.md:2\n",
+            [2],
+            id="a comment that holds backticks",
+        ),
+        pytest.param(
+            "<!-- `<!--` docs/a.md:1 -->\ndocs/a.md:2\n",
+            [2],
+            id="an opener in backticks in a comment",
+        ),
+        pytest.param(
+            "<!-- docs/a.md:1 `-->` docs/a.md:2\n",
+            [2],
+            id="a closer in backticks in a comment",
+        ),
+        pytest.param(
+            "<!--> docs/a.md:1 --> docs/a.md:2\n",
+            [2],
+            id="an opener whose dashes are no closer",
+        ),
+        pytest.param(
+            "A lone ` tick, docs/a.md:1.\n<!-- it`s docs/a.md:2 -->\ndocs/a.md:3\n",
+            [1, 3],
+            id="a lone backtick on the line above a comment",
+        ),
+        pytest.param(
+            "A lone ` tick, docs/a.md:1.\n\nText <!-- it`s docs/a.md:2 --> docs/a.md:3\n",
+            [1, 3],
+            id="a lone backtick in the paragraph above a comment",
+        ),
+        pytest.param(
+            "> A lone ` tick, docs/a.md:1.\n>\n> Text <!-- it`s docs/a.md:2 --> docs/a.md:3\n",
+            [1, 3],
+            id="a lone backtick in a quote block, above its blank line",
+        ),
+        pytest.param(
+            "A lone ` tick, docs/a.md:1.\n \t\nText <!-- it`s docs/a.md:2 --> docs/a.md:3\n",
+            [1, 3],
+            id="a lone backtick above a line of blanks",
+        ),
+        pytest.param(
+            "`a` docs/a.md:1 <!-- docs/a.md:2 --> `b` docs/a.md:3\n",
+            [1, 3],
+            id="a comment between two pieces of code",
+        ),
+        pytest.param(
+            "<!----> docs/a.md:1 <!-- docs/a.md:2 --> docs/a.md:3\n",
+            [1, 3],
+            id="an empty comment",
+        ),
+        pytest.param(
+            "docs/a.md:1 <!-- docs/a.md:2\n\ndocs/a.md:3\n",
+            [1, 2, 3],
+            id="an opener with no closer",
+        ),
+    ],
+)
+def test_a_comment_opener_in_quoted_code_hides_nothing(
+    tmp_path: Path, text: str, cited: list[int]
+) -> None:
+    """An opener inside inline code or a fence is text, so what follows it is read. A real comment
+    that holds backticks is still no content. The same text reads alike in a JSON string."""
+    wanted = [f"docs/a.md:{line}" for line in cited]
+
+    for read in (
+        _units(tmp_path, text),
+        _units(tmp_path, json.dumps({"note": text}), "d.json"),
+    ):
+        assert [
+            citation.text for unit in read.units for citation in unit.citations
+        ] == wanted, read.path.name
+
+
 def test_a_unit_is_located_by_the_line_its_first_character_is_on(
     tmp_path: Path,
 ) -> None:
