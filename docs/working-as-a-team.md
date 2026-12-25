@@ -275,34 +275,59 @@ Each member writes the map from their own clones, so the map must not follow one
 
 ## Tasks, the progress page and shared docs
 
-You ask in your own words, in any session in the team folder or below it. Two skills do the work, and both
-make each change in a folder of its own, so your checkout stays as it is:
+They lie in the team project, the one repository that every member has: a task is a file in `tasks/`, the
+progress page is `PROGRESS.md`, and shared docs are in `docs/` or the folder your team chose at the set-up. You ask
+in your own words, in any session in the team folder or below it. Two skills do the work:
 
 | You say | What happens |
 |---|---|
-| "add a task: refunds by card", "start the refund task", "block it, we wait for the client" | `team-progress` changes the lines at the top of the task's file in `tasks/` |
+| "add a task: refunds by card", "start the refund task", "block it, we wait for the client", "finish it" | `team-progress` changes the lines at the top of the task's file |
+| "link this pull request to the refund task" | it adds the address to the task, so that the task can be compared later |
 | "what is in progress" | it reads the tasks as they are on the default branch |
 | "refresh the progress page" | it builds `PROGRESS.md` anew from the tasks |
-| "which merged tasks are not marked done" | it compares the tasks with their pull requests |
+| "which merged tasks are not marked done" | it compares each task with the pull requests linked in it |
 | "document how a refund runs", "write down why we chose this" | `team-docs` looks for a doc that says it already, then changes that one or adds a new one |
 | "which docs may be out of date" | it lists the docs whose code has changed since they were checked |
 
+**How a change gets in**
+
 - **Each change is one pull request, after your yes.** You see a table first: what is pushed, where to, the
-  title and text of the pull request, and who is asked for a review. The agent merges none.
-- **The first lines of a task's file say where the task stands,** and nothing else does. `PROGRESS.md` is
-  built from them, so an edit by hand is lost at the next refresh. It shows the default branch as it was on
-  the day it names: an open pull request is not in it.
-- **The comparison works for `github.com` only.** The address of a pull request on another host, a company's
-  own GitHub address included, is listed as not checked, never as fine. The same holds for the list of open
-  pull requests, and there you open your own in the browser: the agent pushes the branch and gives you title and text.
-- **A merged pull request does not close its task.** The agent offers the change, and you say whether the task is done.
-- **A shared doc names what it was compared with:** the commit of each service and the folders it is about. "May be
-  out of date" means that this code has changed since, not that the doc is wrong. A service you have not cloned is
-  listed as not checked.
-- **Once a month the lead asks which docs may be out of date** and has each one checked against the code again; its owner
-  reviews the change.
-- **Without the kit** a member edits the same files on the host's web page. When the team project holds a
-  `CONTRIBUTING.md` from the set-up, the forms are there.
+  title and text of the pull request, and who is asked for a review. The agent works in a folder of its own, so the
+  files you have open stay as they are.
+- **It counts once it is merged.** Until then everybody else still sees the old status or the old doc. The two skills
+  never merge: a member does, on the host's web page. Where the lead has
+  [protected the team project](../plugins/core/skills/kit-setup/references/protect-the-team-project.md), another
+  member has to approve it first. For a task that can be any member, and for a doc it is its owner.
+- **The host tells a person only when the table names them.** To have somebody asked for a review, say who, with
+  their login. For a doc that somebody else owns, the agent puts the owner into the table by itself.
+- **To take a change back:** close its pull request if it is not merged. After the merge, ask for the opposite
+  ("reopen the refund task") or for a new change to the doc.
+
+**Tasks and the progress page**
+
+- **Only the first lines of a task's file hold its status.** `PROGRESS.md` is built from them, so what somebody types
+  there by hand is lost at the next refresh. The page names its day, and shows the default branch as it was then:
+  a change that is not merged is not in it.
+- **A merged pull request does not close its task.** When the work is merged, say "finish the refund task". The agent
+  names each linked pull request that is not merged yet, and you say whether the task is done.
+- **The comparison sees only what is linked.** Of the tasks under way or done without a link it gives the number, no more.
+- **It reads pull requests on `github.com` only.** One on another host, a company's own GitHub address included, is
+  listed as not checked, never as fine. There the agent also cannot open the pull request for you: it pushes the
+  branch and gives you the title and the text, and you open it in the browser.
+
+**Shared docs**
+
+- **Each doc says what it was checked against:** a commit of each service, and the folders it is about. "May be out of
+  date" means that this code has changed since, not that the doc is wrong.
+- **First bring your copies of the services up to date** (`git fetch` in each). The skill compares with the copies on
+  your machine and never fetches them itself. A service you have not cloned is listed as not checked, and a doc that is
+  not on the list is not proven right.
+- **For a doc on the list, say "check it against the code again".** The agent reads what changed, corrects the doc or
+  notes that it still holds, and opens the change. The doc leaves the list when that is merged.
+- **Once a month the lead asks which docs may be out of date,** and has each one on the list checked again.
+
+**Without the kit** a member edits the same files on the host's web page. `CONTRIBUTING.md` in the team project, which
+the set-up offers, says what a task and a doc look like. If there is none, copy the first lines of another task or doc.
 
 ## Commit, close and push, per repository
 

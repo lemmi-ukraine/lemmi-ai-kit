@@ -2,7 +2,8 @@
 # How to change something here
 
 This repository holds what the team shares: tasks, docs, decisions and rules. Every change to them is one pull request, also a
-small one, and somebody reads it before it is merged. You need no tool of the kit for that; the web page of the git host is enough.
+small one, and another member reads and approves it before it is merged: any member for a task, the owner for a doc, the team lead for
+a rule. Ask that person when you open it. You need no tool of the kit for all this; the web page of the git host is enough.
 
 With the kit, ask your agent: "start the refund task", "add a doc about how a payment runs".
 
@@ -24,13 +25,14 @@ pull-requests: [https://github.com/example/api/pull/12]
 | Status | When | It also needs |
 |---|---|---|
 | `idea` | not decided yet | |
-| `ready` | can begin | |
+| `ready` | can begin; nobody has to own it yet | |
 | `in-progress` | somebody works on it | `owner` |
 | `blocked` | waits for something | `depends-on`: the short name of a task, or words in double quotes |
 | `done`, `dropped` | over | `closed: 2026-12-31`, and for `done` the `owner` |
 
 Every task names its `services`, as `.ai/team-map.md` spells them; work on this project itself has
-`services: []`. `owner` is one login of the git host.
+`services: []`. `owner` is one login of the git host. `pull-requests` holds the addresses of the pull requests that do the work, in
+any repository. `status` and `services` always stand there; another line may be left out when the table does not ask for it.
 
 **Never edit `PROGRESS.md`.** It is built from these lines, and the next build overwrites what somebody wrote there.
 
@@ -65,9 +67,10 @@ What the doc says.
 - 2026-12-24, octocat: first version, because three services share this flow
 ```
 
-- `Version` is the day of the last change, and each change adds a line to the list: the day, who, what and why.
+- `Version` is the day of the last change, and each change adds a line at the end of the list: the day, who, what and why.
 - `As of` says which commit of which service the doc was compared with, and which folders it is about. Write `not checked` for a
-  service you did not look at. Never write a commit that you did not read. A doc about no code has only a day there.
+  service you did not look at. Never write a commit that you did not read: when you only mend a sentence, leave this line as it is. A
+  doc about no code has only a day there.
 - Ask the doc's owner to read your change.
 - A decision has only a day in `As of`, and a fourth line, `- Status: accepted`. It is not rewritten: write a new one that names the
   old one, and in the old one change only that line, to `- Status: replaced by <file>`.
