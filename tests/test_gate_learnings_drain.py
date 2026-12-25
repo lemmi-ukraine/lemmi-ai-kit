@@ -899,7 +899,9 @@ def _run(payload: dict[str, Any], project_dir: Path) -> str:
     return _guard_out(json.dumps(payload), project_dir)
 
 
-def _run_as_script(stdin: str, project_dir: Path) -> "subprocess.CompletedProcess[str]":
+def _run_as_script(
+    stdin: str, project_dir: Path, timeout: float = 60
+) -> "subprocess.CompletedProcess[str]":
     """The real contract, as the harness runs it: a process that reads stdin and prints JSON."""
     env = {
         **os.environ,
@@ -914,7 +916,7 @@ def _run_as_script(stdin: str, project_dir: Path) -> "subprocess.CompletedProces
         encoding="utf-8",
         env=env,
         cwd=project_dir,
-        timeout=60,
+        timeout=timeout,
         check=False,
     )
 
@@ -2406,6 +2408,39 @@ def test_a_write_over_a_file_the_gate_cannot_read_is_denied(
         _approve(root, "x" * 250)
         payload = _write_to(root, rel, _entry("Held one"))
         assert _judge(payload, root, monkeypatch) == "", f"{rel}: denied"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("rel", [_ALPHA, _LEGACY])
+def test_a_named_pipe_in_place_of_a_file_the_gate_reads_does_not_hold_the_call(
+    rel: str, tmp_path: Path
+) -> None:
+    """A gate that waits for the pipe's writer is killed by the host 10 seconds later, and a gate
+    that is killed denies nothing. A pipe is a file the gate cannot read, as a folder is: in place
+    of the file, a Write over it is denied, an Edit is judged by its fragment, and in place of
+    today's record there is no record."""
+    project = _make_s10(tmp_path)
+    write = _write_to(project, rel, _entry("Only one"))
+    append = _store_edit(project, rel, "", _entry("One more"))
+    removal = _removes_first_entry(project, rel)
+    record = _record_path(project)
+    record.parent.mkdir(parents=True)
+    os.mkfifo(record)
+
+    def answer(payload: dict[str, Any]) -> str:
+        done = _run_as_script(json.dumps(payload), project, timeout=10)
+        assert (done.returncode, done.stderr) == (0, "")
+        return done.stdout
+
+    assert "cannot be read" not in _reason(answer(write))  # counted: no record is why
+    (project / rel).unlink()
+    os.mkfifo(project / rel)
+    assert f"would rewrite {rel}, which cannot be read" in _reason(answer(write))
+    assert _decision(answer(removal)) == "DENY"
+    assert answer(append) == ""
+    record.unlink()
+    _approve(project, "x" * 250)
+    assert answer(write) == ""
 
 
 @pytest.mark.skipif(

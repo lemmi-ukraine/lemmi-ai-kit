@@ -364,12 +364,13 @@ def load_config(project_dir: str) -> tuple[Config | None, list[str]]:
     cannot be used. Read on every call."""
     path = os.path.join(project_dir, *CONFIG_PARTS)
     try:
-        with open(path, "rb") as handle:
-            raw = handle.read()
+        raw = _kp_bytes(path, None)  # no wait for a writer when it is a named pipe
     except (FileNotFoundError, NotADirectoryError):
         return None, []
     except OSError as error:
         return None, [f"it cannot be read ({type(error).__name__})"]
+    if raw is None:
+        return None, ["it cannot be read (not a regular file)"]
     try:
         data = json.loads(raw.decode("utf-8-sig"))
     except UnicodeDecodeError:

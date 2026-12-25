@@ -173,7 +173,7 @@ def _main_out(
 
 
 def _run_as_script(
-    stdin: bytes, environ: Mapping[str, str], cwd: Path
+    stdin: bytes, environ: Mapping[str, str], cwd: Path, timeout: float = 60
 ) -> "subprocess.CompletedProcess[bytes]":
     """The real contract, as the host runs it: a process that reads stdin and prints JSON."""
     env = {
@@ -187,7 +187,7 @@ def _run_as_script(
         capture_output=True,
         env=env,
         cwd=cwd,
-        timeout=60,
+        timeout=timeout,
         check=False,
     )
 
@@ -449,6 +449,30 @@ def test_tc405_a_switch_file_it_cannot_use_adds_no_line_and_never_blocks(
         path.rmdir()
     path.write_text(_ON, encoding="utf-8")
     assert _context(_main_out(raw, environ, monkeypatch, capsys)) == _line()
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+def test_a_named_pipe_in_place_of_the_switch_file_does_not_hold_the_prompt(
+    tmp_path: Path,
+) -> None:
+    """A hook that waits for the pipe's writer holds every prompt until the host kills it, 10
+    seconds later. The pipe gets the warning a folder in its place gets. The control is a regular
+    file, read whole whatever its size."""
+    project = _project(tmp_path, _FOLDER_README, switch=_ON + " " * 100_000)
+    switch = project / ".ai" / _SWITCH_NAME
+    raw, environ = _payload(project), _env(project)
+    regular = _run_as_script(raw, environ, project)
+    assert _context(regular.stdout.decode("ascii")) == _line()
+    switch.unlink()
+    switch.mkdir()
+    folder = _run_as_script(raw, environ, project).stdout
+    assert set(_reply(folder.decode("ascii"))) == {"systemMessage"}
+    switch.rmdir()
+    os.mkfifo(switch)
+
+    done = _run_as_script(raw, environ, project, timeout=10)
+
+    assert (done.returncode, done.stderr, done.stdout) == (0, b"", folder)
 
 
 # ----------------------------------------- TC-406: a listing that fails, or no work tree, is silent

@@ -330,13 +330,17 @@ def count_entries(text, heading=STORE_ENTRY_RE):
 
 
 def _read_store_file(path):
-    """A file of the store (the legacy buffer or a store file): bytes that are not UTF-8
-    replaced, and universal newlines, so a CRLF and a lone CR each end a line. A leading byte
-    order mark is kept: the count drops one from every text it reads (`_as_the_lint_reads`), so
-    the file loses one mark there, as the lint's `utf-8-sig` drops one, and not a second here.
-    Raises `OSError` when it cannot be read, a folder at its path among them."""
-    with open(path, encoding="utf-8", errors="replace", newline=None) as fh:
-        return fh.read()
+    """A file of the store (the legacy buffer or a store file), or today's gate record: bytes that
+    are not UTF-8 replaced, and universal newlines, so a CRLF and a lone CR each end a line. A
+    leading byte order mark is kept: the count drops one from every text it reads
+    (`_as_the_lint_reads`), so the file loses one mark there, as the lint's `utf-8-sig` drops
+    one, and not a second here. Raises `OSError` when it cannot be read, a folder or a named pipe
+    at its path among them: a pipe is not waited on, since a gate the host kills denies nothing."""
+    data = _kp_bytes(path, None)
+    if data is None:
+        raise OSError(f"not a regular file: {path}")
+    text = data.decode("utf-8", errors="replace")
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _absent(path, store):
@@ -706,8 +710,7 @@ def _gate_record_exists(project_dir):
         project_dir, ".ai", "consolidation-gates", f"{today}-plan-approved.md"
     )
     try:
-        with open(path, encoding="utf-8", errors="replace") as fh:
-            return len(fh.read().strip()) >= 200, path
+        return len(_read_store_file(path).strip()) >= 200, path
     except OSError:
         return False, path
 
