@@ -279,7 +279,7 @@ come from the requirements, the design's named contracts, a registered critical 
 state (`unknown` there leaves the case `[UNGROUNDED]`) and their owners' answers, never from the
 code or the system's current behaviour: read the code only to learn what changed. The exception is a
 requirement that keeps behaviour "as today": cite it, and the existing tests that pin it.
-Where another implementation of the same format or rule exists, read [A second implementation](references/design-techniques.md#a-second-implementation) before you write the value.
+Where another implementation of the same format or rule exists, or you think of writing one to compare, read [A second implementation](references/design-techniques.md#a-second-implementation) before you write the value or that implementation.
 
 ### Can this case pass without proving anything?
 
