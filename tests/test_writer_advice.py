@@ -84,32 +84,40 @@ def test_the_line_of_a_held_service_sends_a_feature_branch_to_the_lookup_first(
     assert held_lines(si(capsys, made.ws)) == []
 
 
-def accepts(advice: str, made: Service, merges_into: str) -> bool:
+def accepts(advice: str, clone: Path, merges_into: str) -> bool:
     """Whether `advice` lets the member accept whose whole team merges into the branch `merges_into`.
-    It is read as a person reads it: each condition it names is looked up in the clone. One that
-    this reader does not know stops the case."""
+    It is read as a person reads it, each condition by itself, in what git says of the clone:
+    "pulled" is about the branch they stand on, whichever it is. A condition that this reader does
+    not know stops the case."""
     one_rule = re.search(
         r"[Tt]hen accept only if (.+?); else accept nothing\.", " ".join(advice.split())
     )
     assert one_rule, advice
-    clone = made.clone
-    both = f"origin/{merges_into}...HEAD"
-    behind, ahead = git(clone, "rev-list", "--left-right", "--count", both).split()
-    edits = git(clone, "status", "--porcelain", "--untracked-files=no")
-    ignored = git(clone, "status", "--porcelain", "--ignored", "--", "*openapi.yaml")
-    branch = git(clone, "branch", "--show-current").strip()
+    status = git(clone, "status", "--porcelain", "--branch", "--ignored").splitlines()
+    unpushed = git(clone, "rev-list", "HEAD", "--not", "--remotes").split()
     holds = {
-        "your clone stands on the branch your whole team merges into": branch
+        "your clone stands on the branch your whole team merges into": git(
+            clone, "branch", "--show-current"
+        ).strip()
         == merges_into,
-        "pulled": behind == "0",
-        "with no edit or commit of your own": ahead == "0" and not edits,
-        "git ignores none of the files named above": "!! " not in ignored,
+        "pulled": "behind" not in status[0],
+        "with no edit or commit of your own": not unpushed
+        and all(line.startswith("!! ") for line in status[1:]),
+        "git ignores none of the files named above": not any(
+            line.startswith("!! ") and line.endswith(OPENAPI) for line in status[1:]
+        ),
     }
     return all(holds[one] for one in re.split(r", (?:and )?", one_rule[1]))
 
 
 def on_a_feature_branch(made: Service) -> None:
     made.feature({OPENAPI: API.format("feature-api")})
+
+
+def on_a_shared_feature_branch(made: Service) -> None:
+    """A feature branch that is pushed, as one that two people work on: nothing on it waits."""
+    on_a_feature_branch(made)
+    git(made.clone, "push", "-q", "-u", "origin", "feature/x")
 
 
 def not_pulled(made: Service) -> None:
@@ -174,6 +182,7 @@ CHANGED = provenance.State.CHANGED
     [
         # The map holds what `main`, the remote's default branch, holds.
         ("main", "main", on_a_feature_branch, ONLY_CLONE, False),
+        ("main", "main", on_a_shared_feature_branch, ONLY_CLONE, False),
         ("main", "main", not_pulled, ONLY_CLONE, False),
         ("main", "main", edited, ONLY_CLONE, False),
         ("main", "main", not_pushed, ONLY_CLONE, False),
@@ -188,6 +197,7 @@ CHANGED = provenance.State.CHANGED
         ("main", "older main", not_pulled, CHANGED, False),
         ("main", "older main", pulled, CHANGED, True),
         ("main", "older main", not_pushed, CHANGED, False),
+        ("develop", "older main", pulled, CHANGED, False),
         # The map holds what `develop` held when a colleague wrote it.
         ("develop", "develop", on_a_feature_branch, CHANGED, False),
         ("develop", "develop", on_develop_before_the_map, CHANGED, False),
@@ -226,7 +236,7 @@ def test_the_advice_lets_only_a_clone_that_holds_the_teams_own_branch_accept(
     assert seen.startswith(says.value), seen
     line = held_lines(si(capsys, made.ws))[-1]
     pages = [(ROOT / page).read_text(encoding="utf-8") for page in PAGES]
-    advised = [accepts(one, made, merges_into) for one in (line, *pages)]
+    advised = [accepts(one, made.clone, merges_into) for one in (line, *pages)]
     assert advised == [may] * 4
     if may:
         written(capsys, made.ws, *shlex.split(line[line.index("--accept") :]))
