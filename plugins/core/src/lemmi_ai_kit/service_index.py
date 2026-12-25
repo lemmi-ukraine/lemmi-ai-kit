@@ -233,10 +233,9 @@ block, whose import still names the `AGENTS.md` that then holds the map.
 The dry run shows that file's change as a diff
 with no line of context, names what this release adds that the team project lacks, the places for
 its tasks and docs once it has a map among them (`team_setup.offers`), and names a
-git repository one folder too deep to be a service. With a draft of team rules it also lists the
-draft's points that the team does not have (`rule_points`), and measures the team block as a write would compose it
-once `.ai/team-rules.md` held them; over the limit, exit 2. Every run that finds a usable tracked
-location prints the release lines `team-project status` prints, a stopped one too, report-only.
+git repository one folder too deep to be a service. With a draft of team rules it also measures the
+team block as a write would compose it with the whole draft at the end of `.ai/team-rules.md`; over
+the limit, exit 2. Every run that finds a usable tracked location prints the release lines `team-project status` prints, a stopped one too, report-only.
 
 **A monorepo.** Where the tracked location is the workspace folder and git tracks the lead's list
 in it, `.ai/service-folders.txt`, or no repository sits directly inside it and it names its
@@ -297,7 +296,6 @@ from xml.parsers import expat
 from lemmi_ai_kit import (
     checks,
     provenance,
-    rule_points,
     scaffold,
     team_project,
     team_setup,
@@ -5624,8 +5622,7 @@ def run(
     changed` section, nothing held, no team block and a line saying so, and with `write` a map
     file removed once `AGENTS.md` is written (the way back) and the team block an earlier write
     left in `CLAUDE.md` taken out. With `rules_draft`, a file with rules a lead may add, a dry
-    run also lists the points of it that the team does not have, and says whether the team block
-    fits its limit with them (`_draft_lines`). Every run whose tracked location is usable prints the release
+    run also says whether the team block fits its limit with them (`_draft_lines`). Every run whose tracked location is usable prints the release
     lines, a stopped one too. Every path must be absolute."""
     try:
         located = _located(
@@ -5781,8 +5778,6 @@ def run(
 RELEASE_ADDS = "this release adds"
 # The section with the kit's contribution page, shown to a team that has one of its own.
 KIT_PAGE = "the kit's CONTRIBUTING.md"
-# The section with the lines of a draft that the team's rules do not hold yet.
-RULES_TO_ADD = "team rules to add"
 
 
 def _indexed(
@@ -5979,35 +5974,25 @@ def _draft_lines(
     kit: team_project.TeamKit,
     path: Path,
 ) -> tuple[list[str], bool]:
-    """What the dry run says of the draft of team rules at `path`: its new lines, each with its place
-    in the draft, the size of the team block once the team's rules file holds them too, and how many
-    points of the draft that file has already (`rule_points`); and whether that block fits. Could not
-    measure when either file cannot be read (`_rules_in`)."""
+    """What the dry run says of the draft of team rules at `path`: the size of the team block once the
+    whole draft stands at the end of the team's rules file, after an empty line when that file holds
+    something; and whether that block fits. Which rules of the draft the team has already is for the
+    lead to read. Could not measure when either file cannot be read (`_rules_in`)."""
     root = prepared.workspace
     if not workspace.present(path):
         raise CouldNotMeasure(path, None, "the draft of the team rules is not there")
-    rules = prepared.tracked / TEAM_RULES_FILE
-    drafted = rule_points.drafted_rules(
-        _rules_in(path, path.parent), _rules_in(rules, root)
-    )
-    new = [line.text for line in drafted.lines]
+    draft = [line.text for line in _rules_in(path, path.parent)]
+    held = any(line.strip() for line in team_rules(root, prepared.tracked))
     block = composed_team_block(
-        root, prepared.tracked, services, kit, ["", *new] if drafted.apart else new
+        root, prepared.tracked, services, kit, ["", *draft] if held else draft
     )
     size, fits = _measured(block.lines)
     limit = f"{TEAM_BLOCK_LINES:,} lines and {TEAM_BLOCK_BYTES:,} bytes"
-    said = f"{shown(rules, root)}: with this draft the {scaffold.TEAM_BLOCK} block would be {size}"
-    if not fits:
-        said += f", over its limit of {limit}: refused; shorten the draft"
-    else:
-        said += f", within its limit of {limit}"
-        if new:
-            said += "; add the lines at the end of this file"
-        if drafted.apart:
-            said += ", after an empty line"
-    said += f"; it has {drafted.held} of the draft's {drafted.points} points already"
-    listed = [f"{path.name}:{line.number}: {line.text}" for line in drafted.lines]
-    return [*_section(RULES_TO_ADD, listed), said], fits
+    rules = shown(prepared.tracked / TEAM_RULES_FILE, root)
+    said = f"{rules}: with this draft at its end the {scaffold.TEAM_BLOCK} block would be {size}"
+    if fits:
+        return [f"{said}, within its limit of {limit}"], True
+    return [f"{said}, over its limit of {limit}: refused; shorten the draft"], False
 
 
 def _moving(prepared: _Prepared, composed: _Composed, finished: bool) -> list[str]:

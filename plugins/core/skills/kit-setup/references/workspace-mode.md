@@ -182,20 +182,24 @@ overwrites one that is there. The lead edits its `release` line to move the team
 `team-project` status check and `service-index` run compare their own kit with it.
 
 **The team's rules.** Rules the team wants in every session go into `.ai/team-rules.md`, which the lead
-commits: step 5 copies it into the team block word for word. The kit has a proposal for tasks and
-docs. Measure it, or any other draft, before a line of it is written:
+commits: step 5 copies it into the team block word for word. The kit has a draft for tasks and docs,
+`${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/team/team-rules.md`. For it, or any other draft:
+
+1. Read `.ai/team-rules.md` and the draft.
+2. Make a copy of the draft, in the tracked location's `.ai/tmp/` say, without each rule the team has
+   already, in whatever words. Keep each other rule whole and below its own heading. Begin the copy with
+   a heading when the team's file ends in a list of another kind, such as what never to do. When nothing
+   is left of the draft, say so and add nothing.
+3. Measure the copy, before a line of it is written:
 
 ```bash
-uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>" --rules-draft "${CLAUDE_PLUGIN_ROOT}/src/lemmi_ai_kit/assets/team/team-rules.md"
+uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit service-index --workspace "<absolute workspace folder>" --tracked-location "<absolute tracked location>" --rules-draft "<absolute path of the copy>"
 ```
 
-Under `team rules to add:` it lists each point the team does not have yet, whole and with the heading it
-stands below: a list item with everything under it, a paragraph or a code block. Below them it says the
-size the team block would have and how many points the team has already. Show the lead both. Exit 2
-with `refused` means the block would be over its limit: shorten a copy of the draft with the lead and
-measure that. On the lead's yes, add the listed lines to the end of `.ai/team-rules.md`, copied from the
-draft, after an empty line when the run says so. When that file ends with a list of another kind, such
-as what never to do, put a heading between.
+4. Show the lead the copy and the size the run says the team block would have. Exit 2 with `refused`
+   means it would be over its limit: shorten the copy with the lead and measure it again.
+5. On the lead's yes, add the copy to the end of `.ai/team-rules.md`, after an empty line when that file
+   holds something.
 
 The tracked location becomes a full kit project: the kit's `AGENTS.md` rules, a `CLAUDE.md` whose
 `@AGENTS.md` import loads them, and `.ai/` with the spec templates and the learnings. The parent

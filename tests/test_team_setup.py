@@ -14,7 +14,7 @@ import os
 import re
 import shlex
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -1268,25 +1268,6 @@ def draft_run(
     return dry_run(capsys, team, "--rules-draft", str(draft), *options)
 
 
-def to_add(run: Run) -> list[str]:
-    """The lines the run proposes, without their place in the draft."""
-    listed = section(run, service_index.RULES_TO_ADD)
-    return [line.split(": ", 1)[1] for line in listed]
-
-
-def numbers_of(run: Run) -> list[int]:
-    """The place in the draft of each line the run proposes."""
-    listed = section(run, service_index.RULES_TO_ADD)
-    return [int(line.split(":")[1]) for line in listed]
-
-
-def points_held(run: Run) -> tuple[int, int]:
-    """How many of the draft's points the run says the team has, and of how many."""
-    found = HAS_RE.search(run.out)
-    assert found is not None, run.out
-    return int(found[1]), int(found[2])
-
-
 def stated_size(run: Run) -> tuple[int, int]:
     """The lines and bytes the run states for the team block with the draft."""
     (line,) = (line for line in run.out.splitlines() if "with this draft" in line)
@@ -1383,234 +1364,50 @@ def test_the_rules_the_kit_proposes_fit_and_reach_the_file_that_sessions_load(
     run = draft_run(capsys, team, KIT_RULES)
     assert run.code == 0, run.out
     rules = KIT_RULES.read_text(encoding="utf-8").splitlines()
-    assert to_add(run) == rules and rules
-
     with (team.project / RULES_FILE).open("a", encoding="utf-8") as file:
-        file.writelines(f"{line}\n" for line in to_add(run))
+        file.writelines(f"{line}\n" for line in ("", *rules))
     assert dry_run(capsys, team, "--write").code == 0
     loaded = (team.services / "CLAUDE.md").read_text(encoding="utf-8").splitlines()
     held = (team.project / RULES_FILE).read_text(encoding="utf-8").splitlines()
-    assert set(rules) <= set(loaded) and set(rules) <= set(held)
+    assert rules and set(rules) <= set(loaded) and set(rules) <= set(held)
     assert block_size(team) == stated_size(run)
-
-    again = draft_run(capsys, team, KIT_RULES)
-    assert (again.code, to_add(again)) == (0, [])
-    assert stated_size(again) == stated_size(run)
 
 
 @pytest.mark.parametrize(
-    "held",
+    ("held", "between"),
     [
-        b"- One.\n- Two.\n",
-        b"- One.\n- Two.",
-        b"- One.\r\n- Two.\r\n",
-        b"\xef\xbb\xbf- One.\n- Two.  \n",
+        (b"- One.\n- Two.\n", b"\n"),
+        (b"- One.\n- Two.", b"\n\n"),
+        (b"- One.\r\n- Two.\r\n", b"\r\n"),
+        (b"\xef\xbb\xbf- One.\n- Two.  \n", b"\n"),
+        (b"", b""),
+        (b"\n", b""),
     ],
-    ids=["plain", "no last line end", "CRLF", "byte order mark"],
+    ids=[
+        "plain",
+        "no last line end",
+        "CRLF",
+        "byte order mark",
+        "empty",
+        "a blank line",
+    ],
 )
 def test_the_teams_rules_and_the_draft_are_measured_together(
-    root: Path, capsys: pytest.CaptureFixture[str], held: bytes
+    root: Path, capsys: pytest.CaptureFixture[str], held: bytes, between: bytes
 ) -> None:
+    """The whole draft goes to the end of the file, after an empty line when that holds something.
+    What the team has already, in whatever words, was taken out of the draft by the lead."""
     team = made(root, "monorepo")
     (team.project / RULES_FILE).write_bytes(held)
     draft = root / "draft.md"
-    draft.write_bytes(
-        b"\xef\xbb\xbf- Two.\r\n\r\n- Three.\r\n- One.\r\n- Three.\r\n\r\n"
-    )
-    run = draft_run(capsys, team, draft)
-    assert (run.code, to_add(run)) == (0, ["- Three."])
-    assert (team.project / RULES_FILE).read_bytes() == held
-    ends = b"" if held.endswith(b"\n") else b"\n"
-    (team.project / RULES_FILE).write_bytes(held + ends + b"- Three.\n")
-    assert dry_run(capsys, team, "--write").code == 0
-    assert block_size(team) == stated_size(run)
-
-
-def test_a_code_block_and_a_paragraph_of_the_draft_stay_as_they_are(
-    root: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    team = made(root, "monorepo")
-    write(team.project / RULES_FILE, "- Build:\n\n```sh\nmake\n```\n")
-    draft = root / "draft.md"
-    write(draft, "\n- Build:\n\n\nmake\n\n- Test:\n\n```sh\nmake\n\n\nmake\n```\n")
-    run = draft_run(capsys, team, draft)
-    assert numbers_of(run) == [5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
-
-
-# What the team's rules file holds, the draft, the lines of it that are proposed, and how many of its
-# points the team has, of how many.
-POINTS: Mapping[str, tuple[str, str, list[int], tuple[int, int]]] = {
-    "one line below two items": (
-        "",
-        "- In api:\n  - run make test\n- In web:\n  - run make test\n",
-        [1, 2, 3, 4],
-        (0, 2),
-    ),
-    "one end of two items": (
-        "- Ask first.\n",
-        "- Release only after\n  the lead agrees.\n- Merge only after\n  the lead agrees.\n",
-        [1, 2, 3, 4],
-        (0, 2),
-    ),
-    "an item that goes on at the start of the line": (
-        "- Ask first.\n",
-        "- Release only after\nthe lead agrees.\n- Merge only after\nthe lead agrees.\n",
-        [1, 2, 3, 4],
-        (0, 2),
-    ),
-    "a rule under a second heading": (
-        "# Git\n\n- Ask first.\n",
-        "# Git\n\n- Ask first.\n\n# Releases\n\n- Ask first.\n",
-        [5, 6, 7],
-        (1, 2),
-    ),
-    "a new rule below a heading the team has": (
-        "# Git\n\n- Ask first.\n\n# Docs\n\n- Write short.\n",
-        "# Git\n\n- Ask first.\n- Push nothing.\n",
-        [1, 2, 4],
-        (1, 2),
-    ),
-    "headings of two levels": (
-        "# Work\n\n## Git\n\n- Ask first.\n",
-        "# Work\n## Git\n- Ask first.\n## Docs\n- Ask first.\n# Home\n## Git\n- Ask first.\n",
-        [1, 4, 5, 6, 7, 8],
-        (1, 3),
-    ),
-    "a heading of the draft below one of the team's": (
-        "# Rules\n\n## Git\n\n- Ask first.\n",
-        "## Git\n\n- Ask first.\n",
-        [],
-        (1, 1),
-    ),
-    "a heading with nothing below it": (
-        "",
-        "# Git\n\n# Docs\n\n- Write short.\n",
-        [3, 4, 5],
-        (0, 1),
-    ),
-    "an item that got one more line": (
-        "- In api:\n  - make test\n",
-        "- In api:\n  - make test\n\n  Then ask.\n\n\n- Ask first.\n",
-        [1, 2, 3, 4, 5, 7],
-        (0, 2),
-    ),
-    "an item with a code block of its own": (
-        "- Build:\n\n  ```sh\n  make\n  ```\n",
-        "- Build:\n\n  ```sh\n  make\n  ```\n- Test:\n\n  ```sh\n  make\n  ```\n",
-        [6, 7, 8, 9, 10],
-        (1, 2),
-    ),
-    "one code block after two items": (
-        "- Build:\n\n```sh\nmake\n```\n",
-        "- Build:\n\n```sh\nmake\n```\n\n- Test:\n\n```sh\nmake\n```\n",
-        [7, 8, 9, 10, 11],
-        (2, 4),
-    ),
-    "a code block after an item that the team has": (
-        "- Build:\n- Ask first.\n",
-        "- Build:\n\n```sh\n# all of it\nmake\n\n\nmake it\n```\n",
-        [1, 2, 3, 4, 5, 6, 7, 8, 9],
-        (1, 2),
-    ),
-    "a new item in a list that a paragraph leads in": (
-        "Never do this:\n\n- Push.\n\nAlways do this:\n\n- Ask.\n",
-        "Never do this:\n\n- Push.\n- Merge.\n\nAlways do this:\n\n- Ask.\n",
-        [1, 2, 4],
-        (4, 5),
-    ),
-    "a paragraph ends the list that another leads in": (
-        "Then:\n",
-        "Never do this:\n\n- Push.\n\nThen:\n\n- Ask.\n",
-        [1, 2, 3, 4, 5, 6, 7],
-        (1, 4),
-    ),
-    "a plain paragraph ends the list that another leads in": (
-        "At all times.\n",
-        "Never do this:\n\n- Push.\n\nAt all times.\n\n- Ask.\n",
-        [1, 2, 3, 4, 5, 6, 7],
-        (1, 4),
-    ),
-    "the end of a list that the team has": (
-        "Never do this:\n\n- Push.\n",
-        "Never do this:\n\n- Push.\n\nAt all times.\n\n- Ask.\n",
-        [5, 6, 7],
-        (2, 4),
-    ),
-    "a paragraph after an item of the team": (
-        "- Ask first.\n",
-        "Rules change by\na pull request.\n\nAsk before it.\n",
-        [1, 2, 3, 4],
-        (0, 2),
-    ),
-    "a code block after one of the team": (
-        "```sh\nmake\n```\n",
-        "```sh\nmake it\n```\n",
-        [1, 2, 3],
-        (0, 1),
-    ),
-    "a list that stands further in": (
-        "- Ask first.\n",
-        "  - Push nothing.\n    Ever.\n  - Ask first.\n",
-        [1, 2],
-        (1, 2),
-    ),
-    "a point that the draft has twice": (
-        "",
-        "- Ask first.\n- Push nothing.\n- Ask first.  \n",
-        [1, 2],
-        (0, 2),
-    ),
-    "numbers and other signs": (
-        "1. Ask first.\n",
-        "1. Ask first.\n2. Push nothing.\n3) Write short.\n* Read.\n+ Test.\n",
-        [2, 3, 4, 5],
-        (1, 5),
-    ),
-}
-HAS_RE = re.compile(r"has (\d+) of the draft's (\d+) points")
-
-
-@pytest.mark.parametrize("layout", ["parent", "monorepo"])
-@pytest.mark.parametrize(
-    ("held", "text", "numbers", "count"), POINTS.values(), ids=POINTS
-)
-def test_a_draft_is_compared_by_whole_points_and_never_proposed_twice(
-    root: Path,
-    capsys: pytest.CaptureFixture[str],
-    layout: str,
-    held: str,
-    text: str,
-    numbers: list[int],
-    count: tuple[int, int],
-) -> None:
-    """The lines proposed are then added as the run says; a write of them has the size it stated, and
-    the next run proposes nothing."""
-    team = made(root, layout)
-    write(team.project / RULES_FILE, held)
-    draft = root / "draft.md"
-    write(draft, text)
+    text = b"## Git\r\n\r\n- Two.\r\n\r\n\r\n```sh\r\nmake\r\n```\r\n"
+    draft.write_bytes(b"\xef\xbb\xbf" + text)
     run = draft_run(capsys, team, draft)
     assert run.code == 0, run.out
-    assert numbers_of(run) == numbers and points_held(run) == count
-
-    empty = "\n" if "after an empty line" in run.out else ""
-    added = "".join(f"{line}\n" for line in to_add(run))
-    write(team.project / RULES_FILE, held + empty + added)
-    again = draft_run(capsys, team, draft)
-    assert (again.code, to_add(again)) == (0, [])
-    assert points_held(again) == (count[1], count[1])
-    assert stated_size(again) == stated_size(run)
+    assert (team.project / RULES_FILE).read_bytes() == held
+    (team.project / RULES_FILE).write_bytes(held + between + text)
     assert dry_run(capsys, team, "--write").code == 0
     assert block_size(team) == stated_size(run)
-
-
-def test_a_draft_with_nothing_new_says_so(
-    root: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    team = made(root, "monorepo")
-    write(root / "draft.md", "# Git\n")
-    run = draft_run(capsys, team, root / "draft.md")
-    assert (run.code, to_add(run), points_held(run)) == (0, [], (0, 0))
 
 
 def _no_draft(draft: Path) -> None:
@@ -1656,7 +1453,7 @@ def test_a_draft_that_cannot_be_a_rules_file_is_refused(
     draft = root / "draft.md"
     plant(draft)
     run = draft_run(capsys, team, draft)
-    assert run.code == 2 and section(run, service_index.RULES_TO_ADD) == []
+    assert run.code == 2, run.out
     assert "A private line" not in run.out
     if draft.is_dir():
         draft.rmdir()
