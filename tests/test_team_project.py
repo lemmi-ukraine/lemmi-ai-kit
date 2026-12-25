@@ -468,6 +468,32 @@ def test_status_says_in_the_parent_layout_that_the_team_block_is_not_current(
 
 
 @pytest.mark.parametrize(
+    ("body", "left"),
+    [
+        ("", True),
+        ("  \n\n", True),
+        ("<!-- later\non -->\n", True),
+        ("## Team map\n", True),
+        ("Ask Ann.\n", False),
+    ],
+)
+def test_a_team_block_that_says_nothing_is_left(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], body: str, left: bool
+) -> None:
+    """The team-status-blind-spots task: a team block of blank lines, a comment or a heading loads
+    no rule and counts as left. The control: any other text may be a newer kit's, so it is named
+    and is not left."""
+    project = ready_team(tmp_path)
+    claude = project / "CLAUDE.md"
+    block = team_block_text(project).splitlines(keepends=True)
+    write(claude, f"# CLAUDE.md\n\n{block[0]}{body}{block[-1]}")
+    run = cli(capsys, "status", project)
+    last = ("status: 1 left", 1) if left else ("status: ready", 0)
+    assert (run.lines[-1], run.code) == last, run.out
+    assert any(x.startswith("team block: ") for x in run.lines), run.out
+
+
+@pytest.mark.parametrize(
     ("mapped", "origin", "same"),
     [
         (url("orders"), "git@example.test:team/orders.git", True),

@@ -19,7 +19,7 @@ kit file (`.ai/team-kit.toml`). Only `parent-claude --write` writes a file:
   the current team block, which `parent-claude --write` writes in the specs layout, where no
   commit carries the file, and `service-index --write` elsewhere, where the file is committed:
   there a block with another text than this kit writes is named and does not count as left, since
-  another build or another release may have written it. A map in `AGENTS.md`, the old layout, has
+  another build or another release may have written it; one with no text counts as none. A map in `AGENTS.md`, the old layout, has
   no such block: the parent layout then prints no line, while a monorepo, and the specs layout until
   `parent-claude --write` writes one, print that it is not current. A `CLAUDE.md` that is a link
   never holds it, and is named with its fix. In the specs layout a second line, `rules import:`, says
@@ -349,7 +349,7 @@ class ParentClaude:
     it already is that file byte for byte, its bytes then, and the diff from what it holds now.
     `link` marks a file that is a link, which neither is ever written through: it is not
     current, and holds no bytes and no diff. `absent` marks a file that is not there yet.
-    `block_there` is whether it holds a team block at all, whatever its text, and `block_current`
+    `block_there` is whether it holds a team block that says anything, whatever its text, and `block_current`
     whether that is the current one, the import aside; `rules_import`
     is None where there is no import to judge: the file is a link, or the layout is not the specs
     layout."""

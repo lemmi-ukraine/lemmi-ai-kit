@@ -512,7 +512,7 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 - **Parent and monorepo layouts, on the team project's own `CLAUDE.md`,** which is committed, so a
   member never writes it:
   - `team block: current`.
-  - `team block: not current ...`: the file, or the block in it, is not there. It counts as left. The
+  - `team block: not current ...`: the file, or a block with text in it, is not there. It counts as left. The
     lead writes the map again and commits.
   - `team block: in <path>, with another text than the installed kit writes ...`: the team's rules may
     have changed since the last write, or the lead's kit may be another build of the same release. It

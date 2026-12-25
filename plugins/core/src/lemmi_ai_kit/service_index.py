@@ -4293,6 +4293,7 @@ FRONT_MATTER_RE = re.compile(r"---[ \t]*")
 # An opening line of front matter that ends in a carriage return alone, which opens none.
 CR_FRONT_MATTER_RE = re.compile(rb"(?:\xef\xbb\xbf)?---[ \t]*\r(?!\n)")
 MARKDOWN_HEADING_RE = re.compile(r" {0,3}#{1,6}(?:[ \t]|$)")
+COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 # The line that makes a heading of the text above it, an unfinished `<!--` right below that text
 # included, which then opens no comment.
 UNDERLINE_RE = re.compile(r" {0,3}(?:=+|-+)[ \t]*")
@@ -4863,6 +4864,16 @@ def _no_import_reason(folder: Path, tracked: Path) -> str:
     return "" if workspace.is_file(tracked / RULES_FILE) else NO_RULES_FILE
 
 
+def _says_something(block: workspace.MarkedBlock) -> bool:
+    """Whether the team block `block` tells a session anything: a line that is neither blank nor a
+    heading is left once its comments are out."""
+    text = COMMENT_RE.sub("", "\n".join(line.text for line in block.body))
+    return any(
+        line.strip() and not MARKDOWN_HEADING_RE.match(line)
+        for line in text.splitlines()
+    )
+
+
 def parent_claude(
     workspace_folder: Path, tracked: Path, services: Sequence[str]
 ) -> team_project.ParentClaude:
@@ -4914,7 +4925,9 @@ def parent_claude(
         tuple(diff),
         absent=before is None,
         block_there=document is not None
-        and bool(workspace.blocks_in(document, scaffold.TEAM_BLOCK)),
+        and any(
+            map(_says_something, workspace.blocks_in(document, scaffold.TEAM_BLOCK))
+        ),
         block_current=before == alone,
         rules_import=rules,
     )
