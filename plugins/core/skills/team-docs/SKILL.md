@@ -92,6 +92,9 @@ uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_a
 | check a doc from the list | 8 says what to read, then 4 to 7 |
 | "which docs may be out of date", "what changed" | 8 |
 
+**"Cancel that"** is no row of this table: [When the member cancels](../team-progress/references/sharing-a-change.md#when-the-member-cancels)
+takes back a change that was not sent, and says what holds for one that was sent.
+
 ## Step 2 — Search, before you write anything
 
 Words alone miss most docs, because two people seldom choose the same word for a thing. So look three times, and
@@ -116,7 +119,8 @@ then stop:
    git -C "<service>" grep --max-count=1 -E '^# ' "<main>" -- '*.md'
    ```
 
-3. **Changes that are not merged yet:** the list in step 2 of sharing-a-change.md, without its table, and with `startswith("<docs>/")` in
+3. **Changes that are not merged yet:** read `<docs>/` in each folder of `<team>/.ai/tmp/changes/`, a change on this machine that was
+   not sent. Then the list in step 2 of sharing-a-change.md, without its table, and with `startswith("<docs>/")` in
    place of `IN("<file>")`. Without that list: the loop at the end of that page, with `<docs>` as `<file>`, and for each branch it names
    `git -C "<team>" diff --name-only "origin/<default>...origin/<head>" -- "<docs>"`. Read a candidate with
    `git -C "<team>" show "origin/<head>:<its path>"`.
