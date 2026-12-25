@@ -11,7 +11,12 @@ tree can stand still and the verdict can still be wrong.
   tests to start errors, and none of them reached an assertion).
 - **Read the run's time before its count.** A suite that takes several times its usual time was
   competing for the machine (observed once: a full run took several times as long, with the
-  processor saturated by dozens of interpreter processes).
+  processor saturated by dozens of interpreter processes) or ran while the machine slept (observed
+  once: 10,465 s from start to end for a suite of about 8 minutes, while pytest's own timer printed
+  438 s; pytest before 8.4 counts the sleep in). So compare the time from start to end, and look for a
+  sleep in the power log
+  ([limit recovery](../../orchestrate/references/limit-recovery.md#sleep-reboots-and-power-loss)).
+  A green verdict over an unchanged tree stands; before you rerun a red one, keep the machine awake.
 - **Rerun on a quiet machine.** Quiet means no other gate run, suite, verifier loop or mutation
   loop is running. List the running interpreter processes with the platform's process lister before
   the rerun, and start it only when none of them is another gate run, suite, verifier loop or

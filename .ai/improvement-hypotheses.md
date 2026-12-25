@@ -29,6 +29,14 @@
 
 ## 2026-12-24
 
+### [SKILL-MODIFIED] briefs name the test files a worker may run, and a slow suite is checked for a sleeping machine
+- **Category:** Speed
+- **Hypothesis:** By having a builder's or reviewer's brief name its test files and bar the whole suite, we expect no worker to run the whole suite outside the coordinator's gate run, where two did between 2026-11-10 and 2026-12-22 (about 17 minutes over two exports, and about 62 minutes stopped at 83%), because neither brief barred it: one said which failures to expect, the other asked for the plan's checks.
+- **Signal:** The next session retrospective, or 2027-02-24, whichever comes first: among sub-agents and headless sessions whose brief carries the bar, count whole-suite runs. Confirm at 0 over at least 5 such briefs; refute at 1; fewer than 5 briefs is inconclusive.
+- **Risk:** The exception for a suite that takes "seconds" gives no limit, so a brief may use it for a slow one.
+- **Status:** PENDING
+- **Changelog ref:** 2026-12-24 — briefs name the test files a worker may run, and a slow suite is checked for a sleeping machine
+
 ### [SKILL-MODIFIED] a clean-up of the lessons store reads every promotion beside its lesson, and keeps its restore point out of a public branch
 - **Category:** Knowledge Retention
 - **Hypothesis:** By sizing the fidelity read at one fresh reader per about 70 entries, we expect a drain to read every promotion beside its lesson, where the drain of 2026-12-15 made that read only after its removals and first on a sample of 50, because a drain of 296 promotions now needs five readers, not 74.
