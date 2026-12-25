@@ -804,9 +804,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "--rules-draft",
         metavar="FILE",
         help=(
-            "a draft of rules for .ai/team-rules.md, absolute: list its lines that the team does "
-            "not have yet and say whether the team block fits its limit with them; it writes "
-            "nothing (not with --write or --in-agents-md)"
+            "a draft of rules for .ai/team-rules.md, absolute: list its points that the team does "
+            "not have yet, each whole and below its headings, and say whether the team block fits "
+            "its limit with them; it writes nothing (not with --write or --in-agents-md)"
         ),
     )
 

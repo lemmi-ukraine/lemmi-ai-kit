@@ -297,6 +297,7 @@ from xml.parsers import expat
 from lemmi_ai_kit import (
     checks,
     provenance,
+    rule_points,
     scaffold,
     team_project,
     team_setup,
@@ -4148,27 +4149,6 @@ def team_rules(folder: Path, tracked: Path) -> list[str]:
     return [line.text for line in _rules_in(tracked / TEAM_RULES_FILE, folder)]
 
 
-def drafted_rules(
-    draft: Sequence[SourceLine], held: Sequence[SourceLine]
-) -> list[SourceLine]:
-    """The lines of `draft` that the team's rules `held` do not have yet, each once, blanks at a
-    line's end ignored. A code block of the draft stays whole, and empty lines are kept only
-    between two lines, one at a time."""
-    known = {line.text.rstrip() for line in held if not line.fenced}
-    new: list[SourceLine] = []
-    for line in draft:
-        text = line.text.rstrip()
-        if line.fenced or (text and text not in known):
-            new.append(line)
-            if not line.fenced:
-                known.add(text)
-        elif not text and new and new[-1].text.strip():
-            new.append(line)
-    while new and not new[-1].text.strip():
-        new.pop()
-    return new
-
-
 def team_block(
     pointer: Sequence[str], team_kit: str | None, rules: Sequence[str]
 ) -> list[str]:
@@ -6000,28 +5980,33 @@ def _draft_lines(
     path: Path,
 ) -> tuple[list[str], bool]:
     """What the dry run says of the draft of team rules at `path`: its new lines, each with its place
-    in the draft, and the size of the team block once the team's rules file holds them too; and
-    whether that block fits. Could not measure when either file cannot be read (`_rules_in`)."""
+    in the draft, the size of the team block once the team's rules file holds them too, and how many
+    points of the draft that file has already (`rule_points`); and whether that block fits. Could not
+    measure when either file cannot be read (`_rules_in`)."""
     root = prepared.workspace
     if not workspace.present(path):
         raise CouldNotMeasure(path, None, "the draft of the team rules is not there")
     rules = prepared.tracked / TEAM_RULES_FILE
-    new = drafted_rules(_rules_in(path, path.parent), _rules_in(rules, root))
+    drafted = rule_points.drafted_rules(
+        _rules_in(path, path.parent), _rules_in(rules, root)
+    )
+    new = [line.text for line in drafted.lines]
     block = composed_team_block(
-        root, prepared.tracked, services, kit, [line.text for line in new]
+        root, prepared.tracked, services, kit, ["", *new] if drafted.apart else new
     )
     size, fits = _measured(block.lines)
     limit = f"{TEAM_BLOCK_LINES:,} lines and {TEAM_BLOCK_BYTES:,} bytes"
     said = f"{shown(rules, root)}: with this draft the {scaffold.TEAM_BLOCK} block would be {size}"
     if not fits:
         said += f", over its limit of {limit}: refused; shorten the draft"
-    elif new:
-        said += f", within its limit of {limit}; add the lines at the end of this file"
     else:
-        said += (
-            f", within its limit of {limit}; this file holds every line of it already"
-        )
-    listed = [f"{path.name}:{line.number}: {line.text}" for line in new]
+        said += f", within its limit of {limit}"
+        if new:
+            said += "; add the lines at the end of this file"
+        if drafted.apart:
+            said += ", after an empty line"
+    said += f"; it has {drafted.held} of the draft's {drafted.points} points already"
+    listed = [f"{path.name}:{line.number}: {line.text}" for line in drafted.lines]
     return [*_section(RULES_TO_ADD, listed), said], fits
 
 
