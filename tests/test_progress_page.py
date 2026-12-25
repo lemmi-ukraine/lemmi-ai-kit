@@ -1450,6 +1450,27 @@ def test_the_count_of_files_below_tasks_is_one_of_the_commit_or_says_so(
         assert not_read_below(run.out) == [[2], [2], []][number]
 
 
+def test_a_file_below_tasks_that_git_ignores_is_not_counted(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nobody else has it. The controls: one that is tracked all the same, and one that git shows."""
+    ignored = {".gitignore": "tasks/.obsidian/\ntasks/drafts/\n"}
+    project = team(root, {**GOOD, **ignored})
+    clean = board(capsys, project)
+    write_text(project / "tasks" / ".obsidian" / "\u00e9tat.md", "mine\n")
+    write_text(project / "tasks" / "drafts" / "inner" / "idea.md", "mine\n")
+    assert git(project, "status", "--porcelain") == ""  # positive precondition
+    run = board(capsys, project)
+    assert (run.out, run.err) == (clean.out, clean.err)
+    git(project, "add", "-f", "tasks/drafts/inner/idea.md")
+    git(project, "commit", "-q", "-m", "kept all the same")
+    run = board(capsys, project)
+    assert not_read_below(run.out) == [1] and "uncommitted" not in run.out, run.out
+    write_text(project / "tasks" / "api" / "new.md", "new\n")
+    run = board(capsys, project)
+    assert not_read_below(run.out) == [2] and "uncommitted" in run.out, run.out
+
+
 def test_two_clones_give_the_same_bytes(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

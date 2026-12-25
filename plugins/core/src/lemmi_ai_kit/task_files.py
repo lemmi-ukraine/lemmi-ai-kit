@@ -440,6 +440,22 @@ def one_form(name: str) -> str:
     return unicodedata.normalize("NFC", name)
 
 
+def read_on_disk(project: Path, with_spec: Callable[[TeamTask], bool] | None) -> Files:
+    """`read_folder` of the team project itself. A file in a folder below `tasks/` that git ignores is
+    left out, since nobody else has it; one that is tracked all the same is not."""
+    files = read_folder(project, with_spec)
+    if not files.below:
+        return files
+    asked = ("--others", "--ignored", "--exclude-standard", "-z", "--", TASKS)
+    try:
+        listed = os.fsdecode(_git(project, "ls-files", *asked))
+    except _GitFailed as failed:
+        raise CouldNotMeasure(project, None, failed.line) from None
+    ignored = {one_form(name) for name in listed.split("\0")}
+    below = (name for name in files.below if one_form(f"{TASKS}/{name}") not in ignored)
+    return replace(files, below=tuple(below))
+
+
 def differs(project: Path, files: Files) -> bool:
     """Whether a file that `files` was read from, on disk, is another one than in the current commit,
     or is on one side only. git is asked, because it knows how it writes line ends. Its list of names

@@ -364,7 +364,7 @@ def run(folder: Path, ref: str | None, day: date, write: bool, check: bool) -> O
         folder = top_of(folder)
         commit = task_files.commit_of(folder, ref)
         if ref is None:
-            files = task_files.read_folder(folder, listed)
+            files = task_files.read_on_disk(folder, listed)
             uncommitted = task_files.differs(folder, files)
         else:
             files = task_files.read_commit(folder, commit, listed)
