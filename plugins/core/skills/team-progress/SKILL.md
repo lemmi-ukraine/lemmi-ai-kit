@@ -48,7 +48,7 @@ When this session was summarised since you read `sharing-a-change.md`, read it a
 Replace each `<word>` in a command by its value, inside the quotes that stand there. `<team>` is the
 absolute path of the team project, `<tree>` that of a change's worktree. The kit's own commands begin with
 `uv run`, work from any folder, and say what each path is. Where the host does not set
-`${CLAUDE_PLUGIN_ROOT}`, use the folder two levels above this skill's own, which holds `src/lemmi_ai_kit/`.
+`${CLAUDE_PLUGIN_ROOT}`, it is the folder two levels above this skill's own.
 
 ## Step 1 — Find the team project
 

@@ -237,12 +237,11 @@ git -C "<tree>" show "HEAD:<file>" > "<tree>.pushed" && \
 ```
 
 Exit 0: they are the same. Exit 1: name each line that differs; it is only in the member's copy. Say that a later pull
-stops at this copy, and ask whether to move it to `.ai/tmp/moved/<today>/<file>`, where it is kept. This needs a yes of
+stops at this copy, and ask whether to move it to `<kept>`, which is `<team>/.ai/tmp/moved/<today>/<file>`. This needs a yes of
 its own. After it, run the comparison once more, since the member can have gone on writing, and then:
 
 ```bash
-to="<team>/.ai/tmp/moved/<today>/<file>"
-[ ! -e "$to" ] && mkdir -p "$(dirname "$to")" && mv -n "<team>/<file>" "$to" && ls -l "$to"
+[ ! -e "<kept>" ] && mkdir -p "$(dirname "<kept>")" && mv -n "<team>/<file>" "<kept>" && ls -l "<kept>"
 ```
 
 When something is at that place, take `<today>-2`, then `-3`. Print the path in full.
