@@ -351,7 +351,7 @@ branch that the service's remote named `origin` calls its default.
 before each git command that writes."** The kit writes a row from the files of a clone, so the steps
 start with a clone that holds what the shared branch holds:
 
-1. In the service, with no edits of your own: `git switch <default branch>`, then `git pull`. The
+1. In the service, with no edits of your own: `git switch "<default branch>"`, then `git pull`. The
    command without `--view` names that branch, such as `main` in `origin/main`.
 2. `git status --ignored` there must say that the branch is up to date with `origin`'s, and show no
    edit and no ignored file that the kit would read, such as a generated `openapi.yaml`. The kit

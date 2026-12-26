@@ -349,12 +349,13 @@ check that `uv --version` prints 0.5.26 or newer, and start a new session.
 generated block against what detection would produce now. Where a block has been
 hand-edited it says so and asks you, per block, whether to keep, replace, or merge.
 Content outside every marked block is not touched by a refresh. In your `AGENTS.md`
-and `CLAUDE.md`, a plain `/lemmi-ai-kit-core:kit-setup` run can change two kinds of
+and `CLAUDE.md`, a plain `/lemmi-ai-kit-core:kit-setup` run can change three kinds of
 unmarked text the kit wrote, each shown as a diff and changed only on your yes: the
 placeholders left in `AGENTS.md` (a `TODO(project)` stub, the example commands, the
-empty-state line under `### Project rules`), which marked blocks replace, and the
-kit's own skill list in a `CLAUDE.md` it kept, which a marked block of the current
-skill index replaces, with any skills you added carried over.
+empty-state line under `### Project rules`), which marked blocks replace; the Python
+rules beside those placeholders, which it takes out when you confirm languages without
+Python; and the kit's own skill list in a `CLAUDE.md` it kept, which a marked block of
+the current skill index replaces, with any skills you added carried over.
 
 For a refresh, the blocks that belong to workspace mode (below) are the exception: the team map, the
 workspace overview and the provenance block in `.ai/team-map.md`, the pointer to that file in

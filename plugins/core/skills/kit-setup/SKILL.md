@@ -251,12 +251,12 @@ later:
 
 In **AGENTS.md**, replace each `TODO(project)` stub with a marked block, keeping all
 other content verbatim but the example command block below the Commands stub, which
-the `commands` block replaces too, and the italic empty-state line under
-`### Project rules`, which a real rule replaces, as the table says. The stubs are each
-`> TODO(project)` blockquote, and the inline `TODO(project): ...` sentence in
-checklist item 4, which the block replaces whole, its begin marker, content and end
-marker each on a line of its own, indented under the item (kit-setup's markers always
-stand alone on their lines). After Step 0's append
+the `commands` block replaces too, the italic empty-state line under
+`### Project rules`, which a real rule replaces, as the table says, and the Python
+rules (below the table). The stubs are each `> TODO(project)` blockquote, and the
+inline `TODO(project): ...` sentence in checklist item 4, which the block replaces
+whole, its begin marker, content and end marker each on a line of its own, indented
+under the item (kit-setup's markers always stand alone on their lines). After Step 0's append
 ([Instruction files without the kit's sections](#instruction-files-without-the-kits-sections)),
 the appended stubs are filled the same way, as in a seeded file:
 
@@ -267,6 +267,12 @@ the appended stubs are filled the same way, as in a seeded file:
 | `restart` | checklist item 4 TODO | Rebuild/restart command, or "not needed — no long-lived services" |
 | `project-rules` | nothing — it APPENDS under the existing `### Project rules` heading | Rules mined from existing docs (`CONTRIBUTING.md`, a house style, review decisions), each with its reason. That section is no longer a stub: it explains itself and states its own empty state, so leaving it untouched is a legitimate outcome. Replace the italic empty-state line only when you have a real rule to put there |
 
+**The Python rules.** When the user confirmed the languages in Step 2 and none is Python, the
+write that fills the stubs also takes out the `### Python rules (Python projects)` section, up
+to the next heading. Keep it when it differs from the installed template's, and at a workspace's
+tracked location, whose services may hold Python. Name it in Step 6's report, with the template
+as the place to copy it back from.
+
 When Step 1 established only some of its commands, the `commands` block lists
 those and keeps one `TODO(project):` line for each of the others (dependency sync,
 lint, format, type-check, test, run): `TODO(project): lint not found`, or, for a
@@ -274,18 +280,12 @@ candidate Step 1 found but could not verify,
 `TODO(project): test not verified: make test`, so a reader and a later refresh
 both see the gap.
 
-In the `commands` block, give the test command a line of its own,
-`Test command: <command>`, with the command exactly as Step 1 found it. A
-`package.json` test script, written `npm test` (or the lockfile's manager), or a
-Makefile `test` target, written `make test`, counts as found only under Step 1's
-rule: it succeeded here, or CI runs it verbatim.
-`service-index` reads that line to fill a workspace's team map. Where Step 1
-established no test command, write no `Test command:` line; without one,
-`service-index` falls back to a `Test command:` line in the root `README.md`, then
-the root `package.json`'s `scripts.test`, written `<manager> test` when exactly one
-lock file names the manager and listed for the team otherwise, then a root
-`Makefile` `test` target, written `make test`. The first of these that holds an
-entry decides.
+In the `commands` block, give the test command a line of its own, `Test command: <command>`,
+with the command exactly as Step 1 found it. A `package.json` test script, written `npm test`
+(or the lockfile's manager), or a Makefile `test` target, written `make test`, counts as found
+only under Step 1's rule: it succeeded here, or CI runs it verbatim. `service-index` reads that
+line to fill a workspace's team map. Where Step 1 established no test command, write no such
+line: the map then takes the next source in [references/workspace-mode.md](references/workspace-mode.md).
 
 On the line above every other command that only checks, write what it is, as in
 `# lint`, `# format check` or `# type check`: `post-task-review`'s Step 6 runs only
@@ -341,10 +341,10 @@ endings: the printed block has LF line endings only.
 Existing file content is never discarded: show which marked blocks would be
 added or changed as a diff, apply only what the user approves, and fold in —
 never delete — their existing content. Outside the marked blocks, a write
-replaces only text the kit seeded (the stubs, the Commands example block and
-the empty-state line Step 3 fills, and the kit's own rendering of a kept
-`CLAUDE.md`'s `## Skills` section, with the project's items carried over) or a
-`## Skills` section the user picked to replace.
+replaces only text the kit seeded (the stubs, the Commands example block, the
+empty-state line and the Python rules, as Step 3 says, and the kit's own rendering
+of a kept `CLAUDE.md`'s `## Skills` section, with the project's items carried over)
+or a `## Skills` section the user picked to replace.
 
 ## Step 5 — Refresh mode
 

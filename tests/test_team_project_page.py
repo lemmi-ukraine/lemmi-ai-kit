@@ -81,6 +81,17 @@ def test_no_remote_line_of_the_page_prints_a_secret(
     assert f"{shown}\n" in printed
 
 
+def test_the_remote_lines_show_a_push_address_that_differs(tmp_path: Path) -> None:
+    """`preflight` compares with the address `origin` is fetched from. A push to another repository
+    can send older commits that nobody read, so the lead has to see both addresses."""
+    fetched, pushed = "https://h.test/o/a.git", "https://h.test/o/b.git"
+    shown = ""
+    for at, line in enumerate(_remote_lines(_PAGE.read_text(encoding="utf-8"))):
+        differs = f"git remote set-url --push origin {pushed} && {line}"
+        shown += _shown(tmp_path / str(at), fetched, differs)
+    assert [line for line in shown.splitlines() if "/" in line] == [pushed, fetched]
+
+
 def test_the_reader_finds_a_line_that_prints_a_secret(tmp_path: Path) -> None:
     """The control: a planted `git remote -v` is read, and it prints the address whole."""
     [line] = _remote_lines("git remote\n```sh\ngit remote -v\n```\ngit remote\n")

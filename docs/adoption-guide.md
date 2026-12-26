@@ -772,8 +772,9 @@ test command:
 Refresh compares each marked block against what detection would produce now, and
 where a block has been hand-edited it says so and asks you per block whether to
 keep, replace, or merge. The workspace blocks and the map file are the exception:
-refresh leaves them unchanged and prints the command that regenerates the team map,
-the overview and the provenance block.
+refresh leaves them unchanged and prints the command that shows what a new write would
+change in them. That command writes only with `--write`, and changes the row of a service
+that is [held](#several-service-repositories-workspace-mode) only with `--accept "<service>"`.
 
 ### An honest note on how the seam is enforced
 
@@ -1001,12 +1002,13 @@ Then put your Go conventions in `### Project rules`, exactly as in
 [section 5](#5-the-seam--where-your-conventions-attach). That is the entire path.
 No fork, no pack, nothing published, and you keep receiving core updates.
 
-One rough edge to expect, because it is easier to delete than to be surprised by:
-the `AGENTS.md` template is the same for every language, so the file you are
-seeded with carries a `### Python rules (Python projects)` block whatever your
-project is written in. No core skill depends on it. Delete the block; it sits
-outside every marker, so `kit-setup refresh` will not put it back, and the
-scaffold will not either unless you pass `--reseed`.
+The `AGENTS.md` template is the same for every language and holds a
+`### Python rules (Python projects)` section. `kit-setup` takes it out of a new file,
+in the diff it shows you, once you have confirmed languages without Python; a team
+project keeps it, because a service may hold Python. A file that an earlier release set
+up still has the section. Delete it yourself: no core skill depends on it, and neither a
+refresh nor a later setup run puts it back. If the project takes up Python later, copy it from the
+[template](../plugins/core/src/lemmi_ai_kit/assets/templates/AGENTS.md).
 
 #### When to author a pack instead
 

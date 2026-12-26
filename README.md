@@ -938,7 +938,7 @@ lessons, in one of three layouts:
   that service up; for the others it prints the one-line `CLAUDE.md` that keeps a service's own
   `AGENTS.md` loading.
 - **A later refresh keeps the map.** `/lemmi-ai-kit-core:kit-setup refresh` leaves the team map and
-  the overview unchanged and prints the command that regenerates them.
+  the overview unchanged and prints the command that shows what a new write would change.
 
 The [adoption guide](docs/adoption-guide.md#several-service-repositories-workspace-mode) walks
 through it. [Working as a team](docs/working-as-a-team.md) takes it further: publishing the team
