@@ -279,8 +279,9 @@ Each member writes the map from their own clones, so the map must not follow one
   says so for each file.
 - **The map does not update itself.** When a task changes a service's API document, test command,
   owner, events or the services it calls, the agent says that the row may be out of date and offers to
-  update it, now or after the merge. The team block carries that rule into every Claude Code session,
-  and the post-task review checks it.
+  update it: after the merge, or at once from a clone that may accept, as under "A held service"
+  above, and in a monorepo. The team block carries that rule into every Claude Code session, and the
+  post-task review checks it.
 - **What you have already written counts.** When your `AGENTS.md` or `CLAUDE.md` describes the
   services, the agent works from that description, and proposes its owners and callers for the map
   instead of asking you for them.
