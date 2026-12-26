@@ -19,7 +19,8 @@ every time, read `refs/link/<run>/<trunk>`, and remove it at the end with
 time, such as the start time that `date +%m%d-%H%M%S` printed: the worktrees of a clone share these
 refs, and under one name the run that ends first removes the ref another still reads. Read a layer
 from the remote that holds its head branch. `gh repo view <origin url> --json parent` prints `null`
-when `origin` is no fork; when it is one and nothing says where the pull requests go, ask.
+when `origin` is no fork; when it is one, or `gh` gives no answer, and nothing says where the pull
+requests go, ask.
 
 ## Native stacks first (`gh stack`, public preview 2026-07-30)
 

@@ -96,8 +96,8 @@ then, wherever this page says `origin`, fetch and read `<base>` from that reposi
 `git update-ref -d refs/link/<run>/<base>`. `<run>` is one word of this run's own, the same each time,
 such as the start time that `date +%m%d-%H%M%S` printed: the worktrees of a clone share these refs, and
 under one name the run that ends first removes the ref another still reads.
-`gh repo view <origin url> --json parent` prints `null` when `origin` is no fork; when it is one and
-nothing says where the pull request goes, ask.
+`gh repo view <origin url> --json parent` prints `null` when `origin` is no fork; when it is one, or
+`gh` gives no answer, and nothing says where the pull request goes, ask.
 
 ```bash
 git fetch origin <base>                      # never review against an unfetched ref
