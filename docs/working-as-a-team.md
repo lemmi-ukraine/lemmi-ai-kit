@@ -301,15 +301,16 @@ skills do the work:
 
 - **Each change is one pull request, after your yes.** You see a table first: what is pushed, where to, the
   title and text of the pull request, and who is asked for a review. The agent works in a folder of its own, so the
-  files you have open stay as they are.
+  files you have open stay as they are. "Not now" keeps the change on your machine, to be sent later.
 - **It counts once it is merged.** Until then everybody else still sees the old status or the old doc. The two skills
   never merge: a member does, on the host's web page. Where the lead has
   [protected the team project](../plugins/core/skills/kit-setup/references/protect-the-team-project.md), another
   member has to approve it first. For somebody else's doc that is its owner, otherwise any member.
 - **The agent asks only a person whom the table names.** To have somebody asked for a review, say who, with
   their login. For a doc that somebody else owns, the agent puts the owner into the table by itself.
-- **To take a change back:** close its pull request if it is not merged. After the merge, "reopen" a closed task, have the
-  doc changed again, or edit the first lines of the task by hand on the host's web page.
+- **To take a change back:** say "cancel that" as long as it was not sent. Once its pull request is open, close that one. After
+  the merge, "reopen" a closed task, have the doc changed again, or edit the first lines of the task by hand on the host's web
+  page.
 
 **Tasks and the progress page**
 
@@ -330,6 +331,10 @@ skills do the work:
 - **First bring your copies of the services up to date** (`git fetch` in each). The skill compares with the copies on
   your machine and never fetches them itself. A service you have not cloned is listed as not checked, and a doc that is
   not on the list is not proven right.
+- **Do you work in a fork of a service?** Make `origin` the team's repository and keep the fork as a second remote. As long as
+  `origin` is not the team map's clone URL, which an ssh alias is not either, a doc about that service is listed as not
+  checked unless your clone shows a change. When you ask from that service, the agent asks whether it is the team's before it
+  changes anything.
 - **For a doc on the list, say "check it against the code again".** The agent reads what changed, corrects the doc or
   notes that it still holds, and opens the change. The doc leaves the list when that is merged.
 - **Once a month the lead asks which docs may be out of date,** and has each one on the list checked again.

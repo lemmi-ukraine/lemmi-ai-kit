@@ -422,6 +422,27 @@ def test_a_wait_for_a_slug_that_two_files_have_is_refused(
     assert (len(problems(run)), counts(run)) == (1, (2, 0, 1)), run.err
 
 
+def test_a_wait_for_a_file_without_a_header_names_that_file(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The slug is right and the other file lacks its header, so the words for a wrong slug stay out. Both
+    ways out work."""
+    older = {"tasks/BUG-card-shop.md": "# The shop\n\nStatus: mostly done\n"}
+    waiting = {LIMITS: task("blocked", depends_on="card-shop")}
+    project = team(root, {**GOOD, **older, **waiting})
+    run = board(capsys, project)
+    said = ("`card-shop`", "`BUG-card-shop.md`", "has a header", "to fix, ")
+    assert_named(run, "FEATURE-card-limits.md", *said)
+    assert "no task has this slug" not in run.err
+    assert counts(run) == (3, 1, 1)
+    write_text(project / LIMITS, task("blocked", depends_on='"the card shop"'))
+    assert board(capsys, project).code == 0
+    write_text(project / LIMITS, waiting[LIMITS])
+    write_text(project / "tasks" / "BUG-card-shop.md", task())
+    run = board(capsys, project)
+    assert (run.code, counts(run)) == (0, (5, 0, 0)), run.err
+
+
 @pytest.mark.parametrize("options", [(), ("--ref", "HEAD")])
 def test_a_task_that_waits_for_a_file_that_does_not_read_stays_on_the_page(
     root: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]
@@ -527,6 +548,75 @@ def test_files_without_a_header_are_counted_and_no_error(
     assert total(run.out) == Total(2, False)
     assert [row.slug for row in rows(run.out)] == ["online-payment", "refund-table"]
     assert "gift-cards" not in run.out and "card-" not in run.out
+
+
+@pytest.mark.parametrize("options", [(), ("--check",), ("--ref", "HEAD")])
+def test_a_header_below_the_first_line_is_named_in_a_note(
+    root: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]
+) -> None:
+    """The file stays one without a header, and no other file gets the note."""
+    lower = {LIMITS: "\n" + task("blocked", depends_on='"the bank"')}
+    project = team(
+        root, {**GOOD, **lower, "tasks/brief.md": "# A brief\n\n---\n\nText.\n"}
+    )
+    run = board(capsys, project, *options)
+    assert (run.code, counts(run)) == (0, (3, 2, 0)), run.err
+    (note,) = (line for line in run.err.splitlines() if line.startswith("note: "))
+    assert note.startswith(f"note: `{LIMITS}`, line 2: "), note
+    assert "below the first line" in note and "to fix, " in note, note
+    # The way out works.
+    write_text(project / LIMITS, lower[LIMITS].lstrip("\n"))
+    commit(project)
+    run = board(capsys, project, *options)
+    assert (run.code, counts(run), "note: " in run.err) == (0, (4, 1, 0), False), (
+        run.err
+    )
+
+
+def not_read_below(text: str) -> list[int]:
+    """The number in each line that says how many files are in folders below `tasks/`."""
+    form = r"In folders below `tasks/`, so not read: (\d+) files?\.?"
+    found = (re.fullmatch(form, line) for line in text.splitlines())
+    return [int(each[1]) for each in found if each]
+
+
+def test_files_in_folders_below_tasks_are_counted_and_not_read(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """On the page and in the last line of the run, from a commit as on disk. A page without such a file
+    says nothing about them."""
+    project = team(root, {**GOOD, "tasks/pictures/one.png": "no text\n"})
+    run = board(capsys, project)
+    assert not_read_below(run.out) == not_read_below(run.err) == []
+    for path in ("tasks/api/FEATURE-card-limits.md", "tasks/api/old/notes.MD"):
+        write_text(project / path, task("blocked", depends_on='"the bank"'))
+    commit(project)
+    run = board(capsys, project)
+    assert (run.code, counts(run)) == (0, (3, 0, 0)), run.err
+    assert total(run.out) == Total(3, False)
+    assert "card-limits" not in run.out + run.err
+    assert not_read_below(run.out) == not_read_below(run.err) == [2]
+    assert not_read_below(run.err.splitlines()[-1]) == [2]
+    assert board(capsys, project, "--ref", "HEAD") == run
+    assert not_read_below(board(capsys, project, "--check").err) == [2]
+    # A repository of its own is no part of the project's commits, and a link is not followed.
+    git(project, "init", "-q", "tasks/other")
+    write_text(project / "tasks" / "other" / "one.md", "one\n")
+    assert board(capsys, project) == run
+
+
+@pytest.mark.skipif(os.name == "nt", reason="a link needs a right of its own there")
+def test_a_link_below_tasks_is_counted_by_its_name_and_never_followed(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project = team(root, {**GOOD, "tasks/api/one.md": "one\n", "docs/a.md": "a\n"})
+    (project / "tasks" / "api" / "again").symlink_to("..", target_is_directory=True)
+    (project / "tasks" / "api" / "docs.md").symlink_to("../../docs")
+    (project / "tasks" / "api" / "loop.md").symlink_to("loop.md")
+    commit(project)
+    run = board(capsys, project)
+    assert not_read_below(run.out) == [3]
+    assert board(capsys, project, "--ref", "HEAD") == run
 
 
 def test_a_header_typed_with_capitals_is_named_with_the_spelling_to_write(
@@ -1325,6 +1415,65 @@ def test_the_page_says_what_it_was_built_from(
     assert "uncommitted" not in board(capsys, project, "--ref", "HEAD").out
 
 
+@NOT_FOR_ROOT
+def test_a_folder_below_tasks_that_is_not_readable_stops_the_page(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """How many files are in there is not known, and a smaller number would be a wrong one."""
+    project = team(root, {**GOOD, "tasks/api/one.md": "one\n"})
+    folder = project / "tasks" / "api"
+    folder.chmod(0)
+    try:
+        run = board(capsys, project)
+    finally:
+        folder.chmod(0o755)
+    assert (run.code, run.out) == (2, "")
+    assert "`tasks/api` could not be read" in run.err and "to fix, " in run.err
+
+
+def test_the_count_of_files_below_tasks_is_one_of_the_commit_or_says_so(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Of such a file only the name is counted, so an edit of it is no change of the page."""
+    old = "tasks/api/FEATURE-old.md"
+    project = team(root, {**GOOD, old: task()})
+    write_text(project / old, "edited\n")
+    run = board(capsys, project)
+    assert not_read_below(run.out) == [1] and "uncommitted" not in run.out
+    for number, change in enumerate(
+        (
+            lambda: write_text(project / "tasks" / "api" / "new.md", "new\n"),
+            lambda: git(project, "add", "-A"),
+            lambda: git(project, "rm", "-q", "-r", "-f", "tasks/api"),
+        )
+    ):
+        change()
+        run = board(capsys, project)
+        assert "plus uncommitted changes" in run.out, number
+        assert not_read_below(run.out) == [[2], [2], []][number]
+
+
+def test_a_file_below_tasks_that_git_ignores_is_not_counted(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Nobody else has it. The controls: one that is tracked all the same, and one that git shows."""
+    ignored = {".gitignore": "tasks/.obsidian/\ntasks/drafts/\n"}
+    project = team(root, {**GOOD, **ignored})
+    clean = board(capsys, project)
+    write_text(project / "tasks" / ".obsidian" / "\u00e9tat.md", "mine\n")
+    write_text(project / "tasks" / "drafts" / "inner" / "idea.md", "mine\n")
+    assert git(project, "status", "--porcelain") == ""  # positive precondition
+    run = board(capsys, project)
+    assert (run.out, run.err) == (clean.out, clean.err)
+    git(project, "add", "-f", "tasks/drafts/inner/idea.md")
+    git(project, "commit", "-q", "-m", "kept all the same")
+    run = board(capsys, project)
+    assert not_read_below(run.out) == [1] and "uncommitted" not in run.out, run.out
+    write_text(project / "tasks" / "api" / "new.md", "new\n")
+    run = board(capsys, project)
+    assert not_read_below(run.out) == [2] and "uncommitted" in run.out, run.out
+
+
 def test_two_clones_give_the_same_bytes(
     root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1905,6 +2054,40 @@ def test_each_task_gets_the_verdict_of_its_status_and_its_pull_requests(
         assert re.findall("`([^`]+)`", line) == [name, status, *shown]
     assert counts(run) == (9, 0, 0)
     assert git(project, "rev-parse", "origin/main").strip() in run.out
+
+
+def test_a_done_task_of_which_nothing_was_merged_differs(
+    root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With one that is merged it agrees, and so does a dropped task. One that is not known is no verdict."""
+    planted = {
+        "one": ("done", ["CLOSED"]),
+        "two": ("done", ["CLOSED", "CLOSED"]),
+        "three": ("done", ["CLOSED", "MERGED"]),
+        "four": ("dropped", ["CLOSED"]),
+        "five": ("in-progress", ["CLOSED"]),
+        "six": ("done", ["CLOSED", None]),
+    }
+    held = {
+        slug: {f"{PULL}{at}{place}": state for place, state in enumerate(each, 1)}
+        for at, (slug, (_, each)) in enumerate(planted.items(), 1)
+    }
+    files = {
+        file(slug): with_pulls(status, *held[slug])
+        for slug, (status, _) in planted.items()
+    }
+    pairs = (pair for each in held.values() for pair in each.items())
+    given = states(root, *((address, state) for address, state in pairs if state))
+    run = compare(capsys, shared(root, files), given)
+    found = verdicts(run)
+    assert (run.code, list(found.differs)) == (0, names("one", "two")), run.out
+    assert found.agrees == names("five", "four", "three")
+    assert found.not_checked == names("six")
+    assert (found.not_done, found.merged) == (0, 0)
+    for name, line in found.differs.items():
+        slug = name.removeprefix("FEATURE-").removesuffix(".md")
+        assert re.findall("`([^`]+)`", line) == [name, "done", *held[slug]]
+        assert "none of its pull requests is merged" in line
 
 
 def test_the_two_figures_count_what_was_checked_and_what_has_no_pull_request(
