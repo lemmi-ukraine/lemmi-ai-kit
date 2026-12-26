@@ -74,7 +74,7 @@ Applies when the plan introduces: new endpoints, new auth flows, new service int
   was not run: the older `gh api` calls of one skill went to the wrong host, past two plan reviews.
 - Did another plan, whose work is not finished, promise to leave alone a file or test file that this
   one changes? Search the specs and tasks of the project and of its workspace for each file's name,
-  and for its folder's (`find .specs tasks -maxdepth 2 -name '*.md' -exec grep -lF '<name>' {} +`). In
+  and for its folder's (`find -H .specs tasks -maxdepth 2 -name '*.md' -exec grep -lF '<name>' {} +`). In
   each unfinished plan it lists, read the "Files NOT to modify" entries and the requirements that
   promise unchanged output. A clash this document does not name is Major: a yes to it changes the
   other plan too. A paper with ten repairs named one such plan; a fresh reader found a second.

@@ -318,7 +318,9 @@ echo "TOOLING   $(git -c core.quotePath=false diff --name-only --no-renames <bas
 > **`--no-renames` and `core.quotePath=false` on every one of them.** Without the first a moved file
 > shows under its new name alone: a trigger printed nothing for two moved files, and the merge stopped
 > on a rename/delete conflict. Without the second git prints `docs/é.md` in quotes, as
-> `"docs/\303\251.md"`, and no pattern that starts with `^` matches it.
+> `"docs/\303\251.md"`, and no pattern that starts with `^` matches it. A name that holds a double quote,
+> a backslash, a tab, a newline or another control character stays in quotes all the same: no counter and
+> no trigger with a `^` sees it.
 
 > **Three-dot for `git diff`, two-dot for `git log` — they mean opposite things here.** `git diff
 > A..B` compares *endpoints*, so everything trunk gained since the fork reads as a change on your

@@ -152,8 +152,11 @@ Assume this checkout is shared and that other sessions are writing to it right n
   behind any lock command, and never before a git write; or use `start_new_session=True` and
   `os.killpg` with SIGKILL: a child can ignore the default signal. Before you return, look for
   leftovers, whose parent id is 1 (on a Linux desktop, that of the user's `systemd`), adding the
-  other programs you ran to the pattern: `ps -Ao pid,ppid,etime,command | awk '$2 == 1 && /sh( |$)|[Pp]ython/' | cut -c1-200`.
-  Stop only your own, by process id.
+  other programs you ran to the pattern: `ps -Ao pid,ppid,etime,command | awk '$2 == 1 && /sh( |$)|[Pp]ython/'`.
+  Other sessions' running jobs stand in that list too. A row is yours only when you noted its process id
+  or its full command (`ps -o command= -p <pid>`) holds your scratch path: a Claude Code shell opens
+  with about 800 characters that are the same in every one. Stop only your own, by process id; when
+  unsure, report the row and leave it running.
 - **Never run a long `sleep N`, alone or in front of a command.** The harness refuses the whole call
   (`Blocked: standalone sleep N.`, or `Blocked: sleep N followed by: CMD` when a command follows), so
   nothing in it runs, and it says not to chain shorter sleeps around the block. To wait, start a

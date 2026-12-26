@@ -22,7 +22,9 @@ _BY_URL = re.compile(r"`git fetch ((?:--\S+ )*)<its url> (\S+)`[^`]*`([^`]+)`")
 
 
 class _ForkClone:
-    """The link's repository, a fork of it, and a clone of the fork with one layer checked out."""
+    """The link's repository, a fork of it, and a clone of the fork with one layer checked out. The
+    clone has `fetch.prune` on, as many people do: git then drops a ref whose source name it does not
+    find as written, and a short `dev` is not found."""
 
     def __init__(self, root: Path, other_remote: str | None) -> None:
         self._env = {
@@ -46,6 +48,7 @@ class _ForkClone:
         for bare in ("link.git", "fork.git", "other.git"):
             self._git(root, "clone", "-q", "--bare", "source", bare)
         self._git(root, "clone", "-q", "fork.git", "clone")
+        self.run("config", "fetch.prune", "true")
         self.run("switch", "-q", "-c", "layer")
         self.run("commit", "-q", "--allow-empty", "-m", "layer")
         self.run("push", "-q", "-u", "origin", "layer")
@@ -72,6 +75,13 @@ class _ForkClone:
         for _ in range(commits):
             self._git(self._source, "commit", "-q", "--allow-empty", "-m", "newer")
         self._git(self._source, "push", "-q", str(self.link), "dev")
+
+    def rewrite_the_link(self) -> None:
+        """Replace the newest commit of the link's branch, as an amend and a forced push do."""
+        self._git(
+            self._source, "commit", "-q", "--amend", "--allow-empty", "-m", "again"
+        )
+        self._git(self._source, "push", "-q", "--force", str(self.link), "dev")
 
     def refs(self) -> list[str]:
         return self.run("for-each-ref", "--format=%(refname)").splitlines()
@@ -106,6 +116,9 @@ def test_the_base_branch_fetched_by_url_outlives_the_page_s_later_fetches(
         clone.run("fetch", "-q", "--prune", other_remote)
         assert clone.behind(name) == 3, f"after a fetch of the remote `{other_remote}`"
 
+    clone.run("fetch", "-q", *options.split(), str(clone.link), refspec)
+    assert name in clone.refs(), "the same fetch, run again, drops the name"
+    clone.rewrite_the_link()
     clone.advance_the_link(2)
     clone.run("fetch", "-q", *options.split(), str(clone.link), refspec)
     assert clone.behind(name) == 5, "the same fetch, run again, does not renew the name"
@@ -131,6 +144,10 @@ def test_the_closing_command_leaves_no_ref_of_the_page_s_own(
     clone.run("push", "-q", str(clone.link), "origin/dev:refs/tags/v1")
     clone.advance_the_link(3)
     for options, refspec, name in fetches:
+        for _ in range(2):
+            clone.run("fetch", "-q", *options.split(), str(clone.link), refspec)
+            assert name in clone.refs(), "the same fetch, run again, drops the name"
+        clone.rewrite_the_link()
         clone.run("fetch", "-q", *options.split(), str(clone.link), refspec)
         assert clone.behind(name) == 3
     assert clone.refs() != before
