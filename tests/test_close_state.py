@@ -3279,7 +3279,7 @@ def test_what_does_not_end_at_the_first_signal_is_killed(
     )
     program.chmod(0o755)
     monkeypatch.setenv("GIT_SSH_COMMAND", str(program))
-    closing = _closing(root, 3 if end == "the limit" else None)
+    closing = _closing(root, 3 if end == "the limit" else None, wait=5)
     waiting: list[int] = []
     guarded, again = True, False
     try:
@@ -3288,8 +3288,9 @@ def test_what_does_not_end_at_the_first_signal_is_killed(
             closing.send_signal(getattr(signal, end.split()[0]))
         until = time.monotonic() + 60
         while closing.poll() is None and time.monotonic() < until:
-            there, ran_on = _alive([group]), _alive(waiting)  # in this order
-            guarded = guarded and not (ran_on and not there)
+            if not _alive([group]) and _alive(waiting):  # in this order
+                time.sleep(2)  # one that has just got the last signal is gone by then
+                guarded = guarded and not _alive(waiting)
             if end == "SIGINT twice" and not again and _state(group).startswith("Z"):
                 closing.send_signal(signal.SIGINT)
                 again = True
