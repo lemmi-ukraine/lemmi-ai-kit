@@ -55,9 +55,9 @@ holds letter for letter is that file alone, whatever else git holds in other let
 given in other letters still matches nothing.
 
 A file that the last commit holds and the index does not is a removal that is not committed, also
-when git status lists nothing for it. Git runs with its sparse index off: such an index holds a
-folder outside a sparse checkout as one entry, and status, asked for a file in it, names no staged
-change. Status is silent too about a file marked `--skip-worktree` or `--assume-unchanged`, and
+when git status lists nothing for it. Git runs with its file monitor off, so it looks at each file
+itself, and with its sparse index off: such an index holds a folder outside a sparse checkout as one
+entry, and status, asked for a file in it, names no staged change. Status is silent too about a file marked `--skip-worktree` or `--assume-unchanged`, and
 `ignoreSubmodules` can hide a submodule whose folder is gone. So git compares these once more, by an
 index in a temporary folder that holds them with no mark, and one that differs is uncommitted. So is
 a task path that is gone from the disk while the index holds it, also an `.ai` that held lessons
@@ -65,11 +65,10 @@ alone. What a sparse checkout merely leaves out of the folder is no change, and 
 of a merge that was resolved as "ours": that file is as the last commit has it.
 
 Known limits. The line is silent, as status is, about a file mode with `core.fileMode` off, about any
-other change of a submodule with `ignore = all`, about a changed file outside a sparse checkout with
-`sparse.expectFilesOutsideOfPatterns` on, and about what a `core.fsmonitor` hook does not report. In
-a sparse checkout, a git before 2.41 cannot tell a file that a person marked and deleted from one
-that is left out. A file with ` -> ` in its name counts as 2 changes when `git mv` renames it and both
-names are given.
+other change of a submodule with `ignore = all`, and about a changed file outside a sparse checkout
+with `sparse.expectFilesOutsideOfPatterns` on. In a sparse checkout, a git before 2.41 cannot tell a
+file that a person marked and deleted from one that is left out. A file with ` -> ` in its name counts
+as 2 changes when `git mv` renames it and both names are given.
 
 `--slug`, and `--paths` for one repository, are refused when given twice, because the first would be
 dropped without a word.
@@ -329,7 +328,8 @@ def git(
     a session of its own, so what it starts, such as a fetch's ssh, ends with it at the limit, at an
     interrupt or at a signal that `stop_run` answers.
     The sparse index is off, or status and ls-files name nothing in a folder that it holds as one
-    entry. That changes how git reads the index, and nothing here writes one.
+    entry. That changes how git reads the index, and nothing here writes one. The file monitor is off
+    too: git's own can hang at its start, and git believes a hook that leaves a changed file out.
     `ceiling`, a folder git must not look for a repository in, is added to any the caller set.
     `index` is a file git takes for the repository's index, and `given` what it reads as its input."""
     env = {key: value for key, value in os.environ.items() if key not in PINNED}
@@ -343,7 +343,7 @@ def git(
         env["GIT_INDEX_FILE"] = index
     try:
         with subprocess.Popen(
-            [find_program("git"), "-c", "index.sparse=false", *args],
+            [find_program("git"), "-c", "index.sparse=false", "-c", "core.fsmonitor=", *args],
             cwd=root,
             stdin=subprocess.DEVNULL if given is None else subprocess.PIPE,
             stdout=subprocess.PIPE,

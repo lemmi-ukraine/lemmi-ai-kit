@@ -3795,18 +3795,24 @@ def _state(pid: int) -> str:
     ).stdout.strip()
 
 
-@pytest.mark.skipif(sys.platform == "win32", reason="the helper is a shell script")
+@pytest.mark.skipif(sys.platform == "win32", reason="the stand-in is a shell script")
 @pytest.mark.usefixtures("isolated_git")
-def test_what_git_starts_reads_nothing_of_the_callers_input(tmp_path: Path) -> None:
-    """git hands its own standard input to a file-watching helper: one that read it took what the
-    caller had piped to the script, or waited for a line that nobody was to type."""
+def test_what_git_starts_reads_nothing_of_the_callers_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """git hands its own standard input to a helper that it starts: one that read it took what the
+    caller had piped to the script, or waited for a line that nobody was to type. Here the `git`
+    found first on PATH reads its input before it starts the real one."""
     root = _repo(tmp_path)
-    helper, read = tmp_path / "helper", tmp_path / "read"
-    helper.write_text(
-        f"#!/bin/sh\ncat >> '{read}'\nexit 1\n", encoding="utf-8", newline="\n"
+    stand_in, read = tmp_path / "first" / "git", tmp_path / "read"
+    stand_in.parent.mkdir()
+    stand_in.write_text(
+        f"#!/bin/sh\ncat >> '{read}'\nexec '{shutil.which('git')}' \"$@\"\n",
+        encoding="utf-8",
+        newline="\n",
     )
-    helper.chmod(0o755)
-    _git(root, "config", "core.fsmonitor", str(helper))
+    stand_in.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{stand_in.parent}{os.pathsep}{os.environ['PATH']}")
     done = subprocess.run(
         [sys.executable, "-B", str(_SCRIPT), "--slug", _SLUG]
         + ["--paths", "task.py", "--no-fetch"],
@@ -3819,7 +3825,29 @@ def test_what_git_starts_reads_nothing_of_the_callers_input(tmp_path: Path) -> N
         timeout=60,
     )
     assert done.stdout.startswith("Safe to close: yes - "), done
-    assert read.read_text(encoding="utf-8") == "", "the helper read the caller's input"
+    assert read.read_text(encoding="utf-8") == "", "git read the caller's input"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the hook is a shell script")
+@pytest.mark.usefixtures("isolated_git")
+@_FORMS
+def test_a_file_monitor_does_not_answer_for_git(tmp_path: Path, form: str) -> None:
+    """Git asks a file monitor which files changed and looks at no other: one that names none made an
+    edited file a `yes`, and git's own can hang at its start. Control: git itself, asked in the same
+    way, lists nothing, so the monitor is what kept it silent."""
+    root = _repo(tmp_path)
+    hook = tmp_path / "monitor"
+    hook.write_text("#!/bin/sh\nprintf 'token\\0'\n", encoding="utf-8", newline="\n")
+    hook.chmod(0o755)
+    _git(root, "config", "core.fsmonitor", str(hook))
+    status = ["git", "status", "--porcelain"]
+    for _ in range(2):  # the second one finds each file marked as seen
+        subprocess.run(status, cwd=root, capture_output=True, check=True)
+    (root / "task.py").write_text("x = 2\n", encoding="utf-8", newline="\n")
+    silent = subprocess.run(status, cwd=root, capture_output=True, check=True)
+    assert silent.stdout == b"", silent
+    done = _close_of(root, form, "task.py")
+    assert "1 uncommitted task path(s): task.py; " in done.stdout, done
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="Windows sends no such signal")
