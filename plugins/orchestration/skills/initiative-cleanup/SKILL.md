@@ -52,7 +52,7 @@ uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cl
 All are read-only. **A non-zero exit is a stop, not a warning** — if `evidence` says DOC-ONLY,
 the spec is not implemented, whatever its header claims. Each gate exists because it caught a real
 error on 2026-08-09, in a run that had this whole document in context; per-gate evidence and
-**Step 4a-ter** (no probe: does work still owed READ it?): [references/self-review-gate.md](references/self-review-gate.md).
+**Step 4a-ter** (no probe: does work still owed READ it?): [references/self-review-gate.md](references/self-review-gate.md). **Start each in the project root:** what keeps a file counts in every repository around it and around the target, up to the outermost, and the answer lists the folders it read. What lets a file go (code, a settled record) counts only in the project.
 
 **`coverage --root <one initiative>` must be run with `--per-file`.** Without it the gate counts
 *directories*, and measured 2026-08-19 a plan containing the single string
@@ -404,9 +404,9 @@ survived its own audit.
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" census   --root .specs                                 # a .specs that is a repository of its own, as in Step 0: (cd .specs && <command> census --root <initiative>); exit 2 = not measured (git or a folder gave no list), never a pass
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" kinds    --root .specs/<initiative> --list             # exit 1 = an unclassified file
 uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" coverage --root .specs/<initiative> --per-file \
-                   --plan .specs/<initiative>/cleanup-plan.md    # --per-file is NOT optional here; of two files with one name, the plan writes each path
+                   --plan .specs/<initiative>/cleanup-plan.md    # --per-file is NOT optional here; the plan writes each path, or a bare name that only one file has
 for name in <every deletion candidate>; do
-  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs   --target ".specs/$name"          # exit 1 = live refs or an authority cite; exit 2 = no such target, read from the project root
+  uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" refs   --target ".specs/$name"          # exit 1 = live refs or an authority cite; exit 2 = not measured: no such target, or a folder around the project too large to search; the text says how to go on
   uv tool run --python "~=3.11" python -B -E "${CLAUDE_SKILL_DIR}/scripts/audit_cleanup_targets.py" fundep --target ".specs/$name"          # exit 1 = a PROGRAM reads it — stop; exit 2 as for refs
 done
 for brief in <every scaffolding file proposed for archive>; do
