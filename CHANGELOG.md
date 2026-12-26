@@ -247,7 +247,8 @@ blocks.
   `learning-consolidator`
 - **Adopter action:** run kit-setup again for the new ignore file. When the `packs` of `.ai/team-kit.toml` hold a plugin
   name such as `lemmi-ai-kit-python`, or a `name@marketplace` beside other packs, the team block in `CLAUDE.md` now gets
-  another text. A team with a specs repository runs `team-project parent-claude --write` once on each machine. Where the
+  another text. A team with a specs repository runs `team-project parent-claude --write` once on each machine, and its lead
+  runs `service-index --write` once and commits, so that the `AGENTS.md` there names the same packs. Where the
   team files lie around the services, the check names the block `with another text than the installed kit writes`, still
   `ready`, until the lead runs `service-index --write` and commits it
 

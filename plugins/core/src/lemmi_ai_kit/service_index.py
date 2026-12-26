@@ -4305,13 +4305,15 @@ INDENTED_RE = re.compile(r"(?:[-+*]|[0-9]{1,9}[.)])?[ \t]")
 
 def team_kit_line(kit: team_project.TeamKit) -> str | None:
     """`Team kit: <release>, packs <list>`, then `, other plugins <list>` when the file names
-    some, from the team kit file's values once both passed their checks; None otherwise, and no
-    value that failed is ever copied."""
+    some, from the team kit file's values once both passed their checks; None otherwise. No value
+    that failed is ever copied: the line says that there is one."""
     if kit.release is None or kit.packs is None:
         return None
     line = f"Team kit: {kit.release}, packs {', '.join(kit.packs) or 'none'}"
     if kit.others:
         line += f", other plugins {', '.join(kit.others)}"
+    if kit.packs_problem:
+        line += ", and a value that is no pack name"
     return line
 
 
