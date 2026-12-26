@@ -76,6 +76,18 @@ def _write(repo: Path, relative: str, text: str) -> None:
     target.write_bytes(text.encode("utf-8"))
 
 
+def _init(folder: Path) -> None:
+    """A repository with an author of its own: git on another machine may know none."""
+    _git(folder, "init", "-q")
+    for key, value in (
+        ("user.name", "Fixture"),
+        ("user.email", "fixture@example.invalid"),
+        ("core.autocrlf", "false"),
+        ("commit.gpgsign", "false"),
+    ):
+        _git(folder, "config", "--local", key, value)
+
+
 def _commit(repo: Path, message: str) -> None:
     _git(repo, "add", "--", ".")
     _git(repo, "-c", "commit.gpgsign=false", "commit", "-q", "-m", message)
@@ -99,14 +111,7 @@ def consumer(tmp_path: Path) -> Consumer:
     )
     repo = tmp_path / "consumer repo"
     repo.mkdir()
-    _git(repo, "init", "-q")
-    for key, value in (
-        ("user.name", "Fixture"),
-        ("user.email", "fixture@example.invalid"),
-        ("core.autocrlf", "false"),
-        ("commit.gpgsign", "false"),
-    ):
-        _git(repo, "config", "--local", key, value)
+    _init(repo)
     _write(repo, "README.md", "base\n")
     _commit(repo, "base")
     base = _git(repo, "rev-parse", "--abbrev-ref", "HEAD").strip()
@@ -627,9 +632,7 @@ def test_evidence_reads_the_type_of_a_file_whose_name_is_not_ascii(
 def _repository(folder: Path) -> Path:
     """A second repository, with a tracked, an untracked and an ignored file in `.specs`."""
     folder.mkdir(parents=True)
-    _git(folder, "init", "-q")
-    _git(folder, "config", "--local", "user.name", "Fixture")
-    _git(folder, "config", "--local", "user.email", "fixture@example.invalid")
+    _init(folder)
     _write(folder, ".gitignore", "*.log\n")
     _write(folder, ".specs/kept.md", "tracked\n")
     _commit(folder, "a tracked spec")
@@ -1406,7 +1409,7 @@ def test_a_plugin_whose_folder_is_under_git_reads_the_project(
     """With `~/.claude` under git the sweeps searched that, and passed a file that a program reads."""
     right = _project(consumer)[gate]
     before = _audit(consumer, *_GATES[gate])
-    _git(tmp_path if held.endswith("both") else tmp_path / "plugin cache", "init", "-q")
+    _init(tmp_path if held.endswith("both") else tmp_path / "plugin cache")
 
     after = _audit(consumer, *_GATES[gate])
 
@@ -1465,7 +1468,7 @@ def test_from_a_specs_repository_a_sweep_reads_the_project_around_it(
     _write(repo, "tools/audit.py", consumer.script.read_text(encoding="utf-8"))
     _commit(repo, "the specs have a repository of their own")
     specs = repo / ".specs"
-    _git(specs, "init", "-q")
+    _init(specs)
     _git(specs, "add", "--", ".")
     inside = Consumer(
         consumer.script if script == "a plugin" else repo / "tools/audit.py", specs
@@ -1550,7 +1553,7 @@ def _nested(consumer: Consumer, layout: str) -> tuple[Path, Path]:
     outer = consumer.repo
     _write(outer, f"{service}/.specs/billing/design.md", "the design\n")
     if own:
-        _git(outer / service, "init", "-q")
+        _init(outer / service)
     return outer / service, outer / start
 
 
@@ -1595,7 +1598,7 @@ def test_a_project_that_lies_in_an_archive_folder_is_read(
     project = consumer.repo / "backups" / "shop"
     _write(project, ".specs/billing/design.md", "x\n")
     _write(project, "run.sh", "cat .specs/billing/design.md\n")
-    _git(project, "init", "-q")
+    _init(project)
     _write(consumer.repo, "backups/old/run.sh", "cat .specs/billing/design.md\n")
     _write(consumer.repo, "tools/audit.py", _script_text(consumer))
     inside = Consumer(consumer.repo / "tools/audit.py", project)
@@ -1613,7 +1616,7 @@ def test_a_project_without_git_around_a_specs_repository_is_read(
     """Only the `.specs` is a repository there, so none lies around it that names the project."""
     project = tmp_path / "no git here"
     _write(project, ".specs/billing/design.md", "x\n")
-    _git(project / ".specs", "init", "-q")
+    _init(project / ".specs")
     _write(project, "run.sh", "cat .specs/billing/design.md\n")
 
     result = _audit(
@@ -1671,7 +1674,7 @@ def test_a_sweep_finds_the_project_around_a_linked_specs_folder(
     store = tmp_path / "store" / "shop-specs"
     _write(store, "billing/design.md", "the design\n")
     if behind == "a repository":
-        _git(store, "init", "-q")
+        _init(store)
     repo = consumer.repo
     (repo / ".specs").symlink_to(store, target_is_directory=True)
     _write(repo, "run.sh", "cat .specs/billing/design.md\n")
@@ -1834,7 +1837,7 @@ def test_the_plugins_repository_says_nothing_of_a_project_without_git(
     _write(plugins, "PLAN.md", "`billing` goes\n")
     _write(plugins, "roadmap.md", "Settled in .specs/billing/spec.md.\n")
     _write(plugins, "src/run.py", _READS_RATES)
-    _git(plugins, "init", "-q")
+    _init(plugins)
     _commit(plugins, "a plugin that looks like a project")
     bare = tmp_path / "no git here"
     _write(bare, ".specs/billing/odd.zzz", "of no kind\n")
@@ -2002,7 +2005,7 @@ def test_a_search_cut_in_a_workspace_did_not_reach_the_folder_around_it(
         _write(workspace, f"photos/{number}.txt", "x\n")
     _write(outer, "run.sh", "cat ws/api/.specs/billing/design.md\n")
     for folder in (service, workspace):
-        _git(folder, "init", "-q")
+        _init(folder)
     inside = Consumer(consumer.script, service)
 
     cut = _audit(inside, sweep, "--target", ".specs/billing", start=("-c", _FEW))
@@ -2029,7 +2032,7 @@ def test_a_large_repository_of_the_target_is_read_after_the_project(
     _write(beside, ".specs/billing/design.md", "x\n")
     for number in range(9):
         _write(beside, f"photos/{number}.txt", "x\n")
-    _git(beside, "init", "-q")
+    _init(beside)
     target = Path(os.path.relpath(beside / ".specs/billing", consumer.repo)).as_posix()
     _write(consumer.repo, "run.sh", f"cat {target}/design.md\n")
 
@@ -2058,7 +2061,7 @@ def test_the_call_that_leaves_hits_out_stands_after_each_file_that_holds_one(
 
     result = _audit(inside, sweep, "--target", ".specs/billing")
     before, call, _ = result.stdout.partition("\n  --within ")
-    _write(service, "run.sh", "cat .specs/billing/design.md\n")
+    _write(service, "run.sh", "cat .specs/billing-v2/design.md\n")
     own = _audit(inside, sweep, "--target", ".specs/billing")
 
     assert result.returncode == 1 and call, _both(result)
@@ -2141,10 +2144,10 @@ def test_a_repository_that_only_holds_the_script_is_named_and_not_searched(
     aside = tmp_path / "script aside"
     _write(aside, "run.sh", "cat .specs/billing/spec.md\n")
     _write(aside, "tools/audit.py", _script_text(consumer))
-    _git(aside, "init", "-q")
+    _init(aside)
     _project(consumer)
     _write(consumer.repo, "vendor/audit.py", _script_text(consumer))
-    _git(consumer.repo / "vendor", "init", "-q")
+    _init(consumer.repo / "vendor")
 
     apart, inside, none = (
         _audit(Consumer(script, consumer.repo), *_GATES[gate])
@@ -2542,7 +2545,7 @@ def test_census_names_a_repository_below_the_target(
         _write(folder, "page.md", "in both\n")
     _commit(consumer.repo, "a spec")
     if case.startswith("its files"):
-        _git(folder, "init", "-q")
+        _init(folder)
     elif case.startswith("bare"):
         _git(tmp_path, "clone", "-q", "--bare", str(source), str(folder))
     elif case.startswith("a .git"):
@@ -2571,7 +2574,7 @@ def test_census_shortens_a_long_list_of_repositories(consumer: Consumer) -> None
         if number:
             shutil.copytree(consumer.repo / ".specs/00/.git", folder / ".git")
         else:
-            _git(folder, "init", "-q")
+            _init(folder)
 
     result = _audit(consumer, "census", "--root", ".specs")
 
