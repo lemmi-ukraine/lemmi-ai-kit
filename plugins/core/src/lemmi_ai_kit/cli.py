@@ -2223,36 +2223,48 @@ def _without_filters(top: Path, place: Path) -> tuple[str, ...]:
     )
 
 
-def _held(root: Path, relative: str, path: Path) -> str | None:
-    """Why the default file is held, as the words that follow its path in a refusal, or None
+def _held(path: Path) -> str | None:
+    """Why the store file `path` is held, as the words that follow its path in a refusal, or None
     when it is not: it holds a change no commit holds, so writing there could mix two sessions'
     lines (modified, staged, untracked or ignored). Anything there that is no regular file, and
     a file git cannot answer for, is held too, each with its own reason.
 
-    The repository that holds `root` answers, whatever `GIT_DIR` names, and starts no program that
-    its settings name: a project may come with settings its user never read. So a file that a
-    content filter turns into another form is held once git has to read it again."""
+    The repository that holds the file answers, whatever `GIT_DIR` names: behind a link, in a
+    submodule or in a repository inside the project it is another one than the project's, whose git
+    says nothing of the file. A file that is a link is held by a change of the link too. No program
+    is started that the settings of either name: a project may come with settings its user never
+    read. So a file that a content filter turns into another form is held once git has to read it
+    again."""
     if not path.is_file():
         return "is no regular file (a folder, or a link that names no file), so no lesson can go there"
     unanswered = "could not be checked, because {}, so it is taken as held"
-    place = Path(os.path.realpath(root))
-    top = _repository_top(place)
-    if top is None:
-        nothing = f"no git repository holds it{checks.unused_git_dir()}"
-        return unanswered.format(nothing)
     listing = ("--porcelain", "--untracked-files=all", "--ignored")
-    try:
-        # From the project's own folder, so that git finds the way down to it: `root` may be typed in
-        # other letter case than the disk's, and such a path from the top matches nothing.
-        settings = _without_filters(top, place)
-        changed = _git(top, "status", *listing, "--", relative, settings=settings)
-    except _GitFailed as problem:
-        return unanswered.format(problem)
-    if changed.strip():
-        return (
-            "holds a change no commit holds (modified, staged, untracked or ignored), so "
-            "writing there could mix two sessions' lines"
-        )
+    entry = Path(os.path.realpath(path.parent), path.name)
+    for held in dict.fromkeys((entry, Path(os.path.realpath(path)))):
+        top = _repository_top(held.parent)
+        if top is None:
+            nothing = f"no git repository holds it{checks.unused_git_dir()}"
+            return unanswered.format(nothing)
+        try:
+            # From the file's own folder, so that git finds the way down to it: the path may be typed
+            # in other letter case than the disk's, and such a one from the top matches nothing. The
+            # name of a link's file can be any, so git takes it for no pattern.
+            settings = _without_filters(top, held.parent)
+            name = f":(literal){held.name}"
+            changed = _git(top, "status", *listing, "--", name, settings=settings)
+            watched = _git(top, "ls-files", "-v", "--", name, settings=settings)
+        except _GitFailed as problem:
+            return unanswered.format(problem)
+        if changed.strip():
+            return (
+                "holds a change no commit holds (modified, staged, untracked or ignored), so "
+                "writing there could mix two sessions' lines"
+            )
+        if not watched.startswith(b"H "):  # git's mark of a file whose changes it tells
+            return unanswered.format(
+                "git tells no change of it (it lies in a submodule that is not here, or is marked "
+                "skip-worktree or assume-unchanged)"
+            )
     return None
 
 
@@ -2326,7 +2338,7 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
     path = folder / f"{stem}{checks.LEARNINGS_SUFFIX}"
     try:
         if path.exists() or path.is_symlink():
-            held = _held(root, default, path)
+            held = _held(path)
             if held is None:
                 return default, "", 0
             on_refs = _names_on_refs(folder)
@@ -2346,7 +2358,7 @@ def _pick_learnings_file(root: Path, stem: str) -> tuple[str | None, str, int]:
             name = f"{stem}{checks.LEARNINGS_PART_SEPARATOR}{part}{checks.LEARNINGS_SUFFIX}"
             relative, path = f"{folder_name}/{name}", folder / name
             if path.exists() or path.is_symlink():
-                free = _held(root, relative, path) is None
+                free = _held(path) is None
             else:
                 free = name not in on_refs and _create_exclusively(path)
             if free:
