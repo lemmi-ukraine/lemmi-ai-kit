@@ -81,9 +81,10 @@ EXIT CODES
        (unless it holds a path relative to the root and none of its paths names a tracked file: they
        are git-ignored or not there yet; a line that names no path is no such path), a plan whose
        git-ignored files could not be listed, a plan path in another spelling than git's (in another
-       letter case on a disk that ignores case, or through a link), no Commands section to read, a
-       changed test file that git printed no hunk for, more names or rows than a cap allows, a
-       --roots entry under which git lists no file on disk or that lies outside the repository, a
+       letter case on a disk that ignores case, or through a link) where a change was missed or
+       cannot be told (where nothing changed, a NOTE names git's spelling), no Commands section to
+       read, a changed test file that git printed no hunk for, more names or rows than a cap allows,
+       a --roots entry under which git lists no file on disk or that lies outside the repository, a
        --tests entry that matches no such file and no changed path, a changed file or a folder this
        account may not open, or a repository inside this one that no section read (above). A blank
        --roots or --tests entry is refused, exit 2 too, and so is any option given twice but --symbol
@@ -1760,10 +1761,15 @@ def main(argv: list[str] | None = None) -> int:
             if not report.hides(entry) and not _in_inner_repository(root, entry)
         ]
         respelled = _respelled(root, [entry for entry in read if entry in local], known)
+        missed = {
+            entry: name
+            for entry, name in respelled.items()
+            if _in_any(name, outside) or not _in_any(name, sorted(known))
+        }
         idle = [
             entry
             for entry in read
-            if entry not in respelled and not _in_any(entry, changed)
+            if entry not in missed and not _in_any(respelled.get(entry, entry), changed)
         ]
         print(f"plan: {len(entries)} path(s) in {plan_name}")
         if other:
@@ -1788,11 +1794,22 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"in plan, not changed ({len(idle)}): {', '.join(sorted(idle)) or 'none'}"
         )
-        if respelled:
-            told = [f"{entry} for {name}" for entry, name in sorted(respelled.items())]
+        told = [f"{entry} for {name}" for entry, name in sorted(missed.items())]
+        if told:
             report.fail(
-                f"plan: {len(told)} path(s) in another spelling than git's, so no change there was "
-                f"read; write each as git lists it: {', '.join(told)}"
+                f"plan: {len(told)} path(s) in another spelling than git's, where a change was not read "
+                "or cannot be told (git-ignored, or outside the repository); write each as git lists "
+                f"it: {', '.join(told)}"
+            )
+        told = [
+            f"{x} for {name}"
+            for x, name in sorted(respelled.items())
+            if x not in missed
+        ]
+        if told:
+            print(
+                f"NOTE: plan: {len(told)} path(s) in another spelling than git's; no change there was "
+                f"missed, but write each as git lists it: {', '.join(told)}"
             )
         if unlisted is not None:
             report.fail(

@@ -1947,6 +1947,56 @@ def test_a_plan_path_in_another_spelling_than_gits_is_not_checked(
 
 
 @pytest.mark.parametrize(
+    ("entry", "git_has"),
+    [
+        ("Src/User.py", "src/user.py"),
+        ("DOCS/", "docs"),
+        ("Docs/*.md", "docs/*.md"),
+        pytest.param("linked/user.py", "src/user.py", marks=_needs_links),
+    ],
+)
+def test_another_spelling_of_an_unchanged_path_is_a_note_and_stops_nothing(
+    tmp_path: Path, entry: str, git_has: str
+) -> None:
+    """Nothing of the plan's work was missed there, and a disk that tells letter case apart passes
+    the same plan."""
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    if entry.startswith("linked/"):
+        (repo / "linked").symlink_to("src")
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    for typed, beside, code in (
+        (entry, (), 0),
+        (f"{top}/{entry}", (), 2),  # an absolute path alone may be a mistyped one
+        (f"{top}/{entry}", ("src/app.py",), 0),
+    ):
+        run = _run(repo, "--plan", str(_plan_file(tmp_path, typed, *beside)))
+        assert (run.result.returncode, _covers_none(run)) == (code, code == 2), (
+            run.lines
+        )
+        assert f"in plan, not changed (1): {entry}" in run.lines, run.lines
+        told = [line for line in run.lines if "another spelling" in line]
+        if not entry.startswith("linked/") and not (repo / "SRC").exists():
+            assert not told, "a disk that tells letter case apart has nothing there"
+            continue
+        assert len(told) == 1 and told[0].startswith("NOTE: plan: 1 path(s)"), run.lines
+        assert told[0].endswith(f": {entry} for {git_has}"), run.lines
+
+
+def test_another_spelling_of_a_path_that_the_plan_names_right_too_is_a_note(
+    tmp_path: Path,
+) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    _do_task(repo)
+    run = _run(repo, "--plan", str(_plan_file(tmp_path, "Src/App.py", "src/app.py")))
+    assert run.result.returncode == 0, run.lines
+    assert _listed(run) == {"src/app.py"}, run.lines
+    if (repo / "SRC").exists():
+        assert "in plan, not changed (0): none" in run.lines, run.lines
+        assert any(line.endswith(": Src/App.py for src/app.py") for line in run.lines)
+
+
+@pytest.mark.parametrize(
     "entry",
     [
         "src/later.py",
