@@ -26,7 +26,8 @@ the reviewed tree (`mktemp -d`): the root of a shared tree is where two sessions
 Compare the pull request's repository with the checkout's first (SKILL.md, "When this skill
 activates"), because a bare number, `{owner}/{repo}` and `origin` all follow the checkout. `<link>`
 is the pull request's link as that comparison prints it, and `<remote>` the remote of its repository
-or, with none, that repository's url.
+or, with none, that repository's url. `--slurp` needs gh 2.48 or later (`gh --version`): an older one
+refuses it, so have it updated first.
 
 ```bash
 gh pr view <link> --json number,url,title,body,author,baseRefName,headRefName,baseRefOid,headRefOid > meta.json
