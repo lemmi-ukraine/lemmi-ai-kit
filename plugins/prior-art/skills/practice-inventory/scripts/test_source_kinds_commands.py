@@ -611,22 +611,37 @@ def test_only_a_whole_clone_passes_the_resumes_check(
 ) -> None:
     """The printed clone block, then the line a resume runs on that clone: exit 0 only while the
     clone is as its checkout left it, also for one that always prints a status line (`case`, on a
-    disk that ignores letter case)."""
+    disk that ignores letter case). A checkout that failed leaves no record, though every line of
+    the block after it still runs."""
     pin = _repository(tmp_path / "up", names)
     clone = _FENCE.findall(_KINDS.read_text(encoding="utf-8").partition("## 2. ")[2])[0]
     assert clone.startswith("git clone "), clone
+    # A filter that must run and breaks, set in the global configuration as Git LFS sets its own.
+    attributes = _put(tmp_path / "attributes", "* filter=broken\n")
+    settings = _put(
+        tmp_path / "gitconfig",
+        f'[core]\nattributesFile = "{attributes}"\n'
+        '[filter "broken"]\nsmudge = false\nrequired = true\n',
+    )
+    broken = {"GIT_CONFIG_GLOBAL": str(settings)}
     for shell in _shells():
         tmp = tmp_path / Path(shell).name / "a t"
         tmp.mkdir(parents=True)
 
-        def run(script: str, shell: str = shell, tmp: Path = tmp) -> int:
+        def run(
+            script: str,
+            extra: dict[str, str] | None = None,
+            shell: str = shell,
+            tmp: Path = tmp,
+        ) -> int:
             for name, value in (
                 ("<tmp>", str(tmp)),
                 ("<repository URL>", str(tmp_path / "up")),
                 ("<pin>", pin),
             ):
                 script = script.replace(name, value)
-            return _run(shell, script, tmp_path, dict(os.environ)).returncode
+            environment = {**os.environ, **(extra or {})}
+            return _run(shell, script, tmp_path, environment).returncode
 
         whole = _fence("a whole clone")
         assert run(clone) == 0, shell
@@ -647,8 +662,14 @@ def test_only_a_whole_clone_passes_the_resumes_check(
         (tmp / "src").rename(tmp / "src-stopped-1")
         assert run(clone.splitlines()[0]) == 0, shell
         assert run(whole) != 0, shell
-        # Whole, and no record of it.
+        # Its checkout failed, and the block was run whole.
         (tmp / "src").rename(tmp / "src-stopped-2")
+        (tmp / "src-status.txt").unlink()
+        run(clone, broken)
+        assert run(whole, broken) != 0, shell
+        assert not (tmp / "src-status.txt").exists(), shell
+        # Whole, and no record of it.
+        (tmp / "src").rename(tmp / "src-stopped-3")
         assert run(clone) == 0, shell
         (tmp / "src-status.txt").unlink()
         assert run(whole) != 0, shell

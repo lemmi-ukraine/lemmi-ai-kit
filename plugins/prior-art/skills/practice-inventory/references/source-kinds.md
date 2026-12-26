@@ -116,11 +116,10 @@ leaves claims that can no longer be checked.
 ```sh
 git clone --no-checkout -c core.symlinks=false -c core.fsmonitor= -c core.hooksPath=/dev/null "<repository URL>" "<tmp>/src"
 git -C "<tmp>/src" rev-parse origin/HEAD
-git -C "<tmp>/src" checkout --detach "<pin>"
+git -C "<tmp>/src" checkout --detach "<pin>" && git -C "<tmp>/src" status --porcelain > "<tmp>/src-status.txt"
 git -C "<tmp>/src" rev-parse HEAD
 git -C "<tmp>/src" rev-parse --is-shallow-repository
 git -C "<tmp>/src" fsck --no-progress
-git -C "<tmp>/src" status --porcelain > "<tmp>/src-status.txt"
 ```
 
 - **History is evidence:** clone it whole, never `--depth`; the lessons the source learned
@@ -129,9 +128,9 @@ git -C "<tmp>/src" status --porcelain > "<tmp>/src-status.txt"
   command prints. Record it whole in `scope.md`; a catalogue cites at least 7 hex characters.
   In a release window the pins come from the release tags (rescan-compare's
   `references/delta.md`, "A release window").
-- **Whole, or cloned again:** run the last command only once the checkout has exited 0. A stop
-  during a checkout can leave the pin with some or none of its files, so a resume uses a clone only
-  when `git -C "<tmp>/src" rev-parse HEAD` prints the pin and this line exits 0:
+- **Whole, or cloned again:** a checkout that stopped or failed can leave the pin with some or none
+  of its files, so a resume uses a clone only when `git -C "<tmp>/src" rev-parse HEAD` prints the
+  pin and this line exits 0:
 
 ```sh
 # a whole clone
