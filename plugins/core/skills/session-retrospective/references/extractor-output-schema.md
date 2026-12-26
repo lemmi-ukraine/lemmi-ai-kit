@@ -6,7 +6,15 @@ that the emitted `aggregate.json` matches `SCHEMA_KEYS`. **When you change the e
 update `SCHEMA_KEYS` AND this doc together** — the content-reviewer cross-checks this doc against the
 constant and the SKILL.md.
 
-`schemaVersion`: **14**. v14 renames and removes no key and moves no count. It adds
+`schemaVersion`: **15**. v15 renames and removes no key. It adds `skillFiles` to
+`sessions[].knowledgeUse.homeReads`, main thread and sub-agents apart: the reads of each skill's
+`SKILL.md` by the skill's name. It also MOVES the home reads of a session that started in a folder
+above the project the run is for: they are measured against that project, where v14 counted the
+reads of every project in that folder as inside (§ `sessions[].knowledgeUse`, below). **A report that
+compares a window with one built by v14 must say so:** that window names no skill read as a file, so
+that reads "not measured" there, never 0, and the home reads of such sessions are not comparable.
+
+v14 renames and removes no key and moves no count. It adds
 `sessions[].cutReplies` and `stats.cutReplies`: the replies the harness says were cut off while they
 were written, with what the transcript kept of each and the nearest record of a cause, main thread
 and sub-agents apart (§ `sessions[].cutReplies`, below). **A report that compares a window with one
@@ -134,7 +142,7 @@ digest an older extractor wrote on Windows, where a CRLF inside a message had be
 
 ```jsonc
 {
-  "schemaVersion": 14,
+  "schemaVersion": 15,
   "generatedFor": { "sessionDir": "<path>", "since": "YYYY-MM-DD|null", "until": "…|null", "generatedAt": "<iso8601>" },
   "stats": { … },                  // see below
   "errorTaxonomy": { … },          // see below
@@ -342,7 +350,7 @@ taxonomies.
   "userRejected": 0,             // v4 (additive) — per-session count of user-rejected results (see `errorTaxonomy`); kept out of errorsByCategory and NOT capped like the samples
   "hookDenials": 0,              // v4 (additive) — per-session count of results a PreToolUse hook blocked (see `errorTaxonomy`); main thread, over the whole transcript, NOT capped; the result still counts in errorsByCategory
   "environmentShapes": { "sleep-denial": 2 },   // v5 — this session's errorsByCategory.environment split by shape, main thread; a shape never seen is left out
-  "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } }, "ruleActions": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind, and since v9 the rule actions, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
+  "knowledgeUse": { "homeReads": { "main": { … }, "subAgents": { … } }, "ruleActions": { "main": { … }, "subAgents": { … } } },   // v7 — home reads by kind (v15: and the skills whose SKILL.md was read), and since v9 the rule actions, main thread and sub-agents apart, beside the classes (see § sessions[].knowledgeUse)
   "kitUsage": { "registry": "read", "tools": { "main": { … }, "agent": { … }, "workflow": { … } }, … },   // v10 — kit and tool use by registry id and thread, with what could not be counted; v11 adds the tokens of each response and the plugin version of each skill load (see § sessions[].kitUsage)
   "cutReplies": { "main": { "cuts": 1, "sleeps": 0, "replies": [ { … } ] }, "subAgents": { … } },   // v14 — replies cut off while written, main thread and sub-agents apart (see § sessions[].cutReplies)
   "behavior": {
@@ -485,11 +493,12 @@ error class, exit code or digest gate moves.
     "main": {
       "status": "counted",         // or "not-counted", with the reason
       "reason": null,              // "no project root", or "could not be counted (<the error's name>)"
-      "root": "~/…/project",       // the first cwd the main transcript records, redacted
+      "root": "~/…/project",       // the first cwd the main transcript records, or the run's project below it (v15), redacted
       "toolCalls": 120,            // every tool call of the thread: what the counts were counted over
       "readme": 3, "skill": 2, "rule": 0,   // Read calls of a home, by kind
       "outsideRoot": 4,            // Read calls of a file of a home's shape outside the root
-      "shellReads": { "readme": 1, "skill": 0, "rule": 0 }   // shell reads of a home, by kind
+      "shellReads": { "readme": 1, "skill": 0, "rule": 0 },   // shell reads of a home, by kind
+      "skillFiles": { "plan-critic": 2 }   // v15: reads of each skill's SKILL.md by the skill's name, wherever the file lies
     },
     "subAgents": { … }             // the same keys, over every sub-agent of the session together
   },
@@ -511,9 +520,9 @@ error class, exit code or digest gate moves.
 **A count only under `counted`.** Home reads are `not-counted` when the main transcript records no
 `cwd` (reason `no project root`), or when counting them raised (reason `could not be counted`, with
 the error's name); the session stays in the run and the exit code does not change. `root`,
-`readme`, `skill`, `rule`, `outsideRoot` and `shellReads` are then `null`, and `toolCalls` keeps its
-number, because counting tool calls needs no root. Write the reason, never a 0. Both threads carry
-the same status: the sub-agents are measured against the main thread's root.
+`readme`, `skill`, `rule`, `outsideRoot`, `shellReads` and `skillFiles` are then `null`, and
+`toolCalls` keeps its number, because counting tool calls needs no root. Write the reason, never a 0.
+Both threads carry the same status: the sub-agents are measured against the main thread's root.
 
 Rule actions are `not-configured` when the kit project of the run's working directory holds no
 `.ai/rule-actions.json`, and `not-counted` when the file cannot be read, is not UTF-8 JSON or is not
@@ -524,7 +533,11 @@ flags that cannot go together) is `not-counted` in `rules`, with its reason, and
 `counts`; the others are counted. Both threads carry the same status: they read one file.
 
 **Home reads.** The project root is the first `cwd` the main transcript records; a later `cwd`, on
-either thread, does not move it.
+either thread, does not move it. Since v15 the run's kit project (`kit project: <path>` on stderr,
+else the run's working directory) is the root instead when it lies below that folder: in a session
+started in a folder that holds several projects, the reads of the project the run is for count, and
+those of the others are `outsideRoot`. A session that started anywhere else keeps its own folder, as
+does every session of a run whose kit project cannot be measured. `root` says which folder it was.
 
 - `readme`: a `Read` of a `README.md` inside the root, other than the root's own.
 - `skill`: a `Read` of a `SKILL.md`, or of a file under `skills/<name>/references/`, inside the root
@@ -542,6 +555,14 @@ either thread, does not move it.
   paths it names, and a `more` that a pipe feeds still counts; a `Get-Content` fed the lines of
   another `Get-Content` does read the paths it names, and the count misses it. `grep` and the like
   are no read.
+- `skillFiles` (v15): the reads of each skill's `SKILL.md` under the skill's name, which is the name
+  of the folder that holds the file, wherever that folder is: a `Read`, a shell read as above, one
+  whose path starts with a variable too, and `git show <revision>:<path>`. A name the text does not
+  tell (`skills/$s/SKILL.md`), or that is no key (**Keys**, below), counts under `_other`. The counts
+  above hold no `git show` and no path with a variable, and they hold a skill's other files, so the
+  two do not add up. A skill followed from its file is loaded by no `Skill` call, so neither
+  `stats.skillsUsed` nor `kitUsage` names it. **A read is not a use:** a session that reviews or edits
+  a skill reads the same file.
 
 **Where a path is.** Every path is placed from its own text, by one rule for the root, a record's
 `cwd`, a path read and a move's target: separators are normalised and `.` and `..` resolved, and
@@ -551,10 +572,11 @@ in its place, so the word is not placed, as below.) A
 drive-letter path (`C:\…` or `c:/…`), the form Git Bash writes (`/c/…`, which a POSIX path whose
 first folder is one letter also takes) or a UNC share (`\\server\share\…`) is a Windows path and
 compares without case; any other path compares with case. A relative `Read` path is placed against its
-record's `cwd`, else the root. The one thing asked of the machine that runs the extractor is its
-home directory: `~` and the plugin cache are read from it. One transcript therefore counts the same
-on Linux, macOS and Windows under the same home, and a skill read in the plugin cache of another
-home (another user, another machine, a container) counts as `outsideRoot`.
+record's `cwd`, else the folder the session started in. The one thing asked of the machine that runs
+the extractor is its home directory: `~` and the plugin cache are read from it. One transcript
+therefore counts the same on Linux, macOS and Windows under the same home, but for a session whose
+root is the run's project (above), and a skill read in the plugin cache of another home (another
+user, another machine, a container) counts as `outsideRoot`.
 
 **Shell reads, as the shell reads the command.** Quoted text (`'…'`, `"…"` with the shell's escape
 character, Bash's `$'…'`), a `#` comment, and the body of a heredoc or of a PowerShell here-string
@@ -728,15 +750,16 @@ pattern of `WORKFLOW_KINDS`, a fixed list in the extractor, found in the name in
 
 **Forked sessions.** A fork starts its own transcript with copies of the records of the session it
 was forked from, each with a new `uuid` and a `forkedFrom` key that names the source session and
-record. The source session counts those responses, calls and loads, and a sum over sessions (the
-usage table's) would count them twice, so the pass skips every user and assistant record that
+record. The session that made a record counts its response, call or load (in a fork of a fork not
+the source, which copied the record too), and a sum over sessions (the usage table's) would count
+it twice, so the pass skips every user and assistant record that
 carries `forkedFrom` with any value but null: it adds no tool, load, span, command, token figure
 or load version, and it neither ends nor times a span. It is skipped whether or not the source's
 transcript is still on disk, so a fork's figures never depend on which other transcripts are
-left: what the fork copied counts in the source's record, or nowhere when the source was never
-recorded. The main thread of a fork's `kitUsage` therefore holds only what it did after the fork,
-and a task closed in a fork shows the skills loaded before the fork only through the source
-session's record. An attachment is still read, so a copied skill listing still gives the fork its
+left: what the fork copied counts in the record of the session that made it, or nowhere when that
+one was never recorded. The main thread of a fork's `kitUsage` therefore holds only what it did
+after the fork, and a task closed in a fork shows the skills loaded before the fork only through the record of the
+session that loaded them. An attachment is still read, so a copied skill listing still gives the fork its
 `exposure`, and each record's `version` still counts in `ccVersions`. The
 rule came on 2026-12-16 within schema 11, so an aggregate written earlier counts a fork's copies
 in the fork as well. Since schema 12 the session's other keys (`counts`, `toolsUsed`,
@@ -756,9 +779,9 @@ record without `forkedFrom`. Never follow that field back: in a fork of a fork i
 session, which copied the record too.
 
 A fork's folder also holds copies of its source's sub-agent transcripts. Their records carry no
-`forkedFrom`, but each still names the source in its `sessionId`, where a sub-agent's own record
-names the session whose folder it is in. Since schema 13 a record of a sub-agent transcript that
-names another session is left out under the same two rules: `kitUsage` always skips it when it is a
+`forkedFrom`, but each still names the session that made it in its `sessionId` (in a fork of a fork
+an older one than the source), where a sub-agent's own record names the session whose folder it is
+in. Since schema 13 a record of a sub-agent transcript that names another session is left out under the same two rules: `kitUsage` always skips it when it is a
 user or an assistant record (the others are read as above), and `subAgents`, its error taxonomy and
 the sub-agents' part of `knowledgeUse` skip it when the run was given the source's transcript or
 another fork kept its copy, as above, also where the source's own folder no longer holds that file.
@@ -952,8 +975,8 @@ reached `aggregate.json` only, which `task-learnings` never reads. The digest's 
 **The Knowledge use block** (`## Knowledge use`, between the sub-agent block and the operator turns,
 v7) prints `sessions[].knowledgeUse`: the project root, then for the main thread and for the
 sub-agents the home reads by kind with the tool calls beside them, the reads outside the root, and
-the shell reads by kind. Since v9 a line after them names the rule file the run read and its number
-of rules, and each rule follows with its count on the main thread and in the sub-agents, a
+the shell reads by kind, and since v15, when there are any, the skills whose `SKILL.md` was read.
+Since v9 a line after them names the rule file the run read and its number of rules, and each rule follows with its count on the main thread and in the sub-agents, a
 root-only rule's unlocated commands beside it, and up to two redacted samples per thread; a file
 that is not configured or not counted prints one line with its reason instead. A status other than
 `counted` prints its reason and no number. It never moves the `Gate`.
