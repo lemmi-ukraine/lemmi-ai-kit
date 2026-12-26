@@ -321,7 +321,8 @@ def test_no_variable_that_names_another_repository_changes_an_answer(
 ) -> None:
     """Each variable alone, naming the stranger: the two kinds of hook above set only two of the
     four, and the others are as wrong when a caller sets them. A run may leave a record behind, so
-    each has a project of its own."""
+    each has a project of its own. `GIT_WORK_TREE` alone changes nothing for `check_report`,
+    `validate_register` and `verify_no_code_change`: their git reads a commit, never a work tree."""
     case = _CASES[name]
     env = _environment(tmp_path / "host")
     stranger = _stranger(tmp_path / "other" / "stranger", env)
@@ -365,6 +366,53 @@ def test_a_project_below_the_top_is_judged_right_in_its_own_repositorys_hook(
     assert case.says in inside, inside
 
 
+def _probe(tmp_path: Path) -> Path:
+    """A program that opens the flow validators' probe project and prints whether it is a
+    repository."""
+    probe = tmp_path / "probe.py"
+    probe.write_text(
+        "import subprocess, sys\n"
+        f"sys.path.insert(0, {str(_FLOW_SCRIPTS)!r})\n"
+        "import flow_support\n"
+        "with flow_support.probe_project() as project:\n"
+        "    print((project / '.git').is_dir())\n",
+        encoding="utf-8",
+    )
+    return probe
+
+
+@pytest.mark.parametrize("variable", _NAMES_A_REPOSITORY)
+def test_no_variable_alone_leads_a_probe_project_astray(
+    tmp_path: Path, variable: str
+) -> None:
+    """The probe project is the one place where the flow scripts write with git, so here the work
+    tree counts too: with it passed on, `git init` refuses to run and no probe is made. With the
+    common folder passed on, the probe's objects land in the other repository, whose HEAD and
+    status show nothing of it, so the files in its git folder are compared."""
+    env = _environment(tmp_path / "host")
+    stranger = _stranger(tmp_path / "other" / "stranger", env)
+    before = _git(stranger, env, "status", "--porcelain", "--branch")
+    head = _git(stranger, env, "rev-parse", "HEAD")
+    held = sorted((stranger / ".git").rglob("*"))
+
+    done = subprocess.run(
+        [sys.executable, "-B", str(_probe(tmp_path))],
+        cwd=tmp_path,
+        env={**env, variable: str(stranger / _AT[variable])},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        encoding="utf-8",
+        check=False,
+        timeout=_TIMEOUT_SECONDS,
+    )
+
+    assert (done.returncode, done.stdout.split()) == (0, ["True"]), done.stdout
+    assert sorted((stranger / ".git").rglob("*")) == held
+    assert _git(stranger, env, "status", "--porcelain", "--branch") == before
+    assert _git(stranger, env, "rev-parse", "HEAD") == head
+
+
 @pytest.mark.parametrize("form", list(_FORMS))
 def test_a_probe_project_leaves_the_repository_of_the_hook_alone(
     tmp_path: Path, form: str
@@ -375,15 +423,7 @@ def test_a_probe_project_leaves_the_repository_of_the_hook_alone(
     env = _environment(tmp_path / "host")
     stranger = _stranger(tmp_path / "other" / "stranger", env)
     said = tmp_path / "said.txt"
-    probe = tmp_path / "probe.py"
-    probe.write_text(
-        "import subprocess, sys\n"
-        f"sys.path.insert(0, {str(_FLOW_SCRIPTS)!r})\n"
-        "import flow_support\n"
-        "with flow_support.probe_project() as project:\n"
-        "    print((project / '.git').is_dir())\n",
-        encoding="utf-8",
-    )
+    probe = _probe(tmp_path)
     python = Path(sys.executable).as_posix()
 
     given = _commit_with_hook(
