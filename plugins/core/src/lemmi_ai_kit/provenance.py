@@ -66,7 +66,7 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
@@ -237,7 +237,13 @@ def read(workspace_folder: Path, path: Path) -> dict[str, Entry] | None:
     naming the first's line, since no reader can tell which one the last write made. Then the
     first line that is no record of the block's grammar is could not measure at that line.
     """
-    blocks = workspace.marked_blocks(workspace_folder, path, workspace.PROVENANCE)
+    return entries_in(
+        workspace.marked_blocks(workspace_folder, path, workspace.PROVENANCE)
+    )
+
+
+def entries_in(blocks: Sequence[workspace.MarkedBlock]) -> dict[str, Entry] | None:
+    """What `read` gives for `blocks`, the provenance blocks of one file, wherever it was read."""
     if not blocks:
         return None
     if len(blocks) > 1:
@@ -257,6 +263,16 @@ def read(workspace_folder: Path, path: Path) -> dict[str, Entry] | None:
         if what is not None:
             raise CouldNotMeasure(blocks[0].path, line.number, what)
     return {draft.service: draft.entry() for draft in drafts}
+
+
+def by_service(block: workspace.MarkedBlock) -> Iterator[tuple[str, str]]:
+    """Each line of `block` with the service line it stands under, empty above the first: no other
+    record names its service."""
+    service = ""
+    for line in block.body:
+        if line.text.startswith(f"{_SERVICE} "):
+            service = line.text
+        yield service, line.text
 
 
 def _defect(text: str) -> str | None:
@@ -632,6 +648,11 @@ class Judged:
         if states == (State.UNCHANGED, State.CHANGED):
             return State.ONLY_SHARED
         return self.clone.state
+
+    @property
+    def asks_for_a_pull(self) -> bool:
+        """Whether `note` says to pull the team project."""
+        return self.shared is not None and self.shared.state is State.CHANGED
 
     @property
     def measured(self) -> str:

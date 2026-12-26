@@ -39,6 +39,10 @@ from lemmi_ai_kit.git_objects import (
 )
 from lemmi_ai_kit.shared_branch import without_absolute_paths
 from lemmi_ai_kit.spec_tables import CouldNotMeasure, TeamMapRow
+from lemmi_ai_kit.workspace import (
+    _fuller,  # pyright: ignore[reportPrivateUsage]
+    _holds_a_table,  # pyright: ignore[reportPrivateUsage]
+)
 
 WIDTH = 120
 GAP = "  "
@@ -70,14 +74,24 @@ MAP_NOT_COMPARED = (
 )
 NO_COMMON_COMMIT = "no commit in common with {branch} here"
 MAP_LINK_THERE = f"{MAP_IS_A_LINK} on {{branch}}"
-# A commit's copy that cannot be read. The reader's own text names a recovery for the file on the
-# disk, which is whole here: followed, it would put the broken copy over the whole one.
-MAP_NOT_READ = (
-    "the map cannot be read as {where} holds it, for conflict marks or a damaged kit block; "
-    "the file on your disk is whole and needs no change: whoever committed that copy repairs it"
+MAP_IN_SUBMODULE = "the map file lies in a submodule on {branch}"
+MAP_GONE = (
+    "{branch} holds no team map any more (last fetched: {day}): a pull can take it out of your copy "
+    "too, so ask your team before you pull"
 )
+# A commit's copy that cannot be read, and what repairs it, which depends on the other copies. The
+# reader's own recovery is for the file on the disk: it would put a broken copy over a whole one.
+MAP_NOT_READ = "the map cannot be read as {where} ({fault}); {repair}"
 LAST_COMMIT = "your last commit"
 COMMON_COMMIT = "the last commit you both hold"
+DISK_IS_WHOLE = "the file on your disk is whole"
+WAIT = ", and a pull would put that copy over it: wait until a later fetch shows it repaired"
+SHARE_IT = ": commit it and share it, which repairs that copy too"
+COMMIT_IT = ": commit it, then look again"
+DISK_IS_NOT = "nor is the record in the file on your disk whole ({fault}): "
+WRITE_AGAIN = "delete that whole record, write the map again and share it"
+PULL_IT = "{branch} (last fetched: {day}) holds a whole one: pull, or merge it into your branch"
+MERGE_IT = "pull, or merge {branch} into your branch, then look again"
 FRESHNESS = {
     provenance.State.UNCHANGED: "unchanged",
     provenance.State.CHANGED: CHANGED,
@@ -230,38 +244,52 @@ def _read_from(
 
 
 def map_is_behind(
+    folder: Path,
     block: workspace.MarkedBlock,
     shared: shared_branch.Branch | shared_branch.NotKnown | None,
 ) -> str:
-    """The line for a map `block` that lacks a change which `shared`, the shared branch of its team
-    project, holds, or for one that cannot be compared with it; empty for any other. The last commit
-    is compared and not the files on the disk, and a change that only the reader has made is none of
-    the branch's: what the branch changed is counted from the commit both hold (`_lacks`)."""
-    top = block.tracked_location
+    """The line for a map `block`, read in the workspace `folder`, that lacks a change which `shared`,
+    the shared branch of its team project, holds, or for one that cannot be compared with it; empty
+    for any other. The last commit is compared and not the files on the disk, and a change that only
+    the reader has made is none of the branch's: what the branch changed is counted from the commit
+    both hold (`_lacks`)."""
+    return _compared(folder, block, shared)[0]
+
+
+def no_pull(folder: Path, block: workspace.MarkedBlock) -> str:
+    """The line of `map_is_behind` where a pull would bring a map that the kit cannot read, or take
+    the map out; empty for any other. It stands beside a line that asks for a pull."""
+    line, harmful = _compared(folder, block, team_branch(block))
+    return line if harmful else ""
+
+
+def _compared(
+    folder: Path,
+    block: workspace.MarkedBlock,
+    shared: shared_branch.Branch | shared_branch.NotKnown | None,
+) -> tuple[str, bool]:
+    """The line of `map_is_behind`, and whether a pull would harm the reader's copy."""
     if shared is None:
-        return ""
+        return "", False
     if isinstance(shared, shared_branch.NotKnown):
-        return MAP_NOT_COMPARED.format(reason=shared.reason)
-
-    def held(commit: str) -> list[str]:
-        files = {entry.path: entry for entry in _tree_entries(top, commit)}
-        return _map_lines(replace(shared, files=files))
-
-    there = shared.files.get(workspace.MAP_FILE)
-    if there is not None and there.mode == shared_branch.LINK:
-        reason = MAP_LINK_THERE.format(branch=shared.name)
-        return MAP_NOT_COMPARED.format(reason=reason)
-    where = shared.name
+        return MAP_NOT_COMPARED.format(reason=shared.reason), False
+    top = block.tracked_location
+    held = block.path.relative_to(top)
+    on_the_way = (part.as_posix() for part in (held, *held.parents[:-1]))
+    modes = {
+        shared.files[name].mode
+        for name in (workspace.MAP_FILE, *on_the_way)
+        if name in shared.files
+    }
+    for mode, text in (
+        (shared_branch.LINK, MAP_LINK_THERE),
+        (shared_branch.SUBMODULE, MAP_IN_SUBMODULE),
+    ):
+        if mode in modes:
+            reason = text.format(branch=shared.name)
+            return MAP_NOT_COMPARED.format(reason=reason), False
     try:
-        theirs = _map_lines(shared)
-        where = LAST_COMMIT
-        mine = held("HEAD")
-        if theirs == mine:
-            return ""
-        both = _git(top, "merge-base", "HEAD", f"refs/remotes/{shared.name}")
-        where = COMMON_COMMIT
-        if not _lacks(mine, theirs, held(both.decode("ascii", "replace").strip())):
-            return ""
+        return _with_the_shared(folder, block, shared)
     except _GitFailed as failed:
         # `git merge-base` alone exits 1, and says nothing, when no commit is in both histories.
         reason = (
@@ -269,46 +297,167 @@ def map_is_behind(
             if failed.code == 1
             else without_absolute_paths(failed.line, top, Path(top.name))
         )
-        return MAP_NOT_COMPARED.format(reason=reason)
-    except CouldNotMeasure:
-        return MAP_NOT_COMPARED.format(reason=MAP_NOT_READ.format(where=where))
+        return MAP_NOT_COMPARED.format(reason=reason), False
     except shared_branch.NotWhole as problem:
-        return MAP_NOT_COMPARED.format(reason=problem)
-    return MAP_BEHIND.format(branch=shared.name, day=shared.fetched or NOT_NOTED)
+        return MAP_NOT_COMPARED.format(reason=problem), False
 
 
-def _lacks(mine: list[str], theirs: list[str], both: list[str]) -> bool:
+def _with_the_shared(
+    folder: Path, block: workspace.MarkedBlock, shared: shared_branch.Branch
+) -> tuple[str, bool]:
+    """`_compared` with a branch that git holds here. Its copy is read as a reader would read it
+    after a pull (`_Copy.fault`). The two other commits are only compared, so there a slip in a row
+    is no fault that would hide a change of the team."""
+    top = block.tracked_location
+    named = {"branch": shared.name, "day": shared.fetched or NOT_NOTED}
+
+    def copy_of(commit: str, name: str) -> _Copy:
+        files = {entry.path: entry for entry in _tree_entries(top, commit)}
+        return _Copy.of(replace(shared, name=name, files=files))
+
+    def not_read(where: str, fault: str, repair: str) -> str:
+        reason = MAP_NOT_READ.format(where=where, fault=fault, repair=repair)
+        return MAP_NOT_COMPARED.format(reason=reason)
+
+    there, last = _Copy.of(shared), copy_of("HEAD", LAST_COMMIT)
+    disk = _disk_fault(folder, block)
+    if fault := there.fault():
+        if disk:
+            repair = DISK_IS_NOT.format(fault=disk) + WRITE_AGAIN
+        else:
+            repair = DISK_IS_WHOLE + (SHARE_IT if last.fault() else WAIT)
+        return not_read(f"{shared.name} holds it", fault, repair), True
+    theirs, _ = there.lines()
+    mine, fault = last.lines()
+    if fault and theirs:
+        repair = (
+            DISK_IS_NOT.format(fault=disk) + PULL_IT.format(**named)
+            if disk
+            else DISK_IS_WHOLE + COMMIT_IT
+        )
+        return not_read(f"{LAST_COMMIT} holds it", fault, repair), False
+    if theirs == mine and not fault:
+        return "", False
+    commit = _git(top, "merge-base", "HEAD", f"refs/remotes/{shared.name}")
+    both = copy_of(commit.decode("ascii", "replace").strip(), COMMON_COMMIT)
+    before, fault = both.lines()
+    if not theirs:
+        gone = bool(before or fault)
+        return MAP_GONE.format(**named) if gone else "", gone
+    if fault:
+        repair = MERGE_IT.format(**named)
+        return not_read(f"{COMMON_COMMIT} has it", fault, repair), False
+    behind = _lacks(mine, theirs, before)
+    return MAP_BEHIND.format(**named) if behind else "", False
+
+
+def _cause(problem: CouldNotMeasure, root: Path) -> str:
+    """What a reader could not read, and where, without the recovery that may follow."""
+    where = spec_tables.shown(problem.path, root)
+    at = "" if problem.line is None else f":{problem.line}"
+    return f"{where}{at}: {problem.what.partition('; ')[0]}"
+
+
+def _disk_fault(folder: Path, block: workspace.MarkedBlock) -> str:
+    """Why the record in the file on the disk cannot be read; empty for a file that is whole, since
+    a caller has read the table."""
+    try:
+        if block.in_map_file:
+            provenance.read(folder, block.path)
+    except CouldNotMeasure as problem:
+        return _cause(problem, folder)
+    return ""
+
+
+# A line of the map or of its record, after what it speaks of: a service, or one file or column of it.
+_Line = tuple[str, str]
+
+
+def _lacks(mine: list[_Line], theirs: list[_Line], both: list[_Line]) -> bool:
     """Whether `mine` lacks a line that `theirs` added since `both`, or still holds one that it took
-    out, or a row, changed or not, of a service that it took out. A branch merged as one new commit
-    leaves the older common commit, so equal lines count and not equal maps; their order does not."""
+    out, or one, changed or not, of a service or a file that it took out. A branch merged as one new
+    commit leaves the older common commit, so equal lines count and not equal maps; their order does
+    not."""
     has, there, before = Counter(mine), Counter(theirs), Counter(both)
+    gone = {about for about, _ in both} - {about for about, _ in theirs}
     return (
         any(has[line] < there[line] for line in there - before)
         or any(has[line] > there[line] for line in before - there)
-        or bool((_first_cells(both) - _first_cells(theirs)) & _first_cells(mine))
+        or any(about in gone for about, _ in mine)
     )
 
 
-def _first_cells(lines: list[str]) -> set[str]:
-    return {line.split("|")[1] for line in lines if line.startswith("|")}
+@dataclass(frozen=True)
+class _Copy:
+    """The map file and `AGENTS.md` of the team project `top` as one commit holds them."""
 
+    top: Path
+    texts: Mapping[str, bytes]
 
-def _map_lines(held: shared_branch.Branch) -> list[str]:
-    """The lines of the team map and of its record, without their whitespace, from the map file or,
-    where that holds none, from `AGENTS.md`, whose other text is no part of them."""
-    for name in (workspace.MAP_FILE, workspace.RULES_FILE):
-        if name not in held.files:
-            continue
-        document = spec_tables.document_of(held.top / name, held.content([name])[name])
-        blocks = [
-            block
-            for kind in (workspace.TEAM_MAP, workspace.PROVENANCE)
-            for block in workspace.blocks_in(document, kind)
-        ]
-        lines = [_bare(line.text) for block in blocks for line in block.body]
-        if any(line.startswith("|") for line in lines):
-            return lines
-    return []
+    @classmethod
+    def of(cls, held: shared_branch.Branch) -> _Copy:
+        names = (workspace.MAP_FILE, workspace.RULES_FILE)
+        return cls(held.top, held.content(one for one in names if one in held.files))
+
+    def _blocks(self, name: str, kind: str) -> list[workspace.MarkedBlock]:
+        if name not in self.texts:
+            return []
+        document = spec_tables.document_of(self.top / name, self.texts[name])
+        return workspace.blocks_in(document, kind)
+
+    def lines(self) -> tuple[list[_Line], str]:
+        """The lines of the team map and of its record, without their whitespace, from the map file
+        or, where that holds none, from `AGENTS.md`, whose other text is no part of them; and why
+        they cannot be told, when that is so. A line of the record counts for the service it stands
+        under: two services can hold the same file."""
+        try:
+            for name in (workspace.MAP_FILE, workspace.RULES_FILE):
+                rows = [
+                    _bare(line.text)
+                    for block in self._blocks(name, workspace.TEAM_MAP)
+                    for line in block.body
+                ]
+                if not any(row.startswith("|") for row in rows):
+                    continue
+                lines = [
+                    (row.split("|")[1] if row.startswith("|") else row, row)
+                    for row in rows
+                ]
+                for block in self._blocks(name, workspace.PROVENANCE):
+                    for service, text in provenance.by_service(block):
+                        # `file <path> <digest>`: the first two words say which file it is.
+                        about = " ".join([service, *text.split(" ")[:2]])
+                        lines.append((about, _bare(text)))
+                return lines, ""
+        except CouldNotMeasure as problem:
+            return [], _cause(problem, self.top)
+        return [], ""
+
+    def fault(self) -> str:
+        """Why a reader could not read this copy if it lay on the disk; empty for one it reads, and
+        for one that holds no map."""
+        try:
+            in_map, in_rules = (
+                self._blocks(name, workspace.TEAM_MAP)
+                for name in (workspace.MAP_FILE, workspace.RULES_FILE)
+            )
+            for blocks in (in_map, in_rules):
+                if len(blocks) > 1:
+                    what = f"a second {workspace.TEAM_MAP} block"
+                    raise CouldNotMeasure(blocks[1].path, blocks[1].begin_line, what)
+            tables = [*in_map, *(one for one in in_rules if _holds_a_table(one))]
+            if not tables:
+                return ""
+            table = tables[0] if len(tables) == 1 else _fuller(self.top, *tables)
+            if not spec_tables.read_team_map(table.path, table.body, table.begin_line):
+                what = f"the table under the {workspace.TEAM_MAP} block has no rows"
+                raise CouldNotMeasure(table.path, table.begin_line, what)
+            if table.in_map_file:
+                record = self._blocks(workspace.MAP_FILE, workspace.PROVENANCE)
+                provenance.entries_in(record)
+        except CouldNotMeasure as problem:
+            return _cause(problem, self.top)
+        return ""
 
 
 # --- the other columns -----------------------------------------------------------------------
@@ -465,7 +614,7 @@ def view(
         "",
         *(read := _read_from(where, shared)),
     ]
-    if behind := map_is_behind(block, shared):
+    if behind := map_is_behind(folder, block, shared):
         lines.append(behind)
     if changes.reason:
         lines.append(f"last change {NOT_KNOWN}: {changes.reason}")

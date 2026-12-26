@@ -3559,14 +3559,15 @@ def _team_map_lookup(
     row `service` names) as the file holds them, then the file read, then a tail a reader can
     drop: one `freshness` line per printed service, in the order of its first row and once
     however many rows name it (`service_index.verdicts`, a monorepo's service folders taken as
-    `service_index.service_scan` takes them), a `not indexed: nested (<path>)` note for the git
-    repositories one folder too deep to be services (`service_index.nested_repositories`, which
-    says what it opens; none in a monorepo, whose services are folders of the one
-    repository), and the sentence on what freshness cannot see (`provenance.BLIND_SPOT`),
-    whatever the verdicts; 1, one line, when no row names
-    `service`, and a second one when this copy of the map is behind the team's or cannot be compared
-    with it (`team_view.map_is_behind`); 2, one line, when the map cannot be read, its table has no
-    row, or two rows name `service`. Exits 1 and 2 print no freshness. Where the services or a
+    `service_index.service_scan` takes them), a line that takes back their advice to pull the team
+    project where a pull would do harm (`team_view.no_pull`), a `not indexed: nested (<path>)`
+    note for the git repositories one folder too deep to be services
+    (`service_index.nested_repositories`, which says what it opens; none in a monorepo, whose
+    services are folders of the one repository), and the sentence on what freshness cannot see
+    (`provenance.BLIND_SPOT`), whatever the verdicts; 1, one line, when no row names `service`, and
+    a second one when this copy of the map is behind the team's or cannot be compared with it
+    (`team_view.map_is_behind`); 2, one line, when the map cannot be read, its table has no row, or
+    two rows name `service`. Exits 1 and 2 print no freshness. Where the services or a
     verdict cannot be measured, such as a monorepo's declaration no reader can read, the rows still
     print and each verdict is `unknown` with what could not be measured; any other failure is raised to
     `main`, which exits 2 on it. It writes nothing; it opens
@@ -3615,7 +3616,8 @@ def _team_map_lookup(
             names = ", ".join(dict.fromkeys(row.service for row in rows))
             absent = f"{where}: no row for the service {service}; the team map's services: {names}"
             # The row may stand in the team's map and not in this copy of it.
-            behind = team_view.map_is_behind(block, team_view.team_branch(block))
+            shared = team_view.team_branch(block)
+            behind = team_view.map_is_behind(folder, block, shared)
             return [absent, behind] if behind else [absent], 1
         if len(chosen) > 1:
             numbers = ", ".join(str(row.line) for row in chosen)
@@ -3644,6 +3646,8 @@ def _team_map_lookup(
         service_index.services_are_here(folder, block, rows, scan)
         judged = service_index.verdicts(folder, block, printed, scan)
         tail = [judged[name].line for name in printed]
+        if any(one.asks_for_a_pull for one in judged.values()):
+            tail += filter(None, [team_view.no_pull(folder, block)])
     except spec_tables.CouldNotMeasure as problem:
         whole = problem.path == folder
         reason = problem.what if whole else problem.render(folder)

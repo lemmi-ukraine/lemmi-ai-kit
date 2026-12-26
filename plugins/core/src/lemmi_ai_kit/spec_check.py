@@ -96,6 +96,7 @@ from lemmi_ai_kit import (
     mermaid,
     provenance,
     service_index,
+    team_view,
     workspace,
 )
 from lemmi_ai_kit.spec_tables import (
@@ -285,10 +286,12 @@ class Freshness:
     """The verdict of each service a run that names no spec judges, beside the line of its
     first row, in the order of those rows: every Service of the team map once, except one
     whose row names no folder of the workspace while no reason holds for the whole map.
-    `map_file` is the file that holds the table."""
+    `map_file` is the file that holds the table. `no_pull` is the line that takes back their advice
+    to pull the team project (`team_view.no_pull`)."""
 
     map_file: Path
     judged: tuple[tuple[int, provenance.Judged], ...]
+    no_pull: str = ""
 
     def count(self, state: provenance.State) -> int:
         """How many of the services read `state`."""
@@ -669,7 +672,11 @@ def _freshness(
         for service, verdict in verdicts.items()
         if verdict.reason is not provenance.Reason.NO_FOLDER
     )
-    return Freshness(block.path, judged) if judged else None
+    if not judged:
+        return None
+    asked = any(verdict.asks_for_a_pull for _, verdict in judged)
+    no_pull = team_view.no_pull(workspace_folder, block) if asked else ""
+    return Freshness(block.path, judged, no_pull)
 
 
 def _open(workspace_folder: Path, path: Path) -> Document:
@@ -1730,13 +1737,17 @@ def _unmeasured_freshness(freshness: Freshness, root: Path) -> list[str]:
 
 def _one_sided(freshness: Freshness, root: Path) -> list[str]:
     """A note for each service of which the clone alone or the shared branch alone differs from the
-    map: no finding, so it sets no exit code and enters no accepted-findings file."""
+    map: no finding, so it sets no exit code and enters no accepted-findings file. Below them the
+    line that takes back the advice to pull, where a pull would do harm."""
     where = shown(freshness.map_file, root)
-    return [
+    notes = [
         f"{where}:{line}: note: {provenance.masked(verdict.service)}: {verdict.text}"
         for line, verdict in freshness.judged
         if verdict.state in ONE_SIDED
     ]
+    if freshness.no_pull:
+        notes.append(f"{where}: note: {freshness.no_pull}")
+    return notes
 
 
 def render(report: Report) -> list[str]:
