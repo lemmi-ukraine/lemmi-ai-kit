@@ -10,6 +10,36 @@
 
 ---
 
+## 2026-12-26
+
+### SKILL-MODIFIED: three small corrections in the flow-map check, the mutant runner and the local acquisition, and two tests
+- **What:**
+  - `flow-mapping`'s code index and `verify_no_code_change.py` no longer print a warning of Python's parser or tokenizer about the project's code, and with `PYTHONWARNINGS=error` they no longer take a valid file for a rejected one. A file that Python rejects is still reported by its path;
+  - `post-task-review`'s `mutant_run.py` makes each log and the `--json` file a new file, so a link that a test left at that name no longer gets the file behind it overwritten. Its help text names the two link cases that are left;
+  - `practice-inventory`'s `acquire_local.py` knows the token shapes of DigitalOcean (`dop_v1_`, `doo_v1_`, `dor_v1_`), Shopify (`shpat_`, `shpca_`, `shppa_`, `shprt_`, `shpss_`, `shptka_`) and SendGrid (`SG.`). A file that holds one, in its text or its name, is not copied, and for one in the text the reason names the line;
+  - two new tests check that the commands in a person's own Codex rules files never reach a run, and that backup copies of those files are listed. Both guard behaviour that was there already.
+- **Why:** from Python 3.12 on, the check printed lines such as `<unknown>:2: SyntaxWarning`, which are about the project's code and name no file. The runner could overwrite a file outside its scratch copy while it exited 0. A bare token of the three vendors in a team's `AGENTS.md` was copied for the run's agents with no warning. How often an adopter meets each is not known.
+- **Files:** `plugins/core/skills/flow-mapping/scripts/code_index.py`, `plugins/core/skills/flow-mapping/scripts/verify_no_code_change.py`, `plugins/core/skills/post-task-review/scripts/mutant_run.py`, `plugins/prior-art/skills/practice-inventory/scripts/acquire_local.py`, `plugins/prior-art/skills/practice-inventory/scripts/test_acquire_local.py`, `tests/test_flow_symbols.py`, `tests/test_mutant_run.py`, `docs/upstream-sync.toml`, the `plugin.json` stamps of Core and Prior Art, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `flow-mapping`, `post-task-review`, `practice-inventory` and the prior-art review that uses it
+
+### SKILL-MODIFIED: the skill scripts that judge an input refuse an option given twice
+- **What:** `check_report.py` (of `requirements-review` and of `session-retrospective`), `landing_gate.py`, `check_catalogue.py`, `score_rescan.py` and the flow-mapping tools (`validate_flow_map.py`, `validate_register.py`, `generate_flow_projections.py`, `find_absent_cross_flow_seams.py`, `ts_symbols.py`) exit 2 and name the option when an option that takes a value is given twice. `--allow` and `--journal` may still repeat. `requirements-review`'s `references/checker.md` lists the new cause under its condition `C1`, a wrong call.
+- **Why:** the last value won without a word, so a run could answer for another report, repository, catalogue or project than the one asked about. The landing gate printed an all-pass verdict and landing commands for the second of two values.
+- **Files:** `plugins/core/skills/flow-mapping/scripts/` (`find_absent_cross_flow_seams.py`, `flow_support.py`, `generate_flow_projections.py`, `ts_symbols.py`, `validate_flow_map.py`, `validate_register.py`), `plugins/core/skills/requirements-review/` (`references/checker.md`, `scripts/check_report.py`, `scripts/test_check_report.py`), `plugins/core/skills/session-retrospective/scripts/check_report.py`, `plugins/orchestration/skills/parallel-session-safety/scripts/landing_gate.py`, `plugins/prior-art/skills/practice-fit/scripts/` (`check_catalogue.py`, `test_check_catalogue.py`), `plugins/prior-art/skills/rescan-compare/scripts/` (`score_rescan.py`, `test_score_rescan.py`), `tests/test_check_report.py`, `tests/test_flow_mapping.py`, `tests/test_landing_gate.py`, `docs/upstream-sync.toml`, the `plugin.json` stamps of Core, Orchestration and Prior Art, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `requirements-review`, `session-retrospective`, `parallel-session-safety`, `practice-fit`, `rescan-compare`, `flow-mapping`
+
+### SKILL-MODIFIED: release-readiness accepts an eight-digit build number as a Cut-off, and names the Kind column when the Kind is what it cannot read
+- **What:** eight digits count as a date only when they start with a year from 2000 to 2099 and end in a month and a day. So the build numbers `48210915` and `10231225` pass as a Cut-off, while `20261203` is still refused. For a Criteria row whose Kind is not read (a Kind a team added, a mistyped one or an empty cell), the `state not read` line and the export now say to write criterion or trigger in the Kind column, unless its State is `unknown`: then the row is printed under its Reason, as before. In that case only a `problem:` line names a mistyped or empty Kind, and no line names a Kind a team added. When the line also holds rows whose State is not read, each action names its rows. The report format's `later` row names the debt type `record`.
+- **Why:** any eight digits that end like a month and a day were refused as a date, whatever stood in front of them, and the action for a Kind that is not read sent the reader to the State, which is the wrong cell.
+- **Files:** `plugins/core/skills/release-readiness/` (`scripts/check_release_readiness.py`, `scripts/test_check_release_readiness.py`, `references/checker.md`, `references/report-format.md`), Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `release-readiness`, in structure and in gate mode
+
+### SKILL-MODIFIED: the weight check no longer takes a worktree inside a bare folder for checked-out files, and refuses an option given twice
+- **What:** this is about an ordinary clone that was made bare later (`core.bare`), kept its index and holds its worktrees inside it. There `review_weight.py` counts a tracked name as checked out only when a file stands at it, or in a folder at it, outside every live worktree. So a worktree named like a tracked file, one below such a name (`fix` and `fix/login`), and one named like a tracked folder that holds a file of the same name no longer stop the check, and neither does the empty folder that `git worktree remove` leaves; the worktree is judged as a worktree. Any other file at a tracked name still makes the stop `could not measure`. `--slug` or `--record` given twice is refused with exit 2. When a folder is not there, the reason names the folder on Windows too.
+- **Why:** a repository with such a worktree got a full review at every stop. A worktree of another name was judged right, and so was a folder made by `git clone --bare`, which has no index. `check --slug A --slug B` read B's record alone and could print `Close weight: light` for a task with work done since its start. On Windows the reason said that git could not be started.
+- **Files:** `plugins/core/skills/post-task-review/scripts/review_weight.py`, `tests/test_review_weight.py`, `docs/upstream-sync.toml`, Core's two `plugin.json` stamps, `CHANGELOG.md`, `.ai/ai-changelog.md`
+- **Affected workflows:** `post-task-review`, at a task's start and at every stop
+
 ## 2026-12-25
 
 ### SKILL-ADDED: A team keeps the status of its tasks and its shared docs by asking, each change through one pull request
