@@ -22,7 +22,7 @@ to make a stale claim detectable.
 
 **Reviewed:** committed diff of `<branch>` against `<base>`
 **Base (merge-base):** `<sha>` · **`<base>` at review time:** `<sha>` · **branch HEAD:** `<sha>`
-**Base drift during review:** `git log --oneline HEAD..origin/<base> | wc -l` → N commits
+**Base drift during review:** `git rev-list --count HEAD..<step 1's base ref>` → N commits
 **Date:** YYYY-MM-DD · **Input:** `git diff <base>...HEAD` (committed only; local uncommitted work excluded)
 ```
 

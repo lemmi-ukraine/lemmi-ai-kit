@@ -1,11 +1,10 @@
-# Reading a gate's output — five ways a correct check produced a wrong verdict
+# Reading a gate's output — how a correct check produced a wrong verdict
 
 AGENTS.md § Do not carries the rule: *a gate's verdict is its log, never its exit code and never a
 filtered tail.* This file is the next layer down — cases where the log **was** read, in full, and the
 verdict was still wrong, because the instrument or its framing was faulty.
 
-All five are measured. Three of them cost real work: two nearly voided clean runs, one nearly
-licensed a deletion.
+All are measured. Some cost real work: two nearly voided clean runs, one nearly licensed a deletion.
 
 ---
 

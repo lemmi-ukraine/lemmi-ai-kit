@@ -183,8 +183,7 @@ Determine if the entry's knowledge is already captured elsewhere:
 |---------------|-----|
 | `AGENTS.md` | Grep for key terms from the entry's Finding/Impact |
 | `.claude/skills/*/SKILL.md` | Grep for the pattern or rule described |
-| `.cursor/rules/*.md` | Grep for matching guidance |
-| `.kiro/steering/*.md` | Grep for matching guidance |
+| An editor's rule file (`.cursor/rules/`, `.kiro/steering/`) | Grep only one that the project's AGENTS.md names as a home; a match in any other covers nothing, because it can be an old file that nobody reads |
 
 **Decision:** `NOT_COVERED` | `PARTIALLY_COVERED` | `FULLY_COVERED`
 

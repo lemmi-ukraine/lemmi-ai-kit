@@ -281,7 +281,8 @@ _SURFACES: tuple[str, ...] = ("notes/**/*.md", "lib/*.py")
 # `**/` matches zero or more directories, and `*` never crosses `/`. A surface adds a glob
 # and never replaces one, so every path the defaults see stays seen with the surfaces.
 # `.claude/rules/` is a home at any depth, as Claude Code finds its rule files, and only its
-# Markdown files are: a file beside the folder or of another kind is no rule.
+# Markdown files are: a file beside the folder or of another kind is no rule. An editor's rule
+# folder is no home until a run names it, since a project may keep an old one that nobody reads.
 _PATHS: tuple[tuple[str, bool, bool], ...] = (
     ("AGENTS.md", True, True),
     ("CLAUDE.md", True, True),
@@ -293,9 +294,9 @@ _PATHS: tuple[tuple[str, bool, bool], ...] = (
     (".claude/rules/backend/api.md", True, True),
     (".claude/rules/area.txt", False, False),
     (".claude/area.md", False, False),
-    (".cursor/rules/r.md", True, True),
-    (".cursor/rules/r.mdc", True, True),
-    (".kiro/steering/k.md", True, True),
+    (".cursor/rules/r.md", False, False),
+    (".cursor/rules/r.mdc", False, False),
+    (".kiro/steering/k.md", False, False),
     (".kiro/steering/sub/k.md", False, False),
     ("tasks/t.md", True, True),
     ("tasks/sub/u.md", False, False),
@@ -395,7 +396,7 @@ def _promoted_outside_the_defaults(repo: _Repo) -> Path:
 
 
 @pytest.mark.parametrize("mode", _MODES)
-def test_a_token_added_only_outside_the_ten_default_globs_reads_as_a_loss(
+def test_a_token_added_only_outside_the_default_globs_reads_as_a_loss(
     repo: _Repo, mode: str
 ) -> None:
     """The known positive, green before the option and after it: with no `--surface` the

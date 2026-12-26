@@ -167,9 +167,8 @@ TARGET_GLOBS = (
     # `rule:<path>` target. Claude Code finds the Markdown files of `.claude/rules/` at any
     # depth, so the glob does too.
     ".claude/rules/**/*.md",
-    ".cursor/**/*.md",
-    ".cursor/**/*.mdc",
-    ".kiro/steering/*.md",
+    # No editor's rule folder: a project may keep an old one that nobody reads, and an entry that
+    # "landed" there is lost. One that the project's AGENTS.md names is passed with --surface.
     "tasks/*.md",
     # Source-tree surfaces of the same layout. A promotion that lands in code lands in a
     # module README or a docstring, and this script can only see the trees it is told

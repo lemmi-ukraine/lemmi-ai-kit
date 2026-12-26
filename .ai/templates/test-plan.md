@@ -14,8 +14,8 @@
 > **Vocabulary**: a *test scenario* here means an execution sequence — a test script or procedure
 > that runs several cases in order. It sits **downstream** of the test case, not above it.
 >
-> **Lifetime**: this is a build-time artifact. When the work ships it is deleted with the spec and
-> the tests become the truth. Do not maintain it afterwards.
+> **Lifetime**: this is a build-time artifact. When the work ships the tests become the truth, and
+> it is kept or deleted with the spec, as the team records. Do not maintain it afterwards.
 
 ## Source Documents
 

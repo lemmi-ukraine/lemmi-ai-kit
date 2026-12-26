@@ -47,11 +47,11 @@ Where the project's AGENTS.md names an editor file as a home and the file exists
 keep what you add a pointer of one or two lines to the skill or rule, never a summary. This is
 the rule of PROMOTE_TO_SKILL's execution step 5 in `consolidation-actions.md`: change both together.
 
-Besides that history, this skill names `.cursor/` and `.kiro/` paths only to read, never to
-create: Step 2's coverage check in SKILL.md greps `.cursor/rules/*.md` and `.kiro/steering/*.md`,
-and `scripts/drain_audit.py` counts those folders among its default homes, as the Drain Landing
-Audit in `consolidation-actions.md` says. An older project may still hold such files, and a lesson
-already written there is covered, not lost.
+An editor file the project's AGENTS.md does not name is no home: an older project may still hold one
+that nobody reads, and a lesson removed because that file mentions it is lost. So Step 2's coverage
+check in SKILL.md greps only a named one, and `scripts/drain_audit.py` has no editor folder among
+its default homes: pass `--surface <glob>` for a named one, as the Drain Landing Audit in
+`consolidation-actions.md` says.
 
 ## Verification Checklist
 

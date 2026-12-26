@@ -14,9 +14,9 @@
 > - All other sections are mandatory. One with nothing to list says "None", so a reader can tell
 >   "none" from "forgotten".
 >
-> **Lifetime**: this checklist belongs to its task and is deleted with it. Checks that will be rerun,
-> run by someone else, or kept as evidence become full cases under Cases to Write or Update, and a
-> person enters them in the team's test management system.
+> **Lifetime**: this checklist belongs to its task and is kept or deleted with it. Checks that will
+> be rerun, run by someone else, or kept as evidence become full cases under Cases to Write or
+> Update, and a person enters them in the team's test management system.
 
 ## Classification
 
