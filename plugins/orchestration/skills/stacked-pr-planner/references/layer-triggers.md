@@ -11,7 +11,7 @@ as a stage of its own, or it fires on every compliant branch. The store's `READM
 so the stage keeps it a stray path:
 
 ```bash
-git diff --name-only --no-renames <base>...<layer> | grep -vE '<declared files regex>' | awk '!/^\.ai\/(learnings\.md|learnings\/[^\/]+\.md|ai-changelog\.md)$/ || /^\.ai\/learnings\/README\.md$/'
+git -c core.quotePath=false diff --name-only --no-renames <base>...<layer> | grep -vE '<declared files regex>' | awk '!/^\.ai\/(learnings\.md|learnings\/[^\/]+\.md|ai-changelog\.md)$/ || /^\.ai\/learnings\/README\.md$/'
 ```
 
 Fires when the output is non-empty. A correction to one layer's guard is a topology revision: grep
@@ -45,7 +45,8 @@ Non-empty output means the condition now holds. An empty result still exits 0: r
 A kickoff that pins the target by hash shows that the target moved, not what moved. At every
 dispatch round, list what the target changed in each layer's paths, and read its change to the file
 that holds the project's branch and testing rules (a replaced rule can invalidate a layer the delta
-never touches):
+never touches). In a fork's clone `origin` is the fork, whose copy of the target is often old: on this
+page, read the target from the remote of the parent repository (`git remote -v`), fetched first.
 
 ```bash
 git diff --name-only -z --no-renames <base>...<layer> | xargs -0 -r git --literal-pathspecs diff --name-status <pin> origin/<target> --

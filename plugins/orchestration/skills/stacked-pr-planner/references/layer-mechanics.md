@@ -5,7 +5,8 @@
 Before writing a new initiative's fork base, and again at the start of each session that builds on
 the chain and at each dispatch round that builds a branch from it (a chain can land on the trunk as
 new commits within the hour), list what HEAD carries that the trunk does not (fetch first: the range
-reads the cached remote-tracking ref):
+reads the cached remote-tracking ref). In a fork's clone `origin` is the fork, whose copy of the trunk
+is often old: on this page, read the trunk from the remote of the parent repository (`git remote -v`).
 
 ```bash
 git log --oneline origin/<trunk>..HEAD
