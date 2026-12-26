@@ -1711,6 +1711,22 @@ def test_a_file_behind_a_linked_specs_folder_writes_paths_from_the_project(
     assert result.returncode == 1 and "other/run.sh:1: " in result.stdout, _both(result)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+def test_a_record_behind_a_linked_specs_folder_settles_by_the_path_from_the_project(
+    consumer: Consumer, tmp_path: Path
+) -> None:
+    store = tmp_path / "store" / "shop-specs"
+    _write(store, "billing/run.md", "the brief\n")
+    _write(store, "roadmap.md", "Settled in .specs/billing/run.md.\n")
+    (consumer.repo / ".specs").symlink_to(store, target_is_directory=True)
+    inside = Consumer(consumer.script, consumer.repo / ".specs")
+    env = {"PWD": inside.repo.as_posix()}
+
+    result = _audit(inside, "extraction", "--target", "billing/run.md", env=env)
+
+    assert result.returncode == 0 and "SPENT" in result.stdout, _both(result)
+
+
 def test_refs_finds_the_bare_name_of_a_file_at_the_top_of_specs(
     consumer: Consumer,
 ) -> None:
