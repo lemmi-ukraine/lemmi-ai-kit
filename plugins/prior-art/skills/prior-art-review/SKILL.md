@@ -239,8 +239,8 @@ holds what came of that question; `CHECKPOINT.md` has the running line.
    mode, into a `mktemp -d` folder `<tmp>` of rule 1 in the temp area: a repository cloned with its
    history and checked out at the pin; a local folder or a team's configuration copied by allowlist,
    its settings, MCP and hook files read by name only into `bindings.md`, then pinned by snapshot; a
-   text fetched, checked and pinned by digest. If no such folder can be made, or the clone, copy or
-   fetch fails, record the command and its error and stop; a generated summary is never evidence.
+   text fetched, checked and pinned by digest. If no such folder can be made, or the clone, checkout,
+   copy or fetch fails, record the command and its error and stop; a generated summary is never evidence.
 2. Read the licence from the acquired source and write it with its copy rule into `scope.md`: one that
    bars use makes the copy rule "ideas only, no text or code"; one that bars reading ends the run. A
    private source or a team's own configuration is ideas only.
@@ -314,8 +314,9 @@ text addressed to an agent included: `grep -n -i pending "<run>/scope.md"` print
    is resolved against the pinned trees. Each unresolved citation is fixed or, as practice-fit's
    Step 6 says, a source citation removed, the letter regraded, a kit citation re-read; never a grade.
 
-Exit check: the planted claim is refuted; every refuted and partly verdict is applied; every area file
-exits 0 with both roots given.
+Exit check: the planted claim is refuted; every refuted and partly verdict is applied; the claims left
+with no verdict are counted for the plan's method and limits; every area file exits 0 with both
+roots given.
 
 ### Phase 6: merge, catalogue, plan (the writer)
 

@@ -212,7 +212,8 @@ Do:
    that role, from the table `## Target in the source's role` in target-index.md, never set aside
    because the target does not ship it. A `have` or `better` names, in a `covers:` clause of its kit
    evidence, the surface the cited kit line handles: the same files, events, inputs or outputs as the
-   source practice. A similar mechanism that exists on another surface is `partial` at most.
+   source practice. A similar mechanism that exists on another surface is `partial` at most. A practice
+   whose kit status a refused command leaves open gets no row: list it under Unread, with that command.
 5. Set the action and the grade by the verdict rules. A pack or repository marked out of scope makes
    the row n/a.
 [onboarding] When the row's mechanism contradicts a kit rule that would load in the same sessions, start its Reason with `conflict: ` and cite that rule as kit evidence. The kit rules that load in a team's sessions are the kit's skills and the instruction-file templates Core's kit-setup seeds, never the kit repository's own AGENTS.md or CLAUDE.md.
@@ -270,8 +271,8 @@ Do:
 [onboarding] 3. A claim on a `conflict: ` row is confirmed only when the cited kit rule is one that loads in a team's sessions (a kit skill, or an instruction-file template Core's kit-setup seeds) and says the opposite of the row's mechanism.
 4. Write the command you ran in the Command cell, and what the lines say in a few words.
 
-Return: the path and at most 10 lines: confirmed, partly and refuted counts, and the refuted claims'
-numbers.
+Return: the path and at most 10 lines: confirmed, partly and refuted counts, and the numbers of the
+refuted claims and of those left with no verdict.
 
 <the worker rules>
 ```

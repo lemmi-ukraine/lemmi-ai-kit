@@ -398,8 +398,8 @@ Bullets, each from a file or a command, never from memory:
   the rows not re-judged still live.
 - **Agents and tokens**: the agents table of `CHECKPOINT.md` (role, model, tokens as the host reported them) and
   its total.
-- **Claim check**: claims checked, with how many were confirmed, partly confirmed and refuted, and the planted
-  false claim's result, from `claims.md`.
+- **Claim check**: claims checked, with how many were confirmed, partly confirmed and refuted, how many were left
+  with no verdict (not checked), and the planted false claim's result, from `claims.md`.
 - **Checker**: the command and the lines it printed: `read:`, the counts, `planning rows: <n>, in suggestions:
   <n>`, and in onboarding the `local items:` and `kit skills indexed:` lines.
 - **Not read**: the unread surfaces with their reasons, the hidden-text hits, and source text addressed to the

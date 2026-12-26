@@ -130,15 +130,17 @@ git -C "<tmp>/src" fsck --no-progress
   `references/delta.md`, "A release window").
 - **Whole, or cloned again:** a checkout that stopped or failed can leave the pin with some or none
   of its files, so a resume uses a clone only when `git -C "<tmp>/src" rev-parse HEAD` prints the
-  pin and this line exits 0:
+  pin and this line exits 0. A new run runs the line once too, right after the block above: after a
+  checkout that failed, the block can still print the pin and end with exit 0. The line then exits 2,
+  and the run stops as for any checkout that fails (below):
 
 ```sh
 # a whole clone
 git -C "<tmp>/src" status --porcelain > "<tmp>/src-status-now.txt" && cmp "<tmp>/src-status.txt" "<tmp>/src-status-now.txt"
 ```
 
-  Else move it aside (`mv "<tmp>/src" "<tmp>/src-stopped-<UTC time as YYYYMMDDTHHMMSSZ>"`) and run
-  this section's first block again: every path a reader was given still holds. The two files are
+  Else a resume moves it aside (`mv "<tmp>/src" "<tmp>/src-stopped-<UTC time as YYYYMMDDTHHMMSSZ>"`)
+  and runs this section's first block again: every path a reader was given still holds. The two files are
   compared, never read: some whole clones always print status lines (two names that differ only in
   case on a disk that ignores case, line endings that disagree with `.gitattributes`).
 - **The three `-c` settings** go into the clone's own configuration, so every later git command
@@ -375,7 +377,8 @@ and pin that one. If a copy just made prints another pin, the folder changed: `d
 `harness-files.sha256` with the new one, then delete the run's, since its rows may now rest on two
 states of the folder, leave the pin as it is, and say so before any reader resumes. A row already
 judged that cites a file the two lists differ on is judged again and passes the later phases again;
-every other row stands. With no list of the run's left to compare, every row is judged again.
+every other row stands. A file that only the new list holds goes to an area not yet read, or into the
+unread list with its reason. With no list of the run's left to compare, every row is judged again.
 For a target pinned by snapshot (practice-fit's `target-index.md`), keep no list:
 end the first line with `| shasum -a 256` in place of `> "<run>/harness-files.sha256"` and leave
 out the second.
