@@ -340,8 +340,10 @@ def end_group(started: subprocess.Popen[str]) -> None:
     and every later git that needs the same lock stopped at it.
 
     In between it waits until nothing holds git's two pipes any more, `END_SECONDS` at most; a
-    second signal cuts the wait short. It never collects git before the last signal: the number of
-    a process that is not collected, here also the group's, is given to nobody else."""
+    second signal cuts the wait short. It does not collect git before the last signal: the number of
+    a process that is not collected, here also the group's, is given to nobody else. Only a git that
+    ends by itself in the quarter second after a Ctrl-C was collected by Python; then the signals
+    follow at once, and find no group or what git left in it."""
     with suppress(AttributeError, OSError):  # Windows has no `killpg`
         try:
             os.killpg(started.pid, signal.SIGTERM)
