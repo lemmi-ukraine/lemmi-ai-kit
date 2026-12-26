@@ -38,13 +38,15 @@ retrospective 213 of 281 runs passed the legacy buffer, and 98 of 115 `no` lines
 
 A task path is the plain name of a file or folder, and git is asked about exactly that name, in its
 `:(literal)` form. A `*`, `?` or `[` is a letter like any other: a file called `a[1].md` is found,
-while a pattern such as `src/*.py` is not expanded, so it matches nothing unless a file has that very
-name. For more than one file give the folder, or name each file, a deleted one too: without quotes
-the shell expands the pattern, and leaves out a deleted file and one in a folder further down. Git
-would read a path that starts with `:` as an instruction (`:!docs` is everything but `docs`), so one
-is refused, unless a file or folder on disk, in the index or in the last commit has exactly that
-name. Refused too are an empty path, and one that goes up with `..` from a link or from a folder that
-is not there, which the disk and git read as two different paths.
+while a pattern such as `src/*.py` is not expanded, so it matches nothing unless a file has that
+very name. For more than one file give the folder, or name each file, a deleted one too until its
+removal is committed, and then leave it out: its name matches nothing any more. Without `--repo`
+that is so as soon as the removal is staged, and until the commit only the folder shows it. Without
+quotes the shell expands the pattern, and leaves out a deleted file and one in a folder further
+down. Git would read a path that starts with `:` as an instruction (`:!docs` is everything but
+`docs`), so one is refused, unless a file or folder on disk, in the index or in the last commit has
+exactly that name. Refused too are an empty path, and one that goes up with `..` from a link or from
+a folder that is not there, which the disk and git read as two different paths.
 
 It is decided by git's own spelling of it. A disk that ignores letter case opens `Task.py` as the
 `task.py` git holds, while git, which compares letter by letter, lists nothing for `Task.py`. So git
@@ -378,8 +380,9 @@ def nothing_matches(paths: list[str]) -> str:
     said = f"task path matches nothing: {', '.join(paths)}"
     if any(set("*?[") & set(path) for path in paths):
         said += (
-            " (a pattern is not expanded: give the folder, or name each file, a deleted one too; "
-            "without quotes the shell leaves deleted files out)"
+            " (a pattern is not expanded: give the folder, or name each file, a deleted one until "
+            "its removal is committed, without --repo until it is staged; without quotes the shell "
+            "leaves deleted files out)"
         )
     return said
 
@@ -1946,9 +1949,9 @@ def main(argv: list[str] | None = None) -> int:
         const="--paths",
         dest="given",
         default=[],
-        help="the task's own files or folders by name, a deleted file too, repository-relative; "
-        "after a --repo, that repository's; no pattern: without quotes the shell leaves deleted "
-        "files out",
+        help="the task's own files or folders by name, a deleted file until its removal is "
+        "committed (without --repo until it is staged), repository-relative; after a --repo, that "
+        "repository's; no pattern: without quotes the shell leaves deleted files out",
     )
     parser.add_argument(
         "--repo",

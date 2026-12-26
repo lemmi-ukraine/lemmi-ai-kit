@@ -2454,8 +2454,9 @@ def test_a_pattern_names_no_file_and_is_never_a_yes(
     _commit_team_files(inner, "y.py")
     (root / ".git" / "info" / "exclude").write_text("billing/\n", encoding="utf-8")
     hint = (
-        " (a pattern is not expanded: give the folder, or name each file, a deleted one too; "
-        "without quotes the shell leaves deleted files out)"
+        " (a pattern is not expanded: give the folder, or name each file, a deleted one until its "
+        "removal is committed, without --repo until it is staged; without quotes the shell leaves "
+        "deleted files out)"
     )
     for _ in ("changed", "committed"):
         done = _close_of(root, form, "src/b.py", path)
