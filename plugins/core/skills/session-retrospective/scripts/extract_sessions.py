@@ -3195,9 +3195,10 @@ def _counted_rule_actions(main, sub, rules):
 # records this directory as the one it started in (_borrowed_folder): a dotted directory Claude Code
 # never ran in, a dotted twin of the home directory among them, reads no folder that is only another
 # directory's. When both ran there, Claude Code keeps their sessions in one folder, and all of them
-# are read. A folder found by the first name is taken unchecked, as before: a directory with no dot
-# in its path that Claude Code never ran in, with a "-" where its neighbour has a dot, reads that
-# neighbour's.
+# are read. A folder found by the first name is always used: a project that was moved may hold only
+# sessions that started in its old place. So a directory with no dot in its path that Claude Code
+# never ran in, with a "-" where its neighbour has a dot, reads that neighbour's; one warning line
+# then says that no session started here (_derive_session_dir).
 # A space, an underscore and an accented letter were measured on 2026-12-24 in one folder name: each
 # came out as "-". So the second name replaces every character that is no ASCII letter or digit.
 # Other punctuation, a dot that starts a folder name and an accent stored apart from its letter (as
@@ -3248,26 +3249,36 @@ def _first_recorded_cwd(transcript):
     return None
 
 
+def _recorded_starts(folder, cwd):
+    """What the main-session transcripts in folder record as the first working directory they carry:
+    (True, None) when one of them records cwd, else (False, the first one recorded, or None when
+    none records any)."""
+    elsewhere = None
+    for transcript in sorted(folder.glob("*.jsonl")):
+        started = _first_recorded_cwd(transcript)
+        if started is not None and _is_same_dir(Path(started), cwd):
+            return True, None
+        elsewhere = elsewhere or started
+    return False, elsewhere
+
+
 def _borrowed_folder(folder, cwd):
     """Why the session folder found for cwd is not shown to be cwd's own, or None when it is.
 
-    A folder found by the first name (_encode_repo_path's) is taken as the directory's own without
-    a check, as before; it may be a twin's. One found only by the second name may be
-    another directory's (the comment above), so it is cwd's own only when a main-session transcript
-    in it records cwd as the first working directory it carries. When none of them records one,
-    nothing shows whose the folder is, and it is refused as well: the derivation then does what it
-    did before the second name existed, so no folder found before is lost and no other directory's
+    A folder found by the first name (_encode_repo_path's) is never refused; it may be a twin's,
+    and _derive_session_dir warns of that. One found only by the second name may be another
+    directory's (the comment above), so it is cwd's own only when a main-session transcript in it
+    records cwd as the first working directory it carries. When none of them records one, nothing
+    shows whose the folder is, and it is refused as well: the derivation then does what it did
+    before the second name existed, so no folder found before is lost and no other directory's
     sessions are read.
     """
     if folder.name.casefold() == _encode_repo_path(cwd).casefold():
         return None
-    recorded = False
-    for transcript in sorted(folder.glob("*.jsonl")):
-        started = _first_recorded_cwd(transcript)
-        if started is not None and _is_same_dir(Path(started), cwd):
-            return None
-        recorded = recorded or started is not None
-    if recorded:
+    started_here, elsewhere = _recorded_starts(folder, cwd)
+    if started_here:
+        return None
+    if elsewhere is not None:
         return (
             "holds no readable session that records this directory as the one it started in "
             "(those that record one started in another one)"
@@ -3301,6 +3312,9 @@ def _derive_session_dir(cwd=None, home=None):
         directory that is not the project root, or a folder Claude Code never ran in;
       * a directory whose folder is found only by the second name of _session_dir_names, when no
         session in it records that directory as the one it started in (_borrowed_folder).
+    Used, with one warning line on stderr: a folder found by the first name when its sessions record
+    only other directories as the one they started in. It is another directory's folder or that of a
+    project that was moved, and the two look the same.
     CLAUDE_PROJECT_DIR is not set in tool calls, so it cannot stand in for the working directory.
     `cwd` and `home` default to the process's own; they exist so that a test patches neither.
     """
@@ -3339,6 +3353,15 @@ def _derive_session_dir(cwd=None, home=None):
             f"  why:         {why}\n"
             f"  available:   {avail or '(none)'}\n"
             "  Pass the session dir explicitly as the first argument."
+        )
+    # One found by the second name got here because a session in it started in cwd.
+    started_here, elsewhere = _recorded_starts(found, cwd)
+    if not started_here and elsewhere is not None:
+        print(
+            "WARNING: the session folder may be another directory's: no session in it records this "
+            f"directory as the one it started in, and one records {elsewhere!r}. Unless this "
+            "project was moved from there, the sessions read are not its own.",
+            file=sys.stderr,
         )
     return found
 

@@ -480,6 +480,45 @@ def test_a_recorded_directory_that_cannot_be_a_path_does_not_stop_the_search(sho
     assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
 
 
+@pytest.mark.parametrize("name", ["a.b", "a/b", "a\nb"], ids=["dot", "folder", "line-break"])
+def test_a_folder_whose_sessions_all_started_elsewhere_is_used_with_one_warning_line(
+    name, short_tmp, capsys
+):
+    """A directory Claude Code never ran in whose path gives the name of another one's folder: a
+    project that was moved looks the same, so the folder is used, and one line on stderr names the
+    other directory. A sub-agent that started here does not make the folder this directory's."""
+    home, project = short_tmp / "home", short_tmp / "w" / "a-b"
+    project.mkdir(parents=True)
+    other = f"{short_tmp}/w/{name}"
+    folder = _fake_store(home, project)[project]  # by the first name, whatever short_tmp holds
+    (transcript,) = folder.glob("*.jsonl")
+    _write_rows(transcript, [{**_SESSION_ROW, "cwd": other}])
+    _write_rows_deep(
+        folder / transcript.stem / "subagents" / "agent-one.jsonl",
+        [{**_SESSION_ROW, "cwd": str(project)}],
+    )
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
+    (line,) = capsys.readouterr().err.splitlines()
+    assert line.startswith("WARNING: ") and repr(other) in line
+
+
+@pytest.mark.parametrize("own_start", [True, False], ids=["one-started-here", "none-recorded"])
+def test_a_folder_that_may_be_the_directorys_own_gives_no_warning(own_start, short_tmp, capsys):
+    """One session that started here makes the folder this directory's, whatever the others record;
+    sessions that record no directory show nothing about a twin."""
+    home, project = short_tmp / "home", short_tmp / "w" / "a-b"
+    project.mkdir(parents=True)
+    folder = _fake_store(home, project)[project]
+    if own_start:
+        for number, start in ((2, short_tmp / "w" / "a.b"), (3, project)):
+            _write_rows(
+                folder / f"s000000{number}-0000-0000-0000-000000000000.jsonl",
+                [_SESSION_ROW, {**_SESSION_ROW, "cwd": str(start)}],
+            )
+    assert ex._derive_session_dir(cwd=project, home=home).samefile(folder)
+    assert capsys.readouterr().err == ""
+
+
 # Every test above puts the project BESIDE the fake home, and most real projects sit BELOW the home
 # directory (it holds the folders the repositories are cloned into). The layout needs tests of its
 # own, because in none of the tests above is the home an ancestor of the working directory. Without
@@ -629,6 +668,22 @@ def test_an_installed_copy_derives_the_folder_of_a_project_below_the_home_direct
     assert done.returncode == 0, done.stderr
     agg = json.loads((project / "out" / "aggregate.json").read_text(encoding="utf-8"))
     assert Path(agg["generatedFor"]["sessionDir"]).samefile(folders[project])
+    assert agg["stats"]["totalSessions"] == 1
+
+
+def test_an_installed_copy_reports_a_twins_sessions_and_says_so_once(short_tmp):
+    """The whole run in a directory whose folder holds only another one's sessions: the report is
+    written, the exit code is 0, and stderr holds the warning once."""
+    home, project = _fake_home_and_project(short_tmp)
+    folders = _fake_store(home, project)
+    (transcript,) = folders[project].glob("*.jsonl")
+    twin = str(short_tmp / "work.proj")
+    _write_rows(transcript, [{**_SESSION_ROW, "cwd": twin}])
+    done = _run_installed_copy(home, project, "out")
+    assert done.returncode == 0, done.stderr
+    warned = [line for line in done.stderr.splitlines() if "WARNING" in line]
+    assert len(warned) == 1 and repr(twin) in warned[0], done.stderr
+    agg = json.loads((project / "out" / "aggregate.json").read_text(encoding="utf-8"))
     assert agg["stats"]["totalSessions"] == 1
 
 
