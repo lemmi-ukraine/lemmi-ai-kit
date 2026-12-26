@@ -1632,6 +1632,64 @@ def test_a_sweep_finds_the_project_around_a_linked_specs_folder(
     assert beside.returncode == 1 and "other/run.sh:1: " in beside.stdout, _both(beside)
 
 
+@pytest.mark.skipif(os.name == "nt", reason="needs a right to link")
+@pytest.mark.parametrize("sweep", _SWEEPS)
+def test_a_file_behind_a_linked_specs_folder_writes_paths_from_the_project(
+    consumer: Consumer, tmp_path: Path, sweep: str
+) -> None:
+    """The real folder of that file lies outside the project whose path it writes."""
+    store = tmp_path / "store" / "shop-specs"
+    _write(store, "billing/design.md", "the design\n")
+    _write(store, "other/run.sh", "cat .specs/billing/design.md\n")
+    (consumer.repo / ".specs").symlink_to(store, target_is_directory=True)
+    target = (consumer.repo / ".specs/billing").as_posix()
+
+    result = _audit(consumer, sweep, "--target", target)
+
+    assert result.returncode == 1 and "other/run.sh:1: " in result.stdout, _both(result)
+
+
+def test_refs_finds_the_bare_name_of_a_file_at_the_top_of_specs(
+    consumer: Consumer,
+) -> None:
+    """Such a name is the path from there. No slash follows it, as one does after a folder's name."""
+    repo = consumer.repo
+    _write(repo, ".specs/notes.md", "x\n")
+    _write(repo, ".specs/billing/design.md", "The reason is in notes.md.\n")
+    _write(repo, ".specs/other/design.md", "See release-notes.md and old/notes.md.\n")
+
+    result = _audit(consumer, "refs", "--target", ".specs/notes.md")
+
+    assert result.returncode == 1, _both(result)
+    assert _listed(result.stdout) == {".specs/billing/design.md"}, _both(result)
+
+
+def test_refs_takes_a_folders_name_for_a_path_only_before_a_slash(
+    consumer: Consumer,
+) -> None:
+    """`.specs/billing` is `billing` in a file of `.specs`, and most lines there mean the topic."""
+    _write(consumer.repo, ".specs/billing/design.md", "x\n")
+    word = "echo and/or billing, see old/billing/a.md\n"
+    _write(consumer.repo, ".specs/other/run.sh", word)
+
+    free = _audit(consumer, "refs", "--target", ".specs/billing")
+    _write(consumer.repo, ".specs/other/run.sh", f"{word}cat ./billing/design.md\n")
+    found = _audit(consumer, "refs", "--target", ".specs/billing")
+
+    assert free.returncode == 0, _both(free)
+    assert found.returncode == 1 and "references : 1" in found.stdout, _both(found)
+
+
+def test_refs_reads_a_long_file_to_its_end(consumer: Consumer) -> None:
+    """Only its first 8,000 bytes say whether it is binary."""
+    _write(consumer.repo, ".specs/billing/design.md", "x\n")
+    _write(consumer.repo, "long.md", "a line\n" * 2000 + "see .specs/billing/\n")
+
+    result = _audit(consumer, "refs", "--target", ".specs/billing")
+
+    assert result.returncode == 1 and "long.md:2001: " in result.stdout, _both(result)
+
+
 @pytest.mark.parametrize("gate", _GATES)
 def test_the_plugins_repository_says_nothing_of_a_project_without_git(
     consumer: Consumer, tmp_path: Path, gate: str
