@@ -1,7 +1,7 @@
 {
   "name": "lemmi-ai-kit-python",
   "displayName": "Lemmi AI Kit Python",
-  "version": "1.4.0+codex.20261225185730",
+  "version": "1.4.0+codex.20261226045629",
   "description": "Python coding and testing conventions your agent loads in a Python project: typed models, one class per file, and integration tests against real dependencies.",
   "author": {
     "name": "lemmi-ukraine",
