@@ -40,7 +40,9 @@ _NOT_USED = "GIT_DIR is set and is not used"
 # What git may set for a hook to name a repository, which a run of this suite inside one inherits.
 _NAMES_A_REPOSITORY = ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE")
 # Where each of them points in the repository it names.
-_AT = dict(zip(_NAMES_A_REPOSITORY, (".git", ".", ".git", ".git/index"), strict=True))
+_AT: dict[str, str] = dict(
+    zip(_NAMES_A_REPOSITORY, (".git", ".", ".git", ".git/index"), strict=True)
+)
 
 
 def _environment(host: Path, **more: str) -> dict[str, str]:

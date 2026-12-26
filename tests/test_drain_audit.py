@@ -1526,7 +1526,7 @@ def _stage_a_new_home(repo: _Repo) -> Path:
 @pytest.mark.parametrize("place", ["main-folder", "linked-worktree"])
 @pytest.mark.parametrize(
     ("named", "lost"),
-    [((), set()), (("-a",), set()), (("--", "AGENTS.md"), {"omicron"})],
+    [((), set[str]()), (("-a",), set[str]()), (("--", "AGENTS.md"), {"omicron"})],
     ids=["staged", "all", "path"],
 )
 def test_a_commit_hook_of_the_project_itself_reads_what_that_commit_carries(
