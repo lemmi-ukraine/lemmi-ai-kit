@@ -92,8 +92,9 @@ git remote get-url origin | sed -E -e 's/.*[?#].*@.*/not shown: it can hold a pa
 When it prints `not shown`, ask the lead for the repository's owner and name, never for the address.
 Go on only at two lines that name one repository (`https` or `ssh` makes no difference). Else stop:
 `git push` sends to every push address, and `preflight` compares only with the one `origin` is fetched
-from, so an old commit could go out unread. The lead gives `origin` one address for both, and fills any
-other after the publish.
+from, so an old commit could go out unread. The lead gives `origin` one address for both, with
+`git remote remove origin`, then `git remote add origin "<address>"`, never with `set-url`, which hides
+such a commit from `preflight` (below), and fills any other after the publish.
 
 Then the file check, which writes nothing:
 

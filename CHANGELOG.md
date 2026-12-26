@@ -40,8 +40,8 @@ blocks.
 ### INFRA-ADDED: `lint overview` names the table rows of a spec overview that a page cuts off
 - **What:** `lint overview FILE` reads every table of a spec's `overview.md` and names each row with more or fewer cells than its header, with the line and both counts. It writes nothing, is report-only (exit 0 with findings) and is never part of `lint all`. Its last line is `OVERVIEW OK`, `OVERVIEW BROKEN`, or `OVERVIEW NOT CHECKED` with exit 2 for a file it cannot read or one that holds no table. The `spec-driven-dev` page on overviews gives this command in place of its rule to count the cells by hand, and the rule covers approvals as well as answers.
 - **Why:** text typed after a row's empty last cell doubles the pipe, and a page drops every cell past the last column, so a recorded approval or answer is not seen. In 114 overviews of the kit's own work (562 tables, 4,569 rows, older copies included) the check named 38 such rows. Each one hid real text, and a second Markdown reader agreed on every row. Most date from before the hand-count rule, and nothing had pointed them out since.
-- **Limits:** a quote, a numbered line or a deeply indented line that holds a pipe and stands right under a row is counted as a row. A one-column table with a bare `---` under its header, and a table inside a quote, are not read.
-- **Files:** `plugins/core/src/lemmi_ai_kit/spec_tables.py`, `cli.py` there, `plugins/core/skills/spec-driven-dev/references/overview-and-changes.md`, `docs/working-on-the-kit.md`, `tests/test_lint_overview.py` (new)
+- **Limits:** a quote, a numbered line or a deeply indented line that holds a pipe and stands right under a row is counted as a row. A table inside an HTML comment, or in code indented by four spaces, is read as a table, though a page shows none there. A one-column table with a bare `---` under its header, and a table inside a quote, are not read.
+- **Files:** `plugins/core/src/lemmi_ai_kit/spec_tables.py`, `cli.py` there, `plugins/core/skills/spec-driven-dev/references/overview-and-changes.md`, `docs/working-on-the-kit.md`, `docs/upstream-sync.toml`, `tests/test_lint_overview.py` (new)
 - **Affected workflows:** `spec-driven-dev`, when an approval or an answer is recorded in an overview
 - **Adopter action:** none; to find rows hidden earlier, run `lint overview` once on each open spec's `overview.md`
 
@@ -54,7 +54,7 @@ blocks.
 
 ### SKILL-MODIFIED: the set-up pages quote branch names, stop at a push address that differs, and leave the Python rules out of a project without Python
 - **What:**
-  - every git command of `kit-setup`'s publish, share and workspace pages, and of the team guide, puts a branch name in double quotes. A name that holds a double quote, a `$` or a backtick stops the run, and the lead is asked for another name;
+  - in the git commands of `kit-setup`'s publish, share and workspace pages, and of the team guide, every placeholder for a branch name stands in double quotes. A name that holds a double quote, a `$` or a backtick stops the run, and the lead is asked for another name;
   - publish, step 2 prints each address a push goes to and the address `origin` is fetched from, without user part and query, and goes on only when they name one repository;
   - the workspace page says when a service folder's rules load in a session started at a monorepo's top: in Claude Code once the session reads, writes or edits a file in that folder, in Codex only in a session started at or below it;
   - `kit-setup` takes the `Python rules` section out of the `AGENTS.md` it fills when the user confirmed languages without Python. A team project keeps it, and so does a file whose section was changed;

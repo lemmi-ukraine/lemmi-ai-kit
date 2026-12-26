@@ -11,8 +11,9 @@ plugin, not copied into your repository.
 Coding agents are good at writing code and weak at the process around it: agreeing
 what to build before building it, reviewing what came out, and remembering what went
 wrong last time. This kit gives **Claude Code** and **Codex** that process: 50 skills in
-six optional packs. A *skill* is a markdown document your agent loads when it becomes
-relevant, not code your project depends on.
+six optional packs. A *skill* is a markdown document of instructions for your agent, not
+code your project depends on. Claude Code loads it when it becomes relevant;
+[in Codex you name it](#in-codex-name-the-skill-you-want).
 
 **What it covers**
 

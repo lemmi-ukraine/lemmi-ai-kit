@@ -6,15 +6,15 @@ such an address, and the one that shows the address must still show the host and
 """
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
-_PAGE = (
-    Path(__file__).resolve().parents[1]
-    / "plugins/core/skills/kit-setup/references/team-project.md"
-)
+_ROOT = Path(__file__).resolve().parents[1]
+_REFERENCES = "plugins/core/skills/kit-setup/references"
+_PAGE = _ROOT / _REFERENCES / "team-project.md"
 # Both halves of a made-up secret, so that a line which cuts it in two is caught as well.
 _HALVES = ("leakone", "leaktwo")
 _SECRET = "".join(_HALVES)
@@ -90,6 +90,32 @@ def test_the_remote_lines_show_a_push_address_that_differs(tmp_path: Path) -> No
         differs = f"git remote set-url --push origin {pushed} && {line}"
         shown += _shown(tmp_path / str(at), fetched, differs)
     assert [line for line in shown.splitlines() if "/" in line] == [pushed, fetched]
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        f"{_REFERENCES}/team-project.md",
+        f"{_REFERENCES}/workspace-mode.md",
+        "docs/working-as-a-team.md",
+    ],
+)
+def test_a_branch_name_stands_in_double_quotes_in_every_git_command(page: str) -> None:
+    """`a;id` is a valid branch name, and a shell runs what follows the `;` of a bare one."""
+    text = (_ROOT / page).read_text(encoding="utf-8")
+    fenced = "".join(re.findall(r"^ *```.*?^ *```", text, re.M | re.S))
+    commands = re.findall(r"`(git [^`]+)`", text) + re.findall(
+        r"^ *(git .+)$", fenced, re.M
+    )
+    named = [
+        (command, command[: found.start()].count('"') % 2 == 1)
+        for command in commands
+        for found in re.finditer(r"<[^<>]*\bbranch>", command)
+    ]
+    assert named, (
+        "the page names no branch in a git command: is it still the right page?"
+    )
+    assert not [command for command, quoted in named if not quoted]
 
 
 def test_the_reader_finds_a_line_that_prints_a_secret(tmp_path: Path) -> None:
