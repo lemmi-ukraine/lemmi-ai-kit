@@ -650,10 +650,9 @@ def test_the_meta_synthesis_threshold_matches_the_tracker_skill() -> None:
 
 def test_handoff_contract_sections_match_the_shipped_skill() -> None:
     """`parallel-session-safety` defines the contract this lint enforces."""
-    skill = _shipped_skill("parallel-session-safety", "SKILL.md")
-    if not skill.is_file():  # pragma: no cover - the skill is being ported concurrently
-        pytest.skip("parallel-session-safety is not shipped yet")
-    text = skill.read_text(encoding="utf-8")
+    text = _shipped_skill("parallel-session-safety", "SKILL.md").read_text(
+        encoding="utf-8"
+    )
 
     for section in checks.HANDOFF_REQUIRED_SECTIONS:
         assert f"`## {section}`" in text, _pin_message(
@@ -2615,6 +2614,41 @@ def test_lint_exits_one_and_says_failed_on_findings(
     assert "LINT FAILED (1 finding(s))" in capsys.readouterr().out
 
 
+def test_the_changelog_lint_names_the_file_it_read(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A project keeps two logs, and a pass must not read as if it had covered both. The
+    `CHANGELOG.md` planted here would fail this lint, and the run over the good log passes."""
+    root = _project(tmp_path, changelog=_GOOD_CHANGELOG)
+    _write(root / "CHANGELOG.md", _GOOD_CHANGELOG.replace("SKILL-ADDED:", "NOPE:"))
+
+    assert main(["lint", "changelog", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        ".ai/ai-changelog.md:1: this lint reads .ai/ai-changelog.md only; a separate "
+        "CHANGELOG.md is not read",
+        "--- changelog: 0 finding(s) ---",
+        "LINT PASSED (0 finding(s))",
+    ]
+
+
+def test_the_changelog_lint_does_not_deny_the_file_a_link_leads_to(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """With one log for both names the lint does read `CHANGELOG.md`, through the link."""
+    root = _project(tmp_path)
+    _write(root / "CHANGELOG.md", _GOOD_CHANGELOG)
+    try:
+        (root / ".ai" / "ai-changelog.md").symlink_to(root / "CHANGELOG.md")
+    except OSError as error:
+        pytest.skip(f"no symlinks here ({type(error).__name__}): counted, never a pass")
+
+    assert main(["lint", "changelog", "--project", str(root)]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == (
+        "CHANGELOG.md:1: this lint reads .ai/ai-changelog.md only; a separate "
+        "CHANGELOG.md is not read"
+    )
+
+
 def test_lint_all_skips_a_missing_file_without_failing(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -3676,6 +3710,38 @@ _OPEN = "```sh\nmake\n"
             id="above-and-run-on-to-the-next-block",
         ),
         pytest.param(
+            f"{_OPEN}\n## Skills\n\n- long-gone\n\n{_OPEN}```\n\n- own-skill\n",
+            3,
+            [],
+            id="hides-the-heading-of-the-list-below-the-next-block",
+        ),
+        pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_OPEN}\n## Setup\n\n{_OPEN}```\n\n- run it\n",
+            7,
+            [],
+            id="hides-the-heading-that-ends-the-section",
+        ),
+        pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_OPEN}\n# Setup\n\n{_OPEN}```\n\n- run it\n",
+            7,
+            [],
+            id="hides-the-title-that-ends-the-section",
+        ),
+        pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_OPEN}\n## Setup\n\n{_OPEN}```\n\n- run it\n\n"
+            "```sh\n# a comment\n```\n\n- try it\n",
+            7,
+            [],
+            id="a-comment-in-a-later-block-ends-nothing",
+        ),
+        pytest.param(
+            f"## Skills\n\n- own-skill\n\n{_OPEN}\n```\nx\n```\n\n## Setup\n\n```\ny\n```\n\n"
+            f"{_OPEN}```\n\n- run it\n",
+            18,
+            [],
+            id="an-earlier-block-hides-the-heading",
+        ),
+        pytest.param(
             f"## Skills\n\n- long-gone\n\n{_OPEN}\n- own-skill\n\n## Notes\n\n- a-note\n",
             7,
             ["long-gone"],
@@ -3694,7 +3760,9 @@ def test_nothing_below_a_code_block_that_never_closes_is_judged(
 ) -> None:
     """One NOTE names the block's line. What stands above it is still judged, and so is a
     skill on disk that the file names nowhere; a name below the block is neither a ghost nor
-    "NOT listed"."""
+    "NOT listed". A missing closing fence lets the block run on to the next block's: a list
+    below that one is not judged either while the heading above it, of level 1 or 2, is
+    inside the block or an earlier one. Only a heading outside every block ends that range."""
     skills = tmp_path / ".claude" / "skills"
     _skill(skills, "own-skill")
     claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
@@ -3704,6 +3772,57 @@ def test_nothing_below_a_code_block_that_never_closes_is_judged(
     (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
     assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
     assert f"line {line} " in note.message
+
+
+@pytest.mark.parametrize(
+    ("body", "lines"),
+    [
+        pytest.param(
+            "```text\n```sh\n```\n\n## Skills\n\n- own-skill\n- long-gone\n",
+            "3 to 5",
+            id="above",
+        ),
+        pytest.param(
+            "~~~text\n~~~sh\n~~~\n\n## Skills\n\n- own-skill\n- long-gone\n",
+            "3 to 5",
+            id="tildes",
+        ),
+        pytest.param(
+            "## Skills\n\n- own-skill\n\n```text\n```sh\n```\n\n- long-gone\n",
+            "7 to 9",
+            id="inside",
+        ),
+        pytest.param(
+            "## Skills\n\n- own-skill\n\n```text\n```sh\n# a\n## b\n```\n\n- long-gone\n",
+            "7 to 11",
+            id="comments-in-the-shown-block",
+        ),
+        pytest.param(
+            "```md\n## Skills\n\n- shown\n```sh\n```\n\n## Skills\n\n- own-skill\n- long-gone\n",
+            "3 to 9",
+            id="shows-a-skills-section",
+        ),
+    ],
+)
+def test_what_stands_below_a_closed_block_that_shows_an_opening_fence_is_judged(
+    tmp_path: Path, body: str, lines: str
+) -> None:
+    """The block closes where Markdown closes it, on the first bare fence, so below it a
+    listed skill that exists nowhere is a ghost and a skill on disk with no item is "NOT
+    listed". One NOTE names the lines whose names are not judged."""
+    skills = tmp_path / ".claude" / "skills"
+    _skill(skills, "own-skill")
+    _skill(skills, "unlisted")
+    claude_md = _write(tmp_path / "CLAUDE.md", f"# P\n\n{body}")
+    findings = checks.audit_skills(skills, claude_md=claude_md, shipped=frozenset())
+
+    assert [f.skill for f in findings if f.severity == "MAJOR"] == [
+        "unlisted",
+        "long-gone",
+    ]
+    (note,) = [f for f in findings if f.severity not in ("MAJOR", "INFO")]
+    assert (note.severity, note.skill) == ("NOTE", "CLAUDE.md")
+    assert f"no skill named in lines {lines} is judged" in note.message
 
 
 def test_an_unreadable_catalog_suppresses_the_ghost_check_instead_of_guessing(
@@ -3823,6 +3942,25 @@ def test_a_project_skill_named_like_a_kit_skill_is_one_note(tmp_path: Path) -> N
     for planted in (kit_skill, other):
         assert f" {planted.plugin_name}:{planted.name})" in note.message
     assert "own-skill" not in note.message
+
+
+def test_the_kit_name_note_asks_codex_too_before_a_copy_is_deleted(
+    tmp_path: Path,
+) -> None:
+    """Claude Code's plugin list says nothing of Codex, which reads `.agents/skills`: a copy
+    deleted on that list alone may be the only one Codex has."""
+    kit_skill = manifest_module.load_manifest().registry.skills[0]
+    skills = tmp_path / ".agents" / "skills"
+    _skill(skills, kit_skill.name)
+    findings = checks.audit_skills(
+        skills, claude_md=_claude_md(tmp_path, kit_skill.name), shipped=frozenset()
+    )
+
+    (note,) = [f for f in findings if f.severity != "INFO"]
+    assert (
+        "Where Codex uses the copy (`.agents/skills`), `codex plugin list` must say "
+        "enabled for each of them too"
+    ) in note.message
 
 
 def test_a_project_with_no_claude_md_is_still_checked_for_kit_names(

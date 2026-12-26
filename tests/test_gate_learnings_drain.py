@@ -32,7 +32,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any, cast
@@ -899,7 +899,9 @@ def _run(payload: dict[str, Any], project_dir: Path) -> str:
     return _guard_out(json.dumps(payload), project_dir)
 
 
-def _run_as_script(stdin: str, project_dir: Path) -> "subprocess.CompletedProcess[str]":
+def _run_as_script(
+    stdin: str, project_dir: Path, timeout: float = 60
+) -> "subprocess.CompletedProcess[str]":
     """The real contract, as the harness runs it: a process that reads stdin and prints JSON."""
     env = {
         **os.environ,
@@ -914,7 +916,7 @@ def _run_as_script(stdin: str, project_dir: Path) -> "subprocess.CompletedProces
         encoding="utf-8",
         env=env,
         cwd=project_dir,
-        timeout=60,
+        timeout=timeout,
         check=False,
     )
 
@@ -1193,7 +1195,8 @@ def test_the_shell_denial_fits_what_it_blocked(project: Path) -> None:
     assert "unknown number" not in reason, (
         "the old text claimed entries would be removed"
     )
-    for route in ("Grep", "count mode", r"^### \[", "Read", "offset", "limit", "Edit"):
+    counts = ("Grep", "count mode", r"^### \[")
+    for route in (*counts, "Read", "offset", "limit", "Edit", "Write"):
         assert route in reason, f"the text does not name the route {route!r}"
     assert "another route" in reason
     assert "breach" in reason
@@ -1367,18 +1370,49 @@ def test_the_shape_judge_never_raises_and_agrees_with_every_row() -> None:
         )
 
 
-def test_the_shell_denial_lists_exactly_the_three_routes(project: Path) -> None:
+def test_the_shell_denial_lists_exactly_the_four_routes(project: Path) -> None:
     reason = _reason(_run(_shell("Bash", "rm .ai/learnings.md"), project))
     bullets = [ln.strip() for ln in reason.splitlines() if ln.startswith("  - ")]
     assert bullets == [
         "- count entries: Grep in count mode, pattern ^### \\[",
         "- read entries: Read with offset and limit",
         "- add an entry: Edit appending under the entry's own category header",
+        "- change another file whose text mentions the lessons: Edit or Write on that file",
     ]
     assert (
         "Appending to learnings.md is never blocked when it is written as an append: "
         "only a call shaped like a rewrite or a removal is."
     ) in reason
+
+
+@pytest.mark.parametrize("rel", [".ai/learnings.md", ".ai/learnings/alpha-task.md"])
+def test_another_file_that_mentions_the_lessons_is_changed_with_edit_or_write(
+    rel: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The usual harmless refusal is a script that rewrites a note whose text mentions the
+    lessons. The route its denial names is open: an Edit, a MultiEdit and a Write that make the
+    change get no decision, though the note loses two entry headings. The same calls on the
+    lessons file itself are denied, so the line names no way round the gate."""
+    old = f"Moved out of {rel}:\n{_entry('One')}{_entry('Two')}"
+    new = f"See {rel}.\n"
+    note = ".ai/handoffs/note.md"
+    for name in (note, rel):
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(old, encoding="utf-8")
+    script = f"python3 - <<'EOF'\nopen('{note}', 'w').write('See {rel} first')\nEOF"
+    refusal = _judge(_shell("Bash", script), tmp_path, monkeypatch)
+    assert "change another file whose text mentions the lessons" in _reason(refusal)
+
+    def decisions(name: str) -> list[str]:
+        calls = [
+            _store_edit(tmp_path, name, old, new),
+            _store_edit(tmp_path, name, old, new, tool="MultiEdit"),
+            _write_to(tmp_path, name, new),
+        ]
+        return [_decision(_judge(call, tmp_path, monkeypatch)) for call in calls]
+
+    assert decisions(note) == ["ALLOW"] * 3
+    assert decisions(rel) == ["DENY"] * 3
 
 
 def test_the_edit_denial_names_the_count_and_is_not_the_shell_text(
@@ -2406,6 +2440,60 @@ def test_a_write_over_a_file_the_gate_cannot_read_is_denied(
         _approve(root, "x" * 250)
         payload = _write_to(root, rel, _entry("Held one"))
         assert _judge(payload, root, monkeypatch) == "", f"{rel}: denied"
+
+
+def test_a_crlf_in_a_file_the_gate_reads_is_one_newline(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An edit whose old text holds newlines is placed in a store file that holds CRLFs, so a
+    heading that is no entry is not counted, as its fragment alone would be. In the gate record a
+    CRLF is one of the 200 characters it needs, not two."""
+    project = _make_s10(tmp_path)
+    text = _s10_files()[_ALPHA] + "### No entry\nbody\n"
+    (project / _ALPHA).write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
+    edit = _store_edit(project, _ALPHA, "### No entry\nbody\n", "body\n")
+    assert _judge(edit, project, monkeypatch) == ""
+    _approve(project, "")
+    _record_path(project).write_bytes(b"x\r\n" * 90)  # 179 characters, or 268
+    removal = _removes_first_entry(project, _ALPHA)
+    assert _decision(_judge(removal, project, monkeypatch)) == "DENY"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes on this system")
+@pytest.mark.parametrize("rel", [_ALPHA, _LEGACY])
+def test_a_named_pipe_or_a_device_in_place_of_a_file_the_gate_reads_does_not_hold_the_call(
+    rel: str, tmp_path: Path
+) -> None:
+    """A gate that waits for the pipe's writer is killed by the host 10 seconds later, and a gate
+    that is killed denies nothing. A pipe is a file the gate cannot read, as a folder is, and so
+    is a link to the null device, which is no empty file: in place of the file, a Write over it
+    is denied, an Edit is judged by its fragment, and in place of today's record there is no
+    record. A regular file is read whole whatever its size."""
+    project = _make_s10(tmp_path)
+    write = _write_to(project, rel, _entry("Only one"))
+    append = _store_edit(project, rel, "", _entry("One more"))
+    removal = _removes_first_entry(project, rel)
+    record = _record_path(project)
+    record.parent.mkdir(parents=True)
+    os.mkfifo(record)
+    with (project / rel).open("ab") as handle:
+        handle.write(b" " * 100_000)
+
+    def answer(payload: dict[str, Any]) -> str:
+        done = _run_as_script(json.dumps(payload), project, timeout=10)
+        assert (done.returncode, done.stderr) == (0, "")
+        return done.stdout
+
+    assert "cannot be read" not in _reason(answer(write))  # counted: no record is why
+    for put in (os.mkfifo, partial(os.symlink, os.devnull)):
+        (project / rel).unlink()
+        put(project / rel)
+        assert f"would rewrite {rel}, which cannot be read" in _reason(answer(write))
+        assert _decision(answer(removal)) == "DENY"
+        assert answer(append) == ""
+    record.unlink()
+    _approve(project, "x" * 250)
+    assert answer(write) == ""
 
 
 @pytest.mark.skipif(

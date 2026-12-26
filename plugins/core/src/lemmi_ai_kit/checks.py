@@ -41,7 +41,13 @@ from typing import Literal
 
 from lemmi_ai_kit.manifest import ManifestError, Registry, load_manifest
 from lemmi_ai_kit.programs import find_program
-from lemmi_ai_kit.spec_tables import SourceLine, parse_document, readable_lines
+from lemmi_ai_kit.spec_tables import (
+    Document,
+    SourceLine,
+    fences,
+    parse_document,
+    readable_lines,
+)
 
 # --- shared -------------------------------------------------------------------------------
 
@@ -3683,11 +3689,20 @@ _FILE_LINTS = {
 def lint_file(
     target: str, text: str, where: str, since: date | None
 ) -> list[LintFinding]:
-    """Dispatch one of the three data files to its lint. Raises on any other target."""
+    """Dispatch one of the three data files to its lint. Raises on any other target.
+
+    The changelog's findings begin with a note that names the file read: a project also keeps
+    a `CHANGELOG.md`, and a pass would else read as if it covered that one.
+    """
     lint = _FILE_LINTS.get(target)
     if lint is None:
         raise ValueError(f"not a data-file lint target: {target!r}")
-    return lint(text, where, since)
+    findings = lint(text, where, since)
+    if target == "changelog":
+        only = f"this lint reads {_FILE_TARGETS[target]} only; a separate CHANGELOG.md "
+        only += "is not read"
+        findings.insert(0, LintFinding(where, 1, only, note=True))
+    return findings
 
 
 def handoff_files(root: Path) -> list[Path]:
@@ -4613,10 +4628,71 @@ def _link_findings(skill_dir: Path, name: str, text: str) -> list[AuditFinding]:
     return findings
 
 
+_SECTION_ENDS = ("# ", "## ")
+
+
 def ends_section(line: SourceLine) -> bool:
     """Whether `line` ends a `## Skills` section above it: a level-1 or level-2 heading
     outside a code block. `scaffold.skills_section` cuts by the same rule."""
-    return not line.fenced and line.text.startswith(("# ", "## "))
+    return not line.fenced and line.text.startswith(_SECTION_ENDS)
+
+
+def _heading_may_be_hidden(document: Document, first: int, last: int) -> bool:
+    """Whether the heading of the lines below the closed code block at lines `first` to `last`
+    may stand inside a block, because this block's closing fence or an earlier one's is missing.
+
+    Read upwards from the closing fence, as far as the last heading outside a block. A `# `
+    line below the block's last opening fence is a comment in the block that is shown.
+    """
+    opening, closing = (document.lines[n - 1].text for n in (first, last))
+    above_a_fence = False
+    for line in reversed(document.lines[: last - 1]):
+        if ends_section(line):
+            break
+        if above_a_fence:
+            if line.text.startswith(_SECTION_ENDS):
+                return True
+            continue
+        alone = parse_document(document.path, f"{opening}\n{line.text}\n{closing}")
+        above_a_fence = not readable_lines(alone)
+    return False
+
+
+def _unjudged_lines(document: Document) -> tuple[frozenset[int], list[str]]:
+    """The numbers of the lines whose skill names are not judged, and one note for each code
+    block they come from.
+
+    A block that never closes hides every line below it. A block that shows the opening fence
+    of another one closes where Markdown closes it, and what stands below it is judged. The
+    block itself is not, because a block whose own closing fence is missing reads the same: it
+    runs on to the next block's. When the heading of the lines below it may be hidden in a
+    block, they are not judged either, up to the next heading. A closed block that shows such
+    a line reads the same; a longer fence around it settles which of the two it is.
+    """
+    total = len(document.lines)
+    unjudged: set[int] = set()
+    notes: list[str] = []
+    for fence in fences(document):
+        first, last = fence.open_line, fence.close_line or total
+        block = "\n".join(line.text for line in document.lines[first - 1 : last])
+        # Read on its own, so `spec_tables` stays the one place that knows a doubtful block.
+        if readable_lines(parse_document(document.path, block)):
+            continue
+        where = f"the code block at line {first}"
+        if fence.close_line is None:
+            why = f"{where} is not closed, so no skill named from there on is judged"
+        else:
+            if _heading_may_be_hidden(document, first, last):
+                below = (n.number for n in document.lines[last:] if ends_section(n))
+                last = next(below, total + 1) - 1
+            why = (
+                f"{where} holds another block's opening fence: its own closing fence is "
+                "missing, or it needs a longer fence around it; no skill named in lines "
+                f"{first} to {last} is judged"
+            )
+        notes.append(why)
+        unjudged.update(range(first, last + 1))
+    return frozenset(unjudged), notes
 
 
 def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
@@ -4633,7 +4709,10 @@ def claude_md_skill_names(path: Path) -> set[tuple[str, str]] | None:
     names: set[tuple[str, str]] = set()
     in_section = False
     document = parse_document(path, read_text(path))
-    for line in document.lines[: readable_lines(document)]:
+    unjudged, _ = _unjudged_lines(document)
+    for line in document.lines:
+        if line.number in unjudged:
+            continue
         if ends_section(line):
             in_section = line.text.strip().lower() == "## skills"
             continue
@@ -4871,11 +4950,9 @@ def _registration_findings(
         ]
     findings: list[AuditFinding] = []
     document = parse_document(claude_md, read_text(claude_md))
-    unread = document.lines[readable_lines(document) :]
-    if unread:
-        why = f"the code block at line {unread[0].number} is not closed, so no skill named "
-        why += "from there on is judged"
-        findings.append(AuditFinding("NOTE", claude_md.name, why))
+    unjudged, notes = _unjudged_lines(document)
+    findings += [AuditFinding("NOTE", claude_md.name, note) for note in notes]
+    unread = [line for line in document.lines if line.number in unjudged]
     for name in sorted(on_disk - {name for _, name in listed}):
         if any(name in line.text for line in unread):
             continue
@@ -4953,7 +5030,8 @@ def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
     installed Core cannot see which other packs are enabled; so the message puts the
     condition on the advice: without that pack the project's copy is the only one. Enabled,
     not installed: `claude plugin list` also shows a pack that is off in this project, and
-    it shows nothing of a teammate's set-up. A project may also keep a skill of its own
+    it shows nothing of a teammate's set-up. It shows nothing of Codex either, which reads
+    `.agents/skills` and has a list of its own. A project may also keep a skill of its own
     under a kit name on purpose, so this is a NOTE: it never fails `--fail-on`. The caller
     runs it only for a project's folder: the kit's pack folders hold the shipped skills
     themselves and reach the audit with `claude_md=None`. The kit's name is printed without a slash, because a person cannot
@@ -4985,7 +5063,9 @@ def _kit_name_findings(names: frozenset[str]) -> list[AuditFinding]:
             "copy of a kit skill only where that pack is enabled for everyone who works "
             "in this project (`claude plugin list`, run at its root, must say enabled for "
             "each of them: it shows only the set-up of the person who runs it) and no "
-            "edit of yours is in the copy; elsewhere it is the only copy. For a "
+            "edit of yours is in the copy; elsewhere it is the only copy. Where Codex uses "
+            "the copy (`.agents/skills`), `codex plugin list` must say enabled for each of "
+            "them too, because Claude Code's list says nothing of Codex. For a "
             "link, delete the folder it points to only if nothing else reads it (Codex, "
             "another project). A skill of your own may keep the name. Shared names: "
             + named,
