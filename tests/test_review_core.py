@@ -675,6 +675,55 @@ def test_a_folder_the_account_may_not_enter_ends_no_run(tmp_path: Path) -> None:
 
 
 @_needs_a_closed_path
+def test_twelve_closed_folders_are_named_and_all_are_counted(tmp_path: Path) -> None:
+    repo = _base_repo(tmp_path / "repo")
+    folders = [f"shut{n:02d}" for n in range(14)]
+    for folder in folders:
+        _write(repo / folder / "x.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "folders")
+    named = ", ".join(f"{folder}/" for folder in folders[:12])
+    for count, rest in ((12, ""), (13, ", ..."), (14, ", ...")):
+        for folder in folders[:count]:
+            (repo / folder).chmod(0)
+        try:
+            run = _run(repo)
+        finally:
+            for folder in folders:
+                (repo / folder).chmod(0o755)
+        told = _not_checked(run)
+        assert (run.result.returncode, len(told)) == (2, 1), run.lines
+        assert f" may not open {count} path(s), " in told[0], told
+        assert told[0].endswith(f" in them: {named}{rest}"), told
+
+
+@_needs_a_closed_path
+def test_an_absolute_root_in_a_closed_folder_is_told_as_the_relative_one(
+    tmp_path: Path,
+) -> None:
+    """The closed folder is named, once, and the root is not called missing or empty."""
+    repo = _base_repo(tmp_path / "repo")
+    _write(repo / "closed" / "deep" / "x.py", "alpha(1)\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", "closed")
+    _write(repo / "src" / "app.py", "def alpha(x, y):\n    return x\n")
+    top = Path(_git(repo, "rev-parse", "--show-toplevel").strip()).as_posix()
+    plan = str(_plan_file(tmp_path, "src/app.py"))
+    (repo / "closed").chmod(0)
+    try:
+        runs = [
+            _run(repo, "--plan", plan, "--roots", "src", root)
+            for root in ("closed/deep", f"{top}/closed/deep")
+        ]
+    finally:
+        (repo / "closed").chmod(0o755)
+    for run in runs:
+        assert run.result.returncode == 2, (run.lines, run.result.stderr)
+        told = _not_checked(run)
+        assert len(told) == 1 and told[0].endswith(": closed/"), run.lines
+
+
+@_needs_a_closed_path
 @pytest.mark.parametrize("base", ["HEAD", "HEAD~1"])
 @pytest.mark.parametrize(
     "entries", [["closed/"], ["closed/new.py", "closed/old.py"], ["closed/old.py"]]
@@ -1366,8 +1415,8 @@ def test_a_plan_of_absolute_paths_alone_that_covers_no_change_is_not_checked(
     typed = f"- {top.as_posix()}/{entry} (the module)"
     run = _run(repo, "--plan", str(_plan_file(tmp_path, typed)))
     assert (run.result.returncode, _covers_none(run)) == (2, True), run.lines
-    told = "accepted only when it is written relative" in _not_checked(run)[0]
-    assert told == (relative_exit == 0), run.lines
+    hint = f"(first correct a mistyped one; only if the file is git-ignored or not there yet, write the path relative to the repository's root, as `{entry}`)"
+    assert (hint in _not_checked(run)[0]) == (relative_exit == 0), run.lines
     assert _listed(run) == _listed(relative), run.lines
 
 
@@ -1896,9 +1945,13 @@ def test_what_a_very_large_python_file_leaves_out_is_told(tmp_path: Path) -> Non
         b"\n\n@wrap(1)\ndef far():\n    return 1\n\n\n"
         b"def near():\n    a = 1\n# at the left edge\n    return 1\n\n\nTOTAL = 1\n"
         b"TOTAL += [\n    1,\n]\n(LEFT, RIGHT) = (\n    1,\n    2,\n)\n"
+        b"HEAD, *REST = 1, 2\nholder.size = SIZE = 1\n"
+    ) + "ÜBER = 1\n".encode()
+    edits = (
+        *(b"@wrap(1)", b"edge\n    return 1", b"    1,\n]", b"    1,\n    2"),
+        *(b"*REST = 1", b"SIZE = 1", b"BER = 1"),
     )
-    edits = (b"@wrap(1)", b"edge\n    return 1", b"    1,\n]", b"    1,\n    2")
-    names = {"far", "near", "TOTAL", "LEFT", "RIGHT"}
+    names = {"far", "near", "TOTAL", "LEFT", "RIGHT", "HEAD", "REST", "SIZE", "ÜBER"}
     for size, expected in ((2_000_001, set[str]()), (1_900_000, names)):
         repo = _base_repo(tmp_path / str(size))
         head, new = b"#" * size, body
@@ -1919,9 +1972,12 @@ def test_what_a_very_large_python_file_leaves_out_is_told(tmp_path: Path) -> Non
         )
         assert len(told) == 2, limit
         for kind in (
+            "among others",
             "decorator alone changed",
             "`+=`",
             "in brackets",
+            "beside a starred name or an attribute",
+            "outside ASCII",
             "left-edge line",
         ):
             assert kind in told[1], (kind, limit)

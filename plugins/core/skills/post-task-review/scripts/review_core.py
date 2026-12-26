@@ -30,7 +30,9 @@ USAGE (from anywhere inside the repository)
                      definition patterns cannot derive); repeatable, matched as a fixed string in every
                      file, and the way to list the readers of a name the diff adds
     --roots PATH     limit the dependents search to these paths (default: the whole repository);
-                     it narrows where names are searched, not which are derived (a plan limits those)
+                     it narrows where names are searched, not which are derived (a plan limits those).
+                     Write `lib`, not `src/../lib`: an untracked folder this account may not open is
+                     not named when only a relative path with `..` in it leads there
     --matrix FILE    the project's own code-to-docs matrix (markdown tables); default: the sample
     --max-symbols N  search at most N names (default 30), the --symbol names first; the rest are
                      printed as NOT CHECKED
@@ -1536,8 +1538,8 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 if named or not relative:
                     form = (
-                        " (a path git does not track is accepted only when it is written relative "
-                        "to the repository's root)"
+                        " (first correct a mistyped one; only if the file is git-ignored or not there "
+                        f"yet, write the path relative to the repository's root, as `{local[0]}`)"
                         if local and not named
                         else ""
                     )
@@ -1675,8 +1677,9 @@ def main(argv: list[str] | None = None) -> int:
         f"line; skipped by the same rule: {len(beside - labels.keys()) - len(named)}; no reader outside the changed "
         f"set: {len(quiet)} ({', '.join(quiet) or 'none'})",
         "LIMIT of the also changed names: read in code files only. A constant that is indented, or changed through an index or a method call, is "
-        "not named, nor, in a file read by indentation (any but Python, and Python with a NOTE above), a function whose decorator alone changed, "
-        "a method with no keyword, a constant typed with no colon, set in brackets or changed by `+=`, or a body below a left-edge line in it. "
+        "not named, nor, in a file read by indentation (any but Python, and Python with a NOTE above), among others a function whose decorator alone changed, "
+        "a method with no keyword, a constant typed with no colon, changed by `+=`, or whose name stands in brackets or beside a starred name or an attribute, "
+        "a name that starts with a letter outside ASCII, or a body below a left-edge line in it. "
         "An added constant is left out and a removed one reads as changed. A function nested in another counts for the outer one. Pass what is missing, or what other files may hold, with --symbol.",
         f"not searched: {unsearched} git-ignored file(s) under the roots; largest folders: {', '.join(f'{name} {count}' for name, count in sizes.most_common(3)) or 'none'} (git grep --untracked --no-exclude-standard reads them)",
         sep="\n",
