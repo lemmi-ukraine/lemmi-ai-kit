@@ -1946,7 +1946,7 @@ def test_tc199_a_link_that_reaches_a_repository_is_refused(
     for text in (alone.stderr, group.stdout):
         assert (
             f"{path} goes through a link and can reach another repository: "
-            f"{reached} (name the files"
+            f"{Path(reached)} (name the files"  # in the system's own separators
         ) in text, text
 
     done = _team_close(team, "--paths", "billing/y.py", "--no-fetch")
@@ -2568,14 +2568,21 @@ def test_a_path_that_the_disk_and_git_read_differently_is_refused(
 ) -> None:
     """The disk goes up from where the link leads, to `old/new.md`, a new file, and git from where
     it stands, to a name that nothing has. From a folder that is not there the disk goes nowhere.
-    Control: `..` from a plain folder is measured."""
+    Windows takes `..` away in the text, as git does, so there both paths have one reading: a name
+    that nothing has, and the clean `src/b.py`. Control: `..` from a plain folder is measured."""
     root = _spelled_repo(tmp_path)
     (root / "old" / "in").mkdir()
     (root / "new.md").unlink()
     (root / "old" / "new.md").write_text("2\n", encoding="utf-8", newline="\n")
     _link(root / "link", root / "old" / "in")
-    why = f"{path} goes up with `..` from a link or from a folder that is not there"
-    _assert_refused(_close_of(root, form, path), form, why)
+    done = _close_of(root, form, path)
+    if sys.platform != "win32":
+        why = f"{path} goes up with `..` from a link or from a folder that is not there"
+        _assert_refused(done, form, why)
+    elif path.startswith("link/"):
+        _assert_refused(done, form, f"task path matches nothing: {path}")
+    else:
+        assert done.stdout.startswith("Safe to close: yes - "), done
     done = _close_of(root, form, "src/../old/new.md")
     assert "1 uncommitted task path(s): old/new.md; " in done.stdout, done
 
@@ -3092,7 +3099,9 @@ def test_a_large_scratch_folder_with_no_repository_in_it_is_named_by_its_size(
         note = _scratch_notes(root, scratch)
     finally:  # the runner keeps its folders, and this is what fills a disk
         shutil.rmtree(scratch)
-        shutil.rmtree(outside)
+        (
+            outside / "large.bin"
+        ).unlink()  # Windows refuses to remove git's read-only files
     assert note == f"{scratch} holds 0.1 GB, 0 repository copies among it"
 
 
@@ -3148,8 +3157,9 @@ def test_a_search_of_a_scratch_folder_that_stops_says_at_least(
     line = _in_process(module, capsys, *flags)
     assert f"{scratch} holds {_SMALL}, 2 repository copies among it" in line, line
 
-    # Lowered to prove the guard bites: the shipped ones are 1,000,000 entries and 10 seconds.
-    monkeypatch.setattr(module, limit, 3 if limit == "SCRATCH_ENTRIES" else 0)
+    # Lowered to prove the guard bites: the shipped ones are 1,000,000 entries and 10 seconds. Not 0
+    # seconds: the clock moves in steps, on Windows of about 15 ms, and the search can end within one.
+    monkeypatch.setattr(module, limit, 3 if limit == "SCRATCH_ENTRIES" else -1)
     line = _in_process(module, capsys, *flags)
     assert line.startswith("Safe to close: yes - "), line
     assert f"{scratch} holds at least 0.0 GB, at least " in line, line
