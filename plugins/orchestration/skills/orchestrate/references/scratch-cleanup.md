@@ -52,7 +52,8 @@ b. **When a branch is handed over and its tip is on the remote:** remove its wor
 c. **At the task's close:** a last sweep of your scratch area. Results that the operator or the
    records still need (2a) stay, and the scratch area itself goes only when it holds none of them.
    The close record gives its size before and after (`du -sk <scratch area>`) and each path kept,
-   with its reason and who removes it (section 7).
+   with its reason and who removes it (section 7). Give the same folder to post-task-review's
+   `close_state.py` as `--scratch "<scratch area>"`, so that the close line says what it still holds.
 
 ## 3. Prevention
 
