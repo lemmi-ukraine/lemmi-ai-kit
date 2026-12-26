@@ -361,9 +361,9 @@ For a refresh, the blocks that belong to workspace mode (below) are the exceptio
 workspace overview and the provenance block in `.ai/team-map.md`, the pointer to that file in
 the parent's `AGENTS.md`, the import block that workspace mode adds to a `CLAUDE.md` you
 wrote, and the team block in that `CLAUDE.md`. Refresh leaves them unchanged and prints the
-command that regenerates the team map, the overview and the provenance block from what your
-services declare now. In `.ai/team-map.md` that command keeps each value your team put in a
-cell, though one that equals what its source declares
+command that shows what a new write of the team map, the overview and the provenance block would
+change, from what your services declare now. In `.ai/team-map.md` a write keeps each value your
+team put in a cell, though one that equals what its source declares
 becomes the kit's, and a value of the kit's follows its source; with the table still in
 `AGENTS.md`, the older layout, on the run that moves it, or for a service with a source it could
 not read, it keeps every value and only fills empty cells. A service whose source files read

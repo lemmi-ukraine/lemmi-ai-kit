@@ -849,7 +849,9 @@ name matches your task, but nothing in that list says when a skill applies. So:
   or `/skills` and pick it.
 - **For the Python pack, write it down once,** under `### Project rules` in your `AGENTS.md`, which
   Codex reads before it starts work: *"Before Python work, use the skills
-  lemmi-ai-kit-python:python-conventions and lemmi-ai-kit-python:test-conventions."*
+  lemmi-ai-kit-python:python-conventions and lemmi-ai-kit-python:test-conventions."* Codex reads only
+  the first 32 KiB of a project's `AGENTS.md` files by default, and that section stands last;
+  `kit-setup refresh` measures yours.
 - **Or bring the descriptions back** with the setting that
   [Codex's page on skills](https://learn.chatgpt.com/docs/build-skills#skill-descriptions-in-codex-cli)
   names. It covers all your skills, not only the kit's, and makes the prompt of every session longer.

@@ -62,7 +62,7 @@ prerequisite before dependent work. Never silently skip a required step.
 
 - **Pre-planning:** `product-brief` writes `tasks/FEATURE-*`; `requirements-review` and `test-case-review` write `.specs/{name}/reviews/`.
 - **Planning:** `spec-driven-dev` (workflow) writes `.specs/{name}/`, with `test-planner` and `plan-critic`.
-- **Implementation:** the convention skills load by themselves.
+- **Implementation:** the convention skills load by themselves in Claude Code.
 - **Completion:** `post-task-review` (workflow) with `task-learnings`, then `commit-message`; for a release, `release-readiness` writes `.specs/{name}/reviews/`.
 - **Skill creation** (`lemmi-ai-kit-skill-authoring`): `skill-creation-workflow` (workflow) runs `skill-researcher`, `skill-creator`, `skill-reviewer` and `skill-content-reviewer`.
 - **Periodic** (weekly or biweekly): `session-retrospective` writes a report to `.ai/retrospectives/` and feeds `learning-consolidator` (workflow), which drains `.ai/learnings/`.

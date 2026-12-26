@@ -106,6 +106,11 @@ def test_a_row_with_another_number_of_cells_is_named_and_fails_nothing(
             [*QUESTIONS, ANSWERED, "<!-- a note -->"], id="comment-right-below"
         ),
         pytest.param([*QUESTIONS, ANSWERED, "---"], id="rule-right-below"),
+        pytest.param([*QUESTIONS, ANSWERED, "> a quote"], id="quote-right-below"),
+        pytest.param([*QUESTIONS, ANSWERED, "1. a step"], id="number-right-below"),
+        pytest.param(
+            [*QUESTIONS, ANSWERED, "```", "a | b", "```"], id="fence-right-below"
+        ),
     ],
 )
 def test_a_sound_table_is_clean(

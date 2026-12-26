@@ -75,9 +75,10 @@ while a dated event stays true.
 - Approving a document approves the decisions that carry its gate, so their Approval cells get the
   same event.
 - **Fill an empty last cell, an approval or an answer, by replacing the row's trailing `| |` with
-  `| <text> |`,** then run the check below. Text typed after the empty cell doubles the pipe, and a
-  pipe inside code splits its cell unless it is written `\|`: a page drops every cell past the last
-  column. Correct each row that the check names, until it prints `OVERVIEW OK`.
+  `| <text> |`,** then run the check below, as after any other change to a row. Text typed after the
+  empty cell doubles the pipe, and a pipe inside code splits its cell unless it is written `\|`: a
+  page drops every cell past the last column. Correct each row that the check names, until it prints
+  `OVERVIEW OK`.
 
 ```bash
 uv run --no-project --directory "${CLAUDE_PLUGIN_ROOT}/src" python -B -m lemmi_ai_kit lint overview "<absolute path of overview.md>" --project "<absolute project root>"
