@@ -10,7 +10,11 @@ citation is. Each citation is then read, refused, or left to the reader:
   a repository a `--clone` names. It resolves when it has one reading, the file is where its form
   reads it, inside the project root, as UTF-8 text, and every cited line is in the file;
 - refused: a line with no file (`bare-line`) and a ref that moves (`moving-ref`);
-- left to the reader: a symbol anchor, another host's line URL, a pinned URL with no clone.
+- left to the reader: a symbol anchor, another host's line URL, a pinned URL with no clone, and a
+  citation directly inside underscore emphasis (`_docs/a.md:3_`).
+
+A citation in a code fence or in an HTML comment is no claim and is not read. The run prints how many
+the comments hold, because a lone backtick can turn a quoted `<!--` into one.
 
 Where git holds a pinned commit is the question `lint --resolve-anchors` asks of an anchor, and
 `checks.AnchorResolver` answers it: this
@@ -61,6 +65,7 @@ from lemmi_ai_kit.spec_tables import (
     DELIMITER_ROW_RE,
     FENCE_LINE_RE,
     HEADING_RE,
+    UNESCAPED_PIPE_RE,
     UNPRINTABLE_RE,
     CouldNotMeasure,
     Document,
@@ -105,11 +110,13 @@ class ClaimUnit:
 
 @dataclass(frozen=True)
 class ClaimUnits:
-    """A document as it reads: its number of lines and its claim units, in document order."""
+    """A document as it reads: its number of lines, its claim units, in document order, and how many
+    citations stand in its HTML comments, which are no content and are not read."""
 
     path: Path
     lines: int
     units: tuple[ClaimUnit, ...]
+    in_comments: int
 
     @property
     def citing(self) -> int:
@@ -173,40 +180,107 @@ def _starts_table(lines: Sequence[str], index: int) -> bool:
     )
 
 
-# What decides how the text after it reads: a comment's opener, or a run of backticks.
-_COMMENT_OR_TICKS_RE = re.compile(r"<!--|`+")
-# Inline code ends with its paragraph: at a blank line, or at a line that opens a comment.
-_PARAGRAPH_END_RE = re.compile(r"\n[ \t>]*(?=\n|<!--)")
+# What decides how the text after it reads: a comment's opener, or a run of backticks. An escaped
+# backtick opens no code, and an escaped backslash escapes nothing.
+_COMMENT_OR_TICKS_RE = re.compile(r"<!--|`+|\\[\\`]")
+# A line, without its blockquote markers, that never goes on with the paragraph above it: a blank
+# one, one that opens a comment, a list item, a heading or the underline of one. A rule is
+# `_RULE_RE`'s.
+_NEW_BLOCK_RE = re.compile(
+    r"[ \t]*(?:$|<!--|(?:[-*+]|[0-9]+[.)])(?:[ \t]|$))"
+    r"|[ \t]{0,3}(?:(?P<heading>#{1,6}(?:[ \t]|$))|(?:=+|-+)[ \t]*$)"
+)
+# The blanks and the markers of quotes and list items that a line opens with.
+_LINE_MARKERS_RE = re.compile(r"[ \t>]*(?:(?:[-*+]|[0-9]+[.)])[ \t][ \t>]*)*")
 
 
-def _without_comments(text: str) -> str:
-    """`text` as `checks.blank_html_comments` returns it, except that a comment opener inside
-    inline code is text. Read by that function, such an opener takes every line up to the next
-    closer out of the document without a word, and the run passes on what it did not read."""
+@dataclass(frozen=True)
+class _Stretch:
+    """Content whose backticks pair among themselves: the lines of one block, or one cell of a
+    table row. `end` is the offset it ends at; it begins where the one before it ends. `opening` is
+    where the text of its first line begins, after the markers: for a cell, that of its row."""
+
+    opening: int
+    end: int
+
+
+def _stretches(lines: Sequence[str]) -> Iterator[_Stretch]:
+    """The stretches of `lines` joined by line breaks, comments not yet blanked. A row that opens
+    with a comment is no row: the comment takes the line."""
+    offset = quoted = opening = 0
+    in_table = after_heading = False
+    for index, line in enumerate(lines):
+        text = _unquoted(line)
+        depth = line.count(">", 0, len(line) - len(text))
+        is_row = _is_row(text) and (in_table or _starts_table(lines, index))
+        new_block = _NEW_BLOCK_RE.match(text)
+        if (
+            is_row
+            or in_table
+            or after_heading
+            or depth > quoted
+            or new_block
+            or _RULE_RE.fullmatch(text)
+        ):
+            yield _Stretch(opening, offset)
+            quoted = depth
+            markers = _LINE_MARKERS_RE.match(line)
+            opening = offset + (markers.end() if markers else 0)
+            if is_row and not text.lstrip().startswith("<!--"):
+                for pipe in UNESCAPED_PIPE_RE.finditer(line):
+                    yield _Stretch(opening, offset + pipe.start())
+        in_table = is_row
+        after_heading = new_block is not None and new_block["heading"] is not None
+        offset += len(line) + 1
+    yield _Stretch(opening, offset)
+
+
+def _without_comments(lines: Sequence[str]) -> tuple[str, int]:
+    """`lines` joined, as `checks.blank_html_comments` returns the text, except that a comment
+    opener inside inline code is text. Read by that function, such an opener takes every line up to
+    the next closer out of the document without a word, and the run passes on what it did not read.
+    So does an opener whose code a lone backtick has taken to pieces: backticks pair inside one
+    stretch only, and, as in Markdown, a comment that does not open its line ends in its stretch or
+    is text. Inside one stretch a lone backtick may still open a comment that its writer quoted, so
+    the citations that the comments hide are counted, beside the text."""
+    text = "\n".join(lines)
+    stretches = _stretches(lines)
+    stretch = next(stretches)
     parts: list[str] = []
-    kept = place = 0
+    kept = place = hidden = 0
     while (mark := _COMMENT_OR_TICKS_RE.search(text, place)) is not None:
         place = mark.end()
+        while stretch.end <= mark.start():
+            stretch = next(stretches)
+        if mark[0][0] == "\\":
+            continue
         if mark[0] != "<!--":
-            closing = re.compile(rf"(?<!`){mark[0]}(?!`)").search(text, place)
-            if closing and not _PARAGRAPH_END_RE.search(text, place, closing.start()):
+            closing = re.compile(rf"(?<!`){mark[0]}(?!`)").search(
+                text, place, stretch.end
+            )
+            if closing:
                 place = closing.end()
             continue
-        closer = text.find("-->", place)
+        limit = len(text) if mark.start() == stretch.opening else stretch.end
+        closer = text.find("-->", place, limit)
         if closer == -1:
-            break
+            place = limit  # no later opener before the limit has a closer either
+            continue
         parts.append(text[kept : mark.start()])
         parts.append("\n" * text.count("\n", place, closer))
+        hidden += len(checks.scan_citations(text[place:closer]))
         kept = place = closer + 3
     parts.append(text[kept:])
-    return "".join(parts)
+    return "".join(parts), hidden
 
 
-def _content_lines(document: Document) -> list[str]:
+def _content_lines(document: Document) -> tuple[list[str], int]:
     """One string per line of `document`: a fenced line is empty and an HTML comment is blanked
-    with its line breaks kept, so the line a string sits at is the line it came from."""
-    text = "\n".join("" if line.fenced else line.text for line in document.lines)
-    return _without_comments(text).split("\n")[: len(document.lines)]
+    with its line breaks kept, so the line a string sits at is the line it came from. The number is
+    that of the citations in the comments."""
+    lines = ["" if line.fenced else line.text for line in document.lines]
+    text, hidden = _without_comments(lines)
+    return text.split("\n")[: len(lines)], hidden
 
 
 def _blocks(lines: Sequence[str]) -> list[_Block]:
@@ -340,12 +414,9 @@ def _block_units(block: _Block) -> list[ClaimUnit]:
     ]
 
 
-def _markdown_units(document: Document) -> list[ClaimUnit]:
-    return [
-        unit
-        for block in _blocks(_content_lines(document))
-        for unit in _block_units(block)
-    ]
+def _markdown_units(document: Document) -> tuple[list[ClaimUnit], int]:
+    lines, hidden = _content_lines(document)
+    return [unit for block in _blocks(lines) for unit in _block_units(block)], hidden
 
 
 @dataclass(frozen=True)
@@ -447,13 +518,13 @@ def _hidden_fence_line(inner: Document, blocks: Sequence[Fence]) -> int | None:
     return None
 
 
-def _string_content(path: Path, where: str, value: str) -> list[str]:
+def _string_content(path: Path, where: str, value: str) -> tuple[list[str], int]:
     """The text of a JSON string that is content, as a Markdown document's is: the lines inside
     a code fence are not, and an HTML comment is blanked. A fence takes its lines out and so
     ends the text before it, as it ends a block in Markdown: the result is one text for each run
     of lines between fences. A fence that never closes, or a block that holds the opening fence
     of another, makes the document could not measure, as the Markdown reader has it, and the
-    error names the JSON path of the string."""
+    error names the JSON path of the string. The number is that of the citations in the comments."""
     inner = parse_document(path, value)
     blocks = fences(inner)
     if any(block.close_line is None for block in blocks):
@@ -470,23 +541,27 @@ def _string_content(path: Path, where: str, value: str) -> list[str]:
             "shows a block and needs a longer fence around it",
         )
     runs: list[list[str]] = [[]]
-    for line, text in zip(inner.lines, _content_lines(inner), strict=True):
+    lines, hidden = _content_lines(inner)
+    for line, text in zip(inner.lines, lines, strict=True):
         if not line.fenced:
             runs[-1].append(text)
         elif runs[-1]:
             runs.append([])
-    return ["\n".join(run) for run in runs]
+    return ["\n".join(run) for run in runs], hidden
 
 
-def _json_units(document: Document) -> list[ClaimUnit]:
+def _json_units(document: Document) -> tuple[list[ClaimUnit], int]:
     units: list[ClaimUnit] = []
+    in_comments = 0
     for where, value in _json_strings(document.path, _json_value(document)):
-        for content in _string_content(document.path, where, value):
+        contents, hidden = _string_content(document.path, where, value)
+        in_comments += hidden
+        for content in contents:
             text = _squash(content)
             units.extend(
                 _unit(sentence, None, where) for _, sentence in _sentences(text)
             )
-    return units
+    return units, in_comments
 
 
 def read_claim_units(path: Path) -> ClaimUnits:
@@ -499,8 +574,8 @@ def read_claim_units(path: Path) -> ClaimUnits:
     """
     is_json = path.suffix.lower() == JSON_SUFFIX
     document = read_document(path, markdown=not is_json)
-    units = _json_units(document) if is_json else _markdown_units(document)
-    return ClaimUnits(path, len(document.lines), tuple(units))
+    units, hidden = _json_units(document) if is_json else _markdown_units(document)
+    return ClaimUnits(path, len(document.lines), tuple(units), hidden)
 
 
 # --- git ------------------------------------------------------------------------------------
@@ -531,16 +606,17 @@ class _GitAnswer:
 
 
 def _git(folder: Path, *args: str) -> _GitAnswer:
-    """One git call in `folder`: an argument list and no shell, `MSYS_NO_PATHCONV` set so a
-    Git-for-Windows shell never rewrites a slash, and a timeout. A token from a document
-    reaches git only as a validated commit id, as `<full id>:<path>`, or after `--`."""
+    """One git call in `folder`: an argument list and no shell, the environment the classifier
+    starts git in, so both read `folder` and nothing a hook's variables name, and a timeout. A
+    token from a document reaches git only as a validated commit id, as `<full id>:<path>`, or
+    after `--`."""
     try:
         done = subprocess.run(
             [find_program("git"), *args],
             cwd=folder,
             capture_output=True,
             stdin=subprocess.DEVNULL,
-            env={**os.environ, "MSYS_NO_PATHCONV": "1"},
+            env=checks.git_environment(),
             timeout=_GIT_TIMEOUT_SECONDS,
             check=False,
         )
@@ -879,6 +955,7 @@ class Report:
     at: str | None
     at_problem: Problem | None
     surfaces: tuple[CommitSurface, ...]
+    in_comments: int = 0
     written: str | None = None
 
     @property
@@ -1188,19 +1265,24 @@ class _Run:
         self.clones: dict[str, _Repository] = {}
         for name, folder in clones.items():
             repository = _Repository(name, folder)
+            # A folder that is not there is no repository whatever `GIT_DIR` names.
+            unused = checks.unused_git_dir() if folder.is_dir() else ""
             if not folder.is_dir() or not repository.is_checkout():
                 raise CouldNotMeasure(
-                    root, None, f"--clone {name}: the folder is not a git repository"
+                    root,
+                    None,
+                    f"--clone {name}: the folder is not a git repository{unused}",
                 )
             if repository.is_below_top():
                 raise CouldNotMeasure(
                     root,
                     None,
                     f"--clone {name}: {shown(folder, root)} is a folder inside a git work "
-                    "tree, not its top: name the top of the clone",
+                    f"tree, not its top: name the top of the clone{unused}",
                 )
             self.clones[name.lower()] = repository
         self._guards: dict[str, workspace.GuardedPath] = {}
+        self._names: dict[str, frozenset[str]] = {}
         self._reads: dict[tuple[str, ...], _Read] = {}
         self._tracked: dict[tuple[str, ...], list[str] | None] = {}
         self.at = at
@@ -1222,7 +1304,8 @@ class _Run:
             raise CouldNotMeasure(self.root, None, f"--at {at}: {_NO_COMMIT}")
         found = self.project.commit(at)
         if found.state is CommitState.UNKNOWN:
-            raise CouldNotMeasure(self.root, None, f"--at {at}: {_NO_COMMIT}")
+            why = f"{_NO_COMMIT}{checks.unused_git_dir()}"
+            raise CouldNotMeasure(self.root, None, f"--at {at}: {why}")
         if found.state is CommitState.SHALLOW:
             raise CouldNotMeasure(self.root, None, f"--at {at}: {found.reason}")
         if found.state is CommitState.ORPHANED:
@@ -1261,6 +1344,13 @@ class _Run:
             case checks.CitationForm.OTHER_LINE_URL:
                 return _left(
                     citation, "a line URL of another host, or of another shape"
+                )
+            case checks.CitationForm.IN_EMPHASIS:
+                return _left(
+                    citation,
+                    "not read: an underscore beside it may be emphasis or the name's; "
+                    "put the citation in backticks, with the underscores of emphasis "
+                    "outside them",
                 )
             case _:
                 return self._read_citation(citation)
@@ -1376,7 +1466,8 @@ class _Run:
             case CommitState.ORPHANED:
                 return _Gate((Problem("orphaned", found.reason),), None, True)
             case CommitState.UNKNOWN:
-                return _Gate((Problem("unknown-commit", found.reason),), None, False)
+                reason = found.reason + checks.unused_git_dir()
+                return _Gate((Problem("unknown-commit", reason),), None, False)
             case CommitState.SHALLOW | CommitState.NOT_CHECKED:
                 return _Gate((), found.reason, False)
 
@@ -1393,7 +1484,14 @@ class _Run:
             key = ("disk", str(target))
             if key not in self._reads:
                 self._reads[key] = self._read_disk(place, path, target)
-            return self._reads[key]
+            read = self._reads[key]
+            written = self._in_other_case(path) if isinstance(read, _FileText) else None
+            if written is None:
+                return read
+            return _Unread(
+                "missing-file",
+                f"no such file {place.phrase} in this letter case: write {written}",
+            )
         commit = place.repository.commit(place.commit).id
         if commit is None:
             # The gate lets a commit through only when git named it, which gave its id: reached
@@ -1414,6 +1512,35 @@ class _Run:
         except OSError as error:
             return _Unread(None, f"the file could not be read ({type(error).__name__})")
         return _decode(data)
+
+    def _in_other_case(self, path: str) -> str | None:
+        """The path as the folders below the root spell it, when `path`, which the system opens,
+        differs from that in letter case; `None` when it does not, or when a folder cannot say.
+        Each folder is listed once, and only as the guard returns it. Two paths in the wrong case
+        get `None` too, so they pass on a disk that ignores case: an accented name in two Unicode
+        forms (decomposed on the disk, composed in the document), because the two never compare
+        equal, and a path that leaves the root and comes back (`../proj/DOCS/a.md`), because no
+        folder lists its `..`."""
+        written: list[str] = []
+        for part in os.path.normpath(path).split(os.sep):
+            folder = "/".join(written) or "."
+            if folder not in self._names:
+                listed = self._guard(folder).path
+                try:
+                    held = [] if listed is None else os.listdir(listed)
+                except OSError:
+                    held = []
+                self._names[folder] = frozenset(held)
+            names = self._names[folder]
+            if part not in names:
+                folded = part.casefold()
+                same = sorted(name for name in names if name.casefold() == folded)
+                if not same:
+                    return None
+                part = same[0]
+            written.append(part)
+        found = "/".join(written)
+        return None if found == os.path.normpath(path).replace(os.sep, "/") else found
 
     def _read_blob(
         self, place: _Place, repository: _Repository, commit: str, path: str
@@ -1457,7 +1584,7 @@ class _Run:
         if target is None:
             return False
         try:
-            return workspace.is_file(target)
+            return workspace.is_file(target) and self._in_other_case(path) is None
         except CouldNotMeasure:
             return False
 
@@ -1576,6 +1703,7 @@ def check(
         at,
         run.at_problem,
         surfaces,
+        read.in_comments,
     )
     return report if target is None else _write_tasks(report, target)
 
@@ -1616,8 +1744,8 @@ _TASKS_TITLE = (
     "only where they were made, so a fresh clone reports a commit that only a backup ref held "
     "elsewhere as `unknown-commit`. A commit held only by a tag, by another ref that is no backup, "
     "or by HEAD passes, and a backup kept under another name reads as held.",
-    "- Aliases, symbol anchors, other hosts' line URLs, extensionless file names and commit ids in "
-    "prose are left to the reader.",
+    "- Aliases, symbol anchors, other hosts' line URLs, citations directly inside underscore "
+    "emphasis, extensionless file names and commit ids in prose are left to the reader.",
     "- A host name and a port written with no scheme (`example.com:443`) reads as a file name: "
     "write a host as a URL.",
     "- A line number written with a thousands separator (`docs/a.md:1,234`) is read as its first "
@@ -1721,11 +1849,18 @@ def reading_tasks(report: Report) -> tuple[ReadingTask, ...]:
     )
 
 
+# The 8-bit controls, one of which starts a terminal sequence, and the marks that show the text after
+# them in another order than it is written in.
+_DISPLAY_CONTROL_RE = re.compile(r"[\x80-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
 def _clean(text: str) -> str:
-    """`text` for a task file: no control character, and no lone surrogate that UTF-8 would
-    refuse. A cited line is quoted as it is; every other piece of the document's text a task
-    carries (the claim, the citation as written, the place) is cleaned."""
-    return UNPRINTABLE_RE.sub("?", text).encode("utf-8", "replace").decode("utf-8")
+    """`text` for a task file: no control character, no mark that overrides the direction of the
+    text, and no lone surrogate that UTF-8 would refuse. A cited line is quoted as it is; every
+    other piece of the document's text a task carries (the claim, the citation as written, the
+    place) is cleaned."""
+    text = _DISPLAY_CONTROL_RE.sub("?", UNPRINTABLE_RE.sub("?", text))
+    return text.encode("utf-8", "replace").decode("utf-8")
 
 
 def _quote(first_line: int, lines: Sequence[str]) -> list[str]:
@@ -1922,7 +2057,13 @@ def _citations_line(report: Report) -> str:
         f"{report.left_total} left to the reader "
         f"({report.left(form.PINNED_URL)} URL with no clone, "
         f"{report.left(form.OTHER_LINE_URL)} other host, "
-        f"{report.left(form.SYMBOL_ANCHOR)} symbol)"
+        f"{report.left(form.SYMBOL_ANCHOR)} symbol, "
+        f"{report.left(form.IN_EMPHASIS)} in underscore emphasis)"
+        + (
+            f"; {report.in_comments} in an HTML comment, not read"
+            if report.in_comments
+            else ""
+        )
     )
 
 

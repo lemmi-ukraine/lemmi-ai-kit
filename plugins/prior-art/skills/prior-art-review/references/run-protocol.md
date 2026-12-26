@@ -822,7 +822,8 @@ no path, and never learns that path.
 2. The blind coordinator holds no path of the reference list, the score's scope file or the old run;
    none appears in a brief or a run file, and `scope.md` says only "score mode: blind; the withheld
    paths are known to the scoring coordinator". A blind run that finds it was given such a path stops
-   and says so: it is no longer blind.
+   and says so: it is no longer blind. Read the target only in the handed-over export: no call to its
+   remote and no checkout of it, whatever phase 1 allows; one such read voids recall.
 3. Phases 2 to 9 as written, at the old source pin. Once phase 6's exit check passes and before
    phase 7, copy `<run>/plan.md` to `<run>/rescan/plan-as-written.md`: the plan as its writer left
    it, before plan-critic's fixes and the owner's answers change its Suggestions table, which the
@@ -902,10 +903,11 @@ source has no folder to check.
    (a clone that counts as missing is first moved aside in its folder,
    `mv "<tmp>/src" "<tmp>/src-stopped-<UTC time as YYYYMMDDTHHMMSSZ>"`, then cloned again into
    `<tmp>/src`, so every rendered brief's absolute path still holds; the moved folder goes with the
-   temp area), the target exported again at its pin. Clone once a resume, and never judge the new clone
-   by its status lines, because some whole clones always print some (source-kinds.md, section 2):
-   write them into `CHECKPOINT.md` in place of the old clone's, so the next resume keeps the new one.
-   A key or facts folder that is gone takes its control with it:
+   temp area), the target exported again at its pin (a blind run never does this: it stops and asks
+   for the scoring coordinator to put the export back at the same path). Clone once a resume, and
+   never judge the new clone by its status lines, because some whole clones always print some
+   (source-kinds.md, section 2): write them into `CHECKPOINT.md` in place of the old clone's, so the
+   next resume keeps the new one. A key or facts folder that is gone takes its control with it:
    write a new planted claim before the agent it tests runs again.
 4. Relaunch only the agents whose output file is missing or whose checkpoint is not done, each from its
    rendered brief, adding one line: "Continue from the checkpoint in your output file; do not redo
