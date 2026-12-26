@@ -2792,7 +2792,7 @@ def test_the_header_and_the_table_name_the_same_limits() -> None:
         )
         counts[kind] = len(in_header)
     # In numbers too: a limit dropped from the header and from the table together is still a change here.
-    assert counts == {"ALLOWED": 34, "REFUSED": 9}, counts
+    assert counts == {"ALLOWED": 35, "REFUSED": 9}, counts
 
 
 def test_the_header_names_the_switch_file_and_every_key() -> None:
@@ -3923,6 +3923,13 @@ _MISREAD_ROWS: list[Row] = [
         "",
     ),
     (
+        "setopt PIPE_FAIL",
+        "setopt PIPE_FAIL; make | tail; echo $?",
+        "allow",
+        "allow",
+        "",
+    ),
+    (
         "pipefail before backticks",
         "set -o pipefail; echo `make | tail; echo $?`",
         "allow",
@@ -4030,6 +4037,13 @@ _MISREAD_ROWS: list[Row] = [
     ("PIPESTATUS", 'make | tail; echo "${PIPESTATUS[0]}"', "pipestatus", "allow", ""),
     ("a bare PIPESTATUS", "make | grep x; rc=$PIPESTATUS", "pipestatus", "allow", ""),
     (
+        "the length of PIPESTATUS",
+        "make | tail; echo ${#PIPESTATUS[@]}",
+        "pipestatus",
+        "allow",
+        "",
+    ),
+    (
         "PIPESTATUS with pipefail",
         "set -o pipefail; a | tail; echo ${PIPESTATUS[0]}",
         "pipestatus",
@@ -4077,6 +4091,31 @@ _MISREAD_ROWS: list[Row] = [
         "allow",
         "allow",
         "allowed:misread-in-string",
+    ),
+    (
+        "a bash -c string in double quotes",
+        'bash -c "make | tail; echo \\$?"',
+        "allow",
+        "allow",
+        "allowed:misread-in-string",
+    ),
+    (
+        "a line after a shift in an arithmetic command",
+        "(( f = 1 << 2 ))\ngit show $ref:tests/x",
+        "allow",
+        "allow",
+        "allowed:non-heredoc-shift",
+    ),
+    *(
+        (name, text, "allow", "allow", "allowed:misread-missed-status")
+        for name, text in (
+            ("the exit after a sum", 'make | tail; echo "$((1+1)) s, exit $?"'),
+            ("a brace in single quotes", "make | tr -d '}'; echo $?"),
+            (
+                "a pipeline in a loop that starts on its line",
+                "for ((i=0;i<3;i++)) do make | tail; echo $?; done",
+            ),
+        )
     ),
     (
         "a heredoc with a bare tag",
@@ -4281,10 +4320,10 @@ def test_the_misread_table_states_its_surface() -> None:
     names = [row[0] for row in _MISREAD_ROWS]
     assert len(set(names)) == len(names)
     assert dict(Counter(row[2] for row in _MISREAD_ROWS)) == {
-        "allow": 129,
+        "allow": 135,
         "modifier": 23,
         "status": 44,
-        "pipestatus": 3,
+        "pipestatus": 4,
         "move": 1,
     }
     for _name, _command, in_zsh, in_bash, limit in _MISREAD_ROWS:
@@ -4406,7 +4445,10 @@ def test_zsh_changes_the_text_of_the_words_the_hook_refuses() -> None:
 def test_the_spelling_with_braces_keeps_its_text_in_zsh() -> None:
     kept = _run_shell("zsh", 'ref=abc123; echo "${ref}:tests/x" ${ref}:AGENTS.md')
     assert kept == "abc123:tests/x abc123:AGENTS.md\n"
-    assert _run_shell("zsh", 'file=a/b.c; echo "${file:t}"') == "b.c\n"
+    # a modifier that is meant: without quotes it is right for a plain variable and for an array
+    values = "file='/a/b c'; list=(/a/b /c/d); print -rl -- "
+    assert _run_shell("zsh", values + "${file:t} ${list:t}") == "b c\nb\nd\n"
+    assert _run_shell("zsh", values + '"${list:t}"') == "d\n"
 
 
 @pytest.mark.parametrize("shell", ["zsh", "bash"])
@@ -4470,6 +4512,27 @@ def test_a_status_after_or_is_that_of_the_command_before_the_pipeline(
     assert _run_shell(shell, _AFTER_OR.format(*second_fails)) == ""
     printed = [_run_shell(shell, f.format(*second_fails)) for f in _AFTER_OR_THAT_PASS]
     assert printed == ["3\n", ""]
+
+
+@pytest.mark.parametrize("shell", ["zsh", "bash"])
+def test_pipefail_gives_141_when_the_reader_stops_early(
+    shell: str, tmp_path: Path
+) -> None:
+    """Why the status text names the 141 and calls the form with the file the true one."""
+    early = "seq 100000 | sed 1q; echo $?"
+    assert _run_shell(shell, early) == "1\n0\n"
+    assert _run_shell(shell, f"set -o pipefail; {early}") == "1\n141\n"
+    kept = f"'{tmp_path}/kept'"
+    whole = f"seq 100000 > {kept} 2>&1; rc=$?; sed 1q {kept}; echo $rc"
+    assert _run_shell(shell, whole) == "1\n0\n"
+
+
+def test_a_misread_denial_says_what_its_remedies_do_not_cover(tmp_path: Path) -> None:
+    status = _misread_denial(tmp_path, "make | head -1; echo $?")
+    assert "head or `sed 1q` a 141 then means only that the pipe was closed" in status
+    modifier = _misread_denial(tmp_path, "echo $file:t")
+    assert "without quotes: ${name:t}" in modifier
+    assert '"${name:t}"' not in modifier
 
 
 def test_a_misread_denial_names_the_spelling_to_use(tmp_path: Path) -> None:

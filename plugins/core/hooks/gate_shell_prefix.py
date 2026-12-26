@@ -82,8 +82,10 @@ MISREAD SHELL. What `deny_misread_shell` refuses, each with a text of its own:
 
 The shell is the one that the environment variable SHELL of the hook's own process names. Another
 shell set for the Bash tool is not seen. A command that names `pipefail` may read `$?`, and so may
-one that reads the pipeline's own list. The PowerShell tool is not judged by this option, and a call
-that one of the three families refuses gets that text.
+one that reads the pipeline's own list. Both can give 141 when the last command stops reading early, as
+`head` and `sed 1q` do: that means only that the pipe was closed, and `<command> > <file> 2>&1; rc=$?`
+gives the true result. The PowerShell tool is not judged by this option, and a call that one of the
+three families refuses gets that text.
 
 TURNING IT ON OR OFF. A hook wired into a settings file reached windows that were already open, on
 their next call, in one recorded case in another consumer: the delay was not timed, and for a plugin
@@ -172,7 +174,9 @@ ALLOWED ansi-c-target: a `cd` target quoted in the ANSI-C style that writes its 
 ALLOWED non-heredoc-shift: `echo $[1<<2]` is a shift inside the legacy arithmetic expansion, but
   outside `(( ))` and `$(( ))` the scanner reads `<<2` as the start of a heredoc, and the body of a
   heredoc is data until its marker line, so a `cd` on a later line is not seen. (An unquoted
-  `let x=1<<2` IS a heredoc to the shell as well, and hides the later lines from the shell too.)
+  `let x=1<<2` IS a heredoc to the shell as well, and hides the later lines from the shell too.) The
+  check of `deny_misread_shell` knows a shift in `$(( ))` only, because `((` can also open a group in a
+  group: after `(( f = 1 << 2 ))` it does not see the later lines, where a `cd` is still seen.
 ALLOWED unread-leading-assignment: the assignment rule reads the first word of the text. An
   assignment that is the real first word of the command but not the first word of the text passes:
   one after a comment line (`# note`, then `FOO=1 cmd` on the next line), one after `time` or
@@ -200,8 +204,9 @@ ALLOWED continuation-context: a backslash before a newline is removed from the t
   backslash before a newline (the shell does not continue the line). In PowerShell the same two
   with a backtick: a comment that ends in one, and a doubled one before a newline.
 ALLOWED misread-in-script: `bash x.sh` and `source x.sh` run a file this hook does not open.
-ALLOWED misread-in-string: `eval 'git show $ref:tests/x'` and `bash -c 'make | tail; echo $?'`. A
-  single-quoted string is text here, whatever runs it later.
+ALLOWED misread-in-string: `eval 'git show $ref:tests/x'`, `bash -c 'make | tail; echo $?'` and, in
+  double quotes, `bash -c "make | tail; echo \\$?"`. The commands in a string are text here, whatever
+  runs it later. What the calling shell itself reads in double quotes, such as `$name:`, is judged.
 ALLOWED misread-in-heredoc: zsh reads modifiers in the body of a heredoc with a bare tag too, but a
   heredoc's body is data to this hook.
 ALLOWED misread-other-form: `$list[1]:tests`, `$@:tests` and `$?:tests` lose text in the same way. So can
@@ -211,6 +216,11 @@ ALLOWED misread-later-status: `{ make | tail; }; echo $?`, the same after parent
   `if`, `$?` after an assignment from a pipeline (`ls; x=$(make | tail -1); echo $?`), and `$?` after
   a substitution in one statement, as in `make | tail; echo "$(date) $?"`. In an `else` or `elif`
   branch `$?` is the result of the condition, so it passes, also when the condition is a pipeline.
+ALLOWED misread-missed-status: three spellings of the `$?` mistake are not seen. In
+  `make | tail; echo "$((1+1)) s, exit $?"` the sum is taken for a substitution, which would set `$?`
+  anew. In `make | tr -d '}'; echo $?` the brace in single quotes is taken for the end of a group. In
+  `for ((i=0;i<3;i++)) do make | tail; echo $?; done`, with no `;` before `do`, the first pipeline is
+  taken for one with a loop before the pipe.
 ALLOWED misread-last-command: a pipeline that ends in a command outside the list passes, a listed one
   given by its path (`/usr/bin/tail`), after an assignment (`LC_ALL=C sort`) or in a group too.
 ALLOWED misread-listed-first: `cat f | tail; echo $?` prints 0 when `f` is missing. A listed command
@@ -225,7 +235,8 @@ ALLOWED misread-named-pipefail: the word `pipefail` or `pipestatus` anywhere in 
   text included, lets its `$?` pass.
 
 REFUSED meant-modifier: `echo $file:t` is a correct zsh command. From the text it cannot be told from
-  a path that begins with the letter, and the denial names the spelling that is told: `${file:t}`.
+  a path that begins with the letter, and the denial names the spelling that is told: `${file:t}`,
+  without quotes, because `"${list:t}"` joins an array first and gives the last name only.
 REFUSED meant-last-status: `make | tee f; echo $?` where the result of `tee` is what is meant, or a
   command before the pipe that cannot fail but is not known here (`seq 3 | tail -1`, or `echo` after a
   redirect: `2>/dev/null echo x | tee f`). It is written like the mistake. A command that names
@@ -332,14 +343,17 @@ _TEXTS = {
         'Put braces around the name: "${name}:path". The shell here is zsh, and it reads a letter '
         'after "$name:" as a modifier, bare and in double quotes: with ref=abc123, "$ref:tests/x" '
         "becomes abc123ests/x, and the error that follows looks like a missing file. When a "
-        'modifier is what you mean, write it inside the braces: "${name:t}".'
+        "modifier is what you mean, write it inside the braces and without quotes: ${name:t}. In "
+        "quotes an array is joined into one word first."
     ),
     STATUS: (
         "Read the result of the command itself, not of the pipeline: "
         "<command> > <file> 2>&1; rc=$? and then print the end of the file and $rc. After a "
         "pipeline $? is the result of its last command only, here one that just passes text "
         "through (tail, head, cat and the like), so a command that failed before the pipe reads "
-        "as exit 0. A command that starts with `set -o pipefail;` is let through."
+        "as exit 0. A command that starts with `set -o pipefail;` is let through; after head or "
+        "`sed 1q` a 141 then means only that the pipe was closed early, and the form with the file "
+        "gives the true result."
     ),
     PIPESTATUS: (
         "zsh has no PIPESTATUS: the shell here is zsh, where ${PIPESTATUS[0]} is empty, so a "

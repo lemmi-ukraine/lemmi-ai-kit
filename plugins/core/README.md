@@ -193,15 +193,17 @@ spelling to use instead:
 - in every shell, `$?` read straight after a pipeline whose last command only passes text on (`tail`,
   `head`, `cat`, `cut`, `sed`, `tr`, `sort`, `uniq`, `tee`, `wc`). It is the result of that last
   command, so a failed command before the pipe reads as 0. Write `<command> > <file> 2>&1; rc=$?`, or
-  begin with `set -o pipefail;`. A pipeline of only such commands and ones that print, such as
-  `echo x | tee f`, passes;
+  begin with `set -o pipefail;`. After `head` or `sed 1q` a 141 then means only that the pipe was closed
+  early, and the form with the file gives the true result. A pipeline of only such commands and ones
+  that print, such as `echo x | tee f`, passes;
 - in zsh, `${PIPESTATUS[0]}`, which is empty there. zsh has `${pipestatus[1]}`.
 
 A pipeline that ends in a command with an answer of its own, such as `grep -q` or `diff`, passes. A
 group, parentheses, a loop or an `if` before the pipe is not judged, and a command that holds a `case`
 is not judged at all. The shell is read from the `SHELL` variable of the hook's own process: if the
-Bash tool is set to another shell, the hook does not see it. A script file that the command runs and a
-single-quoted string given to `eval` or `bash -c` are not read.
+Bash tool is set to another shell, the hook does not see it. A script file that the command runs is not
+read, and neither are the commands in a string given to `eval` or `bash -c`, in single or in double
+quotes.
 
 A few kinds of correct commands are refused as well; the module docstring names them. One is
 `a && b | tail || echo $?`: when `a` fails, no pipeline runs, and `$?` is the result of `a`. Write
