@@ -55,6 +55,7 @@ skill and your working tree.
   `fff.py`.
 - A bundled FFF binary, or a SHA-256 digest shipped beside it, that differs from
   FFF's official release.
+- A known vulnerability in the bundled FFF release that a newer release fixes.
 - A supply-chain problem in the plugin or marketplace manifests: a `source` or
   `path` that resolves somewhere unintended.
 - A dependency in `pyproject.toml` with a known vulnerability that affects this
